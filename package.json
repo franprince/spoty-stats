@@ -17,6 +17,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "coolify-adapter": "file:./modules/coolify-adapter",
     "@tanstack/react-query": "^5.90.21",
     "framer-motion": "^12.35.1",
     "lucide-react": "^0.577.0",

@@ -1,9 +1,13 @@
 import { Database } from 'bun:sqlite';
 
-const dbPath = process.env.DB_PATH || 'data/spoty.db';
-export const db = new Database(dbPath);
+export let db: Database;
 
 export const initDb = () => {
+    if (db) return; // Already initialized
+
+    const dbPath = process.env.DB_PATH || 'data/spoty.db';
+    db = new Database(dbPath);
+
     // Enable WAL mode for better concurrent performance
     db.query('PRAGMA journal_mode = WAL;').run();
 

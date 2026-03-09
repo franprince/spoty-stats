@@ -37,6 +37,11 @@ export const TopItems: React.FC<TopItemsProps> = ({ items, type, onArtistClick }
                                 {item.artists?.[0]?.name}
                             </p>
                         )}
+                        {type === 'artists' && (
+                            <p className="text-xs text-[#1db954] font-medium truncate mt-1" style={{ width: '100%' }}>
+                                {item.followers?.total?.toLocaleString() || 0} followers
+                            </p>
+                        )}
                     </div>
                 </motion.div>
             ))}

@@ -75,6 +75,41 @@ coolifyServe({
             }
         }
 
+        if (req.method === 'GET' && url.pathname === '/api/history') {
+            try {
+                const limit = parseInt(url.searchParams.get('limit') || '100');
+                const fromDate = url.searchParams.get('from');
+                const toDate = url.searchParams.get('to');
+
+                let query = `
+                    SELECT played_at, track_id, track_name, artist_names, album_image, popularity
+                    FROM play_history
+                    WHERE 1=1
+                `;
+
+                const params: any = { $limit: limit };
+
+                if (fromDate) {
+                    query += ` AND played_at >= $from`;
+                    params.$from = fromDate;
+                }
+                if (toDate) {
+                    query += ` AND played_at <= $to`;
+                    params.$to = toDate;
+                }
+
+                query += ` ORDER BY played_at DESC LIMIT $limit`;
+
+                const history = db.query(query).all(params);
+
+                return new Response(JSON.stringify(history), {
+                    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
+                });
+            } catch (e) {
+                return new Response(JSON.stringify({ error: 'Failed to fetch history' }), { status: 500, headers: CORS_HEADERS });
+            }
+        }
+
         if (req.method === 'GET' && url.pathname === '/api/artist-stats') {
             const name = url.searchParams.get('name');
             if (!name) return new Response(JSON.stringify({ error: 'Missing name param' }), { status: 400, headers: CORS_HEADERS });

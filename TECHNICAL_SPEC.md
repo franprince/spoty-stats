@@ -1,0 +1,41 @@
+# Technical Specification: Spoty Stats
+
+## Technology Stack
+- **Frontend**: React 19, TypeScript, Vite.
+- **Backend/Runtime**: Bun.
+- **Database**: SQLite (via `bun:sqlite`).
+- **Styling**: Vanilla CSS.
+- **Icons**: Lucide React.
+- **Animations**: Framer Motion.
+- **Data Fetching**: TanStack Query (React Query).
+- **Navigation**: React Router DOM.
+- **External APIs**: Spotify Web API, Everynoise (Scraping via Playwright).
+
+## Architecture
+
+### 1. Backend Server (`src/server/index.ts`)
+- Utilizes `coolify-adapter` for zero-config deployment.
+- Deploys as a standard HTTP server on port 3005.
+- Provides API endpoints for data synchronization, historical analytics, and artist metadata.
+- Implements an hourly background sync job to track recent plays.
+
+### 2. Database Layer (`src/server/db.ts`)
+- SQLite database stored at `data/spoty.db`.
+- WAL (Write-Ahead Logging) mode enabled for concurrency.
+- Tables: `play_history` (tracks plays uniquely by `played_at`), `artist_genres` (cache for scraped data).
+
+### 3. Frontend Architecture
+- **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend.
+- **Components**: Modular React components for dashboard features, artists, and playback timeline.
+- **State**: React Query handles caching and synchronization of remote/local data.
+
+### 4. Deployment Pipeline
+- Optimized for Coolify/VPS.
+- Uses `coolify-adapter` to automate production hostname/port settings and persistent storage logging.
+- Development requests are proxied via Vite config to avoid CORS and port mismatches.
+
+## Environment Variables
+- `VITE_SPOTIFY_CLIENT_ID`: Spotify App Client ID.
+- `VITE_SPOTIFY_CLIENT_SECRET`: Spotify App Client Secret.
+- `DB_PATH`: Custom path for SQLite database (Auto-configured by Coolify adapter if `dataDir` is set).
+- `PORT`: Server port (Defaults to 3005).

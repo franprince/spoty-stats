@@ -9,7 +9,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "server": "bun run src/server/index.ts",
+    "server": "bun src/server/index.ts",
+    "server:dev": "bun --watch src/server/index.ts",
+    "start": "bun src/server/index.ts",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest",

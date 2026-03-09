@@ -8,7 +8,7 @@ export const useHistoricalStats = (token?: string) => {
     const fetchStats = async () => {
         setLoading(true);
         try {
-            const res = await fetch('http://localhost:3005/api/stats');
+            const res = await fetch('/api/stats');
             if (res.ok) {
                 const data = await res.json();
                 setStats(data);
@@ -22,7 +22,7 @@ export const useHistoricalStats = (token?: string) => {
 
     const triggerSync = async (authToken: string) => {
         try {
-            await fetch('http://localhost:3005/api/sync', {
+            await fetch('/api/sync', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ token: authToken })
@@ -50,7 +50,7 @@ export const useArtistLocalStats = (artistName: string | null) => {
     return useQuery({
         queryKey: ['artist-local-stats', artistName],
         queryFn: async () => {
-            const result = await fetch(`http://localhost:3005/api/artist-stats?name=${encodeURIComponent(artistName!)}`);
+            const result = await fetch(`/api/artist-stats?name=${encodeURIComponent(artistName!)}`);
             if (!result.ok) throw new Error('Failed to fetch local artist stats');
             return result.json();
         },
@@ -62,11 +62,24 @@ export const useEveryNoiseGenres = (artistId: string | null, artistName: string 
     return useQuery({
         queryKey: ['everynoise-genres', artistId, artistName],
         queryFn: async () => {
-            const result = await fetch(`http://localhost:3005/api/everynoise-genres?id=${artistId}&name=${encodeURIComponent(artistName!)}`);
+            const result = await fetch(`/api/everynoise-genres?id=${artistId}&name=${encodeURIComponent(artistName!)}`);
             if (!result.ok) throw new Error('Failed to fetch Everynoise genres');
             return result.json();
         },
         enabled: !!artistId && !!artistName,
         staleTime: Infinity, // Genres rarely change, don't refetch on focus
+    });
+};
+export const useHistoricalHistory = (limit: number = 100, from?: string, to?: string) => {
+    return useQuery({
+        queryKey: ['historical-history', limit, from, to],
+        queryFn: async () => {
+            const params = new URLSearchParams({ limit: limit.toString() });
+            if (from) params.append('from', from);
+            if (to) params.append('to', to);
+            const result = await fetch(`/api/history?${params.toString()}`);
+            if (!result.ok) throw new Error('Failed to fetch historical history');
+            return result.json();
+        },
     });
 };

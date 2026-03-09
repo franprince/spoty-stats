@@ -153,8 +153,19 @@ serve({
             }
         }
 
+        if (req.method === 'GET') {
+            let filePath = '.' + url.pathname;
+            if (url.pathname === '/') filePath = './dist/index.html';
+            else filePath = './dist' + url.pathname;
+
+            const file = Bun.file(filePath);
+            if (await file.exists()) {
+                return new Response(file, { headers: CORS_HEADERS });
+            }
+        }
+
         return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
     },
 });
 
-console.log('Spoty Stats local registry server running at http://localhost:3005');
+console.log('Spoty Stats local registry server running at http://0.0.0.0:3005');

@@ -7,10 +7,10 @@ import crypto from 'node:crypto'
 if (typeof window !== 'undefined') {
     // @ts-ignore
     if (!window.crypto) {
-        // @ts-ignore
+        // @ts-ignore - Bypass type mismatch between Node and DOM SubtleCrypto
         window.crypto = {
-            subtle: crypto.webcrypto.subtle
-        };
+            subtle: (crypto as any).webcrypto.subtle
+        } as any;
     }
 
     // Mock window.location

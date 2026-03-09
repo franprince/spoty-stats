@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 
-const dbPath = process.env.DB_PATH || 'spoty.db';
+const dbPath = process.env.DB_PATH || 'data/spoty.db';
 export const db = new Database(dbPath);
 
 export const initDb = () => {

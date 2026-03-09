@@ -1,9 +1,9 @@
-import { serve } from 'bun';
+import { coolifyServe } from 'coolify-adapter';
 import { chromium } from 'playwright';
 import { initDb, db } from './db';
 import { syncRecentActivity } from './sync';
 
-initDb();
+// initDb will be called after coolifyServe to ensure DB_PATH is set
 
 let syncInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -13,10 +13,10 @@ const CORS_HEADERS = {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
-serve({
-    port: process.env.PORT || 3005,
-    hostname: '0.0.0.0',
-    async fetch(req) {
+coolifyServe({
+    port: 3005,
+    dataDir: 'data',
+    async fetch(req: Request) {
         const url = new URL(req.url);
 
         // Handle CORS preflight requests
@@ -153,19 +153,9 @@ serve({
             }
         }
 
-        if (req.method === 'GET') {
-            let filePath = '.' + url.pathname;
-            if (url.pathname === '/') filePath = './dist/index.html';
-            else filePath = './dist' + url.pathname;
-
-            const file = Bun.file(filePath);
-            if (await file.exists()) {
-                return new Response(file, { headers: CORS_HEADERS });
-            }
-        }
-
         return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
     },
 });
 
+initDb();
 console.log('Spoty Stats local registry server running at http://0.0.0.0:3005');

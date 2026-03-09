@@ -30,7 +30,7 @@ export const redirectToSpotifyAuth = async (clientId: string) => {
     const params = new URLSearchParams();
     params.append('client_id', clientId);
     params.append('response_type', 'code');
-    params.append('redirect_uri', 'http://127.0.0.1:5173');
+    params.append('redirect_uri', window.location.origin);
     params.append('scope', 'user-read-private user-read-email user-top-read user-read-recently-played');
     params.append('code_challenge_method', 'S256');
     params.append('code_challenge', challenge);
@@ -45,7 +45,7 @@ export const getAccessToken = async (clientId: string, code: string) => {
     params.append('client_id', clientId);
     params.append('grant_type', 'authorization_code');
     params.append('code', code);
-    params.append('redirect_uri', 'http://127.0.0.1:5173');
+    params.append('redirect_uri', window.location.origin);
     params.append('code_verifier', verifier!);
 
     const result = await fetch('https://accounts.spotify.com/api/token', {

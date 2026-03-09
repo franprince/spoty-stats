@@ -14,7 +14,8 @@ const CORS_HEADERS = {
 };
 
 serve({
-    port: 3005,
+    port: process.env.PORT || 3005,
+    hostname: '0.0.0.0',
     async fetch(req) {
         const url = new URL(req.url);
 

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-03-09
+
+### Added
+- **Database Export/Import**: Functionality to export local database records to JSON and import them back, supporting data portability.
+- **Query Logging**: Implemented a database wrapper to log all SQL queries, their parameters, and execution duration for better observability.
+- **Security Layer**: Integrated Spotify Token Verification for all API endpoints to ensure data privacy and authorized access only.
+
+### Changed
+- **API Architecture**: Restructured API endpoints to enforce authentication and provide better routing for new features.
+- **Frontend Security**: Updated dashboard and data hooks to securely pass Spotify Access Tokens in all requests.
+
 ## [0.2.1] - 2026-03-09
 
 ### Fixed

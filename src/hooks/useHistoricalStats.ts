@@ -5,20 +5,26 @@ export const useHistoricalStats = (token?: string) => {
     const queryClient = useQueryClient();
 
     const statsQuery = useQuery({
-        queryKey: ['historical-stats'],
+        queryKey: ['historical-stats', token],
         queryFn: async () => {
-            const res = await fetch('/api/stats');
+            const res = await fetch('/api/stats', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },
-        refetchInterval: 30000, // Refresh every 30s instead of 10s to be less aggressive
+        refetchInterval: 30000,
+        enabled: !!token,
     });
 
     const syncMutation = useMutation({
         mutationFn: async (authToken: string) => {
             const res = await fetch('/api/sync', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authToken}`
+                },
                 body: JSON.stringify({ token: authToken })
             });
             if (!res.ok) throw new Error('Sync failed');
@@ -44,41 +50,48 @@ export const useHistoricalStats = (token?: string) => {
     };
 };
 
-export const useArtistLocalStats = (artistName: string | null) => {
+export const useArtistLocalStats = (token: string, artistName: string | null) => {
     return useQuery({
         queryKey: ['artist-local-stats', artistName],
         queryFn: async () => {
-            const result = await fetch(`/api/artist-stats?name=${encodeURIComponent(artistName!)}`);
+            const result = await fetch(`/api/artist-stats?name=${encodeURIComponent(artistName!)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
             if (!result.ok) throw new Error('Failed to fetch local artist stats');
             return result.json();
         },
-        enabled: !!artistName,
+        enabled: !!token && !!artistName,
     });
 };
 
-export const useEveryNoiseGenres = (artistId: string | null, artistName: string | null) => {
+export const useEveryNoiseGenres = (token: string, artistId: string | null, artistName: string | null) => {
     return useQuery({
         queryKey: ['everynoise-genres', artistId, artistName],
         queryFn: async () => {
-            const result = await fetch(`/api/everynoise-genres?id=${artistId}&name=${encodeURIComponent(artistName!)}`);
+            const result = await fetch(`/api/everynoise-genres?id=${artistId}&name=${encodeURIComponent(artistName!)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
             if (!result.ok) throw new Error('Failed to fetch Everynoise genres');
             return result.json();
         },
-        enabled: !!artistId && !!artistName,
+        enabled: !!token && !!artistId && !!artistName,
         staleTime: Infinity, // Genres rarely change, don't refetch on focus
     });
 };
 
-export const useHistoricalHistory = (limit: number = 100, from?: string, to?: string) => {
+export const useHistoricalHistory = (token: string, limit: number = 100, from?: string, to?: string) => {
     return useQuery({
         queryKey: ['historical-history', limit, from, to],
         queryFn: async () => {
             const params = new URLSearchParams({ limit: limit.toString() });
             if (from) params.append('from', from);
             if (to) params.append('to', to);
-            const result = await fetch(`/api/history?${params.toString()}`);
+            const result = await fetch(`/api/history?${params.toString()}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
             if (!result.ok) throw new Error('Failed to fetch historical history');
             return result.json();
         },
+        enabled: !!token,
     });
 };

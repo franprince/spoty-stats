@@ -2,11 +2,62 @@ import { Database } from 'bun:sqlite';
 
 export let db: Database;
 
+const logQuery = (sql: string, duration: number, params?: any) => {
+    const cleanSql = sql.replace(/\s+/g, ' ').trim();
+    console.log(`[DB] ${cleanSql} ${params ? `| Params: ${JSON.stringify(params)}` : ''} (${duration.toFixed(2)}ms)`);
+};
+
+// Simple wrapper to log query execution
+const wrapDatabase = (database: any): Database => {
+    const originalQuery = database.query.bind(database);
+    const originalRun = database.run.bind(database);
+
+    database.query = (sql: string) => {
+        const stmt = originalQuery(sql);
+        const originalAll = stmt.all.bind(stmt);
+        const originalGet = stmt.get.bind(stmt);
+        const originalRunStmt = stmt.run.bind(stmt);
+
+        stmt.all = (...args: any[]) => {
+            const start = performance.now();
+            const result = originalAll(...args);
+            logQuery(sql, performance.now() - start, args.length > 0 ? args : undefined);
+            return result;
+        };
+
+        stmt.get = (...args: any[]) => {
+            const start = performance.now();
+            const result = originalGet(...args);
+            logQuery(sql, performance.now() - start, args.length > 0 ? args : undefined);
+            return result;
+        };
+
+        stmt.run = (...args: any[]) => {
+            const start = performance.now();
+            const result = originalRunStmt(...args);
+            logQuery(sql, performance.now() - start, args.length > 0 ? args : undefined);
+            return result;
+        };
+
+        return stmt;
+    };
+
+    database.run = (sql: string, ...args: any[]) => {
+        const start = performance.now();
+        const result = originalRun(sql, ...args);
+        logQuery(sql, performance.now() - start, args.length > 0 ? args : undefined);
+        return result;
+    };
+
+    return database;
+};
+
 export const initDb = () => {
     if (db) return; // Already initialized
 
     const dbPath = process.env.DB_PATH || 'data/spoty.db';
-    db = new Database(dbPath);
+    const rawDb = new Database(dbPath);
+    db = wrapDatabase(rawDb);
 
     // Enable WAL mode for better concurrent performance
     db.query('PRAGMA journal_mode = WAL;').run();

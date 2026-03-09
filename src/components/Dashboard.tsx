@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { Users, Music, History, Calendar, RefreshCcw } from 'lucide-react';
+import { Users, Music, History, Calendar, RefreshCcw, Download, Upload } from 'lucide-react';
 import { useProfile, useTopTracks, useTopArtists, useRecentlyPlayed } from '../hooks/useSpotifyData';
 import { useHistoricalStats, useHistoricalHistory } from '../hooks/useHistoricalStats';
 import { TopItems } from './TopItems';
@@ -28,7 +28,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
     const { data: tracks, isLoading: tracksLoading } = useTopTracks(token, timeRange);
     const { data: artists, isLoading: artistsLoading } = useTopArtists(token, timeRange);
     const { data: recent, isLoading: recentLoading } = useRecentlyPlayed(token);
-    const { data: dbHistory, isLoading: dbHistoryLoading, isFetching: isFetchingHistory } = useHistoricalHistory(historyLimit, fromDate, toDate);
+    const { data: dbHistory, isLoading: dbHistoryLoading, isFetching: isFetchingHistory } = useHistoricalHistory(token, historyLimit, fromDate, toDate);
     const { stats } = useHistoricalStats(token);
 
     useEffect(() => {
@@ -102,6 +102,57 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
         setFromDate('');
         setToDate('');
         setHistoryLimit(100);
+    };
+
+    const handleExport = async () => {
+        try {
+            const res = await fetch('/api/export', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            const data = await res.json();
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `spoty-stats-export-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (e) {
+            console.error('Export failed:', e);
+            alert('Export failed');
+        }
+    };
+
+    const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            try {
+                const content = e.target?.result as string;
+                const data = JSON.parse(content);
+                const res = await fetch('/api/import', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                if (res.ok) {
+                    alert(`Import successful! Imported ${result.playsImported} tracks and ${result.genresImported} genres.`);
+                    window.location.reload();
+                } else {
+                    alert(`Import failed: ${result.error}`);
+                }
+            } catch (err) {
+                console.error('Import failed:', err);
+                alert('Import failed: Invalid JSON format');
+            }
+        };
+        reader.readAsText(file);
     };
 
     return (
@@ -188,11 +239,33 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                             </div>
                         </div>
 
-                        {stats && stats.total_plays > 0 && (
-                            <div className="glass-card flex-col gap-sm" style={{ marginBottom: '2rem', padding: '1.5rem', background: 'rgba(29, 185, 84, 0.1)', border: '1px solid rgba(29, 185, 84, 0.2)' }}>
-                                <h3 className="text-sm font-bold text-[#1db954] uppercase tracking-wider">Local Database Stats</h3>
-                                <div className="text-2xl font-black">{stats.total_plays.toLocaleString()} <span className="text-muted text-sm font-normal tracking-normal">total tracks analyzed</span></div>
-                                <p className="text-xs text-muted">Tracking exact play counts over the last year. Refreshing dynamically.</p>
+                        {stats && (
+                            <div className="glass-card flex-between" style={{ marginBottom: '2rem', padding: '1.5rem', background: 'rgba(29, 185, 84, 0.1)', border: '1px solid rgba(29, 185, 84, 0.2)', alignItems: 'center' }}>
+                                <div className="flex-col gap-sm">
+                                    <h3 className="text-sm font-bold text-[#1db954] uppercase tracking-wider">Local Database Status</h3>
+                                    <div className="text-2xl font-black">{stats.total_plays.toLocaleString()} <span className="text-muted text-sm font-normal tracking-normal">total tracks analyzed</span></div>
+                                    <p className="text-xs text-muted">Tracking exact play counts. Export for backup or import from other devices.</p>
+                                </div>
+                                <div className="flex-center gap-md">
+                                    <button
+                                        onClick={handleExport}
+                                        className="flex-center gap-xs px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all border border-white/10 text-xs font-bold uppercase tracking-wider"
+                                        title="Export database history to a JSON file"
+                                    >
+                                        <Download size={16} className="text-[#1db954]" />
+                                        <span>Export</span>
+                                    </button>
+                                    <label className="flex-center gap-xs px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all border border-white/10 text-xs font-bold uppercase tracking-wider cursor-pointer" title="Import history from a JSON file">
+                                        <Upload size={16} className="text-[#1db954]" />
+                                        <span>Import</span>
+                                        <input
+                                            type="file"
+                                            accept=".json"
+                                            onChange={handleImport}
+                                            style={{ display: 'none' }}
+                                        />
+                                    </label>
+                                </div>
                             </div>
                         )}
 

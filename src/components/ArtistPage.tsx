@@ -31,8 +31,8 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
     const artistName = artist?.name || '';
 
     // Market could be passed or fetched from profile, but undefined works for many cases
-    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(artistName);
-    const { data: everyNoise } = useEveryNoiseGenres(id || '', artistName);
+    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, artistName);
+    const { data: everyNoise } = useEveryNoiseGenres(token, id || '', artistName);
     const { data: topTracks } = useArtistTopTracks(token, artistName, undefined);
     const { data: albums } = useArtistAlbums(token, id || '');
 

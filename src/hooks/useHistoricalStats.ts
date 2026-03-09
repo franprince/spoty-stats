@@ -1,49 +1,47 @@
-import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 export const useHistoricalStats = (token?: string) => {
-    const [stats, setStats] = useState<{ total_plays: number, tracks: any[] } | null>(null);
-    const [loading, setLoading] = useState(false);
+    const queryClient = useQueryClient();
 
-    const fetchStats = async () => {
-        setLoading(true);
-        try {
+    const statsQuery = useQuery({
+        queryKey: ['historical-stats'],
+        queryFn: async () => {
             const res = await fetch('/api/stats');
-            if (res.ok) {
-                const data = await res.json();
-                setStats(data);
-            }
-        } catch (e) {
-            console.error('Failed to fetch historical stats:', e);
-        } finally {
-            setLoading(false);
-        }
-    };
+            if (!res.ok) throw new Error('Failed to fetch stats');
+            return res.json();
+        },
+        refetchInterval: 30000, // Refresh every 30s instead of 10s to be less aggressive
+    });
 
-    const triggerSync = async (authToken: string) => {
-        try {
-            await fetch('/api/sync', {
+    const syncMutation = useMutation({
+        mutationFn: async (authToken: string) => {
+            const res = await fetch('/api/sync', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ token: authToken })
             });
-        } catch (e) {
-            console.error('Failed to trigger sync:', e);
-        } finally {
-            fetchStats();
+            if (!res.ok) throw new Error('Sync failed');
+            return res.json();
+        },
+        onSuccess: () => {
+            // Invalidate stats and history to trigger a refresh after sync
+            queryClient.invalidateQueries({ queryKey: ['historical-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['historical-history'] });
         }
-    };
+    });
 
+    // Trigger sync once per token change, but not on every render
     useEffect(() => {
-        fetchStats();
         if (token) {
-            triggerSync(token);
+            syncMutation.mutate(token);
         }
-        const interval = setInterval(fetchStats, 10000); // refresh stats every 10s
-        return () => clearInterval(interval);
     }, [token]);
 
-    return { stats, loading };
+    return {
+        stats: statsQuery.data || null,
+        loading: statsQuery.isLoading || syncMutation.isPending
+    };
 };
 
 export const useArtistLocalStats = (artistName: string | null) => {
@@ -70,6 +68,7 @@ export const useEveryNoiseGenres = (artistId: string | null, artistName: string 
         staleTime: Infinity, // Genres rarely change, don't refetch on focus
     });
 };
+
 export const useHistoricalHistory = (limit: number = 100, from?: string, to?: string) => {
     return useQuery({
         queryKey: ['historical-history', limit, from, to],

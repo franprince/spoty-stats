@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { Users, Music, History, Calendar, RefreshCcw } from 'lucide-react';
 import { useProfile, useTopTracks, useTopArtists, useRecentlyPlayed } from '../hooks/useSpotifyData';
 import { useHistoricalStats, useHistoricalHistory } from '../hooks/useHistoricalStats';

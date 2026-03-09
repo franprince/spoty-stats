@@ -1,73 +1,58 @@
-# React + TypeScript + Vite
+# Spoty Stats 🎵
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Spoty Stats is a powerful, self-hosted web application that provides deep insights into your Spotify listening history. Unlike standard Spotify Wrapped, it maintains a persistent local database, allowing you to track your habits over years with zero data loss.
 
-Currently, two official plugins are available:
+## 🚀 Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- **Full Playback History**: Persistent tracking that goes beyond Spotify's 50-item limit.
+- **Advanced Dashboard**: Real-time stats for top tracks, artists, and recent activity.
+- **Artist Deep Dives**: Locally calculated play counts, total listening time, and genre discovery.
+- **Data Portability**: Built-in JSON Export and Import for easy backups and migrations.
+- **Privacy First**: Secure local storage with an SQLite database and Spotify token-based authentication.
+- **Developer Friendly**: Real-time DB query logging and performance monitoring.
 
-## React Compiler
+## 🛠️ Tech Stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Frontend**: React 19, TypeScript, Vite, Vanilla CSS.
+- **Backend**: Bun (High-performance JS runtime).
+- **Database**: SQLite (via `bun:sqlite`).
+- **Telemetry**: Playwright (for metadata scraping) and custom query logging.
+- **Deployment**: Zero-config VPS deployment via `coolify-adapter`.
 
-## Expanding the ESLint configuration
+## ⚙️ Setup & Development
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+### Prerequisites
+- [Bun](https://bun.sh) installed.
+- A Spotify Developer Application for Client ID/Secret.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Installation
+```bash
+bun install
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Environment Variables
+Create a `.env` file:
+```env
+VITE_SPOTIFY_CLIENT_ID=your_client_id
+VITE_SPOTIFY_CLIENT_SECRET=your_client_secret
+DB_PATH=data/spoty.db
 ```
+
+### Running Locally
+```bash
+# Start development server (frontend + backend proxy)
+bun run dev
+```
+
+### Production Build
+```bash
+bun run build
+bun run server
+```
+
+## 🔐 Security
+
+All API endpoints are protected by a Spotify Token Verification layer. Only users with a valid Spotify session and the correct permissions can access the underlying data.
+
+---
+Built with ❤️ by [franprince](https://github.com/franprince)

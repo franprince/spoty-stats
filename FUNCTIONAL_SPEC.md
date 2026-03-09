@@ -25,6 +25,15 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Infinite Scroll**: Explore full playback history beyond Spotify's live limit of 50 items.
 - **Date Filtering**: Filter history by specific date ranges.
 
-### 5. Deployment & Persistence
+### 5. Data Portability & Monitoring
+- **JSON Export**: Export full local database (playback history and artist genres) to a single JSON file.
+- **JSON Import**: Restore data from a previous export, using intelligent duplication logic (INSERT OR IGNORE).
+- **Query Logging**: Real-time console reporting of SQL query execution, including parameters and latency.
+
+### 6. Security & Privacy
+- **Token Verification**: Every API request is validated against Spotify's servers to ensure the requester is authenticated.
+- **Data Isolation**: Local data is only exposed to the authenticated user owning the current Spotify session.
+
+### 7. Deployment & Persistence
 - Optimized for VPS deployment (Coolify).
 - Automatic database path configuration for persistent storage volumes.

@@ -18,11 +18,13 @@
 - Deploys as a standard HTTP server on port 3005.
 - Provides API endpoints for data synchronization, historical analytics, and artist metadata.
 - Implements an hourly background sync job to track recent plays.
+- **Security Middleware**: Integrates `src/server/auth.ts` to verify Spotify Access Tokens on every `/api/*` request.
 
 ### 2. Database Layer (`src/server/db.ts`)
 - SQLite database stored at `data/spoty.db`.
 - WAL (Write-Ahead Logging) mode enabled for concurrency.
 - Tables: `play_history` (tracks plays uniquely by `played_at`), `artist_genres` (cache for scraped data).
+- **Query Logging Wrapper**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency.
 
 ### 3. Frontend Architecture
 - **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend.

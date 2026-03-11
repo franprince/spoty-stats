@@ -79,7 +79,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                     className="flex-col gap-xl w-full"
                 >
                     {/* Header Section */}
-                    <div className="flex-center gap-xl" style={{ justifyContent: 'flex-start', paddingBottom: '2rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                    <div className="flex-center gap-xl mobile-stack-center" style={{ justifyContent: 'flex-start', paddingBottom: '2rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
                         <img
                             src={artist.images?.[0]?.url}
                             alt={artist.name}
@@ -87,10 +87,10 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                             style={{ width: '220px', height: '220px', objectFit: 'cover', boxShadow: '0 12px 48px rgba(0,0,0,0.5)' }}
                         />
                         <div className="flex-col gap-sm">
-                            <h1 className="text-6xl font-black text-white" style={{ letterSpacing: '-0.02em', textShadow: '0 4px 12px rgba(0,0,0,0.5)' }}>
+                            <h1 className="text-6xl font-black text-white" style={{ letterSpacing: '-0.02em', textShadow: '0 4px 12px rgba(0,0,0,0.5)', textAlign: 'center' }}>
                                 {artist.name}
                             </h1>
-                            <div className="text-muted text-base flex-center gap-sm mt-3" style={{ justifyContent: 'flex-start' }}>
+                            <div className="text-muted text-base flex-center gap-sm mt-3 flex-wrap" style={{ justifyContent: 'center' }}>
                                 <span className="badge bg-black bg-opacity-40 border border-zinc-700 text-white" style={{ padding: '0.5em 1.2em', fontSize: '0.9rem' }}>
                                     {artist.followers?.total?.toLocaleString() ?? '0'} followers
                                 </span>
@@ -103,7 +103,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
 
                     <div className="flex-col gap-xl">
                         {/* Stats Grid */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '2rem', marginBottom: '3rem' }}>
+                        <div className="artist-stats-grid" style={{ marginBottom: '3rem' }}>
                             <div className="glass-card flex-col gap-xs" style={{ padding: '1.5rem', background: 'rgba(29, 185, 84, 0.05)', borderColor: 'rgba(29, 185, 84, 0.2)' }}>
                                 <div className="text-2xl font-bold text-[#1db954]">
                                     {loadingStats ? '...' : (localStats?.total_plays ? `${localStats.total_plays}x` : '0x')}
@@ -163,7 +163,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                         <div className="flex-col gap-md" style={{ marginBottom: '4rem' }}>
                             <div className="flex-between">
                                 <h3 className="text-2xl font-bold text-white">Top Tracks</h3>
-                                <div className="flex-center gap-sm">
+                                <div className="flex-center gap-sm hide-on-mobile">
                                     <button onClick={() => handleScroll(tracksScrollRef, 'left')} className="scroll-btn">
                                         <ChevronLeft size={20} className="text-white" />
                                     </button>
@@ -190,7 +190,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                         <div className="flex-col gap-md mb-8">
                             <div className="flex-between">
                                 <h3 className="text-2xl font-bold text-white">Top Albums</h3>
-                                <div className="flex-center gap-sm">
+                                <div className="flex-center gap-sm hide-on-mobile">
                                     <button onClick={() => handleScroll(albumsScrollRef, 'left')} className="scroll-btn">
                                         <ChevronLeft size={20} className="text-white" />
                                     </button>

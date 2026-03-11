@@ -63,38 +63,50 @@ describe('UserCard', () => {
         expect(mockNavigate).toHaveBeenCalledWith('/dashboard');
     });
 
-    it('opens and closes mobile menu', async () => {
+    it('opens and closes mobile menu', () => {
         render(
             <MemoryRouter>
                 <UserCard profile={mockProfile} onLogout={mockOnLogout} />
             </MemoryRouter>
         );
 
-        // Hamburger button has the Menu icon, which is not easily searchable by text.
-        // But it has the class 'show-on-mobile'. Let's find it by role or aria-label if I had one.
-        // Since I didn't add an aria-label, I'll search for the button that contains the Menu icon.
-        // Actually, I'll find all buttons and pick the one that is the toggle.
         const buttons = screen.getAllByRole('button');
         const toggleButton = buttons.find(b => b.classList.contains('show-on-mobile'));
         
         expect(toggleButton).toBeDefined();
         
-        // Mobile menu should not be in the DOM initially because of AnimatePresence and conditional rendering
-        expect(screen.queryByText('Navigation')).not.toBeInTheDocument();
+        // Mobile menu should not be in the DOM initially
+        expect(screen.queryByText('Menu')).not.toBeInTheDocument();
 
         // Open menu
         fireEvent.click(toggleButton!);
-        expect(screen.getByText('Navigation')).toBeInTheDocument();
+        expect(screen.getByText('Menu')).toBeInTheDocument();
 
         // Close menu with X button
-        // The X button is inside the overlay
-        const overlay = document.querySelector('.mobile-menu-overlay');
-        const closeButton = within(overlay as HTMLElement).getAllByRole('button').find(b => b.querySelector('svg')?.classList.contains('lucide-x'));
+        const drawer = document.querySelector('.drawer-content');
+        const closeButton = within(drawer as HTMLElement).getAllByRole('button').find(b => b.querySelector('svg')?.classList.contains('lucide-x'));
         
         if (closeButton) {
             fireEvent.click(closeButton);
-            expect(screen.queryByText('Navigation')).not.toBeInTheDocument();
+            expect(screen.queryByText('Menu')).not.toBeInTheDocument();
         }
+    });
+
+    it('closes mobile menu when backdrop is clicked', () => {
+        render(
+            <MemoryRouter>
+                <UserCard profile={mockProfile} onLogout={mockOnLogout} />
+            </MemoryRouter>
+        );
+
+        const toggleButton = screen.getAllByRole('button').find(b => b.classList.contains('show-on-mobile'));
+        fireEvent.click(toggleButton!);
+        
+        const backdrop = document.querySelector('.drawer-backdrop');
+        expect(backdrop).toBeInTheDocument();
+        
+        fireEvent.click(backdrop!);
+        expect(screen.queryByText('Menu')).not.toBeInTheDocument();
     });
 
     it('calls onLogout when logout button is clicked in mobile menu', () => {
@@ -109,9 +121,9 @@ describe('UserCard', () => {
         
         fireEvent.click(toggleButton!);
         
-        const overlay = document.querySelector('.mobile-menu-overlay');
-        expect(overlay).toBeInTheDocument();
-        const logoutButton = within(overlay as HTMLElement).getByText('Logout');
+        const drawer = document.querySelector('.drawer-content');
+        expect(drawer).toBeInTheDocument();
+        const logoutButton = within(drawer as HTMLElement).getByText('Logout');
         fireEvent.click(logoutButton);
         
         expect(mockOnLogout).toHaveBeenCalled();

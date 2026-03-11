@@ -31,10 +31,11 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: 'easeOut' }}
-            className="w-full relative z-50 flex-between user-card-header"
+            className="w-full relative flex-between user-card-header"
             style={{
                 position: 'sticky',
                 top: 0,
+                zIndex: 1000,
                 background: 'rgba(9, 9, 11, 0.75)',
                 backdropFilter: 'blur(24px)',
                 WebkitBackdropFilter: 'blur(24px)',
@@ -148,60 +149,78 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                 <Menu size={24} />
             </button>
 
-            {/* Mobile Menu Overlay */}
+            {/* Mobile Menu Drawer */}
             <AnimatePresence>
                 {isMenuOpen && (
-                    <motion.div
-                        initial={{ opacity: 0, x: '100%' }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: '100%' }}
-                        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                        className="mobile-menu-overlay"
-                    >
-                        <div className="flex-between w-full" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                            <div className="flex-center gap-sm">
-                                <User size={20} className="text-[#1db954]" />
-                                <span className="font-bold">Navigation</span>
-                            </div>
-                            <button onClick={closeMenu} className="scroll-btn" style={{ border: 'none', background: 'transparent' }}>
-                                <X size={24} />
-                            </button>
-                        </div>
+                    <>
+                        {/* Backdrop */}
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={closeMenu}
+                            className="drawer-backdrop"
+                        />
                         
-                        <div className="flex-col gap-lg px-6 py-10" style={{ flex: 1, justifyContent: 'center' }}>
-                            {navLinks.map((link) => (
+                        {/* Drawer Content */}
+                        <motion.div
+                            initial={{ x: '100%' }}
+                            animate={{ x: 0 }}
+                            exit={{ x: '100%' }}
+                            transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                            className="drawer-content"
+                        >
+                            <div className="flex-between w-full" style={{ padding: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                                <div className="flex-center gap-sm">
+                                    <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--primary-faint)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                        <User size={20} className="text-[#1db954]" />
+                                    </div>
+                                    <span className="font-bold text-lg">Menu</span>
+                                </div>
+                                <button onClick={closeMenu} className="scroll-btn" style={{ border: 'none', background: 'rgba(255,255,255,0.05)' }}>
+                                    <X size={20} />
+                                </button>
+                            </div>
+                            
+                            <div className="flex-col gap-md px-4 py-8" style={{ flex: 1 }}>
+                                {navLinks.map((link) => (
+                                    <motion.button
+                                        key={link.id}
+                                        whileTap={{ scale: 0.98 }}
+                                        onClick={() => {
+                                            navigate(link.id);
+                                            closeMenu();
+                                        }}
+                                        className={`drawer-link ${location.pathname === link.id ? 'active' : ''}`}
+                                    >
+                                        <span className="label">{link.label}</span>
+                                        {location.pathname === link.id && <div className="active-dot" />}
+                                    </motion.button>
+                                ))}
+                                
+                                <div style={{ height: '1px', background: 'rgba(255,255,255,0.05)', margin: '1rem 0' }} />
+                                
                                 <motion.button
-                                    key={link.id}
-                                    whileTap={{ scale: 0.95 }}
+                                    whileTap={{ scale: 0.98 }}
                                     onClick={() => {
-                                        navigate(link.id);
+                                        onLogout();
                                         closeMenu();
                                     }}
-                                    className={`nav-link text-3xl ${location.pathname === link.id ? 'active' : ''}`}
-                                    style={{ textAlign: 'left', width: 'fit-content' }}
+                                    className="drawer-link"
+                                    style={{ color: '#ff4444' }}
                                 >
-                                    {link.label}
+                                    <LogOut size={20} />
+                                    <span className="label">Logout</span>
                                 </motion.button>
-                            ))}
-                            
-                            <motion.button
-                                whileTap={{ scale: 0.95 }}
-                                onClick={() => {
-                                    onLogout();
-                                    closeMenu();
-                                }}
-                                className="nav-link text-3xl flex-center gap-md"
-                                style={{ textAlign: 'left', width: 'fit-content', color: '#ff4444' }}
-                            >
-                                <LogOut size={32} />
-                                Logout
-                            </motion.button>
-                        </div>
+                            </div>
 
-                        <div className="p-10 mt-auto text-center">
-                            <p className="text-muted text-xs uppercase tracking-widest font-black">Spoty Stats Premium</p>
-                        </div>
-                    </motion.div>
+                            <div className="p-8 text-center mt-auto">
+                                <p className="text-muted" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.2rem', fontWeight: 900 }}>
+                                    Spoty Stats Premium
+                                </p>
+                            </div>
+                        </motion.div>
+                    </>
                 )}
             </AnimatePresence>
 

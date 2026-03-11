@@ -124,14 +124,17 @@ coolifyServe({
 
                 // -- HOURLY ACTIVITY --
                 if (req.method === 'GET' && url.pathname === '/api/activity-hourly') {
+                    const tz = url.searchParams.get('tz') || '+00:00';
+                    const modifier = tz.startsWith('-') || tz.startsWith('+') ? `${tz} hours` : '+0 hours';
+
                     const activity = db.query(`
                         SELECT 
-                            CAST(strftime('%H', played_at) AS INTEGER) as hour,
+                            CAST(strftime('%H', played_at, $modifier) AS INTEGER) as hour,
                             COUNT(*) as count
                         FROM play_history
                         GROUP BY hour
                         ORDER BY hour ASC
-                    `).all();
+                    `).all({ $modifier: modifier });
                     
                     // Fill in missing hours with 0
                     const fullActivity = Array.from({ length: 24 }, (_, i) => {
@@ -144,13 +147,16 @@ coolifyServe({
 
                 // -- STOP ACTIVITY (Gaps > 7 mins) --
                 if (req.method === 'GET' && url.pathname === '/api/activity-stops') {
+                    const tz = url.searchParams.get('tz') || '+00:00';
+                    const modifier = tz.startsWith('-') || tz.startsWith('+') ? `${tz} hours` : '+0 hours';
+
                     const stops = db.query(`
                         SELECT 
                             hour, 
                             COUNT(*) as count 
                         FROM (
                             SELECT 
-                                CAST(strftime('%H', played_at) AS INTEGER) as hour,
+                                CAST(strftime('%H', played_at, $modifier) AS INTEGER) as hour,
                                 (julianday(played_at) - julianday(prev_played_at)) * 24 * 60 as gap_minutes
                             FROM (
                                 SELECT 
@@ -163,7 +169,7 @@ coolifyServe({
                         WHERE gap_minutes > 7
                         GROUP BY hour
                         ORDER BY hour ASC
-                    `).all();
+                    `).all({ $modifier: modifier });
 
                     const fullStops = Array.from({ length: 24 }, (_, i) => {
                         const existing = (stops as any[]).find(s => s.hour === i);
@@ -176,14 +182,17 @@ coolifyServe({
                 // -- DAILY TIMELINE (Playing vs Stopped) --
                 if (req.method === 'GET' && url.pathname === '/api/daily-timeline') {
                     const dateStr = url.searchParams.get('date');
+                    const tz = url.searchParams.get('tz') || '+00:00';
+                    const modifier = tz.startsWith('-') || tz.startsWith('+') ? `${tz} hours` : '+0 hours';
+
                     if (!dateStr) return new Response('Date parameter is required', { status: 400 });
 
                     const plays = db.query(`
                         SELECT played_at, track_name, artist_names 
                         FROM play_history 
-                        WHERE date(played_at) = date($date)
+                        WHERE date(played_at, $modifier) = date($date)
                         ORDER BY played_at ASC
-                    `).all({ $date: dateStr }) as { played_at: string, track_name: string, artist_names: string }[];
+                    `).all({ $date: dateStr, $modifier: modifier }) as { played_at: string, track_name: string, artist_names: string }[];
 
                     if (plays.length === 0) {
                         return jsonResponse(Array.from({ length: 288 }, (_, i) => ({
@@ -218,7 +227,12 @@ coolifyServe({
                     });
                     if (currentSession) sessions.push(currentSession);
 
-                    const dayStart = new Date(`${dateStr}T00:00:00Z`).getTime();
+                    // dayStart should be the UTC timestamp of the start of that day in the user's timezone
+                    // Using "YYYY-MM-DDTHH:mm:ssZ" format for direct UTC, but we need local 00:00
+                    // If date is "2024-03-11" and tz is "-03", day started at "2024-03-11T03:00:00Z"
+                    const tzNum = parseInt(tz);
+                    const dayStart = new Date(`${dateStr}T00:00:00Z`).getTime() - (tzNum * 60 * 60 * 1000);
+
                     const timeline = Array.from({ length: 288 }, (_, i) => {
                         const intervalTime = dayStart + i * 5 * 60 * 1000;
                         const session = sessions.find(s => intervalTime >= s.start && intervalTime < s.end);

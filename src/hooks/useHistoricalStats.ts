@@ -96,11 +96,32 @@ export const useHistoricalHistory = (token: string, limit: number = 100, from?: 
     });
 };
 
+const getTimezoneOffset = (tzName: string) => {
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tzName,
+            timeZoneName: 'longOffset'
+        }).formatToParts(new Date());
+        
+        const offsetPart = parts.find(p => p.type === 'timeZoneName')?.value;
+        if (!offsetPart) return '+0';
+        
+        // offsetPart is like "GMT-03:00" or "GMT+05:30"
+        const match = offsetPart.match(/[+-]\d+/);
+        return match ? match[0] : '+0';
+    } catch (e) {
+        return '+0';
+    }
+};
+
 export const useActivityStats = (token: string) => {
+    const { settings } = useSettings(token);
+    const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+
     return useQuery({
-        queryKey: ['activity-hourly', token],
+        queryKey: ['activity-hourly', token, tzOffset],
         queryFn: async () => {
-            const result = await fetch('/api/activity-hourly', {
+            const result = await fetch(`/api/activity-hourly?tz=${encodeURIComponent(tzOffset)}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (!result.ok) throw new Error('Failed to fetch activity stats');
@@ -111,10 +132,13 @@ export const useActivityStats = (token: string) => {
 };
 
 export const useStopStats = (token: string) => {
+    const { settings } = useSettings(token);
+    const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+
     return useQuery({
-        queryKey: ['activity-stops', token],
+        queryKey: ['activity-stops', token, tzOffset],
         queryFn: async () => {
-            const result = await fetch('/api/activity-stops', {
+            const result = await fetch(`/api/activity-stops?tz=${encodeURIComponent(tzOffset)}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (!result.ok) throw new Error('Failed to fetch stop stats');
@@ -124,10 +148,13 @@ export const useStopStats = (token: string) => {
     });
 };
 export const useDailyTimeline = (token: string, date: string) => {
+    const { settings } = useSettings(token);
+    const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+
     return useQuery({
-        queryKey: ['daily-timeline', token, date],
+        queryKey: ['daily-timeline', token, date, tzOffset],
         queryFn: async () => {
-            const result = await fetch(`/api/daily-timeline?date=${date}`, {
+            const result = await fetch(`/api/daily-timeline?date=${date}&tz=${encodeURIComponent(tzOffset)}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (!result.ok) throw new Error('Failed to fetch daily timeline');

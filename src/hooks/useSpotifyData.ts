@@ -1,5 +1,6 @@
 import { useQuery, useQueries } from '@tanstack/react-query';
-import { fetchProfile, fetchTopItems, fetchRecentlyPlayed, fetchArtistTopTracks, fetchArtistAlbums, fetchArtist, fetchArtists } from '../api/spotify';
+import { fetchProfile, fetchTopItems, fetchRecentlyPlayed, fetchArtistTopTracks, fetchArtistAlbums, fetchArtist } from '../api/spotify';
+
 
 export const useProfile = (token: string | null) => {
     return useQuery({
@@ -20,34 +21,7 @@ export const useTopTracks = (token: string | null, timeRange: 'long_term' | 'med
 export const useTopArtists = (token: string | null, timeRange: 'long_term' | 'medium_term' | 'short_term' = 'long_term') => {
     return useQuery({
         queryKey: ['top-artists', token, timeRange],
-        queryFn: async () => {
-            const topArtists = await fetchTopItems(token!, 'artists', timeRange);
-            const artistIds = topArtists.items.map((a: any) => a.id);
-            
-            if (artistIds.length > 0) {
-                try {
-                    const fullArtists = await fetchArtists(token!, artistIds);
-                    const artistMap = new Map((fullArtists.artists as any[]).map((a: any) => [a.id, a]));
-                    
-                    topArtists.items = topArtists.items.map((item: any) => {
-                        const fullData = artistMap.get(item.id);
-                        if (fullData) {
-                            return {
-                                ...item,
-                                followers: fullData.followers,
-                                images: fullData.images, 
-                                popularity: fullData.popularity
-                            };
-                        }
-                        return item;
-                    });
-                } catch (e) {
-                    console.error('Failed to augment top artists with full data', e);
-                }
-            }
-            
-            return topArtists;
-        },
+        queryFn: () => fetchTopItems(token!, 'artists', timeRange),
         enabled: !!token,
     });
 };

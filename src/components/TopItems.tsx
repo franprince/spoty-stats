@@ -60,9 +60,9 @@ export const TopItems = forwardRef<TopItemsHandle, TopItemsProps>(({ items, type
                                     {item.artists?.[0]?.name}
                                 </p>
                             )}
-                            {type === 'artists' && (
+                            {type === 'artists' && item.followers?.total != null && (
                                 <p className="text-xs text-[#1db954] font-medium truncate mt-1" style={{ width: '100%' }}>
-                                    {item.followers?.total?.toLocaleString() ?? '0'} followers
+                                    {item.followers.total.toLocaleString()} followers
                                 </p>
                             )}
                         </div>

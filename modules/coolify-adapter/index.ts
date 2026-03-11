@@ -63,6 +63,14 @@ export function coolifyServe<T = undefined, R extends string = never>(options: C
                 if (await file.exists()) {
                     return new Response(file);
                 }
+
+                // SPA Fallback: If not an API request and file doesn't exist, serve index.html
+                if (!url.pathname.startsWith('/api/')) {
+                    const indexFile = Bun.file(join(process.cwd(), staticDir, "index.html"));
+                    if (await indexFile.exists()) {
+                        return new Response(indexFile);
+                    }
+                }
             }
 
             // 2. Fallback to the provided fetch handler

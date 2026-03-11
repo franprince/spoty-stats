@@ -66,6 +66,17 @@ export const fetchArtist = async (token: string, artistId: string) => {
     return result.json();
 };
 
+export const fetchArtists = async (token: string, artistIds: string[]) => {
+    if (artistIds.length === 0) return { artists: [] };
+    const params = new URLSearchParams({ ids: artistIds.join(',') });
+    const result = await fetch(`${BASE_URL}/artists?${params.toString()}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!result.ok) throw new Error(`Failed to fetch bulk artists: ${result.status}`);
+    return result.json();
+};
+
 export const fetchArtistAlbums = async (token: string, artistId: string, limit: number = 10) => {
     const params = new URLSearchParams({ include_groups: 'album,single', limit: limit.toString() });
     const result = await fetch(`${BASE_URL}/artists/${artistId}/albums?${params.toString()}`, {

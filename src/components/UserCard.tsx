@@ -112,10 +112,32 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                         style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
                     >
                         <User size={14} style={{ opacity: 0.7 }} />
-                        <span>{profile.followers?.total.toLocaleString()} followers</span>
+                        <span>{profile.followers?.total?.toLocaleString() || 0} followers</span>
                     </div>
                 </div>
             </div>
+
+            {/* Navigation Links */}
+            <nav className="flex-center gap-md">
+                <button
+                    onClick={() => navigate('/dashboard')}
+                    className={`nav-link ${location.pathname === '/dashboard' ? 'active' : ''}`}
+                >
+                    Dashboard
+                </button>
+                <button
+                    onClick={() => navigate('/activity')}
+                    className={`nav-link ${location.pathname === '/activity' ? 'active' : ''}`}
+                >
+                    Activity
+                </button>
+                <button
+                    onClick={() => navigate('/tools')}
+                    className={`nav-link ${location.pathname === '/tools' ? 'active' : ''}`}
+                >
+                    Tools
+                </button>
+            </nav>
 
             {/* Actions */}
             <div className="flex-center">

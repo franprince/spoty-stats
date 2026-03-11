@@ -92,7 +92,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                             </h1>
                             <div className="text-muted text-base flex-center gap-sm mt-3" style={{ justifyContent: 'flex-start' }}>
                                 <span className="badge bg-black bg-opacity-40 border border-zinc-700 text-white" style={{ padding: '0.5em 1.2em', fontSize: '0.9rem' }}>
-                                    {artist.followers?.total?.toLocaleString() || 0} followers
+                                    {artist.followers?.total?.toLocaleString() ?? '0'} followers
                                 </span>
                                 <span className="badge bg-black bg-opacity-40 border border-zinc-700 text-white" style={{ padding: '0.5em 1.2em', fontSize: '0.9rem' }}>
                                     Popularity: {artist.popularity ? `${(artist.popularity / 10).toFixed(1)}` : '0.0'}/10

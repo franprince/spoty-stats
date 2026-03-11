@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { History, Calendar, RefreshCcw, Download, Upload } from 'lucide-react';
+import { History, RefreshCcw, Download, Upload, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRecentlyPlayed } from '../hooks/useSpotifyData';
 import { useHistoricalStats, useHistoricalHistory, useActivityStats, useStopStats, useDailyTimeline } from '../hooks/useHistoricalStats';
 import { RecentActivity } from './RecentActivity';
@@ -12,9 +12,51 @@ interface ActivityPageProps {
 
 export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const [historyLimit, setHistoryLimit] = useState(100);
-    const [fromDate, setFromDate] = useState<string>('');
-    const [toDate, setToDate] = useState<string>('');
+    const [rangeDays, setRangeDays] = useState<number>(0); // 0 = Lifetime, 1 = 1D, etc.
+    const [navigationOffset, setNavigationOffset] = useState(0); // 0 = current, 1 = previous, etc.
     const [timelineDate, setTimelineDate] = useState(new Date().toISOString().split('T')[0]);
+
+    // Calculate fromDate and toDate based on navigationOffset and rangeDays
+    const { fromDate, toDate } = useMemo(() => {
+        if (!rangeDays) return { fromDate: '', toDate: '' };
+        
+        const now = new Date();
+        // Create a ref date at 00:00:00 local time
+        const refDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        
+        const from = new Date(refDate);
+        const to = new Date(refDate);
+
+        if (rangeDays === 1) { // 1 Day
+            from.setDate(refDate.getDate() - navigationOffset);
+            to.setDate(refDate.getDate() - navigationOffset);
+            to.setHours(23, 59, 59, 999);
+        } else if (rangeDays === 7) { // 1 Week
+            // Start of current week (Monday)
+            const day = refDate.getDay();
+            const diff = refDate.getDate() - day + (day === 0 ? -6 : 1);
+            from.setDate(diff - (7 * navigationOffset));
+            to.setDate(from.getDate() + 6);
+            to.setHours(23, 59, 59, 999);
+        } else if (rangeDays === 30) { // 1 Month
+            from.setFullYear(refDate.getFullYear(), refDate.getMonth() - navigationOffset, 1);
+            to.setFullYear(from.getFullYear(), from.getMonth() + 1, 0);
+            to.setHours(23, 59, 59, 999);
+        } else if (rangeDays === 365) { // 1 Year
+            from.setFullYear(refDate.getFullYear() - navigationOffset, 0, 1);
+            to.setFullYear(from.getFullYear(), 11, 31);
+            to.setHours(23, 59, 59, 999);
+        } else {
+            return { fromDate: '', toDate: '' };
+        }
+
+        return {
+            fromDate: from.toISOString(), // Keep full ISO for better precision
+            toDate: to.toISOString()
+        };
+    }, [rangeDays, navigationOffset]);
+
+
 
     const observerTarget = useRef<HTMLDivElement>(null);
 
@@ -84,29 +126,45 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         { label: 'Lifetime', value: 0 },
     ];
 
-    const activeRange = useMemo(() => {
-        if (!fromDate) return 'Lifetime';
-        const diff = (new Date().getTime() - new Date(fromDate).getTime()) / (1000 * 60 * 60 * 24);
-        const match = uniqueRanges.find(r => Math.abs(r.value - diff) < 1);
-        return match ? match.label : 'Custom';
-    }, [fromDate]);
+
+
+    const formatRangeLabel = () => {
+        if (rangeDays === 0) return 'Lifetime';
+        const from = new Date(fromDate);
+        if (rangeDays === 1) {
+            return navigationOffset === 0 ? 'Today' : navigationOffset === 1 ? 'Yesterday' : from.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+        if (rangeDays === 7) {
+            const to = new Date(toDate);
+            return `${from.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - ${to.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+        }
+        if (rangeDays === 30) {
+            return from.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+        }
+        if (rangeDays === 365) {
+            return from.getFullYear().toString();
+        }
+        return 'Custom';
+    };
 
     const handleRangeChange = (days: number) => {
-        if (days === 0) {
-            setFromDate('');
-        } else {
-            const date = new Date();
-            date.setDate(date.getDate() - days);
-            setFromDate(date.toISOString().split('T')[0]);
-        }
+        setRangeDays(days);
+        setNavigationOffset(0);
         setHistoryLimit(100);
     };
 
-    const resetFilters = () => {
-        setFromDate('');
-        setToDate('');
+    const navigateTime = (direction: 'prev' | 'next') => {
+        setNavigationOffset(prev => direction === 'prev' ? prev + 1 : Math.max(0, prev - 1));
         setHistoryLimit(100);
     };
+
+    const activeRange = useMemo(() => {
+        const match = uniqueRanges.find(r => r.value === rangeDays);
+        return match ? match.label : 'Custom';
+    }, [rangeDays]);
+
+
+
 
     const handleExport = async () => {
         try {
@@ -217,12 +275,11 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                             <div className="text-center py-12">Loading activity history...</div>
                         ) : (
                             <div className="flex flex-col gap-xl">
-                                <div className="flex flex-wrap items-center justify-between gap-md mb-4 mt-8 border-b border-white/5 pb-8">
+                                <div className="flex flex-col gap-md mb-4 mt-8 border-b border-white/5 pb-8">
                                     <h3 className="text-2xl font-black">Listening History</h3>
                                     
-                                    {/* Range Selectors & Date Picker */}
-                                    <div className="flex items-center gap-md" style={{ maxWidth: '100%', overflowX: 'auto', paddingBottom: '0.5rem', WebkitOverflowScrolling: 'touch' }}>
-                                        <div className="range-switcher" style={{ flexShrink: 0 }}>
+                                    <div className="range-container">
+                                        <div className="range-switcher">
                                             {uniqueRanges.map(range => (
                                                 <button
                                                     key={range.label}
@@ -232,35 +289,41 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                                                     {range.label}
                                                 </button>
                                             ))}
-                                            
-                                            <div className="range-divider" />
-                                            
-                                            <div className="flex items-center gap-xs px-2">
-                                                <Calendar size={12} className="text-[#1db954] opacity-50" />
-                                                <input
-                                                    type="date"
-                                                    value={fromDate}
-                                                    onChange={(e) => setFromDate(e.target.value)}
-                                                    className="date-input-custom"
-                                                />
-                                                <span className="text-white/20 text-[10px]">—</span>
-                                                <input
-                                                    type="date"
-                                                    value={toDate}
-                                                    onChange={(e) => setToDate(e.target.value)}
-                                                    className="date-input-custom"
-                                                />
-                                                {(fromDate || toDate) && (
-                                                    <button
-                                                        onClick={resetFilters}
-                                                        className="ml-1 p-1 hover:bg-white/10 rounded-md text-[#1db954] transition-colors"
-                                                        title="Reset Filters"
-                                                    >
-                                                        <RefreshCcw size={12} />
-                                                    </button>
-                                                )}
-                                            </div>
                                         </div>
+
+                                            {rangeDays !== 0 && (
+                                                <div className="range-switcher" style={{ padding: '0.2rem 0.6rem', border: '1px solid rgba(255,255,255,0.05)', background: 'rgba(255,255,255,0.03)', borderRadius: '999px' }}>
+                                                    <div className="flex items-center gap-md px-1">
+                                                        <button 
+                                                            onClick={() => navigateTime('prev')}
+                                                            className="hover:text-white transition-all active:scale-90"
+                                                            style={{ background: 'transparent', border: 'none', color: '#fff', padding: '0.25rem', cursor: 'pointer', display: 'flex' }}
+                                                            title="Previous Period"
+                                                        >
+                                                            <ChevronLeft size={16} strokeWidth={2.5} />
+                                                        </button>
+                                                        
+                                                        <div className="flex flex-col items-center min-w-[100px] select-none">
+                                                            <span style={{ fontSize: '9px', fontWeight: 800, color: 'rgba(255,255,255,0.2)', textTransform: 'uppercase', letterSpacing: '0.1em', lineHeight: 1, marginBottom: '2px' }}>
+                                                                Viewing Period
+                                                            </span>
+                                                            <span style={{ fontSize: '11px', fontWeight: 800, color: 'rgba(255,255,255,0.8)', textTransform: 'uppercase', letterSpacing: '0.05em', lineHeight: 1 }}>
+                                                                {formatRangeLabel()}
+                                                            </span>
+                                                        </div>
+
+                                                        <button 
+                                                            onClick={() => navigateTime('next')}
+                                                            disabled={navigationOffset === 0}
+                                                            className="hover:text-white transition-all active:scale-90 disabled:opacity-20 disabled:cursor-not-allowed"
+                                                            style={{ background: 'transparent', border: 'none', color: '#fff', padding: '0.25rem', cursor: 'pointer', display: 'flex' }}
+                                                            title="Next Period"
+                                                        >
+                                                            <ChevronRight size={16} strokeWidth={2.5} />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
                                     </div>
                                 </div>
 

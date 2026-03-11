@@ -27,7 +27,7 @@ export const ActivityRhythmGraph: React.FC<ActivityRhythmGraphProps> = ({ data }
     const maxCount = Math.max(...data.map(d => d.count), 1);
 
     return (
-        <div className="glass-card" style={{ padding: '1.5rem', flex: 1, minWidth: '300px' }}>
+        <div className="glass-card" style={{ padding: '1.25rem', flex: 1, minWidth: 'min(100%, 280px)' }}>
             <div className="flex-center gap-md" style={{ justifyContent: 'flex-start', marginBottom: '1rem' }}>
                 <div className="p-1.5 rounded-lg bg-[#1db954]/10">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1db954" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

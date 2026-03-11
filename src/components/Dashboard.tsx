@@ -58,7 +58,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                                     <Music className="text-[#1db954] w-6 h-6" />
                                     <h2 className="text-3xl font-bold">Top Tracks</h2>
                                 </div>
-                                <div className="flex-between gap-sm">
+                                <div className="flex-between gap-sm hide-on-mobile">
                                     <button onClick={() => tracksRef.current?.scrollLeft()} className="scroll-btn" style={{ width: '36px', height: '36px' }}>
                                         <ChevronLeft size={20} className="text-white" />
                                     </button>
@@ -82,7 +82,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                                     <Users className="text-[#1db954] w-6 h-6" />
                                     <h2 className="text-3xl font-bold">Top Artists</h2>
                                 </div>
-                                <div className="flex-between gap-sm">
+                                <div className="flex-between gap-sm hide-on-mobile">
                                     <button onClick={() => artistsRef.current?.scrollLeft()} className="scroll-btn" style={{ width: '36px', height: '36px' }}>
                                         <ChevronLeft size={20} className="text-white" />
                                     </button>

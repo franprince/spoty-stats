@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Wrench, Info } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import DiscographyMaker from './tools/DiscographyMaker';
 
 interface ToolsPageProps {

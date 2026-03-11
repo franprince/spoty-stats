@@ -184,7 +184,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                         </div>
 
                         {stats && (
-                            <div className="glass-card flex-between" style={{ padding: '1.5rem', background: 'rgba(29, 185, 84, 0.1)', border: '1px solid rgba(29, 185, 84, 0.2)', alignItems: 'center' }}>
+                            <div className="glass-card flex-between mobile-stack" style={{ padding: '1.5rem', background: 'rgba(29, 185, 84, 0.1)', border: '1px solid rgba(29, 185, 84, 0.2)', alignItems: 'center', gap: '1rem' }}>
                                 <div className="flex-col gap-sm">
                                     <h3 className="text-sm font-bold text-[#1db954] uppercase tracking-wider">Local Database Status</h3>
                                     <div className="text-2xl font-black">{stats.total_plays.toLocaleString()} <span className="text-muted text-sm font-normal tracking-normal">total tracks analyzed</span></div>
@@ -221,8 +221,8 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                                     <h3 className="text-2xl font-black">Listening History</h3>
                                     
                                     {/* Range Selectors & Date Picker */}
-                                    <div className="flex flex-wrap items-center gap-md">
-                                        <div className="range-switcher">
+                                    <div className="flex items-center gap-md" style={{ maxWidth: '100%', overflowX: 'auto', paddingBottom: '0.5rem', WebkitOverflowScrolling: 'touch' }}>
+                                        <div className="range-switcher" style={{ flexShrink: 0 }}>
                                             {uniqueRanges.map(range => (
                                                 <button
                                                     key={range.label}

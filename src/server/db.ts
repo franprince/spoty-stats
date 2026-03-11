@@ -83,5 +83,23 @@ export const initDb = () => {
         )
     `);
 
+    // Add table for tools playlists
+    db.run(`
+        CREATE TABLE IF NOT EXISTS playlists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            url TEXT NOT NULL,
+            owner_id TEXT NOT NULL
+        )
+    `);
+
+    // Add table for per-user settings
+    db.run(`
+        CREATE TABLE IF NOT EXISTS user_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+    `);
+
     console.log(`Database initialized at ${dbPath}`);
 };

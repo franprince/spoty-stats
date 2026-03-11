@@ -2,7 +2,9 @@ import { useSpotifyAuth } from './hooks/useSpotifyAuth';
 import { useProfile } from './hooks/useSpotifyData';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
+import { ActivityPage } from './components/ActivityPage';
 import { ProfilePage } from './components/ProfilePage';
+import { ToolsPage } from './components/ToolsPage';
 import { ArtistPage } from './components/ArtistPage';
 import { UserCard } from './components/UserCard';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -16,6 +18,8 @@ const AuthenticatedApp = ({ token, logout }: { token: string, logout: () => void
       <UserCard profile={profile} onLogout={logout} />
       <Routes>
         <Route path="/dashboard" element={<Dashboard onLogout={logout} token={token} />} />
+        <Route path="/activity" element={<ActivityPage token={token} />} />
+        <Route path="/tools" element={<ToolsPage token={token} />} />
         <Route path="/profile" element={<ProfilePage token={token} />} />
         <Route path="/artist/:id" element={<ArtistPage token={token} />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

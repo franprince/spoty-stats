@@ -37,20 +37,20 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({ items }) => {
             {Object.entries(groupedItems).map(([dateLabel, dateItems], groupIndex) => (
                 <div key={dateLabel} className="flex-col gap-sm">
                     {/* Date Section Header */}
-                    <div className="flex-between" style={{ paddingBottom: '0.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                    <div id={`date-${dateLabel.replace(/\s+/g, '-')}`} className="flex-between sticky-date-header">
                         <span className="text-sm font-bold text-muted">{dateLabel}</span>
                     </div>
 
                     {/* Minimalist Flat List */}
-                    <div className="flex-col">
+                    <div className="flex-col gap-xs">
                         {(dateItems as typeof items).map((item, itemIndex) => (
                             <motion.div
                                 key={`${item.track.id}-${item.played_at}`}
                                 initial={{ opacity: 0, x: -5 }}
                                 animate={{ opacity: 1, x: 0 }}
                                 transition={{ delay: (groupIndex * 0.1) + (itemIndex * 0.02) }}
-                                className="flex-between group interactive hover:bg-white/5 transition-colors"
-                                style={{ padding: '0.75rem 0.5rem', borderRadius: '8px' }}
+                                className="flex-between group interactive hover:bg-white/5 transition-colors border border-transparent hover:border-white/5"
+                                style={{ padding: '0.85rem 0.75rem', borderRadius: '12px' }}
                             >
                                 <div className="flex-center gap-md">
                                     <img

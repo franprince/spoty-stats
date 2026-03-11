@@ -95,3 +95,85 @@ export const useHistoricalHistory = (token: string, limit: number = 100, from?: 
         enabled: !!token,
     });
 };
+
+export const useActivityStats = (token: string) => {
+    return useQuery({
+        queryKey: ['activity-hourly', token],
+        queryFn: async () => {
+            const result = await fetch('/api/activity-hourly', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!result.ok) throw new Error('Failed to fetch activity stats');
+            return result.json();
+        },
+        enabled: !!token,
+    });
+};
+
+export const useStopStats = (token: string) => {
+    return useQuery({
+        queryKey: ['activity-stops', token],
+        queryFn: async () => {
+            const result = await fetch('/api/activity-stops', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!result.ok) throw new Error('Failed to fetch stop stats');
+            return result.json();
+        },
+        enabled: !!token,
+    });
+};
+export const useDailyTimeline = (token: string, date: string) => {
+    return useQuery({
+        queryKey: ['daily-timeline', token, date],
+        queryFn: async () => {
+            const result = await fetch(`/api/daily-timeline?date=${date}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!result.ok) throw new Error('Failed to fetch daily timeline');
+            return result.json();
+        },
+        enabled: !!token && !!date,
+    });
+};
+
+export const useSettings = (token: string) => {
+    const queryClient = useQueryClient();
+
+    const settingsQuery = useQuery({
+        queryKey: ['user-settings'],
+        queryFn: async () => {
+            const res = await fetch('/api/settings', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch settings');
+            return res.json();
+        },
+        enabled: !!token,
+    });
+
+    const updateSettingMutation = useMutation({
+        mutationFn: async ({ key, value }: { key: string, value: any }) => {
+            const res = await fetch('/api/settings', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ key, value })
+            });
+            if (!res.ok) throw new Error('Failed to update setting');
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['user-settings'] });
+        }
+    });
+
+    return {
+        settings: settingsQuery.data || {},
+        isLoading: settingsQuery.isLoading,
+        updateSetting: updateSettingMutation.mutate,
+        isUpdating: updateSettingMutation.isPending
+    };
+};

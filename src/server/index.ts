@@ -122,6 +122,126 @@ coolifyServe({
                     return jsonResponse({ genres });
                 }
 
+                // -- HOURLY ACTIVITY --
+                if (req.method === 'GET' && url.pathname === '/api/activity-hourly') {
+                    const activity = db.query(`
+                        SELECT 
+                            CAST(strftime('%H', played_at) AS INTEGER) as hour,
+                            COUNT(*) as count
+                        FROM play_history
+                        GROUP BY hour
+                        ORDER BY hour ASC
+                    `).all();
+                    
+                    // Fill in missing hours with 0
+                    const fullActivity = Array.from({ length: 24 }, (_, i) => {
+                        const existing = (activity as any[]).find(a => a.hour === i);
+                        return { hour: i, count: existing ? existing.count : 0 };
+                    });
+                    
+                    return jsonResponse(fullActivity);
+                }
+
+                // -- STOP ACTIVITY (Gaps > 7 mins) --
+                if (req.method === 'GET' && url.pathname === '/api/activity-stops') {
+                    const stops = db.query(`
+                        SELECT 
+                            hour, 
+                            COUNT(*) as count 
+                        FROM (
+                            SELECT 
+                                CAST(strftime('%H', played_at) AS INTEGER) as hour,
+                                (julianday(played_at) - julianday(prev_played_at)) * 24 * 60 as gap_minutes
+                            FROM (
+                                SELECT 
+                                    played_at,
+                                    LAG(played_at) OVER (ORDER BY played_at) as prev_played_at
+                                FROM play_history
+                            )
+                            WHERE prev_played_at IS NOT NULL
+                        )
+                        WHERE gap_minutes > 7
+                        GROUP BY hour
+                        ORDER BY hour ASC
+                    `).all();
+
+                    const fullStops = Array.from({ length: 24 }, (_, i) => {
+                        const existing = (stops as any[]).find(s => s.hour === i);
+                        return { hour: i, count: existing ? existing.count : 0 };
+                    });
+                    
+                    return jsonResponse(fullStops);
+                }
+
+                // -- DAILY TIMELINE (Playing vs Stopped) --
+                if (req.method === 'GET' && url.pathname === '/api/daily-timeline') {
+                    const dateStr = url.searchParams.get('date');
+                    if (!dateStr) return new Response('Date parameter is required', { status: 400 });
+
+                    const plays = db.query(`
+                        SELECT played_at, track_name, artist_names 
+                        FROM play_history 
+                        WHERE date(played_at) = date($date)
+                        ORDER BY played_at ASC
+                    `).all({ $date: dateStr }) as { played_at: string, track_name: string, artist_names: string }[];
+
+                    if (plays.length === 0) {
+                        return jsonResponse(Array.from({ length: 288 }, (_, i) => ({
+                            time: i * 5,
+                            state: 0,
+                            track: null
+                        })));
+                    }
+
+                    const sessions: { start: number, end: number, tracks: { time: number, name: string }[] }[] = [];
+                    let currentSession: { start: number, end: number, tracks: { time: number, name: string }[] } | null = null;
+
+                    plays.forEach((play, index) => {
+                        const playTime = new Date(play.played_at).getTime();
+                        const trackInfo = { time: playTime, name: `${play.track_name} - ${play.artist_names}` };
+                        
+                        if (!currentSession) {
+                            currentSession = { start: playTime, end: playTime + 3 * 60 * 1000, tracks: [trackInfo] };
+                        } else {
+                            const prevPlay = plays[index - 1];
+                            const prevTime = new Date(prevPlay.played_at).getTime();
+                            const gap = (playTime - prevTime) / 1000 / 60;
+
+                            if (gap > 7) {
+                                sessions.push(currentSession);
+                                currentSession = { start: playTime, end: playTime + 3 * 60 * 1000, tracks: [trackInfo] };
+                            } else {
+                                currentSession.end = playTime + 3 * 60 * 1000;
+                                currentSession.tracks.push(trackInfo);
+                            }
+                        }
+                    });
+                    if (currentSession) sessions.push(currentSession);
+
+                    const dayStart = new Date(`${dateStr}T00:00:00Z`).getTime();
+                    const timeline = Array.from({ length: 288 }, (_, i) => {
+                        const intervalTime = dayStart + i * 5 * 60 * 1000;
+                        const session = sessions.find(s => intervalTime >= s.start && intervalTime < s.end);
+                        
+                        let trackName = null;
+                        if (session) {
+                            // Find the track in this session that was playing closest to this interval
+                            const closestTrack = session.tracks.reduce((prev, curr) => {
+                                return (Math.abs(curr.time - intervalTime) < Math.abs(prev.time - intervalTime) ? curr : prev);
+                            });
+                            trackName = closestTrack.name;
+                        }
+
+                        return {
+                            time: i * 5,
+                            state: session ? 1 : 0,
+                            track: trackName
+                        };
+                    });
+
+                    return jsonResponse(timeline);
+                }
+
                 // -- EXPORT --
                 if (req.method === 'GET' && url.pathname === '/api/export') {
                     const playHistory = db.query(`SELECT * FROM play_history`).all();
@@ -167,14 +287,55 @@ coolifyServe({
                     return jsonResponse({ message: 'Import processed', playsImported, genresImported });
                 }
 
+                // -- PLAYLISTS (Tools) --
+                if (req.method === 'GET' && url.pathname === '/api/playlists') {
+                    const ownerId = url.searchParams.get('ownerId');
+                    let query = `SELECT id, name, url, owner_id as ownerId FROM playlists`;
+                    const params: any = {};
+                    if (ownerId) {
+                        query += ` WHERE owner_id = $ownerId`;
+                        params.$ownerId = ownerId;
+                    }
+                    const playlists = db.query(query).all(params);
+                    return jsonResponse(playlists);
+                }
+
+                if (req.method === 'POST' && url.pathname === '/api/playlists') {
+                    const body = await req.json();
+                    const { id, name, url, ownerId } = body;
+                    if (!id || !name || !url || !ownerId) {
+                        return jsonResponse({ error: 'Missing required fields' }, 400);
+                    }
+                    db.run(`INSERT OR REPLACE INTO playlists (id, name, url, owner_id) VALUES (?, ?, ?, ?)`, [id, name, url, ownerId]);
+                    return jsonResponse({ message: 'Playlist saved' });
+                }
+
+                // -- SETTINGS --
+                if (req.method === 'GET' && url.pathname === '/api/settings') {
+                    const settings = db.query(`SELECT key, value FROM user_settings`).all() as { key: string, value: string }[];
+                    const settingsMap = settings.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {});
+                    return jsonResponse(settingsMap);
+                }
+
+                if (req.method === 'POST' && url.pathname === '/api/settings') {
+                    const body = await req.json();
+                    const { key, value } = body;
+                    if (!key || value === undefined) {
+                        return jsonResponse({ error: 'Missing key or value' }, 400);
+                    }
+                    db.run(`INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)`, [key, value.toString()]);
+                    return jsonResponse({ message: 'Setting saved' });
+                }
+
             } catch (err: any) {
                 console.error(`[API Error] ${url.pathname}:`, err.message);
-                const status = err.message.includes('token') ? 401 : 500;
+                const status = (err.message.includes('token') || err.message.includes('Authorization')) ? 401 : 500;
                 return jsonResponse({ error: err.message }, status);
             }
         }
 
-        return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+        // Let the adapter handle non-API requests (static files and SPA fallback)
+        return new Response(null, { status: 404 });
     },
 });
 

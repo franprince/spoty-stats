@@ -31,7 +31,7 @@ export const redirectToSpotifyAuth = async (clientId: string) => {
     params.append('client_id', clientId);
     params.append('response_type', 'code');
     params.append('redirect_uri', window.location.origin);
-    params.append('scope', 'user-read-private user-read-email user-top-read user-read-recently-played');
+    params.append('scope', 'user-read-private user-read-email user-top-read user-read-recently-played playlist-modify-public playlist-modify-private');
     params.append('code_challenge_method', 'S256');
     params.append('code_challenge', challenge);
 

@@ -19,13 +19,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
     const timezones = React.useMemo(() => {
         try {
             return (Intl as any).supportedValuesOf('timeZone') as string[];
-        } catch (e) {
+        } catch {
             return ['UTC'];
         }
     }, []);
 
-    const handleTimezoneChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const newValue = e.target.value;
+    const handleTimezoneChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+        const newValue = event.target.value;
         updateSetting({ key: 'timezone', value: newValue });
         setSaveFeedback(true);
         setTimeout(() => setSaveFeedback(false), 2000);

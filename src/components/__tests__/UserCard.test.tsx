@@ -9,9 +9,9 @@ const mockLocation = { pathname: '/dashboard' };
 
 vi.mock('framer-motion', () => ({
     motion: {
-        div: ({ children, whileTap, ...props }: any) => <div {...props}>{children}</div>,
-        header: ({ children, whileTap, ...props }: any) => <header {...props}>{children}</header>,
-        button: ({ children, whileTap, ...props }: any) => <button {...props}>{children}</button>,
+        div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+        header: ({ children, ...props }: any) => <header {...props}>{children}</header>,
+        button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
     },
     AnimatePresence: ({ children }: any) => <>{children}</>,
 }));

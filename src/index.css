@@ -692,3 +692,27 @@ h6 {
   }
 }
 
+.mobile-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(9, 9, 11, 0.85);
+  backdrop-filter: blur(40px);
+  -webkit-backdrop-filter: blur(40px);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-menu-overlay .nav-link {
+  transition: all 0.2s ease;
+  padding: 1rem 0;
+}
+
+.mobile-menu-overlay .nav-link:active {
+  color: var(--primary);
+  transform: scale(0.98);
+}
+
+

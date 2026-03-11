@@ -1,6 +1,6 @@
-import React from 'react';
-import { motion } from 'framer-motion';
-import { User, LogOut } from 'lucide-react';
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { User, LogOut, Menu, X } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 interface UserCardProps {
@@ -9,8 +9,18 @@ interface UserCardProps {
 }
 
 export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
+    const [isMenuOpen, setIsMenuOpen] = useState(false);
     const navigate = useNavigate();
     const location = useLocation();
+
+    const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
+    const closeMenu = () => setIsMenuOpen(false);
+
+    const navLinks = [
+        { id: '/dashboard', label: 'Dashboard' },
+        { id: '/activity', label: 'Activity' },
+        { id: '/tools', label: 'Tools' },
+    ];
 
     if (!profile) return null;
 
@@ -116,30 +126,87 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                 </div>
             </div>
 
-            {/* Navigation Links */}
-            <nav className="flex-center gap-md">
-                <button
-                    onClick={() => navigate('/dashboard')}
-                    className={`nav-link ${location.pathname === '/dashboard' ? 'active' : ''}`}
-                >
-                    Dashboard
-                </button>
-                <button
-                    onClick={() => navigate('/activity')}
-                    className={`nav-link ${location.pathname === '/activity' ? 'active' : ''}`}
-                >
-                    Activity
-                </button>
-                <button
-                    onClick={() => navigate('/tools')}
-                    className={`nav-link ${location.pathname === '/tools' ? 'active' : ''}`}
-                >
-                    Tools
-                </button>
+            {/* Navigation Links (Desktop) */}
+            <nav className="flex-center gap-md hide-on-mobile">
+                {navLinks.map((link) => (
+                    <button
+                        key={link.id}
+                        onClick={() => navigate(link.id)}
+                        className={`nav-link ${location.pathname === link.id ? 'active' : ''}`}
+                    >
+                        {link.label}
+                    </button>
+                ))}
             </nav>
 
+            {/* Mobile Menu Toggle */}
+            <button 
+                className="show-on-mobile scroll-btn" 
+                onClick={toggleMenu}
+                style={{ width: '40px', height: '40px', border: 'none', background: 'rgba(255,255,255,0.05)' }}
+            >
+                <Menu size={24} />
+            </button>
+
+            {/* Mobile Menu Overlay */}
+            <AnimatePresence>
+                {isMenuOpen && (
+                    <motion.div
+                        initial={{ opacity: 0, x: '100%' }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: '100%' }}
+                        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                        className="mobile-menu-overlay"
+                    >
+                        <div className="flex-between w-full" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                            <div className="flex-center gap-sm">
+                                <User size={20} className="text-[#1db954]" />
+                                <span className="font-bold">Navigation</span>
+                            </div>
+                            <button onClick={closeMenu} className="scroll-btn" style={{ border: 'none', background: 'transparent' }}>
+                                <X size={24} />
+                            </button>
+                        </div>
+                        
+                        <div className="flex-col gap-lg px-6 py-10" style={{ flex: 1, justifyContent: 'center' }}>
+                            {navLinks.map((link) => (
+                                <motion.button
+                                    key={link.id}
+                                    whileTap={{ scale: 0.95 }}
+                                    onClick={() => {
+                                        navigate(link.id);
+                                        closeMenu();
+                                    }}
+                                    className={`nav-link text-3xl ${location.pathname === link.id ? 'active' : ''}`}
+                                    style={{ textAlign: 'left', width: 'fit-content' }}
+                                >
+                                    {link.label}
+                                </motion.button>
+                            ))}
+                            
+                            <motion.button
+                                whileTap={{ scale: 0.95 }}
+                                onClick={() => {
+                                    onLogout();
+                                    closeMenu();
+                                }}
+                                className="nav-link text-3xl flex-center gap-md"
+                                style={{ textAlign: 'left', width: 'fit-content', color: '#ff4444' }}
+                            >
+                                <LogOut size={32} />
+                                Logout
+                            </motion.button>
+                        </div>
+
+                        <div className="p-10 mt-auto text-center">
+                            <p className="text-muted text-xs uppercase tracking-widest font-black">Spoty Stats Premium</p>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
             {/* Actions */}
-            <div className="flex-center">
+            <div className="flex-center hide-on-mobile">
                 <button
                     onClick={(e) => {
                         e.stopPropagation();
@@ -154,7 +221,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                     }}
                 >
                     <LogOut size={16} className="group-hover:text-red-400" style={{ transition: 'color 0.2s' }} />
-                    <span className="group-hover:text-white hide-on-mobile" style={{ transition: 'color 0.2s' }}>Logout</span>
+                    <span className="group-hover:text-white" style={{ transition: 'color 0.2s' }}>Logout</span>
                 </button>
             </div>
         </motion.header>

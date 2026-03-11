@@ -1,0 +1,119 @@
+/** @vitest-environment jsdom */
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { UserCard } from '../UserCard';
+import { MemoryRouter } from 'react-router-dom';
+import { vi, expect, describe, it, beforeEach } from 'vitest';
+
+const mockNavigate = vi.fn();
+const mockLocation = { pathname: '/dashboard' };
+
+vi.mock('framer-motion', () => ({
+    motion: {
+        div: ({ children, whileTap, ...props }: any) => <div {...props}>{children}</div>,
+        header: ({ children, whileTap, ...props }: any) => <header {...props}>{children}</header>,
+        button: ({ children, whileTap, ...props }: any) => <button {...props}>{children}</button>,
+    },
+    AnimatePresence: ({ children }: any) => <>{children}</>,
+}));
+
+vi.mock('react-router-dom', async () => {
+    const actual = await vi.importActual('react-router-dom');
+    return {
+        ...actual,
+        useNavigate: () => mockNavigate,
+        useLocation: () => mockLocation,
+    };
+});
+
+describe('UserCard', () => {
+    const mockProfile = {
+        display_name: 'Test Artist',
+        product: 'premium',
+        images: [{ url: 'test.jpg' }],
+        followers: { total: 1000 }
+    };
+    const mockOnLogout = vi.fn();
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('renders profile information correctly', () => {
+        render(
+            <MemoryRouter>
+                <UserCard profile={mockProfile} onLogout={mockOnLogout} />
+            </MemoryRouter>
+        );
+
+        expect(screen.getByText('Test Artist')).toBeInTheDocument();
+        expect(screen.getByText('1,000 followers')).toBeInTheDocument();
+    });
+
+    it('navigates to dashboard when dashboard link is clicked', () => {
+        render(
+            <MemoryRouter>
+                <UserCard profile={mockProfile} onLogout={mockOnLogout} />
+            </MemoryRouter>
+        );
+
+        const desktopNav = document.querySelector('nav.hide-on-mobile');
+        expect(desktopNav).toBeInTheDocument();
+        const dashboardButton = within(desktopNav as HTMLElement).getByText('Dashboard');
+        fireEvent.click(dashboardButton);
+        expect(mockNavigate).toHaveBeenCalledWith('/dashboard');
+    });
+
+    it('opens and closes mobile menu', async () => {
+        render(
+            <MemoryRouter>
+                <UserCard profile={mockProfile} onLogout={mockOnLogout} />
+            </MemoryRouter>
+        );
+
+        // Hamburger button has the Menu icon, which is not easily searchable by text.
+        // But it has the class 'show-on-mobile'. Let's find it by role or aria-label if I had one.
+        // Since I didn't add an aria-label, I'll search for the button that contains the Menu icon.
+        // Actually, I'll find all buttons and pick the one that is the toggle.
+        const buttons = screen.getAllByRole('button');
+        const toggleButton = buttons.find(b => b.classList.contains('show-on-mobile'));
+        
+        expect(toggleButton).toBeDefined();
+        
+        // Mobile menu should not be in the DOM initially because of AnimatePresence and conditional rendering
+        expect(screen.queryByText('Navigation')).not.toBeInTheDocument();
+
+        // Open menu
+        fireEvent.click(toggleButton!);
+        expect(screen.getByText('Navigation')).toBeInTheDocument();
+
+        // Close menu with X button
+        // The X button is inside the overlay
+        const overlay = document.querySelector('.mobile-menu-overlay');
+        const closeButton = within(overlay as HTMLElement).getAllByRole('button').find(b => b.querySelector('svg')?.classList.contains('lucide-x'));
+        
+        if (closeButton) {
+            fireEvent.click(closeButton);
+            expect(screen.queryByText('Navigation')).not.toBeInTheDocument();
+        }
+    });
+
+    it('calls onLogout when logout button is clicked in mobile menu', () => {
+        render(
+            <MemoryRouter>
+                <UserCard profile={mockProfile} onLogout={mockOnLogout} />
+            </MemoryRouter>
+        );
+
+        const buttons = screen.getAllByRole('button');
+        const toggleButton = buttons.find(b => b.classList.contains('show-on-mobile'));
+        
+        fireEvent.click(toggleButton!);
+        
+        const overlay = document.querySelector('.mobile-menu-overlay');
+        expect(overlay).toBeInTheDocument();
+        const logoutButton = within(overlay as HTMLElement).getByText('Logout');
+        fireEvent.click(logoutButton);
+        
+        expect(mockOnLogout).toHaveBeenCalled();
+    });
+});

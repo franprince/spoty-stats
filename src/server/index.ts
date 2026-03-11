@@ -1,5 +1,4 @@
 import { coolifyServe } from 'coolify-adapter';
-import { chromium } from 'playwright';
 import { initDb, db } from './db';
 import { syncRecentActivity } from './sync';
 import { verifySpotifyToken } from './auth';
@@ -102,25 +101,6 @@ coolifyServe({
                     });
                 }
 
-                // -- GENRES --
-                if (req.method === 'GET' && url.pathname === '/api/everynoise-genres') {
-                    const id = url.searchParams.get('id');
-                    const name = url.searchParams.get('name');
-                    if (!id || !name) return jsonResponse({ error: 'Missing params' }, 400);
-
-                    const cached = db.query(`SELECT genres FROM artist_genres WHERE artist_name = ?`).get(name) as { genres: string } | undefined;
-                    if (cached) return jsonResponse({ genres: JSON.parse(cached.genres) });
-
-                    console.log(`[Playwright] Scraping Everynoise for: ${name}`);
-                    const browser = await chromium.launch({ headless: true });
-                    const page = await browser.newPage();
-                    await page.goto(`https://everynoise.com/artist.cgi?id=${id}`, { waitUntil: 'domcontentloaded' });
-                    const genres = await page.evaluate(() => Array.from(document.querySelectorAll('.genre')).map(n => n.textContent?.trim() || ''));
-                    await browser.close();
-
-                    if (genres.length > 0) db.run(`INSERT OR REPLACE INTO artist_genres (artist_name, genres) VALUES (?, ?)`, [name, JSON.stringify(genres)]);
-                    return jsonResponse({ genres });
-                }
 
                 // -- HOURLY ACTIVITY --
                 if (req.method === 'GET' && url.pathname === '/api/activity-hourly') {
@@ -157,16 +137,22 @@ coolifyServe({
                         FROM (
                             SELECT 
                                 CAST(strftime('%H', played_at, $modifier) AS INTEGER) as hour,
-                                (julianday(played_at) - julianday(prev_played_at)) * 24 * 60 as gap_minutes
+                                (julianday(played_at) - julianday(prev_played_at)) * 24 * 60 as time_between_ends,
+                                duration_ms / 1000.0 / 60.0 as current_duration_mins
                             FROM (
                                 SELECT 
                                     played_at,
+                                    duration_ms,
                                     LAG(played_at) OVER (ORDER BY played_at) as prev_played_at
                                 FROM play_history
                             )
                             WHERE prev_played_at IS NOT NULL
                         )
-                        WHERE gap_minutes > 7
+                        WHERE 
+                            CASE 
+                                WHEN current_duration_mins IS NOT NULL THEN (time_between_ends - current_duration_mins) > 2
+                                ELSE time_between_ends > 7
+                            END
                         GROUP BY hour
                         ORDER BY hour ASC
                     `).all({ $modifier: modifier });
@@ -188,11 +174,11 @@ coolifyServe({
                     if (!dateStr) return new Response('Date parameter is required', { status: 400 });
 
                     const plays = db.query(`
-                        SELECT played_at, track_name, artist_names 
+                        SELECT played_at, track_name, artist_names, duration_ms 
                         FROM play_history 
                         WHERE date(played_at, $modifier) = date($date)
                         ORDER BY played_at ASC
-                    `).all({ $date: dateStr, $modifier: modifier }) as { played_at: string, track_name: string, artist_names: string }[];
+                    `).all({ $date: dateStr, $modifier: modifier }) as { played_at: string, track_name: string, artist_names: string, duration_ms: number | null }[];
 
                     if (plays.length === 0) {
                         return jsonResponse(Array.from({ length: 288 }, (_, i) => ({
@@ -206,21 +192,31 @@ coolifyServe({
                     let currentSession: { start: number, end: number, tracks: { time: number, name: string }[] } | null = null;
 
                     plays.forEach((play, index) => {
-                        const playTime = new Date(play.played_at).getTime();
+                        const playTime = new Date(play.played_at).getTime(); // This is the END time
+                        const duration = play.duration_ms || 3.5 * 60 * 1000;
+                        const startTime = playTime - duration;
                         const trackInfo = { time: playTime, name: `${play.track_name} - ${play.artist_names}` };
                         
                         if (!currentSession) {
-                            currentSession = { start: playTime, end: playTime + 3 * 60 * 1000, tracks: [trackInfo] };
+                            currentSession = { start: startTime, end: playTime, tracks: [trackInfo] };
                         } else {
                             const prevPlay = plays[index - 1];
-                            const prevTime = new Date(prevPlay.played_at).getTime();
-                            const gap = (playTime - prevTime) / 1000 / 60;
-
-                            if (gap > 7) {
-                                sessions.push(currentSession);
-                                currentSession = { start: playTime, end: playTime + 3 * 60 * 1000, tracks: [trackInfo] };
+                            const prevTime = new Date(prevPlay.played_at).getTime(); // End time of previous track
+                            
+                            let isGap = false;
+                            if (play.duration_ms) {
+                                const gap = (startTime - prevTime) / 1000 / 60;
+                                isGap = gap > 2; // > 2 minutes between ends and starts
                             } else {
-                                currentSession.end = playTime + 3 * 60 * 1000;
+                                const gap = (playTime - prevTime) / 1000 / 60;
+                                isGap = gap > 7; // Fallback to old heuristic
+                            }
+
+                            if (isGap) {
+                                sessions.push(currentSession);
+                                currentSession = { start: startTime, end: playTime, tracks: [trackInfo] };
+                            } else {
+                                currentSession.end = playTime;
                                 currentSession.tracks.push(trackInfo);
                             }
                         }

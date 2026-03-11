@@ -16,8 +16,8 @@ export async function syncRecentActivity(accessToken: string) {
 
     // Prepare insert statement
     const insertStmt = db.query(`
-        INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, album_image, popularity)
-        VALUES ($played_at, $track_id, $track_name, $artist_names, $album_image, $popularity)
+        INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, album_image, popularity, duration_ms)
+        VALUES ($played_at, $track_id, $track_name, $artist_names, $album_image, $popularity, $duration_ms)
     `);
 
     while (hasMore) {
@@ -66,7 +66,8 @@ export async function syncRecentActivity(accessToken: string) {
                         $track_name: track.name,
                         $artist_names: artists,
                         $album_image: image,
-                        $popularity: track.popularity
+                        $popularity: track.popularity,
+                        $duration_ms: track.duration_ms
                     });
                 }
             })();

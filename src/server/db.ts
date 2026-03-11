@@ -71,9 +71,18 @@ export const initDb = () => {
             track_name TEXT NOT NULL,
             artist_names TEXT NOT NULL,
             album_image TEXT,
-            popularity INTEGER
+            popularity INTEGER,
+            duration_ms INTEGER
         );
     `).run();
+
+    // Migration: Add duration_ms if it doesn't exist (for older databases)
+    const tableInfo = db.query("PRAGMA table_info(play_history)").all() as any[];
+    const hasDuration = tableInfo.some(col => col.name === 'duration_ms');
+    if (!hasDuration) {
+        console.log('[DB] Migrating: Adding duration_ms column to play_history...');
+        db.run("ALTER TABLE play_history ADD COLUMN duration_ms INTEGER");
+    }
 
     // Add table to cache Playwright fetches from Everynoise
     db.run(`

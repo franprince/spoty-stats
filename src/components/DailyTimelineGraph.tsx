@@ -28,7 +28,7 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
     };
 
     return (
-        <div className="glass-card" style={{ padding: '1.5rem', flex: '2 1 600px', minWidth: '350px' }}>
+        <div className="glass-card" style={{ padding: '1.25rem', flex: '2 1 600px', minWidth: 'min(100%, 280px)' }}>
             <div className="flex-between" style={{ marginBottom: '1rem' }}>
                 <div className="flex-center gap-md">
                     <div className="p-1.5 rounded-lg bg-[#3b82f6]/10">
@@ -40,8 +40,8 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
                         </svg>
                     </div>
                     <div>
-                        <h3 className="text-lg font-black leading-tight">Daily Activity Timeline</h3>
-                        <p className="text-[10px] text-muted uppercase tracking-widest font-bold">Playing vs Stopped</p>
+                        <h3 className="text-lg font-black leading-tight">Daily spotify activity timeline</h3>
+                        <p className="text-[10px] text-muted uppercase tracking-widest font-bold">Listening vs stopped</p>
                     </div>
                 </div>
 

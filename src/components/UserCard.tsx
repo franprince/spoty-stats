@@ -21,7 +21,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: 'easeOut' }}
-            className="w-full relative z-50 flex-between"
+            className="w-full relative z-50 flex-between user-card-header"
             style={{
                 position: 'sticky',
                 top: 0,
@@ -29,7 +29,6 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                 backdropFilter: 'blur(24px)',
                 WebkitBackdropFilter: 'blur(24px)',
                 borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
-                padding: '1rem 3rem',
                 boxShadow: '0 4px 30px rgba(0, 0, 0, 0.2)',
             }}
         >
@@ -155,7 +154,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                     }}
                 >
                     <LogOut size={16} className="group-hover:text-red-400" style={{ transition: 'color 0.2s' }} />
-                    <span className="group-hover:text-white" style={{ transition: 'color 0.2s' }}>Logout</span>
+                    <span className="group-hover:text-white hide-on-mobile" style={{ transition: 'color 0.2s' }}>Logout</span>
                 </button>
             </div>
         </motion.header>

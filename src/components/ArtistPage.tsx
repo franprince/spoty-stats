@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useArtistTopTracks, useArtistAlbums, useArtist } from '../hooks/useSpotifyData';
-import { useArtistLocalStats, useEveryNoiseGenres } from '../hooks/useHistoricalStats';
+import { useArtistLocalStats } from '../hooks/useHistoricalStats';
 
 interface ArtistPageProps {
     token: string;
@@ -32,7 +32,6 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
 
     // Market could be passed or fetched from profile, but undefined works for many cases
     const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, artistName);
-    const { data: everyNoise } = useEveryNoiseGenres(token, id || '', artistName);
     const { data: topTracks } = useArtistTopTracks(token, artistName, undefined);
     const { data: albums } = useArtistAlbums(token, id || '');
 
@@ -134,32 +133,17 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                             </div>
                         </div>
 
-                        {(artist.genres?.length > 0 || everyNoise?.genres?.length > 0) && (
+                        {artist.genres?.length > 0 && (
                             <div className="flex-col gap-md mb-10">
                                 <h3 className="text-2xl font-bold text-white">Genres</h3>
 
-                                {artist.genres?.length > 0 && (
-                                    <div className="flex-center gap-sm flex-wrap" style={{ justifyContent: 'flex-start' }}>
-                                        {artist.genres.map((genre: string) => (
-                                            <span key={genre} className="badge bg-[#1db954] bg-opacity-20 text-[#1db954] border border-[#1db954] border-opacity-30 px-4 py-2 rounded-full text-sm font-semibold capitalize tracking-wide">
-                                                {genre}
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
-
-                                {everyNoise?.genres?.length > 0 && (
-                                    <div className="flex-col gap-sm mt-4 p-5 rounded-xl border border-purple-500 border-opacity-20" style={{ background: 'rgba(168, 85, 247, 0.05)' }}>
-                                        <span className="text-xs text-purple-400 uppercase tracking-widest font-bold">Every Noise At Once Discovery</span>
-                                        <div className="flex-center gap-sm flex-wrap" style={{ justifyContent: 'flex-start' }}>
-                                            {everyNoise.genres.map((genre: string) => (
-                                                <span key={`en_${genre}`} className="badge bg-purple-500 bg-opacity-20 text-purple-300 border border-purple-500 border-opacity-30 px-3 py-1.5 rounded-full text-xs font-semibold capitalize tracking-wide">
-                                                    {genre}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
+                                <div className="flex-center gap-sm flex-wrap" style={{ justifyContent: 'flex-start' }}>
+                                    {artist.genres.map((genre: string) => (
+                                        <span key={genre} className="badge bg-[#1db954] bg-opacity-20 text-[#1db954] border border-[#1db954] border-opacity-30 px-4 py-2 rounded-full text-sm font-semibold capitalize tracking-wide">
+                                            {genre}
+                                        </span>
+                                    ))}
+                                </div>
                             </div>
                         )}
 

@@ -64,20 +64,7 @@ export const useArtistLocalStats = (token: string, artistName: string | null) =>
     });
 };
 
-export const useEveryNoiseGenres = (token: string, artistId: string | null, artistName: string | null) => {
-    return useQuery({
-        queryKey: ['everynoise-genres', artistId, artistName],
-        queryFn: async () => {
-            const result = await fetch(`/api/everynoise-genres?id=${artistId}&name=${encodeURIComponent(artistName!)}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
-            if (!result.ok) throw new Error('Failed to fetch Everynoise genres');
-            return result.json();
-        },
-        enabled: !!token && !!artistId && !!artistName,
-        staleTime: Infinity, // Genres rarely change, don't refetch on focus
-    });
-};
+
 
 export const useHistoricalHistory = (token: string, limit: number = 100, from?: string, to?: string) => {
     return useQuery({
@@ -109,7 +96,7 @@ const getTimezoneOffset = (tzName: string) => {
         // offsetPart is like "GMT-03:00" or "GMT+05:30"
         const match = offsetPart.match(/[+-]\d+/);
         return match ? match[0] : '+0';
-    } catch (e) {
+    } catch {
         return '+0';
     }
 };

@@ -33,3 +33,4 @@ data/*
 # Environments
 .env*
 !.env.example
+temp_data

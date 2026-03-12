@@ -866,6 +866,46 @@ coolifyServe({
                 }
             }
 
+            // -- ARTIST STATS --
+            if (req.method === 'GET' && url.pathname === '/api/artist-stats') {
+                const artistId = url.searchParams.get('id');
+                const artistName = url.searchParams.get('name');
+                if (!artistId && !artistName) return jsonResponse({ error: 'Missing artist ID or name' }, 400);
+
+                const stats = db.query(`
+                    SELECT 
+                        ph.track_id, 
+                        ph.track_name, 
+                        COALESCE(t.album_image, ph.album_image) as album_image, 
+                        COUNT(*) as play_count
+                    FROM play_history ph
+                    LEFT JOIN tracks t ON ph.track_id = t.id
+                    WHERE ph.track_id IN (
+                        SELECT id FROM tracks WHERE artist_ids LIKE $query
+                    ) OR ph.artist_names LIKE $query
+                    GROUP BY ph.track_id
+                    ORDER BY play_count DESC
+                    LIMIT 20
+                `).all({ $query: `%${artistId || artistName}%` });
+
+                const totalPlays = db.query(`
+                    SELECT COUNT(*) as count 
+                    FROM play_history 
+                    WHERE track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $query) 
+                       OR artist_names LIKE $query
+                `).get({ $query: `%${artistId || artistName}%` }) as { count: number };
+
+                const artistInfo = db.query(`
+                    SELECT * FROM artists WHERE id = $id OR name = $name LIMIT 1
+                `).get({ $id: artistId || '', $name: artistName || '' }) as any;
+
+                return jsonResponse({
+                    total_plays: totalPlays.count,
+                    top_tracks: stats,
+                    artist: artistInfo
+                });
+            }
+
             // -- SPOTIFY PROXY --
             if (url.pathname.startsWith('/api/spotify/')) {
                 try {
@@ -898,18 +938,94 @@ coolifyServe({
 
                     console.log(`[PROXY] Spotify: ${spotifyUrl}`);
                     
-                    const spotifyRes = await fetch(spotifyUrl, {
-                        method: req.method,
-                        headers: {
-                            'Authorization': authHeader,
-                            'Content-Type': 'application/json'
-                        },
-                        body: req.method !== 'GET' && req.method !== 'HEAD' ? await req.text() : undefined
-                    });
+                    let data: string;
+                    let status: number;
+                    let isOk: boolean;
 
-                    const data = await spotifyRes.text();
+                    try {
+                        const spotifyRes = await fetch(spotifyUrl, {
+                            method: req.method,
+                            headers: {
+                                'Authorization': authHeader,
+                                'Content-Type': 'application/json'
+                            },
+                            body: req.method !== 'GET' && req.method !== 'HEAD' ? await req.text() : undefined
+                        });
 
-                    if (isCacheable && spotifyRes.ok) {
+                        data = await spotifyRes.text();
+                        status = spotifyRes.status;
+                        isOk = spotifyRes.ok;
+
+                        if (!isOk && isCacheable && (status >= 400)) {
+                            throw new Error(`Spotify Error ${status}`);
+                        }
+                    } catch (fetchErr) {
+                        if (isCacheable) {
+                            console.warn(`[PROXY] Spotify Failed. Falling back to local history for ${spotifyPath}`);
+                            
+                            const timeRange = url.searchParams.get('time_range') || 'medium_term';
+                            const limit = parseInt(url.searchParams.get('limit') || '20');
+                            
+                            let dateLimit = "date('now', '-100 years')";
+                            if (timeRange === 'short_term') dateLimit = "date('now', '-4 weeks')";
+                            if (timeRange === 'medium_term') dateLimit = "date('now', '-6 months')";
+
+                            if (spotifyPath.includes('tracks')) {
+                                const localTracks = db.query(`
+                                    SELECT 
+                                        t.id, t.name, t.artist_names, t.album_name, 
+                                        COALESCE(t.album_image, ph.album_image) as album_image,
+                                        COUNT(*) as play_count
+                                    FROM play_history ph
+                                    LEFT JOIN tracks t ON ph.track_id = t.id
+                                    WHERE date(ph.played_at) >= ${dateLimit}
+                                    GROUP BY ph.track_id
+                                    ORDER BY play_count DESC
+                                    LIMIT $limit
+                                `).all({ $limit: limit }) as any[];
+
+                                const items = localTracks.map(t => ({
+                                    id: t.id,
+                                    name: t.name,
+                                    artists: [{ name: t.artist_names }],
+                                    album: { name: t.album_name, images: [{ url: t.album_image }] },
+                                    local_fallback: true
+                                }));
+                                data = JSON.stringify({ items });
+                                status = 200;
+                                isOk = true;
+                            } else {
+                                const localArtists = db.query(`
+                                    SELECT 
+                                        COALESCE(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1), ph.artist_names) as id,
+                                        ph.artist_names as name,
+                                        COALESCE(a.image, t.album_image, ph.album_image) as image,
+                                        COUNT(*) as play_count
+                                    FROM play_history ph
+                                    LEFT JOIN tracks t ON ph.track_id = t.id
+                                    LEFT JOIN artists a ON a.id = SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1)
+                                    WHERE date(ph.played_at) >= ${dateLimit}
+                                    GROUP BY ph.artist_names
+                                    ORDER BY play_count DESC
+                                    LIMIT $limit
+                                `).all({ $limit: limit }) as any[];
+
+                                const items = localArtists.map(a => ({
+                                    id: a.id,
+                                    name: a.name,
+                                    images: [{ url: a.image }],
+                                    local_fallback: true
+                                }));
+                                data = JSON.stringify({ items });
+                                status = 200;
+                                isOk = true;
+                            }
+                        } else {
+                            throw fetchErr;
+                        }
+                    }
+
+                    if (isCacheable && isOk) {
                         db.query(`
                             INSERT OR REPLACE INTO spotify_cache (key, value, updated_at)
                             VALUES ($key, $value, CURRENT_TIMESTAMP)
@@ -917,7 +1033,7 @@ coolifyServe({
                     }
 
                     return new Response(data, {
-                        status: spotifyRes.status,
+                        status: status,
                         headers: {
                             ...CORS_HEADERS,
                             'Content-Type': 'application/json'

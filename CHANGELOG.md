@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-03-12
+
+### Added
+- **API Resilience Layer**: Implemented a robust proxy caching system for Spotify API responses (Top Tracks/Artists), reducing 429 errors and providing sub-second load times.
+- **Local History Fallback**: Backend now automatically calculates Top Items from playback history if the Spotify API fails, ensuring zero downtime.
+- **Persistent Fallback Caching**: Locally calculated fallbacks are cached daily to maintain performance and avoid redundant processing.
+- **UI Error Boundaries**: Integrated a global Error Boundary and section-level fail-safes to prevent application crashes during data fetching errors.
+- **Navbar Persistence**: Decoupled the navigation layout from the error-prone content areas, ensuring the dashboard remains navigable even when individual pages fail.
+- **Metadata Centralization**: Introduced `tracks` and `artists` tables to unify metadata and ensure consistent cover art across all application views.
+
+### Fixed
+- **Login Alignment**: Refactored the login splash page to use standard Tailwind centering, resolving layout shifts on different screen sizes.
+- **Auth Resilience**: Increased token cache TTL and added stale-cache fallback for the Spotify `/me` endpoint to survive rate limits.
+
 ## [0.3.1] - 2026-03-11
 
 ### Added

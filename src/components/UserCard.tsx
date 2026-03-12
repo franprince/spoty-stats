@@ -30,9 +30,11 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
         { id: '/tools', label: 'Tools' },
     ];
 
-    if (!profile) return null;
-
     const isProfilePage = location.pathname === '/profile';
+    const displayName = profile?.display_name || 'Spotify User';
+    const profileImage = profile?.images?.[0]?.url;
+    const isPremium = profile?.product === 'premium';
+    const followerCount = profile?.followers?.total?.toLocaleString() || '0';
 
     return (
         <>
@@ -48,15 +50,15 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                 >
                     {/* Avatar */}
                     <div className="relative">
-                        {profile.images?.[0]?.url ? (
+                        {profileImage ? (
                             <img
-                                src={profile.images[0].url}
-                                alt={profile.display_name}
+                                src={profileImage}
+                                alt={displayName}
                                 className="w-12 h-12 rounded-full object-cover border-2 border-white/5 group-hover:border-[#1db954] transition-all duration-300"
                             />
                         ) : (
                             <div className="w-12 h-12 rounded-full bg-linear-to-br from-[#1db954] to-[#179443] text-black flex items-center justify-center text-xl font-black shadow-lg group-hover:scale-105 transition-all duration-300">
-                                {profile.display_name?.charAt(0)?.toUpperCase() || '?'}
+                                {displayName?.charAt(0)?.toUpperCase() || '?'}
                             </div>
                         )}
                     </div>
@@ -65,17 +67,22 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                     <div className="flex flex-col gap-0.5">
                         <div className="flex items-center gap-2">
                             <h2 className="font-black text-lg text-white group-hover:text-[#1db954] transition-colors leading-none">
-                                {profile.display_name}
+                                {displayName}
                             </h2>
-                            {!isProfilePage && profile.product === 'premium' && (
+                            {!isProfilePage && isPremium && (
                                 <span className="uppercase font-black text-[9px] tracking-widest px-1.5 py-0.5 rounded bg-[#1db954] text-black shadow-md">
                                     Premium
+                                </span>
+                            )}
+                            {(profile as any)?.local_fallback && (
+                                <span className="uppercase font-black text-[9px] tracking-widest px-1.5 py-0.5 rounded bg-[#a1a1aa] text-black shadow-md">
+                                    Offline
                                 </span>
                             )}
                         </div>
                         <div className="text-[#a1a1aa] font-bold flex items-center gap-1.5 text-xs">
                             <User size={12} className="opacity-70" />
-                            <span>{profile.followers?.total?.toLocaleString() || 0} followers</span>
+                            <span>{followerCount} followers</span>
                         </div>
                     </div>
                 </div>

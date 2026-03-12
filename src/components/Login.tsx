@@ -8,7 +8,7 @@ interface LoginProps {
 
 export const Login: React.FC<LoginProps> = ({ onLogin }) => {
     return (
-        <div className="flex-col flex-center" style={{ minHeight: '100vh', padding: '1rem' }}>
+        <div className="flex items-center justify-center min-h-screen w-full bg-black p-4">
             <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}

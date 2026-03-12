@@ -19,15 +19,17 @@ const AuthenticatedApp = ({ token, logout }: { token: string, logout: () => void
   return (
     <div className="w-full flex flex-col min-h-screen">
       <UserCard profile={profile} onLogout={logout} />
-      <Routes>
-        <Route path="/dashboard" element={<Dashboard onLogout={logout} token={token} />} />
-        <Route path="/activity" element={<ActivityPage token={token} />} />
-        <Route path="/stats" element={<StatsPage token={token} />} />
-        <Route path="/tools" element={<ToolsPage token={token} />} />
-        <Route path="/profile" element={<ProfilePage token={token} />} />
-        <Route path="/artist/:id" element={<ArtistPage token={token} />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes>
+      <ErrorBoundary>
+        <Routes>
+          <Route path="/dashboard" element={<Dashboard onLogout={logout} token={token} />} />
+          <Route path="/activity" element={<ActivityPage token={token} />} />
+          <Route path="/stats" element={<StatsPage token={token} />} />
+          <Route path="/tools" element={<ToolsPage token={token} />} />
+          <Route path="/profile" element={<ProfilePage token={token} />} />
+          <Route path="/artist/:id" element={<ArtistPage token={token} />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </ErrorBoundary>
     </div>
   );
 };
@@ -49,15 +51,13 @@ function App({ initialToken = null }: { initialToken?: string | null }) {
             <Login onLogin={login} />
           </motion.div>
         ) : (
-            <motion.div
+          <motion.div
             key="content"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             className="w-full"
           >
-            <ErrorBoundary>
-              <AuthenticatedApp token={token} logout={logout} />
-            </ErrorBoundary>
+            <AuthenticatedApp token={token} logout={logout} />
           </motion.div>
         )}
       </AnimatePresence>

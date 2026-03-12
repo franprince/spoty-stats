@@ -9,6 +9,7 @@ import { StatsPage } from './components/StatsPage';
 import { ToolsPage } from './components/ToolsPage';
 import { ArtistPage } from './components/ArtistPage';
 import { UserCard } from './components/UserCard';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import './index.css';
@@ -48,13 +49,15 @@ function App({ initialToken = null }: { initialToken?: string | null }) {
             <Login onLogin={login} />
           </motion.div>
         ) : (
-          <motion.div
+            <motion.div
             key="content"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             className="w-full"
           >
-            <AuthenticatedApp token={token} logout={logout} />
+            <ErrorBoundary>
+              <AuthenticatedApp token={token} logout={logout} />
+            </ErrorBoundary>
           </motion.div>
         )}
       </AnimatePresence>

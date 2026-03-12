@@ -20,8 +20,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
     const artistsRef = useRef<TopItemsHandle>(null);
 
     const { error: profileError } = useProfile(token);
-    const { data: tracks, isLoading: tracksLoading } = useTopTracks(token, timeRange);
-    const { data: artists, isLoading: artistsLoading } = useTopArtists(token, timeRange);
+    const { data: tracks, isLoading: tracksLoading, isError: tracksError } = useTopTracks(token, timeRange);
+    const { data: artists, isLoading: artistsLoading, isError: artistsError } = useTopArtists(token, timeRange);
 
     useEffect(() => {
         if (profileError instanceof Error && profileError.message.includes('401')) {
@@ -76,6 +76,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                             <AnimatePresence mode="wait">
                                 {tracksLoading ? (
                                     <div key="loading-tracks" className="flex items-center justify-center py-24 italic font-bold text-[#a1a1aa]">Loading tracks...</div>
+                                ) : tracksError && !tracks ? (
+                                    <div key="error-tracks" className="flex flex-col items-center justify-center py-24 gap-4">
+                                        <p className="italic font-bold text-red-500/60 text-center px-4">Unable to load top tracks. <br/> Local history might be insufficient or API is unavailable.</p>
+                                    </div>
                                 ) : (
                                     <TopItems key="tracks" ref={tracksRef} items={tracks?.items || []} type="tracks" />
                                 )}
@@ -106,6 +110,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                             <AnimatePresence mode="wait">
                                 {artistsLoading ? (
                                     <div key="loading-artists" className="flex items-center justify-center py-24 italic font-bold text-[#a1a1aa]">Loading artists...</div>
+                                ) : artistsError && !artists ? (
+                                    <div key="error-artists" className="flex flex-col items-center justify-center py-24 gap-4">
+                                        <p className="italic font-bold text-red-500/60 text-center px-4">Unable to load top artists. <br/> Local history might be insufficient or API is unavailable.</p>
+                                    </div>
                                 ) : (
                                     <TopItems key="artists" ref={artistsRef} items={artists?.items || []} type="artists" onArtistClick={(artist) => navigate(`/artist/${artist.id}`)} />
                                 )}

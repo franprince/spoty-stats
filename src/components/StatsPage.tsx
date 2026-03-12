@@ -125,13 +125,13 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                     fetch(`${API_BASE}/stats/time-analysis?tz=${encodeURIComponent(tzOffset)}`, { headers }).then(r => r.json())
                 ]);
 
-                setSummary(summaryRes);
+                setSummary(summaryRes && !summaryRes.error ? summaryRes : null);
                 setTopArtists(Array.isArray(artistsRes) ? artistsRes : []);
                 setTopTracks(Array.isArray(tracksRes) ? tracksRes : []);
                 setTopAlbums(Array.isArray(albumsRes) ? albumsRes : []);
                 setGenres(Array.isArray(genresRes) ? genresRes : []);
-                setDiversity(diversityRes);
-                setTimeData(timeRes);
+                setDiversity(diversityRes && !diversityRes.error ? diversityRes : null);
+                setTimeData(timeRes && !timeRes.error ? timeRes : null);
             } catch (err) {
                 console.error('Failed to fetch stats:', err);
                 setError('Failed to load stats. Is the server running?');

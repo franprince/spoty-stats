@@ -1,0 +1,237 @@
+/** @vitest-environment jsdom */
+import { render, screen, fireEvent } from '@testing-library/react';
+import { expect, test, describe, vi, beforeEach } from 'vitest';
+import { ActivityPage } from '../ActivityPage';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useRecentlyPlayed } from '../../hooks/useSpotifyData';
+import { useHistoricalStats, useHistoricalHistory, useActivityStats, useStopStats, useDailyTimeline } from '../../hooks/useHistoricalStats';
+import '@testing-library/jest-dom';
+
+// Mock the hooks
+vi.mock('../../hooks/useSpotifyData', () => ({
+    useRecentlyPlayed: vi.fn(),
+}));
+
+vi.mock('../../hooks/useHistoricalStats', () => ({
+    useHistoricalStats: vi.fn(),
+    useHistoricalHistory: vi.fn(),
+    useActivityStats: vi.fn(),
+    useStopStats: vi.fn(),
+    useDailyTimeline: vi.fn(),
+}));
+
+// Mock framer-motion
+vi.mock('framer-motion', () => ({
+    motion: {
+        div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+    },
+    AnimatePresence: ({ children }: any) => <>{children}</>,
+}));
+
+// Mock graphs and components to simplify
+vi.mock('../ActivityRhythmGraph', () => ({
+    ActivityRhythmGraph: () => <div data-testid="rhythm-graph" />
+}));
+
+vi.mock('../DailyTimelineGraph', () => ({
+    DailyTimelineGraph: () => <div data-testid="timeline-graph" />
+}));
+
+vi.mock('../RecentActivity', () => ({
+    RecentActivity: ({ items }: { items: any[] }) => (
+        <div data-testid="recent-activity">
+            {items.map((item, i) => (
+                <div key={item.played_at + i} data-testid="activity-item">
+                    {item.track.name} - {item.played_at}
+                </div>
+            ))}
+        </div>
+    )
+}));
+
+// Mock IntersectionObserver
+const mockObserve = vi.fn();
+const mockDisconnect = vi.fn();
+
+class MockIntersectionObserver {
+    observe = mockObserve;
+    disconnect = mockDisconnect;
+    unobserve = vi.fn();
+    takeRecords = vi.fn();
+}
+
+window.IntersectionObserver = MockIntersectionObserver as any;
+
+const queryClient = new QueryClient({
+    defaultOptions: {
+        queries: {
+            retry: false,
+        },
+    },
+});
+
+const mockToken = 'test-token';
+
+describe('ActivityPage', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        
+        // Default mock implementations
+        (useRecentlyPlayed as any).mockReturnValue({ data: { items: [] }, isLoading: false });
+        (useHistoricalStats as any).mockReturnValue({ stats: { total_plays: 100 } });
+        (useHistoricalHistory as any).mockReturnValue({ data: [], isLoading: false, isFetching: false });
+        (useActivityStats as any).mockReturnValue({ data: [] });
+        (useStopStats as any).mockReturnValue({ data: [] });
+        (useDailyTimeline as any).mockReturnValue({ data: [] });
+    });
+
+    const renderPage = () => render(
+        <QueryClientProvider client={queryClient}>
+            <ActivityPage token={mockToken} />
+        </QueryClientProvider>
+    );
+
+    test('renders activity title and basic structure', () => {
+        renderPage();
+        expect(screen.getByText(/Activity & Insights/i)).toBeInTheDocument();
+        expect(screen.getByTestId('rhythm-graph')).toBeInTheDocument();
+        expect(screen.getByTestId('timeline-graph')).toBeInTheDocument();
+    });
+
+    test('merges Spotify and DB history correctly', () => {
+        const spotifyItem = {
+            played_at: '2024-03-12T10:00:00Z',
+            track: { id: 's1', name: 'Spotify Track', album: { images: [] }, artists: [{ name: 'A1' }] }
+        };
+        const dbItem = {
+            played_at: '2024-03-12T09:00:00Z',
+            track_id: 'd1',
+            track_name: 'DB Track',
+            album_image: 'img',
+            artist_names: 'A2'
+        };
+
+        (useRecentlyPlayed as any).mockReturnValue({ 
+            data: { items: [spotifyItem] }, 
+            isLoading: false 
+        });
+        (useHistoricalHistory as any).mockReturnValue({ 
+            data: [dbItem], 
+            isLoading: false, 
+            isFetching: false 
+        });
+
+        renderPage();
+
+        const items = screen.getAllByTestId('activity-item');
+        expect(items).toHaveLength(2);
+        expect(screen.getByText(/Spotify Track/i)).toBeInTheDocument();
+        expect(screen.getByText(/DB Track/i)).toBeInTheDocument();
+        
+        // Verify order (newest first)
+        expect(items[0]).toHaveTextContent('Spotify Track');
+        expect(items[1]).toHaveTextContent('DB Track');
+    });
+
+    test('navigates time ranges', () => {
+        renderPage();
+        
+        const weekButton = screen.getByText('1W');
+        fireEvent.click(weekButton);
+        
+        // When 1W is active, Chevron buttons should appear
+        expect(screen.getByTitle('Previous Period')).toBeInTheDocument();
+        expect(screen.getByTitle('Next Period')).toBeInTheDocument();
+        
+        expect(screen.getByText('VIEWING PERIOD')).toBeInTheDocument();
+    });
+
+    test('shows end of history message when hasMore is false', () => {
+        const dbItems = Array(10).fill({
+            played_at: '2024-03-12T09:00:00Z',
+            track_id: 'd1',
+            track_name: 'DB Track',
+            album_image: 'img',
+            artist_names: 'A2'
+        });
+
+        (useHistoricalHistory as any).mockReturnValue({ 
+            data: dbItems, 
+            isLoading: false, 
+            isFetching: false 
+        });
+
+        renderPage();
+        
+        // Since limit defaults to 100 in Dashboard logic (and ActivityPage), 10 items means hasMore is false
+        // But the message only shows if items.length > 50 in ActivityPage.tsx (line 357)
+        // We need unique timestamps otherwise the Map in ActivityPage will collapse them
+        const dbItemsLarge = Array(60).fill(null).map((_, i) => ({
+            played_at: `2024-03-12T09:${String(i).padStart(2, '0')}:00Z`,
+            track_id: `d${i}`,
+            track_name: `DB Track ${i}`,
+            album_image: 'img',
+            artist_names: 'A2'
+        }));
+        (useHistoricalHistory as any).mockReturnValue({ 
+            data: dbItemsLarge, 
+            isLoading: false, 
+            isFetching: false 
+        });
+
+        renderPage();
+        expect(screen.getByText(/End of tracked activity/i)).toBeInTheDocument();
+    });
+
+    test('triggers infinite scroll', () => {
+        const dbItemsFull = Array(100).fill({
+            played_at: '2024-03-12T09:00:00Z',
+            track_id: 'd1',
+            track_name: 'DB Track',
+            album_image: 'img',
+            artist_names: 'A2'
+        });
+
+        (useHistoricalHistory as any).mockReturnValue({ 
+            data: dbItemsFull, 
+            isLoading: false, 
+            isFetching: false 
+        });
+
+        renderPage();
+        
+        // IntersectionObserver target should be observed
+        expect(mockObserve).toHaveBeenCalled();
+    });
+
+    test('renders history correctly when Spotify API is down', () => {
+        const dbItem = {
+            played_at: '2024-03-12T09:00:00Z',
+            track_id: 'd1',
+            track_name: 'DB Track (Offline)',
+            album_image: 'img',
+            artist_names: 'A2'
+        };
+
+        // Spotify hook returns error
+        (useRecentlyPlayed as any).mockReturnValue({ 
+            data: null, 
+            isLoading: false,
+            isError: true,
+            error: new Error('Network Error')
+        });
+        
+        // DB hook still returns data
+        (useHistoricalHistory as any).mockReturnValue({ 
+            data: [dbItem], 
+            isLoading: false, 
+            isFetching: false 
+        });
+
+        renderPage();
+
+        // Should still show DB items
+        expect(screen.getByText(/DB Track \(Offline\)/i)).toBeInTheDocument();
+        expect(screen.queryByText(/Spotify Track/i)).not.toBeInTheDocument();
+    });
+});

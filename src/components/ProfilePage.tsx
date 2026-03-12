@@ -1,24 +1,37 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useProfile } from '../hooks/useSpotifyData';
-import { useSettings } from '../hooks/useHistoricalStats';
+import { useSettings, useResetDatabase } from '../hooks/useHistoricalStats';
 import { Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+
+interface SpotifyProfile {
+    display_name: string;
+    product: string;
+    images?: { url: string }[];
+    email?: string;
+    followers?: { total: number };
+    country?: string;
+    external_urls?: { spotify: string };
+}
 
 interface ProfilePageProps {
     token: string;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
-    const { data: profile, isLoading: loadingProfile } = useProfile(token);
+    const { data: profile, isLoading: loadingProfile } = useProfile(token) as { data: SpotifyProfile | undefined, isLoading: boolean };
     const { settings, updateSetting, isUpdating } = useSettings(token);
+    const { mutate: resetDatabase, isPending: isResetting } = useResetDatabase(token);
     const navigate = useNavigate();
 
     const [saveFeedback, setSaveFeedback] = React.useState(false);
+    const [showResetConfirm, setShowResetConfirm] = React.useState(false);
 
     const timezones = React.useMemo(() => {
         try {
-            return (Intl as any).supportedValuesOf('timeZone') as string[];
+            // @ts-expect-error - Intl.supportedValuesOf is a newer API
+            return Intl.supportedValuesOf('timeZone') as string[];
         } catch {
             return ['UTC'];
         }
@@ -31,10 +44,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
         setTimeout(() => setSaveFeedback(false), 2000);
     };
 
+    const handleReset = () => {
+        resetDatabase(undefined, {
+            onSuccess: () => {
+                setShowResetConfirm(false);
+                // Optionally redirect to home or show a snackbar
+                navigate('/');
+            }
+        });
+    };
+
     if (loadingProfile) {
         return (
-            <div className="flex-center" style={{ minHeight: '100vh' }}>
-                <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Loading Profile...</div>
+            <div className="flex items-center justify-center min-h-[calc(100vh-var(--header-height))]">
+                <div className="text-2xl font-black animate-pulse uppercase tracking-widest italic text-[#1db954]">Loading Profile...</div>
             </div>
         );
     }
@@ -42,201 +65,206 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
     if (!profile) return null;
 
     return (
-        <div style={{ minHeight: '100vh', padding: '2rem 1rem', position: 'relative' }}>
+        <div className="min-h-[calc(100vh-var(--header-height))] w-full flex flex-col pt-8 pb-20 relative px-4 md:px-12">
             <button
                 onClick={() => navigate('/')}
-                className="scroll-btn absolute text-muted"
-                style={{ top: '2rem', left: '2rem', width: '48px', height: '48px' }}
+                className="fixed top-8 left-8 md:left-12 w-12 h-12 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-all z-50 text-[#a1a1aa]"
                 title="Back to Dashboard"
             >
                 <ArrowLeft size={24} />
             </button>
-            <div className="app-container">
-                <div className="grid-cols-auto" style={{ alignItems: 'start' }}>
+
+            <div className="app-container max-w-[1200px] mx-auto w-full pt-12">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
                     {/* Left Column - User Info */}
-                    <div className="flex-col gap-lg">
+                    <div className="lg:col-span-4 flex flex-col gap-8">
                         <motion.div
                             initial={{ opacity: 0, y: 20 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: 0.1 }}
-                            className="glass-card flex-col gap-lg"
-                            style={{ padding: '3rem', textAlign: 'center', alignItems: 'center' }}
+                            className="glass-card p-10 flex flex-col items-center text-center gap-8 relative overflow-hidden"
                         >
-                            <div style={{ position: 'relative', width: '200px', margin: '0 auto' }}>
+                            <div className="absolute top-0 left-0 w-full h-2 bg-[#1db954]" />
+                            
+                            <div className="relative w-48 h-48 md:w-56 md:h-56">
                                 {profile.images?.[0]?.url ? (
                                     <img
                                         src={profile.images[0].url}
                                         alt={profile.display_name}
-                                        style={{
-                                            width: '200px',
-                                            height: '200px',
-                                            borderRadius: '50%',
-                                            objectFit: 'cover',
-                                            border: '4px solid #1db954',
-                                            boxShadow: '0 8px 32px rgba(29, 185, 84, 0.4)'
-                                        }}
+                                        className="w-full h-full rounded-full object-cover border-4 border-[#1db954] shadow-[0_20px_50px_rgba(29,185,84,0.3)]"
                                     />
                                 ) : (
-                                    <div
-                                        className="flex-center font-black"
-                                        style={{
-                                            width: '200px',
-                                            height: '200px',
-                                            borderRadius: '50%',
-                                            fontSize: '5rem',
-                                            background: 'linear-gradient(135deg, #1db954 0%, #179443 100%)',
-                                            color: '#000',
-                                            boxShadow: '0 8px 32px rgba(29, 185, 84, 0.4)'
-                                        }}
-                                    >
+                                    <div className="w-full h-full rounded-full bg-linear-to-br from-[#1db954] to-[#179443] flex items-center justify-center text-8xl font-black text-black shadow-[0_20px_50px_rgba(29,185,84,0.3)]">
                                         {profile.display_name?.charAt(0)?.toUpperCase()}
                                     </div>
                                 )}
-                                <div
-                                    className="flex-center"
-                                    style={{
-                                        position: 'absolute',
-                                        bottom: '5px',
-                                        right: '5px',
-                                        padding: '12px',
-                                        borderRadius: '50%',
-                                        background: '#1db954',
-                                        color: '#000',
-                                        boxShadow: '0 4px 12px rgba(29, 185, 84, 0.4)'
-                                    }}
-                                >
-                                    <Shield size={24} />
+                                <div className="absolute bottom-2 right-2 p-3 rounded-full bg-[#1db954] text-black shadow-xl ring-4 ring-[#1a1a1e]">
+                                    <Shield size={24} strokeWidth={3} />
                                 </div>
                             </div>
 
-                            <div className="flex-col gap-sm" style={{ alignItems: 'center' }}>
-                                <h1 className="text-4xl font-black text-gradient" style={{ margin: 0 }}>
+                            <div className="flex flex-col gap-2">
+                                <h1 className="text-4xl font-black tracking-tighter uppercase italic bg-linear-to-r from-white to-white/60 bg-clip-text text-transparent leading-none">
                                     {profile.display_name}
                                 </h1>
-                                <p className="text-muted text-lg" style={{ margin: 0 }}>Spotify {profile.product} User</p>
+                                <p className="text-[#a1a1aa] font-bold uppercase tracking-widest text-xs italic">
+                                    Spotify {profile.product} User
+                                </p>
                             </div>
 
                             <a
                                 href={profile.external_urls?.spotify}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="btn-primary"
-                                style={{ textDecoration: 'none', marginTop: '1rem' }}
+                                className="btn-primary w-full flex items-center justify-center gap-2"
                             >
-                                Open on Spotify
+                                <span>Open on Spotify</span>
                                 <ExternalLink size={18} />
                             </a>
                         </motion.div>
 
-                        <div className="glass-card" style={{ padding: '2rem', background: 'rgba(29, 185, 84, 0.05)', border: '1px solid rgba(29, 185, 84, 0.1)' }}>
-                            <p className="text-sm text-muted leading-relaxed" style={{ margin: 0 }}>
-                                You are currently signed in with your Spotify account. Your historical stats and recent activity are being synced to provide you with personalized insights.
+                        <div className="p-6 rounded-3xl bg-[#1db954]/5 border border-[#1db954]/20">
+                            <p className="text-xs md:text-sm text-[#a1a1aa] font-bold leading-relaxed italic">
+                                "Your historical stats and recent activity are being synced to provide you with personalized insights. Keep listening!"
                             </p>
                         </div>
                     </div>
 
                     {/* Right Column - Account Details & Settings */}
-                    <div className="flex-col gap-lg">
+                    <div className="lg:col-span-8 flex flex-col gap-8">
                         <motion.div
                             initial={{ opacity: 0, y: 20 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: 0.2 }}
-                            className="flex-col gap-md"
+                            className="flex flex-col gap-8"
                         >
                             {/* Account Details */}
-                            <div className="glass-card flex-col gap-md" style={{ padding: '2rem' }}>
-                                <h3 className="text-xl font-bold flex-center gap-sm" style={{ justifyContent: 'flex-start', margin: 0 }}>
+                            <div className="glass-card p-8 flex flex-col gap-8">
+                                <h3 className="text-2xl font-black tracking-tighter uppercase italic flex items-center gap-3">
                                     <Award className="text-[#1db954]" />
-                                    Account Details
+                                    <span>Account Details</span>
                                 </h3>
 
-                                <div className="flex-col gap-md" style={{ marginTop: '1.5rem' }}>
-                                    <div className="flex-between" style={{ padding: '1rem 1.25rem', borderRadius: '12px', background: 'rgba(255,255,255,0.03)' }}>
-                                        <div className="flex-center gap-sm text-muted">
-                                            <Mail size={18} />
-                                            <span>Email</span>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-1">
+                                        <div className="flex items-center gap-2 text-[#a1a1aa] mb-2">
+                                            <Mail size={16} />
+                                            <span className="text-[10px] font-black uppercase tracking-widest italic">Email</span>
                                         </div>
-                                        <span className="font-semibold">{profile.email}</span>
+                                        <span className="font-bold text-sm truncate">{profile.email}</span>
                                     </div>
 
-                                    <div className="flex-between" style={{ padding: '1rem 1.25rem', borderRadius: '12px', background: 'rgba(255,255,255,0.03)' }}>
-                                        <div className="flex-center gap-sm text-muted">
-                                            <User size={18} />
-                                            <span>Followers</span>
+                                    <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-1">
+                                        <div className="flex items-center gap-2 text-[#a1a1aa] mb-2">
+                                            <User size={16} />
+                                            <span className="text-[10px] font-black uppercase tracking-widest italic">Followers</span>
                                         </div>
-                                        <span className="font-semibold">{profile.followers?.total?.toLocaleString() || 0}</span>
+                                        <span className="font-black text-xl">{profile.followers?.total?.toLocaleString() || 0}</span>
                                     </div>
 
-                                    <div className="flex-between" style={{ padding: '1rem 1.25rem', borderRadius: '12px', background: 'rgba(255,255,255,0.03)' }}>
-                                        <div className="flex-center gap-sm text-muted">
-                                            <Shield size={18} />
-                                            <span>Country</span>
+                                    <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-1">
+                                        <div className="flex items-center gap-2 text-[#a1a1aa] mb-2">
+                                            <Shield size={16} />
+                                            <span className="text-[10px] font-black uppercase tracking-widest italic">Country</span>
                                         </div>
-                                        <span className="font-semibold">{profile.country}</span>
+                                        <span className="font-black text-xl uppercase italic tracking-widest">{profile.country}</span>
                                     </div>
                                 </div>
                             </div>
 
                             {/* App Preferences */}
-                            <div className="glass-card flex-col gap-md" style={{ padding: '2rem' }}>
-                                <h3 className="text-xl font-bold flex-center gap-sm" style={{ justifyContent: 'flex-start', margin: 0 }}>
+                            <div className="glass-card p-8 flex flex-col gap-8">
+                                <h3 className="text-2xl font-black tracking-tighter uppercase italic flex items-center gap-3">
                                     <Globe className="text-[#1db954]" />
-                                    App Preferences
+                                    <span>App Preferences</span>
                                 </h3>
 
-                                <div className="flex-col gap-md" style={{ marginTop: '1.5rem' }}>
-                                    <div className="flex flex-col gap-sm" style={{ padding: '1.25rem', borderRadius: '12px', background: 'rgba(255,255,255,0.03)' }}>
-                                        <div className="flex-between">
-                                            <div className="flex-center gap-sm text-muted">
-                                                <Clock size={18} />
-                                                <span>Time Zone</span>
-                                            </div>
-                                            <AnimatePresence>
-                                                {saveFeedback && (
-                                                    <motion.div 
-                                                        initial={{ opacity: 0, x: 10 }}
-                                                        animate={{ opacity: 1, x: 0 }}
-                                                        exit={{ opacity: 0 }}
-                                                        className="flex-center gap-xs text-[#1db954] text-xs font-bold"
-                                                    >
-                                                        <CheckCircle2 size={14} />
-                                                        <span>Saved</span>
-                                                    </motion.div>
-                                                )}
-                                            </AnimatePresence>
+                                <div className="p-8 rounded-2xl bg-white/5 border border-white/5">
+                                    <div className="flex items-center justify-between mb-4">
+                                        <div className="flex items-center gap-3 text-[#a1a1aa]">
+                                            <Clock size={20} />
+                                            <span className="text-xs font-black uppercase tracking-widest italic">Time Zone Selection</span>
                                         </div>
-                                        
-                                        <div style={{ position: 'relative' }}>
-                                            <select 
-                                                value={settings.timezone || 'UTC'} 
-                                                onChange={handleTimezoneChange}
-                                                disabled={isUpdating}
-                                                style={{
-                                                    width: '100%',
-                                                    padding: '0.75rem 1rem',
-                                                    background: 'rgba(0,0,0,0.2)',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
-                                                    borderRadius: '8px',
-                                                    color: '#fff',
-                                                    fontSize: '0.9rem',
-                                                    appearance: 'none',
-                                                    cursor: 'pointer'
-                                                }}
-                                            >
-                                                <option value="UTC">UTC (Universal Coordinated Time)</option>
-                                                {timezones.map(tz => (
-                                                    <option key={tz} value={tz}>{tz}</option>
-                                                ))}
-                                            </select>
-                                            <div style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', opacity: 0.5 }}>
-                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="m6 9 6 6 6-6"/>
-                                                </svg>
-                                            </div>
+                                        <AnimatePresence>
+                                            {saveFeedback && (
+                                                <motion.div 
+                                                    initial={{ opacity: 0, scale: 0.9 }}
+                                                    animate={{ opacity: 1, scale: 1 }}
+                                                    exit={{ opacity: 0, scale: 0.9 }}
+                                                    className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1db954] text-black text-[10px] font-black uppercase tracking-widest italic"
+                                                >
+                                                    <CheckCircle2 size={12} strokeWidth={3} />
+                                                    <span>Settings Saved</span>
+                                                </motion.div>
+                                            )}
+                                        </AnimatePresence>
+                                    </div>
+                                    
+                                    <div className="relative group">
+                                        <select 
+                                            value={settings.timezone || 'UTC'} 
+                                            onChange={handleTimezoneChange}
+                                            disabled={isUpdating}
+                                            className="w-full h-14 pl-5 pr-12 bg-black/40 border-2 border-white/5 rounded-xl text-white font-bold text-sm appearance-none cursor-pointer focus:border-[#1db954] transition-all outline-hidden"
+                                        >
+                                            <option value="UTC">UTC (Universal Coordinated Time)</option>
+                                            {timezones.map(tz => (
+                                                <option key={tz} value={tz}>{tz}</option>
+                                            ))}
+                                        </select>
+                                        <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-[#a1a1aa] group-hover:text-white transition-colors">
+                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="m6 9 6 6 6-6"/>
+                                            </svg>
                                         </div>
-                                        <p className="text-[10px] text-muted leading-tight mt-1">
-                                            Used to adjust activity graphs and history displays to your local time.
+                                    </div>
+                                    <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic mt-4 opacity-50 tracking-wider">
+                                        Used to synchronize your activity graphs and historical logs with your local perspective.
+                                    </p>
+                                </div>
+                            </div>
+
+                            {/* Nuclear Option */}
+                            <div className="glass-card p-8 border-red-500/20 bg-red-500/5 flex flex-col gap-8">
+                                <h3 className="text-2xl font-black tracking-tighter uppercase italic flex items-center gap-3 text-red-500">
+                                    <Shield className="text-red-500" />
+                                    <span>Nuclear Option</span>
+                                </h3>
+
+                                <div className="p-8 rounded-2xl bg-black/40 border-2 border-red-500/10 flex flex-col md:flex-row items-center justify-between gap-6">
+                                    <div className="flex flex-col gap-2">
+                                        <span className="text-sm font-black uppercase tracking-widest italic text-red-500/80">Reset Everything</span>
+                                        <p className="text-xs text-[#a1a1aa] font-bold italic max-w-sm">
+                                            This will permanently delete all your play history, settings, and cached data. 
+                                            This action is irreversible.
                                         </p>
+                                    </div>
+                                    
+                                    <div className="flex flex-col items-center gap-4">
+                                        {!showResetConfirm ? (
+                                            <button
+                                                onClick={() => setShowResetConfirm(true)}
+                                                className="px-8 py-4 rounded-xl bg-red-600/20 text-red-500 border-2 border-red-500/30 font-black uppercase italic tracking-widest text-xs hover:bg-red-600 hover:text-white transition-all shadow-[0_0_30px_rgba(220,38,38,0.1)]"
+                                            >
+                                                Initiate Reset
+                                            </button>
+                                        ) : (
+                                            <div className="flex items-center gap-3">
+                                                <button
+                                                    onClick={() => setShowResetConfirm(false)}
+                                                    className="px-6 py-3 rounded-xl bg-white/5 text-[#a1a1aa] font-black uppercase italic tracking-widest text-[10px] hover:bg-white/10 transition-all"
+                                                >
+                                                    Cancel
+                                                </button>
+                                                <button
+                                                    onClick={() => handleReset()}
+                                                    disabled={isResetting}
+                                                    className="px-8 py-4 rounded-xl bg-red-600 text-white border-2 border-red-500 font-black uppercase italic tracking-widest text-xs hover:bg-red-500 transition-all shadow-[0_0_50px_rgba(220,38,38,0.3)] animate-pulse"
+                                                >
+                                                    {isResetting ? 'Wiping...' : 'Confirm Destruction'}
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </div>

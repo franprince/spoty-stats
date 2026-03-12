@@ -10,6 +10,14 @@ interface ActivityPageProps {
     token: string;
 }
 
+interface DBItem {
+    played_at: string;
+    track_id: string;
+    track_name: string;
+    album_image: string;
+    artist_names: string;
+}
+
 export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const [historyLimit, setHistoryLimit] = useState(100);
     const [rangeDays, setRangeDays] = useState<number>(0); // 0 = Lifetime, 1 = 1D, etc.
@@ -21,7 +29,6 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         if (!rangeDays) return { fromDate: '', toDate: '' };
         
         const now = new Date();
-        // Create a ref date at 00:00:00 local time
         const refDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         
         const from = new Date(refDate);
@@ -32,7 +39,6 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
             to.setDate(refDate.getDate() - navigationOffset);
             to.setHours(23, 59, 59, 999);
         } else if (rangeDays === 7) { // 1 Week
-            // Start of current week (Monday)
             const day = refDate.getDay();
             const diff = refDate.getDate() - day + (day === 0 ? -6 : 1);
             from.setDate(diff - (7 * navigationOffset));
@@ -51,12 +57,10 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         }
 
         return {
-            fromDate: from.toISOString(), // Keep full ISO for better precision
+            fromDate: from.toISOString(),
             toDate: to.toISOString()
         };
     }, [rangeDays, navigationOffset]);
-
-
 
     const observerTarget = useRef<HTMLDivElement>(null);
 
@@ -93,7 +97,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     // Merge Spotify's live items with DB's historical items
     const mergedHistory = useMemo(() => {
         const spotifyItems = recent?.items || [];
-        const dbItemsFormatted = (dbHistory || []).map((dbItem: any) => ({
+        const dbItemsFormatted = (dbHistory || []).map((dbItem: DBItem) => ({
             played_at: dbItem.played_at,
             track: {
                 id: dbItem.track_id,
@@ -104,7 +108,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         }));
 
         const historyMap = new Map();
-        dbItemsFormatted.forEach((item: any) => historyMap.set(item.played_at, item));
+        dbItemsFormatted.forEach(item => historyMap.set(item.played_at, item));
 
         spotifyItems.forEach((item: any) => {
             const playedAt = item.played_at;
@@ -125,8 +129,6 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         { label: '1Y', value: 365 },
         { label: 'Lifetime', value: 0 },
     ];
-
-
 
     const formatRangeLabel = () => {
         if (rangeDays === 0) return 'Lifetime';
@@ -162,9 +164,6 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         const match = uniqueRanges.find(r => r.value === rangeDays);
         return match ? match.label : 'Custom';
     }, [rangeDays]);
-
-
-
 
     const handleExport = async () => {
         try {
@@ -218,155 +217,165 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     };
 
     return (
-        <div className="app-container">
-            <main>
-                <section className="mx-auto" style={{ width: '100%' }}>
-                    <div className="flex-between" style={{ marginBottom: '2.5rem', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem' }}>
-                        <div className="flex-center gap-md" style={{ justifyContent: 'flex-start' }}>
-                            <History className="text-[#1db954] w-7 h-7" />
-                            <h2 className="text-4xl font-black text-gradient">Activity & Insights</h2>
+        <div className="min-h-[calc(100vh-var(--header-height))] w-full flex flex-col">
+            <main className="app-container flex-1 py-8 px-4 md:px-12">
+                <section className="mx-auto w-full">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+                        <div className="flex items-center gap-4">
+                            <History className="text-[#1db954] w-10 h-10" />
+                            <h2 className="text-4xl md:text-5xl font-black tracking-tighter uppercase italic bg-linear-to-r from-white to-white/40 bg-clip-text text-transparent">
+                                Activity & Insights
+                            </h2>
                         </div>
                     </div>
 
-                    <div className="flex flex-col gap-lg">
+                    <div className="flex flex-col gap-12">
                         {/* Graphs Row */}
-                        <div className="grid-cols-auto">
-                            {activityData && <ActivityRhythmGraph data={activityData} />}
-                            {timelineData && (
-                                <DailyTimelineGraph 
-                                    data={timelineData} 
-                                    date={timelineDate} 
-                                    onDateChange={setTimelineDate} 
-                                />
-                            )}
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                            <div className="glass-card p-6 min-h-[400px]">
+                                {activityData && <ActivityRhythmGraph data={activityData} />}
+                            </div>
+                            <div className="glass-card p-6 min-h-[400px]">
+                                {timelineData && (
+                                    <DailyTimelineGraph 
+                                        data={timelineData} 
+                                        date={timelineDate} 
+                                        onDateChange={setTimelineDate} 
+                                    />
+                                )}
+                            </div>
                         </div>
 
                         {stats && (
-                            <div className="glass-card flex-between mobile-stack" style={{ padding: '1.5rem', background: 'rgba(29, 185, 84, 0.1)', border: '1px solid rgba(29, 185, 84, 0.2)', alignItems: 'center', gap: '1rem' }}>
-                                <div className="flex-col gap-sm">
-                                    <h3 className="text-sm font-bold text-[#1db954] uppercase tracking-wider">Local Database Status</h3>
-                                    <div className="text-2xl font-black">{stats.total_plays.toLocaleString()} <span className="text-muted text-sm font-normal tracking-normal">total tracks analyzed</span></div>
-                                    <p className="text-xs text-muted">Tracking exact play counts. Export for backup or import from other devices.</p>
+                            <div className="p-6 md:p-8 rounded-3xl bg-[#1db954]/5 border border-[#1db954]/20 flex flex-col md:flex-row items-center justify-between gap-6">
+                                <div className="flex flex-col gap-2 text-center md:text-left">
+                                    <h3 className="text-xs font-black text-[#1db954] uppercase tracking-widest">Local Database Status</h3>
+                                    <div className="text-2xl md:text-3xl font-black">
+                                        {stats.total_plays.toLocaleString()} 
+                                        <span className="text-[#a1a1aa] text-sm font-bold tracking-normal italic ml-2">TRACKS ANALYZED</span>
+                                    </div>
+                                    <p className="text-xs text-[#a1a1aa] font-medium max-w-md">
+                                        Tracking exact play counts. Export for backup or import from other devices to sync your history.
+                                    </p>
                                 </div>
-                                <div className="flex-center gap-md">
+                                <div className="flex items-center gap-4 w-full md:w-auto">
                                     <button
                                         onClick={handleExport}
-                                        className="flex-center gap-xs px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all border border-white/10 text-xs font-bold uppercase tracking-wider"
+                                        className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-3 bg-white/5 hover:bg-white/10 rounded-2xl transition-all border border-white/10 text-[10px] font-black uppercase tracking-widest"
                                         title="Export database history to a JSON file"
                                     >
                                         <Download size={16} className="text-[#1db954]" />
                                         <span>Export</span>
                                     </button>
-                                    <label className="flex-center gap-xs px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all border border-white/10 text-xs font-bold uppercase tracking-wider cursor-pointer" title="Import history from a JSON file">
+                                    <label className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-3 bg-white/5 hover:bg-white/10 rounded-2xl transition-all border border-white/10 text-[10px] font-black uppercase tracking-widest cursor-pointer" title="Import history from a JSON file">
                                         <Upload size={16} className="text-[#1db954]" />
                                         <span>Import</span>
                                         <input
                                             type="file"
                                             accept=".json"
                                             onChange={handleImport}
-                                            style={{ display: 'none' }}
+                                            className="hidden"
                                         />
                                     </label>
                                 </div>
                             </div>
                         )}
 
-                        {(recentLoading || dbHistoryLoading) && !mergedHistory.length ? (
-                            <div className="text-center py-12">Loading activity history...</div>
-                        ) : (
-                            <div className="flex flex-col gap-xl">
-                                <div className="flex flex-col gap-md mb-4 mt-8 border-b border-white/5 pb-8">
-                                    <h3 className="text-2xl font-black">Listening History</h3>
+                        <div className="flex flex-col gap-8">
+                            <div className="flex flex-col gap-6 pt-12 border-t border-white/5">
+                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                                    <h3 className="text-3xl font-black tracking-tighter uppercase italic">Listening History</h3>
                                     
-                                    <div className="range-container">
-                                        <div className="range-switcher">
+                                    <div className="flex flex-wrap items-center gap-4">
+                                        <div className="p-1.5 bg-black/40 backdrop-blur-md rounded-2xl border border-white/5 flex gap-1">
                                             {uniqueRanges.map(range => (
                                                 <button
                                                     key={range.label}
                                                     onClick={() => handleRangeChange(range.value)}
-                                                    className={`range-btn ${activeRange === range.label ? 'active' : ''}`}
+                                                    className={`px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeRange === range.label ? 'bg-[#1db954] text-black shadow-lg shadow-[#1db954]/20' : 'text-[#a1a1aa] hover:text-white hover:bg-white/5'}`}
                                                 >
                                                     {range.label}
                                                 </button>
                                             ))}
                                         </div>
 
-                                            {rangeDays !== 0 && (
-                                                <div className="range-switcher" style={{ padding: '0.2rem 0.6rem', border: '1px solid rgba(255,255,255,0.05)', background: 'rgba(255,255,255,0.03)', borderRadius: '999px' }}>
-                                                    <div className="flex items-center gap-md px-1">
-                                                        <button 
-                                                            onClick={() => navigateTime('prev')}
-                                                            className="hover:text-white transition-all active:scale-90"
-                                                            style={{ background: 'transparent', border: 'none', color: '#fff', padding: '0.25rem', cursor: 'pointer', display: 'flex' }}
-                                                            title="Previous Period"
-                                                        >
-                                                            <ChevronLeft size={16} strokeWidth={2.5} />
-                                                        </button>
-                                                        
-                                                        <div className="flex flex-col items-center min-w-[100px] select-none">
-                                                            <span style={{ fontSize: '9px', fontWeight: 800, color: 'rgba(255,255,255,0.2)', textTransform: 'uppercase', letterSpacing: '0.1em', lineHeight: 1, marginBottom: '2px' }}>
-                                                                Viewing Period
-                                                            </span>
-                                                            <span style={{ fontSize: '11px', fontWeight: 800, color: 'rgba(255,255,255,0.8)', textTransform: 'uppercase', letterSpacing: '0.05em', lineHeight: 1 }}>
-                                                                {formatRangeLabel()}
-                                                            </span>
-                                                        </div>
-
-                                                        <button 
-                                                            onClick={() => navigateTime('next')}
-                                                            disabled={navigationOffset === 0}
-                                                            className="hover:text-white transition-all active:scale-90 disabled:opacity-20 disabled:cursor-not-allowed"
-                                                            style={{ background: 'transparent', border: 'none', color: '#fff', padding: '0.25rem', cursor: 'pointer', display: 'flex' }}
-                                                            title="Next Period"
-                                                        >
-                                                            <ChevronRight size={16} strokeWidth={2.5} />
-                                                        </button>
-                                                    </div>
+                                        {rangeDays !== 0 && (
+                                            <div className="p-1 px-2.5 bg-black/40 backdrop-blur-md rounded-2xl border border-white/5 flex items-center gap-4 h-[42px]">
+                                                <button 
+                                                    onClick={() => navigateTime('prev')}
+                                                    className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-all active:scale-90"
+                                                    title="Previous Period"
+                                                >
+                                                    <ChevronLeft size={16} strokeWidth={3} />
+                                                </button>
+                                                
+                                                <div className="flex flex-col items-center min-w-[120px]">
+                                                    <span className="text-[8px] font-black text-[#a1a1aa]/50 uppercase tracking-[0.2em] leading-none mb-1">
+                                                        VIEWING PERIOD
+                                                    </span>
+                                                    <span className="text-[10px] font-black text-white uppercase tracking-widest leading-none truncate max-w-[150px]">
+                                                        {formatRangeLabel()}
+                                                    </span>
                                                 </div>
-                                            )}
+
+                                                <button 
+                                                    onClick={() => navigateTime('next')}
+                                                    disabled={navigationOffset === 0}
+                                                    className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-all active:scale-90 disabled:opacity-20 disabled:cursor-not-allowed"
+                                                    title="Next Period"
+                                                >
+                                                    <ChevronRight size={16} strokeWidth={3} />
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
-
-                                <RecentActivity items={mergedHistory} />
-                                
-                                <div className="py-8 min-h-[100px] flex-center">
-                                    {hasMore ? (
-                                        <div ref={observerTarget} className="flex-center gap-sm text-sm text-muted">
-                                            {isFetchingHistory ? (
-                                                <>
-                                                    <RefreshCcw size={18} className="animate-spin text-[#1db954]" />
-                                                    <span>Loading more history...</span>
-                                                </>
-                                            ) : (
-                                                <span className="opacity-0">Scroll for more</span>
-                                            )}
-                                        </div>
-                                    ) : (
-                                        mergedHistory.length > 50 && (
-                                            <div className="text-center text-muted text-sm opacity-50">
-                                                You've reached the end of your tracked activity.
-                                            </div>
-                                        )
-                                    )}
-                                </div>
                             </div>
-                        )}
+
+                            {(recentLoading || dbHistoryLoading) && !mergedHistory.length ? (
+                                <div className="flex flex-col items-center justify-center py-24 gap-4">
+                                    <RefreshCcw size={40} className="animate-spin text-[#1db954]" />
+                                    <p className="font-black text-[#a1a1aa] uppercase tracking-[0.3em] italic text-sm">Loading activity history...</p>
+                                </div>
+                            ) : (
+                                <>
+                                    <RecentActivity items={mergedHistory} />
+                                    
+                                    <div className="py-12 flex justify-center">
+                                        {hasMore ? (
+                                            <div ref={observerTarget} className="flex flex-col items-center gap-4">
+                                                {isFetchingHistory ? (
+                                                    <div className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-white/5 border border-white/10">
+                                                        <RefreshCcw size={18} className="animate-spin text-[#1db954]" />
+                                                        <span className="text-[10px] font-black uppercase tracking-widest">Loading more tracks...</span>
+                                                    </div>
+                                                ) : (
+                                                    <div className="w-1.5 h-1.5 rounded-full bg-white/20 animate-bounce" />
+                                                )}
+                                            </div>
+                                        ) : (
+                                            mergedHistory.length > 50 && (
+                                                <div className="text-[10px] font-black text-[#a1a1aa] uppercase tracking-[0.4em] opacity-40 italic">
+                                                    End of tracked activity
+                                                </div>
+                                            )
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     </div>
                 </section>
             </main>
 
-            {/* Floating Navigation */}
-            <div className="floating-action">
-                <button
-                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                    className="scroll-btn"
-                    title="Scroll to Top"
-                >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m18 15-6-6-6 6" />
-                    </svg>
-                </button>
-            </div>
+            {/* Floating Action Button */}
+            <button
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="fixed bottom-8 right-8 w-14 h-14 rounded-full bg-[#1db954] text-black shadow-2xl shadow-[#1db954]/40 flex items-center justify-center hover:scale-110 active:scale-95 transition-all z-50 group"
+                title="Scroll to Top"
+            >
+                <ChevronLeft size={28} className="rotate-90 group-hover:-translate-y-1 transition-transform" strokeWidth={3} />
+            </button>
         </div>
     );
 };

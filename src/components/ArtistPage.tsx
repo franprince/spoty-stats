@@ -1,12 +1,45 @@
 import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Music, Clock, Calendar, BarChart3, History } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useArtistTopTracks, useArtistAlbums, useArtist } from '../hooks/useSpotifyData';
+import { useArtistAlbums, useArtist } from '../hooks/useSpotifyData';
 import { useArtistLocalStats } from '../hooks/useHistoricalStats';
 
 interface ArtistPageProps {
     token: string;
+}
+
+interface SpotifyImage {
+    url: string;
+    height: number;
+    width: number;
+}
+
+interface SpotifyArtist {
+    name: string;
+    images: SpotifyImage[];
+    followers: { total: number };
+    popularity: number;
+    genres: string[];
+}
+
+interface LocalStats {
+    total_plays: number;
+    total_ms: number;
+    first_played: string | null;
+    last_played: string | null;
+    top_tracks: {
+        track_id: string;
+        track_name: string;
+        album_image: string;
+        play_count: number;
+    }[];
+}
+
+interface SpotifyAlbum {
+    id: string;
+    name: string;
+    images: SpotifyImage[];
 }
 
 export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
@@ -22,18 +55,11 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
         }
     };
 
-    // In a real scenario we might need the artist name for some queries, 
-    // but the ID should be enough for Spotify's API. 
-    // We'll fetch the artist details first to get the name for other queries.
-    const { data: artist, isLoading: loadingArtist } = useArtist(token, id || '');
+    const { data: artist, isLoading: loadingArtist } = useArtist(token, id || '') as { data: SpotifyArtist | undefined, isLoading: boolean };
 
-    // We only enable these queries once we have the artist name
     const artistName = artist?.name || '';
-
-    // Market could be passed or fetched from profile, but undefined works for many cases
-    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, artistName);
-    const { data: topTracks } = useArtistTopTracks(token, artistName, undefined);
-    const { data: albums } = useArtistAlbums(token, id || '');
+    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, artistName) as { data: LocalStats | undefined, isLoading: boolean };
+    const { data: albums } = useArtistAlbums(token, id || '') as { data: { items: SpotifyAlbum[] } | undefined };
 
     const formatDate = (dateStr: string | null) => {
         if (!dateStr) return 'Never';
@@ -43,103 +69,119 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
     const formatTime = (dateStr: string | null) => {
         if (!dateStr) return '';
         return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    }
+    };
 
     if (loadingArtist || !artist) {
         return (
-            <div className="flex-center" style={{ minHeight: '100vh' }}>
-                <div className="text-2xl font-bold animate-pulse">Loading Artist...</div>
+            <div className="flex items-center justify-center min-h-[calc(100vh-var(--header-height))]">
+                <div className="text-2xl font-black animate-pulse uppercase tracking-widest italic text-[#1db954]">Loading Artist...</div>
             </div>
         );
     }
 
     return (
-        <div style={{ minHeight: '100vh', padding: '2rem 1rem' }}>
-            <div className="app-container" style={{ maxWidth: '1600px' }}>
+        <div className="min-h-[calc(100vh-var(--header-height))] w-full flex flex-col pt-8 pb-20">
+            <div className="app-container px-4 md:px-12 max-w-[1600px] mx-auto w-full">
                 <motion.div
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
-                    className="flex-between w-full"
-                    style={{ marginBottom: '2rem' }}
+                    className="flex items-center justify-between mb-12"
                 >
                     <button
                         onClick={() => navigate('/dashboard')}
-                        className="pill-tab flex-center gap-sm"
-                        style={{ border: 'none', background: 'rgba(255,255,255,0.05)' }}
+                        className="btn-primary !h-12 !px-6 !text-sm flex items-center gap-2"
                     >
-                        <ArrowLeft size={20} />
-                        Back to Dashboard
+                        <ArrowLeft size={18} />
+                        <span>Return to Dashboard</span>
                     </button>
                 </motion.div>
 
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex-col gap-xl w-full"
+                    className="flex flex-col gap-12 w-full"
                 >
                     {/* Header Section */}
-                    <div className="flex-center gap-xl mobile-stack-center" style={{ justifyContent: 'flex-start', paddingBottom: '2rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-                        <img
-                            src={artist.images?.[0]?.url}
-                            alt={artist.name}
-                            className="img-circle"
-                            style={{ width: '220px', height: '220px', objectFit: 'cover', boxShadow: '0 12px 48px rgba(0,0,0,0.5)' }}
-                        />
-                        <div className="flex-col gap-sm">
-                            <h1 className="text-6xl font-black text-white" style={{ letterSpacing: '-0.02em', textShadow: '0 4px 12px rgba(0,0,0,0.5)', textAlign: 'center' }}>
+                    <div className="flex flex-col md:flex-row items-center gap-8 md:gap-12 pb-12 border-b border-white/5">
+                        <div className="relative shrink-0 group">
+                            <img
+                                src={artist.images?.[0]?.url}
+                                alt={artist.name}
+                                className="w-48 h-48 md:w-64 md:h-64 rounded-full object-cover shadow-2xl transition-transform duration-700 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 ring-4 ring-[#1db954]/20 rounded-full" />
+                        </div>
+                        <div className="flex flex-col gap-4 text-center md:text-left">
+                            <h1 className="text-5xl md:text-7xl lg:text-8xl font-black text-white tracking-tighter uppercase italic leading-none">
                                 {artist.name}
                             </h1>
-                            <div className="text-muted text-base flex-center gap-sm mt-3 flex-wrap" style={{ justifyContent: 'center' }}>
+                            <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 mt-2">
                                 {artist.followers?.total != null && (
-                                    <span className="badge bg-black bg-opacity-40 border border-zinc-700 text-white" style={{ padding: '0.5em 1.2em', fontSize: '0.9rem' }}>
-                                        {artist.followers.total.toLocaleString()} followers
-                                    </span>
+                                    <div className="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest text-[#a1a1aa] italic">
+                                        {artist.followers.total.toLocaleString()} FOLLOWERS
+                                    </div>
                                 )}
                                 {artist.popularity != null && (
-                                    <span className="badge bg-black bg-opacity-40 border border-zinc-700 text-white" style={{ padding: '0.5em 1.2em', fontSize: '0.9rem' }}>
-                                        Popularity: {(artist.popularity / 10).toFixed(1)}/10
-                                    </span>
+                                    <div className="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest text-[#a1a1aa] italic">
+                                        POPULARITY: {(artist.popularity / 10).toFixed(1)}/10
+                                    </div>
                                 )}
                             </div>
                         </div>
                     </div>
 
-                    <div className="flex-col gap-xl">
+                    <div className="flex flex-col gap-16">
                         {/* Stats Grid */}
-                        <div className="artist-stats-grid" style={{ marginBottom: '3rem' }}>
-                            <div className="glass-card flex-col gap-xs" style={{ padding: '1.5rem', background: 'rgba(29, 185, 84, 0.05)', borderColor: 'rgba(29, 185, 84, 0.2)' }}>
-                                <div className="text-2xl font-bold text-[#1db954]">
-                                    {loadingStats ? '...' : (localStats?.total_plays ? `${localStats.total_plays}x` : '0x')}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                            <div className="glass-card p-6 flex flex-col gap-2 bg-[#1db954]/5 border-[#1db954]/20">
+                                <BarChart3 size={20} className="text-[#1db954]" />
+                                <div className="text-3xl font-black text-white leading-none mt-2">
+                                    {loadingStats ? '...' : (localStats?.total_plays ? `${localStats.total_plays} times` : '0 times')}
                                 </div>
-                                <div className="text-xs font-semibold text-muted uppercase tracking-wider">Stream Count</div>
+                                <div className="text-[10px] font-black text-[#1db954] uppercase tracking-widest italic">Stream Count</div>
                             </div>
-                            <div className="glass-card flex-col gap-xs" style={{ padding: '1.5rem', background: 'rgba(29, 185, 84, 0.05)', borderColor: 'rgba(29, 185, 84, 0.2)' }}>
-                                <div className="text-2xl font-bold text-[#1db954]">
-                                    {loadingStats ? '...' : (localStats?.total_minutes ? `${localStats.total_minutes}m` : '0m')}
+                            <div className="glass-card p-6 flex flex-col gap-2 bg-[#1db954]/5 border-[#1db954]/20">
+                                <Clock size={20} className="text-[#1db954]" />
+                                <div className="text-3xl font-black text-white leading-none mt-2">
+                                    {loadingStats ? '...' : (() => {
+                                        const ms = localStats?.total_ms || 0;
+                                        const totalMinutes = Math.floor(ms / 60000);
+                                        const days = Math.floor(totalMinutes / (24 * 60));
+                                        const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+                                        const minutes = totalMinutes % 60;
+                                        
+                                        const parts = [];
+                                        if (days > 0) parts.push(`${days}d`);
+                                        if (hours > 0) parts.push(`${hours}h`);
+                                        if (minutes > 0 || parts.length === 0) parts.push(`${minutes}m`);
+                                        
+                                        return parts.join(' ');
+                                    })()}
                                 </div>
-                                <div className="text-xs font-semibold text-muted uppercase tracking-wider">Time Streamed</div>
+                                <div className="text-[10px] font-black text-[#1db954] uppercase tracking-widest italic">Time Streamed</div>
                             </div>
-                            <div className="glass-card flex-col gap-xs" style={{ padding: '1.5rem' }}>
-                                <div className="text-lg font-bold text-white">
+                            <div className="glass-card p-6 flex flex-col gap-2">
+                                <Calendar size={20} className="text-[#a1a1aa]" />
+                                <div className="text-lg font-black text-white leading-tight mt-2">
                                     {formatDate(localStats?.first_played)}
                                 </div>
-                                <div className="text-xs font-semibold text-muted tracking-wide mt-1">first streamed at {formatTime(localStats?.first_played) || '--:--'}</div>
+                                <div className="text-[9px] font-black text-[#a1a1aa] uppercase tracking-widest italic">First Streamed {formatTime(localStats?.first_played)}</div>
                             </div>
-                            <div className="glass-card flex-col gap-xs" style={{ padding: '1.5rem' }}>
-                                <div className="text-lg font-bold text-white">
+                            <div className="glass-card p-6 flex flex-col gap-2">
+                                <History size={20} className="text-[#a1a1aa]" />
+                                <div className="text-lg font-black text-white leading-tight mt-2">
                                     {formatDate(localStats?.last_played)}
                                 </div>
-                                <div className="text-xs font-semibold text-muted tracking-wide mt-1">last streamed at {formatTime(localStats?.last_played) || '--:--'}</div>
+                                <div className="text-[9px] font-black text-[#a1a1aa] uppercase tracking-widest italic">Last Streamed {formatTime(localStats?.last_played)}</div>
                             </div>
                         </div>
 
                         {artist.genres?.length > 0 && (
-                            <div className="flex-col gap-md mb-10">
-                                <h3 className="text-2xl font-bold text-white">Genres</h3>
-
-                                <div className="flex-center gap-sm flex-wrap" style={{ justifyContent: 'flex-start' }}>
-                                    {artist.genres.map((genre: string) => (
-                                        <span key={genre} className="badge bg-[#1db954] bg-opacity-20 text-[#1db954] border border-[#1db954] border-opacity-30 px-4 py-2 rounded-full text-sm font-semibold capitalize tracking-wide">
+                            <div className="flex flex-col gap-6">
+                                <h3 className="text-2xl font-black tracking-tighter uppercase italic">Genres</h3>
+                                <div className="flex flex-wrap gap-2">
+                                    {artist.genres.map((genre) => (
+                                        <span key={genre} className="px-5 py-2 rounded-full bg-[#1db954]/10 text-[#1db954] border border-[#1db954]/20 text-[10px] font-black uppercase tracking-widest italic shadow-lg">
                                             {genre}
                                         </span>
                                     ))}
@@ -148,26 +190,43 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                         )}
 
                         {/* Top Tracks */}
-                        <div className="flex-col gap-md" style={{ marginBottom: '4rem' }}>
-                            <div className="flex-between">
-                                <h3 className="text-2xl font-bold text-white">Top Tracks</h3>
-                                <div className="flex-center gap-sm hide-on-mobile">
-                                    <button onClick={() => handleScroll(tracksScrollRef, 'left')} className="scroll-btn">
-                                        <ChevronLeft size={20} className="text-white" />
+                        <div className="flex flex-col gap-6">
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-3xl font-black tracking-tighter uppercase italic flex items-center gap-3">
+                                    <Music className="text-[#1db954]" />
+                                    <span>Top Played Tracks</span>
+                                </h3>
+                                <div className="hidden md:flex items-center gap-2">
+                                    <button onClick={() => handleScroll(tracksScrollRef, 'left')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors">
+                                        <ChevronLeft size={20} />
                                     </button>
-                                    <button onClick={() => handleScroll(tracksScrollRef, 'right')} className="scroll-btn">
-                                        <ChevronRight size={20} className="text-white" />
+                                    <button onClick={() => handleScroll(tracksScrollRef, 'right')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors">
+                                        <ChevronRight size={20} />
                                     </button>
                                 </div>
                             </div>
                             <div className="relative">
-                                <div ref={tracksScrollRef} className="horizontal-scroll" style={{ gap: '1.5rem', paddingBottom: '1rem', scrollBehavior: 'smooth' }}>
-                                    {topTracks?.items?.map((track: any) => (
-                                        <div key={track.id} className="flex-col gap-xs group interactive" style={{ minWidth: '180px', maxWidth: '180px' }}>
-                                            <div style={{ overflow: 'hidden', borderRadius: '8px', marginBottom: '0.5rem', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
-                                                <img src={track.album?.images?.[0]?.url} alt={track.name} className="img-square" style={{ width: '180px', height: '180px', transition: 'transform 0.4s cubic-bezier(0.4, 0, 0.2, 1)', objectFit: 'cover' }} />
+                                <div 
+                                    ref={tracksScrollRef} 
+                                    className="flex overflow-x-auto gap-6 pb-6 scroll-smooth no-scrollbar"
+                                    style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                                >
+                                    {(localStats?.top_tracks || []).map((track) => (
+                                        <div key={track.track_id + track.track_name} className="flex flex-col gap-4 items-center min-w-[200px] max-w-[200px] group cursor-default">
+                                            <div className="relative w-full aspect-square overflow-hidden rounded-2xl shadow-xl transition-transform duration-500 group-hover:scale-105">
+                                                <img 
+                                                    src={track.album_image || 'https://via.placeholder.com/200?text=No+Image'} 
+                                                    alt={track.track_name} 
+                                                    className="w-full h-full object-cover" 
+                                                />
+                                                <div className="absolute top-3 right-3 px-2 py-1 bg-black/80 backdrop-blur-md rounded-lg border border-white/10 text-[10px] font-black text-white uppercase italic">
+                                                    {track.play_count} PLAYS
+                                                </div>
+                                                <div className="absolute inset-0 ring-1 ring-inset ring-white/10 rounded-2xl" />
                                             </div>
-                                            <p className="font-bold text-base text-white truncate group-hover:text-[#1db954] transition-colors" title={track.name}>{track.name}</p>
+                                            <p className="font-black text-sm text-center text-white truncate group-hover:text-[#1db954] transition-colors w-full px-2 leading-tight uppercase italic" title={track.track_name}>
+                                                {track.track_name}
+                                            </p>
                                         </div>
                                     ))}
                                 </div>
@@ -175,26 +234,40 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                         </div>
 
                         {/* Top Albums */}
-                        <div className="flex-col gap-md mb-8">
-                            <div className="flex-between">
-                                <h3 className="text-2xl font-bold text-white">Top Albums</h3>
-                                <div className="flex-center gap-sm hide-on-mobile">
-                                    <button onClick={() => handleScroll(albumsScrollRef, 'left')} className="scroll-btn">
-                                        <ChevronLeft size={20} className="text-white" />
+                        <div className="flex flex-col gap-6">
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-3xl font-black tracking-tighter uppercase italic flex items-center gap-3">
+                                    <BarChart3 className="text-[#1db954]" />
+                                    <span>Top Albums</span>
+                                </h3>
+                                <div className="hidden md:flex items-center gap-2">
+                                    <button onClick={() => handleScroll(albumsScrollRef, 'left')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors">
+                                        <ChevronLeft size={20} />
                                     </button>
-                                    <button onClick={() => handleScroll(albumsScrollRef, 'right')} className="scroll-btn">
-                                        <ChevronRight size={20} className="text-white" />
+                                    <button onClick={() => handleScroll(albumsScrollRef, 'right')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors">
+                                        <ChevronRight size={20} />
                                     </button>
                                 </div>
                             </div>
                             <div className="relative">
-                                <div ref={albumsScrollRef} className="horizontal-scroll" style={{ gap: '1.5rem', paddingBottom: '1rem', scrollBehavior: 'smooth' }}>
-                                    {albums?.items?.map((album: any) => (
-                                        <div key={album.id} className="flex-col gap-xs group interactive" style={{ minWidth: '180px', maxWidth: '180px' }}>
-                                            <div style={{ overflow: 'hidden', borderRadius: '8px', marginBottom: '0.5rem', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
-                                                <img src={album.images?.[0]?.url} alt={album.name} className="img-square" style={{ width: '180px', height: '180px', transition: 'transform 0.4s cubic-bezier(0.4, 0, 0.2, 1)', objectFit: 'cover' }} />
+                                <div 
+                                    ref={albumsScrollRef} 
+                                    className="flex overflow-x-auto gap-6 pb-6 scroll-smooth no-scrollbar"
+                                    style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                                >
+                                    {albums?.items?.map((album) => (
+                                        <div key={album.id} className="flex flex-col gap-4 items-center min-w-[200px] max-w-[200px] group cursor-default">
+                                            <div className="relative w-full aspect-square overflow-hidden rounded-2xl shadow-xl transition-transform duration-500 group-hover:scale-105">
+                                                <img 
+                                                    src={album.images?.[0]?.url} 
+                                                    alt={album.name} 
+                                                    className="w-full h-full object-cover" 
+                                                />
+                                                <div className="absolute inset-0 ring-1 ring-inset ring-white/10 rounded-2xl" />
                                             </div>
-                                            <p className="font-bold text-base text-white truncate group-hover:text-[#1db954] transition-colors" title={album.name}>{album.name}</p>
+                                            <p className="font-black text-sm text-center text-white truncate group-hover:text-[#1db954] transition-colors w-full px-2 leading-tight uppercase italic" title={album.name}>
+                                                {album.name}
+                                            </p>
                                         </div>
                                     ))}
                                 </div>

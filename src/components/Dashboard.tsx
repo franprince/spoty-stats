@@ -36,9 +36,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
     ];
 
     return (
-        <div style={{ minHeight: '100vh', width: '100%', display: 'flex', flexDirection: 'column' }}>
-            <div className="app-container" style={{ flex: 1, paddingTop: '2rem' }}>
-                <div className="flex-center gap-md" style={{ marginBottom: '3rem' }}>
+        <div className="min-h-[calc(100vh-var(--header-height))] w-full flex flex-col">
+            <div className="app-container flex-1 pt-8 px-4 md:px-12">
+                <div className="flex items-center justify-center gap-4 mb-12">
                     {ranges.map((range) => (
                         <button
                             key={range.id}
@@ -51,25 +51,31 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                 </div>
 
                 <main>
-                    <div className="flex-col gap-xl">
+                    <div className="flex flex-col gap-12 md:gap-24">
                         <section>
-                            <div className="flex-between" style={{ marginBottom: '1.5rem' }}>
-                                <div className="flex-center gap-md" style={{ justifyContent: 'flex-start' }}>
-                                    <Music className="text-[#1db954] w-6 h-6" />
-                                    <h2 className="text-3xl font-bold">Top Tracks</h2>
+                            <div className="flex items-center justify-between mb-6 relative z-30">
+                                <div className="flex items-center gap-4">
+                                    <Music className="text-[#1db954] w-8 h-8" />
+                                    <h2 className="text-3xl md:text-4xl font-black tracking-tighter uppercase italic">Top Tracks</h2>
                                 </div>
-                                <div className="flex-between gap-sm hide-on-mobile">
-                                    <button onClick={() => tracksRef.current?.scrollLeft()} className="scroll-btn" style={{ width: '36px', height: '36px' }}>
+                                <div className="hidden md:flex items-center gap-3">
+                                    <button 
+                                        onClick={() => tracksRef.current?.scrollLeft()} 
+                                        className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors"
+                                    >
                                         <ChevronLeft size={20} className="text-white" />
                                     </button>
-                                    <button onClick={() => tracksRef.current?.scrollRight()} className="scroll-btn" style={{ width: '36px', height: '36px' }}>
+                                    <button 
+                                        onClick={() => tracksRef.current?.scrollRight()} 
+                                        className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors"
+                                    >
                                         <ChevronRight size={20} className="text-white" />
                                     </button>
                                 </div>
                             </div>
                             <AnimatePresence mode="wait">
                                 {tracksLoading ? (
-                                    <div key="loading-tracks" className="text-center py-12">Loading...</div>
+                                    <div key="loading-tracks" className="flex items-center justify-center py-24 italic font-bold text-[#a1a1aa]">Loading tracks...</div>
                                 ) : (
                                     <TopItems key="tracks" ref={tracksRef} items={tracks?.items || []} type="tracks" />
                                 )}
@@ -77,23 +83,29 @@ export const Dashboard: React.FC<DashboardProps> = ({ token, onLogout }) => {
                         </section>
 
                         <section>
-                            <div className="flex-between" style={{ marginBottom: '1.5rem' }}>
-                                <div className="flex-center gap-md" style={{ justifyContent: 'flex-start' }}>
-                                    <Users className="text-[#1db954] w-6 h-6" />
-                                    <h2 className="text-3xl font-bold">Top Artists</h2>
+                            <div className="flex items-center justify-between mb-6 relative z-30">
+                                <div className="flex items-center gap-4">
+                                    <Users className="text-[#1db954] w-8 h-8" />
+                                    <h2 className="text-3xl md:text-4xl font-black tracking-tighter uppercase italic">Top Artists</h2>
                                 </div>
-                                <div className="flex-between gap-sm hide-on-mobile">
-                                    <button onClick={() => artistsRef.current?.scrollLeft()} className="scroll-btn" style={{ width: '36px', height: '36px' }}>
+                                <div className="hidden md:flex items-center gap-3">
+                                    <button 
+                                        onClick={() => artistsRef.current?.scrollLeft()} 
+                                        className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors"
+                                    >
                                         <ChevronLeft size={20} className="text-white" />
                                     </button>
-                                    <button onClick={() => artistsRef.current?.scrollRight()} className="scroll-btn" style={{ width: '36px', height: '36px' }}>
+                                    <button 
+                                        onClick={() => artistsRef.current?.scrollRight()} 
+                                        className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors"
+                                    >
                                         <ChevronRight size={20} className="text-white" />
                                     </button>
                                 </div>
                             </div>
                             <AnimatePresence mode="wait">
                                 {artistsLoading ? (
-                                    <div key="loading-artists" className="text-center py-12">Loading...</div>
+                                    <div key="loading-artists" className="flex items-center justify-center py-24 italic font-bold text-[#a1a1aa]">Loading artists...</div>
                                 ) : (
                                     <TopItems key="artists" ref={artistsRef} items={artists?.items || []} type="artists" onArtistClick={(artist) => navigate(`/artist/${artist.id}`)} />
                                 )}

@@ -918,8 +918,8 @@ coolifyServe({
                     }
 
                     // Cache daily for top items to avoid rate limits
-                    const cacheablePaths = ['me/top/tracks', 'me/top/artists'];
-                    const isCacheable = cacheablePaths.some(p => spotifyPath.startsWith(p));
+                    const cacheablePaths = ['me', 'me/top/tracks', 'me/top/artists'];
+                    const isCacheable = cacheablePaths.some(p => spotifyPath === p || spotifyPath.startsWith(p + '/'));
                     const cacheKey = `${spotifyPath}${url.search}`;
 
                     if (isCacheable) {
@@ -960,69 +960,80 @@ coolifyServe({
                             throw new Error(`Spotify Error ${status}`);
                         }
                     } catch (fetchErr) {
-                        if (isCacheable) {
-                            console.warn(`[PROXY] Spotify Failed. Falling back to local history for ${spotifyPath}`);
-                            
-                            const timeRange = url.searchParams.get('time_range') || 'medium_term';
-                            const limit = parseInt(url.searchParams.get('limit') || '20');
-                            
-                            let dateLimit = "date('now', '-100 years')";
-                            if (timeRange === 'short_term') dateLimit = "date('now', '-4 weeks')";
-                            if (timeRange === 'medium_term') dateLimit = "date('now', '-6 months')";
+                    if (isCacheable) {
+                        console.warn(`[PROXY] Spotify Failed. Falling back to local history for ${spotifyPath}`);
+                        
+                        const timeRange = url.searchParams.get('time_range') || 'medium_term';
+                        const limit = parseInt(url.searchParams.get('limit') || '20');
+                        
+                        let dateLimit = "date('now', '-100 years')";
+                        if (timeRange === 'short_term') dateLimit = "date('now', '-4 weeks')";
+                        if (timeRange === 'medium_term') dateLimit = "date('now', '-6 months')";
 
-                            if (spotifyPath.includes('tracks')) {
-                                const localTracks = db.query(`
-                                    SELECT 
-                                        t.id, t.name, t.artist_names, t.album_name, 
-                                        COALESCE(t.album_image, ph.album_image) as album_image,
-                                        COUNT(*) as play_count
-                                    FROM play_history ph
-                                    LEFT JOIN tracks t ON ph.track_id = t.id
-                                    WHERE date(ph.played_at) >= ${dateLimit}
-                                    GROUP BY ph.track_id
-                                    ORDER BY play_count DESC
-                                    LIMIT $limit
-                                `).all({ $limit: limit }) as any[];
-
-                                const items = localTracks.map(t => ({
-                                    id: t.id,
-                                    name: t.name,
-                                    artists: [{ name: t.artist_names }],
-                                    album: { name: t.album_name, images: [{ url: t.album_image }] },
-                                    local_fallback: true
-                                }));
-                                data = JSON.stringify({ items });
+                        if (spotifyPath === 'me') {
+                            const userRow = db.query("SELECT raw_json FROM users LIMIT 1").get() as { raw_json: string } | null;
+                            if (userRow) {
+                                data = userRow.raw_json;
+                                const parsed = JSON.parse(data);
+                                data = JSON.stringify({ ...parsed, local_fallback: true });
                                 status = 200;
                                 isOk = true;
                             } else {
-                                const localArtists = db.query(`
-                                    SELECT 
-                                        COALESCE(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1), ph.artist_names) as id,
-                                        ph.artist_names as name,
-                                        COALESCE(a.image, t.album_image, ph.album_image) as image,
-                                        COUNT(*) as play_count
-                                    FROM play_history ph
-                                    LEFT JOIN tracks t ON ph.track_id = t.id
-                                    LEFT JOIN artists a ON a.id = SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1)
-                                    WHERE date(ph.played_at) >= ${dateLimit}
-                                    GROUP BY ph.artist_names
-                                    ORDER BY play_count DESC
-                                    LIMIT $limit
-                                `).all({ $limit: limit }) as any[];
-
-                                const items = localArtists.map(a => ({
-                                    id: a.id,
-                                    name: a.name,
-                                    images: [{ url: a.image }],
-                                    local_fallback: true
-                                }));
-                                data = JSON.stringify({ items });
-                                status = 200;
-                                isOk = true;
+                                throw fetchErr;
                             }
+                        } else if (spotifyPath.includes('tracks')) {
+                            const localTracks = db.query(`
+                                SELECT 
+                                    t.id, t.name, t.artist_names, t.album_name, 
+                                    COALESCE(t.album_image, ph.album_image) as album_image,
+                                    COUNT(*) as play_count
+                                FROM play_history ph
+                                LEFT JOIN tracks t ON ph.track_id = t.id
+                                WHERE date(ph.played_at) >= ${dateLimit}
+                                GROUP BY ph.track_id
+                                ORDER BY play_count DESC
+                                LIMIT $limit
+                            `).all({ $limit: limit }) as any[];
+
+                            const items = localTracks.map(t => ({
+                                id: t.id,
+                                name: t.name,
+                                artists: [{ name: t.artist_names }],
+                                album: { name: t.album_name, images: [{ url: t.album_image }] },
+                                local_fallback: true
+                            }));
+                            data = JSON.stringify({ items });
+                            status = 200;
+                            isOk = true;
                         } else {
-                            throw fetchErr;
+                            const localArtists = db.query(`
+                                SELECT 
+                                    COALESCE(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1), ph.artist_names) as id,
+                                    ph.artist_names as name,
+                                    COALESCE(a.image, t.album_image, ph.album_image) as image,
+                                    COUNT(*) as play_count
+                                FROM play_history ph
+                                LEFT JOIN tracks t ON ph.track_id = t.id
+                                LEFT JOIN artists a ON a.id = SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1)
+                                WHERE date(ph.played_at) >= ${dateLimit}
+                                GROUP BY ph.artist_names
+                                ORDER BY play_count DESC
+                                LIMIT $limit
+                            `).all({ $limit: limit }) as any[];
+
+                            const items = localArtists.map(a => ({
+                                id: a.id,
+                                name: a.name,
+                                images: [{ url: a.image }],
+                                local_fallback: true
+                            }));
+                            data = JSON.stringify({ items });
+                            status = 200;
+                            isOk = true;
                         }
+                    } else {
+                        throw fetchErr;
+                    }
                     }
 
                     if (isCacheable && isOk) {

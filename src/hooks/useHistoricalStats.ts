@@ -191,3 +191,23 @@ export const useSettings = (token: string) => {
         isUpdating: updateSettingMutation.isPending
     };
 };
+
+export const useResetDatabase = (token: string) => {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: async () => {
+            const res = await fetch('/api/reset', {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to reset database');
+            return res.json();
+        },
+        onSuccess: () => {
+            // Invalidate EVERYTHING
+            queryClient.invalidateQueries();
+            // Redirect or reload might be handled in the component
+        }
+    });
+};

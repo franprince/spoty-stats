@@ -1,10 +1,32 @@
 import { useRef, useImperativeHandle, forwardRef } from 'react';
 import { motion } from 'framer-motion';
 
+interface SpotifyImage {
+    url: string;
+    height: number;
+    width: number;
+}
+
+interface SpotifyArtist {
+    id: string;
+    name: string;
+    images?: SpotifyImage[];
+    followers?: { total: number };
+}
+
+interface SpotifyTrack {
+    id: string;
+    name: string;
+    album: {
+        images: SpotifyImage[];
+    };
+    artists: { name: string }[];
+}
+
 interface TopItemsProps {
-    items: any[];
+    items: (SpotifyTrack | SpotifyArtist)[];
     type: 'tracks' | 'artists';
-    onArtistClick?: (artist: any) => void;
+    onArtistClick?: (artist: SpotifyArtist) => void;
 }
 
 export interface TopItemsHandle {
@@ -31,43 +53,65 @@ export const TopItems = forwardRef<TopItemsHandle, TopItemsProps>(({ items, type
     if (items.length === 0) return null;
 
     return (
-        <div className="flex-col gap-sm">
-            <div ref={scrollRef} className="horizontal-scroll" style={{ scrollBehavior: 'smooth' }}>
-                {items.map((item, index) => (
-                    <motion.div
-                        key={item.id}
-                        initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: index * 0.05 }}
-                        className={`flex-col gap-sm ${type === 'artists' ? 'interactive' : ''}`}
-                        onClick={() => type === 'artists' && onArtistClick?.(item)}
-                        style={{ minWidth: '140px', maxWidth: '140px', alignItems: 'center' }}
-                    >
-                        <div style={{ position: 'relative' }}>
-                            <img
-                                src={type === 'tracks' ? item.album?.images?.[0]?.url : item.images?.[0]?.url}
-                                alt={item.name}
-                                className={`item-img ${type === 'artists' ? 'img-circle' : 'img-square'}`}
-                            />
-                        </div>
+        <div className="flex flex-col gap-2 -my-12">
+            <div 
+                ref={scrollRef} 
+                className="flex overflow-x-auto gap-6 py-16 px-12 scroll-smooth no-scrollbar"
+                style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+            >
+                {items.map((item, index) => {
+                    const isArtist = type === 'artists';
+                    const artistItem = item as SpotifyArtist;
+                    const trackItem = item as SpotifyTrack;
+                    const imageUrl = isArtist 
+                        ? artistItem.images?.[0]?.url 
+                        : trackItem.album?.images?.[0]?.url;
 
-                        <div className="flex-col w-full text-center">
-                            <p className="font-bold text-sm truncate transition-colors hover:text-[#1db954]" style={{ width: '100%' }}>
-                                {item.name}
-                            </p>
-                            {type === 'tracks' && (
-                                <p className="text-xs text-muted truncate mt-1" style={{ width: '100%' }}>
-                                    {item.artists?.[0]?.name}
+                    return (
+                        <motion.div
+                            key={item.id}
+                            initial={{ opacity: 0, scale: 0.9 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ delay: index * 0.03 }}
+                            className={`flex flex-col gap-4 items-center min-w-[160px] max-w-[160px] group cursor-pointer relative group-hover:z-20`}
+                            onClick={() => isArtist && onArtistClick?.(artistItem)}
+                        >
+                            <div className={`relative w-full aspect-square shadow-xl transition-all duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.4)] flex-shrink-0 ${isArtist ? 'rounded-full' : 'rounded-2xl'}`}>
+                                <div className={`w-full h-full overflow-hidden ${isArtist ? 'rounded-full' : 'rounded-2xl'}`}>
+                                    {imageUrl ? (
+                                        <img
+                                            src={imageUrl}
+                                            alt={item.name}
+                                            className={`w-full h-full object-cover transition-all duration-700 ${isArtist ? 'grayscale group-hover:grayscale-0' : ''}`}
+                                        />
+                                    ) : (
+                                        <div className="w-full h-full bg-white/5 flex items-center justify-center">
+                                            <span className="text-white/20 font-black text-2xl">{item.name.charAt(0)}</span>
+                                        </div>
+                                    )}
+                                </div>
+                                <div className={`absolute inset-0 ring-1 ring-inset ring-white/10 ${isArtist ? 'rounded-full' : 'rounded-2xl'} pointer-events-none`} />
+                            </div>
+
+                            <div className="flex flex-col w-full text-center gap-1">
+                                <p className="font-black text-sm md:text-base truncate group-hover:text-[#1db954] transition-colors">
+                                    {item.name}
                                 </p>
-                            )}
-                            {type === 'artists' && item.followers?.total != null && (
-                                <p className="text-xs text-[#1db954] font-medium truncate mt-1" style={{ width: '100%' }}>
-                                    {item.followers.total.toLocaleString()} followers
-                                </p>
-                            )}
-                        </div>
-                    </motion.div>
-                ))}
+                                {isArtist ? (
+                                    artistItem.followers?.total != null && (
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-[#1db954] opacity-80 italic">
+                                            {artistItem.followers.total.toLocaleString()} FOLLOWERS
+                                        </p>
+                                    )
+                                ) : (
+                                    <p className="text-xs font-bold text-[#a1a1aa] truncate italic">
+                                        {trackItem.artists?.[0]?.name}
+                                    </p>
+                                )}
+                            </div>
+                        </motion.div>
+                    );
+                })}
             </div>
         </div>
     );

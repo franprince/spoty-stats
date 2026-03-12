@@ -62,6 +62,41 @@ export const initDb = () => {
     // Enable WAL mode for better concurrent performance
     db.query('PRAGMA journal_mode = WAL;').run();
 
+    // Create tracks table for centralized metadata
+    db.run(`
+        CREATE TABLE IF NOT EXISTS tracks (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            artist_names TEXT NOT NULL,
+            artist_ids TEXT,
+            album_name TEXT,
+            album_id TEXT,
+            album_image TEXT,
+            popularity INTEGER,
+            duration_ms INTEGER
+        )
+    `);
+
+    // Create artists table for centralized metadata
+    db.run(`
+        CREATE TABLE IF NOT EXISTS artists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            image TEXT,
+            popularity INTEGER
+        )
+    `);
+
+    // Create artists table for centralized metadata
+    db.run(`
+        CREATE TABLE IF NOT EXISTS artists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            image TEXT,
+            popularity INTEGER
+        )
+    `);
+
     // Create play_history table
     // played_at is the PRIMARY KEY to natively prevent duplicate track entries
     db.query(`
@@ -70,18 +105,54 @@ export const initDb = () => {
             track_id TEXT NOT NULL,
             track_name TEXT NOT NULL,
             artist_names TEXT NOT NULL,
+            artist_ids TEXT,
+            album_name TEXT,
+            album_id TEXT,
             album_image TEXT,
             popularity INTEGER,
             duration_ms INTEGER
         );
     `).run();
 
-    // Migration: Add duration_ms if it doesn't exist (for older databases)
+    // Migration logic starts here
     const tableInfo = db.query("PRAGMA table_info(play_history)").all() as any[];
+
+    // 1. Add missing columns to play_history
     const hasDuration = tableInfo.some(col => col.name === 'duration_ms');
     if (!hasDuration) {
         console.log('[DB] Migrating: Adding duration_ms column to play_history...');
         db.run("ALTER TABLE play_history ADD COLUMN duration_ms INTEGER");
+    }
+
+    const hasAlbumFields = tableInfo.some(col => col.name === 'album_name');
+    if (!hasAlbumFields) {
+        console.log('[DB] Migrating: Adding album_name and album_id columns to play_history...');
+        db.run("ALTER TABLE play_history ADD COLUMN album_name TEXT");
+        db.run("ALTER TABLE play_history ADD COLUMN album_id TEXT");
+    }
+
+    const hasArtistIds = tableInfo.some(col => col.name === 'artist_ids');
+    if (!hasArtistIds) {
+        console.log('[DB] Migrating: Adding artist_ids column to play_history and tracks...');
+        db.run("ALTER TABLE play_history ADD COLUMN artist_ids TEXT");
+    }
+
+    // 2. Add missing columns to tracks (if it existed before this update)
+    const tracksInfo = db.query("PRAGMA table_info(tracks)").all() as any[];
+    if (tracksInfo.length > 0 && !tracksInfo.some(col => col.name === 'artist_ids')) {
+        db.run("ALTER TABLE tracks ADD COLUMN artist_ids TEXT");
+    }
+
+    // 3. Populate tracks table from play_history if tracks is empty
+    const trackCount = db.query("SELECT COUNT(*) as count FROM tracks").get() as { count: number };
+    if (trackCount.count === 0) {
+        console.log('[DB] Migrating: Populating tracks table from play_history...');
+        db.run(`
+            INSERT OR IGNORE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms)
+            SELECT DISTINCT track_id, track_name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms
+            FROM play_history
+            WHERE track_id IS NOT NULL
+        `);
     }
 
     // Add table to cache Playwright fetches from Everynoise
@@ -110,6 +181,27 @@ export const initDb = () => {
         )
     `);
 
+    // Add table for caching Spotify API responses
+    db.run(`
+        CREATE TABLE IF NOT EXISTS spotify_cache (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        )
+    `);
+    
+    // Add table for pre-calculated weekly champions
+    db.run(`
+        CREATE TABLE IF NOT EXISTS weekly_champions (
+            week TEXT PRIMARY KEY,
+            track_id TEXT NOT NULL,
+            track_name TEXT NOT NULL,
+            artist_names TEXT NOT NULL,
+            album_image TEXT,
+            play_count INTEGER
+        )
+    `);
+
     console.log(`Database initialized at ${dbPath}`);
 };
 
@@ -120,9 +212,12 @@ export const resetDb = () => {
     
     // Drop all tables
     db.run("DROP TABLE IF EXISTS play_history");
+    db.run("DROP TABLE IF EXISTS tracks");
+    db.run("DROP TABLE IF EXISTS artists");
     db.run("DROP TABLE IF EXISTS artist_genres");
     db.run("DROP TABLE IF EXISTS playlists");
     db.run("DROP TABLE IF EXISTS user_settings");
+    db.run("DROP TABLE IF EXISTS weekly_champions");
     
     // Re-initialize
     const dbPath = process.env.DB_PATH || 'data/spoty.db';
@@ -133,11 +228,37 @@ export const resetDb = () => {
     // We don't want to close the connection if we can just re-create tables.
     
     db.run(`
+        CREATE TABLE tracks (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            artist_names TEXT NOT NULL,
+            artist_ids TEXT,
+            album_name TEXT,
+            album_id TEXT,
+            album_image TEXT,
+            popularity INTEGER,
+            duration_ms INTEGER
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE artists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            image TEXT,
+            popularity INTEGER
+        )
+    `);
+
+    db.run(`
         CREATE TABLE play_history (
             played_at TEXT PRIMARY KEY,
             track_id TEXT NOT NULL,
             track_name TEXT NOT NULL,
             artist_names TEXT NOT NULL,
+            artist_ids TEXT,
+            album_name TEXT,
+            album_id TEXT,
             album_image TEXT,
             popularity INTEGER,
             duration_ms INTEGER
@@ -146,7 +267,7 @@ export const resetDb = () => {
 
     db.run(`
         CREATE TABLE artist_genres (
-            artist_name TEXT PRIMARY KEY,
+            artist_name PRIMARY KEY,
             genres TEXT NOT NULL
         )
     `);
@@ -164,6 +285,25 @@ export const resetDb = () => {
         CREATE TABLE user_settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE spotify_cache (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE weekly_champions (
+            week TEXT PRIMARY KEY,
+            track_id TEXT NOT NULL,
+            track_name TEXT NOT NULL,
+            artist_names TEXT NOT NULL,
+            album_image TEXT,
+            play_count INTEGER
         )
     `);
 

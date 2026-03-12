@@ -14,10 +14,20 @@ export async function syncRecentActivity(accessToken: string) {
     let totalSynced = 0;
     let hasMore = true;
 
-    // Prepare insert statement
+    // Prepare statements
+    const upsertTrack = db.query(`
+        INSERT OR REPLACE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms)
+        VALUES ($id, $name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms)
+    `);
+
+    const upsertArtist = db.query(`
+        INSERT OR IGNORE INTO artists (id, name)
+        VALUES ($id, $name)
+    `);
+
     const insertStmt = db.query(`
-        INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, album_image, popularity, duration_ms)
-        VALUES ($played_at, $track_id, $track_name, $artist_names, $album_image, $popularity, $duration_ms)
+        INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms)
+        VALUES ($played_at, $track_id, $track_name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms)
     `);
 
     while (hasMore) {
@@ -59,6 +69,7 @@ export async function syncRecentActivity(accessToken: string) {
                 for (const item of items) {
                     const track = item.track;
                     const artists = track.artists.map((a: any) => a.name).join(', ');
+                    const artistIds = track.artists.map((a: any) => a.id).join(', ');
                     const image = track.album.images?.[0]?.url || null;
 
                     // Check if we already have this track within a 5-minute window
@@ -86,11 +97,35 @@ export async function syncRecentActivity(accessToken: string) {
                         continue;
                     }
 
+                    // Upsert artists
+                    for (const artist of track.artists) {
+                        upsertArtist.run({
+                            $id: artist.id,
+                            $name: artist.name
+                        });
+                    }
+
+                    // Upsert into tracks table
+                    upsertTrack.run({
+                        $id: track.id,
+                        $name: track.name,
+                        $artist_names: artists,
+                        $artist_ids: artistIds,
+                        $album_name: track.album.name,
+                        $album_id: track.album.id,
+                        $album_image: image,
+                        $popularity: track.popularity,
+                        $duration_ms: track.duration_ms
+                    });
+
                     insertStmt.run({
                         $played_at: item.played_at,
                         $track_id: track.id,
                         $track_name: track.name,
                         $artist_names: artists,
+                        $artist_ids: artistIds,
+                        $album_name: track.album.name,
+                        $album_id: track.album.id,
                         $album_image: image,
                         $popularity: track.popularity,
                         $duration_ms: track.duration_ms

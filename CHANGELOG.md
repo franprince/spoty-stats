@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-03-12
+
+### Added
+- **24h Profile Caching**: Implementation of a 24-hour cache for user profile data, minimizing Spotify API calls and improving startup performance.
+- **Persistent User Profiles**: Added a `users` table to the SQLite database for permanent user data storage.
+- **Spotify Proxy Resilience**: Extended the backend proxy to handle failures in the `/me` endpoint by falling back to the local database.
+- **Offline Mode Indicator**: Added an "OFFLINE" badge to the `UserCard` UI when profile data is served from the cache.
+
+### Fixed
+- **Auth stability**: Updated `verifySpotifyToken` to correctly distinguish between network failures (resilient) and token expiration (requires login).
+- **Navigation Safety**: Relocated `ErrorBoundary` to ensure navigation remains functional even if page content fails to load.
+
 ## [0.4.0] - 2026-03-12
 
 ### Added

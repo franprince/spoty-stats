@@ -28,11 +28,11 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
     };
 
     return (
-        <div className="glass-card" style={{ padding: '1.25rem', flex: '2 1 600px', minWidth: 'min(100%, 280px)' }}>
+        <div style={{ padding: '0', flex: '2 1 600px', minWidth: 'min(100%, 280px)' }}>
             <div className="flex-between" style={{ marginBottom: '1rem' }}>
                 <div className="flex-center gap-md">
-                    <div className="p-1.5 rounded-lg bg-[#3b82f6]/10">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <div className="p-1.5 rounded-lg bg-[#1db954]/10">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1db954" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
                             <line x1="16" y1="2" x2="16" y2="6" />
                             <line x1="8" y1="2" x2="8" y2="6" />
@@ -40,7 +40,7 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
                         </svg>
                     </div>
                     <div>
-                        <h3 className="text-lg font-black leading-tight">Daily spotify activity timeline</h3>
+                        <h3 className="text-lg font-black leading-tight">Daily Spotify Activity Timeline</h3>
                         <p className="text-[10px] text-muted uppercase tracking-widest font-bold">Listening vs stopped</p>
                     </div>
                 </div>
@@ -55,7 +55,7 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
 
             <div style={{ width: '100%', height: '180px' }}>
                 <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data} margin={{ top: 5, right: 5, left: -40, bottom: 0 }}>
+                    <AreaChart data={data} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                         <XAxis
                             dataKey="time"
@@ -95,8 +95,8 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
                         <Area
                             type="stepAfter"
                             dataKey="state"
-                            stroke="#3b82f6"
-                            fill="#3b82f6"
+                            stroke="#1db954"
+                            fill="#1db954"
                             fillOpacity={0.2}
                             strokeWidth={2}
                             animationDuration={1000}
@@ -107,7 +107,7 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
             
             <div className="mt-4 flex gap-4 text-[10px] items-center">
                 <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-sm bg-[#3b82f6]"></div>
+                    <div className="w-2 h-2 rounded-sm bg-[#1db954]"></div>
                     <span className="text-muted uppercase font-bold tracking-wider">Active Play Session</span>
                 </div>
                 <div className="flex items-center gap-1.5 opacity-50">

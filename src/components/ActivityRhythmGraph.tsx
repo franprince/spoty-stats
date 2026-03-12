@@ -27,7 +27,7 @@ export const ActivityRhythmGraph: React.FC<ActivityRhythmGraphProps> = ({ data }
     const maxCount = Math.max(...data.map(d => d.count), 1);
 
     return (
-        <div className="glass-card" style={{ padding: '1.25rem', flex: 1, minWidth: 'min(100%, 280px)' }}>
+        <div style={{ padding: '0', flex: 1, minWidth: 'min(100%, 280px)' }}>
             <div className="flex-center gap-md" style={{ justifyContent: 'flex-start', marginBottom: '1rem' }}>
                 <div className="p-1.5 rounded-lg bg-[#1db954]/10">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1db954" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -42,7 +42,7 @@ export const ActivityRhythmGraph: React.FC<ActivityRhythmGraphProps> = ({ data }
 
             <div style={{ width: '100%', height: '200px' }}>
                 <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
+                    <BarChart data={data} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                         <XAxis
                             dataKey="hour"

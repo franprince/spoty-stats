@@ -3,8 +3,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { User, LogOut, Menu, X } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
+interface SpotifyProfile {
+    display_name: string;
+    product: string;
+    images?: { url: string }[];
+    followers?: { total: number };
+}
+
 interface UserCardProps {
-    profile: any;
+    profile: SpotifyProfile | null;
     onLogout: () => void;
 }
 
@@ -19,6 +26,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
     const navLinks = [
         { id: '/dashboard', label: 'Dashboard' },
         { id: '/activity', label: 'Activity' },
+        { id: '/stats', label: 'Stats' },
         { id: '/tools', label: 'Tools' },
     ];
 
@@ -32,22 +40,11 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: 'easeOut' }}
-                className="w-full relative flex-between user-card-header"
-                style={{
-                    position: 'sticky',
-                    top: 0,
-                    zIndex: 1000,
-                    background: 'rgba(9, 9, 11, 0.75)',
-                    backdropFilter: 'blur(24px)',
-                    WebkitBackdropFilter: 'blur(24px)',
-                    borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
-                    boxShadow: '0 4px 30px rgba(0, 0, 0, 0.2)',
-                }}
+                className="w-full sticky top-0 z-[1000] flex items-center justify-between px-4 md:px-12 py-4 bg-[#09090b]/75 backdrop-blur-3xl border-b border-white/5 shadow-2xl h-[var(--header-height)]"
             >
                 <div
-                    className="flex-center cursor-pointer group"
+                    className="flex items-center gap-4 cursor-pointer group shrink-0"
                     onClick={() => navigate('/profile')}
-                    style={{ gap: '1rem', justifyContent: 'flex-start' }}
                 >
                     {/* Avatar */}
                     <div className="relative">
@@ -55,81 +52,36 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                             <img
                                 src={profile.images[0].url}
                                 alt={profile.display_name}
-                                style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '50%',
-                                    objectFit: 'cover',
-                                    border: '2px solid rgba(255,255,255,0.05)',
-                                    transition: 'all 0.3s ease',
-                                }}
-                                className="group-hover:border-[#1db954]"
+                                className="w-12 h-12 rounded-full object-cover border-2 border-white/5 group-hover:border-[#1db954] transition-all duration-300"
                             />
                         ) : (
-                            <div
-                                style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '50%',
-                                    background: 'linear-gradient(135deg, #1db954 0%, #179443 100%)',
-                                    color: '#000',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontSize: '1.2rem',
-                                    fontWeight: '800',
-                                    border: '2px solid transparent',
-                                    transition: 'all 0.3s ease',
-                                    boxShadow: '0 4px 12px rgba(29, 185, 84, 0.2)',
-                                }}
-                                className="group-hover:scale-105"
-                            >
+                            <div className="w-12 h-12 rounded-full bg-linear-to-br from-[#1db954] to-[#179443] text-black flex items-center justify-center text-xl font-black shadow-lg group-hover:scale-105 transition-all duration-300">
                                 {profile.display_name?.charAt(0)?.toUpperCase() || '?'}
                             </div>
                         )}
                     </div>
 
                     {/* User Info */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <h2
-                                className="font-bold m-0"
-                                style={{
-                                    fontSize: '1.125rem',
-                                    color: '#fff',
-                                    transition: 'color 0.2s'
-                                }}
-                            >
+                    <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-2">
+                            <h2 className="font-black text-lg text-white group-hover:text-[#1db954] transition-colors leading-none">
                                 {profile.display_name}
                             </h2>
                             {!isProfilePage && profile.product === 'premium' && (
-                                <span
-                                    className="uppercase font-bold"
-                                    style={{
-                                        fontSize: '9px',
-                                        letterSpacing: '0.05em',
-                                        padding: '2px 6px',
-                                        borderRadius: '4px',
-                                        background: '#1db954',
-                                        color: '#000'
-                                    }}
-                                >
+                                <span className="uppercase font-black text-[9px] tracking-widest px-1.5 py-0.5 rounded bg-[#1db954] text-black shadow-md">
                                     Premium
                                 </span>
                             )}
                         </div>
-                        <div
-                            className="text-muted font-medium"
-                            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-                        >
-                            <User size={14} style={{ opacity: 0.7 }} />
+                        <div className="text-[#a1a1aa] font-bold flex items-center gap-1.5 text-xs">
+                            <User size={12} className="opacity-70" />
                             <span>{profile.followers?.total?.toLocaleString() || 0} followers</span>
                         </div>
                     </div>
                 </div>
 
                 {/* Navigation Links (Desktop) */}
-                <nav className="flex-center gap-md hide-on-mobile">
+                <nav className="hidden md:flex items-center gap-8 lg:gap-12">
                     {navLinks.map((link) => (
                         <button
                             key={link.id}
@@ -141,37 +93,33 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                     ))}
                 </nav>
 
-                {/* Mobile Menu Toggle */}
-                <button
-                    className="show-on-mobile scroll-btn"
-                    onClick={toggleMenu}
-                    style={{ width: '40px', height: '40px', border: 'none', background: 'rgba(255,255,255,0.05)' }}
-                >
-                    <Menu size={24} />
-                </button>
+                {/* Right Side Actions */}
+                <div className="flex items-center gap-4">
+                    {/* Logout (Desktop) */}
+                    <div className="hidden md:flex">
+                        <button
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onLogout();
+                            }}
+                            className="btn-primary !h-10 !px-4 !text-sm flex items-center gap-2"
+                        >
+                            <LogOut size={16} />
+                            <span>Logout</span>
+                        </button>
+                    </div>
 
-                {/* Actions */}
-                <div className="flex-center hide-on-mobile">
+                    {/* Mobile Menu Toggle */}
                     <button
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onLogout();
-                        }}
-                        className="pill-tab flex-center group"
-                        style={{
-                            padding: '0.45rem 1.25rem',
-                            gap: '8px',
-                            fontSize: '0.875rem',
-                            transition: 'all 0.2s ease'
-                        }}
+                        className="md:hidden w-10 h-10 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors"
+                        onClick={toggleMenu}
                     >
-                        <LogOut size={16} className="group-hover:text-red-400" style={{ transition: 'color 0.2s' }} />
-                        <span className="group-hover:text-white" style={{ transition: 'color 0.2s' }}>Logout</span>
+                        <Menu size={24} />
                     </button>
                 </div>
             </motion.header>
 
-            {/* Mobile Menu Drawer - Outside header to avoid transform constraints */}
+            {/* Mobile Menu Drawer */}
             <AnimatePresence>
                 {isMenuOpen && (
                     <>
@@ -181,7 +129,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={closeMenu}
-                            className="drawer-backdrop"
+                            className="fixed inset-0 z-[1100] bg-black/70 backdrop-blur-xl"
                         />
 
                         {/* Drawer Content */}
@@ -190,27 +138,24 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                             animate={{ x: 0 }}
                             exit={{ x: '100%' }}
                             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                            className="drawer-content"
-                            style={{
-                                background: '#121214',
-                                backgroundImage: 'linear-gradient(to bottom, #1a1a1e, #09090b)',
-                                borderLeft: '1px solid rgba(255, 255, 255, 0.1)',
-                                boxShadow: '-15px 0 50px rgba(0, 0, 0, 0.9)',
-                            }}
+                            className="fixed top-0 right-0 bottom-0 w-[85%] max-w-[320px] z-[1200] bg-linear-to-b from-[#1a1a1e] to-[#09090b] border-l border-white/10 flex flex-col shadow-2xl"
                         >
-                            <div className="flex-between w-full" style={{ padding: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                                <div className="flex-center gap-sm">
-                                    <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--primary-faint)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <div className="flex items-center justify-between p-6 border-b border-white/5">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-full bg-[#1db954]/10 flex items-center justify-center">
                                         <User size={20} className="text-[#1db954]" />
                                     </div>
-                                    <span className="font-bold text-lg">Menu</span>
+                                    <span className="font-black text-xl tracking-tighter italic">MENU</span>
                                 </div>
-                                <button onClick={closeMenu} className="scroll-btn" style={{ border: 'none', background: 'rgba(255,255,255,0.05)' }}>
+                                <button
+                                    onClick={closeMenu}
+                                    className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center"
+                                >
                                     <X size={20} />
                                 </button>
                             </div>
 
-                            <div className="flex-col gap-md px-4 py-8" style={{ flex: 1 }}>
+                            <div className="flex flex-col gap-2 p-6 overflow-y-auto">
                                 {navLinks.map((link) => (
                                     <motion.button
                                         key={link.id}
@@ -221,12 +166,12 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                                         }}
                                         className={`drawer-link ${location.pathname === link.id ? 'active' : ''}`}
                                     >
-                                        <span className="label">{link.label}</span>
-                                        {location.pathname === link.id && <div className="active-dot" />}
+                                        <span className="font-black text-2xl uppercase tracking-widest">{link.label}</span>
+                                        {location.pathname === link.id && <div className="w-2 h-2 rounded-full bg-[#1db954] shadow-[0_0_10px_#1db954]" />}
                                     </motion.button>
                                 ))}
 
-                                <div style={{ height: '1px', background: 'rgba(255,255,255,0.05)', margin: '1rem 0' }} />
+                                <div className="h-px bg-white/5 my-6" />
 
                                 <motion.button
                                     whileTap={{ scale: 0.98 }}
@@ -234,17 +179,16 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                                         onLogout();
                                         closeMenu();
                                     }}
-                                    className="drawer-link"
-                                    style={{ color: '#ff4444' }}
+                                    className="drawer-link text-red-500"
                                 >
-                                    <LogOut size={20} />
-                                    <span className="label">Logout</span>
+                                    <LogOut size={24} />
+                                    <span className="font-black text-2xl uppercase tracking-widest">Logout</span>
                                 </motion.button>
                             </div>
 
-                            <div className="p-8 text-center mt-auto">
-                                <p className="text-muted" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.2rem', fontWeight: 900 }}>
-                                    Spoty Stats Premium
+                            <div className="p-10 text-center mt-auto">
+                                <p className="text-[#a1a1aa] text-[10px] font-black uppercase tracking-[0.4em]">
+                                    Spoty Stats
                                 </p>
                             </div>
                         </motion.div>
@@ -254,4 +198,3 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
         </>
     );
 };
-

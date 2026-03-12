@@ -108,7 +108,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
         }));
 
         const historyMap = new Map();
-        dbItemsFormatted.forEach(item => historyMap.set(item.played_at, item));
+        dbItemsFormatted.forEach((item: any) => historyMap.set(item.played_at, item));
 
         spotifyItems.forEach((item: any) => {
             const playedAt = item.played_at;

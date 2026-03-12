@@ -163,16 +163,16 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                             <div className="glass-card p-6 flex flex-col gap-2">
                                 <Calendar size={20} className="text-[#a1a1aa]" />
                                 <div className="text-lg font-black text-white leading-tight mt-2">
-                                    {formatDate(localStats?.first_played)}
+                                    {formatDate(localStats?.first_played ?? null)}
                                 </div>
-                                <div className="text-[9px] font-black text-[#a1a1aa] uppercase tracking-widest italic">First Streamed {formatTime(localStats?.first_played)}</div>
+                                <div className="text-[9px] font-black text-[#a1a1aa] uppercase tracking-widest italic">First Streamed {formatTime(localStats?.first_played ?? null)}</div>
                             </div>
                             <div className="glass-card p-6 flex flex-col gap-2">
                                 <History size={20} className="text-[#a1a1aa]" />
                                 <div className="text-lg font-black text-white leading-tight mt-2">
-                                    {formatDate(localStats?.last_played)}
+                                    {formatDate(localStats?.last_played ?? null)}
                                 </div>
-                                <div className="text-[9px] font-black text-[#a1a1aa] uppercase tracking-widest italic">Last Streamed {formatTime(localStats?.last_played)}</div>
+                                <div className="text-[9px] font-black text-[#a1a1aa] uppercase tracking-widest italic">Last Streamed {formatTime(localStats?.last_played ?? null)}</div>
                             </div>
                         </div>
 

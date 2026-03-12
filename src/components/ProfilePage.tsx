@@ -30,8 +30,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
 
     const timezones = React.useMemo(() => {
         try {
-            // @ts-expect-error - Intl.supportedValuesOf is a newer API
-            return Intl.supportedValuesOf('timeZone') as string[];
+            return (Intl as any).supportedValuesOf('timeZone') as string[];
         } catch {
             return ['UTC'];
         }

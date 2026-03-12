@@ -51,7 +51,7 @@ describe('StatsPage', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        global.fetch = vi.fn();
+        global.fetch = vi.fn() as any;
     });
 
     test('renders loading state initially', () => {

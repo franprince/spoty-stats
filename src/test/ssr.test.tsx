@@ -18,7 +18,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 describe('SSR Rendering', () => {
   it('should render the login page when no token is provided', async () => {
-    const { html } = await render('/', null);
+    const { html } = await render('/', null, 'http://localhost');
     
     expect(html).toContain('Spoty');
     expect(html).toContain('Stats');
@@ -26,7 +26,7 @@ describe('SSR Rendering', () => {
   });
 
   it('should render the application shell when a token is provided', async () => {
-    const { html } = await render('/dashboard', 'fake-token');
+    const { html } = await render('/dashboard', 'fake-token', 'http://localhost');
     
     // AuthenticatedApp renders a div with specific content
     // We expect the app core to be present

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ProfilePage } from '../components/ProfilePage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -51,6 +51,7 @@ describe('ProfilePage - Nuclear Option', () => {
     });
 
     it('should show the reset confirmation when clicking "Initiate Reset"', async () => {
+        const user = userEvent.setup();
         render(
             <QueryClientProvider client={queryClient}>
                 <MemoryRouter>
@@ -58,17 +59,18 @@ describe('ProfilePage - Nuclear Option', () => {
                 </MemoryRouter>
             </QueryClientProvider>
         );
-
+ 
         const initiateButton = await screen.findByText(/Initiate Reset/i);
         expect(initiateButton).toBeInTheDocument();
-
-        fireEvent.click(initiateButton);
-
+ 
+        await user.click(initiateButton);
+ 
         expect(await screen.findByText(/Confirm Destruction/i)).toBeInTheDocument();
         expect(screen.getByText(/Cancel/i)).toBeInTheDocument();
     });
-
+ 
     it('should call the reset function when confirming', async () => {
+        const user = userEvent.setup();
         render(
             <QueryClientProvider client={queryClient}>
                 <MemoryRouter>
@@ -76,17 +78,18 @@ describe('ProfilePage - Nuclear Option', () => {
                 </MemoryRouter>
             </QueryClientProvider>
         );
-
+ 
         const initiateButton = await screen.findByText(/Initiate Reset/i);
-        fireEvent.click(initiateButton);
+        await user.click(initiateButton);
         
         const confirmButton = await screen.findByText(/Confirm Destruction/i);
-        fireEvent.click(confirmButton);
-
+        await user.click(confirmButton);
+ 
         expect(mockMutate).toHaveBeenCalled();
     });
-
+ 
     it('should hide confirmation when clicking "Cancel"', async () => {
+        const user = userEvent.setup();
         render(
             <QueryClientProvider client={queryClient}>
                 <MemoryRouter>
@@ -94,13 +97,13 @@ describe('ProfilePage - Nuclear Option', () => {
                 </MemoryRouter>
             </QueryClientProvider>
         );
-
+ 
         const initiateButton = await screen.findByText(/Initiate Reset/i);
-        fireEvent.click(initiateButton);
+        await user.click(initiateButton);
         
         const cancelButton = await screen.findByText(/Cancel/i);
-        fireEvent.click(cancelButton);
-
+        await user.click(cancelButton);
+ 
         await waitFor(() => {
             expect(screen.queryByText(/Confirm Destruction/i)).not.toBeInTheDocument();
         });

@@ -55,7 +55,7 @@ export async function render(url: string, token: string | null, baseUrl: string)
     </React.StrictMode>
   );
 
-  return { 
+  return {
     html,
     dehydratedState: dehydrate(queryClient)
   };

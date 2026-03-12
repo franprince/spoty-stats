@@ -1,5 +1,6 @@
 import { useSpotifyAuth } from './hooks/useSpotifyAuth';
 import { useProfile } from './hooks/useSpotifyData';
+import { useSync } from './hooks/useHistoricalStats';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { ActivityPage } from './components/ActivityPage';
@@ -32,6 +33,7 @@ const AuthenticatedApp = ({ token, logout }: { token: string, logout: () => void
 
 function App({ initialToken = null }: { initialToken?: string | null }) {
   const { token, login, logout } = useSpotifyAuth(initialToken);
+  useSync(token);
 
   return (
     <div className="app-main">

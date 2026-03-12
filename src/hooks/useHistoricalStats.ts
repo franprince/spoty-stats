@@ -1,8 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 export const useHistoricalStats = (token?: string) => {
-    const queryClient = useQueryClient();
 
     const statsQuery = useQuery({
         queryKey: ['historical-stats', token],
@@ -13,9 +12,19 @@ export const useHistoricalStats = (token?: string) => {
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },
-        refetchInterval: 30000,
+        staleTime: 60000, // 1 minute
         enabled: !!token,
     });
+
+    return {
+        stats: statsQuery.data || null,
+        loading: statsQuery.isLoading
+    };
+};
+
+export const useSync = (token: string | null) => {
+    const queryClient = useQueryClient();
+    const lastSyncToken = useRef<string | null>(null);
 
     const syncMutation = useMutation({
         mutationFn: async (authToken: string) => {
@@ -31,28 +40,24 @@ export const useHistoricalStats = (token?: string) => {
             return res.json();
         },
         onSuccess: () => {
-            // Invalidate stats and history to trigger a refresh after sync
             queryClient.invalidateQueries({ queryKey: ['historical-stats'] });
             queryClient.invalidateQueries({ queryKey: ['historical-history'] });
         }
     });
 
-    // Trigger sync once per token change, but not on every render
     useEffect(() => {
-        if (token) {
+        if (token && token !== lastSyncToken.current) {
             syncMutation.mutate(token);
+            lastSyncToken.current = token;
         }
     }, [token]);
 
-    return {
-        stats: statsQuery.data || null,
-        loading: statsQuery.isLoading || syncMutation.isPending
-    };
+    return syncMutation;
 };
 
 export const useArtistLocalStats = (token: string, artistName: string | null) => {
     return useQuery({
-        queryKey: ['artist-local-stats', artistName],
+        queryKey: ['artist-local-stats', token, artistName],
         queryFn: async () => {
             const result = await fetch(`/api/artist-stats?name=${encodeURIComponent(artistName!)}`, {
                 headers: { Authorization: `Bearer ${token}` }
@@ -60,6 +65,7 @@ export const useArtistLocalStats = (token: string, artistName: string | null) =>
             if (!result.ok) throw new Error('Failed to fetch local artist stats');
             return result.json();
         },
+        staleTime: 300000, // 5 minutes
         enabled: !!token && !!artistName,
     });
 };
@@ -68,7 +74,7 @@ export const useArtistLocalStats = (token: string, artistName: string | null) =>
 
 export const useHistoricalHistory = (token: string, limit: number = 100, from?: string, to?: string) => {
     return useQuery({
-        queryKey: ['historical-history', limit, from, to],
+        queryKey: ['historical-history', token, limit, from, to],
         queryFn: async () => {
             const params = new URLSearchParams({ limit: limit.toString() });
             if (from) params.append('from', from);
@@ -79,6 +85,7 @@ export const useHistoricalHistory = (token: string, limit: number = 100, from?: 
             if (!result.ok) throw new Error('Failed to fetch historical history');
             return result.json();
         },
+        staleTime: 30000, // 30 seconds
         enabled: !!token,
     });
 };
@@ -114,6 +121,7 @@ export const useActivityStats = (token: string) => {
             if (!result.ok) throw new Error('Failed to fetch activity stats');
             return result.json();
         },
+        staleTime: 60000, // 1 minute
         enabled: !!token,
     });
 };
@@ -131,6 +139,7 @@ export const useStopStats = (token: string) => {
             if (!result.ok) throw new Error('Failed to fetch stop stats');
             return result.json();
         },
+        staleTime: 60000, // 1 minute
         enabled: !!token,
     });
 };
@@ -147,6 +156,7 @@ export const useDailyTimeline = (token: string, date: string) => {
             if (!result.ok) throw new Error('Failed to fetch daily timeline');
             return result.json();
         },
+        staleTime: 30000, // 30 seconds
         enabled: !!token && !!date,
     });
 };
@@ -155,7 +165,7 @@ export const useSettings = (token: string) => {
     const queryClient = useQueryClient();
 
     const settingsQuery = useQuery({
-        queryKey: ['user-settings'],
+        queryKey: ['user-settings', token],
         queryFn: async () => {
             const res = await fetch('/api/settings', {
                 headers: { Authorization: `Bearer ${token}` }
@@ -163,6 +173,7 @@ export const useSettings = (token: string) => {
             if (!res.ok) throw new Error('Failed to fetch settings');
             return res.json();
         },
+        staleTime: 300000, // 5 minutes
         enabled: !!token,
     });
 

@@ -6,6 +6,7 @@ export const useProfile = (token: string | null) => {
     return useQuery({
         queryKey: ['profile', token],
         queryFn: () => fetchProfile(token!),
+        staleTime: 900000, // 15 minutes
         enabled: !!token,
     });
 };
@@ -14,6 +15,7 @@ export const useTopTracks = (token: string | null, timeRange: 'long_term' | 'med
     return useQuery({
         queryKey: ['top-tracks', token, timeRange],
         queryFn: () => fetchTopItems(token!, 'tracks', timeRange),
+        staleTime: 300000, // 5 minutes
         enabled: !!token,
     });
 };
@@ -22,6 +24,7 @@ export const useTopArtists = (token: string | null, timeRange: 'long_term' | 'me
     return useQuery({
         queryKey: ['top-artists', token, timeRange],
         queryFn: () => fetchTopItems(token!, 'artists', timeRange),
+        staleTime: 300000, // 5 minutes
         enabled: !!token,
     });
 };
@@ -33,6 +36,7 @@ export const useArtistHistory = (token: string | null, artistId: string | null) 
         queries: timeRanges.map((range) => ({
             queryKey: ['top-artists', token, range],
             queryFn: () => fetchTopItems(token!, 'artists', range),
+            staleTime: 300000, // 5 minutes
             enabled: !!token && !!artistId,
         })),
     });

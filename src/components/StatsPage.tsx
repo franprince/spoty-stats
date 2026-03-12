@@ -28,7 +28,10 @@ import {
     PieChart,
     Pie
 } from 'recharts';
-import { useSettings } from '../hooks/useHistoricalStats';
+import { useSettings, useTopTrackRace, useWeeklyTopTrack, useWeeklyPodium } from '../hooks/useHistoricalStats';
+import { TopTrackRaceChart } from './TopTrackRaceChart';
+import { WeeklyTopTrackChart } from './WeeklyTopTrackChart';
+import { WeeklyPodium } from './WeeklyPodium';
 
 interface StatsPageProps {
     token: string;
@@ -102,6 +105,9 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     };
 
     const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+    const { data: raceData, isLoading: raceLoading } = useTopTrackRace(token, tzOffset);
+    const { data: weeklyData, isLoading: weeklyLoading } = useWeeklyTopTrack(token, tzOffset);
+    const { data: podiumData, isLoading: podiumLoading } = useWeeklyPodium(token, tzOffset);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -511,6 +517,23 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             />
                         </div>
 
+                        {/* Hall of Fame Podium */}
+                        <div className="flex flex-col gap-10 mb-24">
+                            <div className="flex flex-col gap-2 text-center items-center">
+                                <span className="text-[#1db954] font-black uppercase tracking-[0.4em] text-xs">Hall of Fame</span>
+                                <h2 className="text-5xl md:text-7xl font-black tracking-tighter italic">Weekly <span className="text-[#1db954]">Champions</span></h2>
+                                <p className="text-[#a1a1aa] font-bold italic max-w-lg">Songs that dominated your weekly listening the most times</p>
+                            </div>
+                            
+                            {podiumLoading ? (
+                                <div className="h-[400px] flex items-center justify-center opacity-20">
+                                    <Trophy size={64} className="animate-pulse" />
+                                </div>
+                            ) : (
+                                <WeeklyPodium entries={podiumData || []} />
+                            )}
+                        </div>
+
                         {/* Analytics Section */}
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-16">
                             {/* Listening Trends Chart */}
@@ -566,6 +589,44 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                         </BarChart>
                                     </ResponsiveContainer>
                                 </div>
+                            </div>
+                        </div>
+
+                        {/* Race to the Top Section */}
+                        <div className="glass-card p-10 flex flex-col gap-8 mb-16">
+                            <div className="flex flex-col gap-1">
+                                <h3 className="text-xl font-black uppercase tracking-widest flex items-center gap-3">
+                                    <TrendingUp className="text-[#1db954]" size={24} /> Race to the Top
+                                </h3>
+                                <p className="text-[#a1a1aa] font-bold italic text-sm">Follow the most played tracks day by day</p>
+                            </div>
+                            <div className="h-[450px] w-full">
+                                {raceLoading ? (
+                                    <div className="w-full h-full flex items-center justify-center opacity-30">
+                                        <Sparkles className="animate-pulse" size={32} />
+                                    </div>
+                                ) : (
+                                    <TopTrackRaceChart data={raceData?.data || []} tracks={raceData?.tracks || []} />
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Weekly Champions Section */}
+                        <div className="glass-card p-10 flex flex-col gap-8 mb-16">
+                            <div className="flex flex-col gap-1 text-right items-end">
+                                <h3 className="text-xl font-black uppercase tracking-widest flex items-center gap-3">
+                                    Weekly Champions <Award className="text-[#1db954]" size={24} />
+                                </h3>
+                                <p className="text-[#a1a1aa] font-bold italic text-sm">Your most played song for each week</p>
+                            </div>
+                            <div className="h-[350px] w-full">
+                                {weeklyLoading ? (
+                                    <div className="w-full h-full flex items-center justify-center opacity-30">
+                                        <Sparkles className="animate-pulse" size={32} />
+                                    </div>
+                                ) : (
+                                    <WeeklyTopTrackChart data={weeklyData || []} />
+                                )}
                             </div>
                         </div>
 

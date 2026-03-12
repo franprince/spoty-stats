@@ -1,8 +1,8 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useProfile } from '../hooks/useSpotifyData';
-import { useSettings, useResetDatabase } from '../hooks/useHistoricalStats';
-import { Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2 } from 'lucide-react';
+import { useSettings, useResetDatabase, useEnrichMetadata } from '../hooks/useHistoricalStats';
+import { Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2, Sparkles, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 interface SpotifyProfile {
@@ -23,6 +23,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
     const { data: profile, isLoading: loadingProfile } = useProfile(token) as { data: SpotifyProfile | undefined, isLoading: boolean };
     const { settings, updateSetting, isUpdating } = useSettings(token);
     const { mutate: resetDatabase, isPending: isResetting } = useResetDatabase(token);
+    const { mutate: enrichMetadata, isPending: isEnriching } = useEnrichMetadata(token);
     const navigate = useNavigate();
 
     const [saveFeedback, setSaveFeedback] = React.useState(false);
@@ -220,6 +221,44 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
                                     <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic mt-4 opacity-50 tracking-wider">
                                         Used to synchronize your activity graphs and historical logs with your local perspective.
                                     </p>
+                                </div>
+                            </div>
+
+                            {/* Data Management */}
+                            <div className="glass-card p-8 flex flex-col gap-8">
+                                <h3 className="text-2xl font-black tracking-tighter uppercase italic flex items-center gap-3">
+                                    <Sparkles className="text-[#1db954]" />
+                                    <span>Data Management</span>
+                                </h3>
+
+                                <div className="p-8 rounded-2xl bg-white/5 border border-white/5 flex flex-col md:flex-row items-center justify-between gap-6 hover:bg-white/10 transition-all">
+                                    <div className="flex flex-col gap-2">
+                                        <div className="flex items-center gap-3 text-[#a1a1aa]">
+                                            <RefreshCw size={20} className={isEnriching ? 'animate-spin' : ''} />
+                                            <span className="text-xs font-black uppercase tracking-widest italic">Repair Metadata</span>
+                                        </div>
+                                        <p className="text-xs text-[#a1a1aa] font-bold italic max-w-sm">
+                                            If you see missing album covers or generic names, this will fetch the latest metadata from Spotify for your history.
+                                        </p>
+                                    </div>
+                                    
+                                    <button
+                                        onClick={() => enrichMetadata()}
+                                        disabled={isEnriching}
+                                        className="px-8 py-4 rounded-xl bg-[#1db954]/20 text-[#1db954] border-2 border-[#1db954]/30 font-black uppercase italic tracking-widest text-xs hover:bg-[#1db954] hover:text-black transition-all shadow-[0_0_30px_rgba(29,185,84,0.1)] flex items-center gap-2"
+                                    >
+                                        {isEnriching ? (
+                                            <>
+                                                <RefreshCw size={16} className="animate-spin" />
+                                                <span>Repairing...</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <RefreshCw size={16} />
+                                                <span>Repair Metadata</span>
+                                            </>
+                                        )}
+                                    </button>
                                 </div>
                             </div>
 

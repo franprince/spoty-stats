@@ -222,3 +222,70 @@ export const useResetDatabase = (token: string) => {
         }
     });
 };
+
+export const useTopTrackRace = (token: string, tzOffset: string) => {
+    return useQuery({
+        queryKey: ['top-track-race', token, tzOffset],
+        queryFn: async () => {
+            const res = await fetch(`/api/stats/top-track-race?tz=${encodeURIComponent(tzOffset)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch top track race');
+            return res.json();
+        },
+        staleTime: 600000, // 10 minutes
+        enabled: !!token,
+    });
+};
+
+export const useWeeklyTopTrack = (token: string, tzOffset: string) => {
+    return useQuery({
+        queryKey: ['weekly-top-track', token, tzOffset],
+        queryFn: async () => {
+            const res = await fetch(`/api/stats/weekly-top-track?tz=${encodeURIComponent(tzOffset)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch weekly top track');
+            return res.json();
+        },
+        staleTime: 600000, // 10 minutes
+        enabled: !!token,
+    });
+};
+
+export const useWeeklyPodium = (token: string, tzOffset: string) => {
+    return useQuery({
+        queryKey: ['weekly-podium', token, tzOffset],
+        queryFn: async () => {
+            const res = await fetch(`/api/stats/weekly-podium?tz=${encodeURIComponent(tzOffset)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch weekly podium');
+            return res.json();
+        },
+        staleTime: 600000, // 10 minutes
+        enabled: !!token,
+    });
+};
+export const useEnrichMetadata = (token: string) => {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: async () => {
+            const res = await fetch('/api/stats/enrich-metadata', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ token })
+            });
+            if (!res.ok) throw new Error('Failed to enrich metadata');
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['historical-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['historical-history'] });
+        }
+    });
+};

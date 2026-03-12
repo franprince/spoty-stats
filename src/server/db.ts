@@ -112,3 +112,60 @@ export const initDb = () => {
 
     console.log(`Database initialized at ${dbPath}`);
 };
+
+export const resetDb = () => {
+    if (!db) return;
+
+    console.log('[DB] NUCLEAR OPTION TRIGGERED: Resetting database...');
+    
+    // Drop all tables
+    db.run("DROP TABLE IF EXISTS play_history");
+    db.run("DROP TABLE IF EXISTS artist_genres");
+    db.run("DROP TABLE IF EXISTS playlists");
+    db.run("DROP TABLE IF EXISTS user_settings");
+    
+    // Re-initialize
+    const dbPath = process.env.DB_PATH || 'data/spoty.db';
+    console.log(`[DB] Re-initializing cleaned database at ${dbPath}`);
+    
+    // Reset the internal db reference to force re-init logic if needed, 
+    // but here we just call the creation logic again.
+    // We don't want to close the connection if we can just re-create tables.
+    
+    db.run(`
+        CREATE TABLE play_history (
+            played_at TEXT PRIMARY KEY,
+            track_id TEXT NOT NULL,
+            track_name TEXT NOT NULL,
+            artist_names TEXT NOT NULL,
+            album_image TEXT,
+            popularity INTEGER,
+            duration_ms INTEGER
+        );
+    `);
+
+    db.run(`
+        CREATE TABLE artist_genres (
+            artist_name TEXT PRIMARY KEY,
+            genres TEXT NOT NULL
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE playlists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            url TEXT NOT NULL,
+            owner_id TEXT NOT NULL
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE user_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+    `);
+
+    console.log('[DB] Database reset complete.');
+};

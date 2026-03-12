@@ -26,7 +26,8 @@ export async function syncRecentActivity(accessToken: string) {
 
             const params = new URLSearchParams({ limit: '50' });
             if (currentAfter > 0) {
-                params.append('after', currentAfter.toString());
+                // Spotify expects a Unix timestamp in milliseconds as an integer
+                params.append('after', Math.floor(currentAfter).toString());
             }
 
             const res = await fetch(`${SPOTIFY_API}/me/player/recently-played?${params.toString()}`, {
@@ -59,6 +60,31 @@ export async function syncRecentActivity(accessToken: string) {
                     const track = item.track;
                     const artists = track.artists.map((a: any) => a.name).join(', ');
                     const image = track.album.images?.[0]?.url || null;
+
+                    // Check if we already have this track within a 5-minute window
+                    // to prevent duplicates from pause/resume or API reporting glitches.
+                    // Most songs are 3-5 mins; a 5min window safely catches overlaps.
+                    const playedAtTime = new Date(item.played_at).getTime();
+                    const windowStart = new Date(playedAtTime - 300000).toISOString();
+                    const windowEnd = new Date(playedAtTime + 300000).toISOString();
+
+                    const existing = db.query(`
+                        SELECT 1 FROM play_history 
+                        WHERE track_name = $track_name 
+                        AND artist_names = $artist_names 
+                        AND played_at BETWEEN $window_start AND $window_end
+                        LIMIT 1
+                    `).get({
+                        $track_name: track.name,
+                        $artist_names: artists,
+                        $window_start: windowStart,
+                        $window_end: windowEnd
+                    });
+
+                    if (existing) {
+                        // console.log(`[SYNC] Skipping duplicate: ${track.name} at ${item.played_at}`);
+                        continue;
+                    }
 
                     insertStmt.run({
                         $played_at: item.played_at,

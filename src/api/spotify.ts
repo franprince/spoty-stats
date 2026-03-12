@@ -2,7 +2,7 @@
  * Spotify API Client
  */
 
-const BASE_URL = 'https://api.spotify.com/v1';
+const BASE_URL = '/api/spotify';
 
 export const fetchProfile = async (token: string) => {
     const result = await fetch(`${BASE_URL}/me`, {

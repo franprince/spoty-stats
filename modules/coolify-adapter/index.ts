@@ -13,6 +13,10 @@ export interface CoolifyServeOptions<T = undefined, R extends string = never> ex
      */
     dataDir?: string;
     /**
+     * If true, the adapter will not serve index.html statically, allowing SSR to handle it.
+     */
+    skipIndexHtml?: boolean;
+    /**
      * The fetch handler for your application.
      */
     fetch: Bun.Serve.Options<T, R>["fetch"];
@@ -55,17 +59,21 @@ export function coolifyServe<T = undefined, R extends string = never>(options: C
             // 1. Try to serve static files if it's a GET request
             if (req.method === "GET") {
                 let path = url.pathname;
-                if (path === "/") path = "/index.html";
+                if (path === "/" && options.skipIndexHtml) {
+                    // Skip and let the fetch handler handle it (SSR)
+                } else {
+                    if (path === "/") path = "/index.html";
 
-                const filePath = join(process.cwd(), staticDir, path);
-                const file = Bun.file(filePath);
+                    const filePath = join(process.cwd(), staticDir, path);
+                    const file = Bun.file(filePath);
 
-                if (await file.exists()) {
-                    return new Response(file);
+                    if (await file.exists()) {
+                        return new Response(file);
+                    }
                 }
 
                 // SPA Fallback: If not an API request and file doesn't exist, serve index.html
-                if (!url.pathname.startsWith('/api/')) {
+                if (!url.pathname.startsWith('/api/') && !options.skipIndexHtml) {
                     const indexFile = Bun.file(join(process.cwd(), staticDir, "index.html"));
                     if (await indexFile.exists()) {
                         return new Response(indexFile);

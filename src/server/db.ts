@@ -202,6 +202,20 @@ export const initDb = () => {
         )
     `);
 
+    // Add table for persistent user profiles
+    db.run(`
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            display_name TEXT,
+            email TEXT,
+            image TEXT,
+            product TEXT,
+            country TEXT,
+            raw_json TEXT,
+            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        )
+    `);
+
     console.log(`Database initialized at ${dbPath}`);
 };
 
@@ -304,6 +318,19 @@ export const resetDb = () => {
             artist_names TEXT NOT NULL,
             album_image TEXT,
             play_count INTEGER
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE users (
+            id TEXT PRIMARY KEY,
+            display_name TEXT,
+            email TEXT,
+            image TEXT,
+            product TEXT,
+            country TEXT,
+            raw_json TEXT,
+            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
         )
     `);
 

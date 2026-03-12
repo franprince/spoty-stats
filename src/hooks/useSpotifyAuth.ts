@@ -3,10 +3,22 @@ import { redirectToSpotifyAuth, getAccessToken, refreshAccessToken } from '../li
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID!;
 
-export const useSpotifyAuth = () => {
-    const [token, setToken] = useState<string | null>(localStorage.getItem('spotify_access_token'));
+export const useSpotifyAuth = (initialToken: string | null = null) => {
+    const [token, setToken] = useState<string | null>(initialToken);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        // Hydration check: if no token from SSR, try localStorage
+        if (!token && typeof window !== 'undefined') {
+            const localToken = localStorage.getItem('spotify_access_token');
+            const expiresAt = localStorage.getItem('spotify_expires_at');
+            
+            if (localToken && expiresAt && Date.now() < parseInt(expiresAt)) {
+                setToken(localToken);
+            }
+        }
+    }, []);
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -40,6 +52,10 @@ export const useSpotifyAuth = () => {
         localStorage.setItem('spotify_access_token', access_token);
         localStorage.setItem('spotify_refresh_token', refresh_token);
         localStorage.setItem('spotify_expires_at', expiresAt.toString());
+        
+        // Save to cookie for SSR
+        document.cookie = `spotify_access_token=${access_token}; path=/; max-age=${expires_in}; SameSite=Lax`;
+        
         setToken(access_token);
     };
 
@@ -66,6 +82,8 @@ export const useSpotifyAuth = () => {
         localStorage.removeItem('spotify_access_token');
         localStorage.removeItem('spotify_refresh_token');
         localStorage.removeItem('spotify_expires_at');
+        // Clear cookie
+        document.cookie = 'spotify_access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
         setToken(null);
     };
 

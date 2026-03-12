@@ -606,7 +606,8 @@ coolifyServe({
 
                     console.log(`[SSR] Rendering: ${cacheKey}`);
                     const { render } = await import('../entry-server');
-                    const { html: renderedHtml } = await render(url.pathname, token);
+                    const baseUrl = `http://127.0.0.1:${req.url.split(':').pop()?.split('/')[0] || 3005}`;
+                    const { html: renderedHtml, dehydratedState } = await render(url.pathname, token, baseUrl);
 
                     // Load index.html template
                     const templatePath = join(process.cwd(), 'dist', 'index.html');
@@ -618,11 +619,16 @@ coolifyServe({
                         template = `<!DOCTYPE html><html><head><title>Spoty Stats</title></head><body><div id="root"></div></body></html>`;
                     }
 
-                    // Inject initial token
-                    const initialTokenScript = `<script>window.__INITIAL_TOKEN__ = ${token ? `'${token}'` : 'null'};</script>`;
+                    // Inject initial token and React Query state
+                    const initialScripts = `
+                        <script>
+                            window.__INITIAL_TOKEN__ = ${token ? `'${token}'` : 'null'};
+                            window.__REACT_QUERY_STATE__ = ${JSON.stringify(dehydratedState)};
+                        </script>
+                    `;
                     const finalHtml = template
                         .replace(/<div id="root">\s*<\/div>/, `<div id="root">${renderedHtml}</div>`)
-                        .replace('</head>', `${initialTokenScript}</head>`);
+                        .replace('</head>', `${initialScripts}</head>`);
 
                     // Store in Cache
                     SSR_CACHE.set(cacheKey, {

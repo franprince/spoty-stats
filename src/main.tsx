@@ -15,11 +15,20 @@ const queryClient = new QueryClient({
   },
 })
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+declare global {
+  interface Window {
+    __INITIAL_TOKEN__?: string | null;
+  }
+}
+
+const initialToken = window.__INITIAL_TOKEN__ || null;
+
+ReactDOM.hydrateRoot(
+  document.getElementById('root')!,
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <App initialToken={initialToken} />
       </BrowserRouter>
     </QueryClientProvider>
   </React.StrictMode>,

@@ -4,6 +4,7 @@ import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { ActivityPage } from './components/ActivityPage';
 import { ProfilePage } from './components/ProfilePage';
+import { StatsPage } from './components/StatsPage';
 import { ToolsPage } from './components/ToolsPage';
 import { ArtistPage } from './components/ArtistPage';
 import { UserCard } from './components/UserCard';
@@ -14,11 +15,12 @@ import './index.css';
 const AuthenticatedApp = ({ token, logout }: { token: string, logout: () => void }) => {
   const { data: profile } = useProfile(token);
   return (
-    <div className="w-full flex flex-col">
+    <div className="w-full flex flex-col min-h-screen">
       <UserCard profile={profile} onLogout={logout} />
       <Routes>
         <Route path="/dashboard" element={<Dashboard onLogout={logout} token={token} />} />
         <Route path="/activity" element={<ActivityPage token={token} />} />
+        <Route path="/stats" element={<StatsPage token={token} />} />
         <Route path="/tools" element={<ToolsPage token={token} />} />
         <Route path="/profile" element={<ProfilePage token={token} />} />
         <Route path="/artist/:id" element={<ArtistPage token={token} />} />
@@ -28,12 +30,12 @@ const AuthenticatedApp = ({ token, logout }: { token: string, logout: () => void
   );
 };
 
-function App() {
-  const { token, login, logout } = useSpotifyAuth();
+function App({ initialToken = null }: { initialToken?: string | null }) {
+  const { token, login, logout } = useSpotifyAuth(initialToken);
 
   return (
     <div className="app-main">
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {!token ? (
           <motion.div
             key="login"

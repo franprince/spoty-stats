@@ -152,3 +152,65 @@ export async function syncRecentActivity(accessToken: string) {
     console.log(`[SYNC] Complete! Synced ~${totalSynced} new items.`);
     return totalSynced;
 }
+
+export async function syncTopItems(accessToken: string) {
+    console.log('[SYNC] Starting top items sync for metadata enrichment...');
+
+    const upsertTrack = db.query(`
+        INSERT OR REPLACE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms)
+        VALUES ($id, $name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms)
+    `);
+
+    const upsertArtist = db.query(`
+        INSERT OR IGNORE INTO artists (id, name, image)
+        VALUES ($id, $name, $image)
+    `);
+
+    try {
+        // Sync Top Artists
+        const artistsRes = await fetch(`${SPOTIFY_API}/me/top/artists?limit=50`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (artistsRes.ok) {
+            const data = await artistsRes.json();
+            db.transaction(() => {
+                for (const artist of data.items || []) {
+                    upsertArtist.run({
+                        $id: artist.id,
+                        $name: artist.name,
+                        $image: artist.images?.[0]?.url || null
+                    });
+                }
+            })();
+            console.log(`[SYNC] Synced ${data.items?.length || 0} top artists.`);
+        }
+
+        // Sync Top Tracks
+        const tracksRes = await fetch(`${SPOTIFY_API}/me/top/tracks?limit=50`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (tracksRes.ok) {
+            const data = await tracksRes.json();
+            db.transaction(() => {
+                for (const track of data.items || []) {
+                    const artists = track.artists.map((a: any) => a.name).join(', ');
+                    const artistIds = track.artists.map((a: any) => a.id).join(', ');
+                    upsertTrack.run({
+                        $id: track.id,
+                        $name: track.name,
+                        $artist_names: artists,
+                        $artist_ids: artistIds,
+                        $album_name: track.album.name,
+                        $album_id: track.album.id,
+                        $album_image: track.album.images?.[0]?.url || null,
+                        $popularity: track.popularity,
+                        $duration_ms: track.duration_ms
+                    });
+                }
+            })();
+            console.log(`[SYNC] Synced ${data.items?.length || 0} top tracks.`);
+        }
+    } catch (e) {
+        console.error(`[SYNC] Error during top items sync:`, e);
+    }
+}

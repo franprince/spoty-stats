@@ -73,7 +73,14 @@ export const initDb = () => {
             album_id TEXT,
             album_image TEXT,
             popularity INTEGER,
-            duration_ms INTEGER
+            duration_ms INTEGER,
+            release_date TEXT,
+            track_number INTEGER,
+            disc_number INTEGER,
+            explicit INTEGER,
+            is_local INTEGER,
+            uri TEXT,
+            raw_json TEXT
         )
     `);
 
@@ -83,17 +90,31 @@ export const initDb = () => {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             image TEXT,
-            popularity INTEGER
+            popularity INTEGER,
+            followers INTEGER,
+            genres TEXT,
+            external_url TEXT,
+            href TEXT,
+            uri TEXT,
+            raw_json TEXT
         )
     `);
 
-    // Create artists table for centralized metadata
+    // Create user_top_artists table for rankings
     db.run(`
-        CREATE TABLE IF NOT EXISTS artists (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            image TEXT,
-            popularity INTEGER
+        CREATE TABLE IF NOT EXISTS user_top_artists (
+            rank INTEGER PRIMARY KEY,
+            artist_id TEXT NOT NULL,
+            FOREIGN KEY (artist_id) REFERENCES artists(id)
+        )
+    `);
+
+    // Create user_top_tracks table for rankings
+    db.run(`
+        CREATE TABLE IF NOT EXISTS user_top_tracks (
+            rank INTEGER PRIMARY KEY,
+            track_id TEXT NOT NULL,
+            FOREIGN KEY (track_id) REFERENCES tracks(id)
         )
     `);
 
@@ -133,14 +154,38 @@ export const initDb = () => {
 
     const hasArtistIds = tableInfo.some(col => col.name === 'artist_ids');
     if (!hasArtistIds) {
-        console.log('[DB] Migrating: Adding artist_ids column to play_history and tracks...');
+        console.log('[DB] Migrating: Adding artist_ids column to play_history...');
         db.run("ALTER TABLE play_history ADD COLUMN artist_ids TEXT");
+    }
+
+    const hasRawJson = tableInfo.some(col => col.name === 'raw_json');
+    if (!hasRawJson) {
+        console.log('[DB] Migrating: Adding raw_json column to play_history...');
+        db.run("ALTER TABLE play_history ADD COLUMN raw_json TEXT");
     }
 
     // 2. Add missing columns to tracks (if it existed before this update)
     const tracksInfo = db.query("PRAGMA table_info(tracks)").all() as any[];
-    if (tracksInfo.length > 0 && !tracksInfo.some(col => col.name === 'artist_ids')) {
-        db.run("ALTER TABLE tracks ADD COLUMN artist_ids TEXT");
+    if (tracksInfo.length > 0) {
+        const columns = ['artist_ids', 'release_date', 'track_number', 'disc_number', 'explicit', 'is_local', 'uri', 'raw_json'];
+        for (const col of columns) {
+            if (!tracksInfo.some(c => c.name === col)) {
+                console.log(`[DB] Migrating: Adding ${col} column to tracks...`);
+                db.run(`ALTER TABLE tracks ADD COLUMN ${col} ${col === 'explicit' || col === 'is_local' || col === 'track_number' || col === 'disc_number' ? 'INTEGER' : 'TEXT'}`);
+            }
+        }
+    }
+
+    // 2.5 Add followers column to artists
+    const artistInfo = db.query("PRAGMA table_info(artists)").all() as any[];
+    if (artistInfo.length > 0) {
+        const columns = ['followers', 'genres', 'external_url', 'href', 'uri', 'raw_json'];
+        for (const col of columns) {
+            if (!artistInfo.some(c => c.name === col)) {
+                console.log(`[DB] Migrating: Adding ${col} column to artists...`);
+                db.run(`ALTER TABLE artists ADD COLUMN ${col} ${col === 'followers' ? 'INTEGER' : 'TEXT'}`);
+            }
+        }
     }
 
     // 3. Populate tracks table from play_history if tracks is empty
@@ -251,7 +296,14 @@ export const resetDb = () => {
             album_id TEXT,
             album_image TEXT,
             popularity INTEGER,
-            duration_ms INTEGER
+            duration_ms INTEGER,
+            release_date TEXT,
+            track_number INTEGER,
+            disc_number INTEGER,
+            explicit INTEGER,
+            is_local INTEGER,
+            uri TEXT,
+            raw_json TEXT
         )
     `);
 
@@ -260,7 +312,13 @@ export const resetDb = () => {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             image TEXT,
-            popularity INTEGER
+            popularity INTEGER,
+            followers INTEGER,
+            genres TEXT,
+            external_url TEXT,
+            href TEXT,
+            uri TEXT,
+            raw_json TEXT
         )
     `);
 

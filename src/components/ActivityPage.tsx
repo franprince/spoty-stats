@@ -72,8 +72,8 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const { data: timelineData } = useDailyTimeline(token, timelineDate);
 
     const hasMore = useMemo(() => {
-        if (!dbHistory) return false;
-        return dbHistory.length === historyLimit;
+        if (!dbHistory?.items) return false;
+        return dbHistory.items.length === historyLimit;
     }, [dbHistory, historyLimit]);
 
     // Infinite scroll observer
@@ -97,7 +97,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     // Merge Spotify's live items with DB's historical items
     const mergedHistory = useMemo(() => {
         const spotifyItems = recent?.items || [];
-        const dbItemsFormatted = (dbHistory || []).map((dbItem: DBItem) => ({
+        const dbItemsFormatted = (dbHistory?.items || []).map((dbItem: DBItem) => ({
             played_at: dbItem.played_at,
             track: {
                 id: dbItem.track_id,

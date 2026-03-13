@@ -181,13 +181,24 @@ coolifyServe({
 
                 if (isSyncing) return jsonResponse({ message: 'Sync already in progress...' });
 
-                const runSync = async (t: string) => {
+                const runSync = async (t: string, force = false) => {
                     if (isSyncing) return;
+                    
+                    const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
+                    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+                    
+                    if (!force && lastSync && lastSync.value > fiveMinutesAgo) {
+                        console.log('[SYNC] Skipping sync: Last sync was less than 5 minutes ago.');
+                        return;
+                    }
+
                     isSyncing = true;
                     try {
                         await syncRecentActivity(t);
-                        const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
                         const now = new Date().toISOString();
+                        db.query("INSERT OR REPLACE INTO user_settings (key, value) VALUES ('last_sync', ?)").run(now);
+                        
+                        const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
                         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
                         if (!lastMetaSync || lastMetaSync.value < oneDayAgo) {
@@ -206,9 +217,9 @@ coolifyServe({
                 runSync(token);
                 if (syncInterval) clearInterval(syncInterval);
                 syncInterval = setInterval(() => {
-                    console.log('[CRON] Running hourly background sync...');
+                    console.log('[CRON] Running 2-hour background sync...');
                     runSync(token);
-                }, 60 * 60 * 1000);
+                }, 2 * 60 * 60 * 1000);
 
                 return jsonResponse({ message: 'Sync started/scheduled...' });
             }

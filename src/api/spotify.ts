@@ -41,20 +41,13 @@ export const fetchRecentlyPlayed = async (token: string, limit: number = 50) => 
     return result.json();
 };
 
-export const fetchArtistTopTracks = async (token: string, artistName: string, market: string) => {
-    const params = new URLSearchParams({
-        q: `artist:"${artistName}"`,
-        type: 'track',
-        market,
-        limit: '10'
-    });
-    const result = await fetch(`${BASE_URL}/search?${params.toString()}`, {
+export const fetchArtistTopTracks = async (token: string, artistId: string, market: string) => {
+    const result = await fetch(`${BASE_URL}/artists/${artistId}/top-tracks?market=${market}`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
     });
     if (!result.ok) throw new Error(`Failed to fetch artist top tracks: ${result.status}`);
-    const data = await result.json();
-    return data.tracks; // Returns { items: Track[] }
+    return result.json(); // Returns { tracks: Track[] }
 };
 
 export const fetchArtist = async (token: string, artistId: string) => {

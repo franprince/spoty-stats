@@ -63,26 +63,32 @@ export const useRecentlyPlayed = (token: string | null) => {
     });
 };
 
-export const useArtistTopTracks = (token: string | null, artistName: string | null, market: string | undefined) => {
+export const useArtistTopTracks = (token: string | null, artistId: string | null, market: string | undefined) => {
     return useQuery({
-        queryKey: ['artist-top-tracks', token, artistName, market],
-        queryFn: () => fetchArtistTopTracks(token!, artistName!, market || 'US'),
-        enabled: !!token && !!artistName,
+        queryKey: ['artist-top-tracks', token, artistId, market],
+        queryFn: () => fetchArtistTopTracks(token!, artistId!, market || 'US'),
+        enabled: !!token && !!artistId,
     });
 };
 
 export const useArtist = (token: string | null, artistId: string | null) => {
+    // Basic validation: Spotify IDs are base62 [a-zA-Z0-9].
+    // If it contains non-alphanumeric chars or starts with 'local:', it's not for Spotify API.
+    const isValidId = Boolean(artistId && /^[a-zA-Z0-9]+$/.test(artistId));
+
     return useQuery({
         queryKey: ['artist', token, artistId],
         queryFn: () => fetchArtist(token!, artistId!),
-        enabled: !!token && !!artistId,
+        enabled: !!token && !!artistId && isValidId,
     });
 };
 
 export const useArtistAlbums = (token: string | null, artistId: string | null) => {
+    const isValidId = Boolean(artistId && /^[a-zA-Z0-9]+$/.test(artistId));
+
     return useQuery({
         queryKey: ['artist-albums', token, artistId],
         queryFn: () => fetchArtistAlbums(token!, artistId!),
-        enabled: !!token && !!artistId,
+        enabled: !!token && !!artistId && isValidId,
     });
 };

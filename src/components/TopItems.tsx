@@ -27,6 +27,7 @@ interface TopItemsProps {
     items: (SpotifyTrack | SpotifyArtist)[];
     type: 'tracks' | 'artists';
     onArtistClick?: (artist: SpotifyArtist) => void;
+    onTrackClick?: (track: SpotifyTrack) => void;
 }
 
 export interface TopItemsHandle {
@@ -34,7 +35,7 @@ export interface TopItemsHandle {
     scrollRight: () => void;
 }
 
-export const TopItems = forwardRef<TopItemsHandle, TopItemsProps>(({ items, type, onArtistClick }, ref) => {
+export const TopItems = forwardRef<TopItemsHandle, TopItemsProps>(({ items, type, onArtistClick, onTrackClick }, ref) => {
     const scrollRef = useRef<HTMLDivElement>(null);
 
     useImperativeHandle(ref, () => ({
@@ -74,7 +75,10 @@ export const TopItems = forwardRef<TopItemsHandle, TopItemsProps>(({ items, type
                             animate={{ opacity: 1, scale: 1 }}
                             transition={{ delay: index * 0.03 }}
                             className={`flex flex-col gap-4 items-center min-w-[160px] max-w-[160px] group cursor-pointer relative group-hover:z-20`}
-                            onClick={() => isArtist && onArtistClick?.(artistItem)}
+                            onClick={() => {
+                                if (isArtist) onArtistClick?.(artistItem);
+                                else onTrackClick?.(trackItem);
+                            }}
                         >
                             <div className={`relative w-full aspect-square shadow-xl transition-all duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.4)] flex-shrink-0 ${isArtist ? 'rounded-full' : 'rounded-2xl'}`}>
                                 <div className={`w-full h-full overflow-hidden ${isArtist ? 'rounded-full' : 'rounded-2xl'}`}>

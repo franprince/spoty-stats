@@ -58,7 +58,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
     const { data: artist, isLoading: loadingArtist } = useArtist(token, id || '') as { data: SpotifyArtist | undefined, isLoading: boolean };
 
     const artistName = artist?.name || '';
-    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, artistName) as { data: LocalStats | undefined, isLoading: boolean };
+    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, id, artistName) as { data: LocalStats | undefined, isLoading: boolean };
     const { data: albums } = useArtistAlbums(token, id || '') as { data: { items: SpotifyAlbum[] } | undefined };
 
     const formatDate = (dateStr: string | null) => {

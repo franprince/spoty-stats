@@ -28,6 +28,7 @@ import {
     PieChart,
     Pie
 } from 'recharts';
+import { useNavigate } from 'react-router-dom';
 import { useSettings, useTopTrackRace, useWeeklyTopTrack, useWeeklyPodium } from '../hooks/useHistoricalStats';
 import { TopTrackRaceChart } from './TopTrackRaceChart';
 import { WeeklyTopTrackChart } from './WeeklyTopTrackChart';
@@ -49,6 +50,7 @@ interface StatsSummary {
 }
 
 interface TopItem {
+    id: string;
     name: string;
     play_count: number;
     artist_names?: string;
@@ -108,6 +110,37 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     const { data: raceData, isLoading: raceLoading } = useTopTrackRace(token, tzOffset);
     const { data: weeklyData, isLoading: weeklyLoading } = useWeeklyTopTrack(token, tzOffset);
     const { data: podiumData, isLoading: podiumLoading } = useWeeklyPodium(token, tzOffset);
+
+    // Premium Color Palette for Genres
+    const GENRE_COLORS = [
+        '#1DB954', // Spotify Green
+        '#FF4B2B', // Vibrant Red
+        '#FFB800', // Bright Yellow
+        '#7B2FF7', // Deep Purple
+        '#00D1FF', // Cyan
+        '#FF00D6', // Hot Pink
+        '#FF5C00', // Orange
+        '#ADFF2F', // GreenYellow
+        '#1ED760', // Light Green
+        '#535353', // Grey for "Others"
+    ];
+
+    const processedGenres = React.useMemo(() => {
+        if (!genres.length) return [];
+        
+        const sorted = [...genres].sort((a, b) => b.count - a.count);
+        const top = sorted.filter(g => g.count > 2);
+        const others = sorted.filter(g => g.count <= 2);
+        
+        if (others.length > 0) {
+            const othersCount = others.reduce((acc, curr) => acc + curr.count, 0);
+            return [...top, { name: 'Others', count: othersCount }];
+        }
+        
+        return top;
+    }, [genres]);
+
+    const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -367,7 +400,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                         <h2 className="text-4xl md:text-6xl font-black tracking-tighter leading-tight">Your Rhythm</h2>
                         <p className="text-[#a1a1aa] text-xl font-bold italic">When you tuned in the most</p>
                     </div>
-                    <div className="h-[320px] w-full glass-card p-6">
+                    <div className="h-[320px] min-h-[320px] w-full min-w-0 glass-card p-6">
                         <ResponsiveContainer width="100%" height="100%">
                             <BarChart data={timeData?.monthly ?? []}>
                                 <XAxis dataKey="month" hide />
@@ -542,7 +575,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                   <h3 className="text-xl font-black uppercase tracking-widest">Listening Trends</h3>
                                   <p className="text-[#a1a1aa] font-bold italic">Monthly stream counts over history</p>
                                 </div>
-                                <div className="h-[350px]">
+                                <div className="h-[350px] min-h-[350px] min-w-0">
                                     <ResponsiveContainer width="100%" height="100%">
                                         <AreaChart data={timeData?.monthly ?? []}>
                                             <defs>
@@ -568,7 +601,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                   <h3 className="text-xl font-black uppercase tracking-widest">Weekly Pulse</h3>
                                   <p className="text-[#a1a1aa] font-bold italic">Busiest days of the week</p>
                                 </div>
-                                <div className="h-[350px]">
+                                <div className="h-[350px] min-h-[350px] min-w-0">
                                     <ResponsiveContainer width="100%" height="100%">
                                         <BarChart data={timeData?.weekday ?? []}>
                                             <XAxis 
@@ -619,7 +652,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                 </h3>
                                 <p className="text-[#a1a1aa] font-bold italic text-sm">Your most played song for each week</p>
                             </div>
-                            <div className="h-[350px] w-full">
+                            <div className="h-[350px] min-h-[350px] w-full min-w-0">
                                 {weeklyLoading ? (
                                     <div className="w-full h-full flex items-center justify-center opacity-30">
                                         <Sparkles className="animate-pulse" size={32} />
@@ -640,36 +673,63 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                     </h3>
                                     <p className="text-[#a1a1aa] font-bold italic">Top genres in your collection</p>
                                 </div>
-                                <div className="h-[300px] flex items-center">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <PieChart>
-                                            <Pie
-                                                data={genres}
-                                                dataKey="count"
-                                                nameKey="name"
-                                                cx="50%"
-                                                cy="50%"
-                                                innerRadius={60}
-                                                outerRadius={100}
-                                                paddingAngle={5}
-                                            >
-                                                {genres.map((_, index) => (
-                                                    <Cell key={`cell-${index}`} fill={[
-                                                        '#1db954', '#1ed760', '#2ebd59', '#1aa34a', '#168a3e', 
-                                                        '#127334', '#0e5c2a', '#0a451f', '#062d15', '#02160a'
-                                                    ][index % 10]} />
-                                                ))}
-                                            </Pie>
-                                            <Tooltip
-                                                contentStyle={{ background: '#121214', border: 'none', borderRadius: '16px', fontWeight: 900 }}
-                                            />
-                                        </PieChart>
-                                    </ResponsiveContainer>
-                                    <div className="flex flex-col gap-2 ml-4">
-                                        {genres.slice(0, 5).map((g, i) => (
-                                            <div key={g.name} className="flex items-center gap-2">
-                                                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: ['#1db954', '#1ed760', '#2ebd59', '#1aa34a', '#168a3e'][i] }} />
-                                                <span className="text-xs font-black uppercase opacity-60">{g.name}</span>
+                                <div className="h-[300px] flex items-center justify-between">
+                                    <div className="flex-1 h-full min-w-0">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <PieChart>
+                                                <Pie
+                                                    data={processedGenres}
+                                                    dataKey="count"
+                                                    nameKey="name"
+                                                    cx="50%"
+                                                    cy="50%"
+                                                    innerRadius={70}
+                                                    outerRadius={100}
+                                                    paddingAngle={2}
+                                                    stroke="none"
+                                                >
+                                                    {processedGenres.map((_, index) => (
+                                                        <Cell 
+                                                            key={`cell-${index}`} 
+                                                            fill={GENRE_COLORS[index % GENRE_COLORS.length]} 
+                                                        />
+                                                    ))}
+                                                </Pie>
+                                                <Tooltip
+                                                    contentStyle={{ 
+                                                        background: '#121214', 
+                                                        border: 'none', 
+                                                        borderRadius: '16px', 
+                                                        fontWeight: 900,
+                                                        boxShadow: '0 10px 30px rgba(0,0,0,0.5)'
+                                                    }}
+                                                />
+                                            </PieChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                    <div className="flex flex-col gap-2.5 min-w-[140px] ml-4 overflow-y-auto max-h-[260px] pr-2 custom-scrollbar">
+                                        {processedGenres.slice(0, 8).map((g, i) => (
+                                            <div key={g.name} className="flex flex-col gap-0.5 group">
+                                                <div className="flex items-center gap-2">
+                                                    <div 
+                                                        className="w-2.5 h-2.5 rounded-full shadow-[0_0_10px_rgba(0,0,0,0.2)]" 
+                                                        style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }} 
+                                                    />
+                                                    <span className="text-[10px] font-black uppercase tracking-wider text-white/90 truncate max-w-[100px]">
+                                                        {g.name}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 ml-4">
+                                                  <div className="h-1 bg-white/5 rounded-full flex-1 overflow-hidden">
+                                                    <motion.div 
+                                                      initial={{ width: 0 }}
+                                                      animate={{ width: `${(g.count / processedGenres.reduce((acc, c) => acc + c.count, 0) * 100)}%` }}
+                                                      className="h-full rounded-full"
+                                                      style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }}
+                                                    />
+                                                  </div>
+                                                  <span className="text-[9px] font-bold text-[#1db954]">{g.count}</span>
+                                                </div>
                                             </div>
                                         ))}
                                     </div>
@@ -735,11 +795,12 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
                                     {topArtists.map((artist, i) => (
                                         <motion.div
-                                            key={artist.name}
+                                            key={artist.id || artist.name}
                                             initial={{ opacity: 0, scale: 0.9 }}
                                             animate={{ opacity: 1, scale: 1 }}
                                             transition={{ delay: i * 0.05 }}
-                                            className="group flex flex-col gap-5"
+                                            className="group flex flex-col gap-5 cursor-pointer"
+                                            onClick={() => navigate(`/artist/${artist.id || artist.name}`)}
                                         >
                                             <div className="relative aspect-square overflow-hidden rounded-3xl shadow-xl transition-transform duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.3)]">
                                                 {artist.album_image ? (
@@ -833,11 +894,11 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     {topTracks.slice(0, 10).map((track, i) => (
                                         <motion.div
-                                            key={track.name + i}
+                                            key={(track.id || track.name) + i}
                                             initial={{ opacity: 0, x: i % 2 === 0 ? -20 : 20 }}
                                             animate={{ opacity: 1, x: 0 }}
                                             transition={{ delay: i * 0.05 }}
-                                            className="glass-card flex items-center gap-6 p-4 rounded-3xl hover:bg-white/10 transition-all group"
+                                            className="glass-card flex items-center gap-6 p-4 rounded-3xl hover:bg-white/10 transition-all group cursor-default"
                                         >
                                             <span className="w-8 text-right text-sm font-black italic opacity-30 group-hover:opacity-100 transition-opacity">#{i + 1}</span>
                                             {track.album_image && (

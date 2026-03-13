@@ -283,22 +283,14 @@ coolifyServe({
 
             // -- PUBLIC API ROUTES (Verify Spotify Token for protected calls) --
             
-            // Spotify Proxy (needs token)
-            if (pathname.startsWith('/api/spotify/')) {
-                const spotifyPath = pathname.replace('/api/spotify/', '');
-                const spotifyUrl = `https://api.spotify.com/v1/${spotifyPath}${url.search}`;
+            // Spotify Profile Proxy (essential for login)
+            if (pathname === '/api/spotify/me') {
                 const authHeader = req.headers.get('Authorization');
                 if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
-
-                const cacheKey = `${spotifyPath}${url.search}`;
-                const cached = db.query(`SELECT value FROM spotify_cache WHERE key = $key AND date(updated_at, 'localtime') = date('now', 'localtime')`).get({ $key: cacheKey }) as { value: string } | null;
-                if (cached) return new Response(cached.value, { headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } });
-
                 try {
-                    const spotifyRes = await fetch(spotifyUrl, { method: req.method, headers: { 'Authorization': authHeader, 'Content-Type': 'application/json' } });
-                    const data = await spotifyRes.text();
-                    if (spotifyRes.ok) db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES ($key, $value, CURRENT_TIMESTAMP)`).run({ $key: cacheKey, $value: data });
-                    return new Response(data, { status: spotifyRes.status, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } });
+                    const res = await fetch(`${SPOTIFY_API}/me`, { headers: { Authorization: authHeader } });
+                    const data = await res.json();
+                    return jsonResponse(data, res.status);
                 } catch (e: any) { return jsonResponse({ error: e.message }, 500); }
             }
 
@@ -311,6 +303,15 @@ coolifyServe({
 
                 const stats = db.query(`SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, MIN(played_at) as first_played, MAX(played_at) as last_played FROM play_history WHERE (track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $idQuery) OR artist_ids LIKE $idQuery) OR (artist_names LIKE $nameQuery)`).get({ $idQuery: idQuery, $nameQuery: nameQuery }) as any;
                 const topTracks = db.query(`SELECT ph.track_id, ph.track_name, COALESCE(t.album_image, ph.album_image) as album_image, COUNT(*) as play_count FROM play_history ph LEFT JOIN tracks t ON ph.track_id = t.id WHERE (ph.track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $idQuery) OR ph.artist_ids LIKE $idQuery) OR (ph.artist_names LIKE $nameQuery) GROUP BY ph.track_name ORDER BY play_count DESC LIMIT 20`).all({ $idQuery: idQuery, $nameQuery: nameQuery });
+                
+                // Derived albums from history
+                const albums = db.query(`
+                    SELECT DISTINCT album_name as name, album_id as id, album_image as image 
+                    FROM play_history 
+                    WHERE (track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $idQuery) OR artist_ids LIKE $idQuery) OR (artist_names LIKE $nameQuery)
+                    AND album_name IS NOT NULL
+                `).all({ $idQuery: idQuery, $nameQuery: nameQuery }) as any[];
+
                 let artistInfo = db.query(`SELECT * FROM artists WHERE (id = $id AND $id IS NOT NULL) OR (name = $name AND $name IS NOT NULL) LIMIT 1`).get({ $id: artistId, $name: artistName }) as any;
 
                 const token = req.headers.get('Authorization')?.replace('Bearer ', '');
@@ -319,14 +320,40 @@ coolifyServe({
                     artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: artistId }) as any;
                 }
 
-                return jsonResponse({ total_plays: Number(stats.total_plays || 0), total_ms: Number(stats.total_ms || 0), first_played: stats.first_played, last_played: stats.last_played, top_tracks: topTracks, artist: artistInfo });
+                return jsonResponse({ 
+                    total_plays: Number(stats.total_plays || 0), 
+                    total_ms: Number(stats.total_ms || 0), 
+                    first_played: stats.first_played, 
+                    last_played: stats.last_played, 
+                    top_tracks: topTracks, 
+                    albums: albums.map(a => ({ ...a, images: a.image ? [{ url: a.image }] : [] })),
+                    artist: artistInfo 
+                });
             }
 
             // History
             if (pathname === '/api/history') {
                 const limit = parseInt(url.searchParams.get('limit') || '100');
-                const history = db.query(`SELECT ph.played_at, ph.track_id, ph.track_name, ph.artist_names, COALESCE(t.album_image, ph.album_image) as album_image FROM play_history ph LEFT JOIN tracks t ON ph.track_id = t.id ORDER BY ph.played_at DESC LIMIT ?`).all(limit);
-                return jsonResponse(history);
+                const history = db.query(`
+                    SELECT ph.played_at, ph.track_id as id, ph.track_name as name, ph.artist_names, 
+                           COALESCE(t.album_image, ph.album_image) as album_image 
+                    FROM play_history ph 
+                    LEFT JOIN tracks t ON ph.track_id = t.id 
+                    ORDER BY ph.played_at DESC LIMIT ?
+                `).all(limit) as any[];
+                
+                // Map to Spotify recently-played structure for compatibility
+                const items = history.map(h => ({
+                    played_at: h.played_at,
+                    track: {
+                        id: h.id,
+                        name: h.name,
+                        album: { images: h.album_image ? [{ url: h.album_image }] : [] },
+                        artists: h.artist_names.split(', ').map((name: string) => ({ name }))
+                    }
+                }));
+
+                return jsonResponse({ items });
             }
 
             if (pathname === '/api/stats' || pathname === '/api/stats/summary') {
@@ -378,20 +405,59 @@ coolifyServe({
                 if (pathname === '/api/stats/top-items') {
                     const type = url.searchParams.get('type') || 'tracks';
                     const limit = parseInt(url.searchParams.get('limit') || '50');
+                    const range = url.searchParams.get('time_range') || 'long_term';
                     const token = req.headers.get('Authorization')?.replace('Bearer ', '');
                     
+                    let dateFilter = "";
+                    if (range === 'short_term') dateFilter = "WHERE played_at > date('now', '-4 weeks')";
+                    else if (range === 'medium_term') dateFilter = "WHERE played_at > date('now', '-6 months')";
+
                     if (type === 'artists') {
-                        const artists = db.query(`SELECT ph.artist_names as name, COALESCE(a.id, t.artist_ids) as id, COALESCE(a.image, t.album_image, ph.album_image) as album_image, COUNT(*) as play_count FROM play_history ph LEFT JOIN tracks t ON ph.track_id = t.id LEFT JOIN artists a ON a.name = ph.artist_names GROUP BY ph.artist_names ORDER BY play_count DESC LIMIT ?`).all(limit) as any[];
+                        const artists = db.query(`
+                            SELECT ph.artist_names as name, COALESCE(a.id, t.artist_ids) as id, 
+                                   COALESCE(a.image, t.album_image, ph.album_image) as image, 
+                                   COUNT(*) as play_count 
+                            FROM play_history ph 
+                            LEFT JOIN tracks t ON ph.track_id = t.id 
+                            LEFT JOIN artists a ON a.name = ph.artist_names 
+                            ${dateFilter}
+                            GROUP BY ph.artist_names 
+                            ORDER BY play_count DESC LIMIT ?
+                        `).all(limit) as any[];
+                        
+                        // Compatibility mapping for TopItems component if needed
+                        const items = artists.map(a => ({
+                            ...a,
+                            images: a.image ? [{ url: a.image }] : []
+                        }));
+
                         if (token) {
-                            for (const a of artists.slice(0, 5)) if (!a.album_image && a.id && !a.id.startsWith('local:')) await enrichArtist(a.id, token);
+                            for (const a of items.slice(0, 5)) if (!a.image && a.id && !a.id.startsWith('local:')) await enrichArtist(a.id, token);
                         }
-                        return jsonResponse(artists);
+                        return jsonResponse({ items });
                     }
-                    const tracks = db.query(`SELECT ph.track_id as id, ph.track_name as name, ph.artist_names, COALESCE(t.album_image, ph.album_image) as album_image, COUNT(*) as play_count FROM play_history ph LEFT JOIN tracks t ON ph.track_id = t.id GROUP BY ph.track_id ORDER BY play_count DESC LIMIT ?`).all(limit) as any[];
+                    
+                    const tracks = db.query(`
+                        SELECT ph.track_id as id, ph.track_name as name, ph.artist_names, 
+                               COALESCE(t.album_image, ph.album_image) as album_image, 
+                               COUNT(*) as play_count 
+                        FROM play_history ph 
+                        LEFT JOIN tracks t ON ph.track_id = t.id 
+                        ${dateFilter}
+                        GROUP BY ph.track_id 
+                        ORDER BY play_count DESC LIMIT ?
+                    `).all(limit) as any[];
+
+                    const items = tracks.map(t => ({
+                        ...t,
+                        album: { images: t.album_image ? [{ url: t.album_image }] : [] },
+                        artists: t.artist_names.split(', ').map((name: string) => ({ name }))
+                    }));
+
                     if (token) {
-                        for (const t of tracks.slice(0, 5)) if (!t.album_image && t.id && !t.id.startsWith('local:')) await enrichTrack(t.id, token);
+                        for (const t of items.slice(0, 5)) if (!t.album_image && t.id && !t.id.startsWith('local:')) await enrichTrack(t.id, token);
                     }
-                    return jsonResponse(tracks);
+                    return jsonResponse({ items });
                 }
                 if (pathname === '/api/stats/genres') {
                     const artistGenres = db.query(`SELECT genres FROM artists WHERE genres IS NOT NULL`).all() as { genres: string }[];

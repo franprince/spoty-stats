@@ -10,13 +10,6 @@ interface ActivityPageProps {
     token: string;
 }
 
-interface DBItem {
-    played_at: string;
-    track_id: string;
-    track_name: string;
-    album_image: string;
-    artist_names: string;
-}
 
 export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const [historyLimit, setHistoryLimit] = useState(100);
@@ -97,18 +90,10 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     // Merge Spotify's live items with DB's historical items
     const mergedHistory = useMemo(() => {
         const spotifyItems = recent?.items || [];
-        const dbItemsFormatted = (dbHistory?.items || []).map((dbItem: DBItem) => ({
-            played_at: dbItem.played_at,
-            track: {
-                id: dbItem.track_id,
-                name: dbItem.track_name,
-                album: { images: [{ url: dbItem.album_image }] },
-                artists: dbItem.artist_names.split(', ').map((name: string) => ({ name }))
-            }
-        }));
+        const dbItems = dbHistory?.items || [];
 
         const historyMap = new Map();
-        dbItemsFormatted.forEach((item: any) => historyMap.set(item.played_at, item));
+        dbItems.forEach((item: any) => historyMap.set(item.played_at, item));
 
         spotifyItems.forEach((item: any) => {
             const playedAt = item.played_at;

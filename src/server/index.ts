@@ -345,13 +345,35 @@ coolifyServe({
             // History
             if (pathname === '/api/history') {
                 const limit = parseInt(url.searchParams.get('limit') || '100');
-                const history = db.query(`
+                const from = url.searchParams.get('from');
+                const to = url.searchParams.get('to');
+
+                let query = `
                     SELECT ph.played_at, ph.track_id as id, ph.track_name as name, ph.artist_names, 
                            COALESCE(t.album_image, ph.album_image) as album_image 
                     FROM play_history ph 
-                    LEFT JOIN tracks t ON ph.track_id = t.id 
-                    ORDER BY ph.played_at DESC LIMIT ?
-                `).all(limit) as any[];
+                    LEFT JOIN tracks t ON ph.track_id = t.id
+                `;
+                
+                const conditions = [];
+                const params: any = { $limit: limit };
+                
+                if (from) {
+                    conditions.push("ph.played_at >= $from");
+                    params.$from = from;
+                }
+                if (to) {
+                    conditions.push("ph.played_at <= $to");
+                    params.$to = to;
+                }
+                
+                if (conditions.length > 0) {
+                    query += " WHERE " + conditions.join(" AND ");
+                }
+                
+                query += " ORDER BY ph.played_at DESC LIMIT $limit";
+
+                const history = db.query(query).all(params) as any[];
                 
                 // Map to Spotify recently-played structure for compatibility
                 const items = history.map(h => ({

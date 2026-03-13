@@ -458,16 +458,33 @@ coolifyServe({
                             ORDER BY play_count DESC LIMIT ?
                         `).all(limit) as any[];
                         
-                        // Compatibility mapping for TopItems component if needed
                         const items = artists.map(a => ({
                             ...a,
+                            id: a.id?.split(', ')[0] || a.name, // Take first ID if multiple
+                            album_image: a.image, // StatsPage expects album_image
                             images: a.image ? [{ url: a.image }] : []
                         }));
 
                         if (token) {
-                            for (const a of items.slice(0, 5)) if (!a.image && a.id && !a.id.startsWith('local:')) await enrichArtist(a.id, token);
+                            for (const a of items.slice(0, 5)) if (!a.album_image && a.id && !a.id.startsWith('local:')) await enrichArtist(a.id, token);
                         }
                         return jsonResponse({ items });
+                    }
+
+                    if (type === 'albums') {
+                        const albums = db.query(`
+                            SELECT ph.album_name as name, ph.album_id as id, ph.artist_names,
+                                   COALESCE(t.album_image, ph.album_image) as album_image,
+                                   COUNT(*) as play_count
+                            FROM play_history ph
+                            LEFT JOIN tracks t ON ph.track_id = t.id
+                            ${dateFilter}
+                            WHERE ph.album_name IS NOT NULL
+                            GROUP BY ph.album_name, ph.artist_names
+                            ORDER BY play_count DESC LIMIT ?
+                        `).all(limit) as any[];
+
+                        return jsonResponse({ items: albums });
                     }
                     
                     const tracks = db.query(`

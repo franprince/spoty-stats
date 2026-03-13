@@ -159,9 +159,9 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                 ]);
 
                 setSummary(summaryRes && !summaryRes.error ? summaryRes : null);
-                setTopArtists(Array.isArray(artistsRes) ? artistsRes : []);
-                setTopTracks(Array.isArray(tracksRes) ? tracksRes : []);
-                setTopAlbums(Array.isArray(albumsRes) ? albumsRes : []);
+                setTopArtists(Array.isArray(artistsRes?.items) ? artistsRes.items : []);
+                setTopTracks(Array.isArray(tracksRes?.items) ? tracksRes.items : []);
+                setTopAlbums(Array.isArray(albumsRes?.items) ? albumsRes.items : []);
                 setGenres(Array.isArray(genresRes) ? genresRes : []);
                 setDiversity(diversityRes && !diversityRes.error ? diversityRes : null);
                 setTimeData(timeRes && !timeRes.error ? timeRes : null);

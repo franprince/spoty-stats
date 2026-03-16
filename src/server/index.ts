@@ -441,10 +441,35 @@ coolifyServe({
 
                 if (plays.length === 0) return jsonResponse([]);
 
+                // Fetch one preceding play to detect skips at day boundaries
+                const prevPlay = db.query(`
+                    SELECT played_at, duration_ms
+                    FROM play_history 
+                    WHERE played_at < (SELECT MIN(played_at) FROM play_history WHERE date(played_at, $mod) = $date)
+                    ORDER BY played_at DESC LIMIT 1
+                `).get({ $mod: mod, $date: date }) as { played_at: string, duration_ms: number } | null;
+
                 const events: { time: number, state: number, track?: string }[] = [];
                 let lastSessionEnd = -1;
+                let lastPlayedAtUTC = prevPlay ? new Date(prevPlay.played_at).getTime() : -1;
 
                 plays.forEach((p) => {
+                    const currentEndUTC = new Date(p.played_at).getTime();
+                    const currentStartUTC = currentEndUTC - (p.duration_ms || 180000);
+
+                    // Skip detection heuristic (approved plan)
+                    if (lastPlayedAtUTC !== -1) {
+                        const overlapMs = lastPlayedAtUTC - currentStartUTC;
+                        const listenTimeMs = currentEndUTC - lastPlayedAtUTC;
+                        const listenPercent = listenTimeMs / (p.duration_ms || 180000);
+
+                        // If overlap > 10s or listened to < 50% of the song (and it wasn't a huge break)
+                        // Note: If listenTimeMs is very large (e.g. > duration), it's not a skip.
+                        if (overlapMs > 10000 || (listenTimeMs > 0 && listenPercent < 0.5)) {
+                            return; // Skip this track
+                        }
+                    }
+
                     const res = db.query(`
                         SELECT (
                             strftime('%H', $played_at, $mod) * 60 + 
@@ -453,11 +478,11 @@ coolifyServe({
                         ) as end_time
                     `).get({ $played_at: p.played_at, $mod: mod }) as { end_time: number };
                     
-                    const endTime = res.end_time;
-                    const durationMins = (p.duration_ms || 180000) / 60000;
-                    const startTime = Math.max(0, endTime - durationMins);
+                    const endTime = Number(res.end_time.toFixed(2));
+                    const durationMins = Number(((p.duration_ms || 180000) / 60000).toFixed(2));
+                    const startTime = Number(Math.max(0, endTime - durationMins).toFixed(2));
 
-                    // If there is a gap, ensure the previous session is closed
+                    // If there is a gap (> 0.1 min / 6 seconds), ensure the previous session is closed
                     if (lastSessionEnd !== -1 && startTime > lastSessionEnd + 0.1) {
                         events.push({ time: lastSessionEnd, state: 0 });
                         events.push({ time: startTime, state: 0 });
@@ -465,10 +490,11 @@ coolifyServe({
 
                     events.push({ time: startTime, state: 1, track: p.track });
                     lastSessionEnd = endTime;
+                    lastPlayedAtUTC = currentEndUTC;
                 });
 
                 if (lastSessionEnd !== -1) {
-                    events.push({ time: lastSessionEnd, state: 0 });
+                    events.push({ time: Number(lastSessionEnd.toFixed(2)), state: 0 });
                 }
 
                 // Add boundaries for 24h view

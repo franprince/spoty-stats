@@ -5,21 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7] - 2026-03-16
+### Added
+- Created `scripts/purge_skips.ts` to permanently delete skipped tracks from the database.
+### Fixed
+- Implemented skip filtering logic in the activity timeline to remove "false positives" (overlaps > 10s or < 50% playback).
+- Enhanced `/api/daily-timeline` to handle day-boundary overlaps.
+
+## [0.4.6] - 2026-03-16
+### Fixed
+- Fixed unsightly floating-point artifacts in timeline labels by rounding to minutes in the frontend.
+- Improved backend data consistency by rounding fractional minutes to 2 decimal places.
+- Rebuilt frontend production bundle to ensure latest changes are served.
+
 ## [0.4.5] - 2026-03-16
 ### Fixed
 - Fixed timeline axis labels rounding issue (removed ugly decimals).
 - Forced timeline X-axis to a strict linear scale to ensure accurate time representation.
 - Refined backend session logic to show precise gaps between tracks without aggressive merging.
 
-## [0.4.4] - 2026-03-16
-### Fixed
-- Fixed Daily Activity Timeline visualization by switching to a numerical XAxis for accurate spacing.
-- Improved timezone detection to default to browser's local timezone.
-- Increased timeline precision to floating-point minutes.
-
 ## [0.4.3] - 2026-03-16
 ### Fixed
 - Improved Daily Activity Timeline logic to accurately reflect play sessions using song durations and gaps.
+
+### Activity Timeline
+- Refined the `/api/daily-timeline` logic to account for song durations with **floating-point precision** (v0.4.3).
+- **CRITICAL FIX (v0.4.6)**: Resolved the "ugly decimals" issue in timeline labels and tooltips. All time labels are now cleanly rounded to the nearest minute.
+- **CRITICAL FIX (v0.4.5-0.4.6)**: Enforced strict **linear scaling** on the X-axis and rebuilt the production bundle to ensure these changes are active.
+- **Activity Quality (v0.4.7)**: Implemented a skip filtering heuristic that removes "false positive" activity blocks. Tracks that overlap by $>10$s with the previous session or were played for $<50$% of their duration are now excluded from the timeline.
+- Added a standalone script `scripts/purge_skips.ts` to allow users to permanently clean up skipped tracks from the database.
+- Added default **Auto-Timezone Detection** to the frontend, ensuring the chart matches the user's local browser time if no preference is saved.
 
 ## [0.4.2] - 2026-03-16
 ### Fixed

@@ -20,8 +20,10 @@ interface DailyTimelineGraphProps {
 
 export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, date, onDateChange }) => {
     const formatTime = (minutes: number) => {
-        const h = Math.floor(minutes / 60);
-        const m = minutes % 60;
+        // Round to nearest minute for cleaner labels
+        const totalMinutes = Math.round(minutes);
+        const h = Math.floor(totalMinutes / 60);
+        const m = totalMinutes % 60;
         const ampm = h >= 12 ? 'PM' : 'AM';
         const displayH = h % 12 || 12;
         return `${displayH}:${m.toString().padStart(2, '0')} ${ampm}`;
@@ -61,6 +63,7 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
                             type="number"
                             dataKey="time"
                             domain={[0, 1440]}
+                            scale="linear"
                             tickFormatter={formatTime}
                             stroke="#71717a"
                             fontSize={9}

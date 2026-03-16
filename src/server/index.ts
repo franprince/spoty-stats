@@ -445,8 +445,6 @@ coolifyServe({
                 let lastSessionEnd = -1;
 
                 plays.forEach((p) => {
-                    // Use DB to get localized minutes from midnight for the finish time
-                    // strftime('%s') gives UTC seconds. We add the offset in seconds manually or use strftime with modifier.
                     const res = db.query(`
                         SELECT (
                             strftime('%H', $played_at, $mod) * 60 + 
@@ -459,17 +457,16 @@ coolifyServe({
                     const durationMins = (p.duration_ms || 180000) / 60000;
                     const startTime = Math.max(0, endTime - durationMins);
 
-                    // If there's a gap (more than 2 minutes), close the previous session
-                    if (lastSessionEnd !== -1 && startTime > lastSessionEnd + 2) {
+                    // If there is a gap, ensure the previous session is closed
+                    if (lastSessionEnd !== -1 && startTime > lastSessionEnd + 0.1) {
                         events.push({ time: lastSessionEnd, state: 0 });
+                        events.push({ time: startTime, state: 0 });
                     }
 
-                    // Push start of this track
                     events.push({ time: startTime, state: 1, track: p.track });
                     lastSessionEnd = endTime;
                 });
 
-                // Final event to close last session
                 if (lastSessionEnd !== -1) {
                     events.push({ time: lastSessionEnd, state: 0 });
                 }

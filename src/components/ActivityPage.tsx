@@ -89,17 +89,27 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
 
     // Merge Spotify's live items with DB's historical items
     const mergedHistory = useMemo(() => {
-        const spotifyItems = recent?.items || [];
-        const dbItems = dbHistory?.items || [];
+        // Robustness: ensure we always work with arrays even if API/hook returns null/undefined
+        const spotifyItems = Array.isArray(recent?.items) ? recent.items : [];
+        const dbItems = Array.isArray(dbHistory?.items) ? dbHistory.items : (Array.isArray(dbHistory) ? dbHistory : []);
 
         const historyMap = new Map();
-        dbItems.forEach((item: any) => historyMap.set(item.played_at, item));
+        
+        // Populate map with database items
+        dbItems.forEach((item: any) => {
+            if (item && item.played_at) {
+                historyMap.set(item.played_at, item);
+            }
+        });
 
+        // Overlay Spotify items (more recent usually)
         spotifyItems.forEach((item: any) => {
-            const playedAt = item.played_at;
-            if (fromDate && playedAt < fromDate) return;
-            if (toDate && playedAt > toDate) return;
-            historyMap.set(playedAt, item);
+            if (item && item.played_at) {
+                const playedAt = item.played_at;
+                if (fromDate && playedAt < fromDate) return;
+                if (toDate && playedAt > toDate) return;
+                historyMap.set(playedAt, item);
+            }
         });
 
         return Array.from(historyMap.values()).sort((a, b) =>

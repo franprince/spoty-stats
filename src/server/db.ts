@@ -247,17 +247,12 @@ export const initDb = () => {
         )
     `);
 
-    // Add table for persistent user profiles
+    // Add table for artist aliases to merge multiple IDs into one canonical ID
     db.run(`
-        CREATE TABLE IF NOT EXISTS users (
-            id TEXT PRIMARY KEY,
-            display_name TEXT,
-            email TEXT,
-            image TEXT,
-            product TEXT,
-            country TEXT,
-            raw_json TEXT,
-            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        CREATE TABLE IF NOT EXISTS artist_aliases (
+            source_id TEXT PRIMARY KEY,
+            canonical_id TEXT NOT NULL,
+            FOREIGN KEY (canonical_id) REFERENCES artists(id)
         )
     `);
 
@@ -389,6 +384,14 @@ export const resetDb = () => {
             country TEXT,
             raw_json TEXT,
             updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE artist_aliases (
+            source_id TEXT PRIMARY KEY,
+            canonical_id TEXT NOT NULL,
+            FOREIGN KEY (canonical_id) REFERENCES artists(id)
         )
     `);
 

@@ -37,7 +37,7 @@ Spoty Stats is a web application that provides users with detailed insights into
 
 ### 7. Security & Privacy
 - **Token Verification**: Every API request is validated against Spotify's servers to ensure the requester is authenticated.
-- **Data Isolation**: Local data is only exposed to the authenticated user owning the current Spotify session.
+- **Data Isolation**: Local data is only exposed to the authenticated user owning the current Spotify session. Export and import actions are protected by the same Spotify authentication.
 
 ### 7. Deployment & Persistence
 - Optimized for VPS deployment (Coolify).

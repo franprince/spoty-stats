@@ -5,7 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.1] - 2026-03-12
+## [0.4.2] - 2026-03-16
+### Fixed
+- Fixed "Unauthorized" error in database export/import and administrative routes by allowing Spotify token authentication.
+
+## [0.4.1] - 2026-03-16
 
 ### Added
 - **24h Profile Caching**: Implementation of a 24-hour cache for user profile data, minimizing Spotify API calls and improving startup performance.
@@ -51,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Unused Imports**: Removed unused `motion` import in `Dashboard.tsx` that was causing deployment failures.
+- **Data Isolation**: Local data is only exposed to the authenticated user owning the current Spotify session. Export and import actions are protected by the same Spotify authentication.
 
 ## [0.2.0] - 2026-03-09
 

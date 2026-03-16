@@ -105,10 +105,12 @@ describe('ActivityPage', () => {
         };
         const dbItem = {
             played_at: '2024-03-12T09:00:00Z',
-            track_id: 'd1',
-            track_name: 'DB Track',
-            album_image: 'img',
-            artist_names: 'A2'
+            track: {
+                id: 'd1',
+                name: 'DB Track',
+                album: { images: [{ url: 'img' }] },
+                artists: [{ name: 'A2' }]
+            }
         };
 
         (useRecentlyPlayed as any).mockReturnValue({ 
@@ -116,7 +118,7 @@ describe('ActivityPage', () => {
             isLoading: false 
         });
         (useHistoricalHistory as any).mockReturnValue({ 
-            data: [dbItem], 
+            data: { items: [dbItem] }, 
             isLoading: false, 
             isFetching: false 
         });
@@ -147,16 +149,18 @@ describe('ActivityPage', () => {
     });
 
     test('shows end of history message when hasMore is false', () => {
-        const dbItems = Array(10).fill({
-            played_at: '2024-03-12T09:00:00Z',
-            track_id: 'd1',
-            track_name: 'DB Track',
-            album_image: 'img',
-            artist_names: 'A2'
-        });
+        const dbItems = Array(10).fill(null).map((_, i) => ({
+            played_at: `2024-03-12T09:${String(i).padStart(2, '0')}:00Z`,
+            track: {
+                id: `d${i}`,
+                name: `DB Track ${i}`,
+                album: { images: [{ url: 'img' }] },
+                artists: [{ name: 'A2' }]
+            }
+        }));
 
         (useHistoricalHistory as any).mockReturnValue({ 
-            data: dbItems, 
+            data: { items: dbItems }, 
             isLoading: false, 
             isFetching: false 
         });
@@ -168,13 +172,15 @@ describe('ActivityPage', () => {
         // We need unique timestamps otherwise the Map in ActivityPage will collapse them
         const dbItemsLarge = Array(60).fill(null).map((_, i) => ({
             played_at: `2024-03-12T09:${String(i).padStart(2, '0')}:00Z`,
-            track_id: `d${i}`,
-            track_name: `DB Track ${i}`,
-            album_image: 'img',
-            artist_names: 'A2'
+            track: {
+                id: `d${i}`,
+                name: `DB Track ${i}`,
+                album: { images: [{ url: 'img' }] },
+                artists: [{ name: 'A2' }]
+            }
         }));
         (useHistoricalHistory as any).mockReturnValue({ 
-            data: dbItemsLarge, 
+            data: { items: dbItemsLarge }, 
             isLoading: false, 
             isFetching: false 
         });
@@ -184,16 +190,18 @@ describe('ActivityPage', () => {
     });
 
     test('triggers infinite scroll', () => {
-        const dbItemsFull = Array(100).fill({
-            played_at: '2024-03-12T09:00:00Z',
-            track_id: 'd1',
-            track_name: 'DB Track',
-            album_image: 'img',
-            artist_names: 'A2'
-        });
+        const dbItemsFull = Array(100).fill(null).map((_, i) => ({
+            played_at: `2024-03-12T09:${String(i).padStart(2, '0')}:00Z`,
+            track: {
+                id: `d${i}`,
+                name: `DB Track ${i}`,
+                album: { images: [{ url: 'img' }] },
+                artists: [{ name: 'A2' }]
+            }
+        }));
 
         (useHistoricalHistory as any).mockReturnValue({ 
-            data: dbItemsFull, 
+            data: { items: dbItemsFull }, 
             isLoading: false, 
             isFetching: false 
         });
@@ -207,10 +215,12 @@ describe('ActivityPage', () => {
     test('renders history correctly when Spotify API is down', () => {
         const dbItem = {
             played_at: '2024-03-12T09:00:00Z',
-            track_id: 'd1',
-            track_name: 'DB Track (Offline)',
-            album_image: 'img',
-            artist_names: 'A2'
+            track: {
+                id: 'd1',
+                name: 'DB Track (Offline)',
+                album: { images: [{ url: 'img' }] },
+                artists: [{ name: 'A2' }]
+            }
         };
 
         // Spotify hook returns error
@@ -223,7 +233,7 @@ describe('ActivityPage', () => {
         
         // DB hook still returns data
         (useHistoricalHistory as any).mockReturnValue({ 
-            data: [dbItem], 
+            data: { items: [dbItem] }, 
             isLoading: false, 
             isFetching: false 
         });
@@ -233,5 +243,25 @@ describe('ActivityPage', () => {
         // Should still show DB items
         expect(screen.getByText(/DB Track \(Offline\)/i)).toBeInTheDocument();
         expect(screen.queryByText(/Spotify Track/i)).not.toBeInTheDocument();
+    });
+
+    test('does not crash when API returns non-array data (robustness check)', () => {
+        // Mock API returns null or empty object instead of items array
+        (useRecentlyPlayed as any).mockReturnValue({ 
+            data: null, 
+            isLoading: false 
+        });
+        (useHistoricalHistory as any).mockReturnValue({ 
+            data: { error: 'Not Found' }, // Not an array of items
+            isLoading: false, 
+            isFetching: false 
+        });
+
+        // This should not throw "TypeError: items.map is not a function"
+        expect(() => renderPage()).not.toThrow();
+        
+        // Should show empty state message or just no items without crashing
+        expect(screen.getByText(/Activity & Insights/i)).toBeInTheDocument();
+        expect(screen.queryByTestId('activity-item')).not.toBeInTheDocument();
     });
 });

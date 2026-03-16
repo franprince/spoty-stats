@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import crypto from 'node:crypto'
 
 // Polyfill for crypto in jsdom environment for tests
@@ -23,6 +23,23 @@ if (typeof window !== 'undefined') {
             writable: true
         });
     }
+
+    // Mock IntersectionObserver
+    class IntersectionObserver {
+        observe = vi.fn();
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+    }
+    Object.defineProperty(window, 'IntersectionObserver', {
+        writable: true,
+        configurable: true,
+        value: IntersectionObserver
+    });
+    Object.defineProperty(global, 'IntersectionObserver', {
+        writable: true,
+        configurable: true,
+        value: IntersectionObserver
+    });
 }
 
 // Run cleanup after each test case (e.g. clearing jsdom)

@@ -76,9 +76,9 @@ interface DiversityData {
 }
 
 export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
-    const [view, setView] = useState<'story' | 'deep-dive'>('story');
+    const [view, setView] = useState<'story' | 'deep-dive'>('deep-dive');
     const [currentStep, setCurrentStep] = useState(0);
-    const [isPlaying, setIsPlaying] = useState(true);
+    const [isPlaying, setIsPlaying] = useState(false);
     const [summary, setSummary] = useState<StatsSummary | null>(null);
     const [topArtists, setTopArtists] = useState<TopItem[]>([]);
     const [topTracks, setTopTracks] = useState<TopItem[]>([]);
@@ -143,6 +143,12 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        // Ensure we start in deep-dive and paused on mount
+        setView('deep-dive');
+        setIsPlaying(false);
+    }, []);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -528,7 +534,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                               </h1>
                             </div>
                             <button
-                                onClick={() => { setView('story'); setCurrentStep(0); }}
+                                onClick={() => { setView('story'); setCurrentStep(0); setIsPlaying(true); }}
                                 className="pill-tab self-start flex items-center gap-2"
                             >
                                 <Play size={16} /> Replay Wrapped
@@ -594,7 +600,6 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                     </ResponsiveContainer>
                                 </div>
                             </div>
-                            
                             {/* Weekday Pulse */}
                             <div className="glass-card p-10 flex flex-col gap-8">
                                 <div className="flex flex-col gap-1">

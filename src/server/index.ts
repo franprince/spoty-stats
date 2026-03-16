@@ -156,12 +156,13 @@ coolifyServe({
                 return new Response(null, { headers: CORS_HEADERS });
             }
 
-            // -- INTERNAL ROUTES (Require Secret) --
             const secret = req.headers.get('X-Internal-Secret');
             const isInternal = secret === INTERNAL_SECRET;
+            const authHeader = req.headers.get('Authorization');
+            const hasToken = authHeader?.startsWith('Bearer ');
 
             if (pathname === '/api/reset' && req.method === 'DELETE') {
-                if (!isInternal) return jsonResponse({ error: 'Unauthorized' }, 401);
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 try {
                     const { resetDb } = await import('./db');
                     resetDb();
@@ -172,8 +173,6 @@ coolifyServe({
             }
 
             if (pathname === '/api/sync' && req.method === 'POST') {
-                const authHeader = req.headers.get('Authorization');
-                const hasToken = authHeader?.startsWith('Bearer ');
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const body = await req.json();
                 const token = body.token || (authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null);
@@ -225,7 +224,7 @@ coolifyServe({
             }
 
             if (pathname === '/api/stats/enrich-metadata' && req.method === 'POST') {
-                if (!isInternal) return jsonResponse({ error: 'Unauthorized' }, 401);
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const body = await req.json();
                 const token = body.token;
                 if (!token) return jsonResponse({ error: 'Missing token' }, 400);
@@ -271,7 +270,7 @@ coolifyServe({
             }
 
             if (pathname === '/api/import' && req.method === 'POST') {
-                if (!isInternal) return jsonResponse({ error: 'Unauthorized' }, 401);
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const body = await req.json();
                 const { play_history } = body;
                 let playsImported = 0;
@@ -287,7 +286,7 @@ coolifyServe({
             }
 
             if (pathname === '/api/export' && req.method === 'GET') {
-                if (!isInternal) return jsonResponse({ error: 'Unauthorized' }, 401);
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const playHistory = db.query(`SELECT * FROM play_history`).all();
                 return jsonResponse({ play_history: playHistory, exported_at: new Date().toISOString() });
             }
@@ -309,26 +308,42 @@ coolifyServe({
             if (pathname === '/api/artist-stats') {
                 const artistId = url.searchParams.get('id');
                 const artistName = url.searchParams.get('name');
-                const idQuery = artistId ? `%${artistId}%` : null;
-                const nameQuery = artistName ? `%${artistName}%` : null;
+                const canonicalRes = db.query(`SELECT canonical_id FROM artist_aliases WHERE source_id = $id OR source_id = $name LIMIT 1`).get({ $id: artistId, $name: artistName }) as { canonical_id: string } | null;
+                const resolvedId = canonicalRes?.canonical_id || artistId;
 
-                const stats = db.query(`SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, MIN(played_at) as first_played, MAX(played_at) as last_played FROM play_history WHERE (track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $idQuery) OR artist_ids LIKE $idQuery) OR (artist_names LIKE $nameQuery)`).get({ $idQuery: idQuery, $nameQuery: nameQuery }) as any;
-                const topTracks = db.query(`SELECT ph.track_id, ph.track_name, COALESCE(t.album_image, ph.album_image) as album_image, COUNT(*) as play_count FROM play_history ph LEFT JOIN tracks t ON ph.track_id = t.id WHERE (ph.track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $idQuery) OR ph.artist_ids LIKE $idQuery) OR (ph.artist_names LIKE $nameQuery) GROUP BY ph.track_name ORDER BY play_count DESC LIMIT 20`).all({ $idQuery: idQuery, $nameQuery: nameQuery });
+                // Simple but efficient ID matching
+                const ids = [resolvedId];
+                const aliases = db.query(`SELECT source_id FROM artist_aliases WHERE canonical_id = ?`).all(resolvedId) as { source_id: string }[];
+                ids.push(...aliases.map(a => a.source_id));
+
+                const stats = db.query(`
+                    SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, MIN(played_at) as first_played, MAX(played_at) as last_played 
+                    FROM play_history 
+                    WHERE artist_ids IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?
+                `).get(...ids, artistName) as any;
                 
-                // Derived albums from history
+                const topTracks = db.query(`
+                    SELECT ph.track_id, ph.track_name, COALESCE(t.album_image, ph.album_image) as album_image, COUNT(*) as play_count 
+                    FROM play_history ph 
+                    LEFT JOIN tracks t ON ph.track_id = t.id 
+                    WHERE ph.artist_ids IN (${ids.map(() => '?').join(', ')}) OR ph.artist_names = ?
+                    GROUP BY ph.track_id
+                    ORDER BY play_count DESC LIMIT 20
+                `).all(...ids, artistName);
+                
                 const albums = db.query(`
                     SELECT DISTINCT album_name as name, album_id as id, album_image as image 
                     FROM play_history 
-                    WHERE (track_id IN (SELECT id FROM tracks WHERE artist_ids LIKE $idQuery) OR artist_ids LIKE $idQuery) OR (artist_names LIKE $nameQuery)
+                    WHERE (artist_ids IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?)
                     AND album_name IS NOT NULL
-                `).all({ $idQuery: idQuery, $nameQuery: nameQuery }) as any[];
+                `).all(...ids, artistName) as any[];
 
-                let artistInfo = db.query(`SELECT * FROM artists WHERE (id = $id AND $id IS NOT NULL) OR (name = $name AND $name IS NOT NULL) LIMIT 1`).get({ $id: artistId, $name: artistName }) as any;
+                let artistInfo = db.query(`SELECT * FROM artists WHERE (id = $id AND $id IS NOT NULL) OR (name = $name AND $name IS NOT NULL) LIMIT 1`).get({ $id: resolvedId, $name: artistName }) as any;
 
                 const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-                if ((!artistInfo || !artistInfo.image) && token && artistId && !artistId.startsWith('local:')) {
-                    await enrichArtist(artistId, token);
-                    artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: artistId }) as any;
+                if ((!artistInfo || !artistInfo.image) && token && resolvedId && !resolvedId.startsWith('local:')) {
+                    await enrichArtist(resolvedId, token);
+                    artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: resolvedId }) as any;
                 }
 
                 return jsonResponse({ 
@@ -390,8 +405,15 @@ coolifyServe({
             }
 
             if (pathname === '/api/stats' || pathname === '/api/stats/summary') {
-                const row = db.query(`SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, COUNT(DISTINCT track_id) as unique_tracks, COUNT(DISTINCT artist_names) as unique_artists FROM play_history`).get() as any;
-                return jsonResponse({ total_plays: Number(row.total_plays), total_ms: Number(row.total_ms), unique_tracks: Number(row.unique_tracks), unique_artists: Number(row.unique_artists) });
+                const row = db.query(`SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, COUNT(DISTINCT track_id) as unique_tracks, COUNT(DISTINCT artist_names) as unique_artists, MIN(played_at) as first_play, MAX(played_at) as last_play FROM play_history`).get() as any;
+                return jsonResponse({ 
+                    total_plays: Number(row.total_plays), 
+                    total_ms: Number(row.total_ms), 
+                    unique_tracks: Number(row.unique_tracks), 
+                    unique_artists: Number(row.unique_artists),
+                    first_play: row.first_play,
+                    last_play: row.last_play
+                });
             }
             if (pathname === '/api/activity-hourly') {
                 const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
@@ -447,22 +469,23 @@ coolifyServe({
 
                     if (type === 'artists') {
                         const artists = db.query(`
-                            SELECT ph.artist_names as name, COALESCE(a.id, t.artist_ids) as id, 
-                                   COALESCE(a.image, t.album_image, ph.album_image) as image, 
-                                   COUNT(*) as play_count 
+                            SELECT 
+                                COALESCE(aa.canonical_id, ph.artist_ids) as resolved_id,
+                                MIN(ph.artist_names) as resolved_name,
+                                MIN(ph.album_image) as resolved_image,
+                                COUNT(*) as play_count 
                             FROM play_history ph 
-                            LEFT JOIN tracks t ON ph.track_id = t.id 
-                            LEFT JOIN artists a ON a.name = ph.artist_names 
+                            LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
                             ${dateFilter}
-                            GROUP BY ph.artist_names 
+                            GROUP BY 1
                             ORDER BY play_count DESC LIMIT ?
                         `).all(limit) as any[];
                         
                         const items = artists.map(a => ({
-                            ...a,
-                            id: a.id?.split(', ')[0] || a.name, // Take first ID if multiple
-                            album_image: a.image, // StatsPage expects album_image
-                            images: a.image ? [{ url: a.image }] : []
+                            name: a.resolved_name,
+                            id: a.resolved_id?.split(', ')[0] || a.resolved_id,
+                            album_image: a.resolved_image,
+                            images: a.resolved_image ? [{ url: a.resolved_image }] : []
                         }));
 
                         if (token) {
@@ -523,8 +546,16 @@ coolifyServe({
                 if (pathname === '/api/stats/time-analysis') {
                     const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
                     const mod = tz.includes(':') ? tz : `${tz} hours`;
-                    const monthly = db.query(`SELECT strftime('%m', played_at, ?) as m, COUNT(*) as c FROM play_history GROUP BY m ORDER BY m`).all(mod);
-                    const weekday = db.query(`SELECT CAST(strftime('%w', played_at, ?) AS INTEGER) as day, COUNT(*) as count FROM play_history GROUP BY day ORDER BY day ASC`).all(mod);
+                    // Group by Year-Month for a better trend visualization
+                    const monthly = db.query(`SELECT strftime('%Y-%m', played_at, ?) as month, COUNT(*) as count FROM play_history GROUP BY month ORDER BY month ASC`).all(mod);
+                    const weekday = db.query(`
+                        SELECT 
+                            CAST(strftime('%w', played_at, ?) AS INTEGER) as day, 
+                            ROUND(CAST(COUNT(*) AS REAL) / COUNT(DISTINCT date(played_at, ?)), 1) as count 
+                        FROM play_history 
+                        GROUP BY day 
+                        ORDER BY day ASC
+                    `).all(mod, mod);
                     return jsonResponse({ monthly, weekday });
                 }
                 if (pathname === '/api/stats/top-track-race') {
@@ -535,25 +566,53 @@ coolifyServe({
                         FROM play_history ph LEFT JOIN tracks t ON ph.track_id = t.id
                         GROUP BY day, ph.track_id ORDER BY day ASC
                     `).all({ $modifier: mod }) as any[];
+
                     const tracksMetadata: Record<string, { name: string, image: string }> = {};
-                    const allDays = Array.from(new Set(dailyCounts.map(d => d.day))).sort();
                     const runningTotals: Record<string, number> = {};
                     const contenders = new Set<string>();
-                    allDays.forEach(day => {
-                        dailyCounts.filter(d => d.day === day).forEach(d => {
-                            runningTotals[d.track_id] = (runningTotals[d.track_id] || 0) + d.play_count;
-                            tracksMetadata[d.track_id] = { name: d.track_name, image: d.album_image };
-                        });
-                        Object.entries(runningTotals).sort(([, a], [, b]) => b - a).slice(0, 5).forEach(([id]) => contenders.add(id));
-                    });
+                    
+                    // Group daily counts by day first for O(N) processing
+                    const dataByDay: Record<string, any[]> = {};
+                    for (const row of dailyCounts) {
+                        if (!dataByDay[row.day]) dataByDay[row.day] = [];
+                        dataByDay[row.day].push(row);
+                        tracksMetadata[row.track_id] = { name: row.track_name, image: row.album_image };
+                    }
+
+                    const allDays = Object.keys(dataByDay).sort();
+                    
+                    // Pass 1: Identify top 5 contenders for EACH day to build a global set of interest
+                    // This is more efficient than filtering O(N^2)
+                    for (const day of allDays) {
+                        for (const row of dataByDay[day]) {
+                            runningTotals[row.track_id] = (runningTotals[row.track_id] || 0) + row.play_count;
+                        }
+                        // Identify top IDs at this point in time
+                        Object.entries(runningTotals)
+                            .sort(([, a], [, b]) => b - a)
+                            .slice(0, 5)
+                            .forEach(([id]) => contenders.add(id));
+                    }
+
+                    // Pass 2: Build final results for the identified top contenders
                     const finalRunningTotals: Record<string, number> = {};
                     const result = allDays.map(day => {
                         const dayData: any = { day };
-                        dailyCounts.filter(d => d.day === day).forEach(d => finalRunningTotals[d.track_id] = (finalRunningTotals[d.track_id] || 0) + d.play_count);
+                        for (const row of dataByDay[day]) {
+                            finalRunningTotals[row.track_id] = (finalRunningTotals[row.track_id] || 0) + row.play_count;
+                        }
                         contenders.forEach(id => { dayData[id] = finalRunningTotals[id] || 0; });
                         return dayData;
                     });
-                    return jsonResponse({ data: result, tracks: Array.from(contenders).map(id => ({ id, name: tracksMetadata[id].name, image: tracksMetadata[id].image })) });
+
+                    return jsonResponse({ 
+                        data: result, 
+                        tracks: Array.from(contenders).map(id => ({ 
+                            id, 
+                            name: tracksMetadata[id].name, 
+                            image: tracksMetadata[id].image 
+                        })) 
+                    });
                 }
                 if (pathname === '/api/stats/weekly-top-track') {
                     const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');

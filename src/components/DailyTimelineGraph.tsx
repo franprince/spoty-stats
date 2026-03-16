@@ -58,13 +58,15 @@ export const DailyTimelineGraph: React.FC<DailyTimelineGraphProps> = ({ data, da
                     <AreaChart data={data} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                         <XAxis
+                            type="number"
                             dataKey="time"
+                            domain={[0, 1440]}
                             tickFormatter={formatTime}
                             stroke="#71717a"
                             fontSize={9}
                             tickLine={false}
                             axisLine={false}
-                            interval={35} // Every 3 hours (36th interval)
+                            ticks={[0, 180, 360, 540, 720, 900, 1080, 1260, 1440]} // Every 3 hours
                         />
                         <YAxis 
                             domain={[0, 1.2]}

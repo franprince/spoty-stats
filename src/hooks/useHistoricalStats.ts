@@ -102,19 +102,23 @@ const getTimezoneOffset = (tzName: string) => {
         }).formatToParts(new Date());
         
         const offsetPart = parts.find(p => p.type === 'timeZoneName')?.value;
-        if (!offsetPart) return '+0';
+        if (!offsetPart) return '+00:00';
         
         // offsetPart is like "GMT-03:00" or "GMT+05:30"
-        const match = offsetPart.match(/[+-]\d+/);
-        return match ? match[0] : '+0';
+        const match = offsetPart.match(/[+-]\d+:\d+/);
+        if (match) return match[0];
+        
+        const hourMatch = offsetPart.match(/[+-]\d+/);
+        return hourMatch ? `${hourMatch[0]}:00` : '+00:00';
     } catch {
-        return '+0';
+        return '+00:00';
     }
 };
 
 export const useActivityStats = (token: string) => {
     const { settings } = useSettings(token);
-    const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tzOffset = getTimezoneOffset(settings.timezone || localTz);
 
     return useQuery({
         queryKey: ['activity-hourly', token, tzOffset],
@@ -132,7 +136,8 @@ export const useActivityStats = (token: string) => {
 
 export const useStopStats = (token: string) => {
     const { settings } = useSettings(token);
-    const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tzOffset = getTimezoneOffset(settings.timezone || localTz);
 
     return useQuery({
         queryKey: ['activity-stops', token, tzOffset],
@@ -149,7 +154,8 @@ export const useStopStats = (token: string) => {
 };
 export const useDailyTimeline = (token: string, date: string) => {
     const { settings } = useSettings(token);
-    const tzOffset = getTimezoneOffset(settings.timezone || 'UTC');
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tzOffset = getTimezoneOffset(settings.timezone || localTz);
 
     return useQuery({
         queryKey: ['daily-timeline', token, date, tzOffset],

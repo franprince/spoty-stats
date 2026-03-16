@@ -428,14 +428,53 @@ coolifyServe({
                 const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
                 const mod = tz.includes(':') ? tz : `${tz} hours`;
                 const date = url.searchParams.get('date');
-                const plays = db.query(`SELECT (strftime('%H', played_at, $mod) * 60 + strftime('%M', played_at, $mod)) as time, track_name as track, 1 as state FROM play_history WHERE date(played_at, $mod) = $date ORDER BY played_at ASC`).all({ $mod: mod, $date: date }) as any[];
-                const result: any[] = [];
-                plays.forEach((p, i) => {
-                    if (i > 0 && p.time > plays[i-1].time + 30) { result.push({ time: plays[i-1].time + 1, state: 0 }); result.push({ time: p.time - 1, state: 0 }); }
-                    result.push(p);
+                
+                const plays = db.query(`
+                    SELECT 
+                        played_at,
+                        duration_ms,
+                        track_name as track
+                    FROM play_history 
+                    WHERE date(played_at, $mod) = $date 
+                    ORDER BY played_at ASC
+                `).all({ $mod: mod, $date: date }) as any[];
+
+                if (plays.length === 0) return jsonResponse([]);
+
+                const events: { time: number, state: number, track?: string }[] = [];
+                let lastSessionEnd = -1;
+
+                plays.forEach((p) => {
+                    // Use DB to get localized minutes from midnight for the finish time
+                    const res = db.query(`SELECT (strftime('%H', $played_at, $mod) * 60 + strftime('%M', $played_at, $mod)) as end_time`)
+                                 .get({ $played_at: p.played_at, $mod: mod }) as { end_time: number };
+                    
+                    const endTime = res.end_time;
+                    const durationMins = Math.ceil((p.duration_ms || 180000) / 60000);
+                    const startTime = Math.max(0, endTime - durationMins);
+
+                    // If there's a gap (more than 2 minutes), close the previous session
+                    if (lastSessionEnd !== -1 && startTime > lastSessionEnd + 2) {
+                        events.push({ time: lastSessionEnd, state: 0 });
+                    }
+
+                    // Push start of this track
+                    events.push({ time: startTime, state: 1, track: p.track });
+                    lastSessionEnd = endTime;
                 });
-                if (result.length > 0) { if (result[0].time > 0) result.unshift({ time: 0, state: 0 }); if (result[result.length-1].time < 1440) result.push({ time: 1440, state: 0 }); }
-                return jsonResponse(result);
+
+                // Final event to close last session
+                if (lastSessionEnd !== -1) {
+                    events.push({ time: lastSessionEnd, state: 0 });
+                }
+
+                // Add boundaries for 24h view
+                if (events.length > 0) {
+                    if (events[0].time > 0) events.unshift({ time: 0, state: 0 });
+                    if (events[events.length-1].time < 1440) events.push({ time: 1440, state: 0 });
+                }
+
+                return jsonResponse(events);
             }
 
             // Playlists & Settings

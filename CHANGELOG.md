@@ -1,9 +1,26 @@
 # Changelog
 
+## [0.4.9] - 2026-03-16
+### Changed
+- Moved "Listening Rhythm" and "Daily Spotify Activity Timeline" graphs from Activity Page to Stats Page.
+- Refactored Stats Page layout to display these graphs full-width for improved visibility.
+- Cleaned up Activity Page to focus on Listening History and Data Portability tools.
+
+### Fixed
+- Fixed "Listening Rhythm" average calculation to show plays per active day instead of lifetime totals.
+- Synchronized "Listening Rhythm" aesthetics with "Weekly Pulse" (solid green bars, rounded corners, hidden axes).
+- Resolved bar cropping in rhythm graph by adjusting chart margins and padding.
+- Restored missing CSS utility classes (`flex-center`, `flex-between`, `gap-lg`, `text-muted`) that were causing visual regressions on the Login page and across the app.
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.4.8] - 2026-03-16
+### Fixed
+- Fixed "activity without a song" tooltip bug by removing redundant data points at identical timestamps.
+- Ensured track names in timeline tooltips always have a valid fallback string.
 
 ## [0.4.7] - 2026-03-16
 ### Added
@@ -30,7 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Activity Timeline
 - Refined the `/api/daily-timeline` logic to account for song durations with **floating-point precision** (v0.4.3).
-- **CRITICAL FIX (v0.4.6)**: Resolved the "ugly decimals" issue in timeline labels and tooltips. All time labels are now cleanly rounded to the nearest minute.
+- **CRITICAL FIX (v0.4.8)**: Resolved the "activity without a song" issue. Removed redundant state points at the same timestamp that confused the tooltip selection logic.
+- **CRITICAL FIX (v0.4.6)**: Resolved the "ugly decimals" issue in timeline labels and tooltips.
 - **CRITICAL FIX (v0.4.5-0.4.6)**: Enforced strict **linear scaling** on the X-axis and rebuilt the production bundle to ensure these changes are active.
 - **Activity Quality (v0.4.7)**: Implemented a skip filtering heuristic that removes "false positive" activity blocks. Tracks that overlap by $>10$s with the previous session or were played for $<50$% of their duration are now excluded from the timeline.
 - Added a standalone script `scripts/purge_skips.ts` to allow users to permanently clean up skipped tracks from the database.

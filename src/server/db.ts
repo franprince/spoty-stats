@@ -310,6 +310,13 @@ export const resetDb = () => {
     db.run("DROP TABLE IF EXISTS playlists");
     db.run("DROP TABLE IF EXISTS user_settings");
     db.run("DROP TABLE IF EXISTS weekly_champions");
+    db.run("DROP TABLE IF EXISTS artist_aliases");
+    db.run("DROP TABLE IF EXISTS track_aliases");
+    db.run("DROP TABLE IF EXISTS spotify_cache");
+    db.run("DROP TABLE IF EXISTS global_stats_cache");
+    db.run("DROP TABLE IF EXISTS users");
+    db.run("DROP TABLE IF EXISTS user_top_artists");
+    db.run("DROP TABLE IF EXISTS user_top_tracks");
     
     // Re-initialize
     const dbPath = process.env.DB_PATH || 'data/spoty.db';
@@ -430,6 +437,13 @@ export const resetDb = () => {
             source_id TEXT PRIMARY KEY,
             canonical_id TEXT NOT NULL,
             FOREIGN KEY (canonical_id) REFERENCES artists(id)
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE track_aliases (
+            source_id TEXT PRIMARY KEY,
+            canonical_id TEXT NOT NULL
         )
     `);
 

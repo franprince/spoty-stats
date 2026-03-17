@@ -50,7 +50,16 @@ export const useSync = (token: string | null) => {
             syncMutation.mutate(token);
             lastSyncToken.current = token;
         }
-    }, [token]);
+
+        if (token) {
+            const interval = setInterval(() => {
+                console.log('[SYNC] Running scheduled client-side sync...');
+                syncMutation.mutate(token);
+            }, 2 * 60 * 60 * 1000);
+
+            return () => clearInterval(interval);
+        }
+    }, [token, syncMutation]);
 
     return syncMutation;
 };

@@ -6,7 +6,6 @@ import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dash
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
 
-let syncInterval: ReturnType<typeof setInterval> | null = null;
 let isSyncing = false;
 
 const updateWeeklyChampions = (modifier: string) => {
@@ -347,13 +346,7 @@ coolifyServe({
                 };
 
                 runSync(token);
-                if (syncInterval) clearInterval(syncInterval);
-                syncInterval = setInterval(() => {
-                    console.log('[CRON] Running 2-hour background sync...');
-                    runSync(token);
-                }, 2 * 60 * 60 * 1000);
-
-                return jsonResponse({ message: 'Sync started/scheduled...' });
+                return jsonResponse({ message: 'Sync started...' });
             }
 
             if (pathname === '/api/stats/enrich-metadata' && req.method === 'POST') {

@@ -54,7 +54,12 @@ initDb();
 updateWeeklyChampions('+00:00'); // Initial calculation of finished weeks
 calculateAndCacheDashboardStats('+00:00'); // Check/Init cache
 
-const INTERNAL_SECRET = process.env.INTERNAL_SECRET || 'dev-secret-123';
+const INTERNAL_SECRET = process.env.INTERNAL_SECRET;
+if (!INTERNAL_SECRET && process.env.NODE_ENV === 'production') {
+    throw new Error('INTERNAL_SECRET environment variable must be set in production.');
+}
+const EFFECTIVE_SECRET = INTERNAL_SECRET || 'dev-secret-123';
+
 const SPOTIFY_API = 'https://api.spotify.com/v1';
 
 
@@ -278,12 +283,18 @@ coolifyServe({
             }
 
             const secret = req.headers.get('X-Internal-Secret');
-            const isInternal = secret === INTERNAL_SECRET;
+            const isInternal = secret === EFFECTIVE_SECRET;
             const authHeader = req.headers.get('Authorization');
             const hasToken = authHeader?.startsWith('Bearer ');
 
             if (pathname === '/api/reset' && req.method === 'DELETE') {
-                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                if (!isInternal) return jsonResponse({ error: 'Unauthorized (Internal Only)' }, 401);
+                
+                // Extra guard for production
+                if (process.env.NODE_ENV === 'production' && !isInternal) {
+                    return jsonResponse({ error: 'Reset is strictly restricted in production' }, 403);
+                }
+
                 try {
                     const { resetDb } = await import('./db');
                     resetDb();

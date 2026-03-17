@@ -29,7 +29,7 @@
 
 ### 3. Frontend Architecture
 - **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend.
-- **Components**: Modular React components for dashboard features, artists, and playback timeline.
+- **Components**: Modular React components for dashboard features, artists, and playback timeline. Includes skeleton loaders and layout stabilization for infinite scrolling to prevent layout shifts.
 - **State**: React Query handles caching and synchronization of remote/local data.
 
 ### 4. Deployment Pipeline

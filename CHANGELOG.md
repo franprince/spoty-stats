@@ -1,10 +1,12 @@
 # Changelog
 
-## [0.6.4] - 2026-03-17
+## [0.6.5] - 2026-03-17
 ### Fixed
-- Fixed artist ID lookup for multi-artist tracks by joining on the first artist in the comma-separated list.
-- Resolved incorrect artist stats and top-item resolution for tracks with multiple artists.
-- Reduced redundant database writes by using atomic `INSERT OR REPLACE` for 404 handling in `enrichArtist` and `enrichTrack` functions.
+- Fixed fragile infinite scroll detection by implementing a "fetch one extra" pattern on the server, ensuring accurate `has_more` flag.
+- Prevented layout shift during infinite scroll by adding `SkeletonActivity` placeholders and stabilizing the loading indicator area.
+- Added E2E tests for infinite scroll verification.
+
+## [0.6.4] - 2026-03-17
 
 ## [0.6.3] - 2026-03-17
 ### Added

@@ -24,7 +24,7 @@
 ### 2. Database Layer (`src/server/db.ts`)
 - SQLite database stored at `data/spoty.db`.
 - WAL (Write-Ahead Logging) mode enabled for concurrency.
-- Tables: `play_history` (tracks plays), `artist_genres` (genre cache), `tracks` & `artists` (metadata centralization), `spotify_cache` (API response caching).
+- Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`.
 - **Query Logging Wrapper**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency.
 
 ### 3. Frontend Architecture

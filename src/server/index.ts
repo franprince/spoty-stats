@@ -275,23 +275,155 @@ coolifyServe({
             if (pathname === '/api/import' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const body = await req.json();
-                const { play_history } = body;
+                
                 let playsImported = 0;
-                if (play_history && Array.isArray(play_history)) {
-                    const insertPlay = db.query(`INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, album_image, popularity, duration_ms) VALUES ($played_at, $track_id, $track_name, $artist_names, $album_image, $popularity, $duration_ms)`);
+                let tracksImported = 0;
+                let artistsImported = 0;
+
+                try {
                     db.transaction(() => {
-                        for (const item of play_history) {
-                            try { insertPlay.run({ $played_at: item.played_at, $track_id: item.track_id, $track_name: item.track_name, $artist_names: item.artist_names, $album_image: item.album_image, $popularity: item.popularity, $duration_ms: item.duration_ms }); playsImported++; } catch (e) {}
+                        // 1. Play History
+                        if (Array.isArray(body.play_history)) {
+                            const stmt = db.prepare(`INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, album_image, popularity, duration_ms) VALUES ($played_at, $track_id, $track_name, $artist_names, $album_image, $popularity, $duration_ms)`);
+                            for (const item of body.play_history) {
+                                stmt.run({
+                                    $played_at: String(item.played_at),
+                                    $track_id: String(item.track_id),
+                                    $track_name: String(item.track_name),
+                                    $artist_names: String(item.artist_names),
+                                    $album_image: item.album_image ? String(item.album_image) : null,
+                                    $popularity: Number(item.popularity || 0),
+                                    $duration_ms: Number(item.duration_ms || 0)
+                                });
+                                playsImported++;
+                            }
+                        }
+
+                        // 2. Tracks Metadata
+                        if (Array.isArray(body.tracks)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms, release_date, track_number, disc_number, explicit, is_local, uri, raw_json) VALUES ($id, $name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms, $release_date, $track_number, $disc_number, $explicit, $is_local, $uri, $raw_json)`);
+                            for (const item of body.tracks) {
+                                stmt.run({
+                                    $id: String(item.id),
+                                    $name: String(item.name),
+                                    $artist_names: String(item.artist_names),
+                                    $artist_ids: item.artist_ids ? String(item.artist_ids) : null,
+                                    $album_name: item.album_name ? String(item.album_name) : null,
+                                    $album_id: item.album_id ? String(item.album_id) : null,
+                                    $album_image: item.album_image ? String(item.album_image) : null,
+                                    $popularity: Number(item.popularity || 0),
+                                    $duration_ms: Number(item.duration_ms || 0),
+                                    $release_date: item.release_date ? String(item.release_date) : null,
+                                    $track_number: Number(item.track_number || 0),
+                                    $disc_number: Number(item.disc_number || 0),
+                                    $explicit: Number(item.explicit || 0),
+                                    $is_local: Number(item.is_local || 0),
+                                    $uri: item.uri ? String(item.uri) : null,
+                                    $raw_json: item.raw_json ? String(item.raw_json) : null
+                                });
+                                tracksImported++;
+                            }
+                        }
+
+                        // 3. Artists Metadata
+                        if (Array.isArray(body.artists)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO artists (id, name, image, popularity, followers, genres, external_url, href, uri, raw_json) VALUES ($id, $name, $image, $popularity, $followers, $genres, $external_url, $href, $uri, $raw_json)`);
+                            for (const item of body.artists) {
+                                stmt.run({
+                                    $id: String(item.id),
+                                    $name: String(item.name),
+                                    $image: item.image ? String(item.image) : null,
+                                    $popularity: Number(item.popularity || 0),
+                                    $followers: Number(item.followers || 0),
+                                    $genres: item.genres ? String(item.genres) : '[]',
+                                    $external_url: item.external_url ? String(item.external_url) : null,
+                                    $href: item.href ? String(item.href) : null,
+                                    $uri: item.uri ? String(item.uri) : null,
+                                    $raw_json: item.raw_json ? String(item.raw_json) : null
+                                });
+                                artistsImported++;
+                            }
+                        }
+
+                        // 4. Aliases
+                        if (Array.isArray(body.artist_aliases)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO artist_aliases (source_id, canonical_id) VALUES ($source_id, $canonical_id)`);
+                            for (const item of body.artist_aliases) {
+                                stmt.run({ $source_id: String(item.source_id), $canonical_id: String(item.canonical_id) });
+                            }
+                        }
+                        if (Array.isArray(body.track_aliases)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO track_aliases (source_id, canonical_id) VALUES ($source_id, $canonical_id)`);
+                            for (const item of body.track_aliases) {
+                                stmt.run({ $source_id: String(item.source_id), $canonical_id: String(item.canonical_id) });
+                            }
+                        }
+
+                        // 5. Playlists & Settings
+                        if (Array.isArray(body.playlists)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO playlists (id, name, url, owner_id) VALUES ($id, $name, $url, $owner_id)`);
+                            for (const item of body.playlists) {
+                                stmt.run({ $id: String(item.id), $name: String(item.name), $url: String(item.url), $owner_id: String(item.owner_id) });
+                            }
+                        }
+                        if (Array.isArray(body.user_settings)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ($key, $value)`);
+                            for (const item of body.user_settings) {
+                                stmt.run({ $key: String(item.key), $value: String(item.value) });
+                            }
+                        }
+                        
+                        // 6. Extras
+                        if (Array.isArray(body.artist_genres)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO artist_genres (artist_name, genres) VALUES ($artist_name, $genres)`);
+                            for (const item of body.artist_genres) {
+                                stmt.run({ $artist_name: String(item.artist_name), $genres: String(item.genres) });
+                            }
+                        }
+                        if (Array.isArray(body.weekly_champions)) {
+                            const stmt = db.prepare(`INSERT OR REPLACE INTO weekly_champions (week, track_id, track_name, artist_names, album_image, play_count) VALUES ($week, $track_id, $track_name, $artist_names, $album_image, $play_count)`);
+                            for (const item of body.weekly_champions) {
+                                stmt.run({
+                                    $week: String(item.week),
+                                    $track_id: String(item.track_id),
+                                    $track_name: String(item.track_name),
+                                    $artist_names: String(item.artist_names),
+                                    $album_image: item.album_image ? String(item.album_image) : null,
+                                    $play_count: Number(item.play_count || 0)
+                                });
+                            }
                         }
                     })();
+
+                    return jsonResponse({
+                        message: 'Import processed successfully',
+                        playsImported,
+                        tracksImported,
+                        artistsImported
+                    });
+                } catch (err: any) {
+                    console.error('[IMPORT] Error during import:', err);
+                    return jsonResponse({ error: 'Import failed: ' + err.message }, 500);
                 }
-                return jsonResponse({ message: 'Import processed', playsImported });
             }
 
             if (pathname === '/api/export' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                const playHistory = db.query(`SELECT * FROM play_history`).all();
-                return jsonResponse({ play_history: playHistory, exported_at: new Date().toISOString() });
+                
+                const exportData: any = {
+                    exported_at: new Date().toISOString(),
+                    play_history: db.query(`SELECT * FROM play_history`).all(),
+                    tracks: db.query(`SELECT * FROM tracks`).all(),
+                    artists: db.query(`SELECT * FROM artists`).all(),
+                    artist_aliases: db.query(`SELECT * FROM artist_aliases`).all(),
+                    track_aliases: db.query(`SELECT * FROM track_aliases`).all(),
+                    playlists: db.query(`SELECT * FROM playlists`).all(),
+                    user_settings: db.query(`SELECT * FROM user_settings`).all(),
+                    artist_genres: db.query(`SELECT * FROM artist_genres`).all(),
+                    weekly_champions: db.query(`SELECT * FROM weekly_champions`).all(),
+                };
+                
+                return jsonResponse(exportData);
             }
 
             // -- PUBLIC API ROUTES (Verify Spotify Token for protected calls) --

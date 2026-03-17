@@ -690,12 +690,30 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                         </div>
 
                         {/* Daily Activity Timeline - Full Width */}
-                        <div className="glass-card p-6 md:p-10 mb-16 min-h-[450px]">
+                        <div className="glass-card p-10 flex flex-col gap-8 mb-16 min-h-[450px]">
+                            <div className="flex flex-between items-center gap-8">
+                                <div className="flex flex-col gap-1">
+                                    <h3 className="text-xl font-black uppercase tracking-widest flex items-center gap-3">
+                                        <Calendar className="text-[#1db954]" size={24} /> Daily Activity
+                                    </h3>
+                                    <p className="text-[#a1a1aa] font-bold italic text-sm">Listening vs Stopped</p>
+                                </div>
+                                <div className="flex items-center gap-4">
+                                    <div className="relative group">
+                                        <input
+                                            type="date"
+                                            value={timelineDate}
+                                            onChange={(e) => setTimelineDate(e.target.value)}
+                                            style={{ colorScheme: 'dark' }}
+                                            className="premium-date-input bg-white/5 border border-white/10 rounded-full py-2 text-xs font-black text-white focus:outline-none focus:border-[#1db954]/50 hover:bg-white/10 transition-all"
+                                        />
+                                        <Calendar size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#1db954] pointer-events-none" />
+                                    </div>
+                                </div>
+                            </div>
                             {timelineData && (
                                 <DailyTimelineGraph
                                     data={timelineData}
-                                    date={timelineDate}
-                                    onDateChange={setTimelineDate}
                                 />
                             )}
                         </div>
@@ -710,8 +728,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                     </h3>
                                     <p className="text-[#a1a1aa] font-bold italic">Top genres in your collection</p>
                                 </div>
-                                <div className="h-[300px] flex items-center justify-between">
-                                    <div className="flex-1 h-full min-w-0">
+                                <div className="min-h-[400px] flex items-center justify-between">
+                                    <div className="flex-1 h-[400px] min-w-0">
                                         <ResponsiveContainer width="100%" height="100%">
                                             <PieChart>
                                                 <Pie
@@ -720,8 +738,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                                     nameKey="name"
                                                     cx="50%"
                                                     cy="50%"
-                                                    innerRadius={70}
-                                                    outerRadius={100}
+                                                    innerRadius={90}
+                                                    outerRadius={130}
                                                     paddingAngle={2}
                                                     stroke="none"
                                                 >
@@ -738,26 +756,27 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                                         border: 'none',
                                                         borderRadius: '16px',
                                                         fontWeight: 900,
-                                                        boxShadow: '0 10px 30px rgba(0,0,0,0.5)'
+                                                        boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+                                                        padding: '12px'
                                                     }}
                                                 />
                                             </PieChart>
                                         </ResponsiveContainer>
                                     </div>
-                                    <div className="flex flex-col gap-2.5 min-w-[140px] ml-4 overflow-y-auto max-h-[260px] pr-2 custom-scrollbar">
+                                    <div className="flex flex-col gap-4 min-w-[180px] ml-6">
                                         {processedGenres.slice(0, 8).map((g, i) => (
-                                            <div key={g.name} className="flex flex-col gap-0.5 group">
-                                                <div className="flex items-center gap-2">
+                                            <div key={g.name} className="flex flex-col gap-1.5 group">
+                                                <div className="flex items-center gap-3">
                                                     <div
-                                                        className="w-2.5 h-2.5 rounded-full shadow-[0_0_10px_rgba(0,0,0,0.2)]"
+                                                        className="w-3.5 h-3.5 rounded-full shadow-[0_0_10px_rgba(0,0,0,0.2)]"
                                                         style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }}
                                                     />
-                                                    <span className="text-[10px] font-black uppercase tracking-wider text-white/90 truncate max-w-[100px]">
+                                                    <span className="text-xs font-black uppercase tracking-wider text-white/90 truncate max-w-[130px]">
                                                         {g.name}
                                                     </span>
                                                 </div>
-                                                <div className="flex items-center gap-1.5 ml-4">
-                                                    <div className="h-1 bg-white/5 rounded-full flex-1 overflow-hidden">
+                                                <div className="flex items-center gap-2.5 ml-6">
+                                                    <div className="h-1.5 bg-white/5 rounded-full flex-1 overflow-hidden">
                                                         <motion.div
                                                             initial={{ width: 0 }}
                                                             animate={{ width: `${(g.count / processedGenres.reduce((acc, c) => acc + c.count, 0) * 100)}%` }}
@@ -765,7 +784,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                                             style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }}
                                                         />
                                                     </div>
-                                                    <span className="text-[9px] font-bold text-[#1db954]">{g.count}</span>
+                                                    <span className="text-[11px] font-bold text-[#1db954]">{g.count}</span>
                                                 </div>
                                             </div>
                                         ))}

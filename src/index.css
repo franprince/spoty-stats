@@ -192,6 +192,29 @@
     transform: scale(1.02);
   }
 
+  /* Date Input overrides */
+  .premium-date-input {
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+    position: relative;
+    padding-left: 1.25rem !important; /* 20px */
+    padding-right: 2.5rem !important; /* 40px */
+  }
+
+  .premium-date-input::-webkit-calendar-picker-indicator {
+    background: transparent;
+    bottom: 0;
+    color: transparent;
+    cursor: pointer;
+    height: auto;
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: auto;
+  }
+
   /* Navigation Links */
   .nav-link {
     padding: 0.5rem 1rem;

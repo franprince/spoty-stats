@@ -473,10 +473,11 @@ coolifyServe({
                     AND album_name IS NOT NULL
                 `).all(...ids, artistName) as any[];
 
+                const forceRefresh = url.searchParams.get('force_refresh') === 'true';
                 let artistInfo = db.query(`SELECT * FROM artists WHERE (id = $id AND $id IS NOT NULL) OR (name = $name AND $name IS NOT NULL) LIMIT 1`).get({ $id: resolvedId, $name: artistName }) as any;
 
                 const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-                if ((!artistInfo || !artistInfo.image) && token && resolvedId && !resolvedId.startsWith('local:')) {
+                if (((!artistInfo || !artistInfo.image) || forceRefresh) && token && resolvedId && !resolvedId.startsWith('local:')) {
                     await enrichArtist(resolvedId, token);
                     artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: resolvedId }) as any;
                 }

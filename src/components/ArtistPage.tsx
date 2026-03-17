@@ -1,9 +1,10 @@
 import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ChevronLeft, ChevronRight, Music, Clock, Calendar, BarChart3, History } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Music, Clock, Calendar, BarChart3, History, RefreshCcw } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useArtistAlbums, useArtist } from '../hooks/useSpotifyData';
 import { useArtistLocalStats } from '../hooks/useHistoricalStats';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface ArtistPageProps {
     token: string;
@@ -45,8 +46,10 @@ interface SpotifyAlbum {
 export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const tracksScrollRef = useRef<HTMLDivElement>(null);
     const albumsScrollRef = useRef<HTMLDivElement>(null);
+    const [isRefreshing, setIsRefreshing] = React.useState(false);
 
     const handleScroll = (ref: React.RefObject<HTMLDivElement | null>, direction: 'left' | 'right') => {
         if (ref.current) {
@@ -60,6 +63,26 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
     const artistName = artist?.name || '';
     const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, id, artistName) as { data: LocalStats | undefined, isLoading: boolean };
     const { data: albums } = useArtistAlbums(token, id || '') as { data: { items: SpotifyAlbum[] } | undefined };
+
+    const handleForceRefresh = async () => {
+        if (!id || isRefreshing) return;
+        setIsRefreshing(true);
+        try {
+            const res = await fetch(`/api/artist-stats?id=${id}&force_refresh=true`, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                // Invalidate all queries related to this artist
+                await queryClient.invalidateQueries({ queryKey: ['artist', token, id] });
+                await queryClient.invalidateQueries({ queryKey: ['artist-top-tracks', token, id] });
+                await queryClient.invalidateQueries({ queryKey: ['artist-albums', token, id] });
+            }
+        } catch (e) {
+            console.error('Failed to refresh artist data:', e);
+        } finally {
+            setIsRefreshing(false);
+        }
+    };
 
     const formatDate = (dateStr: string | null) => {
         if (!dateStr) return 'Never';
@@ -126,6 +149,14 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                                         POPULARITY: {(artist.popularity / 10).toFixed(1)}/10
                                     </div>
                                 )}
+                                <button
+                                    onClick={handleForceRefresh}
+                                    disabled={isRefreshing}
+                                    className="px-4 py-1.5 rounded-full bg-[#1db954]/10 border border-[#1db954]/20 text-[10px] font-black uppercase tracking-widest text-[#1db954] italic hover:bg-[#1db954]/20 transition-all flex items-center gap-2 group disabled:opacity-50"
+                                >
+                                    <RefreshCcw size={12} className={`${isRefreshing ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}`} />
+                                    <span>{isRefreshing ? 'Refreshing...' : 'Refresh Information'}</span>
+                                </button>
                             </div>
                         </div>
                     </div>

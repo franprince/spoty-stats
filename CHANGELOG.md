@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.1] - 2026-03-17
+### Added
+- Created a "Refresh Information" button on Artist Pages to manually update metadata (image, followers, genres) from Spotify.
+- Added `force_refresh` support to the `/api/artist-stats` backend endpoint.
+
 ## [0.6.0] - 2026-03-17
 ### Added
 - Enhanced JSON Export to include all database tables (play history, tracks, artists, aliases, playlists, and settings).

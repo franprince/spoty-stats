@@ -2,6 +2,7 @@ import { coolifyServe } from '../../modules/coolify-adapter';
 import { join } from 'node:path';
 import { initDb, db } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
+import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
 
@@ -51,6 +52,7 @@ const REVALIDATE_TIME = 5 * 60 * 1000; // 5 minutes
 // Initialize DB BEFORE starting the server
 initDb();
 updateWeeklyChampions('+00:00'); // Initial calculation of finished weeks
+calculateAndCacheDashboardStats('+00:00'); // Check/Init cache
 
 const INTERNAL_SECRET = process.env.INTERNAL_SECRET || 'dev-secret-123';
 const SPOTIFY_API = 'https://api.spotify.com/v1';
@@ -206,6 +208,7 @@ coolifyServe({
                             db.query("INSERT OR REPLACE INTO user_settings (key, value) VALUES ('last_metadata_sync', ?)").run(now);
                         }
                         updateWeeklyChampions('+00:00');
+                        calculateAndCacheDashboardStats('+00:00');
                     } catch (e) {
                         console.error('Sync failed:', e);
                     } finally {
@@ -706,6 +709,21 @@ coolifyServe({
                         FROM weekly_champions wc LEFT JOIN tracks t ON wc.track_id = t.id GROUP BY wc.track_id ORDER BY win_count DESC LIMIT 10
                     `).all();
                     return jsonResponse(weeklyPodium);
+                }
+
+                if (pathname === '/api/stats/dashboard') {
+                    const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
+                    let stats = getCachedDashboardStats();
+                    if (!stats) {
+                        stats = { data: calculateAndCacheDashboardStats(tz) || {}, last_calculated_at: new Date().toISOString() };
+                    }
+                    return jsonResponse(stats);
+                }
+
+                if (pathname === '/api/stats/refresh' && req.method === 'POST') {
+                    const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
+                    const stats = calculateAndCacheDashboardStats(tz, true);
+                    return jsonResponse({ message: 'Refreshed successfully', data: stats });
                 }
             }
 

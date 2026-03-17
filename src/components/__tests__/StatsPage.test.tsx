@@ -1,8 +1,9 @@
-/** @vitest-environment happy-dom */
+/** @vitest-environment jsdom */
 import { render, screen, waitFor } from '@testing-library/react';
 import { expect, test, describe, vi, beforeEach } from 'vitest';
 import { StatsPage } from '../StatsPage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 
 // Mock framer-motion
@@ -30,14 +31,32 @@ vi.mock('recharts', () => ({
     Cell: () => <div />,
     AreaChart: ({ children }: any) => <div>{children}</div>,
     Area: () => <div />,
+    PieChart: () => <div />,
+    Pie: () => <div />,
 }));
+
+// Mock lucide-react (Sparkles is used for loading)
+vi.mock('lucide-react', async () => {
+    const actual = await vi.importActual('lucide-react');
+    return {
+        ...actual as any,
+        Sparkles: () => <div data-testid="loading-sparkles" />
+    };
+});
 
 // Mock useSettings
 vi.mock('../hooks/useHistoricalStats', () => ({
     useSettings: () => ({
         settings: { timezone: 'UTC' },
         isLoading: false
-    })
+    }),
+    useTopTrackRace: () => ({ data: [], isLoading: false }),
+    useWeeklyTopTrack: () => ({ data: [], isLoading: false }),
+    useWeeklyPodium: () => ({ data: [], isLoading: false }),
+    useActivityStats: () => ({ data: [], isLoading: false }),
+    useDailyTimeline: () => ({ data: [], isLoading: false }),
+    useDashboardStats: () => ({ data: {}, isLoading: false }),
+    useRefreshDashboardStats: () => ({ mutate: vi.fn(), isPending: false })
 }));
 
 describe('StatsPage', () => {
@@ -58,13 +77,15 @@ describe('StatsPage', () => {
         (global.fetch as any).mockImplementation(() => new Promise(() => {})); // Never resolves
         render(
             <QueryClientProvider client={queryClient}>
-                <StatsPage token="mock-token" />
+                <MemoryRouter>
+                    <StatsPage token="mock-token" />
+                </MemoryRouter>
             </QueryClientProvider>
         );
-        expect(document.body.querySelector('.text-[#1db954]')).toBeInTheDocument();
+        expect(screen.getByTestId('loading-sparkles')).toBeInTheDocument();
     });
 
-    test('renders stats when data is loaded', async () => {
+    test('renders stats vault when data is loaded', async () => {
         const mockSummary = {
             total_plays: 100,
             total_ms: 3600000,
@@ -74,19 +95,23 @@ describe('StatsPage', () => {
 
         (global.fetch as any).mockImplementation((url: string) => {
             if (url.includes('/stats/summary')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockSummary) });
-            if (url.includes('/stats/top-items')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+            if (url.includes('/stats/top-items')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
             if (url.includes('/stats/time-analysis')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ monthly: [], weekday: [] }) });
-            return Promise.reject(new Error('Unknown URL'));
+            if (url.includes('/stats/genres')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+            if (url.includes('/stats/diversity')) return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+            return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
         });
 
         render(
             <QueryClientProvider client={queryClient}>
-                <StatsPage token="mock-token" />
+                <MemoryRouter>
+                    <StatsPage token="mock-token" />
+                </MemoryRouter>
             </QueryClientProvider>
         );
 
         await waitFor(() => {
-            expect(screen.getByText(/Your Spoty/i)).toBeInTheDocument();
+            expect(screen.getByText(/Vault/i)).toBeInTheDocument();
         });
     });
 
@@ -95,12 +120,73 @@ describe('StatsPage', () => {
         
         render(
             <QueryClientProvider client={queryClient}>
-                <StatsPage token="mock-token" />
+                <MemoryRouter>
+                    <StatsPage token="mock-token" />
+                </MemoryRouter>
             </QueryClientProvider>
         );
 
         await waitFor(() => {
             expect(screen.getByText(/Failed to load stats/i)).toBeInTheDocument();
+        });
+    });
+
+    test('shows 24 items in Hall of Fame and Collections with no grayscale', async () => {
+        const mockArtists = Array.from({ length: 30 }, (_, i) => ({
+            id: `artist-${i}`,
+            name: `Artist ${i}`,
+            play_count: 100 - i,
+            album_image: 'mock-image.jpg'
+        }));
+        const mockAlbums = Array.from({ length: 30 }, (_, i) => ({
+            id: `album-${i}`,
+            name: `Album ${i}`,
+            play_count: 50 - i,
+            album_image: 'mock-image.jpg'
+        }));
+        const mockSummary = {
+            total_plays: 5000,
+            total_ms: 36000000,
+            unique_artists: 30,
+            unique_tracks: 100
+        };
+
+        (global.fetch as any).mockImplementation((url: string) => {
+            if (url.includes('/stats/summary')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockSummary) });
+            if (url.includes('/stats/top-items?type=artists')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: mockArtists }) });
+            if (url.includes('/stats/top-items?type=albums')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: mockAlbums }) });
+            if (url.includes('/stats/top-items?type=tracks')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
+            if (url.includes('/stats/time-analysis')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ monthly: [], weekday: [] }) });
+            if (url.includes('/stats/genres')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+            if (url.includes('/stats/diversity')) return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+            return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        });
+
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter>
+                    <StatsPage token="mock-token" />
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+
+        // Wait for deep dive view to render by checking for some unique text
+        await waitFor(() => {
+            expect(screen.getByText(/Vault/i)).toBeInTheDocument();
+        });
+
+        // Check Artists
+        const artistImages = await screen.findAllByAltText(/Artist \d+/i);
+        expect(artistImages).toHaveLength(24);
+        artistImages.forEach(img => {
+            expect(img).not.toHaveClass('grayscale');
+        });
+
+        // Check Albums
+        const albumImages = await screen.findAllByAltText(/Album \d+/i);
+        expect(albumImages).toHaveLength(24);
+        albumImages.forEach(img => {
+            expect(img).not.toHaveClass('grayscale');
         });
     });
 });

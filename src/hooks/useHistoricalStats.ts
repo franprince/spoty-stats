@@ -299,3 +299,35 @@ export const useEnrichMetadata = (token: string) => {
         }
     });
 };
+
+export const useDashboardStats = (token: string, tzOffset: string) => {
+    return useQuery({
+        queryKey: ['dashboard-stats', token, tzOffset],
+        queryFn: async () => {
+            const res = await fetch(`/api/stats/dashboard?tz=${encodeURIComponent(tzOffset)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch dashboard stats');
+            return res.json();
+        },
+        staleTime: 600000, // 10 minutes
+        enabled: !!token,
+    });
+};
+
+export const useRefreshDashboardStats = (token: string, tzOffset: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async () => {
+            const res = await fetch(`/api/stats/refresh?tz=${encodeURIComponent(tzOffset)}`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to refresh dashboard stats');
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+        }
+    });
+};

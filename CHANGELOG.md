@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.0] - 2026-03-16
+### Changed
+- Increased the display limit of Hall of Fame (Artists) and Collections (Albums) from 12 to 24 items in the Stats Vault.
+- Removed the grayscale filter from the artist and album posters, making them display in full color by default.
+
 ## [0.4.9] - 2026-03-16
 ### Changed
 - Moved "Listening Rhythm" and "Daily Spotify Activity Timeline" graphs from Activity Page to Stats Page.

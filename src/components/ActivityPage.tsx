@@ -3,6 +3,7 @@ import { History, RefreshCcw, Download, Upload, ChevronLeft, ChevronRight } from
 import { useRecentlyPlayed } from '../hooks/useSpotifyData';
 import { useHistoricalStats, useHistoricalHistory, useStopStats } from '../hooks/useHistoricalStats';
 import { RecentActivity } from './RecentActivity';
+import { SkeletonActivity } from './SkeletonActivity';
 
 interface ActivityPageProps {
     token: string;
@@ -59,10 +60,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const { stats } = useHistoricalStats(token);
     useStopStats(token); 
 
-    const hasMore = useMemo(() => {
-        if (!dbHistory?.items) return false;
-        return dbHistory.items.length === historyLimit;
-    }, [dbHistory, historyLimit]);
+    const hasMore = dbHistory?.has_more ?? false;
 
     // Infinite scroll observer
     useEffect(() => {
@@ -316,13 +314,19 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                                 <>
                                     <RecentActivity items={mergedHistory} />
                                     
-                                    <div className="py-12 flex justify-center">
+                                    <div className="py-12 flex flex-col items-center gap-8">
+                                        {isFetchingHistory && (
+                                            <div className="w-full max-w-5xl mx-auto px-4">
+                                                <SkeletonActivity count={3} />
+                                            </div>
+                                        )}
+                                        
                                         {hasMore ? (
-                                            <div ref={observerTarget} className="flex flex-col items-center gap-4">
+                                            <div ref={observerTarget} className="flex flex-col items-center gap-4 min-h-[40px]">
                                                 {isFetchingHistory ? (
-                                                    <div className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-white/5 border border-white/10">
+                                                    <div className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-[#1db954]/10 border border-[#1db954]/20">
                                                         <RefreshCcw size={18} className="animate-spin text-[#1db954]" />
-                                                        <span className="text-[10px] font-black uppercase tracking-widest">Loading more tracks...</span>
+                                                        <span className="text-[10px] font-black uppercase tracking-widest text-[#1db954]/60">Syncing more...</span>
                                                     </div>
                                                 ) : (
                                                     <div className="w-1.5 h-1.5 rounded-full bg-white/20 animate-bounce" />

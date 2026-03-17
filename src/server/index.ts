@@ -763,12 +763,15 @@ coolifyServe({
                     query += " WHERE " + conditions.join(" AND ");
                 }
                 
-                query += " ORDER BY ph.played_at DESC LIMIT $limit";
+                query += " ORDER BY ph.played_at DESC LIMIT $limit + 1";
 
                 const history = db.query(query).all(params) as any[];
                 
+                const has_more = history.length > limit;
+                const itemsToReturn = has_more ? history.slice(0, limit) : history;
+
                 // Map to Spotify recently-played structure for compatibility
-                const items = history.map(h => ({
+                const items = itemsToReturn.map(h => ({
                     played_at: h.played_at,
                     track: {
                         id: h.id,
@@ -778,7 +781,7 @@ coolifyServe({
                     }
                 }));
 
-                return jsonResponse({ items });
+                return jsonResponse({ items, has_more });
             }
 
             if (pathname === '/api/stats' || pathname === '/api/stats/summary') {

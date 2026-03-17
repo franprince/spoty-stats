@@ -1132,7 +1132,7 @@ coolifyServe({
                 
                 const finalHtml = template
                     .replace('<div id="root"></div>', `<div id="root">${renderedHtml}</div>`)
-                    .replace('</head>', `<script>window.__INITIAL_TOKEN__ = ${token ? `'${token}'` : 'null'}; window.__REACT_QUERY_STATE__ = ${JSON.stringify(dehydratedState)};</script></head>`);
+                    .replace('</head>', `<script>window.__INITIAL_TOKEN__ = ${JSON.stringify(token ?? null)}; window.__REACT_QUERY_STATE__ = ${JSON.stringify(dehydratedState)};</script></head>`);
                 
                 SSR_CACHE.set(cacheKey, { html: finalHtml, expires: Date.now() + REVALIDATE_TIME });
                 return new Response(finalHtml, { headers: { ...CORS_HEADERS, 'Content-Type': 'text/html' } });

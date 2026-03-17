@@ -256,6 +256,34 @@ export const initDb = () => {
         )
     `);
 
+    // Add table for track aliases to merge multiple Spotify IDs for the same song
+    db.run(`
+        CREATE TABLE IF NOT EXISTS track_aliases (
+            source_id TEXT PRIMARY KEY,
+            canonical_id TEXT NOT NULL
+        )
+    `);
+
+    // Auto-populate track_aliases: find same track_name + artist_names with multiple IDs.
+    // Keep the ID with the most recent play as canonical.
+    db.run(`
+        INSERT OR IGNORE INTO track_aliases (source_id, canonical_id)
+        SELECT ph.track_id as source_id, canonical.track_id as canonical_id
+        FROM play_history ph
+        JOIN (
+            SELECT track_name, artist_names, track_id
+            FROM (
+                SELECT track_name, artist_names, track_id, MAX(played_at) as last_play
+                FROM play_history
+                GROUP BY track_name, artist_names, track_id
+            )
+            GROUP BY track_name, artist_names
+            HAVING MAX(last_play)
+        ) canonical ON ph.track_name = canonical.track_name 
+                    AND ph.artist_names = canonical.artist_names
+                    AND ph.track_id != canonical.track_id
+    `);
+
     // Add table for global stats cache (24-hour cycle)
     db.run(`
         CREATE TABLE IF NOT EXISTS global_stats_cache (

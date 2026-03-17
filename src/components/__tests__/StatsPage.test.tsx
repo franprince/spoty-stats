@@ -40,7 +40,7 @@ vi.mock('lucide-react', async () => {
     const actual = await vi.importActual('lucide-react');
     return {
         ...actual as any,
-        Sparkles: ({ 'data-testid': testId }: any) => <div data-testid="loading-sparkles" />
+        Sparkles: () => <div data-testid="loading-sparkles" />
     };
 });
 

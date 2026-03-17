@@ -76,6 +76,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                 await queryClient.invalidateQueries({ queryKey: ['artist', token, id] });
                 await queryClient.invalidateQueries({ queryKey: ['artist-top-tracks', token, id] });
                 await queryClient.invalidateQueries({ queryKey: ['artist-albums', token, id] });
+                await queryClient.invalidateQueries({ queryKey: ['artist-local-stats', token, id] });
             }
         } catch (e) {
             console.error('Failed to refresh artist data:', e);

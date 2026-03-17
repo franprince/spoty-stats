@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.2] - 2026-03-17
+### Fixed
+- Fixed a data loss bug during JSON Import where `artist_ids`, `album_name`, and `album_id` were missing from the `play_history` table.
+- Resolved "Top Artists are missing" issue on imported servers by ensuring all necessary metadata is preserved during import.
+
 ## [0.6.1] - 2026-03-17
 ### Added
 - Created a "Refresh Information" button on Artist Pages to manually update metadata (image, followers, genres) from Spotify.

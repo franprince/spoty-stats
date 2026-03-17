@@ -57,8 +57,9 @@ calculateAndCacheDashboardStats('+00:00'); // Check/Init cache
 const INTERNAL_SECRET = process.env.INTERNAL_SECRET || 'dev-secret-123';
 const SPOTIFY_API = 'https://api.spotify.com/v1';
 
-async function enrichTrack(trackId: string, token: string) {
+async function enrichTrack(trackId: string, token: string, force: boolean = false) {
     try {
+        console.log(`[ENRICH] Fetching track ${trackId} from Spotify...${force ? ' (FORCED)' : ''}`);
         const res = await fetch(`${SPOTIFY_API}/tracks/${trackId}`, {
             headers: { Authorization: `Bearer ${token}` }
         });
@@ -66,18 +67,31 @@ async function enrichTrack(trackId: string, token: string) {
         const track = await res.json();
         
         const artistIds = track.artists?.map((a: any) => a.id).join(', ');
-        db.query(`
+        
+        const sql = force ? `
+            UPDATE tracks 
+            SET album_image = $image,
+                album_name = $album_name,
+                album_id = $album_id,
+                artist_ids = $artist_ids,
+                popularity = $popularity
+            WHERE id = $track_id
+        ` : `
             UPDATE tracks 
             SET album_image = COALESCE(album_image, $image),
                 album_name = COALESCE(album_name, $album_name),
                 album_id = COALESCE(album_id, $album_id),
-                artist_ids = COALESCE(artist_ids, $artist_ids)
+                artist_ids = COALESCE(artist_ids, $artist_ids),
+                popularity = COALESCE(popularity, $popularity)
             WHERE id = $track_id
-        `).run({
+        `;
+
+        db.query(sql).run({
             $image: track.album?.images?.[0]?.url || null,
             $album_name: track.album?.name || null,
             $album_id: track.album?.id || null,
             $artist_ids: artistIds || null,
+            $popularity: track.popularity || 0,
             $track_id: trackId
         });
         
@@ -96,15 +110,32 @@ async function enrichTrack(trackId: string, token: string) {
     }
 }
 
-async function enrichArtist(artistId: string, token: string) {
+async function enrichArtist(artistId: string, token: string, force: boolean = false) {
     try {
+        console.log(`[ENRICH] Fetching artist ${artistId} from Spotify...${force ? ' (FORCED)' : ''}`);
         const res = await fetch(`${SPOTIFY_API}/artists/${artistId}`, {
             headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) return null;
         const artist = await res.json();
         
-        db.query(`
+        // Ensure the artist row exists before updating
+        db.query(`INSERT OR IGNORE INTO artists (id, name) VALUES ($id, $name)`).run({
+            $id: artistId,
+            $name: artist.name
+        });
+
+        const sql = force ? `
+            UPDATE artists 
+            SET image = $image, 
+                popularity = $popularity, 
+                followers = $followers,
+                genres = $genres,
+                external_url = $external_url,
+                href = $href,
+                uri = $uri
+            WHERE id = $id
+        ` : `
             UPDATE artists 
             SET image = COALESCE(image, $image), 
                 popularity = COALESCE(popularity, $popularity), 
@@ -114,7 +145,9 @@ async function enrichArtist(artistId: string, token: string) {
                 href = COALESCE(href, $href),
                 uri = COALESCE(uri, $uri)
             WHERE id = $id
-        `).run({
+        `;
+
+        db.query(sql).run({
             $image: artist.images?.[0]?.url || null,
             $popularity: artist.popularity || 0,
             $followers: artist.followers?.total || 0,
@@ -284,13 +317,16 @@ coolifyServe({
                     db.transaction(() => {
                         // 1. Play History
                         if (Array.isArray(body.play_history)) {
-                            const stmt = db.prepare(`INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, album_image, popularity, duration_ms) VALUES ($played_at, $track_id, $track_name, $artist_names, $album_image, $popularity, $duration_ms)`);
+                            const stmt = db.prepare(`INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms) VALUES ($played_at, $track_id, $track_name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms)`);
                             for (const item of body.play_history) {
                                 stmt.run({
                                     $played_at: String(item.played_at),
                                     $track_id: String(item.track_id),
                                     $track_name: String(item.track_name),
                                     $artist_names: String(item.artist_names),
+                                    $artist_ids: item.artist_ids ? String(item.artist_ids) : null,
+                                    $album_name: item.album_name ? String(item.album_name) : null,
+                                    $album_id: item.album_id ? String(item.album_id) : null,
                                     $album_image: item.album_image ? String(item.album_image) : null,
                                     $popularity: Number(item.popularity || 0),
                                     $duration_ms: Number(item.duration_ms || 0)
@@ -477,8 +513,10 @@ coolifyServe({
                 let artistInfo = db.query(`SELECT * FROM artists WHERE (id = $id AND $id IS NOT NULL) OR (name = $name AND $name IS NOT NULL) LIMIT 1`).get({ $id: resolvedId, $name: artistName }) as any;
 
                 const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-                if (((!artistInfo || !artistInfo.image) || forceRefresh) && token && resolvedId && !resolvedId.startsWith('local:')) {
-                    await enrichArtist(resolvedId, token);
+                
+                // Only enrich if forced, or if we have NO record of this artist at all
+                if ((forceRefresh || !artistInfo) && token && resolvedId && !resolvedId.startsWith('local:')) {
+                    await enrichArtist(resolvedId, token, forceRefresh);
                     artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: resolvedId }) as any;
                 }
 

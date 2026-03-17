@@ -9,6 +9,9 @@ const logQuery = (sql: string, duration: number, params?: any) => {
 
 // Simple wrapper to log query execution
 const wrapDatabase = (database: any): Database => {
+    if (database._is_wrapped) return database;
+    database._is_wrapped = true;
+
     const originalQuery = database.query.bind(database);
     const originalRun = database.run.bind(database);
 

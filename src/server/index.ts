@@ -164,6 +164,63 @@ async function enrichArtist(artistId: string, token: string, force: boolean = fa
     }
 }
 
+async function enrichAlbum(albumId: string, token: string, force: boolean = false) {
+    try {
+        console.log(`[ENRICH] Fetching album ${albumId} from Spotify...${force ? ' (FORCED)' : ''}`);
+        const res = await fetch(`${SPOTIFY_API}/albums/${albumId}`, {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return null;
+        const album = await res.json();
+        
+        const imageUrl = album.images?.[0]?.url || null;
+        
+        const tracksSql = force ? `
+            UPDATE tracks 
+            SET album_image = $image,
+                album_name = $album_name,
+                release_date = $release_date
+            WHERE album_id = $album_id
+        ` : `
+            UPDATE tracks 
+            SET album_image = COALESCE(album_image, $image),
+                album_name = COALESCE(album_name, $album_name),
+                release_date = COALESCE(release_date, $release_date)
+            WHERE album_id = $album_id
+        `;
+
+        const phSql = force ? `
+            UPDATE play_history 
+            SET album_image = $image,
+                album_name = $album_name
+            WHERE album_id = $album_id
+        ` : `
+            UPDATE play_history 
+            SET album_image = COALESCE(album_image, $image),
+                album_name = COALESCE(album_name, $album_name)
+            WHERE album_id = $album_id
+        `;
+
+        db.query(tracksSql).run({
+            $image: imageUrl,
+            $album_name: album.name,
+            $release_date: album.release_date,
+            $album_id: albumId
+        });
+
+        db.query(phSql).run({
+            $image: imageUrl,
+            $album_name: album.name,
+            $album_id: albumId
+        });
+
+        return album;
+    } catch (e) {
+        console.error(`[ENRICH] Failed to enrich album ${albumId}:`, e);
+        return null;
+    }
+}
+
 // --- SERVER CONSOLIDATED TO PORT 3005 ---
 
 // --- PUBLIC PROXY SERVER ---
@@ -302,6 +359,26 @@ coolifyServe({
                         })();
                     } catch (e) { console.error(`[ENRICH] Artists error:`, e); }
                 }
+                const missingAlbums = db.query(`SELECT DISTINCT album_id FROM play_history WHERE (album_image IS NULL OR album_image = '') AND album_id IS NOT NULL LIMIT 500`).all() as { album_id: string }[];
+                for (let i = 0; i < missingAlbums.length; i += batchSize) {
+                    const batch = missingAlbums.slice(i, i + batchSize).map(m => m.album_id);
+                    try {
+                        const res = await fetch(`${SPOTIFY_API}/albums?ids=${batch.join(',')}`, { headers: { Authorization: `Bearer ${token}` } });
+                        if (!res.ok) continue;
+                        const data = await res.json();
+                        db.transaction(() => {
+                            for (const album of data.albums || []) {
+                                if (!album) continue;
+                                const imageUrl = album.images?.[0]?.url || null;
+                                db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`)
+                                    .run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
+                                db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`)
+                                    .run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
+                            }
+                        })();
+                    } catch (e) { console.error(`[ENRICH] Albums error:`, e); }
+                }
+
                 return jsonResponse({ message: `Enriched ${enrichedCount} items.` });
             }
 
@@ -755,7 +832,16 @@ coolifyServe({
                             ORDER BY play_count DESC LIMIT ?
                         `).all(limit) as any[];
 
-                        return jsonResponse({ items: albums });
+                        const items = albums.map(a => ({
+                            ...a,
+                            images: a.album_image ? [{ url: a.album_image }] : []
+                        }));
+
+                        if (token) {
+                            for (const a of items.slice(0, 10)) if (!a.album_image && a.id && !a.id.startsWith('local:')) await enrichAlbum(a.id, token);
+                        }
+
+                        return jsonResponse({ items });
                     }
                     
                     const tracks = db.query(`

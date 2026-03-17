@@ -421,7 +421,7 @@ coolifyServe({
                 const rows = db.query(`
                     SELECT 
                         CAST(strftime('%H', played_at, $mod) AS INTEGER) as hour, 
-                        ROUND(CAST(COUNT(*) AS REAL) / MAX(COUNT(DISTINCT date(played_at, $mod)), 1), 1) as count 
+                        ROUND(CAST(COUNT(*) AS REAL) / MAX((SELECT COUNT(DISTINCT date(played_at, $mod)) FROM play_history), 1), 1) as count 
                     FROM play_history 
                     GROUP BY hour 
                     ORDER BY hour ASC

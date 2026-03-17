@@ -3,7 +3,7 @@ import { spawn, ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 
 const SERVER_PATH = join(process.cwd(), 'src/server/index.ts');
-const PORT = 3009;
+const PORT = 3012;
 const INTERNAL_SECRET = 'sync-test-secret';
 
 describe('Sync API E2E', () => {
@@ -43,45 +43,31 @@ describe('Sync API E2E', () => {
         if (serverProcess) serverProcess.kill();
     });
 
-    it('should trigger sync and return success message', async () => {
-        const res = await fetch(`http://localhost:${PORT}/api/sync`, {
-            method: 'POST',
-            headers: { 
-                'Content-Type': 'application/json',
-                'X-Internal-Secret': INTERNAL_SECRET
-            },
-            body: JSON.stringify({ token: 'mock-token' })
-        });
-
-        expect(res.ok).toBe(true);
-        const data = await res.json();
-        // Updated message in the future implementation
-        expect(data.message).toMatch(/Sync started/i);
-    });
-
     it('should prevent concurrent syncs via isSyncing guard', async () => {
-        // First sync
-        const res1 = await fetch(`http://localhost:${PORT}/api/sync`, {
-            method: 'POST',
-            headers: { 
-                'Content-Type': 'application/json',
-                'X-Internal-Secret': INTERNAL_SECRET
-            },
-            body: JSON.stringify({ token: 'mock-token' })
-        });
-        expect(res1.ok).toBe(true);
+        // Send two sync requests almost simultaneously
+        const [res1, res2] = await Promise.all([
+            fetch(`http://localhost:${PORT}/api/sync`, {
+                method: 'POST',
+                headers: { 
+                    'Authorization': 'Bearer mock-token',
+                    'X-Internal-Secret': INTERNAL_SECRET
+                }
+            }),
+            fetch(`http://localhost:${PORT}/api/sync`, {
+                method: 'POST',
+                headers: { 
+                    'Authorization': 'Bearer mock-token',
+                    'X-Internal-Secret': INTERNAL_SECRET
+                }
+            })
+        ]);
 
-        // Immediate second sync
-        const res2 = await fetch(`http://localhost:${PORT}/api/sync`, {
-            method: 'POST',
-            headers: { 
-                'Content-Type': 'application/json',
-                'X-Internal-Secret': INTERNAL_SECRET
-            },
-            body: JSON.stringify({ token: 'mock-token' })
-        });
-        
+        const data1 = await res1.json();
         const data2 = await res2.json();
-        expect(data2.message).toContain('Sync already in progress');
+
+        // One should have started, one should be in progress
+        const messages = [data1.message, data2.message];
+        expect(messages).toContain('Sync started...');
+        expect(messages.some(m => m.includes('Sync already in progress'))).toBe(true);
     });
 });

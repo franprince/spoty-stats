@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.6] - 2026-03-17
+### Fixed
+- Resolved token redundancy in `/api/sync` and `/api/stats/enrich-metadata` by prioritizing the `Authorization` header and removing body tokens.
+- Synchronized `resetDb` schema with `initDb` to ensure database consistency after resets (added missing `albums` table and sync columns).
+- Fixed race condition in sync guard by moving `isSyncing` state assignment to the top-level handler.
+- Verified and fixed `useSync` hook dependency array to include `syncMutation`.
+- Ensured `isSyncing` flag is always reset in `runSync` via `try/finally` block.
+
 ## [0.6.5] - 2026-03-17
 ### Fixed
 - Fixed fragile infinite scroll detection by implementing a "fetch one extra" pattern on the server, ensuring accurate `has_more` flag.

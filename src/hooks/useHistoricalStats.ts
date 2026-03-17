@@ -31,10 +31,8 @@ export const useSync = (token: string | null) => {
             const res = await fetch('/api/sync', {
                 method: 'POST',
                 headers: { 
-                    'Content-Type': 'application/json',
                     'Authorization': `Bearer ${authToken}`
-                },
-                body: JSON.stringify({ token: authToken })
+                }
             });
             if (!res.ok) throw new Error('Sync failed');
             return res.json();
@@ -294,10 +292,8 @@ export const useEnrichMetadata = (token: string) => {
             const res = await fetch('/api/stats/enrich-metadata', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({ token })
+                }
             });
             if (!res.ok) throw new Error('Failed to enrich metadata');
             return res.json();

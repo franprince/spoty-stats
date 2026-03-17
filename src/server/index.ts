@@ -305,25 +305,25 @@ coolifyServe({
 
             if (pathname === '/api/sync' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                const body = await req.json();
-                const token = body.token || (authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
                 if (!token) return jsonResponse({ error: 'Missing token' }, 400);
 
                 if (isSyncing) return jsonResponse({ message: 'Sync already in progress...' });
+                isSyncing = true;
 
                 const runSync = async (t: string, force = false) => {
-                    if (isSyncing) return;
-                    
-                    const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
-                    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-                    
-                    if (!force && lastSync && lastSync.value > fiveMinutesAgo) {
-                        console.log('[SYNC] Skipping sync: Last sync was less than 5 minutes ago.');
-                        return;
-                    }
-
-                    isSyncing = true;
                     try {
+                        if (isSyncing === false) return; // Should never happen but for safety
+                        
+                        const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
+                        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+                        
+                        if (!force && lastSync && lastSync.value > fiveMinutesAgo) {
+                            console.log('[SYNC] Skipping sync: Last sync was less than 5 minutes ago.');
+                            return;
+                        }
+
+                        // isSyncing already set to true by handler
                         await syncRecentActivity(t);
                         const now = new Date().toISOString();
                         db.query("INSERT OR REPLACE INTO user_settings (key, value) VALUES ('last_sync', ?)").run(now);
@@ -351,8 +351,7 @@ coolifyServe({
 
             if (pathname === '/api/stats/enrich-metadata' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                const body = await req.json();
-                const token = body.token;
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
                 if (!token) return jsonResponse({ error: 'Missing token' }, 400);
 
                 const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

@@ -341,13 +341,14 @@ export const resetDb = () => {
     db.run("DROP TABLE IF EXISTS play_history");
     db.run("DROP TABLE IF EXISTS tracks");
     db.run("DROP TABLE IF EXISTS artists");
+    db.run("DROP TABLE IF EXISTS albums");
     db.run("DROP TABLE IF EXISTS artist_genres");
     db.run("DROP TABLE IF EXISTS playlists");
     db.run("DROP TABLE IF EXISTS user_settings");
+    db.run("DROP TABLE IF EXISTS spotify_cache");
     db.run("DROP TABLE IF EXISTS weekly_champions");
     db.run("DROP TABLE IF EXISTS artist_aliases");
     db.run("DROP TABLE IF EXISTS track_aliases");
-    db.run("DROP TABLE IF EXISTS spotify_cache");
     db.run("DROP TABLE IF EXISTS global_stats_cache");
     db.run("DROP TABLE IF EXISTS users");
     db.run("DROP TABLE IF EXISTS user_top_artists");
@@ -357,10 +358,7 @@ export const resetDb = () => {
     const dbPath = process.env.DB_PATH || 'data/spoty.db';
     console.log(`[DB] Re-initializing cleaned database at ${dbPath}`);
     
-    // Reset the internal db reference to force re-init logic if needed, 
-    // but here we just call the creation logic again.
-    // We don't want to close the connection if we can just re-create tables.
-    
+    // Use the exact same creation logic as initDb()
     db.run(`
         CREATE TABLE tracks (
             id TEXT PRIMARY KEY,
@@ -378,7 +376,9 @@ export const resetDb = () => {
             explicit INTEGER,
             is_local INTEGER,
             uri TEXT,
-            raw_json TEXT
+            raw_json TEXT,
+            last_sync_at TEXT,
+            not_found INTEGER DEFAULT 0
         )
     `);
 
@@ -393,7 +393,36 @@ export const resetDb = () => {
             external_url TEXT,
             href TEXT,
             uri TEXT,
+            raw_json TEXT,
+            last_sync_at TEXT,
+            not_found INTEGER DEFAULT 0
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE albums (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            image TEXT,
+            last_sync_at TEXT,
+            not_found INTEGER DEFAULT 0,
             raw_json TEXT
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE user_top_artists (
+            rank INTEGER PRIMARY KEY,
+            artist_id TEXT NOT NULL,
+            FOREIGN KEY (artist_id) REFERENCES artists(id)
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE user_top_tracks (
+            rank INTEGER PRIMARY KEY,
+            track_id TEXT NOT NULL,
+            FOREIGN KEY (track_id) REFERENCES tracks(id)
         )
     `);
 
@@ -414,7 +443,7 @@ export const resetDb = () => {
 
     db.run(`
         CREATE TABLE artist_genres (
-            artist_name PRIMARY KEY,
+            artist_name TEXT PRIMARY KEY,
             genres TEXT NOT NULL
         )
     `);
@@ -455,19 +484,6 @@ export const resetDb = () => {
     `);
 
     db.run(`
-        CREATE TABLE users (
-            id TEXT PRIMARY KEY,
-            display_name TEXT,
-            email TEXT,
-            image TEXT,
-            product TEXT,
-            country TEXT,
-            raw_json TEXT,
-            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-        )
-    `);
-
-    db.run(`
         CREATE TABLE artist_aliases (
             source_id TEXT PRIMARY KEY,
             canonical_id TEXT NOT NULL,
@@ -488,6 +504,19 @@ export const resetDb = () => {
             data TEXT NOT NULL,
             last_calculated_at TEXT NOT NULL,
             scheduled_for_date TEXT NOT NULL
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE users (
+            id TEXT PRIMARY KEY,
+            display_name TEXT,
+            email TEXT,
+            image TEXT,
+            product TEXT,
+            country TEXT,
+            raw_json TEXT,
+            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
         )
     `);
 

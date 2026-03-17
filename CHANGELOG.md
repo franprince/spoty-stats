@@ -2,8 +2,9 @@
 
 ## [0.6.4] - 2026-03-17
 ### Fixed
+- Fixed artist ID lookup for multi-artist tracks by joining on the first artist in the comma-separated list.
+- Resolved incorrect artist stats and top-item resolution for tracks with multiple artists.
 - Reduced redundant database writes by using atomic `INSERT OR REPLACE` for 404 handling in `enrichArtist` and `enrichTrack` functions.
-- Improved atomicity of the enrichment process to prevent potential race conditions when marking items as not found.
 
 ## [0.6.3] - 2026-03-17
 ### Added

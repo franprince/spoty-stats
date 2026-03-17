@@ -693,14 +693,14 @@ coolifyServe({
                 const stats = db.query(`
                     SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, MIN(played_at) as first_played, MAX(played_at) as last_played 
                     FROM play_history 
-                    WHERE artist_ids IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?
+                    WHERE TRIM(SUBSTR(artist_ids, 1, INSTR(artist_ids || ',', ',') - 1)) IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?
                 `).get(...ids, artistName) as any;
                 
                 const topTracks = db.query(`
                     SELECT ph.track_id, ph.track_name, COALESCE(t.album_image, ph.album_image) as album_image, COUNT(*) as play_count 
                     FROM play_history ph 
                     LEFT JOIN tracks t ON ph.track_id = t.id 
-                    WHERE ph.artist_ids IN (${ids.map(() => '?').join(', ')}) OR ph.artist_names = ?
+                    WHERE TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1)) IN (${ids.map(() => '?').join(', ')}) OR ph.artist_names = ?
                     GROUP BY ph.track_id
                     ORDER BY play_count DESC LIMIT 20
                 `).all(...ids, artistName);
@@ -708,7 +708,7 @@ coolifyServe({
                 const albums = db.query(`
                     SELECT DISTINCT album_name as name, album_id as id, album_image as image 
                     FROM play_history 
-                    WHERE (artist_ids IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?)
+                    WHERE (TRIM(SUBSTR(artist_ids, 1, INSTR(artist_ids || ',', ',') - 1)) IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?)
                     AND album_name IS NOT NULL
                 `).all(...ids, artistName) as any[];
 
@@ -921,12 +921,12 @@ coolifyServe({
                     if (type === 'artists') {
                         const artists = db.query(`
                             SELECT 
-                                COALESCE(aa.canonical_id, ph.artist_ids) as resolved_id,
+                                COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))) as resolved_id,
                                 MIN(ph.artist_names) as resolved_name,
                                 MIN(ph.album_image) as resolved_image,
                                 COUNT(*) as play_count 
                             FROM play_history ph 
-                            LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
+                            LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
                             ${dateFilter}
                             GROUP BY 1
                             ORDER BY play_count DESC LIMIT ?

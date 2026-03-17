@@ -91,7 +91,7 @@ export const calculateAndCacheDashboardStats = (tzOffset: string = '+00:00', for
                 MIN(ph.artist_names) as artist_names,
                 COUNT(*) as play_count
             FROM play_history ph
-            LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
+            LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
             GROUP BY time_of_day, resolved_id
         `;
         const vibes = db.query(vibeQuery).all({ $mod: modifier }) as any[];
@@ -162,9 +162,9 @@ export const calculateAndCacheDashboardStats = (tzOffset: string = '+00:00', for
         stats.new_discoveries = db.query(`
             SELECT strftime('%Y-%m', first_play, $mod) as month, COUNT(*) as discoveries 
             FROM (
-                SELECT COALESCE(aa.canonical_id, ph.artist_ids) as resolved_id, MIN(ph.played_at) as first_play 
+                SELECT COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))) as resolved_id, MIN(ph.played_at) as first_play 
                 FROM play_history ph
-                LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
+                LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
                 GROUP BY resolved_id
             ) 
             GROUP BY month 
@@ -173,11 +173,11 @@ export const calculateAndCacheDashboardStats = (tzOffset: string = '+00:00', for
 
         // 7. Artist Loyalty vs. Exploration
         const artistPlays = db.query(`
-            SELECT COALESCE(aa.canonical_id, ph.artist_ids) as resolved_id,
+            SELECT COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))) as resolved_id,
                    MIN(ph.artist_names) as artist_names,
                    SUM(COALESCE(ph.duration_ms, 180000)) as total_ms 
             FROM play_history ph
-            LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
+            LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
             GROUP BY resolved_id 
             ORDER BY total_ms DESC
         `).all() as any[];
@@ -194,11 +194,11 @@ export const calculateAndCacheDashboardStats = (tzOffset: string = '+00:00', for
         const personaQuery = `
             SELECT 
                 CASE WHEN CAST(strftime('%w', played_at, $mod) AS INTEGER) IN (0, 6) THEN 'Weekend' ELSE 'Weekday' END as day_type,
-                COALESCE(aa.canonical_id, ph.artist_ids) as resolved_id,
+                COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))) as resolved_id,
                 MIN(ph.artist_names) as artist_names,
                 COUNT(*) as play_count
             FROM play_history ph
-            LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
+            LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
             GROUP BY day_type, resolved_id
         `;
         const personas = db.query(personaQuery).all({ $mod: modifier }) as any[];
@@ -311,7 +311,7 @@ export const calculateAndCacheDashboardStats = (tzOffset: string = '+00:00', for
             WITH hourly_plays AS (
                 SELECT strftime('%Y-%m-%d %H', ph.played_at, $mod) as hour_bucket, a.genres
                 FROM play_history ph
-                LEFT JOIN artists a ON ph.artist_ids = a.id
+                LEFT JOIN artists a ON a.id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
                 WHERE a.genres IS NOT NULL AND a.genres != '[]'
             )
             SELECT AVG(unique_genres) as genre_hopping_rate
@@ -349,11 +349,11 @@ export const calculateAndCacheDashboardStats = (tzOffset: string = '+00:00', for
                     WHEN CAST(strftime('%m', played_at, $mod) AS INTEGER) IN (6, 7, 8) THEN 'Summer'
                     WHEN CAST(strftime('%m', played_at, $mod) AS INTEGER) IN (9, 10, 11) THEN 'Autumn'
                 END as season,
-                COALESCE(aa.canonical_id, ph.artist_ids) as resolved_id,
+                COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))) as resolved_id,
                 MIN(ph.artist_names) as artist_names,
                 COUNT(*) as play_count
             FROM play_history ph
-            LEFT JOIN artist_aliases aa ON aa.source_id = ph.artist_ids
+            LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
             GROUP BY season, resolved_id
         `;
         const seasonal = db.query(seasonQuery).all({ $mod: modifier }) as any[];

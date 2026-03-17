@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.4] - 2026-03-17
+### Fixed
+- Reduced redundant database writes by using atomic `INSERT OR REPLACE` for 404 handling in `enrichArtist` and `enrichTrack` functions.
+- Improved atomicity of the enrichment process to prevent potential race conditions when marking items as not found.
+
 ## [0.6.3] - 2026-03-17
 ### Added
 - Optimized Spotify API usage with smart caching: enrichment helpers now check `last_sync_at` (24h window) and handle confirmed 404s (avoiding redundant calls for non-existent items).

@@ -78,10 +78,9 @@ async function enrichArtist(artistId: string, token: string, force: boolean = fa
         });
         
         if (res.status === 404) {
-            db.query(`INSERT OR IGNORE INTO artists (id, name, not_found, last_sync_at) VALUES ($id, $name, 1, $now)`)
-              .run({ $id: artistId, $name: 'Unknown', $now: new Date().toISOString() });
-            db.query(`UPDATE artists SET not_found = 1, last_sync_at = $now WHERE id = $id`)
-              .run({ $id: artistId, $now: new Date().toISOString() });
+            const now = new Date().toISOString();
+            db.query(`INSERT OR REPLACE INTO artists (id, name, not_found, last_sync_at) VALUES ($id, $name, 1, $now)`)
+              .run({ $id: artistId, $name: 'Unknown', $now: now });
             return null;
         }
         
@@ -207,7 +206,8 @@ async function enrichTrack(trackId: string, token: string, force: boolean = fals
         });
 
         if (res.status === 404) {
-            db.query(`UPDATE tracks SET not_found = 1, last_sync_at = ? WHERE id = ?`).run(new Date().toISOString(), trackId);
+            const now = new Date().toISOString();
+            db.query(`INSERT OR REPLACE INTO tracks (id, name, not_found, last_sync_at) VALUES (?, ?, 1, ?)`).run(trackId, 'Unknown', now);
             return null;
         }
 

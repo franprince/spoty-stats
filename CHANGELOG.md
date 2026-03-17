@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0] - 2026-03-17
+### Added
+- Enhanced JSON Export to include all database tables (play history, tracks, artists, aliases, playlists, and settings).
+- Secured JSON Import with database transactions and prepared statements to prevent SQL and code injection.
+- Added comprehensive automated security tests for export/import flow in `src/test/exportImport.test.tsx`.
+### Changed
+- Improved import summary feedback in the UI to show detailed counts of imported items.
+
 ## [0.5.0] - 2026-03-16
 ### Changed
 - Increased the display limit of Hall of Fame (Artists) and Collections (Albums) from 12 to 24 items in the Stats Vault.

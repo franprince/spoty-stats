@@ -193,7 +193,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                 });
                 const result = await res.json();
                 if (res.ok) {
-                    alert(`Import successful! Imported ${result.playsImported} tracks and ${result.genresImported} genres.`);
+                    alert(`Import successful!\n- ${result.playsImported} play history entries\n- ${result.tracksImported} tracks\n- ${result.artistsImported} artists`);
                     window.location.reload();
                 } else {
                     alert(`Import failed: ${result.error}`);

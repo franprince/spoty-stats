@@ -26,8 +26,8 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Date Filtering**: Filter history by specific date ranges.
 
 ### 5. Data Portability & Monitoring
-- **JSON Export**: Export full local database (playback history and artist genres) to a single JSON file.
-- **JSON Import**: Restore data from a previous export, using intelligent duplication logic (INSERT OR IGNORE).
+- **JSON Export**: Export full database (play history, tracks, artists, aliases, playlists, and settings) to a single JSON file.
+- **JSON Import**: Restore data from a previous export using database transactions and secure prepared statements to prevent duplication and injection.
 - **Query Logging**: Real-time console reporting of SQL query execution, including parameters and latency.
 
 ### 6. API Resilience & Caching

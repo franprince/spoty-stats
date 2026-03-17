@@ -13,7 +13,8 @@ import {
     User,
     Award,
     Music,
-    Globe
+    Globe,
+    RefreshCw
 } from 'lucide-react';
 import {
     BarChart,
@@ -29,7 +30,8 @@ import {
     Pie
 } from 'recharts';
 import { useNavigate } from 'react-router-dom';
-import { useSettings, useTopTrackRace, useWeeklyTopTrack, useWeeklyPodium, useActivityStats, useDailyTimeline } from '../hooks/useHistoricalStats';
+import { useSettings, useTopTrackRace, useWeeklyTopTrack, useWeeklyPodium, useActivityStats, useDailyTimeline, useDashboardStats, useRefreshDashboardStats } from '../hooks/useHistoricalStats';
+import { DashboardHabitsTab } from './DashboardHabitsTab';
 import { TopTrackRaceChart } from './TopTrackRaceChart';
 import { WeeklyTopTrackChart } from './WeeklyTopTrackChart';
 import { WeeklyPodium } from './WeeklyPodium';
@@ -79,6 +81,7 @@ interface DiversityData {
 
 export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     const [view, setView] = useState<'story' | 'deep-dive'>('deep-dive');
+    const [activeTab, setActiveTab] = useState<'overview' | 'trends' | 'habits'>('overview');
     const [currentStep, setCurrentStep] = useState(0);
     const [isPlaying, setIsPlaying] = useState(false);
     const [summary, setSummary] = useState<StatsSummary | null>(null);
@@ -115,6 +118,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     const { data: podiumData, isLoading: podiumLoading } = useWeeklyPodium(token, tzOffset);
     const { data: activityData } = useActivityStats(token);
     const { data: timelineData } = useDailyTimeline(token, timelineDate);
+    const { data: dashboardData } = useDashboardStats(token, tzOffset);
+    const { mutate: refreshDashboard, isPending: isRefreshingDashboard } = useRefreshDashboardStats(token, tzOffset);
 
     // Premium Color Palette for Genres
     const GENRE_COLORS = [
@@ -538,16 +543,42 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                     Stats <span className="text-[#1db954]">Vault</span>
                                 </h1>
                             </div>
-                            <button
-                                onClick={() => { setView('story'); setCurrentStep(0); setIsPlaying(true); }}
-                                className="pill-tab self-start flex items-center gap-2"
-                            >
-                                <Play size={16} /> Replay Wrapped
-                            </button>
+                            <div className="flex items-center gap-4">
+                                <button
+                                    onClick={() => refreshDashboard() as any}
+                                    disabled={isRefreshingDashboard}
+                                    className="pill-tab self-start flex items-center gap-2 bg-white/10 hover:bg-white/20 disabled:opacity-50"
+                                >
+                                    <RefreshCw size={16} className={isRefreshingDashboard ? "animate-spin" : ""} />
+                                    {isRefreshingDashboard ? 'Refreshing...' : 'Refresh Data'}
+                                </button>
+                                <button
+                                    onClick={() => { setView('story'); setCurrentStep(0); setIsPlaying(true); }}
+                                    className="pill-tab self-start flex items-center gap-2"
+                                >
+                                    <Play size={16} /> Replay Wrapped
+                                </button>
+                            </div>
                         </div>
 
 
-                        {/* Essential Metrics Grid */}
+                        
+                        {/* Tabs Navigation */}
+                        <div className="flex items-center gap-4 mb-10 overflow-x-auto pb-4 scrollbar-hide">
+                            {['overview', 'trends', 'habits'].map(tab => (
+                                <button
+                                    key={tab}
+                                    onClick={() => setActiveTab(tab as any)}
+                                    className={`px-8 py-4 rounded-full font-black uppercase tracking-widest text-sm whitespace-nowrap transition-all ${activeTab === tab ? 'bg-[#1db954] text-black shadow-[0_0_20px_rgba(29,185,84,0.4)]' : 'bg-white/10 text-white hover:bg-white/20'}`}
+                                >
+                                    {tab}
+                                </button>
+                            ))}
+                        </div>
+
+                        {activeTab === 'overview' && (
+                            <div className="flex flex-col animate-in fade-in duration-500">
+                                {/* Essential Metrics Grid */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-16">
                             <StatCard label="Total Stream Time" value={Math.floor((summary?.total_ms ?? 0) / 3600000)} suffix="h" icon={<TrendingUp size={24} />} description="Lifetime hours listened" />
                             <StatCard label="Total Streams" value={summary?.total_plays} icon={<Play size={24} />} description="Total play count" />
@@ -579,7 +610,150 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             )}
                         </div>
 
-                        {/* Analytics Section */}
+                        
+                                {/* Top Performers Row */}
+                        <div className="flex flex-col gap-12">
+                            {/* Top Artists Gallery */}
+                            <div className="flex flex-col gap-8">
+                                <div className="flex flex-col gap-2">
+                                    <h2 className="text-4xl font-black uppercase tracking-tighter">Hall of Fame</h2>
+                                    <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80">Your most played artists</p>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+                                    {topArtists.slice(0, 24).map((artist, i) => (
+                                        <motion.div
+                                            key={artist.id || artist.name}
+                                            initial={{ opacity: 0, scale: 0.9 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            transition={{ delay: i * 0.05 }}
+                                            className="group flex flex-col gap-5 cursor-pointer"
+                                            onClick={() => navigate(`/artist/${artist.id || artist.name}`)}
+                                        >
+                                            <div className="relative aspect-square overflow-hidden rounded-3xl shadow-xl transition-transform duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.3)]">
+                                                {artist.album_image ? (
+                                                    <img
+                                                        src={artist.album_image}
+                                                        className="w-full h-full object-cover transition-all duration-700"
+                                                        alt={artist.name}
+                                                    />
+                                                ) : (
+                                                    <div className="w-full h-full bg-white/5 flex items-center justify-center">
+                                                        <User size={48} className="text-white/20" />
+                                                    </div>
+                                                )}
+                                                <div className="absolute top-3 left-3 bg-black/80 backdrop-blur-md px-3 py-1 rounded-full text-xs font-black italic">
+                                                    #{i + 1}
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-col gap-1 px-1">
+                                                <span className="font-black text-lg truncate group-hover:text-[#1db954] transition-colors">{artist.name}</span>
+                                                <div className="flex items-center gap-2">
+                                                    <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
+                                                        <motion.div
+                                                            initial={{ width: 0 }}
+                                                            animate={{ width: `${(artist.play_count / (topArtists[0]?.play_count || 1)) * 100}%` }}
+                                                            className="h-full bg-[#1db954]"
+                                                        />
+                                                    </div>
+                                                    <span className="text-[#a1a1aa] text-xs font-black">{artist.play_count}</span>
+                                                </div>
+                                            </div>
+                                        </motion.div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Top Albums Gallery */}
+                            <div className="flex flex-col gap-8">
+                                <div className="flex flex-col gap-2">
+                                    <h2 className="text-4xl font-black uppercase tracking-tighter">Collections</h2>
+                                    <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80 text-left">Your most played albums</p>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+                                    {topAlbums.slice(0, 24).map((album, i) => (
+                                        <motion.div
+                                            key={album.name + i}
+                                            initial={{ opacity: 0, scale: 0.9 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            transition={{ delay: i * 0.05 }}
+                                            className="group flex flex-col gap-5"
+                                        >
+                                            <div className="relative aspect-square overflow-hidden rounded-3xl shadow-xl transition-transform duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.3)]">
+                                                {album.album_image ? (
+                                                    <img
+                                                        src={album.album_image}
+                                                        className="w-full h-full object-cover transition-all duration-700"
+                                                        alt={album.name}
+                                                    />
+                                                ) : (
+                                                    <div className="w-full h-full bg-white/5 flex items-center justify-center">
+                                                        <Sparkles size={48} className="text-white/20" />
+                                                    </div>
+                                                )}
+                                                <div className="absolute top-3 left-3 bg-black/80 backdrop-blur-md px-3 py-1 rounded-full text-xs font-black italic">
+                                                    #{i + 1}
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-col gap-1 px-1">
+                                                <span className="font-black text-lg truncate group-hover:text-[#1db954] transition-colors">{album.name.split(' - ')[0]}</span>
+                                                <div className="flex items-center gap-2">
+                                                    <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
+                                                        <motion.div
+                                                            initial={{ width: 0 }}
+                                                            animate={{ width: `${(album.play_count / (topAlbums[0]?.play_count || 1)) * 100}%` }}
+                                                            className="h-full bg-[#1db954]"
+                                                        />
+                                                    </div>
+                                                    <span className="text-[#a1a1aa] text-xs font-black">{album.play_count}</span>
+                                                </div>
+                                            </div>
+                                        </motion.div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Top Tracks List */}
+                            <div className="flex flex-col gap-8">
+                                <div className="flex flex-col gap-2">
+                                    <h2 className="text-4xl font-black uppercase tracking-tighter text-right italic">Eternal Tracks</h2>
+                                    <p className="text-[#a1a1aa] font-bold text-lg opacity-80 text-right">Songs on repeat since the beginning</p>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    {topTracks.slice(0, 10).map((track, i) => (
+                                        <motion.div
+                                            key={(track.id || track.name) + i}
+                                            initial={{ opacity: 0, x: i % 2 === 0 ? -20 : 20 }}
+                                            animate={{ opacity: 1, x: 0 }}
+                                            transition={{ delay: i * 0.05 }}
+                                            className="glass-card flex items-center gap-6 p-4 rounded-3xl hover:bg-white/10 transition-all group cursor-default"
+                                        >
+                                            <span className="w-8 text-right text-sm font-black italic opacity-30 group-hover:opacity-100 transition-opacity">#{i + 1}</span>
+                                            {track.album_image && (
+                                                <div className="relative flex-shrink-0">
+                                                    <img src={track.album_image} className="w-16 h-16 rounded-2xl object-cover shadow-lg" alt={track.name} />
+                                                    <div className="absolute inset-0 bg-[#1db954]/0 group-hover:bg-[#1db954]/20 rounded-2xl transition-colors" />
+                                                </div>
+                                            )}
+                                            <div className="flex flex-col gap-1 flex-1 overflow-hidden">
+                                                <span className="font-black text-xl truncate group-hover:translate-x-1 transition-transform">{track.name}</span>
+                                                <span className="text-[#a1a1aa] font-bold text-sm truncate uppercase tracking-widest">{track.artist_names}</span>
+                                            </div>
+                                            <div className="flex flex-col items-center justify-center px-4 py-2 rounded-2xl bg-white/5 border border-white/5">
+                                                <span className="text-[#1db954] text-xl font-black leading-none">{track.play_count}</span>
+                                                <span className="text-[10px] font-black uppercase tracking-widest opacity-40">PLAYS</span>
+                                            </div>
+                                        </motion.div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    
+                            </div>
+                        )}
+
+                        {activeTab === 'trends' && (
+                            <div className="flex flex-col animate-in fade-in duration-500">
+                                {/* Analytics Section */}
                         <div className="flex flex-col gap-8 mb-16">
                             {/* Listening Trends Chart - Full Width */}
                             <div className="glass-card p-10 flex flex-col gap-8">
@@ -718,7 +892,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             )}
                         </div>
 
-                        {/* ADVANCED ANALYTICS: Genres and Diversity */}
+                        
+                                {/* ADVANCED ANALYTICS: Genres and Diversity */}
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-16">
                             {/* Genre Distribution */}
                             <div className="glass-card p-10 flex flex-col gap-8">
@@ -840,142 +1015,19 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             </div>
                         </div>
 
-                        {/* Top Performers Row */}
-                        <div className="flex flex-col gap-12">
-                            {/* Top Artists Gallery */}
-                            <div className="flex flex-col gap-8">
-                                <div className="flex flex-col gap-2">
-                                    <h2 className="text-4xl font-black uppercase tracking-tighter">Hall of Fame</h2>
-                                    <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80">Your most played artists</p>
-                                </div>
-                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
-                                    {topArtists.map((artist, i) => (
-                                        <motion.div
-                                            key={artist.id || artist.name}
-                                            initial={{ opacity: 0, scale: 0.9 }}
-                                            animate={{ opacity: 1, scale: 1 }}
-                                            transition={{ delay: i * 0.05 }}
-                                            className="group flex flex-col gap-5 cursor-pointer"
-                                            onClick={() => navigate(`/artist/${artist.id || artist.name}`)}
-                                        >
-                                            <div className="relative aspect-square overflow-hidden rounded-3xl shadow-xl transition-transform duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.3)]">
-                                                {artist.album_image ? (
-                                                    <img
-                                                        src={artist.album_image}
-                                                        className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700"
-                                                        alt={artist.name}
-                                                    />
-                                                ) : (
-                                                    <div className="w-full h-full bg-white/5 flex items-center justify-center">
-                                                        <User size={48} className="text-white/20" />
-                                                    </div>
-                                                )}
-                                                <div className="absolute top-3 left-3 bg-black/80 backdrop-blur-md px-3 py-1 rounded-full text-xs font-black italic">
-                                                    #{i + 1}
-                                                </div>
-                                            </div>
-                                            <div className="flex flex-col gap-1 px-1">
-                                                <span className="font-black text-lg truncate group-hover:text-[#1db954] transition-colors">{artist.name}</span>
-                                                <div className="flex items-center gap-2">
-                                                    <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
-                                                        <motion.div
-                                                            initial={{ width: 0 }}
-                                                            animate={{ width: `${(artist.play_count / (topArtists[0]?.play_count || 1)) * 100}%` }}
-                                                            className="h-full bg-[#1db954]"
-                                                        />
-                                                    </div>
-                                                    <span className="text-[#a1a1aa] text-xs font-black">{artist.play_count}</span>
-                                                </div>
-                                            </div>
-                                        </motion.div>
-                                    ))}
-                                </div>
+                        
                             </div>
+                        )}
 
-                            {/* Top Albums Gallery */}
-                            <div className="flex flex-col gap-8">
-                                <div className="flex flex-col gap-2">
-                                    <h2 className="text-4xl font-black uppercase tracking-tighter">Collections</h2>
-                                    <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80 text-left">Your most played albums</p>
-                                </div>
-                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
-                                    {topAlbums.slice(0, 12).map((album, i) => (
-                                        <motion.div
-                                            key={album.name + i}
-                                            initial={{ opacity: 0, scale: 0.9 }}
-                                            animate={{ opacity: 1, scale: 1 }}
-                                            transition={{ delay: i * 0.05 }}
-                                            className="group flex flex-col gap-5"
-                                        >
-                                            <div className="relative aspect-square overflow-hidden rounded-3xl shadow-xl transition-transform duration-500 group-hover:scale-105 group-hover:shadow-[0_20px_40px_rgba(29,185,84,0.3)]">
-                                                {album.album_image ? (
-                                                    <img
-                                                        src={album.album_image}
-                                                        className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700"
-                                                        alt={album.name}
-                                                    />
-                                                ) : (
-                                                    <div className="w-full h-full bg-white/5 flex items-center justify-center">
-                                                        <Sparkles size={48} className="text-white/20" />
-                                                    </div>
-                                                )}
-                                                <div className="absolute top-3 left-3 bg-black/80 backdrop-blur-md px-3 py-1 rounded-full text-xs font-black italic">
-                                                    #{i + 1}
-                                                </div>
-                                            </div>
-                                            <div className="flex flex-col gap-1 px-1">
-                                                <span className="font-black text-lg truncate group-hover:text-[#1db954] transition-colors">{album.name.split(' - ')[0]}</span>
-                                                <div className="flex items-center gap-2">
-                                                    <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
-                                                        <motion.div
-                                                            initial={{ width: 0 }}
-                                                            animate={{ width: `${(album.play_count / (topAlbums[0]?.play_count || 1)) * 100}%` }}
-                                                            className="h-full bg-[#1db954]"
-                                                        />
-                                                    </div>
-                                                    <span className="text-[#a1a1aa] text-xs font-black">{album.play_count}</span>
-                                                </div>
-                                            </div>
-                                        </motion.div>
-                                    ))}
-                                </div>
+                        {activeTab === 'habits' && (
+                            <div className="flex flex-col animate-in fade-in duration-500">
+                                <DashboardHabitsTab 
+                                    stats={dashboardData?.data} 
+                                    lastCalculated={dashboardData?.last_calculated_at || ''} 
+                                />
                             </div>
+                        )}
 
-                            {/* Top Tracks List */}
-                            <div className="flex flex-col gap-8">
-                                <div className="flex flex-col gap-2">
-                                    <h2 className="text-4xl font-black uppercase tracking-tighter text-right italic">Eternal Tracks</h2>
-                                    <p className="text-[#a1a1aa] font-bold text-lg opacity-80 text-right">Songs on repeat since the beginning</p>
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    {topTracks.slice(0, 10).map((track, i) => (
-                                        <motion.div
-                                            key={(track.id || track.name) + i}
-                                            initial={{ opacity: 0, x: i % 2 === 0 ? -20 : 20 }}
-                                            animate={{ opacity: 1, x: 0 }}
-                                            transition={{ delay: i * 0.05 }}
-                                            className="glass-card flex items-center gap-6 p-4 rounded-3xl hover:bg-white/10 transition-all group cursor-default"
-                                        >
-                                            <span className="w-8 text-right text-sm font-black italic opacity-30 group-hover:opacity-100 transition-opacity">#{i + 1}</span>
-                                            {track.album_image && (
-                                                <div className="relative flex-shrink-0">
-                                                    <img src={track.album_image} className="w-16 h-16 rounded-2xl object-cover shadow-lg" alt={track.name} />
-                                                    <div className="absolute inset-0 bg-[#1db954]/0 group-hover:bg-[#1db954]/20 rounded-2xl transition-colors" />
-                                                </div>
-                                            )}
-                                            <div className="flex flex-col gap-1 flex-1 overflow-hidden">
-                                                <span className="font-black text-xl truncate group-hover:translate-x-1 transition-transform">{track.name}</span>
-                                                <span className="text-[#a1a1aa] font-bold text-sm truncate uppercase tracking-widest">{track.artist_names}</span>
-                                            </div>
-                                            <div className="flex flex-col items-center justify-center px-4 py-2 rounded-2xl bg-white/5 border border-white/5">
-                                                <span className="text-[#1db954] text-xl font-black leading-none">{track.play_count}</span>
-                                                <span className="text-[10px] font-black uppercase tracking-widest opacity-40">PLAYS</span>
-                                            </div>
-                                        </motion.div>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
                     </motion.div>
                 )}
             </AnimatePresence>

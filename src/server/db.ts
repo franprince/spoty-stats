@@ -256,6 +256,16 @@ export const initDb = () => {
         )
     `);
 
+    // Add table for global stats cache (24-hour cycle)
+    db.run(`
+        CREATE TABLE IF NOT EXISTS global_stats_cache (
+            key TEXT PRIMARY KEY,
+            data TEXT NOT NULL,
+            last_calculated_at TEXT NOT NULL,
+            scheduled_for_date TEXT NOT NULL
+        )
+    `);
+
     console.log(`Database initialized at ${dbPath}`);
 };
 
@@ -392,6 +402,15 @@ export const resetDb = () => {
             source_id TEXT PRIMARY KEY,
             canonical_id TEXT NOT NULL,
             FOREIGN KEY (canonical_id) REFERENCES artists(id)
+        )
+    `);
+
+    db.run(`
+        CREATE TABLE global_stats_cache (
+            key TEXT PRIMARY KEY,
+            data TEXT NOT NULL,
+            last_calculated_at TEXT NOT NULL,
+            scheduled_for_date TEXT NOT NULL
         )
     `);
 

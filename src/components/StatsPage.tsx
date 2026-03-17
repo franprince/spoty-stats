@@ -29,10 +29,12 @@ import {
     Pie
 } from 'recharts';
 import { useNavigate } from 'react-router-dom';
-import { useSettings, useTopTrackRace, useWeeklyTopTrack, useWeeklyPodium } from '../hooks/useHistoricalStats';
+import { useSettings, useTopTrackRace, useWeeklyTopTrack, useWeeklyPodium, useActivityStats, useDailyTimeline } from '../hooks/useHistoricalStats';
 import { TopTrackRaceChart } from './TopTrackRaceChart';
 import { WeeklyTopTrackChart } from './WeeklyTopTrackChart';
 import { WeeklyPodium } from './WeeklyPodium';
+import { ActivityRhythmGraph } from './ActivityRhythmGraph';
+import { DailyTimelineGraph } from './DailyTimelineGraph';
 
 interface StatsPageProps {
     token: string;
@@ -86,6 +88,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     const [genres, setGenres] = useState<GenreData[]>([]);
     const [diversity, setDiversity] = useState<DiversityData | null>(null);
     const [timeData, setTimeData] = useState<TimeAnalysis | null>(null);
+    const [timelineDate, setTimelineDate] = useState(new Date().toISOString().split('T')[0]);
     const { settings } = useSettings(token);
 
     const getTimezoneOffset = (tzName: string) => {
@@ -94,10 +97,10 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                 timeZone: tzName,
                 timeZoneName: 'longOffset'
             }).formatToParts(new Date());
-            
+
             const offsetPart = parts.find(p => p.type === 'timeZoneName')?.value;
             if (!offsetPart) return '+00:00';
-            
+
             const match = offsetPart.match(/[+-]\d+/);
             const hours = match ? match[0] : '+00';
             return `${hours}:00`;
@@ -110,6 +113,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
     const { data: raceData, isLoading: raceLoading } = useTopTrackRace(token, tzOffset);
     const { data: weeklyData, isLoading: weeklyLoading } = useWeeklyTopTrack(token, tzOffset);
     const { data: podiumData, isLoading: podiumLoading } = useWeeklyPodium(token, tzOffset);
+    const { data: activityData } = useActivityStats(token);
+    const { data: timelineData } = useDailyTimeline(token, timelineDate);
 
     // Premium Color Palette for Genres
     const GENRE_COLORS = [
@@ -127,16 +132,16 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
 
     const processedGenres = React.useMemo(() => {
         if (!genres.length) return [];
-        
+
         const sorted = [...genres].sort((a, b) => b.count - a.count);
         const top = sorted.filter(g => g.count > 2);
         const others = sorted.filter(g => g.count <= 2);
-        
+
         if (others.length > 0) {
             const othersCount = others.reduce((acc, curr) => acc + curr.count, 0);
             return [...top, { name: 'Others', count: othersCount }];
         }
-        
+
         return top;
     }, [genres]);
 
@@ -318,7 +323,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
             content: (
                 <div className="flex flex-col gap-12 w-full max-w-2xl px-6">
                     <div className="flex flex-col gap-4">
-                      <h2 className="text-4xl md:text-6xl font-black tracking-tighter leading-tight italic">You couldn't stop listening to...</h2>
+                        <h2 className="text-4xl md:text-6xl font-black tracking-tighter leading-tight italic">You couldn't stop listening to...</h2>
                     </div>
                     <div className="bg-white/10 backdrop-blur-3xl rounded-3xl p-4 flex flex-col md:flex-row items-center gap-8 shadow-2xl border border-white/20">
                         {topTracks[0]?.album_image && (
@@ -330,15 +335,15 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                         )}
                         <div className="flex flex-col gap-4 text-center md:text-left overflow-hidden w-full">
                             <div className="flex flex-col gap-1 min-w-0">
-                              <h3 className="text-2xl md:text-5xl font-black truncate leading-tight tracking-tight">{topTracks[0]?.name ?? '—'}</h3>
-                              <p className="text-[#a1a1aa] text-lg md:text-2xl font-bold italic truncate opacity-80">{topTracks[0]?.artist_names ?? '—'}</p>
+                                <h3 className="text-2xl md:text-5xl font-black truncate leading-tight tracking-tight">{topTracks[0]?.name ?? '—'}</h3>
+                                <p className="text-[#a1a1aa] text-lg md:text-2xl font-bold italic truncate opacity-80">{topTracks[0]?.artist_names ?? '—'}</p>
                             </div>
                             <div className="flex items-center justify-center md:justify-start gap-3 mt-4">
                                 <span className="bg-[#1db954] text-black px-4 py-1.5 rounded-full text-lg font-black tracking-tight shadow-md">
                                     {topTracks[0]?.play_count ?? 0} PLAYS
                                 </span>
                                 <div className="p-2.5 rounded-full bg-white/10">
-                                  <Sparkles size={24} className="text-[#1db954]" />
+                                    <Sparkles size={24} className="text-[#1db954]" />
                                 </div>
                             </div>
                         </div>
@@ -401,7 +406,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                 <div className="flex flex-col gap-10 w-full max-w-[800px] px-6">
                     <div className="flex flex-col gap-4 text-center items-center">
                         <div className="p-5 rounded-3xl bg-[#1db954]/10">
-                          <Clock size={48} className="text-[#1db954]" />
+                            <Clock size={48} className="text-[#1db954]" />
                         </div>
                         <h2 className="text-4xl md:text-6xl font-black tracking-tighter leading-tight">Your Rhythm</h2>
                         <p className="text-[#a1a1aa] text-xl font-bold italic">When you tuned in the most</p>
@@ -432,14 +437,14 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
             content: (
                 <div className="flex flex-col gap-12 text-center items-center">
                     <motion.div
-                      animate={{ y: [0, -20, 0] }}
-                      transition={{ repeat: Infinity, duration: 4 }}
+                        animate={{ y: [0, -20, 0] }}
+                        transition={{ repeat: Infinity, duration: 4 }}
                     >
-                      <Sparkles size={80} className="text-white" />
+                        <Sparkles size={80} className="text-white" />
                     </motion.div>
                     <div className="flex flex-col gap-4">
-                      <h2 className="text-5xl md:text-7xl font-black tracking-tighter leading-none">That's your <span className="italic">story</span>.</h2>
-                      <p className="text-xl md:text-2xl font-bold opacity-80 max-w-md mx-auto">Explore your full listening history in the deep dive.</p>
+                        <h2 className="text-5xl md:text-7xl font-black tracking-tighter leading-none">That's your <span className="italic">story</span>.</h2>
+                        <p className="text-xl md:text-2xl font-bold opacity-80 max-w-md mx-auto">Explore your full listening history in the deep dive.</p>
                     </div>
                     <motion.button
                         whileHover={{ scale: 1.05, boxShadow: '0 0 40px rgba(29, 185, 84, 0.4)' }}
@@ -528,10 +533,10 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                         {/* Dashboard Header */}
                         <div className="flex flex-col md:flex-row md:items-end justify-between gap-8 mb-16">
                             <div className="flex flex-col gap-2">
-                              <span className="text-[#1db954] font-black uppercase tracking-[0.3em] text-sm">Dashboard</span>
-                              <h1 className="text-6xl md:text-8xl font-black tracking-tighter leading-none italic">
-                                  Stats <span className="text-[#1db954]">Vault</span>
-                              </h1>
+                                <span className="text-[#1db954] font-black uppercase tracking-[0.3em] text-sm">Dashboard</span>
+                                <h1 className="text-6xl md:text-8xl font-black tracking-tighter leading-none italic">
+                                    Stats <span className="text-[#1db954]">Vault</span>
+                                </h1>
                             </div>
                             <button
                                 onClick={() => { setView('story'); setCurrentStep(0); setIsPlaying(true); }}
@@ -540,6 +545,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                 <Play size={16} /> Replay Wrapped
                             </button>
                         </div>
+
 
                         {/* Essential Metrics Grid */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-16">
@@ -563,7 +569,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                 <h2 className="text-5xl md:text-7xl font-black tracking-tighter italic">Weekly <span className="text-[#1db954]">Champions</span></h2>
                                 <p className="text-[#a1a1aa] font-bold italic max-w-lg">Songs that dominated your weekly listening the most times</p>
                             </div>
-                            
+
                             {podiumLoading ? (
                                 <div className="h-[400px] flex items-center justify-center opacity-20">
                                     <Trophy size={64} className="animate-pulse" />
@@ -574,12 +580,12 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                         </div>
 
                         {/* Analytics Section */}
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-16">
-                            {/* Listening Trends Chart */}
-                            <div className="lg:col-span-2 glass-card p-10 flex flex-col gap-8">
+                        <div className="flex flex-col gap-8 mb-16">
+                            {/* Listening Trends Chart - Full Width */}
+                            <div className="glass-card p-10 flex flex-col gap-8">
                                 <div className="flex flex-col gap-1">
-                                  <h3 className="text-xl font-black uppercase tracking-widest">Listening Trends</h3>
-                                  <p className="text-[#a1a1aa] font-bold italic">Monthly stream counts over history</p>
+                                    <h3 className="text-xl font-black uppercase tracking-widest">Listening Trends</h3>
+                                    <p className="text-[#a1a1aa] font-bold italic">Monthly stream counts over history</p>
                                 </div>
                                 <div className="h-[350px] min-h-[350px] min-w-0">
                                     <ResponsiveContainer width="100%" height="100%">
@@ -600,32 +606,47 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                     </ResponsiveContainer>
                                 </div>
                             </div>
-                            {/* Weekday Pulse */}
-                            <div className="glass-card p-10 flex flex-col gap-8">
-                                <div className="flex flex-col gap-1">
-                                  <h3 className="text-xl font-black uppercase tracking-widest">Weekly Pulse</h3>
-                                  <p className="text-[#a1a1aa] font-bold italic">Busiest days of the week</p>
+
+                            {/* Side-by-Side: Weekday Pulse & Listening Rhythm */}
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                                {/* Weekday Pulse */}
+                                <div className="glass-card p-10 flex flex-col gap-8">
+                                    <div className="flex flex-col gap-1">
+                                        <h3 className="text-xl font-black uppercase tracking-widest">Weekly Pulse</h3>
+                                        <p className="text-[#a1a1aa] font-bold italic">Busiest days of the week</p>
+                                    </div>
+                                    <div className="h-[350px] min-h-[350px] min-w-0">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <BarChart data={timeData?.weekday ?? []}>
+                                                <XAxis
+                                                    dataKey="day"
+                                                    tickFormatter={(day) => ['S', 'M', 'T', 'W', 'T', 'F', 'S'][day] || day}
+                                                    tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: 900 }}
+                                                    axisLine={false}
+                                                    tickLine={false}
+                                                />
+                                                <YAxis hide />
+                                                <Tooltip
+                                                    labelFormatter={(day) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]}
+                                                    formatter={(value: any) => [value, 'Avg. Streams']}
+                                                    contentStyle={{ background: '#121214', border: 'none', borderRadius: '16px', fontWeight: 900 }}
+                                                    cursor={{ fill: 'rgba(255,255,255,0.05)' }}
+                                                />
+                                                <Bar dataKey="count" fill="#1db954" radius={[6, 6, 6, 6]} />
+                                            </BarChart>
+                                        </ResponsiveContainer>
+                                    </div>
                                 </div>
-                                <div className="h-[350px] min-h-[350px] min-w-0">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <BarChart data={timeData?.weekday ?? []}>
-                                            <XAxis 
-                                                dataKey="day" 
-                                                tickFormatter={(day) => ['S', 'M', 'T', 'W', 'T', 'F', 'S'][day] || day}
-                                                tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: 900 }} 
-                                                axisLine={false} 
-                                                tickLine={false} 
-                                            />
-                                            <YAxis hide />
-                                            <Tooltip
-                                                labelFormatter={(day) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]}
-                                                formatter={(value: any) => [value, 'Avg. Streams']}
-                                                contentStyle={{ background: '#121214', border: 'none', borderRadius: '16px', fontWeight: 900 }}
-                                                cursor={{ fill: 'rgba(255,255,255,0.05)' }}
-                                            />
-                                            <Bar dataKey="count" fill="#1db954" radius={[6, 6, 6, 6]} />
-                                        </BarChart>
-                                    </ResponsiveContainer>
+
+                                {/* Listening Rhythm (Activity Rhythm Graph) */}
+                                <div className="glass-card p-10 flex flex-col gap-8">
+                                    <div className="flex flex-col gap-1">
+                                        <h3 className="text-xl font-black uppercase tracking-widest">Listening Rhythm</h3>
+                                        <p className="text-[#a1a1aa] font-bold italic">Average activity by hour of the day</p>
+                                    </div>
+                                    <div className="min-w-0">
+                                        {activityData && <ActivityRhythmGraph data={activityData} />}
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -668,6 +689,17 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             </div>
                         </div>
 
+                        {/* Daily Activity Timeline - Full Width */}
+                        <div className="glass-card p-6 md:p-10 mb-16 min-h-[450px]">
+                            {timelineData && (
+                                <DailyTimelineGraph
+                                    data={timelineData}
+                                    date={timelineDate}
+                                    onDateChange={setTimelineDate}
+                                />
+                            )}
+                        </div>
+
                         {/* ADVANCED ANALYTICS: Genres and Diversity */}
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-16">
                             {/* Genre Distribution */}
@@ -694,17 +726,17 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                                     stroke="none"
                                                 >
                                                     {processedGenres.map((_, index) => (
-                                                        <Cell 
-                                                            key={`cell-${index}`} 
-                                                            fill={GENRE_COLORS[index % GENRE_COLORS.length]} 
+                                                        <Cell
+                                                            key={`cell-${index}`}
+                                                            fill={GENRE_COLORS[index % GENRE_COLORS.length]}
                                                         />
                                                     ))}
                                                 </Pie>
                                                 <Tooltip
-                                                    contentStyle={{ 
-                                                        background: '#121214', 
-                                                        border: 'none', 
-                                                        borderRadius: '16px', 
+                                                    contentStyle={{
+                                                        background: '#121214',
+                                                        border: 'none',
+                                                        borderRadius: '16px',
                                                         fontWeight: 900,
                                                         boxShadow: '0 10px 30px rgba(0,0,0,0.5)'
                                                     }}
@@ -716,24 +748,24 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                         {processedGenres.slice(0, 8).map((g, i) => (
                                             <div key={g.name} className="flex flex-col gap-0.5 group">
                                                 <div className="flex items-center gap-2">
-                                                    <div 
-                                                        className="w-2.5 h-2.5 rounded-full shadow-[0_0_10px_rgba(0,0,0,0.2)]" 
-                                                        style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }} 
+                                                    <div
+                                                        className="w-2.5 h-2.5 rounded-full shadow-[0_0_10px_rgba(0,0,0,0.2)]"
+                                                        style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }}
                                                     />
                                                     <span className="text-[10px] font-black uppercase tracking-wider text-white/90 truncate max-w-[100px]">
                                                         {g.name}
                                                     </span>
                                                 </div>
                                                 <div className="flex items-center gap-1.5 ml-4">
-                                                  <div className="h-1 bg-white/5 rounded-full flex-1 overflow-hidden">
-                                                    <motion.div 
-                                                      initial={{ width: 0 }}
-                                                      animate={{ width: `${(g.count / processedGenres.reduce((acc, c) => acc + c.count, 0) * 100)}%` }}
-                                                      className="h-full rounded-full"
-                                                      style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }}
-                                                    />
-                                                  </div>
-                                                  <span className="text-[9px] font-bold text-[#1db954]">{g.count}</span>
+                                                    <div className="h-1 bg-white/5 rounded-full flex-1 overflow-hidden">
+                                                        <motion.div
+                                                            initial={{ width: 0 }}
+                                                            animate={{ width: `${(g.count / processedGenres.reduce((acc, c) => acc + c.count, 0) * 100)}%` }}
+                                                            className="h-full rounded-full"
+                                                            style={{ backgroundColor: GENRE_COLORS[i % GENRE_COLORS.length] }}
+                                                        />
+                                                    </div>
+                                                    <span className="text-[9px] font-bold text-[#1db954]">{g.count}</span>
                                                 </div>
                                             </div>
                                         ))}
@@ -749,18 +781,18 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                     </h3>
                                     <p className="text-[#a1a1aa] font-bold italic">Musical exploration depth</p>
                                 </div>
-                                
+
                                 <div className="flex flex-col items-center gap-6 py-4">
                                     <div className="relative">
                                         <svg className="w-48 h-48 transform -rotate-90">
                                             <circle cx="96" cy="96" r="88" stroke="currentColor" strokeWidth="12" fill="transparent" className="text-white/5" />
-                                            <motion.circle 
-                                                cx="96" cy="96" r="88" stroke="currentColor" strokeWidth="12" fill="transparent" 
+                                            <motion.circle
+                                                cx="96" cy="96" r="88" stroke="currentColor" strokeWidth="12" fill="transparent"
                                                 strokeDasharray={552.92}
                                                 initial={{ strokeDashoffset: 552.92 }}
                                                 animate={{ strokeDashoffset: 552.92 - (552.92 * (diversity?.diversity_score ?? 0)) / 100 }}
                                                 transition={{ duration: 2, ease: "easeOut" }}
-                                                className="text-[#f59e0b]" 
+                                                className="text-[#f59e0b]"
                                             />
                                         </svg>
                                         <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -794,8 +826,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             {/* Top Artists Gallery */}
                             <div className="flex flex-col gap-8">
                                 <div className="flex flex-col gap-2">
-                                  <h2 className="text-4xl font-black uppercase tracking-tighter">Hall of Fame</h2>
-                                  <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80">Your most played artists</p>
+                                    <h2 className="text-4xl font-black uppercase tracking-tighter">Hall of Fame</h2>
+                                    <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80">Your most played artists</p>
                                 </div>
                                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
                                     {topArtists.map((artist, i) => (
@@ -826,14 +858,14 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                             <div className="flex flex-col gap-1 px-1">
                                                 <span className="font-black text-lg truncate group-hover:text-[#1db954] transition-colors">{artist.name}</span>
                                                 <div className="flex items-center gap-2">
-                                                  <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
-                                                    <motion.div 
-                                                      initial={{ width: 0 }}
-                                                      animate={{ width: `${(artist.play_count / (topArtists[0]?.play_count || 1)) * 100}%` }}
-                                                      className="h-full bg-[#1db954]" 
-                                                    />
-                                                  </div>
-                                                  <span className="text-[#a1a1aa] text-xs font-black">{artist.play_count}</span>
+                                                    <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
+                                                        <motion.div
+                                                            initial={{ width: 0 }}
+                                                            animate={{ width: `${(artist.play_count / (topArtists[0]?.play_count || 1)) * 100}%` }}
+                                                            className="h-full bg-[#1db954]"
+                                                        />
+                                                    </div>
+                                                    <span className="text-[#a1a1aa] text-xs font-black">{artist.play_count}</span>
                                                 </div>
                                             </div>
                                         </motion.div>
@@ -844,8 +876,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             {/* Top Albums Gallery */}
                             <div className="flex flex-col gap-8">
                                 <div className="flex flex-col gap-2">
-                                  <h2 className="text-4xl font-black uppercase tracking-tighter">Collections</h2>
-                                  <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80 text-left">Your most played albums</p>
+                                    <h2 className="text-4xl font-black uppercase tracking-tighter">Collections</h2>
+                                    <p className="text-[#a1a1aa] font-bold italic text-lg opacity-80 text-left">Your most played albums</p>
                                 </div>
                                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
                                     {topAlbums.slice(0, 12).map((album, i) => (
@@ -875,14 +907,14 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                             <div className="flex flex-col gap-1 px-1">
                                                 <span className="font-black text-lg truncate group-hover:text-[#1db954] transition-colors">{album.name.split(' - ')[0]}</span>
                                                 <div className="flex items-center gap-2">
-                                                  <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
-                                                    <motion.div 
-                                                      initial={{ width: 0 }}
-                                                      animate={{ width: `${(album.play_count / (topAlbums[0]?.play_count || 1)) * 100}%` }}
-                                                      className="h-full bg-[#1db954]" 
-                                                    />
-                                                  </div>
-                                                  <span className="text-[#a1a1aa] text-xs font-black">{album.play_count}</span>
+                                                    <div className="h-1 flex-1 bg-white/5 rounded-full overflow-hidden">
+                                                        <motion.div
+                                                            initial={{ width: 0 }}
+                                                            animate={{ width: `${(album.play_count / (topAlbums[0]?.play_count || 1)) * 100}%` }}
+                                                            className="h-full bg-[#1db954]"
+                                                        />
+                                                    </div>
+                                                    <span className="text-[#a1a1aa] text-xs font-black">{album.play_count}</span>
                                                 </div>
                                             </div>
                                         </motion.div>
@@ -893,8 +925,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                             {/* Top Tracks List */}
                             <div className="flex flex-col gap-8">
                                 <div className="flex flex-col gap-2">
-                                  <h2 className="text-4xl font-black uppercase tracking-tighter text-right italic">Eternal Tracks</h2>
-                                  <p className="text-[#a1a1aa] font-bold text-lg opacity-80 text-right">Songs on repeat since the beginning</p>
+                                    <h2 className="text-4xl font-black uppercase tracking-tighter text-right italic">Eternal Tracks</h2>
+                                    <p className="text-[#a1a1aa] font-bold text-lg opacity-80 text-right">Songs on repeat since the beginning</p>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     {topTracks.slice(0, 10).map((track, i) => (
@@ -908,8 +940,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                             <span className="w-8 text-right text-sm font-black italic opacity-30 group-hover:opacity-100 transition-opacity">#{i + 1}</span>
                                             {track.album_image && (
                                                 <div className="relative flex-shrink-0">
-                                                  <img src={track.album_image} className="w-16 h-16 rounded-2xl object-cover shadow-lg" alt={track.name} />
-                                                  <div className="absolute inset-0 bg-[#1db954]/0 group-hover:bg-[#1db954]/20 rounded-2xl transition-colors" />
+                                                    <img src={track.album_image} className="w-16 h-16 rounded-2xl object-cover shadow-lg" alt={track.name} />
+                                                    <div className="absolute inset-0 bg-[#1db954]/0 group-hover:bg-[#1db954]/20 rounded-2xl transition-colors" />
                                                 </div>
                                             )}
                                             <div className="flex flex-col gap-1 flex-1 overflow-hidden">
@@ -917,8 +949,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ token }) => {
                                                 <span className="text-[#a1a1aa] font-bold text-sm truncate uppercase tracking-widest">{track.artist_names}</span>
                                             </div>
                                             <div className="flex flex-col items-center justify-center px-4 py-2 rounded-2xl bg-white/5 border border-white/5">
-                                              <span className="text-[#1db954] text-xl font-black leading-none">{track.play_count}</span>
-                                              <span className="text-[10px] font-black uppercase tracking-widest opacity-40">PLAYS</span>
+                                                <span className="text-[#1db954] text-xl font-black leading-none">{track.play_count}</span>
+                                                <span className="text-[10px] font-black uppercase tracking-widest opacity-40">PLAYS</span>
                                             </div>
                                         </motion.div>
                                     ))}
@@ -966,18 +998,18 @@ const CountUp: React.FC<{ value: number; suffix?: string }> = ({ value, suffix =
 const StatCard: React.FC<{ label: string; value: number | string | undefined; icon: React.ReactNode; description: string; suffix?: string }> = ({ label, value, icon, description, suffix = '' }) => (
     <div className="glass-card flex flex-col justify-between p-8 group transition-all duration-500 hover:ring-2 hover:ring-[#1db954]/50 hover:-translate-y-2">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between mb-4">
-              <div className="p-4 rounded-2xl bg-[#1db954]/10 text-[#1db954] group-hover:scale-110 group-hover:bg-[#1db954] group-hover:text-black transition-all duration-500">
-                  {icon}
-              </div>
-          </div>
-          <span className="text-[#a1a1aa] text-xs font-black uppercase tracking-[0.2em] mb-1">{label}</span>
-          <span className="text-3xl font-black tracking-tighter">
-              {typeof value === 'number' ? value.toLocaleString() : (value ?? '—')}{suffix}
-          </span>
+            <div className="flex items-center justify-between mb-4">
+                <div className="p-4 rounded-2xl bg-[#1db954]/10 text-[#1db954] group-hover:scale-110 group-hover:bg-[#1db954] group-hover:text-black transition-all duration-500">
+                    {icon}
+                </div>
+            </div>
+            <span className="text-[#a1a1aa] text-xs font-black uppercase tracking-[0.2em] mb-1">{label}</span>
+            <span className="text-3xl font-black tracking-tighter">
+                {typeof value === 'number' ? value.toLocaleString() : (value ?? '—')}{suffix}
+            </span>
         </div>
         <p className="text-[#a1a1aa] text-xs font-bold mt-6 italic opacity-60 group-hover:opacity-100 transition-opacity">
-          {description}
+            {description}
         </p>
     </div>
 );

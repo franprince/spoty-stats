@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { History, RefreshCcw, Download, Upload, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRecentlyPlayed } from '../hooks/useSpotifyData';
-import { useHistoricalStats, useHistoricalHistory, useActivityStats, useStopStats, useDailyTimeline } from '../hooks/useHistoricalStats';
+import { useHistoricalStats, useHistoricalHistory, useStopStats } from '../hooks/useHistoricalStats';
 import { RecentActivity } from './RecentActivity';
-import { ActivityRhythmGraph } from './ActivityRhythmGraph';
-import { DailyTimelineGraph } from './DailyTimelineGraph';
 
 interface ActivityPageProps {
     token: string;
@@ -15,7 +13,6 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const [historyLimit, setHistoryLimit] = useState(100);
     const [rangeDays, setRangeDays] = useState<number>(0); // 0 = Lifetime, 1 = 1D, etc.
     const [navigationOffset, setNavigationOffset] = useState(0); // 0 = current, 1 = previous, etc.
-    const [timelineDate, setTimelineDate] = useState(new Date().toISOString().split('T')[0]);
 
     // Calculate fromDate and toDate based on navigationOffset and rangeDays
     const { fromDate, toDate } = useMemo(() => {
@@ -60,9 +57,7 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
     const { data: recent, isLoading: recentLoading } = useRecentlyPlayed(token);
     const { data: dbHistory, isLoading: dbHistoryLoading, isFetching: isFetchingHistory } = useHistoricalHistory(token, historyLimit, fromDate, toDate);
     const { stats } = useHistoricalStats(token);
-    const { data: activityData } = useActivityStats(token);
     useStopStats(token); 
-    const { data: timelineData } = useDailyTimeline(token, timelineDate);
 
     const hasMore = useMemo(() => {
         if (!dbHistory?.items) return false;
@@ -225,21 +220,6 @@ export const ActivityPage: React.FC<ActivityPageProps> = ({ token }) => {
                     </div>
 
                     <div className="flex flex-col gap-12">
-                        {/* Graphs Row */}
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                            <div className="glass-card p-6 min-h-[400px]">
-                                {activityData && <ActivityRhythmGraph data={activityData} />}
-                            </div>
-                            <div className="glass-card p-6 min-h-[400px]">
-                                {timelineData && (
-                                    <DailyTimelineGraph 
-                                        data={timelineData} 
-                                        date={timelineDate} 
-                                        onDateChange={setTimelineDate} 
-                                    />
-                                )}
-                            </div>
-                        </div>
 
                         {stats && (
                             <div className="p-6 md:p-8 rounded-3xl bg-[#1db954]/5 border border-[#1db954]/20 flex flex-col md:flex-row items-center justify-between gap-6">

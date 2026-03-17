@@ -1,7 +1,7 @@
 {
   "name": "spoty-stats",
   "private": true,
-  "version": "0.4.9",
+  "version": "0.5.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/franprince/spoty-stats.git"

@@ -2,9 +2,9 @@
 
 ## [0.6.3] - 2026-03-17
 ### Added
-- Functional `enrichAlbum` backend helper to fetch missing album covers and metadata.
-- Automated album metadata enrichment when viewing "Collections" (top albums) on the Stats page.
-- Enhanced `/api/stats/enrich-metadata` to perform batch album enrichment.
+- Optimized Spotify API usage with smart caching: enrichment helpers now check `last_sync_at` (24h window) and handle confirmed 404s (avoiding redundant calls for non-existent items).
+- Reduced database overhead by consolidating enrichment SQL and using the new `albums` table.
+- Enhanced `enrich-metadata` batch processing with tracking of synced items.
 
 ## [0.6.2] - 2026-03-17
 

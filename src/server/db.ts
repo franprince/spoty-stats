@@ -103,6 +103,18 @@ export const initDb = () => {
         )
     `);
 
+    // Create albums table for centralized metadata
+    db.run(`
+        CREATE TABLE IF NOT EXISTS albums (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            image TEXT,
+            last_sync_at TEXT,
+            not_found INTEGER DEFAULT 0,
+            raw_json TEXT
+        )
+    `);
+
     // Create user_top_artists table for rankings
     db.run(`
         CREATE TABLE IF NOT EXISTS user_top_artists (
@@ -170,23 +182,43 @@ export const initDb = () => {
     // 2. Add missing columns to tracks (if it existed before this update)
     const tracksInfo = db.query("PRAGMA table_info(tracks)").all() as any[];
     if (tracksInfo.length > 0) {
-        const columns = ['artist_ids', 'release_date', 'track_number', 'disc_number', 'explicit', 'is_local', 'uri', 'raw_json'];
+        const columns = [
+            { name: 'artist_ids', type: 'TEXT' },
+            { name: 'release_date', type: 'TEXT' },
+            { name: 'track_number', type: 'INTEGER' },
+            { name: 'disc_number', type: 'INTEGER' },
+            { name: 'explicit', type: 'INTEGER' },
+            { name: 'is_local', type: 'INTEGER' },
+            { name: 'uri', type: 'TEXT' },
+            { name: 'raw_json', type: 'TEXT' },
+            { name: 'last_sync_at', type: 'TEXT' },
+            { name: 'not_found', type: 'INTEGER DEFAULT 0' }
+        ];
         for (const col of columns) {
-            if (!tracksInfo.some(c => c.name === col)) {
-                console.log(`[DB] Migrating: Adding ${col} column to tracks...`);
-                db.run(`ALTER TABLE tracks ADD COLUMN ${col} ${col === 'explicit' || col === 'is_local' || col === 'track_number' || col === 'disc_number' ? 'INTEGER' : 'TEXT'}`);
+            if (!tracksInfo.some(c => c.name === col.name)) {
+                console.log(`[DB] Migrating: Adding ${col.name} column to tracks...`);
+                db.run(`ALTER TABLE tracks ADD COLUMN ${col.name} ${col.type}`);
             }
         }
     }
 
-    // 2.5 Add followers column to artists
+    // 2.5 Add columns to artists
     const artistInfo = db.query("PRAGMA table_info(artists)").all() as any[];
     if (artistInfo.length > 0) {
-        const columns = ['followers', 'genres', 'external_url', 'href', 'uri', 'raw_json'];
+        const columns = [
+            { name: 'followers', type: 'INTEGER' },
+            { name: 'genres', type: 'TEXT' },
+            { name: 'external_url', type: 'TEXT' },
+            { name: 'href', type: 'TEXT' },
+            { name: 'uri', type: 'TEXT' },
+            { name: 'raw_json', type: 'TEXT' },
+            { name: 'last_sync_at', type: 'TEXT' },
+            { name: 'not_found', type: 'INTEGER DEFAULT 0' }
+        ];
         for (const col of columns) {
-            if (!artistInfo.some(c => c.name === col)) {
-                console.log(`[DB] Migrating: Adding ${col} column to artists...`);
-                db.run(`ALTER TABLE artists ADD COLUMN ${col} ${col === 'followers' ? 'INTEGER' : 'TEXT'}`);
+            if (!artistInfo.some(c => c.name === col.name)) {
+                console.log(`[DB] Migrating: Adding ${col.name} column to artists...`);
+                db.run(`ALTER TABLE artists ADD COLUMN ${col.name} ${col.type}`);
             }
         }
     }

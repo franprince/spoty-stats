@@ -57,65 +57,30 @@ calculateAndCacheDashboardStats('+00:00'); // Check/Init cache
 const INTERNAL_SECRET = process.env.INTERNAL_SECRET || 'dev-secret-123';
 const SPOTIFY_API = 'https://api.spotify.com/v1';
 
-async function enrichTrack(trackId: string, token: string, force: boolean = false) {
-    try {
-        console.log(`[ENRICH] Fetching track ${trackId} from Spotify...${force ? ' (FORCED)' : ''}`);
-        const res = await fetch(`${SPOTIFY_API}/tracks/${trackId}`, {
-            headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!res.ok) return null;
-        const track = await res.json();
-        
-        const artistIds = track.artists?.map((a: any) => a.id).join(', ');
-        
-        const sql = force ? `
-            UPDATE tracks 
-            SET album_image = $image,
-                album_name = $album_name,
-                album_id = $album_id,
-                artist_ids = $artist_ids,
-                popularity = $popularity
-            WHERE id = $track_id
-        ` : `
-            UPDATE tracks 
-            SET album_image = COALESCE(album_image, $image),
-                album_name = COALESCE(album_name, $album_name),
-                album_id = COALESCE(album_id, $album_id),
-                artist_ids = COALESCE(artist_ids, $artist_ids),
-                popularity = COALESCE(popularity, $popularity)
-            WHERE id = $track_id
-        `;
-
-        db.query(sql).run({
-            $image: track.album?.images?.[0]?.url || null,
-            $album_name: track.album?.name || null,
-            $album_id: track.album?.id || null,
-            $artist_ids: artistIds || null,
-            $popularity: track.popularity || 0,
-            $track_id: trackId
-        });
-        
-        if (track.artists) {
-            for (const artist of track.artists) {
-                db.query(`INSERT OR IGNORE INTO artists (id, name) VALUES ($id, $name)`).run({
-                    $id: artist.id,
-                    $name: artist.name
-                });
-            }
-        }
-        return track;
-    } catch (e) {
-        console.error(`[ENRICH] Failed to enrich track ${trackId}:`, e);
-        return null;
-    }
-}
 
 async function enrichArtist(artistId: string, token: string, force: boolean = false) {
     try {
+        if (!force) {
+            const cached = db.query(`SELECT last_sync_at, not_found FROM artists WHERE id = ?`).get(artistId) as { last_sync_at: string, not_found: number } | undefined;
+            if (cached) {
+                if (cached.not_found) return null;
+                if (cached.last_sync_at && new Date(cached.last_sync_at).getTime() > Date.now() - 24 * 60 * 60 * 1000) return null;
+            }
+        }
+
         console.log(`[ENRICH] Fetching artist ${artistId} from Spotify...${force ? ' (FORCED)' : ''}`);
         const res = await fetch(`${SPOTIFY_API}/artists/${artistId}`, {
             headers: { Authorization: `Bearer ${token}` }
         });
+        
+        if (res.status === 404) {
+            db.query(`INSERT OR IGNORE INTO artists (id, name, not_found, last_sync_at) VALUES ($id, $name, 1, $now)`)
+              .run({ $id: artistId, $name: 'Unknown', $now: new Date().toISOString() });
+            db.query(`UPDATE artists SET not_found = 1, last_sync_at = $now WHERE id = $id`)
+              .run({ $id: artistId, $now: new Date().toISOString() });
+            return null;
+        }
+        
         if (!res.ok) return null;
         const artist = await res.json();
         
@@ -125,25 +90,17 @@ async function enrichArtist(artistId: string, token: string, force: boolean = fa
             $name: artist.name
         });
 
-        const sql = force ? `
+        const sql = `
             UPDATE artists 
-            SET image = $image, 
-                popularity = $popularity, 
-                followers = $followers,
-                genres = $genres,
-                external_url = $external_url,
-                href = $href,
-                uri = $uri
-            WHERE id = $id
-        ` : `
-            UPDATE artists 
-            SET image = COALESCE(image, $image), 
-                popularity = COALESCE(popularity, $popularity), 
-                followers = COALESCE(followers, $followers),
-                genres = COALESCE(genres, $genres),
-                external_url = COALESCE(external_url, $external_url),
-                href = COALESCE(href, $href),
-                uri = COALESCE(uri, $uri)
+            SET image = ${force ? '$image' : 'COALESCE(image, $image)'}, 
+                popularity = ${force ? '$popularity' : 'COALESCE(popularity, $popularity)'}, 
+                followers = ${force ? '$followers' : 'COALESCE(followers, $followers)'},
+                genres = ${force ? '$genres' : 'COALESCE(genres, $genres)'},
+                external_url = ${force ? '$external_url' : 'COALESCE(external_url, $external_url)'},
+                href = ${force ? '$href' : 'COALESCE(href, $href)'},
+                uri = ${force ? '$uri' : 'COALESCE(uri, $uri)'},
+                last_sync_at = $now,
+                not_found = 0
             WHERE id = $id
         `;
 
@@ -155,6 +112,7 @@ async function enrichArtist(artistId: string, token: string, force: boolean = fa
             $external_url: artist.external_urls?.spotify || null,
             $href: artist.href || null,
             $uri: artist.uri || null,
+            $now: new Date().toISOString(),
             $id: artistId
         });
         return artist;
@@ -166,38 +124,46 @@ async function enrichArtist(artistId: string, token: string, force: boolean = fa
 
 async function enrichAlbum(albumId: string, token: string, force: boolean = false) {
     try {
+        if (!force) {
+            const cached = db.query(`SELECT last_sync_at, not_found FROM albums WHERE id = ?`).get(albumId) as { last_sync_at: string, not_found: number } | undefined;
+            if (cached) {
+                if (cached.not_found) return null;
+                if (cached.last_sync_at && new Date(cached.last_sync_at).getTime() > Date.now() - 24 * 60 * 60 * 1000) return null;
+            }
+        }
+
         console.log(`[ENRICH] Fetching album ${albumId} from Spotify...${force ? ' (FORCED)' : ''}`);
         const res = await fetch(`${SPOTIFY_API}/albums/${albumId}`, {
             headers: { Authorization: `Bearer ${token}` }
         });
+
+        if (res.status === 404) {
+            db.query(`INSERT OR REPLACE INTO albums (id, name, not_found, last_sync_at) VALUES (?, ?, 1, ?)`).run(albumId, 'Unknown', new Date().toISOString());
+            return null;
+        }
+
         if (!res.ok) return null;
         const album = await res.json();
         
         const imageUrl = album.images?.[0]?.url || null;
+        const now = new Date().toISOString();
+
+        db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(
+            albumId, album.name, imageUrl, now, JSON.stringify(album)
+        );
         
-        const tracksSql = force ? `
+        const tracksSql = `
             UPDATE tracks 
-            SET album_image = $image,
-                album_name = $album_name,
-                release_date = $release_date
-            WHERE album_id = $album_id
-        ` : `
-            UPDATE tracks 
-            SET album_image = COALESCE(album_image, $image),
-                album_name = COALESCE(album_name, $album_name),
-                release_date = COALESCE(release_date, $release_date)
+            SET album_image = ${force ? '$image' : 'COALESCE(album_image, $image)'},
+                album_name = ${force ? '$album_name' : 'COALESCE(album_name, $album_name)'},
+                release_date = ${force ? '$release_date' : 'COALESCE(release_date, $release_date)'}
             WHERE album_id = $album_id
         `;
 
-        const phSql = force ? `
+        const phSql = `
             UPDATE play_history 
-            SET album_image = $image,
-                album_name = $album_name
-            WHERE album_id = $album_id
-        ` : `
-            UPDATE play_history 
-            SET album_image = COALESCE(album_image, $image),
-                album_name = COALESCE(album_name, $album_name)
+            SET album_image = ${force ? '$image' : 'COALESCE(album_image, $image)'},
+                album_name = ${force ? '$album_name' : 'COALESCE(album_name, $album_name)'}
             WHERE album_id = $album_id
         `;
 
@@ -217,6 +183,69 @@ async function enrichAlbum(albumId: string, token: string, force: boolean = fals
         return album;
     } catch (e) {
         console.error(`[ENRICH] Failed to enrich album ${albumId}:`, e);
+        return null;
+    }
+}
+
+async function enrichTrack(trackId: string, token: string, force: boolean = false) {
+    try {
+        if (!force) {
+            const cached = db.query(`SELECT last_sync_at, not_found FROM tracks WHERE id = ?`).get(trackId) as { last_sync_at: string, not_found: number } | undefined;
+            if (cached) {
+                if (cached.not_found) return null;
+                if (cached.last_sync_at && new Date(cached.last_sync_at).getTime() > Date.now() - 24 * 60 * 60 * 1000) return null;
+            }
+        }
+
+        console.log(`[ENRICH] Fetching track ${trackId} from Spotify...${force ? ' (FORCED)' : ''}`);
+        const res = await fetch(`${SPOTIFY_API}/tracks/${trackId}`, {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+
+        if (res.status === 404) {
+            db.query(`UPDATE tracks SET not_found = 1, last_sync_at = ? WHERE id = ?`).run(new Date().toISOString(), trackId);
+            return null;
+        }
+
+        if (!res.ok) return null;
+        const track = await res.json();
+        
+        const now = new Date().toISOString();
+        db.query(`
+            UPDATE tracks 
+            SET album_id = ${force ? '$album_id' : 'COALESCE(album_id, $album_id)'},
+                album_name = ${force ? '$album_name' : 'COALESCE(album_name, $album_name)'},
+                album_image = ${force ? '$album_image' : 'COALESCE(album_image, $album_image)'},
+                popularity = ${force ? '$popularity' : 'COALESCE(popularity, $popularity)'},
+                last_sync_at = $now,
+                not_found = 0
+            WHERE id = $id
+        `).run({
+            $album_id: track.album?.id || null,
+            $album_name: track.album?.name || null,
+            $album_image: track.album?.images?.[0]?.url || null,
+            $popularity: track.popularity || 0,
+            $now: now,
+            $id: trackId
+        });
+
+        // Also update play_history
+        db.query(`
+            UPDATE play_history 
+            SET album_id = COALESCE(album_id, $album_id),
+                album_name = COALESCE(album_name, $album_name),
+                album_image = COALESCE(album_image, $album_image)
+            WHERE track_id = $id
+        `).run({
+            $album_id: track.album?.id || null,
+            $album_name: track.album?.name || null,
+            $album_image: track.album?.images?.[0]?.url || null,
+            $id: trackId
+        });
+
+        return track;
+    } catch (e) {
+        console.error(`[ENRICH] Failed to enrich track ${trackId}:`, e);
         return null;
     }
 }
@@ -322,7 +351,18 @@ coolifyServe({
                 const token = body.token;
                 if (!token) return jsonResponse({ error: 'Missing token' }, 400);
 
-                const missingTracks = db.query(`SELECT id as track_id FROM tracks WHERE album_image IS NULL OR album_image = '' LIMIT 500`).all() as { track_id: string }[];
+                const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+                const now = new Date().toISOString();
+                
+                // 1. Enrich Tracks
+                const missingTracks = db.query(`
+                    SELECT id as track_id FROM tracks 
+                    WHERE (album_image IS NULL OR album_image = '') 
+                    AND not_found = 0 
+                    AND (last_sync_at IS NULL OR last_sync_at < ?)
+                    LIMIT 500
+                `).all(oneDayAgo) as { track_id: string }[];
+                
                 let enrichedCount = 0;
                 const batchSize = 50;
 
@@ -333,17 +373,48 @@ coolifyServe({
                         if (!res.ok) continue;
                         const data = await res.json();
                         db.transaction(() => {
+                            const foundIds = new Set();
                             for (const track of data.tracks || []) {
                                 if (!track) continue;
-                                db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), album_id = COALESCE(album_id, $album_id), artist_ids = COALESCE(artist_ids, $artist_ids) WHERE id = $track_id`)
-                                    .run({ $image: track.album?.images?.[0]?.url || null, $album_name: track.album?.name || null, $album_id: track.album?.id || null, $artist_ids: track.artists?.map((a: any) => a.id).join(', ') || null, $track_id: track.id });
+                                foundIds.add(track.id);
+                                db.query(`
+                                    UPDATE tracks 
+                                    SET album_image = COALESCE(album_image, $image), 
+                                        album_name = COALESCE(album_name, $album_name), 
+                                        album_id = COALESCE(album_id, $album_id), 
+                                        artist_ids = COALESCE(artist_ids, $artist_ids),
+                                        last_sync_at = $now,
+                                        not_found = 0
+                                    WHERE id = $track_id
+                                `).run({ 
+                                    $image: track.album?.images?.[0]?.url || null, 
+                                    $album_name: track.album?.name || null, 
+                                    $album_id: track.album?.id || null, 
+                                    $artist_ids: track.artists?.map((a: any) => a.id).join(', ') || null, 
+                                    $now: now,
+                                    $track_id: track.id 
+                                });
                                 enrichedCount++;
+                            }
+                            // Mark others as not found
+                            for (const id of batch) {
+                                if (!foundIds.has(id)) {
+                                    db.query(`UPDATE tracks SET not_found = 1, last_sync_at = ? WHERE id = ?`).run(now, id);
+                                }
                             }
                         })();
                     } catch (e) { console.error(`[ENRICH] Tracks error:`, e); }
                 }
 
-                const missingArtists = db.query(`SELECT id FROM artists WHERE image IS NULL OR image = '' LIMIT 500`).all() as { id: string }[];
+                // 2. Enrich Artists
+                const missingArtists = db.query(`
+                    SELECT id FROM artists 
+                    WHERE (image IS NULL OR image = '') 
+                    AND not_found = 0 
+                    AND (last_sync_at IS NULL OR last_sync_at < ?)
+                    LIMIT 500
+                `).all(oneDayAgo) as { id: string }[];
+
                 for (let i = 0; i < missingArtists.length; i += batchSize) {
                     const batch = missingArtists.slice(i, i + batchSize).map(m => m.id);
                     try {
@@ -351,15 +422,53 @@ coolifyServe({
                         if (!res.ok) continue;
                         const data = await res.json();
                         db.transaction(() => {
+                            const foundIds = new Set();
                             for (const artist of data.artists || []) {
                                 if (!artist) continue;
-                                db.query(`UPDATE artists SET image = COALESCE(image, $image), popularity = COALESCE(popularity, $popularity), followers = COALESCE(followers, $followers), genres = COALESCE(genres, $genres), external_url = COALESCE(external_url, $external_url), href = COALESCE(href, $href), uri = COALESCE(uri, $uri) WHERE id = $id`)
-                                    .run({ $image: artist.images?.[0]?.url || null, $popularity: artist.popularity || 0, $followers: artist.followers?.total || 0, $genres: JSON.stringify(artist.genres || []), $external_url: artist.external_urls?.spotify || null, $href: artist.href || null, $uri: artist.uri || null, $id: artist.id });
+                                foundIds.add(artist.id);
+                                db.query(`
+                                    UPDATE artists 
+                                    SET image = COALESCE(image, $image), 
+                                        popularity = COALESCE(popularity, $popularity), 
+                                        followers = COALESCE(followers, $followers), 
+                                        genres = COALESCE(genres, $genres), 
+                                        external_url = COALESCE(external_url, $external_url), 
+                                        href = COALESCE(href, $href), 
+                                        uri = COALESCE(uri, $uri),
+                                        last_sync_at = $now,
+                                        not_found = 0
+                                    WHERE id = $id
+                                `).run({ 
+                                    $image: artist.images?.[0]?.url || null, 
+                                    $popularity: artist.popularity || 0, 
+                                    $followers: artist.followers?.total || 0, 
+                                    $genres: JSON.stringify(artist.genres || []), 
+                                    $external_url: artist.external_urls?.spotify || null, 
+                                    $href: artist.href || null, 
+                                    $uri: artist.uri || null, 
+                                    $now: now,
+                                    $id: artist.id 
+                                });
+                            }
+                            // Mark others as not found
+                            for (const id of batch) {
+                                if (!foundIds.has(id)) {
+                                    db.query(`UPDATE artists SET not_found = 1, last_sync_at = ? WHERE id = ?`).run(now, id);
+                                }
                             }
                         })();
                     } catch (e) { console.error(`[ENRICH] Artists error:`, e); }
                 }
-                const missingAlbums = db.query(`SELECT DISTINCT album_id FROM play_history WHERE (album_image IS NULL OR album_image = '') AND album_id IS NOT NULL LIMIT 500`).all() as { album_id: string }[];
+
+                // 3. Enrich Albums
+                const missingAlbums = db.query(`
+                    SELECT DISTINCT album_id FROM play_history 
+                    WHERE (album_image IS NULL OR album_image = '') 
+                    AND album_id IS NOT NULL 
+                    AND album_id NOT IN (SELECT id FROM albums WHERE not_found = 1 OR (last_sync_at IS NOT NULL AND last_sync_at > ?))
+                    LIMIT 500
+                `).all(oneDayAgo) as { album_id: string }[];
+
                 for (let i = 0; i < missingAlbums.length; i += batchSize) {
                     const batch = missingAlbums.slice(i, i + batchSize).map(m => m.album_id);
                     try {
@@ -367,19 +476,32 @@ coolifyServe({
                         if (!res.ok) continue;
                         const data = await res.json();
                         db.transaction(() => {
+                            const foundIds = new Set();
                             for (const album of data.albums || []) {
                                 if (!album) continue;
+                                foundIds.add(album.id);
                                 const imageUrl = album.images?.[0]?.url || null;
+                                
+                                db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(
+                                    album.id, album.name, imageUrl, now, JSON.stringify(album)
+                                );
+
                                 db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`)
                                     .run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
                                 db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`)
                                     .run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
                             }
+                            // Mark others as not found
+                            for (const id of batch) {
+                                if (!foundIds.has(id)) {
+                                    db.query(`INSERT OR REPLACE INTO albums (id, name, not_found, last_sync_at) VALUES (?, ?, 1, ?)`).run(id, 'Unknown', now);
+                                }
+                            }
                         })();
                     } catch (e) { console.error(`[ENRICH] Albums error:`, e); }
                 }
 
-                return jsonResponse({ message: `Enriched ${enrichedCount} items.` });
+                return jsonResponse({ message: `Enriched metadata where possible.` });
             }
 
             if (pathname === '/api/import' && req.method === 'POST') {

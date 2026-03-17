@@ -418,7 +418,14 @@ coolifyServe({
             if (pathname === '/api/activity-hourly') {
                 const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
                 const mod = tz.includes(':') ? tz : `${tz} hours`;
-                const rows = db.query(`SELECT CAST(strftime('%H', played_at, ?) AS INTEGER) as hour, COUNT(*) as count FROM play_history GROUP BY hour ORDER BY hour ASC`).all(mod) as any[];
+                const rows = db.query(`
+                    SELECT 
+                        CAST(strftime('%H', played_at, $mod) AS INTEGER) as hour, 
+                        ROUND(CAST(COUNT(*) AS REAL) / MAX(COUNT(DISTINCT date(played_at, $mod)), 1), 1) as count 
+                    FROM play_history 
+                    GROUP BY hour 
+                    ORDER BY hour ASC
+                `).all({ $mod: mod }) as any[];
                 return jsonResponse(Array.from({ length: 24 }, (_, i) => ({ hour: i, count: rows.find(r => r.hour === i)?.count || 0 })));
             }
             if (pathname === '/api/activity-stops') {
@@ -485,10 +492,9 @@ coolifyServe({
                     // If there is a gap (> 0.1 min / 6 seconds), ensure the previous session is closed
                     if (lastSessionEnd !== -1 && startTime > lastSessionEnd + 0.1) {
                         events.push({ time: lastSessionEnd, state: 0 });
-                        events.push({ time: startTime, state: 0 });
                     }
 
-                    events.push({ time: startTime, state: 1, track: p.track });
+                    events.push({ time: startTime, state: 1, track: p.track || 'Unknown Track' });
                     lastSessionEnd = endTime;
                     lastPlayedAtUTC = currentEndUTC;
                 });

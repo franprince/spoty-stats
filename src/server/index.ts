@@ -62,11 +62,45 @@ const EFFECTIVE_SECRET = INTERNAL_SECRET || 'dev-secret-123';
 
 const SPOTIFY_API = process.env.SPOTIFY_API_URL || 'https://api.spotify.com/v1';
 
+let rateLimitResetTime = 0;
+
+async function fetchWithRetry(url: string, options: any, retries = 3): Promise<Response> {
+    const now = Date.now();
+    if (rateLimitResetTime > now) {
+        const waitMs = rateLimitResetTime - now;
+        console.warn(`[RATE-LIMIT] Global backoff active. Waiting ${Math.ceil(waitMs / 1000)}s...`);
+        await new Promise(r => setTimeout(r, waitMs));
+    }
+
+    try {
+        const res = await fetch(url, options);
+        
+        if (res.status === 429) {
+            const retryAfter = parseInt(res.headers.get('Retry-After') || '5');
+            rateLimitResetTime = Date.now() + (retryAfter * 1000) + 1000; // Add 1s buffer
+            console.warn(`[RATE-LIMIT] 429 Received. Retrying in ${retryAfter}s...`);
+            
+            if (retries > 0) {
+                await new Promise(r => setTimeout(r, retryAfter * 1000 + 1000));
+                return fetchWithRetry(url, options, retries - 1);
+            }
+        }
+        
+        return res;
+    } catch (e) {
+        if (retries > 0) {
+            console.error(`[FETCH] Error: ${e}. Retrying... (${retries} left)`);
+            await new Promise(r => setTimeout(r, 1000));
+            return fetchWithRetry(url, options, retries - 1);
+        }
+        throw e;
+    }
+}
+
 async function fetchWithCache(url: string, token: string, ttlSeconds: number) {
     const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(url) as { value: string, updated_at: string } | undefined;
     
     if (cached) {
-        // SQLite CURRENT_TIMESTAMP is UTC, but it might return it without the 'Z'
         const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
         const updatedAt = new Date(updatedAtStr).getTime();
         const age = (Date.now() - updatedAt) / 1000;
@@ -75,12 +109,12 @@ async function fetchWithCache(url: string, token: string, ttlSeconds: number) {
         }
     }
 
-    const res = await fetch(url, {
+    const res = await fetchWithRetry(url, {
         headers: { Authorization: `Bearer ${token}` }
     });
     
     if (!res.ok) {
-        if (cached) return JSON.parse(cached.value); // Fallback to stale cache if API fails
+        if (cached) return JSON.parse(cached.value); 
         throw new Error(`Spotify API error: ${res.status}`);
     }
     
@@ -130,7 +164,7 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
     if (trulyMissing.length > 0) {
         console.log(`[ENRICH] Batch fetching ${trulyMissing.length} artists from Spotify...${force ? ' (FORCED)' : ''}`);
         try {
-            const res = await fetch(`${SPOTIFY_API}/artists?ids=${trulyMissing.join(',')}`, {
+            const res = await fetchWithRetry(`${SPOTIFY_API}/artists?ids=${trulyMissing.join(',')}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -233,7 +267,7 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
     if (trulyMissing.length > 0) {
         console.log(`[ENRICH] Batch fetching ${trulyMissing.length} tracks from Spotify...${force ? ' (FORCED)' : ''}`);
         try {
-            const res = await fetch(`${SPOTIFY_API}/tracks?ids=${trulyMissing.join(',')}`, {
+            const res = await fetchWithRetry(`${SPOTIFY_API}/tracks?ids=${trulyMissing.join(',')}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -346,7 +380,7 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
     if (trulyMissing.length > 0) {
         console.log(`[ENRICH] Batch fetching ${trulyMissing.length} albums from Spotify...${force ? ' (FORCED)' : ''}`);
         try {
-            const res = await fetch(`${SPOTIFY_API}/albums?ids=${trulyMissing.join(',')}`, {
+            const res = await fetchWithRetry(`${SPOTIFY_API}/albums?ids=${trulyMissing.join(',')}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 

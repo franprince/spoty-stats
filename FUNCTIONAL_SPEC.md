@@ -37,10 +37,16 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks to ensure resilience against crashes or rate-limits.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.
 
-### 7. Security & Privacy
+### 7. System Status Dashboard
+- **Real-time Pipeline Monitoring**: Visual indicators in the user profile showing whether background sync and metadata enrichment workers are active.
+- **Enrichment Queue Metrics**: Detailed breakdown of tracks, artists, and albums in `pending`, `processing`, or `failed` states.
+- **Database Performance Stats**: Live reporting of total query counts, average query latency, and a historical "activity spark" of the last 10 executed queries.
+- **Sync Recency**: Displays the exact timestamp of the last successful activity synchronization.
+
+### 8. Security & Privacy
 - **Token Verification**: Every API request is validated against Spotify's servers to ensure the requester is authenticated.
 - **Data Isolation**: Local data is only exposed to the authenticated user owning the current Spotify session. Export and import actions are protected by the same Spotify authentication.
 
-### 7. Deployment & Persistence
+### 9. Deployment & Persistence
 - Optimized for VPS deployment (Coolify).
 - Automatic database path configuration for persistent storage volumes.

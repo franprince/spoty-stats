@@ -22,15 +22,17 @@
 - **API Resilience Layer**: Implements a transparent proxy with `spotify_cache` (SQLite) to intercept Spotify API calls, providing daily persistence and local history fallbacks when upstream APIs fail.
 - **Persistent Enrichment Queue**: Implements a robust 4-phase worker pipeline (Detection, Tracks, Artists, Albums) that manages metadata enrichment via the `enrichment_queue` table. This system ensures O(log N) performance for pending work lookups and includes a 10-minute crash recovery mechanism for stale processing items.
 - **Playlist-Based Enrichment**: Implements an optimized extraction flow (`src/server/playlistEnrich.ts`) that uses temporary private playlists to batch metadata requests, reducing Spotify API hits by ~94%.
+- **Admin Status Endpoint**: Provides a consolidated `/api/admin/status` endpoint for real-time monitoring of workers, enrichment queue state, and database performance.
 
 ### 2. Database Layer (`src/server/db.ts`)
 - SQLite database stored at `data/spoty.db`.
 - WAL (Write-Ahead Logging) mode enabled for concurrency.
 - Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`, `users`, `enrichment_queue`.
-- **Query Logging Wrapper**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency.
+- **Query Performance Instrumentation**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency. Tracks aggregate statistics (total queries, avg latency, slowest query) and maintains a rolling cache of the last 10 queries for real-time visualization.
+- **Worker Status Tracking**: Exposes internal state flags (`isSyncing`, `isEnriching`) via dedicated helper functions for system-wide status reporting.
 
 ### 3. Frontend Architecture
-- **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend.
+- **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend. Includes `useSystemStatus` with automated 5-second polling for live system monitoring.
 - **Components**: Modular React components for dashboard features, artists, and playback timeline. Includes skeleton loaders and layout stabilization for infinite scrolling to prevent layout shifts.
 - **State**: React Query handles caching and synchronization of remote/local data.
 

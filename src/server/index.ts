@@ -1,6 +1,6 @@
 import { coolifyServe } from '../../modules/coolify-adapter';
 import { join } from 'node:path';
-import { initDb, db } from './db';
+import { initDb, db, getQueryStats } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 import { enrichTracksViaPlaylist } from './playlistEnrich';
@@ -16,6 +16,12 @@ import {
 
 let isSyncing = false;
 let isEnriching = false;
+
+// Helpers to check status without exposing mutable variables directly
+export const getWorkerStatus = () => ({
+    isSyncing,
+    isEnriching
+});
 
 const updateWeeklyChampions = (modifier: string) => {
     console.log('[STATS] Calculating finished weekly champions...');
@@ -757,6 +763,26 @@ coolifyServe({
             if (pathname === '/api/queue/status' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 return jsonResponse(getQueueStats());
+            }
+
+            if (pathname === '/api/admin/status' && req.method === 'GET') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                
+                const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
+                const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
+                
+                return jsonResponse({
+                    workers: {
+                        syncing: isSyncing,
+                        enriching: isEnriching
+                    },
+                    queue: getQueueStats(),
+                    database: getQueryStats(),
+                    timestamps: {
+                        last_sync: lastSync?.value || null,
+                        last_metadata_sync: lastMetaSync?.value || null
+                    }
+                });
             }
 
             if (pathname === '/api/import' && req.method === 'POST') {

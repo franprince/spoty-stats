@@ -1,8 +1,8 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useProfile } from '../hooks/useSpotifyData';
-import { useSettings, useResetDatabase, useEnrichMetadata } from '../hooks/useHistoricalStats';
-import { Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2, Sparkles, RefreshCw } from 'lucide-react';
+import { useSettings, useResetDatabase, useEnrichMetadata, useSystemStatus } from '../hooks/useHistoricalStats';
+import { Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2, Sparkles, RefreshCw, Database, Activity, Server, Zap } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 interface SpotifyProfile {
@@ -24,6 +24,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
     const { settings, updateSetting, isUpdating } = useSettings(token);
     const { mutate: resetDatabase, isPending: isResetting } = useResetDatabase(token);
     const { mutate: enrichMetadata, isPending: isEnriching } = useEnrichMetadata(token);
+    const { data: status } = useSystemStatus(token);
     const navigate = useNavigate();
 
     const [saveFeedback, setSaveFeedback] = React.useState(false);
@@ -221,6 +222,113 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
                                     <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic mt-4 opacity-50 tracking-wider">
                                         Used to synchronize your activity graphs and historical logs with your local perspective.
                                     </p>
+                                </div>
+                            </div>
+
+                            {/* System Status Dashboard */}
+                            <div className="glass-card p-8 flex flex-col gap-8">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-2xl font-black tracking-tighter uppercase italic flex items-center gap-3">
+                                        <Activity className="text-[#1db954]" />
+                                        <span>System Status</span>
+                                    </h3>
+                                    {status && (
+                                        <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10">
+                                            <div className={`w-2 h-2 rounded-full ${status.workers.syncing || status.workers.enriching ? 'bg-yellow-500 animate-pulse' : 'bg-[#1db954]'}`} />
+                                            <span className="text-[10px] font-black uppercase tracking-widest opacity-70">
+                                                {status.workers.syncing ? 'Syncing Activity' : status.workers.enriching ? 'Enriching Data' : 'Live & Healthy'}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    {/* Background Workers */}
+                                    <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-4">
+                                        <div className="flex items-center gap-2 text-[#a1a1aa]">
+                                            <Server size={18} />
+                                            <span className="text-xs font-black uppercase tracking-widest italic">Background Pipeline</span>
+                                        </div>
+                                        <div className="flex flex-col gap-3">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-sm font-bold opacity-70">Recent Activity Sync</span>
+                                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-sm ${status?.workers.syncing ? 'bg-yellow-500/20 text-yellow-500' : 'bg-[#1db954]/20 text-[#1db954]'}`}>
+                                                    {status?.workers.syncing ? 'RUNNING' : 'IDLE'}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-sm font-bold opacity-70">Metadata Enrichment</span>
+                                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-sm ${status?.workers.enriching ? 'bg-yellow-500/20 text-yellow-500' : 'bg-[#1db954]/20 text-[#1db954]'}`}>
+                                                    {status?.workers.enriching ? 'RUNNING' : 'IDLE'}
+                                                </span>
+                                            </div>
+                                            <div className="h-px bg-white/5 my-1" />
+                                            <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest opacity-40 italic">
+                                                <span>Last Activity Sync</span>
+                                                <span>{status?.timestamps.last_sync ? new Date(status.timestamps.last_sync).toLocaleString([], { hour: '2-digit', minute: '2-digit' }) : 'Never'}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Enrichment Queue */}
+                                    <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-4">
+                                        <div className="flex items-center gap-2 text-[#a1a1aa]">
+                                            <Zap size={18} />
+                                            <span className="text-xs font-black uppercase tracking-widest italic">Enrichment Queue</span>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            <div className="flex flex-col">
+                                                <span className="text-xl font-black text-[#1db954]">
+                                                    {(status?.queue.track.pending || 0) + (status?.queue.artist.pending || 0) + (status?.queue.album.pending || 0)}
+                                                </span>
+                                                <span className="text-[8px] font-black uppercase tracking-tighter opacity-40">Pending</span>
+                                            </div>
+                                            <div className="flex flex-col">
+                                                <span className="text-xl font-black text-yellow-500">
+                                                    {(status?.queue.track.processing || 0) + (status?.queue.artist.processing || 0) + (status?.queue.album.processing || 0)}
+                                                </span>
+                                                <span className="text-[8px] font-black uppercase tracking-tighter opacity-40">Processing</span>
+                                            </div>
+                                            <div className="flex flex-col">
+                                                <span className="text-xl font-black opacity-70">
+                                                    {(status?.queue.track.failed || 0) + (status?.queue.artist.failed || 0) + (status?.queue.album.failed || 0)}
+                                                </span>
+                                                <span className="text-[8px] font-black uppercase tracking-tighter opacity-40">Failed</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Database Performance */}
+                                    <div className="p-6 rounded-2xl bg-white/10 border border-[#1db954]/20 md:col-span-2 flex flex-col gap-6">
+                                        <div className="flex items-center justify-between">
+                                            <div className="flex items-center gap-2 text-[#1db954]">
+                                                <Database size={18} />
+                                                <span className="text-xs font-black uppercase tracking-widest italic text-white">Database Performance</span>
+                                            </div>
+                                            <div className="flex items-center gap-4">
+                                                <div className="flex flex-col items-end">
+                                                    <span className="text-xs font-black text-[#1db954]">{status?.database.avgDuration.toFixed(2)}ms</span>
+                                                    <span className="text-[8px] font-black opacity-40 uppercase">AVG LATENCY</span>
+                                                </div>
+                                                <div className="flex flex-col items-end">
+                                                    <span className="text-xs font-black text-white">{status?.database.totalQueries}</span>
+                                                    <span className="text-[8px] font-black opacity-40 uppercase">TOTAL QUERIES</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Activity Spark (Simplified Last Queries) */}
+                                        <div className="flex flex-wrap gap-1 items-end h-8">
+                                            {status?.database.lastQueries.slice().reverse().map((q: any, i: number) => (
+                                                <div 
+                                                    key={i} 
+                                                    className="w-1 bg-[#1db954]/40 hover:bg-[#1db954] transition-all rounded-full"
+                                                    style={{ height: `${Math.min(100, (q.duration / 50) * 100)}%` }}
+                                                    title={`${q.duration.toFixed(1)}ms: ${q.sql}`}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 

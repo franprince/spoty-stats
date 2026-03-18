@@ -3,9 +3,38 @@ import { Database } from 'bun:sqlite';
 export let db: Database;
 
 const logQuery = (sql: string, duration: number, params?: any) => {
+    // Update performance metrics
+    stats.totalQueries++;
+    stats.totalDuration += duration;
+    if (duration > stats.slowestDuration) {
+        stats.slowestDuration = duration;
+        stats.slowestQuery = sql;
+    }
+    
+    // Keep last 10 queries
+    stats.lastQueries.unshift({ 
+        sql: sql.replace(/\s+/g, ' ').trim(), 
+        duration, 
+        timestamp: new Date().toISOString() 
+    });
+    if (stats.lastQueries.length > 10) stats.lastQueries.pop();
+
     const cleanSql = sql.replace(/\s+/g, ' ').trim();
     console.log(`[DB] ${cleanSql} ${params ? `| Params: ${JSON.stringify(params)}` : ''} (${duration.toFixed(2)}ms)`);
 };
+
+const stats = {
+    totalQueries: 0,
+    totalDuration: 0,
+    slowestQuery: '',
+    slowestDuration: 0,
+    lastQueries: [] as { sql: string, duration: number, timestamp: string }[]
+};
+
+export const getQueryStats = () => ({
+    ...stats,
+    avgDuration: stats.totalQueries > 0 ? stats.totalDuration / stats.totalQueries : 0
+});
 
 // Simple wrapper to log query execution
 const wrapDatabase = (database: any): Database => {

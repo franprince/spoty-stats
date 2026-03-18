@@ -318,3 +318,18 @@ export const useRefreshDashboardStats = (token: string, tzOffset: string) => {
         }
     });
 };
+
+export const useSystemStatus = (token: string) => {
+    return useQuery({
+        queryKey: ['system-status', token],
+        queryFn: async () => {
+            const res = await fetch('/api/admin/status', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch system status');
+            return res.json();
+        },
+        refetchInterval: 5000, // Refresh every 5 seconds for "live" feel
+        enabled: !!token,
+    });
+};

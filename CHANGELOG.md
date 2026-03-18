@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.1] - 2026-03-18
+### Added
+- **System Status Dashboard**: Integrated a real-time monitoring section into the User Profile.
+- **Worker Observability**: Added visual "RUNNING/IDLE" indicators for Recent Activity Sync and Metadata Enrichment pipelines.
+- **Enrichment Queue Metrics**: Real-time tracking of pending, processing, and failed items in the metadata queue.
+- **Database Performance Stats**: Implemented SQL instrumentation to track total query counts, average latency, and a historical "activity spark" showing the last 10 queries.
+- **System Status API**: New `/api/admin/status` endpoint consolidating worker, queue, and database metrics.
+
+### Changed
+- **Profile UI**: Enhanced the Profile page with a new System Status category and modern glassmorphism aesthetics.
+
 ## [0.7.0] - 2026-03-18
 ### Added
 - **Persistent Enrichment Queue**: Introduced a database-backed queuing system for track, artist, and album enrichment.

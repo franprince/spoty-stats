@@ -64,7 +64,7 @@ const SPOTIFY_API = process.env.SPOTIFY_API_URL || 'https://api.spotify.com/v1';
 
 let rateLimitResetTime = 0;
 
-async function fetchWithRetry(url: string, options: any, retries = 3): Promise<Response> {
+async function fetchWithRetry(url: string, options: any, retries = 3, attempt = 0): Promise<Response> {
     const now = Date.now();
     if (rateLimitResetTime > now) {
         const waitMs = rateLimitResetTime - now;
@@ -82,16 +82,18 @@ async function fetchWithRetry(url: string, options: any, retries = 3): Promise<R
             
             if (retries > 0) {
                 await new Promise(r => setTimeout(r, retryAfter * 1000 + 1000));
-                return fetchWithRetry(url, options, retries - 1);
+                return fetchWithRetry(url, options, retries - 1, attempt + 1);
             }
         }
         
         return res;
     } catch (e) {
         if (retries > 0) {
-            console.error(`[FETCH] Error: ${e}. Retrying... (${retries} left)`);
-            await new Promise(r => setTimeout(r, 1000));
-            return fetchWithRetry(url, options, retries - 1);
+            // Exponential backoff: 1s, 2s, 4s … capped at 30s
+            const backoffMs = Math.min(1000 * Math.pow(2, attempt), 30_000);
+            console.error(`[FETCH] Error: ${e}. Retry in ${backoffMs}ms (${retries} left)`);
+            await new Promise(r => setTimeout(r, backoffMs));
+            return fetchWithRetry(url, options, retries - 1, attempt + 1);
         }
         throw e;
     }
@@ -171,6 +173,13 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
             const res = await fetchWithRetry(`${SPOTIFY_API}/artists?ids=${trulyMissing.join(',')}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
+
+            if (res.status === 401) {
+                // Token expired mid-enrichment — abort cleanly so the caller can signal re-auth
+                console.error('[ENRICH] 401 Unauthorized: token expired. Aborting artist batch.');
+                failedCount = trulyMissing.length;
+                return { results, fetched, cached: cachedCount, failed: failedCount, tokenExpired: true };
+            }
 
             if (res.ok) {
                 const data = await res.json();
@@ -604,9 +613,10 @@ coolifyServe({
                         db.query("INSERT OR REPLACE INTO user_settings (key, value) VALUES ('last_sync', ?)").run(now);
                         
                         const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
-                        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+                        // Use 1-hour gate so newly-heard artists get enriched quickly after a sync
+                        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
-                        if (!lastMetaSync || lastMetaSync.value < oneDayAgo) {
+                        if (!lastMetaSync || lastMetaSync.value < oneHourAgo) {
                             console.log('[SYNC] Triggering metadata enrichment sync...');
                             await syncTopItems(t);
                             db.query("INSERT OR REPLACE INTO user_settings (key, value) VALUES ('last_metadata_sync', ?)").run(now);
@@ -845,8 +855,9 @@ coolifyServe({
 
                 const token = req.headers.get('Authorization')?.replace('Bearer ', '');
                 
-                // Only enrich if forced, or if we have NO record of this artist at all
-                if ((forceRefresh || !artistInfo) && token && resolvedId && !resolvedId.startsWith('local:')) {
+                // Enrich if: forced refresh, no DB record at all, or record exists but image is still missing
+                const needsEnrichment = forceRefresh || !artistInfo || (!artistInfo.image && !artistInfo.not_found);
+                if (needsEnrichment && token && resolvedId && !resolvedId.startsWith('local:')) {
                     await enrichArtist(resolvedId, token, forceRefresh);
                     artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: resolvedId }) as any;
                 }

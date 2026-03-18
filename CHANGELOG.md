@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.7] - 2026-03-17
+### Changed
+- **Metadata-sync gate:** Lowered the post-sync enrichment gate from 24 hours to 1 hour, so newly-heard artists receive images/genres much sooner after a sync.
+
+### Fixed
+- **Lazy enrichment on artist page:** The `/api/artist-stats` handler now also triggers enrichment when an artist record exists but its `image` is `NULL`, not just when the row is entirely missing.
+- **Exponential backoff:** `fetchWithRetry` now uses proper exponential backoff (1 s → 2 s → 4 s, capped at 30 s) for transient network errors instead of a flat 1 s delay.
+- **401 abort:** `enrichArtistsBatch` now detects a `401 Unauthorized` response, aborts cleanly, and propagates a `tokenExpired` flag instead of silently recording all artists as failed.
+
 ## [0.6.6] - 2026-03-17
 ### Fixed
 - Resolved token redundancy in `/api/sync` and `/api/stats/enrich-metadata` by prioritizing the `Authorization` header and removing body tokens.

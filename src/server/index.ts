@@ -518,6 +518,12 @@ async function runMetadataEnrichment(token: string) {
                 console.log(`[ENRICH] Processing ${withUri.length} tracks via playlist strategy...`);
                 const res = await enrichTracksViaPlaylist(withUri.map(t => t.uri), userRow.id, token);
                 
+                if (res.error) {
+                    db.query(`INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)`).run('last_enrichment_error', res.error);
+                } else {
+                    db.query(`DELETE FROM user_settings WHERE key = 'last_enrichment_error'`).run();
+                }
+
                 const succeededIds = res.tracks.map((t: any) => t.id);
                 const failedIds = withUri.filter(t => !succeededIds.includes(t.id)).map(t => t.id);
 
@@ -770,12 +776,14 @@ coolifyServe({
                 
                 const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
                 const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
+                const lastError = db.query("SELECT value FROM user_settings WHERE key = 'last_enrichment_error'").get() as { value: string } | null;
                 
                 return jsonResponse({
                     workers: {
                         syncing: isSyncing,
                         enriching: isEnriching
                     },
+                    last_error: lastError?.value || null,
                     queue: getQueueStats(),
                     database: getQueryStats(),
                     timestamps: {

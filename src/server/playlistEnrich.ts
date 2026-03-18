@@ -40,6 +40,7 @@ interface PlaylistEnrichResult {
     albums: any[];
     artistIds: string[];
     failedUris: string[];
+    error?: string;
 }
 
 /**
@@ -74,7 +75,10 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
             })
         });
 
-        if (!createRes.ok) throw new Error(`Failed to create temp playlist: ${createRes.status}`);
+        if (!createRes.ok) {
+            const errorBody = await createRes.text();
+            throw new Error(`Step 1 (Create Playlist) failed [${createRes.status}]: ${errorBody}`);
+        }
         const playlist = await createRes.json();
         playlistId = playlist.id;
 
@@ -92,7 +96,10 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
             body: JSON.stringify({ uris: trackUris })
         });
 
-        if (!populateRes.ok) throw new Error(`Failed to populate temp playlist: ${populateRes.status}`);
+        if (!populateRes.ok) {
+            const errorBody = await populateRes.text();
+            throw new Error(`Step 2 (Populate Playlist) failed [${populateRes.status}]: ${errorBody}`);
+        }
 
         // Wait 3 seconds to ensure tracks are available for extraction
         await new Promise(r => setTimeout(r, 3000));
@@ -102,7 +109,10 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
             headers: { 'Authorization': `Bearer ${token}` }
         });
 
-        if (!extractRes.ok) throw new Error(`Failed to extract tracks from playlist: ${extractRes.status}`);
+        if (!extractRes.ok) {
+            const errorBody = await extractRes.text();
+            throw new Error(`Step 3 (Extract Tracks) failed [${extractRes.status}]: ${errorBody}`);
+        }
         const data = await extractRes.json();
 
         // Map and flatten response
@@ -146,9 +156,10 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
 
         result.artistIds = Array.from(artistsSet);
 
-    } catch (error) {
+    } catch (error: any) {
         console.error(`[PLAYLIST-ENRICH] Error:`, error);
         result.failedUris = trackUris;
+        result.error = error.message || String(error);
     } finally {
         // 4. Cleanup: Unfollow/Delete the temporary playlist
         if (playlistId) {

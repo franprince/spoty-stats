@@ -267,6 +267,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
                                                 <span>Last Activity Sync</span>
                                                 <span>{status?.timestamps.last_sync ? new Date(status.timestamps.last_sync).toLocaleString([], { hour: '2-digit', minute: '2-digit' }) : 'Never'}</span>
                                             </div>
+                                            {status?.last_error && (
+                                                <div className="mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 flex flex-col gap-1.5">
+                                                    <div className="flex items-center gap-2 text-red-500">
+                                                        <Shield size={12} strokeWidth={3} />
+                                                        <span className="text-[10px] font-black uppercase tracking-widest italic">Pipeline Warning</span>
+                                                    </div>
+                                                    <p className="text-[10px] font-bold text-red-500/80 leading-relaxed italic break-words">
+                                                        {status.last_error}
+                                                    </p>
+                                                    <p className="text-[8px] font-bold text-red-500/40 uppercase tracking-tighter">
+                                                        The pipeline will auto-retry the next batch.
+                                                    </p>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
 

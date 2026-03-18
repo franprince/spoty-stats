@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.3] - 2026-03-18
+### Added
+- **Enrichment Error Visibility**: Enhanced the metadata enrichment pipeline to provide granular visibility into failures. If a playlist-based enrichment step fails, the specific phase (Create, Populate, Extract) and the exact Spotify API error response are now captured.
+- **Status Panel Diagnostics**: Updated the System Status dashboard in the User Profile to display active enrichment warnings, ensuring users can diagnose token or permission issues immediately.
+
 ## [0.7.2] - 2026-03-18
 ### Fixed
 - **Database Performance Leak**: Fixed an infinite loop/memory leak in the SQL query logger wrapper (`src/server/db.ts`). The `bun:sqlite` prepared statement cache was causing the same statement object to be wrapped in logging closures repeatedly, exponentially degrading performance on subsequent executions. Added an `_is_wrapped` guard to prevent redundant wrapping.

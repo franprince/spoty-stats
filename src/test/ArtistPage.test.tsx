@@ -10,7 +10,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 // Mock the hooks
 vi.mock('../hooks/useSpotifyData', () => ({
-    useArtist: () => ({
+    useArtistData: () => ({
         data: {
             total_plays: 100,
             total_ms: 300000,
@@ -22,13 +22,9 @@ vi.mock('../hooks/useSpotifyData', () => ({
                 image: 'old-image.jpg',
                 popularity: 50,
                 followers: 1000,
-                genres: '["pop"]'
+                genres: ['pop']
             }
         },
-        isLoading: false
-    }),
-    useArtistAlbums: () => ({
-        data: [],
         isLoading: false
     })
 }));

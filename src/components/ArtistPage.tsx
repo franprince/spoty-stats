@@ -2,8 +2,7 @@ import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowLeft, ChevronLeft, ChevronRight, Music, Clock, Calendar, BarChart3, History, RefreshCcw } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useArtistAlbums, useArtist } from '../hooks/useSpotifyData';
-import { useArtistLocalStats } from '../hooks/useHistoricalStats';
+import { useArtistData } from '../hooks/useSpotifyData';
 import { useQueryClient } from '@tanstack/react-query';
 
 interface ArtistPageProps {
@@ -24,19 +23,6 @@ interface SpotifyArtist {
     genres: string[];
 }
 
-interface LocalStats {
-    total_plays: number;
-    total_ms: number;
-    first_played: string | null;
-    last_played: string | null;
-    top_tracks: {
-        track_id: string;
-        track_name: string;
-        album_image: string;
-        play_count: number;
-    }[];
-}
-
 interface SpotifyAlbum {
     id: string;
     name: string;
@@ -51,18 +37,19 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
     const albumsScrollRef = useRef<HTMLDivElement>(null);
     const [isRefreshing, setIsRefreshing] = React.useState(false);
 
+    const { data: artistData, isLoading: loadingArtist } = useArtistData(token, id || '');
+
+    // Compatibility mappings for existing UI
+    const artist = artistData?.artist as SpotifyArtist | undefined;
+    const localStats = artistData;
+    const albums = { items: artistData?.albums || [] } as { items: SpotifyAlbum[] };
+
     const handleScroll = (ref: React.RefObject<HTMLDivElement | null>, direction: 'left' | 'right') => {
         if (ref.current) {
             const scrollAmount = direction === 'left' ? -400 : 400;
             ref.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
         }
     };
-
-    const { data: artist, isLoading: loadingArtist } = useArtist(token, id || '') as { data: SpotifyArtist | undefined, isLoading: boolean };
-
-    const artistName = artist?.name || '';
-    const { data: localStats, isLoading: loadingStats } = useArtistLocalStats(token, id, artistName) as { data: LocalStats | undefined, isLoading: boolean };
-    const { data: albums } = useArtistAlbums(token, id || '') as { data: { items: SpotifyAlbum[] } | undefined };
 
     const handleForceRefresh = async () => {
         if (!id || isRefreshing) return;
@@ -72,11 +59,8 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (res.ok) {
-                // Invalidate all queries related to this artist
-                await queryClient.invalidateQueries({ queryKey: ['artist', token, id] });
-                await queryClient.invalidateQueries({ queryKey: ['artist-top-tracks', token, id] });
-                await queryClient.invalidateQueries({ queryKey: ['artist-albums', token, id] });
-                await queryClient.invalidateQueries({ queryKey: ['artist-local-stats', token, id] });
+                // Invalidate the unified query
+                await queryClient.invalidateQueries({ queryKey: ['artist-data', token, id] });
             }
         } catch (e) {
             console.error('Failed to refresh artist data:', e);
@@ -168,14 +152,14 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                             <div className="glass-card p-6 flex flex-col gap-2 bg-[#1db954]/5 border-[#1db954]/20">
                                 <BarChart3 size={20} className="text-[#1db954]" />
                                 <div className="text-3xl font-black text-white leading-none mt-2">
-                                    {loadingStats ? '...' : (localStats?.total_plays ? `${localStats.total_plays} times` : '0 times')}
+                                    {localStats?.total_plays ? `${localStats.total_plays} times` : '0 times'}
                                 </div>
                                 <div className="text-[10px] font-black text-[#1db954] uppercase tracking-widest italic">Stream Count</div>
                             </div>
                             <div className="glass-card p-6 flex flex-col gap-2 bg-[#1db954]/5 border-[#1db954]/20">
                                 <Clock size={20} className="text-[#1db954]" />
                                 <div className="text-3xl font-black text-white leading-none mt-2">
-                                    {loadingStats ? '...' : (() => {
+                                    {(() => {
                                         const ms = localStats?.total_ms || 0;
                                         const totalMinutes = Math.floor(ms / 60000);
                                         const days = Math.floor(totalMinutes / (24 * 60));
@@ -243,7 +227,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                                     className="flex overflow-x-auto gap-6 pb-6 scroll-smooth no-scrollbar"
                                     style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                                 >
-                                    {(localStats?.top_tracks || []).map((track) => (
+                                    {(localStats?.top_tracks || []).map((track: any) => (
                                         <div key={track.track_id + track.track_name} className="flex flex-col gap-4 items-center min-w-[200px] max-w-[200px] group cursor-default">
                                             <div className="relative w-full aspect-square overflow-hidden rounded-2xl shadow-xl transition-transform duration-500 group-hover:scale-105">
                                                 <img 
@@ -287,7 +271,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ token }) => {
                                     className="flex overflow-x-auto gap-6 pb-6 scroll-smooth no-scrollbar"
                                     style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                                 >
-                                    {albums?.items?.map((album) => (
+                                    {albums.items.map((album) => (
                                         <div key={album.id} className="flex flex-col gap-4 items-center min-w-[200px] max-w-[200px] group cursor-default">
                                             <div className="relative w-full aspect-square overflow-hidden rounded-2xl shadow-xl transition-transform duration-500 group-hover:scale-105">
                                                 <img 

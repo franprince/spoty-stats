@@ -62,24 +62,6 @@ export const useSync = (token: string | null) => {
     return syncMutation;
 };
 
-export const useArtistLocalStats = (token: string, artistId?: string | null, artistName?: string | null) => {
-    return useQuery({
-        queryKey: ['artist-local-stats', token, artistId, artistName],
-        queryFn: async () => {
-            const params = new URLSearchParams();
-            if (artistId) params.append('id', artistId);
-            if (artistName) params.append('name', artistName);
-            
-            const result = await fetch(`/api/artist-stats?${params.toString()}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
-            if (!result.ok) throw new Error('Failed to fetch local artist stats');
-            return result.json();
-        },
-        staleTime: 300000, // 5 minutes
-        enabled: !!token && (!!artistId || !!artistName),
-    });
-};
 
 
 

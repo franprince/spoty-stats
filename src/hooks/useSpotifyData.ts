@@ -89,55 +89,44 @@ export const useRecentlyPlayed = (token: string | null) => {
     });
 };
 
-export const useArtistTopTracks = (token: string | null, artistId: string | null, market: string | undefined) => {
-    // We already have top tracks in /api/artist-stats, but if specifically requested via hook:
+export const useArtistData = (token: string | null, artistId: string | null) => {
     return useQuery({
-        queryKey: ['artist-top-tracks', token, artistId, market],
+        queryKey: ['artist-data', token, artistId],
         queryFn: async () => {
             const res = await fetch(`${API_BASE}/artist-stats?id=${artistId}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
-            if (!res.ok) throw new Error('Failed to fetch local artist tracks');
+            if (!res.ok) throw new Error('Failed to fetch artist data');
             const data = await res.json();
-            return { tracks: data.top_tracks }; // Wrap in tracks key for compatibility
+            
+            // Map artist info to Spotify structure for compatibility
+            const artist = data.artist || {};
+            return {
+                ...data,
+                artist: {
+                    ...artist,
+                    images: artist.image ? [{ url: artist.image }] : [],
+                    followers: { total: artist.followers || 0 },
+                    genres: artist.genres ? JSON.parse(artist.genres) : []
+                }
+            };
         },
+        staleTime: 300000, // 5 minutes
         enabled: !!token && !!artistId,
     });
+};
+
+export const useArtistTopTracks = (token: string | null, artistId: string | null) => {
+    const { data } = useArtistData(token, artistId);
+    return { data: { tracks: data?.top_tracks || [] }, isLoading: false };
 };
 
 export const useArtist = (token: string | null, artistId: string | null) => {
-    return useQuery({
-        queryKey: ['artist', token, artistId],
-        queryFn: async () => {
-            const res = await fetch(`${API_BASE}/artist-stats?id=${artistId}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (!res.ok) throw new Error('Failed to fetch local artist');
-            const data = await res.json();
-            // Map artist info to Spotify structure
-            const artist = data.artist || {};
-            return {
-                ...artist,
-                images: artist.image ? [{ url: artist.image }] : [],
-                followers: { total: artist.followers || 0 },
-                genres: artist.genres ? JSON.parse(artist.genres) : []
-            };
-        },
-        enabled: !!token && !!artistId,
-    });
+    const { data, isLoading } = useArtistData(token, artistId);
+    return { data: data?.artist, isLoading };
 };
 
 export const useArtistAlbums = (token: string | null, artistId: string | null) => {
-    return useQuery({
-        queryKey: ['artist-albums', token, artistId],
-        queryFn: async () => {
-             const res = await fetch(`${API_BASE}/artist-stats?id=${artistId}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (!res.ok) throw new Error('Failed to fetch local artist albums');
-            const data = await res.json();
-            return { items: data.albums || [] };
-        },
-        enabled: !!token && !!artistId,
-    });
+    const { data } = useArtistData(token, artistId);
+    return { data: { items: data?.albums || [] }, isLoading: false };
 };

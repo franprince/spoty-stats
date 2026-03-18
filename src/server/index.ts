@@ -125,9 +125,12 @@ async function fetchWithCache(url: string, token: string, ttlSeconds: number) {
 
 
 export async function enrichArtistsBatch(ids: string[], token: string, force: boolean = false) {
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return { results: [], fetched: 0, cached: 0, failed: 0 };
     const now = new Date().toISOString();
     const results: any[] = [];
+    let fetched = 0;
+    let cachedCount = 0;
+    let failedCount = 0;
     
     const candidates = force ? ids : ids.filter(id => {
         const cached = db.query(`SELECT last_sync_at, not_found FROM artists WHERE id = ?`).get(id) as { last_sync_at: string, not_found: number } | undefined;
@@ -139,7 +142,7 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
         return true;
     });
 
-    if (candidates.length === 0) return [];
+    if (candidates.length === 0) return { results: [], fetched: 0, cached: 0, failed: 0 };
 
     const trulyMissing: string[] = [];
     const foundIds = new Set();
@@ -151,10 +154,11 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
         if (cached && !force) {
             const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
             const age = (Date.now() - new Date(updatedAtStr).getTime()) / 1000;
-            if (age < 86400) { // 24 hours
+            if (age < 86400) { 
                 const artist = JSON.parse(cached.value);
                 results.push(artist);
                 foundIds.add(id);
+                cachedCount++;
                 continue;
             }
         }
@@ -174,11 +178,15 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
                     if (!artist) continue;
                     results.push(artist);
                     foundIds.add(artist.id);
+                    fetched++;
                     db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`).run(`spotify:artist:${artist.id}`, JSON.stringify(artist));
                 }
+            } else {
+                failedCount = trulyMissing.length;
             }
         } catch (e) {
             console.error(`[ENRICH] Batch artists failed:`, e);
+            failedCount = trulyMissing.length;
         }
     }
 
@@ -224,13 +232,16 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
         })();
     }
 
-    return results;
+    return { results, fetched, cached: cachedCount, failed: failedCount };
 }
 
 export async function enrichTracksBatch(ids: string[], token: string, force: boolean = false) {
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return { results: [], fetched: 0, cached: 0, failed: 0 };
     const now = new Date().toISOString();
     const results: any[] = [];
+    let fetched = 0;
+    let cachedCount = 0;
+    let failedCount = 0;
     
     const candidates = force ? ids : ids.filter(id => {
         const cached = db.query(`SELECT last_sync_at, not_found FROM tracks WHERE id = ?`).get(id) as { last_sync_at: string, not_found: number } | undefined;
@@ -242,7 +253,7 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
         return true;
     });
 
-    if (candidates.length === 0) return [];
+    if (candidates.length === 0) return { results: [], fetched: 0, cached: 0, failed: 0 };
 
     const trulyMissing: string[] = [];
     const foundIds = new Set();
@@ -258,6 +269,7 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
                 const track = JSON.parse(cached.value);
                 results.push(track);
                 foundIds.add(id);
+                cachedCount++;
                 continue;
             }
         }
@@ -277,11 +289,15 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
                     if (!track) continue;
                     results.push(track);
                     foundIds.add(track.id);
+                    fetched++;
                     db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`).run(`spotify:track:${track.id}`, JSON.stringify(track));
                 }
+            } else {
+                failedCount = trulyMissing.length;
             }
         } catch (e) {
             console.error(`[ENRICH] Batch tracks failed:`, e);
+            failedCount = trulyMissing.length;
         }
     }
 
@@ -335,13 +351,16 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
             }
         })();
     }
-    return results;
+    return { results, fetched, cached: cachedCount, failed: failedCount };
 }
 
 export async function enrichAlbumsBatch(ids: string[], token: string, force: boolean = false) {
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return { results: [], fetched: 0, cached: 0, failed: 0 };
     const now = new Date().toISOString();
     const results: any[] = [];
+    let fetched = 0;
+    let cachedCount = 0;
+    let failedCount = 0;
     
     const candidates = force ? ids : ids.filter(id => {
         const cached = db.query(`SELECT last_sync_at, not_found FROM albums WHERE id = ?`).get(id) as { last_sync_at: string, not_found: number } | undefined;
@@ -353,29 +372,28 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
         return true;
     });
 
-    if (candidates.length === 0) return [];
+    if (candidates.length === 0) return { results: [], fetched: 0, cached: 0, failed: 0 };
 
     const trulyMissing: string[] = [];
     const foundIds = new Set();
 
-    db.transaction(() => {
-        for (const id of candidates) {
-            const cacheKey = `spotify:album:${id}`;
-            const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(cacheKey) as { value: string, updated_at: string } | undefined;
-            
-            if (cached && !force) {
-                const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
-                const age = (Date.now() - new Date(updatedAtStr).getTime()) / 1000;
-                if (age < 86400) { // 24 hours
-                    const album = JSON.parse(cached.value);
-                    results.push(album);
-                    foundIds.add(id);
-                    continue;
-                }
+    for (const id of candidates) {
+        const cacheKey = `spotify:album:${id}`;
+        const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(cacheKey) as { value: string, updated_at: string } | undefined;
+        
+        if (cached && !force) {
+            const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
+            const age = (Date.now() - new Date(updatedAtStr).getTime()) / 1000;
+            if (age < 86400) { // 24 hours
+                const album = JSON.parse(cached.value);
+                results.push(album);
+                foundIds.add(id);
+                cachedCount++;
+                continue;
             }
-            trulyMissing.push(id);
         }
-    })();
+        trulyMissing.push(id);
+    }
 
     if (trulyMissing.length > 0) {
         console.log(`[ENRICH] Batch fetching ${trulyMissing.length} albums from Spotify...${force ? ' (FORCED)' : ''}`);
@@ -390,11 +408,15 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
                     if (!album) continue;
                     results.push(album);
                     foundIds.add(album.id);
+                    fetched++;
                     db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`).run(`spotify:album:${album.id}`, JSON.stringify(album));
                 }
+            } else {
+                failedCount = trulyMissing.length;
             }
         } catch (e) {
             console.error(`[ENRICH] Batch albums failed:`, e);
+            failedCount = trulyMissing.length;
         }
     }
 
@@ -420,19 +442,25 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
             }
         })();
     }
-    return results;
+    return { results, fetched, cached: cachedCount, failed: failedCount };
 }
 
 async function enrichArtist(artistId: string, token: string, force: boolean = false) {
-    const results = await enrichArtistsBatch([artistId], token, force);
+    const { results } = await enrichArtistsBatch([artistId], token, force);
     return results.length > 0 ? results[0] : null;
 }
 
 
 async function runMetadataEnrichment(token: string) {
-    if (isEnriching) return;
+    if (isEnriching) return null;
     isEnriching = true;
-    console.log('[ENRICH] Starting background metadata enrichment...');
+    console.log('[ENRICH] Starting metadata enrichment...');
+
+    const stats = {
+        tracks: { total: 0, fetched: 0, cached: 0, failed: 0 },
+        artists: { total: 0, fetched: 0, cached: 0, failed: 0 },
+        albums: { total: 0, fetched: 0, cached: 0, failed: 0 }
+    };
 
     try {
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -447,9 +475,13 @@ async function runMetadataEnrichment(token: string) {
             LIMIT 500
         `).all(oneDayAgo) as { track_id: string }[];
         
+        stats.tracks.total = missingTracks.length;
         for (let i = 0; i < missingTracks.length; i += batchSize) {
             const batch = missingTracks.slice(i, i + batchSize).map(m => m.track_id);
-            await enrichTracksBatch(batch, token);
+            const res = await enrichTracksBatch(batch, token);
+            stats.tracks.fetched += res.fetched;
+            stats.tracks.cached += res.cached;
+            stats.tracks.failed += res.failed;
         }
 
         // 2. Enrich Artists
@@ -461,9 +493,13 @@ async function runMetadataEnrichment(token: string) {
             LIMIT 500
         `).all(oneDayAgo) as { id: string }[];
 
+        stats.artists.total = missingArtists.length;
         for (let i = 0; i < missingArtists.length; i += batchSize) {
             const batch = missingArtists.slice(i, i + batchSize).map(m => m.id);
-            await enrichArtistsBatch(batch, token);
+            const res = await enrichArtistsBatch(batch, token);
+            stats.artists.fetched += res.fetched;
+            stats.artists.cached += res.cached;
+            stats.artists.failed += res.failed;
         }
 
         // 3. Enrich Albums
@@ -475,13 +511,19 @@ async function runMetadataEnrichment(token: string) {
             LIMIT 500
         `).all(oneDayAgo) as { album_id: string }[];
 
+        stats.albums.total = missingAlbums.length;
         for (let i = 0; i < missingAlbums.length; i += batchSize) {
             const batch = missingAlbums.slice(i, i + batchSize).map(m => m.album_id);
-            await enrichAlbumsBatch(batch, token);
+            const res = await enrichAlbumsBatch(batch, token);
+            stats.albums.fetched += res.fetched;
+            stats.albums.cached += res.cached;
+            stats.albums.failed += res.failed;
         }
-        console.log('[ENRICH] Background enrichment completed.');
+        console.log('[ENRICH] Enrichment completed.', stats);
+        return stats;
     } catch (e) {
-        console.error('[ENRICH] Background enrichment failed:', e);
+        console.error('[ENRICH] Enrichment failed:', e);
+        return stats;
     } finally {
         isEnriching = false;
     }
@@ -587,8 +629,9 @@ coolifyServe({
                 const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
                 if (!token) return jsonResponse({ error: 'Missing token' }, 400);
 
-                runMetadataEnrichment(token);
-                return jsonResponse({ message: `Enrichment started in background.` });
+                const stats = await runMetadataEnrichment(token);
+                if (!stats) return jsonResponse({ message: 'Enrichment already in progress', status: 'busy' }, 409);
+                return jsonResponse({ message: `Enrichment completed.`, stats });
             }
 
             if (pathname === '/api/import' && req.method === 'POST') {

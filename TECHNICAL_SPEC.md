@@ -28,7 +28,7 @@
 - SQLite database stored at `data/spoty.db`.
 - WAL (Write-Ahead Logging) mode enabled for concurrency.
 - Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`, `users`, `enrichment_queue`.
-- **Query Performance Instrumentation**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency. Tracks aggregate statistics (total queries, avg latency, slowest query) and maintains a rolling cache of the last 10 queries for real-time visualization.
+- **Query Performance Instrumentation**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency. Tracks aggregate statistics (total queries, avg latency, slowest query) and maintains a rolling cache of the last 10 queries for real-time visualization. Includes an `_is_wrapped` guard to prevent memory and performance leaks when re-fetching cached prepared statements.
 - **Worker Status Tracking**: Exposes internal state flags (`isSyncing`, `isEnriching`) via dedicated helper functions for system-wide status reporting.
 
 ### 3. Frontend Architecture

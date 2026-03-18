@@ -46,6 +46,10 @@ const wrapDatabase = (database: any): Database => {
 
     database.query = (sql: string) => {
         const stmt = originalQuery(sql);
+        
+        if (stmt._is_wrapped) return stmt;
+        stmt._is_wrapped = true;
+
         const originalAll = stmt.all.bind(stmt);
         const originalGet = stmt.get.bind(stmt);
         const originalRunStmt = stmt.run.bind(stmt);

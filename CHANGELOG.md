@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.7.2] - 2026-03-18
+### Fixed
+- **Database Performance Leak**: Fixed an infinite loop/memory leak in the SQL query logger wrapper (`src/server/db.ts`). The `bun:sqlite` prepared statement cache was causing the same statement object to be wrapped in logging closures repeatedly, exponentially degrading performance on subsequent executions. Added an `_is_wrapped` guard to prevent redundant wrapping.
 ## [0.7.1] - 2026-03-18
 ### Added
 - **System Status Dashboard**: Integrated a real-time monitoring section into the User Profile.

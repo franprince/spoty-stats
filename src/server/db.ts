@@ -343,6 +343,28 @@ export const initDb = () => {
         )
     `);
 
+    // Persistent enrichment queue: records exactly which IDs need fetching
+    // and tracks their processing state across runs.
+    db.run(`
+        CREATE TABLE IF NOT EXISTS enrichment_queue (
+            entity_type  TEXT NOT NULL CHECK(entity_type IN ('track', 'artist', 'album')),
+            entity_id    TEXT NOT NULL,
+            uri          TEXT,
+            status       TEXT NOT NULL DEFAULT 'pending'
+                             CHECK(status IN ('pending', 'processing', 'done', 'failed')),
+            attempts     INTEGER NOT NULL DEFAULT 0,
+            enqueued_at  TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+            updated_at   TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+            PRIMARY KEY (entity_type, entity_id)
+        )
+    `);
+
+    // Covering index: batch-pull queries always filter on (status, entity_type)
+    db.run(`
+        CREATE INDEX IF NOT EXISTS idx_enrichment_queue_status
+            ON enrichment_queue (status, entity_type)
+    `);
+
     console.log(`Database initialized at ${dbPath}`);
 };
 
@@ -367,6 +389,7 @@ export const resetDb = () => {
     db.run("DROP TABLE IF EXISTS users");
     db.run("DROP TABLE IF EXISTS user_top_artists");
     db.run("DROP TABLE IF EXISTS user_top_tracks");
+    db.run("DROP TABLE IF EXISTS enrichment_queue");
     
     // Re-initialize
     const dbPath = process.env.DB_PATH || 'data/spoty.db';
@@ -532,6 +555,25 @@ export const resetDb = () => {
             raw_json TEXT,
             updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
         )
+    `);
+
+    db.run(`
+        CREATE TABLE enrichment_queue (
+            entity_type  TEXT NOT NULL CHECK(entity_type IN ('track', 'artist', 'album')),
+            entity_id    TEXT NOT NULL,
+            uri          TEXT,
+            status       TEXT NOT NULL DEFAULT 'pending'
+                             CHECK(status IN ('pending', 'processing', 'done', 'failed')),
+            attempts     INTEGER NOT NULL DEFAULT 0,
+            enqueued_at  TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+            updated_at   TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+            PRIMARY KEY (entity_type, entity_id)
+        )
+    `);
+
+    db.run(`
+        CREATE INDEX idx_enrichment_queue_status
+            ON enrichment_queue (status, entity_type)
     `);
 
     console.log('[DB] Database reset complete.');

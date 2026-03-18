@@ -34,6 +34,7 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Daily Caching**: Top tracks and artists are cached for 24 hours to prevent Spotify API rate limiting.
 - **Local Fallback**: If the Spotify API is unavailable or rate-limited, the system maintains functionality by calculating top items from the local database.
 - **Optimized Batch Enrichment**: Uses temporary private playlists to fetch full metadata for up to 50 tracks in a single batch, reducing API quota usage by ~94% compared to individual item fetching.
+- **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks to ensure resilience against crashes or rate-limits.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.
 
 ### 7. Security & Privacy

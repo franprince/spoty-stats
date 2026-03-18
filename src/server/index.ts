@@ -4,6 +4,13 @@ import { initDb, db } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 import { enrichTracksViaPlaylist } from './playlistEnrich';
+import { 
+    detectAndEnqueue, 
+    claimNextBatch, 
+    markDone, 
+    markFailed, 
+    getQueueStats 
+} from './enrichmentQueue';
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
 
@@ -464,7 +471,7 @@ async function enrichArtist(artistId: string, token: string, force: boolean = fa
 async function runMetadataEnrichment(token: string) {
     if (isEnriching) return null;
     isEnriching = true;
-    console.log('[ENRICH] Starting metadata enrichment...');
+    console.log('[ENRICH] Starting metadata enrichment pipeline...');
 
     const stats = {
         tracks: { total: 0, fetched: 0, cached: 0, failed: 0 },
@@ -473,167 +480,168 @@ async function runMetadataEnrichment(token: string) {
     };
 
     try {
-        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const batchSize = 50;
+        // --- PHASE 1: DETECTION ---
+        const detected = detectAndEnqueue();
+        console.log(`[ENRICH] Detection complete. Enqueued: ${JSON.stringify(detected)}`);
 
-        // Collect unique artist IDs for the next stage
+        // --- PHASE 2: TRACKS ---
+        const userRow = db.query(`SELECT id FROM users LIMIT 1`).get() as { id: string } | null;
+        const now = new Date().toISOString();
+        
+        // Use a Set to track artists we need to enrich later
         const artistIdsToEnrich = new Set<string>();
-        // 1. Enrich Tracks
-        const missingTracksWithUri = db.query(`
-            SELECT id, uri FROM tracks 
-            WHERE (album_image IS NULL OR album_image = '') 
-            AND not_found = 0 
-            AND uri IS NOT NULL AND uri != '' AND is_local = 0
-            AND (last_sync_at IS NULL OR last_sync_at < ?)
-            LIMIT 500
-        `).all(oneDayAgo) as { id: string, uri: string }[];
 
-        // Priority B: Tracks WITHOUT URIs (fallback to standard batching)
-        const missingTracksFallback = db.query(`
-            SELECT id FROM tracks 
-            WHERE (album_image IS NULL OR album_image = '') 
-            AND not_found = 0 
-            AND (uri IS NULL OR uri = '' OR is_local = 1)
-            AND (last_sync_at IS NULL OR last_sync_at < ?)
-            LIMIT 100
-        `).all(oneDayAgo) as { id: string }[];
+        let trackBatch = claimNextBatch('track');
+        while (trackBatch.ids.length > 0) {
+            const batchSize = trackBatch.ids.length;
+            stats.tracks.total += batchSize;
 
-        stats.tracks.total = missingTracksWithUri.length + missingTracksFallback.length;
+            // Strategy selection: use playlist strategy for anything with a URI if we have a user
+            const withUri: { id: string, uri: string }[] = [];
+            const withoutUri: string[] = [];
 
-        // Process optimized batching (Playlist-based)
-        if (missingTracksWithUri.length > 0) {
-            const userRow = db.query(`SELECT id FROM users LIMIT 1`).get() as { id: string } | null;
-            if (userRow) {
-                console.log(`[ENRICH] User ${userRow.id} found. Processing ${missingTracksWithUri.length} tracks via playlist strategy...`);
-                for (let i = 0; i < missingTracksWithUri.length; i += batchSize) {
-                    const chunk = missingTracksWithUri.slice(i, i + batchSize);
-                    const uris = chunk.map(t => t.uri);
-                    console.log(`[ENRICH] Batch ${i/batchSize + 1}: ${uris.length} tracks...`);
-                    const res = await enrichTracksViaPlaylist(uris, userRow.id, token);
-                    console.log(`[ENRICH] Batch ${i/batchSize + 1} res: ${res.tracks.length} tracks, ${res.albums.length} albums fetched.`);
-                    
-                    if (res.tracks.length > 0) {
-                        db.transaction(() => {
-                            for (const track of res.tracks) {
-                                db.query(`UPDATE tracks SET 
-                                    album_image = COALESCE($image, album_image), 
-                                    album_id = COALESCE($album_id, album_id), 
-                                    album_name = COALESCE($album_name, album_name), 
-                                    artist_names = COALESCE($artist_names, artist_names),
-                                    artist_ids = COALESCE($artist_ids, artist_ids),
-                                    popularity = $popularity,
-                                    release_date = COALESCE($release_date, release_date),
-                                    track_number = COALESCE($track_number, track_number),
-                                    disc_number = COALESCE($disc_number, disc_number),
-                                    explicit = COALESCE($explicit, explicit),
-                                    uri = COALESCE($uri, uri),
-                                    raw_json = $raw_json,
-                                    last_sync_at = $now,
-                                    not_found = 0
-                                    WHERE id = $id`).run({
-                                        $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids,
-                                        $popularity: track.popularity, $release_date: track.release_date, $track_number: track.track_number,
-                                        $disc_number: track.disc_number, $explicit: track.explicit, $uri: track.uri,
-                                        $raw_json: track.raw_json, $now: new Date().toISOString(), $id: track.id
-                                    });
-
-                                // Always cache the individual track object for future fetchWithCache hits
-                                db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
-                                    .run(`${SPOTIFY_API}/tracks/${track.id}`, track.raw_json);
-
-                                db.query(`UPDATE play_history SET 
-                                    album_image = COALESCE(album_image, $image), 
-                                    album_id = COALESCE(album_id, $album_id), 
-                                    album_name = COALESCE(album_name, $album_name),
-                                    artist_names = COALESCE(artist_names, $artist_names),
-                                    artist_ids = COALESCE(artist_ids, $artist_ids)
-                                    WHERE track_id = $id`).run({
-                                        $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids, $id: track.id
-                                    });
-                            }
-                        })();
-                        
-                        for (const album of res.albums) {
-                            db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(
-                                album.id, album.name, album.image, new Date().toISOString(), album.raw_json
-                            );
-
-                            // Always cache the individual album object for future fetchWithCache hits
-                            db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
-                                .run(`${SPOTIFY_API}/albums/${album.id}`, album.raw_json);
-                        }
-                        
-                        for (const artistId of res.artistIds) {
-                            artistIdsToEnrich.add(artistId);
-                        }
-
-                        stats.tracks.fetched += res.tracks.length;
-                        stats.albums.fetched += res.albums.length;
-                    }
-                    stats.tracks.failed += (uris.length - res.tracks.length);
-                }
-            } else {
-                console.warn('[ENRICH] No user found in DB. Skipping playlist strategy fallback to standard batching.');
-                missingTracksFallback.push(...missingTracksWithUri.map(t => ({ id: t.id })));
+            for (let i = 0; i < batchSize; i++) {
+                const id = trackBatch.ids[i];
+                const uri = trackBatch.uris[i];
+                if (uri && userRow) withUri.push({ id, uri });
+                else withoutUri.push(id);
             }
-        }
 
-        // Process fallback batching
-        if (missingTracksFallback.length > 0) {
-            for (let i = 0; i < missingTracksFallback.length; i += batchSize) {
-                const batch = missingTracksFallback.slice(i, i + batchSize).map(m => m.id);
-                const res = await enrichTracksBatch(batch, token);
+            // Playlist Fetcher (Optimized)
+            if (withUri.length > 0 && userRow) {
+                console.log(`[ENRICH] Processing ${withUri.length} tracks via playlist strategy...`);
+                const res = await enrichTracksViaPlaylist(withUri.map(t => t.uri), userRow.id, token);
+                
+                const succeededIds = res.tracks.map((t: any) => t.id);
+                const failedIds = withUri.filter(t => !succeededIds.includes(t.id)).map(t => t.id);
+
+                db.transaction(() => {
+                    for (const track of res.tracks) {
+                        db.query(`UPDATE tracks SET 
+                            album_image = COALESCE($image, album_image), 
+                            album_id = COALESCE($album_id, album_id), 
+                            album_name = COALESCE($album_name, album_name), 
+                            artist_names = COALESCE($artist_names, artist_names),
+                            artist_ids = COALESCE($artist_ids, artist_ids),
+                            popularity = $popularity,
+                            release_date = COALESCE($release_date, release_date),
+                            track_number = COALESCE($track_number, track_number),
+                            disc_number = COALESCE($disc_number, disc_number),
+                            explicit = COALESCE($explicit, explicit),
+                            uri = COALESCE($uri, uri),
+                            raw_json = $raw_json,
+                            last_sync_at = $now,
+                            not_found = 0
+                            WHERE id = $id`).run({
+                                $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids,
+                                $popularity: track.popularity, $release_date: track.release_date, $track_number: track.track_number,
+                                $disc_number: track.disc_number, $explicit: track.explicit, $uri: track.uri,
+                                $raw_json: track.raw_json, $now: now, $id: track.id
+                            });
+
+                        db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
+                            .run(`${SPOTIFY_API}/tracks/${track.id}`, track.raw_json);
+
+                        db.query(`UPDATE play_history SET 
+                            album_image = COALESCE(album_image, $image), 
+                            album_id = COALESCE(album_id, $album_id), 
+                            album_name = COALESCE(album_name, $album_name),
+                            artist_names = COALESCE(artist_names, $artist_names),
+                            artist_ids = COALESCE(artist_ids, $artist_ids)
+                            WHERE track_id = $id`).run({
+                                $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids, $id: track.id
+                            });
+                    }
+
+                    for (const album of res.albums) {
+                        db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(
+                            album.id, album.name, album.image, now, album.raw_json
+                        );
+                        db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
+                            .run(`${SPOTIFY_API}/albums/${album.id}`, album.raw_json);
+                    }
+
+                    markDone('track', succeededIds);
+                    if (failedIds.length > 0) markFailed('track', failedIds);
+                })();
+
+                stats.tracks.fetched += succeededIds.length;
+                stats.tracks.failed += failedIds.length;
+                for (const aid of res.artistIds) artistIdsToEnrich.add(aid);
+            }
+
+            // Fallback Batch Fetcher
+            if (withoutUri.length > 0) {
+                console.log(`[ENRICH] Processing ${withoutUri.length} tracks via standard batch strategy...`);
+                const res = await enrichTracksBatch(withoutUri, token);
+                
+                db.transaction(() => {
+                    const succeededIds = res.results.map((t: any) => t.id);
+                    const failedIds = withoutUri.filter(id => !succeededIds.includes(id));
+                    markDone('track', succeededIds);
+                    if (failedIds.length > 0) markFailed('track', failedIds);
+                })();
+
                 stats.tracks.fetched += res.fetched;
                 stats.tracks.cached += res.cached;
                 stats.tracks.failed += res.failed;
             }
+
+            trackBatch = claimNextBatch('track');
         }
 
-        // 2. Enrich Artists
-        const missingArtists = db.query(`
-            SELECT id FROM artists 
-            WHERE (image IS NULL OR image = '') 
-            AND not_found = 0 
-            AND (last_sync_at IS NULL OR last_sync_at < ?)
-            LIMIT 500
-        `).all(oneDayAgo) as { id: string }[];
-
-        for (const artist of missingArtists) {
-            artistIdsToEnrich.add(artist.id);
+        // --- PHASE 3: ARTISTS ---
+        // First enqueue any artists that were explicitly missing before we started
+        // and any discovered during the track enrichment phase
+        if (artistIdsToEnrich.size > 0) {
+            db.transaction(() => {
+                for (const aid of artistIdsToEnrich) {
+                    db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status) VALUES ('artist', ?, 'pending')`, [aid]);
+                }
+            })();
         }
 
-        const consolidatedArtistIds = Array.from(artistIdsToEnrich);
-        stats.artists.total = consolidatedArtistIds.length;
-        
-        for (let i = 0; i < consolidatedArtistIds.length; i += batchSize) {
-            const batch = consolidatedArtistIds.slice(i, i + batchSize);
-            const res = await enrichArtistsBatch(batch, token);
+        let artistBatch = claimNextBatch('artist');
+        while (artistBatch.ids.length > 0) {
+            stats.artists.total += artistBatch.ids.length;
+            const res = await enrichArtistsBatch(artistBatch.ids, token);
+            
+            db.transaction(() => {
+                const succeededIds = res.results.map((a: any) => a.id);
+                const failedIds = artistBatch.ids.filter(id => !succeededIds.includes(id));
+                markDone('artist', succeededIds);
+                if (failedIds.length > 0) markFailed('artist', failedIds);
+            })();
+
             stats.artists.fetched += res.fetched;
             stats.artists.cached += res.cached;
             stats.artists.failed += res.failed;
+            artistBatch = claimNextBatch('artist');
         }
 
-        // 3. Enrich Albums (any that are still missing, or from play_history directly)
-        const missingAlbums = db.query(`
-            SELECT DISTINCT album_id FROM play_history 
-            WHERE (album_image IS NULL OR album_image = '') 
-            AND album_id IS NOT NULL 
-            AND album_id NOT IN (SELECT id FROM albums WHERE not_found = 1 OR (last_sync_at IS NOT NULL AND last_sync_at > ?))
-            LIMIT 500
-        `).all(oneDayAgo) as { album_id: string }[];
+        // --- PHASE 4: ALBUMS ---
+        let albumBatch = claimNextBatch('album');
+        while (albumBatch.ids.length > 0) {
+            stats.albums.total += albumBatch.ids.length;
+            const res = await enrichAlbumsBatch(albumBatch.ids, token);
 
-        stats.albums.total += missingAlbums.length;
-        for (let i = 0; i < missingAlbums.length; i += batchSize) {
-            const batch = missingAlbums.slice(i, i + batchSize).map(m => m.album_id);
-            const res = await enrichAlbumsBatch(batch, token);
+            db.transaction(() => {
+                const succeededIds = res.results.map((a: any) => a.id);
+                const failedIds = albumBatch.ids.filter(id => !succeededIds.includes(id));
+                markDone('album', succeededIds);
+                if (failedIds.length > 0) markFailed('album', failedIds);
+            })();
+
             stats.albums.fetched += res.fetched;
             stats.albums.cached += res.cached;
             stats.albums.failed += res.failed;
+            albumBatch = claimNextBatch('album');
         }
-        console.log('[ENRICH] Enrichment completed.', stats);
+
+        console.log('[ENRICH] Enrichment pipeline completed.', stats);
         return stats;
     } catch (e) {
-        console.error('[ENRICH] Enrichment failed:', e);
+        console.error('[ENRICH] Enrichment pipeline failed:', e);
         return stats;
     } finally {
         isEnriching = false;
@@ -744,6 +752,11 @@ coolifyServe({
                 const stats = await runMetadataEnrichment(token);
                 if (!stats) return jsonResponse({ message: 'Enrichment already in progress', status: 'busy' }, 409);
                 return jsonResponse({ message: `Enrichment completed.`, stats });
+            }
+
+            if (pathname === '/api/queue/status' && req.method === 'GET') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                return jsonResponse(getQueueStats());
             }
 
             if (pathname === '/api/import' && req.method === 'POST') {

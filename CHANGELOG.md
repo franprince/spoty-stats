@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0] - 2026-03-18
+### Added
+- **Persistent Enrichment Queue**: Introduced a database-backed queuing system for track, artist, and album enrichment.
+- **4-Phase Resilience Pipeline**: Refactored the enrichment orchestrator into four distinct, restartable phases (Detect, Track, Artist, Album) to ensure no data is missed.
+- **Crash Recovery**: Added automatic 10-minute timeout recovery for stale 'processing' items, ensuring the pipeline resumes correctly after interruptions.
+- **Queue Status API**: New `GET /api/queue/status` endpoint to monitor enrichment progress in real-time.
+- **Enrichment Observability**: Enhanced logging and statistics tracking for each phase of the enrichment process.
+
+### Changed
+- **Modular Orchestrator**: Completely decentralized the enrichment logic in `index.ts` to use the new `enrichmentQueue` service layer.
+
 ## [0.6.8] - 2026-03-17
 ### Added
 - **Playlist Enrichment Strategy**: Implemented an optimized track enrichment path that uses temporary private playlists to fetch metadata in batches (up to 50 tracks at once), reducing Spotify API calls by ~94%.

@@ -20,12 +20,13 @@
 - Implements an hourly background sync job to track recent plays.
 - **Security Middleware**: Integrates `src/server/auth.ts` to verify Spotify Access Tokens on every `/api/*` request.
 - **API Resilience Layer**: Implements a transparent proxy with `spotify_cache` (SQLite) to intercept Spotify API calls, providing daily persistence and local history fallbacks when upstream APIs fail.
+- **Persistent Enrichment Queue**: Implements a robust 4-phase worker pipeline (Detection, Tracks, Artists, Albums) that manages metadata enrichment via the `enrichment_queue` table. This system ensures O(log N) performance for pending work lookups and includes a 10-minute crash recovery mechanism for stale processing items.
 - **Playlist-Based Enrichment**: Implements an optimized extraction flow (`src/server/playlistEnrich.ts`) that uses temporary private playlists to batch metadata requests, reducing Spotify API hits by ~94%.
 
 ### 2. Database Layer (`src/server/db.ts`)
 - SQLite database stored at `data/spoty.db`.
 - WAL (Write-Ahead Logging) mode enabled for concurrency.
-- Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`, `users`.
+- Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`, `users`, `enrichment_queue`.
 - **Query Logging Wrapper**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency.
 
 ### 3. Frontend Architecture

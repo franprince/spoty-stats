@@ -22,6 +22,8 @@
 - **API Resilience Layer**: Implements a transparent proxy with `spotify_cache` (SQLite) to intercept Spotify API calls, providing daily persistence and local history fallbacks when upstream APIs fail.
 - **Persistent Enrichment Queue**: Implements a robust 4-phase worker pipeline (Detection, Tracks, Artists, Albums) that manages metadata enrichment via the `enrichment_queue` table. This system ensures O(log N) performance for pending work lookups and includes a 10-minute crash recovery mechanism for stale processing items.
 - **Playlist-Based Enrichment**: Implements an optimized extraction flow (`src/server/playlistEnrich.ts`) that uses temporary private playlists to batch metadata requests, reducing Spotify API hits by ~94%. Includes detailed phase-based error capturing to identify and report failures during playlist lifecycle (Create, Populate, Extract).
+- **Artist & Track Enrichment**: Uses reliable URL-encoded single-item endpoints for metadata retrieval, capturing the full `raw_json` response from Spotify to ensure future-proof metadata availability (images, popularity, genres, etc.).
+- **Smart Artist Aliasing**: Bridges legacy name-based IDs to canonical Spotify IDs via the `artist_aliases` table, ensuring consistent data refreshes and preventing duplicate artist records.
 - **Admin Status Endpoint**: Provides a consolidated `/api/admin/status` endpoint for real-time monitoring of workers, enrichment queue state, database performance, and the latest enrichment error diagnostics.
 
 ### 2. Database Layer (`src/server/db.ts`)

@@ -4,12 +4,12 @@ import { initDb, db, getQueryStats } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 import { enrichTracksViaPlaylist } from './playlistEnrich';
-import { 
-    detectAndEnqueue, 
-    claimNextBatch, 
-    markDone, 
-    markFailed, 
-    getQueueStats 
+import {
+    detectAndEnqueue,
+    claimNextBatch,
+    markDone,
+    markFailed,
+    getQueueStats
 } from './enrichmentQueue';
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
@@ -88,18 +88,18 @@ export async function fetchWithRetry(url: string, options: any, retries = 3, att
 
     try {
         const res = await fetch(url, options);
-        
+
         if (res.status === 429) {
             const retryAfter = parseInt(res.headers.get('Retry-After') || '5');
             rateLimitResetTime = Date.now() + (retryAfter * 1000) + 1000; // Add 1s buffer
             console.warn(`[RATE-LIMIT] 429 Received. Retrying in ${retryAfter}s...`);
-            
+
             if (retries > 0) {
                 await new Promise(r => setTimeout(r, retryAfter * 1000 + 1000));
                 return fetchWithRetry(url, options, retries - 1, attempt + 1);
             }
         }
-        
+
         return res;
     } catch (e) {
         if (retries > 0) {
@@ -115,7 +115,7 @@ export async function fetchWithRetry(url: string, options: any, retries = 3, att
 
 async function fetchWithCache(url: string, token: string, ttlSeconds: number) {
     const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(url) as { value: string, updated_at: string } | undefined;
-    
+
     if (cached) {
         const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
         const updatedAt = new Date(updatedAtStr).getTime();
@@ -128,12 +128,12 @@ async function fetchWithCache(url: string, token: string, ttlSeconds: number) {
     const res = await fetchWithRetry(url, {
         headers: { Authorization: `Bearer ${token}` }
     });
-    
+
     if (!res.ok) {
-        if (cached) return JSON.parse(cached.value); 
+        if (cached) return JSON.parse(cached.value);
         throw new Error(`Spotify API error: ${res.status}`);
     }
-    
+
     const data = await res.json();
     db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`).run(url, JSON.stringify(data));
     return data;
@@ -147,7 +147,7 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
     let fetched = 0;
     let cachedCount = 0;
     let failedCount = 0;
-    
+
     const candidates = force ? ids : ids.filter(id => {
         const cached = db.query(`SELECT last_sync_at, not_found FROM artists WHERE id = ?`).get(id) as { last_sync_at: string, not_found: number } | undefined;
         if (cached) {
@@ -166,11 +166,11 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
     for (const id of candidates) {
         const cacheKey = `spotify:artist:${id}`;
         const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(cacheKey) as { value: string, updated_at: string } | undefined;
-        
+
         if (cached && !force) {
             const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
             const age = (Date.now() - new Date(updatedAtStr).getTime()) / 1000;
-            if (age < 86400) { 
+            if (age < 86400) {
                 const artist = JSON.parse(cached.value);
                 results.push(artist);
                 foundIds.add(id);
@@ -182,34 +182,42 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
     }
 
     if (trulyMissing.length > 0) {
-        console.log(`[ENRICH] Batch fetching ${trulyMissing.length} artists from Spotify...${force ? ' (FORCED)' : ''}`);
-        try {
-            const res = await fetchWithRetry(`${SPOTIFY_API}/artists?ids=${trulyMissing.join(',')}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+        console.log(`[ENRICH] Fetching ${trulyMissing.length} artists from Spotify individually...${force ? ' (FORCED)' : ''}`);
+        
+        // Fetch individually since batch endpoint is deprecated
+        const fetchArtist = async (id: string) => {
+            try {
+                const res = await fetchWithRetry(`${SPOTIFY_API}/artists/${encodeURIComponent(id)}`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                });
 
-            if (res.status === 401) {
-                // Token expired mid-enrichment — abort cleanly so the caller can signal re-auth
+                if (res.status === 401) return { error: '401' };
+                if (res.ok) return await res.json();
+                return null;
+            } catch (e) {
+                console.error(`[ENRICH] Failed to fetch artist ${id}:`, e);
+                return null;
+            }
+        };
+
+        const batchResults = await Promise.all(trulyMissing.map(id => fetchArtist(id)));
+        
+        for (let i = 0; i < batchResults.length; i++) {
+            const artist = batchResults[i];
+
+            if (artist === '401' || (artist && artist.error === '401')) {
                 console.error('[ENRICH] 401 Unauthorized: token expired. Aborting artist batch.');
-                failedCount = trulyMissing.length;
-                return { results, fetched, cached: cachedCount, failed: failedCount, tokenExpired: true };
+                return { results, fetched, cached: cachedCount, failed: trulyMissing.length - i, tokenExpired: true };
             }
 
-            if (res.ok) {
-                const data = await res.json();
-                for (const artist of data.artists || []) {
-                    if (!artist) continue;
-                    results.push(artist);
-                    foundIds.add(artist.id);
-                    fetched++;
-                    db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`).run(`spotify:artist:${artist.id}`, JSON.stringify(artist));
-                }
+            if (artist && !artist.error) {
+                results.push(artist);
+                foundIds.add(artist.id);
+                fetched++;
+                db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`).run(`spotify:artist:${artist.id}`, JSON.stringify(artist));
             } else {
-                failedCount = trulyMissing.length;
+                failedCount++;
             }
-        } catch (e) {
-            console.error(`[ENRICH] Batch artists failed:`, e);
-            failedCount = trulyMissing.length;
         }
     }
 
@@ -226,6 +234,7 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
                         external_url = ${force ? '$external_url' : 'COALESCE(external_url, $external_url)'},
                         href = ${force ? '$href' : 'COALESCE(href, $href)'},
                         uri = ${force ? '$uri' : 'COALESCE(uri, $uri)'},
+                        raw_json = $raw_json,
                         last_sync_at = $now,
                         not_found = 0
                     WHERE id = $id
@@ -239,6 +248,7 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
                     $external_url: artist.external_urls?.spotify || null,
                     $href: artist.href || null,
                     $uri: artist.uri || null,
+                    $raw_json: JSON.stringify(artist),
                     $now: now,
                     $id: artist.id
                 });
@@ -248,7 +258,7 @@ export async function enrichArtistsBatch(ids: string[], token: string, force: bo
                 for (const id of trulyMissing) {
                     if (!foundIds.has(id)) {
                         db.query(`INSERT OR REPLACE INTO artists (id, name, not_found, last_sync_at) VALUES ($id, $name, 1, $now)`)
-                          .run({ $id: id, $name: 'Unknown', $now: now });
+                            .run({ $id: id, $name: 'Unknown', $now: now });
                     }
                 }
             }
@@ -265,7 +275,7 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
     let fetched = 0;
     let cachedCount = 0;
     let failedCount = 0;
-    
+
     const candidates = force ? ids : ids.filter(id => {
         const cached = db.query(`SELECT last_sync_at, not_found FROM tracks WHERE id = ?`).get(id) as { last_sync_at: string, not_found: number } | undefined;
         if (cached) {
@@ -284,7 +294,7 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
     for (const id of candidates) {
         const cacheKey = `spotify:track:${id}`;
         const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(cacheKey) as { value: string, updated_at: string } | undefined;
-        
+
         if (cached && !force) {
             const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
             const age = (Date.now() - new Date(updatedAtStr).getTime()) / 1000;
@@ -349,11 +359,11 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
                     last_sync_at = $now,
                     not_found = 0
                     WHERE id = $id`).run({
-                        $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds,
-                        $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number,
-                        $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri,
-                        $raw_json: JSON.stringify(track), $now: now, $id: track.id
-                    });
+                    $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds,
+                    $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number,
+                    $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri,
+                    $raw_json: JSON.stringify(track), $now: now, $id: track.id
+                });
 
                 db.query(`UPDATE play_history SET 
                     album_image = COALESCE(album_image, $image), 
@@ -362,8 +372,8 @@ export async function enrichTracksBatch(ids: string[], token: string, force: boo
                     artist_names = COALESCE(artist_names, $artist_names),
                     artist_ids = COALESCE(artist_ids, $artist_ids)
                     WHERE track_id = $id`).run({
-                        $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds, $id: track.id
-                    });
+                    $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds, $id: track.id
+                });
             }
             if (trulyMissing.length > 0) {
                 for (const id of trulyMissing) {
@@ -384,7 +394,7 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
     let fetched = 0;
     let cachedCount = 0;
     let failedCount = 0;
-    
+
     const candidates = force ? ids : ids.filter(id => {
         const cached = db.query(`SELECT last_sync_at, not_found FROM albums WHERE id = ?`).get(id) as { last_sync_at: string, not_found: number } | undefined;
         if (cached) {
@@ -403,7 +413,7 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
     for (const id of candidates) {
         const cacheKey = `spotify:album:${id}`;
         const cached = db.query(`SELECT value, updated_at FROM spotify_cache WHERE key = ?`).get(cacheKey) as { value: string, updated_at: string } | undefined;
-        
+
         if (cached && !force) {
             const updatedAtStr = cached.updated_at.includes(' ') ? cached.updated_at.replace(' ', 'T') + 'Z' : cached.updated_at;
             const age = (Date.now() - new Date(updatedAtStr).getTime()) / 1000;
@@ -470,7 +480,14 @@ export async function enrichAlbumsBatch(ids: string[], token: string, force: boo
 
 async function enrichArtist(artistId: string, token: string, force: boolean = false) {
     const { results } = await enrichArtistsBatch([artistId], token, force);
-    return results.length > 0 ? results[0] : null;
+    const enriched = results.length > 0 ? results[0] : null;
+    
+    // If we've found a canonical ID that differs from our input ID, link them
+    if (enriched && enriched.id !== artistId) {
+        db.query(`INSERT OR IGNORE INTO artist_aliases (source_id, canonical_id) VALUES (?, ?)`).run(artistId, enriched.id);
+    }
+    
+    return enriched;
 }
 
 
@@ -493,7 +510,7 @@ async function runMetadataEnrichment(token: string) {
         // --- PHASE 2: TRACKS ---
         const userRow = db.query(`SELECT id FROM users LIMIT 1`).get() as { id: string } | null;
         const now = new Date().toISOString();
-        
+
         // Use a Set to track artists we need to enrich later
         const artistIdsToEnrich = new Set<string>();
 
@@ -517,7 +534,7 @@ async function runMetadataEnrichment(token: string) {
             if (withUri.length > 0 && userRow) {
                 console.log(`[ENRICH] Processing ${withUri.length} tracks via playlist strategy...`);
                 const res = await enrichTracksViaPlaylist(withUri.map(t => t.uri), userRow.id, token);
-                
+
                 if (res.error) {
                     db.query(`INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)`).run('last_enrichment_error', res.error);
                 } else {
@@ -545,11 +562,11 @@ async function runMetadataEnrichment(token: string) {
                             last_sync_at = $now,
                             not_found = 0
                             WHERE id = $id`).run({
-                                $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids,
-                                $popularity: track.popularity, $release_date: track.release_date, $track_number: track.track_number,
-                                $disc_number: track.disc_number, $explicit: track.explicit, $uri: track.uri,
-                                $raw_json: track.raw_json, $now: now, $id: track.id
-                            });
+                            $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids,
+                            $popularity: track.popularity, $release_date: track.release_date, $track_number: track.track_number,
+                            $disc_number: track.disc_number, $explicit: track.explicit, $uri: track.uri,
+                            $raw_json: track.raw_json, $now: now, $id: track.id
+                        });
 
                         db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
                             .run(`${SPOTIFY_API}/tracks/${track.id}`, track.raw_json);
@@ -561,8 +578,8 @@ async function runMetadataEnrichment(token: string) {
                             artist_names = COALESCE(artist_names, $artist_names),
                             artist_ids = COALESCE(artist_ids, $artist_ids)
                             WHERE track_id = $id`).run({
-                                $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids, $id: track.id
-                            });
+                            $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids, $id: track.id
+                        });
                     }
 
                     for (const album of res.albums) {
@@ -586,7 +603,7 @@ async function runMetadataEnrichment(token: string) {
             if (withoutUri.length > 0) {
                 console.log(`[ENRICH] Processing ${withoutUri.length} tracks via standard batch strategy...`);
                 const res = await enrichTracksBatch(withoutUri, token);
-                
+
                 db.transaction(() => {
                     const succeededIds = res.results.map((t: any) => t.id);
                     const failedIds = withoutUri.filter(id => !succeededIds.includes(id));
@@ -617,7 +634,7 @@ async function runMetadataEnrichment(token: string) {
         while (artistBatch.ids.length > 0) {
             stats.artists.total += artistBatch.ids.length;
             const res = await enrichArtistsBatch(artistBatch.ids, token);
-            
+
             db.transaction(() => {
                 const succeededIds = res.results.map((a: any) => a.id);
                 const failedIds = artistBatch.ids.filter(id => !succeededIds.includes(id));
@@ -694,7 +711,7 @@ coolifyServe({
 
             if (pathname === '/api/reset' && req.method === 'DELETE') {
                 if (!isInternal) return jsonResponse({ error: 'Unauthorized (Internal Only)' }, 401);
-                
+
                 // Extra guard for production
                 if (process.env.NODE_ENV === 'production' && !isInternal) {
                     return jsonResponse({ error: 'Reset is strictly restricted in production' }, 403);
@@ -720,10 +737,10 @@ coolifyServe({
                 const runSync = async (t: string, force = false) => {
                     try {
                         if (isSyncing === false) return; // Should never happen but for safety
-                        
+
                         const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
                         const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-                        
+
                         if (!force && lastSync && lastSync.value > fiveMinutesAgo) {
                             console.log('[SYNC] Skipping sync: Last sync was less than 5 minutes ago.');
                             return;
@@ -733,7 +750,7 @@ coolifyServe({
                         await syncRecentActivity(t);
                         const now = new Date().toISOString();
                         db.query("INSERT OR REPLACE INTO user_settings (key, value) VALUES ('last_sync', ?)").run(now);
-                        
+
                         const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
                         // Use 1-hour gate so newly-heard artists get enriched quickly after a sync
                         const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -773,11 +790,11 @@ coolifyServe({
 
             if (pathname === '/api/admin/status' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                
+
                 const lastSync = db.query("SELECT value FROM user_settings WHERE key = 'last_sync'").get() as { value: string } | null;
                 const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
                 const lastError = db.query("SELECT value FROM user_settings WHERE key = 'last_enrichment_error'").get() as { value: string } | null;
-                
+
                 return jsonResponse({
                     workers: {
                         syncing: isSyncing,
@@ -796,7 +813,7 @@ coolifyServe({
             if (pathname === '/api/import' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const body = await req.json();
-                
+
                 let playsImported = 0;
                 let tracksImported = 0;
                 let artistsImported = 0;
@@ -873,7 +890,7 @@ coolifyServe({
                                 });
                             }
                         }
-                        
+
                         // 7. Extras
                         if (Array.isArray(body.artist_genres)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO artist_genres (artist_name, genres) VALUES ($artist_name, $genres)`);
@@ -901,7 +918,7 @@ coolifyServe({
 
             if (pathname === '/api/export' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                
+
                 const exportData: any = {
                     exported_at: new Date().toISOString(),
                     play_history: db.query(`SELECT * FROM play_history`).all(),
@@ -914,12 +931,12 @@ coolifyServe({
                     artist_genres: db.query(`SELECT * FROM artist_genres`).all(),
                     weekly_champions: db.query(`SELECT * FROM weekly_champions`).all(),
                 };
-                
+
                 return jsonResponse(exportData);
             }
 
             // -- PUBLIC API ROUTES (Verify Spotify Token for protected calls) --
-            
+
             // Spotify Profile Proxy (essential for login)
             if (pathname === '/api/spotify/me') {
                 const authHeader = req.headers.get('Authorization');
@@ -928,8 +945,8 @@ coolifyServe({
                 try {
                     const data = await fetchWithCache(`${SPOTIFY_API}/me`, token, 3600); // 1 hour cache
                     return jsonResponse(data);
-                } catch (e: any) { 
-                    return jsonResponse({ error: e.message }, 500); 
+                } catch (e: any) {
+                    return jsonResponse({ error: e.message }, 500);
                 }
             }
 
@@ -950,7 +967,7 @@ coolifyServe({
                     FROM play_history 
                     WHERE TRIM(SUBSTR(artist_ids, 1, INSTR(artist_ids || ',', ',') - 1)) IN (${ids.map(() => '?').join(', ')}) OR artist_names = ?
                 `).get(...ids, artistName) as any;
-                
+
                 const topTracks = db.query(`
                     SELECT ph.track_id, ph.track_name, COALESCE(t.album_image, ph.album_image) as album_image, COUNT(*) as play_count 
                     FROM play_history ph 
@@ -959,7 +976,7 @@ coolifyServe({
                     GROUP BY ph.track_id
                     ORDER BY play_count DESC LIMIT 20
                 `).all(...ids, artistName);
-                
+
                 const albums = db.query(`
                     SELECT DISTINCT album_name as name, album_id as id, album_image as image 
                     FROM play_history 
@@ -971,22 +988,35 @@ coolifyServe({
                 let artistInfo = db.query(`SELECT * FROM artists WHERE (id = $id AND $id IS NOT NULL) OR (name = $name AND $name IS NOT NULL) LIMIT 1`).get({ $id: resolvedId, $name: artistName }) as any;
 
                 const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-                
+
                 // Enrich if: forced refresh, no DB record at all, or record exists but image is still missing
                 const needsEnrichment = forceRefresh || !artistInfo || (!artistInfo.image && !artistInfo.not_found);
                 if (needsEnrichment && token && resolvedId && !resolvedId.startsWith('local:')) {
-                    await enrichArtist(resolvedId, token, forceRefresh);
-                    artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: resolvedId }) as any;
+                    const enriched = await enrichArtist(resolvedId, token, forceRefresh);
+                    if (enriched) {
+                        artistInfo = db.query(`SELECT * FROM artists WHERE id = $id LIMIT 1`).get({ $id: enriched.id }) as any;
+                    }
                 }
 
-                return jsonResponse({ 
-                    total_plays: Number(stats.total_plays || 0), 
-                    total_ms: Number(stats.total_ms || 0), 
-                    first_played: stats.first_played, 
-                    last_played: stats.last_played, 
-                    top_tracks: topTracks, 
+                let finalArtist = artistInfo;
+                if (artistInfo?.raw_json) {
+                    try {
+                        const raw = JSON.parse(artistInfo.raw_json);
+                        finalArtist = { ...artistInfo, ...raw };
+                        delete finalArtist.raw_json;
+                    } catch (e) {
+                        console.error('Failed to parse artist raw_json:', e);
+                    }
+                }
+
+                return jsonResponse({
+                    total_plays: Number(stats.total_plays || 0),
+                    total_ms: Number(stats.total_ms || 0),
+                    first_played: stats.first_played,
+                    last_played: stats.last_played,
+                    top_tracks: topTracks,
                     albums: albums.map(a => ({ ...a, images: a.image ? [{ url: a.image }] : [] })),
-                    artist: artistInfo 
+                    artist: finalArtist
                 });
             }
 
@@ -1002,10 +1032,10 @@ coolifyServe({
                     FROM play_history ph 
                     LEFT JOIN tracks t ON ph.track_id = t.id
                 `;
-                
+
                 const conditions = [];
                 const params: any = { $limit: limit };
-                
+
                 if (from) {
                     conditions.push("ph.played_at >= $from");
                     params.$from = from;
@@ -1014,15 +1044,15 @@ coolifyServe({
                     conditions.push("ph.played_at <= $to");
                     params.$to = to;
                 }
-                
+
                 if (conditions.length > 0) {
                     query += " WHERE " + conditions.join(" AND ");
                 }
-                
+
                 query += " ORDER BY ph.played_at DESC LIMIT $limit + 1";
 
                 const history = db.query(query).all(params) as any[];
-                
+
                 const has_more = history.length > limit;
                 const itemsToReturn = has_more ? history.slice(0, limit) : history;
 
@@ -1042,10 +1072,10 @@ coolifyServe({
 
             if (pathname === '/api/stats' || pathname === '/api/stats/summary') {
                 const row = db.query(`SELECT COUNT(*) as total_plays, SUM(duration_ms) as total_ms, COUNT(DISTINCT track_id) as unique_tracks, COUNT(DISTINCT artist_names) as unique_artists, MIN(played_at) as first_play, MAX(played_at) as last_play FROM play_history`).get() as any;
-                return jsonResponse({ 
-                    total_plays: Number(row.total_plays), 
-                    total_ms: Number(row.total_ms), 
-                    unique_tracks: Number(row.unique_tracks), 
+                return jsonResponse({
+                    total_plays: Number(row.total_plays),
+                    total_ms: Number(row.total_ms),
+                    unique_tracks: Number(row.unique_tracks),
                     unique_artists: Number(row.unique_artists),
                     first_play: row.first_play,
                     last_play: row.last_play
@@ -1071,7 +1101,7 @@ coolifyServe({
                 const tz = (url.searchParams.get('tz') || '+00:00').replace(' ', '+');
                 const mod = tz.includes(':') ? tz : `${tz} hours`;
                 const date = url.searchParams.get('date');
-                
+
                 const plays = db.query(`
                     SELECT 
                         played_at,
@@ -1120,7 +1150,7 @@ coolifyServe({
                             strftime('%f', $played_at, $mod) / 60.0
                         ) as end_time
                     `).get({ $played_at: p.played_at, $mod: mod }) as { end_time: number };
-                    
+
                     const endTime = Number(res.end_time.toFixed(2));
                     const durationMins = Number(((p.duration_ms || 180000) / 60000).toFixed(2));
                     const startTime = Number(Math.max(0, endTime - durationMins).toFixed(2));
@@ -1142,7 +1172,7 @@ coolifyServe({
                 // Add boundaries for 24h view
                 if (events.length > 0) {
                     if (events[0].time > 0) events.unshift({ time: 0, state: 0 });
-                    if (events[events.length-1].time < 1440) events.push({ time: 1440, state: 0 });
+                    if (events[events.length - 1].time < 1440) events.push({ time: 1440, state: 0 });
                 }
 
                 return jsonResponse(events);
@@ -1172,7 +1202,7 @@ coolifyServe({
                     const limit = parseInt(url.searchParams.get('limit') || '50');
                     const range = url.searchParams.get('time_range') || 'long_term';
                     const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-                    
+
                     let dateFilter = "";
                     if (range === 'short_term') dateFilter = "WHERE played_at > date('now', '-4 weeks')";
                     else if (range === 'medium_term') dateFilter = "WHERE played_at > date('now', '-6 months')";
@@ -1190,7 +1220,7 @@ coolifyServe({
                             GROUP BY 1
                             ORDER BY play_count DESC LIMIT ?
                         `).all(limit) as any[];
-                        
+
                         const items = artists.map(a => ({
                             name: a.resolved_name,
                             id: a.resolved_id?.split(', ')[0] || a.resolved_id,
@@ -1228,7 +1258,7 @@ coolifyServe({
 
                         return jsonResponse({ items });
                     }
-                    
+
                     const tracks = db.query(`
                         SELECT ph.track_id as id, ph.track_name as name, ph.artist_names, 
                                COALESCE(t.album_image, ph.album_image) as album_image, 
@@ -1247,9 +1277,9 @@ coolifyServe({
                         artists: t.artist_names.split(', ').map((name: string) => ({ name }))
                     }));
 
-                        if (token && items.some(t => !t.album_image)) {
-                            runMetadataEnrichment(token);
-                        }
+                    if (token && items.some(t => !t.album_image)) {
+                        runMetadataEnrichment(token);
+                    }
                     return jsonResponse({ items });
                 }
                 if (pathname === '/api/stats/genres') {
@@ -1290,7 +1320,7 @@ coolifyServe({
                     const tracksMetadata: Record<string, { name: string, image: string }> = {};
                     const runningTotals: Record<string, number> = {};
                     const contenders = new Set<string>();
-                    
+
                     // Group daily counts by day first for O(N) processing
                     const dataByDay: Record<string, any[]> = {};
                     for (const row of dailyCounts) {
@@ -1300,7 +1330,7 @@ coolifyServe({
                     }
 
                     const allDays = Object.keys(dataByDay).sort();
-                    
+
                     // Pass 1: Identify top 5 contenders for EACH day to build a global set of interest
                     // This is more efficient than filtering O(N^2)
                     for (const day of allDays) {
@@ -1325,13 +1355,13 @@ coolifyServe({
                         return dayData;
                     });
 
-                    return jsonResponse({ 
-                        data: result, 
-                        tracks: Array.from(contenders).map(id => ({ 
-                            id, 
-                            name: tracksMetadata[id].name, 
-                            image: tracksMetadata[id].image 
-                        })) 
+                    return jsonResponse({
+                        data: result,
+                        tracks: Array.from(contenders).map(id => ({
+                            id,
+                            name: tracksMetadata[id].name,
+                            image: tracksMetadata[id].image
+                        }))
                     });
                 }
                 if (pathname === '/api/stats/weekly-top-track') {
@@ -1382,11 +1412,11 @@ coolifyServe({
                 const baseUrl = `http://127.0.0.1:${process.env.PORT || 3005}`;
                 const { html: renderedHtml, dehydratedState } = await render(url.pathname, token ?? null, baseUrl);
                 const template = await Bun.file(join(process.cwd(), 'dist', 'index.html')).text().catch(() => `<!DOCTYPE html><html><head></head><body><div id="root"></div></body></html>`);
-                
+
                 const finalHtml = template
                     .replace('<div id="root"></div>', `<div id="root">${renderedHtml}</div>`)
                     .replace('</head>', `<script>window.__INITIAL_TOKEN__ = ${JSON.stringify(token ?? null)}; window.__REACT_QUERY_STATE__ = ${JSON.stringify(dehydratedState)};</script></head>`);
-                
+
                 SSR_CACHE.set(cacheKey, { html: finalHtml, expires: Date.now() + REVALIDATE_TIME });
                 return new Response(finalHtml, { headers: { ...CORS_HEADERS, 'Content-Type': 'text/html' } });
             }

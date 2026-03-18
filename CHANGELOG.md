@@ -4,6 +4,13 @@
 ### Added
 - **Enrichment Error Visibility**: Enhanced the metadata enrichment pipeline to provide granular visibility into failures. If a playlist-based enrichment step fails, the specific phase (Create, Populate, Extract) and the exact Spotify API error response are now captured.
 - **Status Panel Diagnostics**: Updated the System Status dashboard in the User Profile to display active enrichment warnings, ensuring users can diagnose token or permission issues immediately.
+- **Full Artist Metadata**: Capture and return `raw_json` from Spotify for all enriched artists, providing comprehensive metadata (genres, popularity, all images) to the frontend.
+### Fixed
+- **Fixed Artist Refresh**: Resolved an issue where the "Refresh Information" button would fail for artists with legacy name-based IDs. The system now correctly resolves and maps these to canonical Spotify IDs via a new aliasing mechanism.
+- **Fixed Weekly Podium Query**: Corrected a SQL syntax error in the podium statistics that prevented the section from loading correctly.
+- **Deprecated Spotify Endpoint**: Replaced the deprecated batch GET `/artists?ids=` with individual `/artists/{id}` calls for better reliability and URL encoding for IDs.
+- **Metadata Merging**: Fixed a backend bug where flattened database columns were overwriting rich Spotify objects in the API response.
+- **Improved Alignment**: Ensured that forced enrichment updates the database even when partial records exist.
 
 ## [0.7.2] - 2026-03-18
 ### Fixed

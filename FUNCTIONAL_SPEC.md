@@ -16,9 +16,10 @@ Spoty Stats is a web application that provides users with detailed insights into
 
 ### 3. Artist Insights
 - Detailed view for each artist.
-- Display exact play counts and total listening time (locally calculated).
-- Display artist follower counts.
-- Fetch and display genres via Everynoise integration.
+- **Artist Details**: Display exact play counts and total listening time (locally calculated).
+- **Artist Metadata**: Display artist follower counts and popularity scores fetched from Spotify.
+- **Smart Aliasing**: Automatically resolves and links legacy name-based artist IDs to canonical Spotify IDs to ensure metadata consistency across refreshes.
+- **Genres**: Fetch and display genres via Spotify metadata and Everynoise integration.
 
 ### 4. Playback History
 - **Persistent Tracking**: Automatically saves recent plays into a local SQLite database.
@@ -40,6 +41,7 @@ Spoty Stats is a web application that provides users with detailed insights into
 ### 7. System Status Dashboard
 - **Real-time Pipeline Monitoring**: Visual indicators in the user profile showing whether background sync and metadata enrichment workers are active.
 - **Enrichment Queue Metrics**: Detailed breakdown of tracks, artists, and albums in `pending`, `processing`, or `failed` states.
+- **Detailed Error Diagnostics**: Captures and displays the exact phase and Spotify API error body if the background enrichment pipeline fails (e.g., due to token or permission issues).
 - **Database Performance Stats**: Live reporting of total query counts, average query latency, and a historical "activity spark" of the last 10 executed queries.
 - **Sync Recency**: Displays the exact timestamp of the last successful activity synchronization.
 

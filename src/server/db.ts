@@ -328,6 +328,20 @@ export const initDb = () => {
             scheduled_for_date TEXT NOT NULL
         )
     `);
+    
+    // Add table for users (needed for playlist strategy)
+    db.run(`
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            display_name TEXT,
+            email TEXT,
+            image TEXT,
+            product TEXT,
+            country TEXT,
+            raw_json TEXT,
+            updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        )
+    `);
 
     console.log(`Database initialized at ${dbPath}`);
 };

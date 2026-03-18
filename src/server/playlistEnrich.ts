@@ -1,0 +1,172 @@
+import { fetchWithRetry, SPOTIFY_API } from './index';
+
+interface SpotifyImage {
+    url: string;
+    height: number;
+    width: number;
+}
+
+interface SpotifyArtist {
+    id: string;
+    name: string;
+    href: string;
+    uri: string;
+}
+
+interface SpotifyAlbum {
+    id: string;
+    name: string;
+    images: SpotifyImage[];
+    release_date: string;
+    album_type: string;
+}
+
+interface SpotifyTrack {
+    id: string;
+    name: string;
+    uri: string;
+    duration_ms: number;
+    popularity: number;
+    track_number: number;
+    disc_number: number;
+    explicit: boolean;
+    is_local: boolean;
+    album: SpotifyAlbum;
+    artists: SpotifyArtist[];
+}
+
+interface PlaylistEnrichResult {
+    tracks: any[];
+    albums: any[];
+    artistIds: string[];
+    failedUris: string[];
+}
+
+/**
+ * Enriches tracks using a temporary private playlist as a vehicle to fetch full objects in one batch call.
+ * 4-step lifecycle: Create -> Populate -> Extract -> Delete.
+ */
+export async function enrichTracksViaPlaylist(trackUris: string[], userId: string, token: string): Promise<PlaylistEnrichResult> {
+    if (trackUris.length === 0) {
+        return { tracks: [], albums: [], artistIds: [], failedUris: [] };
+    }
+
+    let playlistId: string | null = null;
+    const result: PlaylistEnrichResult = {
+        tracks: [],
+        albums: [],
+        artistIds: [],
+        failedUris: []
+    };
+
+    try {
+        // 1. Create a temporary private playlist
+        const createRes = await fetchWithRetry(`${SPOTIFY_API}/users/${userId}/playlists`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                name: `_spoty-enrich-tmp-${Date.now()}`,
+                description: 'Temporary playlist for metadata enrichment. Should be auto-deleted.',
+                public: false
+            })
+        });
+
+        if (!createRes.ok) throw new Error(`Failed to create temp playlist: ${createRes.status}`);
+        const playlist = await createRes.json();
+        playlistId = playlist.id;
+
+        // Wait 3 seconds to ensure playlist creation is propagated
+        await new Promise(r => setTimeout(r, 3000));
+
+        // 2. Populate the playlist
+        // Spotify limits to 100 tracks per request, we are doing batches of 50.
+        const populateRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ uris: trackUris })
+        });
+
+        if (!populateRes.ok) throw new Error(`Failed to populate temp playlist: ${populateRes.status}`);
+
+        // Wait 3 seconds to ensure tracks are available for extraction
+        await new Promise(r => setTimeout(r, 3000));
+
+        // 3. Extract full track objects
+        const extractRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks?limit=50`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+
+        if (!extractRes.ok) throw new Error(`Failed to extract tracks from playlist: ${extractRes.status}`);
+        const data = await extractRes.json();
+
+        // Map and flatten response
+        const artistsSet = new Set<string>();
+
+        for (const item of data.items || []) {
+            const track = item.track as SpotifyTrack;
+            if (!track || track.is_local) continue;
+
+            result.tracks.push({
+                id: track.id,
+                name: track.name,
+                uri: track.uri,
+                popularity: track.popularity,
+                duration_ms: track.duration_ms,
+                track_number: track.track_number,
+                disc_number: track.disc_number,
+                explicit: track.explicit ? 1 : 0,
+                release_date: track.album.release_date,
+                album_id: track.album.id,
+                album_name: track.album.name,
+                album_image: track.album.images?.[0]?.url || null,
+                artist_names: track.artists.map(a => a.name).join(', '),
+                artist_ids: track.artists.map(a => a.id).join(', '),
+                raw_json: JSON.stringify(track)
+            });
+
+            if (track.album) {
+                result.albums.push({
+                    id: track.album.id,
+                    name: track.album.name,
+                    image: track.album.images?.[0]?.url || null,
+                    raw_json: JSON.stringify(track.album)
+                });
+            }
+
+            for (const artist of track.artists || []) {
+                artistsSet.add(artist.id);
+            }
+        }
+
+        result.artistIds = Array.from(artistsSet);
+
+    } catch (error) {
+        console.error(`[PLAYLIST-ENRICH] Error:`, error);
+        result.failedUris = trackUris;
+    } finally {
+        // 4. Cleanup: Unfollow/Delete the temporary playlist
+        if (playlistId) {
+            try {
+                const deleteRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/followers`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (deleteRes.ok) {
+                    console.log(`[PLAYLIST-ENRICH] Successfully deleted temp playlist ${playlistId}`);
+                } else {
+                    console.warn(`[PLAYLIST-ENRICH] Failed to delete temp playlist ${playlistId}: ${deleteRes.status}`);
+                }
+            } catch (e) {
+                console.error(`[PLAYLIST-ENRICH] Error during cleanup:`, e);
+            }
+        }
+    }
+
+    return result;
+}

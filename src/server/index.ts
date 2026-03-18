@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { initDb, db } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
+import { enrichTracksViaPlaylist } from './playlistEnrich';
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
 
@@ -60,11 +61,11 @@ if (!INTERNAL_SECRET && process.env.NODE_ENV === 'production') {
 }
 const EFFECTIVE_SECRET = INTERNAL_SECRET || 'dev-secret-123';
 
-const SPOTIFY_API = process.env.SPOTIFY_API_URL || 'https://api.spotify.com/v1';
+export const SPOTIFY_API = process.env.SPOTIFY_API_URL || 'https://api.spotify.com/v1';
 
 let rateLimitResetTime = 0;
 
-async function fetchWithRetry(url: string, options: any, retries = 3, attempt = 0): Promise<Response> {
+export async function fetchWithRetry(url: string, options: any, retries = 3, attempt = 0): Promise<Response> {
     const now = Date.now();
     if (rateLimitResetTime > now) {
         const waitMs = rateLimitResetTime - now;
@@ -474,23 +475,118 @@ async function runMetadataEnrichment(token: string) {
     try {
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
         const batchSize = 50;
-        
+
+        // Collect unique artist IDs for the next stage
+        const artistIdsToEnrich = new Set<string>();
         // 1. Enrich Tracks
-        const missingTracks = db.query(`
-            SELECT id as track_id FROM tracks 
+        const missingTracksWithUri = db.query(`
+            SELECT id, uri FROM tracks 
             WHERE (album_image IS NULL OR album_image = '') 
             AND not_found = 0 
+            AND uri IS NOT NULL AND uri != '' AND is_local = 0
             AND (last_sync_at IS NULL OR last_sync_at < ?)
             LIMIT 500
-        `).all(oneDayAgo) as { track_id: string }[];
-        
-        stats.tracks.total = missingTracks.length;
-        for (let i = 0; i < missingTracks.length; i += batchSize) {
-            const batch = missingTracks.slice(i, i + batchSize).map(m => m.track_id);
-            const res = await enrichTracksBatch(batch, token);
-            stats.tracks.fetched += res.fetched;
-            stats.tracks.cached += res.cached;
-            stats.tracks.failed += res.failed;
+        `).all(oneDayAgo) as { id: string, uri: string }[];
+
+        // Priority B: Tracks WITHOUT URIs (fallback to standard batching)
+        const missingTracksFallback = db.query(`
+            SELECT id FROM tracks 
+            WHERE (album_image IS NULL OR album_image = '') 
+            AND not_found = 0 
+            AND (uri IS NULL OR uri = '' OR is_local = 1)
+            AND (last_sync_at IS NULL OR last_sync_at < ?)
+            LIMIT 100
+        `).all(oneDayAgo) as { id: string }[];
+
+        stats.tracks.total = missingTracksWithUri.length + missingTracksFallback.length;
+
+        // Process optimized batching (Playlist-based)
+        if (missingTracksWithUri.length > 0) {
+            const userRow = db.query(`SELECT id FROM users LIMIT 1`).get() as { id: string } | null;
+            if (userRow) {
+                console.log(`[ENRICH] User ${userRow.id} found. Processing ${missingTracksWithUri.length} tracks via playlist strategy...`);
+                for (let i = 0; i < missingTracksWithUri.length; i += batchSize) {
+                    const chunk = missingTracksWithUri.slice(i, i + batchSize);
+                    const uris = chunk.map(t => t.uri);
+                    console.log(`[ENRICH] Batch ${i/batchSize + 1}: ${uris.length} tracks...`);
+                    const res = await enrichTracksViaPlaylist(uris, userRow.id, token);
+                    console.log(`[ENRICH] Batch ${i/batchSize + 1} res: ${res.tracks.length} tracks, ${res.albums.length} albums fetched.`);
+                    
+                    if (res.tracks.length > 0) {
+                        db.transaction(() => {
+                            for (const track of res.tracks) {
+                                db.query(`UPDATE tracks SET 
+                                    album_image = COALESCE($image, album_image), 
+                                    album_id = COALESCE($album_id, album_id), 
+                                    album_name = COALESCE($album_name, album_name), 
+                                    artist_names = COALESCE($artist_names, artist_names),
+                                    artist_ids = COALESCE($artist_ids, artist_ids),
+                                    popularity = $popularity,
+                                    release_date = COALESCE($release_date, release_date),
+                                    track_number = COALESCE($track_number, track_number),
+                                    disc_number = COALESCE($disc_number, disc_number),
+                                    explicit = COALESCE($explicit, explicit),
+                                    uri = COALESCE($uri, uri),
+                                    raw_json = $raw_json,
+                                    last_sync_at = $now,
+                                    not_found = 0
+                                    WHERE id = $id`).run({
+                                        $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids,
+                                        $popularity: track.popularity, $release_date: track.release_date, $track_number: track.track_number,
+                                        $disc_number: track.disc_number, $explicit: track.explicit, $uri: track.uri,
+                                        $raw_json: track.raw_json, $now: new Date().toISOString(), $id: track.id
+                                    });
+
+                                // Always cache the individual track object for future fetchWithCache hits
+                                db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
+                                    .run(`${SPOTIFY_API}/tracks/${track.id}`, track.raw_json);
+
+                                db.query(`UPDATE play_history SET 
+                                    album_image = COALESCE(album_image, $image), 
+                                    album_id = COALESCE(album_id, $album_id), 
+                                    album_name = COALESCE(album_name, $album_name),
+                                    artist_names = COALESCE(artist_names, $artist_names),
+                                    artist_ids = COALESCE(artist_ids, $artist_ids)
+                                    WHERE track_id = $id`).run({
+                                        $image: track.album_image, $album_id: track.album_id, $album_name: track.album_name, $artist_names: track.artist_names, $artist_ids: track.artist_ids, $id: track.id
+                                    });
+                            }
+                        })();
+                        
+                        for (const album of res.albums) {
+                            db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(
+                                album.id, album.name, album.image, new Date().toISOString(), album.raw_json
+                            );
+
+                            // Always cache the individual album object for future fetchWithCache hits
+                            db.query(`INSERT OR REPLACE INTO spotify_cache (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`)
+                                .run(`${SPOTIFY_API}/albums/${album.id}`, album.raw_json);
+                        }
+                        
+                        for (const artistId of res.artistIds) {
+                            artistIdsToEnrich.add(artistId);
+                        }
+
+                        stats.tracks.fetched += res.tracks.length;
+                        stats.albums.fetched += res.albums.length;
+                    }
+                    stats.tracks.failed += (uris.length - res.tracks.length);
+                }
+            } else {
+                console.warn('[ENRICH] No user found in DB. Skipping playlist strategy fallback to standard batching.');
+                missingTracksFallback.push(...missingTracksWithUri.map(t => ({ id: t.id })));
+            }
+        }
+
+        // Process fallback batching
+        if (missingTracksFallback.length > 0) {
+            for (let i = 0; i < missingTracksFallback.length; i += batchSize) {
+                const batch = missingTracksFallback.slice(i, i + batchSize).map(m => m.id);
+                const res = await enrichTracksBatch(batch, token);
+                stats.tracks.fetched += res.fetched;
+                stats.tracks.cached += res.cached;
+                stats.tracks.failed += res.failed;
+            }
         }
 
         // 2. Enrich Artists
@@ -502,16 +598,22 @@ async function runMetadataEnrichment(token: string) {
             LIMIT 500
         `).all(oneDayAgo) as { id: string }[];
 
-        stats.artists.total = missingArtists.length;
-        for (let i = 0; i < missingArtists.length; i += batchSize) {
-            const batch = missingArtists.slice(i, i + batchSize).map(m => m.id);
+        for (const artist of missingArtists) {
+            artistIdsToEnrich.add(artist.id);
+        }
+
+        const consolidatedArtistIds = Array.from(artistIdsToEnrich);
+        stats.artists.total = consolidatedArtistIds.length;
+        
+        for (let i = 0; i < consolidatedArtistIds.length; i += batchSize) {
+            const batch = consolidatedArtistIds.slice(i, i + batchSize);
             const res = await enrichArtistsBatch(batch, token);
             stats.artists.fetched += res.fetched;
             stats.artists.cached += res.cached;
             stats.artists.failed += res.failed;
         }
 
-        // 3. Enrich Albums
+        // 3. Enrich Albums (any that are still missing, or from play_history directly)
         const missingAlbums = db.query(`
             SELECT DISTINCT album_id FROM play_history 
             WHERE (album_image IS NULL OR album_image = '') 
@@ -520,7 +622,7 @@ async function runMetadataEnrichment(token: string) {
             LIMIT 500
         `).all(oneDayAgo) as { album_id: string }[];
 
-        stats.albums.total = missingAlbums.length;
+        stats.albums.total += missingAlbums.length;
         for (let i = 0; i < missingAlbums.length; i += batchSize) {
             const batch = missingAlbums.slice(i, i + batchSize).map(m => m.album_id);
             const res = await enrichAlbumsBatch(batch, token);
@@ -653,22 +755,16 @@ coolifyServe({
                 let artistsImported = 0;
 
                 try {
-                    db.transaction(() => {
+                    const runImport = db.transaction(() => {
                         // 1. Play History
                         if (Array.isArray(body.play_history)) {
                             const stmt = db.prepare(`INSERT OR IGNORE INTO play_history (played_at, track_id, track_name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms) VALUES ($played_at, $track_id, $track_name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms)`);
                             for (const item of body.play_history) {
                                 stmt.run({
-                                    $played_at: String(item.played_at),
-                                    $track_id: String(item.track_id),
-                                    $track_name: String(item.track_name),
-                                    $artist_names: String(item.artist_names),
-                                    $artist_ids: item.artist_ids ? String(item.artist_ids) : null,
-                                    $album_name: item.album_name ? String(item.album_name) : null,
-                                    $album_id: item.album_id ? String(item.album_id) : null,
-                                    $album_image: item.album_image ? String(item.album_image) : null,
-                                    $popularity: Number(item.popularity || 0),
-                                    $duration_ms: Number(item.duration_ms || 0)
+                                    $played_at: String(item.played_at), $track_id: String(item.track_id), $track_name: String(item.track_name),
+                                    $artist_names: String(item.artist_names), $artist_ids: item.artist_ids ? String(item.artist_ids) : null,
+                                    $album_name: item.album_name ? String(item.album_name) : null, $album_id: item.album_id ? String(item.album_id) : null,
+                                    $album_image: item.album_image ? String(item.album_image) : null, $popularity: Number(item.popularity || 0), $duration_ms: Number(item.duration_ms || 0)
                                 });
                                 playsImported++;
                             }
@@ -679,22 +775,11 @@ coolifyServe({
                             const stmt = db.prepare(`INSERT OR REPLACE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms, release_date, track_number, disc_number, explicit, is_local, uri, raw_json) VALUES ($id, $name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms, $release_date, $track_number, $disc_number, $explicit, $is_local, $uri, $raw_json)`);
                             for (const item of body.tracks) {
                                 stmt.run({
-                                    $id: String(item.id),
-                                    $name: String(item.name),
-                                    $artist_names: String(item.artist_names),
-                                    $artist_ids: item.artist_ids ? String(item.artist_ids) : null,
-                                    $album_name: item.album_name ? String(item.album_name) : null,
-                                    $album_id: item.album_id ? String(item.album_id) : null,
-                                    $album_image: item.album_image ? String(item.album_image) : null,
-                                    $popularity: Number(item.popularity || 0),
-                                    $duration_ms: Number(item.duration_ms || 0),
-                                    $release_date: item.release_date ? String(item.release_date) : null,
-                                    $track_number: Number(item.track_number || 0),
-                                    $disc_number: Number(item.disc_number || 0),
-                                    $explicit: Number(item.explicit || 0),
-                                    $is_local: Number(item.is_local || 0),
-                                    $uri: item.uri ? String(item.uri) : null,
-                                    $raw_json: item.raw_json ? String(item.raw_json) : null
+                                    $id: String(item.id), $name: String(item.name), $artist_names: String(item.artist_names), $artist_ids: item.artist_ids ? String(item.artist_ids) : null,
+                                    $album_name: item.album_name ? String(item.album_name) : null, $album_id: item.album_id ? String(item.album_id) : null, $album_image: item.album_image ? String(item.album_image) : null,
+                                    $popularity: Number(item.popularity || 0), $duration_ms: Number(item.duration_ms || 0), $release_date: item.release_date ? String(item.release_date) : null,
+                                    $track_number: Number(item.track_number || 0), $disc_number: Number(item.disc_number || 0), $explicit: Number(item.explicit || 0),
+                                    $is_local: Number(item.is_local || 0), $uri: item.uri ? String(item.uri) : null, $raw_json: item.raw_json ? String(item.raw_json) : null
                                 });
                                 tracksImported++;
                             }
@@ -705,16 +790,9 @@ coolifyServe({
                             const stmt = db.prepare(`INSERT OR REPLACE INTO artists (id, name, image, popularity, followers, genres, external_url, href, uri, raw_json) VALUES ($id, $name, $image, $popularity, $followers, $genres, $external_url, $href, $uri, $raw_json)`);
                             for (const item of body.artists) {
                                 stmt.run({
-                                    $id: String(item.id),
-                                    $name: String(item.name),
-                                    $image: item.image ? String(item.image) : null,
-                                    $popularity: Number(item.popularity || 0),
-                                    $followers: Number(item.followers || 0),
-                                    $genres: item.genres ? String(item.genres) : '[]',
-                                    $external_url: item.external_url ? String(item.external_url) : null,
-                                    $href: item.href ? String(item.href) : null,
-                                    $uri: item.uri ? String(item.uri) : null,
-                                    $raw_json: item.raw_json ? String(item.raw_json) : null
+                                    $id: String(item.id), $name: String(item.name), $image: item.image ? String(item.image) : null, $popularity: Number(item.popularity || 0),
+                                    $followers: Number(item.followers || 0), $genres: item.genres ? String(item.genres) : '[]', $external_url: item.external_url ? String(item.external_url) : null,
+                                    $href: item.href ? String(item.href) : null, $uri: item.uri ? String(item.uri) : null, $raw_json: item.raw_json ? String(item.raw_json) : null
                                 });
                                 artistsImported++;
                             }
@@ -723,64 +801,56 @@ coolifyServe({
                         // 4. Aliases
                         if (Array.isArray(body.artist_aliases)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO artist_aliases (source_id, canonical_id) VALUES ($source_id, $canonical_id)`);
-                            for (const item of body.artist_aliases) {
-                                stmt.run({ $source_id: String(item.source_id), $canonical_id: String(item.canonical_id) });
-                            }
+                            for (const item of body.artist_aliases) { stmt.run({ $source_id: String(item.source_id), $canonical_id: String(item.canonical_id) }); }
                         }
                         if (Array.isArray(body.track_aliases)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO track_aliases (source_id, canonical_id) VALUES ($source_id, $canonical_id)`);
-                            for (const item of body.track_aliases) {
-                                stmt.run({ $source_id: String(item.source_id), $canonical_id: String(item.canonical_id) });
-                            }
+                            for (const item of body.track_aliases) { stmt.run({ $source_id: String(item.source_id), $canonical_id: String(item.canonical_id) }); }
                         }
 
                         // 5. Playlists & Settings
                         if (Array.isArray(body.playlists)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO playlists (id, name, url, owner_id) VALUES ($id, $name, $url, $owner_id)`);
-                            for (const item of body.playlists) {
-                                stmt.run({ $id: String(item.id), $name: String(item.name), $url: String(item.url), $owner_id: String(item.owner_id) });
-                            }
+                            for (const item of body.playlists) { stmt.run({ $id: String(item.id), $name: String(item.name), $url: String(item.url), $owner_id: String(item.owner_id) }); }
                         }
                         if (Array.isArray(body.user_settings)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ($key, $value)`);
-                            for (const item of body.user_settings) {
-                                stmt.run({ $key: String(item.key), $value: String(item.value) });
+                            for (const item of body.user_settings) { stmt.run({ $key: String(item.key), $value: String(item.value) }); }
+                        }
+
+                        // 6. Users (needed for playlist strategy in tests)
+                        if (Array.isArray(body.users)) {
+                            for (const item of body.users) {
+                                db.query(`INSERT OR REPLACE INTO users (id, display_name, email, raw_json) VALUES ($id, $display_name, $email, $raw_json)`).run({
+                                    $id: String(item.id), $display_name: String(item.display_name), $email: String(item.email), $raw_json: item.raw_json ? String(item.raw_json) : '{}'
+                                });
                             }
                         }
                         
-                        // 6. Extras
+                        // 7. Extras
                         if (Array.isArray(body.artist_genres)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO artist_genres (artist_name, genres) VALUES ($artist_name, $genres)`);
-                            for (const item of body.artist_genres) {
-                                stmt.run({ $artist_name: String(item.artist_name), $genres: String(item.genres) });
-                            }
+                            for (const item of body.artist_genres) { stmt.run({ $artist_name: String(item.artist_name), $genres: String(item.genres) }); }
                         }
                         if (Array.isArray(body.weekly_champions)) {
                             const stmt = db.prepare(`INSERT OR REPLACE INTO weekly_champions (week, track_id, track_name, artist_names, album_image, play_count) VALUES ($week, $track_id, $track_name, $artist_names, $album_image, $play_count)`);
                             for (const item of body.weekly_champions) {
                                 stmt.run({
-                                    $week: String(item.week),
-                                    $track_id: String(item.track_id),
-                                    $track_name: String(item.track_name),
-                                    $artist_names: String(item.artist_names),
-                                    $album_image: item.album_image ? String(item.album_image) : null,
-                                    $play_count: Number(item.play_count || 0)
+                                    $week: String(item.week), $track_id: String(item.track_id), $track_name: String(item.track_name),
+                                    $artist_names: String(item.artist_names), $album_image: item.album_image ? String(item.album_image) : null, $play_count: Number(item.play_count || 0)
                                 });
                             }
                         }
-                    })();
-
-                    return jsonResponse({
-                        message: 'Import processed successfully',
-                        playsImported,
-                        tracksImported,
-                        artistsImported
                     });
+                    runImport();
+
+                    return jsonResponse({ message: 'Import successful', playsImported, tracksImported, artistsImported });
                 } catch (err: any) {
-                    console.error('[IMPORT] Error during import:', err);
+                    console.error('[IMPORT] Error:', err);
                     return jsonResponse({ error: 'Import failed: ' + err.message }, 500);
                 }
             }
+
 
             if (pathname === '/api/export' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
@@ -1115,6 +1185,7 @@ coolifyServe({
                     const tracks = db.query(`
                         SELECT ph.track_id as id, ph.track_name as name, ph.artist_names, 
                                COALESCE(t.album_image, ph.album_image) as album_image, 
+                               COALESCE(t.popularity, ph.popularity) as popularity,
                                COUNT(*) as play_count 
                         FROM play_history ph 
                         LEFT JOIN tracks t ON ph.track_id = t.id 

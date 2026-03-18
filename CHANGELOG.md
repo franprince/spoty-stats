@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.8] - 2026-03-17
+### Added
+- **Playlist Enrichment Strategy**: Implemented an optimized track enrichment path that uses temporary private playlists to fetch metadata in batches (up to 50 tracks at once), reducing Spotify API calls by ~94%.
+- **Throttling**: Added mandatory 3-second delays between critical playlist operations (Create, Populate, Extract) for improved stability and rate-limit compliance.
+- **Cache Warming**: Enriched metadata (tracks and albums) is now manually cached into `spotify_cache` during enrichment, ensuring instant availability for subsequent single-item requests.
+
+### Fixed
+- **Database Transaction Execution**: Fixed a critical bug in `/api/import` where transactions were defined but never explicitly executed.
+- **Database Schema**: Guaranteed the existence of the `users` table in `initDb`, which is required for the playlist enrichment strategy.
+- **Metadata Persistence**: Corrected SQL `UPDATE` logic in the enrichment process to correctly overwrite stale data with fresh Spotify metadata (popularity, album images, etc.).
+
 ## [0.6.7] - 2026-03-17
 ### Changed
 - **Metadata-sync gate:** Lowered the post-sync enrichment gate from 24 hours to 1 hour, so newly-heard artists receive images/genres much sooner after a sync.

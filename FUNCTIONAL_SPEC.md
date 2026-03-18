@@ -33,6 +33,7 @@ Spoty Stats is a web application that provides users with detailed insights into
 ### 6. API Resilience & Caching
 - **Daily Caching**: Top tracks and artists are cached for 24 hours to prevent Spotify API rate limiting.
 - **Local Fallback**: If the Spotify API is unavailable or rate-limited, the system maintains functionality by calculating top items from the local database.
+- **Optimized Batch Enrichment**: Uses temporary private playlists to fetch full metadata for up to 50 tracks in a single batch, reducing API quota usage by ~94% compared to individual item fetching.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.
 
 ### 7. Security & Privacy

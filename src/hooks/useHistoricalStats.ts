@@ -334,3 +334,75 @@ export const useSystemStatus = (token: string) => {
         enabled: !!token,
     });
 };
+
+export const usePendingEnrichment = (token: string, type: 'track' | 'artist' | 'album' = 'track') => {
+    return useQuery({
+        queryKey: ['pending-enrichment', token, type],
+        queryFn: async () => {
+            const res = await fetch(`/api/enrich/pending?type=${type}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch pending items');
+            return res.json();
+        },
+        enabled: !!token,
+    });
+};
+
+export const useManualEnrichmentSteps = (token: string) => {
+    const queryClient = useQueryClient();
+
+    const createPlaylist = useMutation({
+        mutationFn: async (name?: string) => {
+            const res = await fetch('/api/enrich/manual/create-playlist', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ name })
+            });
+            if (!res.ok) throw new Error('Failed to create playlist');
+            return res.json();
+        }
+    });
+
+    const addTracks = useMutation({
+        mutationFn: async ({ playlistId, uris }: { playlistId: string, uris: string[] }) => {
+            const res = await fetch('/api/enrich/manual/add-to-playlist', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ playlistId, uris })
+            });
+            if (!res.ok) throw new Error('Failed to add tracks');
+            return res.json();
+        }
+    });
+
+    const extractData = useMutation({
+        mutationFn: async ({ playlistId, ids }: { playlistId: string, ids: string[] }) => {
+            const res = await fetch('/api/enrich/manual/extract', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ playlistId, ids })
+            });
+            if (!res.ok) throw new Error('Failed to extract data');
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['system-status'] });
+            queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+        }
+    });
+
+    const deletePlaylist = useMutation({
+        mutationFn: async (playlistId: string) => {
+            const res = await fetch('/api/enrich/manual/delete-playlist', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ playlistId })
+            });
+            if (!res.ok) throw new Error('Failed to delete playlist');
+            return res.json();
+        }
+    });
+
+    return { createPlaylist, addTracks, extractData, deletePlaylist };
+};

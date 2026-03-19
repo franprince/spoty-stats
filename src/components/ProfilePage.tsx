@@ -2,7 +2,10 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useProfile } from '../hooks/useSpotifyData';
 import { useSettings, useResetDatabase, useEnrichMetadata, useSystemStatus } from '../hooks/useHistoricalStats';
-import { Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2, Sparkles, RefreshCw, Database, Activity, Server, Zap } from 'lucide-react';
+import { EnrichmentLab } from './EnrichmentLab';
+import { 
+    Shield, Award, Mail, User, ExternalLink, ArrowLeft, Globe, Clock, CheckCircle2, Sparkles, RefreshCw, Database, Activity, Server, Zap 
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 interface SpotifyProfile {
@@ -447,6 +450,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
                                     </div>
                                 </div>
                             </div>
+                        </motion.div>
+
+                        {/* Manual Enrichment Lab Section */}
+                        <motion.div
+                            initial={{ opacity: 0, y: 20 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.4 }}
+                            className="flex flex-col gap-8"
+                        >
+                            <div className="flex items-center gap-4">
+                                <div className="h-px bg-white/10 flex-1" />
+                                <span className="text-[10px] font-black uppercase tracking-[0.3em] text-[#a1a1aa] italic opacity-50">Manual Enrichment Lab</span>
+                                <div className="h-px bg-white/10 flex-1" />
+                            </div>
+                            <EnrichmentLab token={token} />
                         </motion.div>
                     </div>
                 </div>

@@ -8,7 +8,8 @@ import {
     claimNextBatch,
     markDone,
     markFailed,
-    getQueueStats
+    getQueueStats,
+    getPendingItems
 } from './enrichmentQueue';
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
@@ -456,6 +457,86 @@ coolifyServe({
             if (pathname === '/api/queue/status' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 return jsonResponse(getQueueStats());
+            }
+
+            if (pathname === '/api/enrich/pending' && req.method === 'GET') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const type = (new URL(req.url).searchParams.get('type') as any) || 'track';
+                return jsonResponse({ ids: getPendingItems(type, 100) });
+            }
+
+            if (pathname === '/api/enrich/manual/create-playlist' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+                const { name } = await req.json() as { name?: string };
+                const res = await fetchWithRetry(`${SPOTIFY_API}/me/playlists`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: name || `_manual-enrich-${Date.now()}`, public: false })
+                });
+                if (!res.ok) return jsonResponse({ error: 'Failed to create playlist' }, res.status);
+                const data = await res.json();
+                return jsonResponse({ playlistId: data.id });
+            }
+
+            if (pathname === '/api/enrich/manual/add-to-playlist' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+                const { playlistId, uris } = await req.json() as { playlistId: string, uris: string[] };
+                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ uris })
+                });
+                if (!res.ok) return jsonResponse({ error: 'Failed to add tracks' }, res.status);
+                return jsonResponse({ success: true });
+            }
+
+            if (pathname === '/api/enrich/manual/extract' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+                const { playlistId, ids } = await req.json() as { playlistId: string, ids: string[] };
+                
+                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items?limit=100`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (!res.ok) return jsonResponse({ error: 'Failed to extract tracks' }, res.status);
+                const data = await res.json();
+                
+                let successCount = 0;
+                const now = new Date().toISOString();
+
+                db.transaction(() => {
+                    for (const item of data.items || []) {
+                        const track = item.track;
+                        if (!track || !ids.includes(track.id)) continue;
+                        
+                        const albumImage = track.album?.images?.[0]?.url || null;
+                        const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
+                        const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
+
+                        db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
+                            $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: track.id
+                        });
+                        
+                        markDone('track', [track.id]);
+                        successCount++;
+                    }
+                })();
+                
+                return jsonResponse({ success: true, count: successCount });
+            }
+
+            if (pathname === '/api/enrich/manual/delete-playlist' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+                const { playlistId } = await req.json() as { playlistId: string };
+                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/followers`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (!res.ok) return jsonResponse({ error: 'Failed to delete playlist' }, res.status);
+                return jsonResponse({ success: true });
             }
 
             if (pathname === '/api/admin/status' && req.method === 'GET') {

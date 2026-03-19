@@ -74,6 +74,20 @@ export function detectAndEnqueue(): DetectionResult {
 }
 
 /**
+ * Returns a list of pending items for manual enrichment inspection.
+ * Does NOT claim them.
+ */
+export function getPendingItems(entityType: 'track' | 'artist' | 'album', limit: number = 50): string[] {
+    const rows = db.query(`
+        SELECT entity_id FROM enrichment_queue 
+        WHERE entity_type = ? AND status = 'pending'
+        ORDER BY created_at ASC
+        LIMIT ?
+    `).all(entityType, limit) as { entity_id: string }[];
+    return rows.map(r => r.entity_id);
+}
+
+/**
  * Claims the next batch of pending items for a given entity type.
  * Atomically marks them as 'processing' to prevent double-processing.
  */

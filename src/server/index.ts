@@ -468,7 +468,7 @@ coolifyServe({
                 const rows = db.query(`
                     SELECT entity_id FROM enrichment_queue 
                     WHERE entity_type = ? AND ${statusFilter}
-                    ORDER BY status DESC, created_at ASC
+                    ORDER BY status DESC, enqueued_at ASC
                     LIMIT 100
                 `).all(type) as { entity_id: string }[];
                 

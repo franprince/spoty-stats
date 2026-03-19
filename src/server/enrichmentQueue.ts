@@ -81,7 +81,7 @@ export function getPendingItems(entityType: 'track' | 'artist' | 'album', limit:
     const rows = db.query(`
         SELECT entity_id FROM enrichment_queue 
         WHERE entity_type = ? AND status = 'pending'
-        ORDER BY created_at ASC
+        ORDER BY enqueued_at ASC
         LIMIT ?
     `).all(entityType, limit) as { entity_id: string }[];
     return rows.map(r => r.entity_id);

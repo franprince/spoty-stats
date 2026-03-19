@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.0] - 2026-03-18
+### Added
+- **Enrichment Error Tracking**: Added an `error_message` column to the `enrichment_queue` table and updated the pipeline to capture the exact failure reason (e.g., Spotify 429 Rate Limit) for every item.
+- **System Status Diagnostics**: Enhanced the "SYSTEM STATUS" dashboard in the User Profile with a new "Recent Failures" section, displaying the most recent 5 enrichment errors with timestamps and specific entity IDs.
+- **Robust Playlist Error Handling**: Hardened `src/server/playlistEnrich.ts` with explicit cancellation logic and detailed error reporting if Spotify playlist creation fails.
+
+### Changed
+- **Metadata Pipeline Refactor**: Completely refactored the enrichment process to use **Strict Throttled Individual Fetching**. All batching strategies have been removed to ensure absolute compliance with Spotify rate limits.
+- **Increased Safety**: Implemented a mandatory 3-second delay between every single Spotify API request, reinforcing the system's "zero penalty" policy.
+- **Frontend Data Resilience**: Updated the `useArtistData` hook to robustly handle both minimalist and fully enriched artist data, preventing UI crashes during async metadata updates.
+
 ## [0.7.3] - 2026-03-18
 ### Added
 - **Enrichment Error Visibility**: Enhanced the metadata enrichment pipeline to provide granular visibility into failures. If a playlist-based enrichment step fails, the specific phase (Create, Populate, Extract) and the exact Spotify API error response are now captured.

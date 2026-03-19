@@ -34,14 +34,14 @@ Spoty Stats is a web application that provides users with detailed insights into
 ### 6. API Resilience & Caching
 - **Daily Caching**: Top tracks and artists are cached for 24 hours to prevent Spotify API rate limiting.
 - **Local Fallback**: If the Spotify API is unavailable or rate-limited, the system maintains functionality by calculating top items from the local database.
-- **Optimized Batch Enrichment**: Uses temporary private playlists to fetch full metadata for up to 50 tracks in a single batch, reducing API quota usage by ~94% compared to individual item fetching.
-- **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks to ensure resilience against crashes or rate-limits.
+- **Strict Throttled Enrichment**: Processes tracks, artists, and albums individually with a mandatory 3-second delay between every single Spotify API request. This approach ensures 100% compliance with rate limits and prevents account penalties.
+- **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks and detailed error tracking for every failed item.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.
 
 ### 7. System Status Dashboard
 - **Real-time Pipeline Monitoring**: Visual indicators in the user profile showing whether background sync and metadata enrichment workers are active.
 - **Enrichment Queue Metrics**: Detailed breakdown of tracks, artists, and albums in `pending`, `processing`, or `failed` states.
-- **Detailed Error Diagnostics**: Captures and displays the exact phase and Spotify API error body if the background enrichment pipeline fails (e.g., due to token or permission issues).
+- **Detailed Error Diagnostics**: Captures and displays the exact reason for failures (e.g., Spotify 429 Rate Limit) for every item in the queue. The dashboard provides a scrollable list of the most recent failures for immediate debugging.
 - **Database Performance Stats**: Live reporting of total query counts, average query latency, and a historical "activity spark" of the last 10 executed queries.
 - **Sync Recency**: Displays the exact timestamp of the last successful activity synchronization.
 

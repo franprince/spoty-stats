@@ -542,19 +542,20 @@ coolifyServe({
                     console.error(`[MANUAL-ENRICH] Failed to fetch tracks: ${error}`);
                     return jsonResponse({ error: 'Failed to extract tracks from playlist' }, res.status);
                 }
-                const data = await res.json();
-                const fetchedTracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
+                const data = await res.json();                const fetchedTracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
                 
                 console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks for analysis`);
                 
                 let successCount = 0;
                 let siblingCount = 0;
+                const foundIds = new Set<string>();
                 const now = new Date().toISOString();
 
                 db.transaction(() => {
                     for (const track of fetchedTracks) {
-                        const isMatch = ids.some(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
-                        if (!isMatch) continue;
+                        const matchedId = ids.find(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
+                        if (!matchedId) continue;
+                        foundIds.add(matchedId);
                         
                         const albumId = track.album?.id || null;
                         const albumName = track.album?.name || null;
@@ -589,8 +590,13 @@ coolifyServe({
                     }
                 })();
                 
-                console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} items updated, ${siblingCount} siblings filled.`);
-                return jsonResponse({ success: true, count: successCount, siblings: siblingCount });
+                const missing = ids.filter(id => !foundIds.has(id));
+                if (missing.length > 0) {
+                    markFailed('track', missing, 'Not found in playlist during manual harvest');
+                }
+
+                console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} items updated, ${siblingCount} siblings filled. ${missing.length} missing.`);
+                return jsonResponse({ success: true, count: successCount, siblings: siblingCount, missingCount: missing.length });
             }
 
             if (pathname === '/api/enrich/manual/delete-playlist' && req.method === 'POST') {

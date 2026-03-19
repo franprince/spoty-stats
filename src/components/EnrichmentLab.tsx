@@ -83,6 +83,9 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             if (extractRes.siblings > 0) {
                 addLog(`PROJECTION: Filled ${extractRes.siblings} sibling tracks via album propagation!`);
             }
+            if (extractRes.missingCount > 0) {
+                addLog(`WARNING: ${extractRes.missingCount} tracks were not found in the playlist.`);
+            }
             setCurrentStep('delete');
 
             // STEP 4: DELETE
@@ -303,7 +306,14 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     {logs.map((log, i) => (
                                         <div key={i} className="flex gap-2 text-[#a1a1aa]">
                                             <span className="text-[#1db954]/40 shrink-0 select-none">{'>'}</span>
-                                            <span className={log.includes('ERROR') ? 'text-red-400' : ''}>{log}</span>
+                                            <span className={
+                                                log.includes('ERROR') ? 'text-red-400' : 
+                                                log.includes('WARNING') ? 'text-yellow-400' : 
+                                                log.includes('PROJECTION') ? 'text-blue-400 font-bold' :
+                                                ''
+                                            }>
+                                                {log}
+                                            </span>
                                         </div>
                                     ))}
                                     {currentStep !== 'done' && !error && (

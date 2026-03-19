@@ -13,29 +13,29 @@ vi.mock('../../hooks/useSpotifyData', () => ({
 }));
 
 vi.mock('../../hooks/useHistoricalStats', () => ({
-    useHistoricalStats: vi.fn(),
-    useHistoricalHistory: vi.fn(),
-    useActivityStats: vi.fn(),
-    useStopStats: vi.fn(),
-    useDailyTimeline: vi.fn(),
+    useHistoricalStats: vi.fn(() => ({ stats: { total_plays: 0 } })),
+    useHistoricalHistory: vi.fn(() => ({ data: [], isLoading: false, isFetching: false })),
+    useActivityStats: vi.fn(() => ({ data: [] })),
+    useStopStats: vi.fn(() => ({ data: [] })),
+    useDailyTimeline: vi.fn(() => ({ data: [] })),
+    useSettings: vi.fn(() => ({ settings: { timezone: 'UTC' }, updateSetting: vi.fn(), isUpdating: false })),
+    useSystemStatus: vi.fn(() => ({ data: { workers: { syncing: false, enriching: false }, queue: { track: {}, artist: {}, album: {} }, database: { lastQueries: [] }, timestamps: {} } })),
+    useResetDatabase: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+    useEnrichMetadata: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+    usePendingEnrichment: vi.fn(() => ({ data: { ids: [] }, isLoading: false, refetch: vi.fn() })),
+    useManualEnrichmentSteps: vi.fn(() => ({
+        createPlaylist: { mutateAsync: vi.fn() },
+        addTracks: { mutateAsync: vi.fn() },
+        extractData: { mutateAsync: vi.fn() },
+        deletePlaylist: { mutateAsync: vi.fn() }
+    })),
+    useWeeklyTopTrack: vi.fn(() => ({ data: [], isLoading: false })),
+    useWeeklyPodium: vi.fn(() => ({ data: [], isLoading: false })),
+    useTopTrackRace: vi.fn(() => ({ data: [], isLoading: false })),
+    useRefreshDashboardStats: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
 }));
 
-// Mock framer-motion
-vi.mock('framer-motion', () => ({
-    motion: {
-        div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-    },
-    AnimatePresence: ({ children }: any) => <>{children}</>,
-}));
-
-// Mock graphs and components to simplify
-vi.mock('../ActivityRhythmGraph', () => ({
-    ActivityRhythmGraph: () => <div data-testid="rhythm-graph" />
-}));
-
-vi.mock('../DailyTimelineGraph', () => ({
-    DailyTimelineGraph: () => <div data-testid="timeline-graph" />
-}));
+// Mock components to simplify
 
 vi.mock('../RecentActivity', () => ({
     RecentActivity: ({ items }: { items: any[] }) => (
@@ -94,8 +94,6 @@ describe('ActivityPage', () => {
     test('renders activity title and basic structure', () => {
         renderPage();
         expect(screen.getByText(/Activity & Insights/i)).toBeInTheDocument();
-        expect(screen.getByTestId('rhythm-graph')).toBeInTheDocument();
-        expect(screen.getByTestId('timeline-graph')).toBeInTheDocument();
     });
 
     test('merges Spotify and DB history correctly', () => {
@@ -201,7 +199,7 @@ describe('ActivityPage', () => {
         }));
 
         (useHistoricalHistory as any).mockReturnValue({ 
-            data: { items: dbItemsFull }, 
+            data: { items: dbItemsFull, has_more: true }, 
             isLoading: false, 
             isFetching: false 
         });

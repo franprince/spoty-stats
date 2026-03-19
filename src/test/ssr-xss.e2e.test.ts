@@ -46,7 +46,8 @@ describe('SSR XSS Reproduction', () => {
             // Fixed: window.__INITIAL_TOKEN__ = "</script><script>alert(1)</script>" (but escaped)
             
             expect(html).not.toContain(`window.__INITIAL_TOKEN__ = '${maliciousToken}'`);
-            expect(html).toContain(`window.__INITIAL_TOKEN__ = ${JSON.stringify(maliciousToken)}`);
+            const escapedExpected = JSON.stringify(maliciousToken).replace(/</g, '\\u003c');
+            expect(html).toContain(`window.__INITIAL_TOKEN__ = ${escapedExpected}`);
         } finally {
             proc.kill();
         }

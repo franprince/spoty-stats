@@ -36,6 +36,8 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Local Fallback**: If the Spotify API is unavailable or rate-limited, the system maintains functionality by calculating top items from the local database.
 - **Strict Throttled Enrichment**: Processes tracks, artists, and albums individually with a mandatory 3-second delay between every single Spotify API request. This approach ensures 100% compliance with rate limits and prevents account penalties.
 - **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks and detailed error tracking for every failed item.
+- **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes background API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.
+- **Diff-Aware Synchronization**: Optimized the recent activity and top item sync processes to perform database writes only when metadata has actually changed, significantly reducing terminal log noise and redundant disk operations.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.
 
 ### 7. System Status Dashboard

@@ -7,14 +7,6 @@ import { vi, expect, describe, it, beforeEach } from 'vitest';
 const mockNavigate = vi.fn();
 const mockLocation = { pathname: '/dashboard' };
 
-vi.mock('framer-motion', () => ({
-    motion: {
-        div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-        header: ({ children, ...props }: any) => <header {...props}>{children}</header>,
-        button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
-    },
-    AnimatePresence: ({ children }: any) => <>{children}</>,
-}));
 
 vi.mock('react-router-dom', async () => {
     const actual = await vi.importActual('react-router-dom');
@@ -56,7 +48,7 @@ describe('UserCard', () => {
             </MemoryRouter>
         );
 
-        const desktopNav = document.querySelector('nav.hide-on-mobile');
+        const desktopNav = document.querySelector('nav.hidden.md\\:flex');
         expect(desktopNav).toBeInTheDocument();
         const dashboardButton = within(desktopNav as HTMLElement).getByText('Dashboard');
         fireEvent.click(dashboardButton);
@@ -71,7 +63,7 @@ describe('UserCard', () => {
         );
 
         const buttons = screen.getAllByRole('button');
-        const toggleButton = buttons.find(b => b.classList.contains('show-on-mobile'));
+        const toggleButton = buttons.find(b => b.classList.contains('md:hidden'));
         
         expect(toggleButton).toBeDefined();
         
@@ -80,7 +72,7 @@ describe('UserCard', () => {
 
         // Open menu
         fireEvent.click(toggleButton!);
-        expect(screen.getByText('Menu')).toBeInTheDocument();
+        expect(screen.getByText(/Menu/i)).toBeInTheDocument();
 
         // Close menu with X button
         const drawer = document.querySelector('.drawer-content');
@@ -88,7 +80,7 @@ describe('UserCard', () => {
         
         if (closeButton) {
             fireEvent.click(closeButton);
-            expect(screen.queryByText('Menu')).not.toBeInTheDocument();
+            expect(screen.queryByText(/Menu/i)).not.toBeInTheDocument();
         }
     });
 
@@ -99,14 +91,14 @@ describe('UserCard', () => {
             </MemoryRouter>
         );
 
-        const toggleButton = screen.getAllByRole('button').find(b => b.classList.contains('show-on-mobile'));
+        const toggleButton = screen.getAllByRole('button').find(b => b.classList.contains('md:hidden'));
         fireEvent.click(toggleButton!);
         
         const backdrop = document.querySelector('.drawer-backdrop');
         expect(backdrop).toBeInTheDocument();
         
         fireEvent.click(backdrop!);
-        expect(screen.queryByText('Menu')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Menu/i)).not.toBeInTheDocument();
     });
 
     it('calls onLogout when logout button is clicked in mobile menu', () => {
@@ -117,7 +109,7 @@ describe('UserCard', () => {
         );
 
         const buttons = screen.getAllByRole('button');
-        const toggleButton = buttons.find(b => b.classList.contains('show-on-mobile'));
+        const toggleButton = buttons.find(b => b.classList.contains('md:hidden'));
         
         fireEvent.click(toggleButton!);
         

@@ -18,19 +18,34 @@ export interface QueueBatch {
  * Scans the database for entities with missing enrichment data and inserts
  * them into the enrichment_queue table. Safe to call repeatedly (idempotent).
  */
-export function detectAndEnqueue(): DetectionResult {
+export function detectAndEnqueue(lite: boolean = false): DetectionResult {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
     // 1. Detect Tracks
-    const tracksRes = db.query(`
-        INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, uri, status)
-        SELECT 'track', id, uri, 'pending'
-        FROM tracks
-        WHERE (album_image IS NULL OR album_image = '')
-          AND not_found = 0
-          AND is_local = 0
-          AND (last_sync_at IS NULL OR last_sync_at < $cutoff)
-    `).run({ $cutoff: oneDayAgo });
+    let tracksRes;
+    if (lite) {
+        // GROUP BY album_id ensures only 1 track per album enters the queue
+        tracksRes = db.query(`
+            INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, uri, status)
+            SELECT 'track', id, uri, 'pending'
+            FROM tracks
+            WHERE (album_image IS NULL OR album_image = '')
+              AND not_found = 0
+              AND is_local = 0
+              AND (last_sync_at IS NULL OR last_sync_at < $cutoff)
+            GROUP BY album_id
+        `).run({ $cutoff: oneDayAgo });
+    } else {
+        tracksRes = db.query(`
+            INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, uri, status)
+            SELECT 'track', id, uri, 'pending'
+            FROM tracks
+            WHERE (album_image IS NULL OR album_image = '')
+              AND not_found = 0
+              AND is_local = 0
+              AND (last_sync_at IS NULL OR last_sync_at < $cutoff)
+        `).run({ $cutoff: oneDayAgo });
+    }
 
     // 2. Detect Artists
     const artistsRes = db.query(`

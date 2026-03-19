@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { usePendingEnrichment, useManualEnrichmentSteps } from '../hooks/useHistoricalStats';
+import { usePendingEnrichment, useManualEnrichmentSteps, useSettings } from '../hooks/useHistoricalStats';
 import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, Ban, RefreshCw, Activity } from 'lucide-react';
 
 interface EnrichmentLabProps {
@@ -12,7 +12,8 @@ type Step = 'select' | 'create' | 'add' | 'extract' | 'delete' | 'done';
 export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const [entityType, setEntityType] = useState<'track' | 'artist' | 'album'>('track');
     const [includeFailed, setIncludeFailed] = useState(true);
-    const [liteMode, setLiteMode] = useState(true);
+    const { settings, updateSetting } = useSettings(token);
+    const liteMode = settings.lite_mode !== 'false'; // Default to true if not set
     
     const { data: pendingData, isLoading: loadingPending, refetch: refetchPending } = usePendingEnrichment(token, entityType, includeFailed, liteMode);
     const { createPlaylist, addTracks, extractData, deletePlaylist } = useManualEnrichmentSteps(token);
@@ -178,7 +179,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                 
                                 <div className="flex items-center gap-4">
                                     <button 
-                                        onClick={() => setLiteMode(!liteMode)}
+                                        onClick={() => updateSetting({ key: 'lite_mode', value: (!liteMode).toString() })}
                                         className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all ${liteMode ? 'border-[#1db954]/40 bg-[#1db954]/10 text-[#1db954] shadow-[0_0_20px_rgba(29,185,84,0.1)]' : 'border-white/5 bg-white/5 text-[#a1a1aa]'}`}
                                         title="Harvest 1 track per album and propagate metadata to others"
                                     >

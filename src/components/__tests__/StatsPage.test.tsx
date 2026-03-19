@@ -7,18 +7,6 @@ import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 
 // Mock framer-motion
-vi.mock('framer-motion', () => ({
-    motion: {
-        div: ({ children, className, ...props }: any) => <div className={className} {...props}>{children}</div>,
-        h1: ({ children, className, ...props }: any) => <h1 className={className} {...props}>{children}</h1>,
-        h2: ({ children, className, ...props }: any) => <h2 className={className} {...props}>{children}</h2>,
-        h3: ({ children, className, ...props }: any) => <h3 className={className} {...props}>{children}</h3>,
-        p: ({ children, className, ...props }: any) => <p className={className} {...props}>{children}</p>,
-        span: ({ children, className, ...props }: any) => <span className={className} {...props}>{children}</span>,
-        button: ({ children, className, ...props }: any) => <button className={className} {...props}>{children}</button>,
-    },
-    AnimatePresence: ({ children }: any) => <>{children}</>,
-}));
 
 // Mock recharts
 vi.mock('recharts', () => ({
@@ -35,14 +23,7 @@ vi.mock('recharts', () => ({
     Pie: () => <div />,
 }));
 
-// Mock lucide-react (Sparkles is used for loading)
-vi.mock('lucide-react', async () => {
-    const actual = await vi.importActual('lucide-react');
-    return {
-        ...actual as any,
-        Sparkles: () => <div data-testid="loading-sparkles" />
-    };
-});
+// Mock lucide-react icons
 
 // Mock useSettings
 vi.mock('../hooks/useHistoricalStats', () => ({
@@ -82,7 +63,7 @@ describe('StatsPage', () => {
                 </MemoryRouter>
             </QueryClientProvider>
         );
-        expect(screen.getByTestId('loading-sparkles')).toBeInTheDocument();
+        expect(screen.getByTestId('icon-sparkles')).toBeInTheDocument();
     });
 
     test('renders stats vault when data is loaded', async () => {

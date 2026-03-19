@@ -136,7 +136,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={closeMenu}
-                            className="fixed inset-0 z-[1100] bg-black/70 backdrop-blur-xl"
+                            className="fixed inset-0 z-[1100] bg-black/70 backdrop-blur-xl drawer-backdrop"
                         />
 
                         {/* Drawer Content */}
@@ -145,7 +145,7 @@ export const UserCard: React.FC<UserCardProps> = ({ profile, onLogout }) => {
                             animate={{ x: 0 }}
                             exit={{ x: '100%' }}
                             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                            className="fixed top-0 right-0 bottom-0 w-[85%] max-w-[320px] z-[1200] bg-linear-to-b from-[#1a1a1e] to-[#09090b] border-l border-white/10 flex flex-col shadow-2xl"
+                            className="fixed top-0 right-0 bottom-0 w-[85%] max-w-[320px] z-[1200] bg-linear-to-b from-[#1a1a1e] to-[#09090b] border-l border-white/10 flex flex-col shadow-2xl drawer-content"
                         >
                             <div className="flex items-center justify-between p-6 border-b border-white/5">
                                 <div className="flex items-center gap-3">

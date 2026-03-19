@@ -99,25 +99,35 @@ export async function syncRecentActivity(accessToken: string) {
 
                     // Upsert artists
                     for (const artist of track.artists) {
-                        upsertArtist.run({
-                            $id: artist.id,
-                            $name: artist.name
-                        });
+                        const existingArtist = db.query(`SELECT name FROM artists WHERE id = ?`).get(artist.id) as any;
+                        if (!existingArtist || existingArtist.name !== artist.name) {
+                            upsertArtist.run({
+                                $id: artist.id,
+                                $name: artist.name
+                            });
+                        }
                     }
 
-                    // Upsert into tracks table
-                    upsertTrack.run({
-                        $id: track.id,
-                        $name: track.name,
-                        $artist_names: artists,
-                        $artist_ids: artistIds,
-                        $album_name: track.album.name,
-                        $album_id: track.album.id,
-                        $album_image: image,
-                        $popularity: track.popularity,
-                        $duration_ms: track.duration_ms,
-                        $uri: track.uri
-                    });
+                    // Upsert into tracks table - DIFF AWARE
+                    const existingTrack = db.query(`SELECT popularity, album_image FROM tracks WHERE id = ?`).get(track.id) as any;
+                    const hasChanged = !existingTrack || 
+                                     existingTrack.popularity !== track.popularity || 
+                                     existingTrack.album_image !== image;
+
+                    if (hasChanged) {
+                        upsertTrack.run({
+                            $id: track.id,
+                            $name: track.name,
+                            $artist_names: artists,
+                            $artist_ids: artistIds,
+                            $album_name: track.album.name,
+                            $album_id: track.album.id,
+                            $album_image: image,
+                            $popularity: track.popularity,
+                            $duration_ms: track.duration_ms,
+                            $uri: track.uri
+                        });
+                    }
 
                     insertStmt.run({
                         $played_at: item.played_at,
@@ -176,11 +186,14 @@ export async function syncTopItems(accessToken: string) {
             const data = await artistsRes.json();
             db.transaction(() => {
                 for (const artist of data.items || []) {
-                    upsertArtist.run({
-                        $id: artist.id,
-                        $name: artist.name,
-                        $image: artist.images?.[0]?.url || null
-                    });
+                    const existing = db.query(`SELECT name, image FROM artists WHERE id = ?`).get(artist.id) as any;
+                    if (!existing || existing.image !== (artist.images?.[0]?.url || null)) {
+                        upsertArtist.run({
+                            $id: artist.id,
+                            $name: artist.name,
+                            $image: artist.images?.[0]?.url || null
+                        });
+                    }
                 }
             })();
             console.log(`[SYNC] Synced ${data.items?.length || 0} top artists.`);
@@ -196,18 +209,23 @@ export async function syncTopItems(accessToken: string) {
                 for (const track of data.items || []) {
                     const artists = track.artists.map((a: any) => a.name).join(', ');
                     const artistIds = track.artists.map((a: any) => a.id).join(', ');
-                    upsertTrack.run({
-                        $id: track.id,
-                        $name: track.name,
-                        $artist_names: artists,
-                        $artist_ids: artistIds,
-                        $album_name: track.album.name,
-                        $album_id: track.album.id,
-                        $album_image: track.album.images?.[0]?.url || null,
-                        $popularity: track.popularity,
-                        $duration_ms: track.duration_ms,
-                        $uri: track.uri
-                    });
+                    const image = track.album.images?.[0]?.url || null;
+
+                    const existing = db.query(`SELECT popularity, album_image FROM tracks WHERE id = ?`).get(track.id) as any;
+                    if (!existing || existing.popularity !== track.popularity || existing.album_image !== image) {
+                        upsertTrack.run({
+                            $id: track.id,
+                            $name: track.name,
+                            $artist_names: artists,
+                            $artist_ids: artistIds,
+                            $album_name: track.album.name,
+                            $album_id: track.album.id,
+                            $album_image: image,
+                            $popularity: track.popularity,
+                            $duration_ms: track.duration_ms,
+                            $uri: track.uri
+                        });
+                    }
                 }
             })();
             console.log(`[SYNC] Synced ${data.items?.length || 0} top tracks.`);

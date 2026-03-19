@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.1] - 2026-03-19
+### Added
+- **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes background API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.
+- **Diff-Aware Synchronization**: Optimized the recent activity and top item sync processes to perform database writes only when metadata (like popularity or images) has changed, significantly reducing terminal log noise and redundant disk operations.
+- **Persistent Settings**: User preferences like `lite_mode` are now persisted in the backend and synchronized across sessions.
+
+### Fixed
+- **Test Suite Stability**: Achieved 100% pass rate across the full test suite (31 tests). Highlights include:
+    - Fixed `lucide-react` global mocks using a Proxy for dynamic icon exports.
+    - Resolved infinite scroll detection issues in `ActivityPage.test.tsx`.
+    - Corrected security E2E tests (`security.e2e.test.ts`, `ssr-xss.e2e.test.ts`) to match current error message and escaping logic.
+    - Added comprehensive mocks for missing UI icons (`Medal`, `ChevronLeft`, etc.).
+
 ## [1.3.0] - 2026-03-18
 ### Added
 - **Manual Enrichment Lab**: Introduced a dedicated interactive tool in the User Profile that allows users to manually manage enrichment batches. Users are now in charge of every step: Creating the temporary playlist, adding tracks, harvesting metadata, and cleaning up. Includes a **Rescue Mission** mode for retrying failed items.

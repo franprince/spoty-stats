@@ -26,15 +26,50 @@ vi.mock('../hooks/useSpotifyData', () => ({
 
 const mockMutate = vi.fn();
 vi.mock('../hooks/useHistoricalStats', () => ({
-    useSettings: () => ({
+    useSettings: vi.fn(() => ({
         settings: { timezone: 'UTC' },
         updateSetting: vi.fn(),
         isUpdating: false
-    }),
-    useResetDatabase: () => ({
+    })),
+    useResetDatabase: vi.fn(() => ({
         mutate: mockMutate,
         isPending: false
-    })
+    })),
+    useEnrichMetadata: vi.fn(() => ({
+        mutate: vi.fn(),
+        isPending: false
+    })),
+    useSystemStatus: vi.fn(() => ({
+        data: { 
+            workers: { syncing: false, enriching: false }, 
+            queue: { track: {}, artist: {}, album: {}, latest_failures: [] }, 
+            database: { lastQueries: [], avgDuration: 0, totalQueries: 0 }, 
+            timestamps: {} 
+        }
+    })),
+    useRefreshDashboardStats: vi.fn(() => ({
+        mutate: vi.fn(),
+        isPending: false
+    })),
+    usePendingEnrichment: vi.fn(() => ({
+        data: { ids: [] },
+        isLoading: false,
+        refetch: vi.fn()
+    })),
+    useManualEnrichmentSteps: vi.fn(() => ({
+        createPlaylist: { mutateAsync: vi.fn() },
+        addTracks: { mutateAsync: vi.fn() },
+        extractData: { mutateAsync: vi.fn() },
+        deletePlaylist: { mutateAsync: vi.fn() }
+    })),
+    useHistoricalStats: vi.fn(() => ({ stats: { total_plays: 0 } })),
+    useHistoricalHistory: vi.fn(() => ({ data: [], isLoading: false, isFetching: false })),
+    useActivityStats: vi.fn(() => ({ data: [] })),
+    useStopStats: vi.fn(() => ({ data: [] })),
+    useDailyTimeline: vi.fn(() => ({ data: [] })),
+    useWeeklyTopTrack: vi.fn(() => ({ data: [], isLoading: false })),
+    useWeeklyPodium: vi.fn(() => ({ data: [], isLoading: false })),
+    useTopTrackRace: vi.fn(() => ({ data: [], isLoading: false })),
 }));
 
 const queryClient = new QueryClient({

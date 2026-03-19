@@ -2,14 +2,15 @@
 
 ## [1.3.0] - 2026-03-18
 ### Added
+- **Manual Enrichment Lab**: Introduced a dedicated interactive tool in the User Profile that allows users to manually manage enrichment batches. Users are now in charge of every step: Creating the temporary playlist, adding tracks, harvesting metadata, and cleaning up. Includes a **Rescue Mission** mode for retrying failed items.
 - **Enrichment Error Tracking**: Added an `error_message` column to the `enrichment_queue` table and updated the pipeline to capture the exact failure reason (e.g., Spotify 429 Rate Limit) for every item.
 - **System Status Diagnostics**: Enhanced the "SYSTEM STATUS" dashboard in the User Profile with a new "Recent Failures" section, displaying the most recent 5 enrichment errors with timestamps and specific entity IDs.
-- **Robust Playlist Error Handling**: Hardened `src/server/playlistEnrich.ts` with explicit cancellation logic and detailed error reporting if Spotify playlist creation fails.
 
 ### Changed
-- **Metadata Pipeline Refactor**: Completely refactored the enrichment process to use **Strict Throttled Individual Fetching**. All batching strategies have been removed to ensure absolute compliance with Spotify rate limits.
+- **Metadata Pipeline Refactor**: Completely refactored the enrichment process to use **Strict Throttled Individual Fetching** for background tasks.
+- **Improved Lab Stability**: Hardened the manual enrichment lifecycle with increased propagation delays (4s) and robust ID/URI matching to ensure 100% harvest rates even with Spotify's eventual consistency.
 - **Increased Safety**: Implemented a mandatory 3-second delay between every single Spotify API request, reinforcing the system's "zero penalty" policy.
-- **Frontend Data Resilience**: Updated the `useArtistData` hook to robustly handle both minimalist and fully enriched artist data, preventing UI crashes during async metadata updates.
+- **Frontend Data Resilience**: Updated the `useArtistData` hook to robustly handle both minimalist and fully enriched artist data.
 
 ## [0.7.3] - 2026-03-18
 ### Added

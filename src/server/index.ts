@@ -507,19 +507,30 @@ coolifyServe({
                 const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
                 const { playlistId, ids } = await req.json() as { playlistId: string, ids: string[] };
                 
-                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items?limit=100`, {
+                console.log(`[MANUAL-ENRICH] Harvesting ${ids.length} tracks from playlist ${playlistId}`);
+
+                // Fetch tracks from playlist
+                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks?limit=100`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
-                if (!res.ok) return jsonResponse({ error: 'Failed to extract tracks' }, res.status);
+                if (!res.ok) {
+                    const error = await res.text();
+                    console.error(`[MANUAL-ENRICH] Failed to fetch tracks: ${error}`);
+                    return jsonResponse({ error: 'Failed to extract tracks from playlist' }, res.status);
+                }
                 const data = await res.json();
+                const fetchedTracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
+                
+                console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks for analysis`);
                 
                 let successCount = 0;
                 const now = new Date().toISOString();
 
                 db.transaction(() => {
-                    for (const item of data.items || []) {
-                        const track = item.track;
-                        if (!track || !ids.includes(track.id)) continue;
+                    for (const track of fetchedTracks) {
+                        // Support both raw ID and full URI matching just in case
+                        const isMatch = ids.some(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
+                        if (!isMatch) continue;
                         
                         const albumImage = track.album?.images?.[0]?.url || null;
                         const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
@@ -534,6 +545,7 @@ coolifyServe({
                     }
                 })();
                 
+                console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} items updated.`);
                 return jsonResponse({ success: true, count: successCount });
             }
 

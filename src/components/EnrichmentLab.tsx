@@ -44,8 +44,8 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             addLog(`Step 1/4: Created temporary playlist: ${createRes.playlistId}`);
             setCurrentStep('add');
 
-            // Wait a bit for Spotify propagation
-            await new Promise(r => setTimeout(r, 2000));
+            // Wait more for Spotify propagation
+            await new Promise(r => setTimeout(r, 4000));
 
             // STEP 2: ADD
             const uris = pendingData.ids.map((id: string) => `spotify:track:${id}`);
@@ -53,8 +53,8 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             addLog(`Step 2/4: Successfully transferred ${uris.length} tracks to playlist.`);
             setCurrentStep('extract');
 
-            // Wait for propagation
-            await new Promise(r => setTimeout(r, 2000));
+            // Wait more for propagation
+            await new Promise(r => setTimeout(r, 4000));
 
             // STEP 3: EXTRACT
             const extractRes = await extractData.mutateAsync({ playlistId: createRes.playlistId, ids: pendingData.ids });

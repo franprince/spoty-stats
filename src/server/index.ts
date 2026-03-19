@@ -463,16 +463,40 @@ coolifyServe({
                 const url = new URL(req.url);
                 const type = (url.searchParams.get('type') as any) || 'track';
                 const includeFailed = url.searchParams.get('includeFailed') === 'true';
+                const lite = url.searchParams.get('lite') === 'true';
                 
-                const statusFilter = includeFailed ? "status IN ('pending', 'failed')" : "status = 'pending'";
-                const rows = db.query(`
-                    SELECT entity_id FROM enrichment_queue 
-                    WHERE entity_type = ? AND ${statusFilter}
-                    ORDER BY status DESC, enqueued_at ASC
-                    LIMIT 100
-                `).all(type) as { entity_id: string }[];
+                const statusFilter = includeFailed ? "q.status IN ('pending', 'failed')" : "q.status = 'pending'";
                 
+                let query = '';
+                if (lite && type === 'track') {
+                    // Group by album_id to pick only 1 track per album
+                    query = `
+                        SELECT q.entity_id 
+                        FROM enrichment_queue q
+                        JOIN tracks t ON q.entity_id = t.id
+                        WHERE q.entity_type = 'track' AND ${statusFilter}
+                        GROUP BY t.album_id
+                        ORDER BY q.status DESC, q.enqueued_at ASC
+                        LIMIT 100
+                    `;
+                } else {
+                    query = `
+                        SELECT entity_id FROM enrichment_queue q
+                        WHERE entity_type = ? AND ${statusFilter}
+                        ORDER BY status DESC, enqueued_at ASC
+                        LIMIT 100
+                    `;
+                }
+                
+                const rows = db.query(query).all(type === 'track' && !lite ? type : []) as { entity_id: string }[];
                 return jsonResponse({ ids: rows.map(r => r.entity_id) });
+            }
+
+            if (pathname === '/api/enrich/queue/reset' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                db.run("DELETE FROM enrichment_queue");
+                console.log("[ADMIN] Enrichment queue has been manualy reset.");
+                return jsonResponse({ success: true });
             }
 
             if (pathname === '/api/enrich/manual/create-playlist' && req.method === 'POST') {
@@ -505,9 +529,9 @@ coolifyServe({
             if (pathname === '/api/enrich/manual/extract' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
-                const { playlistId, ids } = await req.json() as { playlistId: string, ids: string[] };
+                const { playlistId, ids, lite } = await req.json() as { playlistId: string, ids: string[], lite?: boolean };
                 
-                console.log(`[MANUAL-ENRICH] Harvesting ${ids.length} tracks from playlist ${playlistId}`);
+                console.log(`[MANUAL-ENRICH] Harvesting ${ids.length} tracks from playlist ${playlistId} (Lite: ${lite})`);
 
                 // Fetch tracks from playlist
                 const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks?limit=100`, {
@@ -524,29 +548,49 @@ coolifyServe({
                 console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks for analysis`);
                 
                 let successCount = 0;
+                let siblingCount = 0;
                 const now = new Date().toISOString();
 
                 db.transaction(() => {
                     for (const track of fetchedTracks) {
-                        // Support both raw ID and full URI matching just in case
                         const isMatch = ids.some(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
                         if (!isMatch) continue;
                         
+                        const albumId = track.album?.id || null;
+                        const albumName = track.album?.name || null;
                         const albumImage = track.album?.images?.[0]?.url || null;
+                        const releaseDate = track.album?.release_date || null;
                         const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
                         const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
 
+                        // Update current track
                         db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
-                            $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: track.id
+                            $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: releaseDate, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: track.id
                         });
                         
+                        // LITE MODE: Propagate album data to siblings
+                        if (lite && albumId && albumImage) {
+                            const siblings = db.query(`
+                                UPDATE tracks 
+                                SET album_image = $image, album_name = COALESCE(album_name, $name), release_date = COALESCE(release_date, $date)
+                                WHERE album_id = $album_id AND album_image IS NULL
+                                RETURNING id
+                            `).all({ $image: albumImage, $name: albumName, $date: releaseDate, $album_id: albumId }) as { id: string }[];
+                            
+                            if (siblings.length > 0) {
+                                siblingCount += siblings.length;
+                                const siblingIds = siblings.map(s => s.id);
+                                markDone('track', siblingIds);
+                            }
+                        }
+
                         markDone('track', [track.id]);
                         successCount++;
                     }
                 })();
                 
-                console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} items updated.`);
-                return jsonResponse({ success: true, count: successCount });
+                console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} items updated, ${siblingCount} siblings filled.`);
+                return jsonResponse({ success: true, count: successCount, siblings: siblingCount });
             }
 
             if (pathname === '/api/enrich/manual/delete-playlist' && req.method === 'POST') {

@@ -335,11 +335,11 @@ export const useSystemStatus = (token: string) => {
     });
 };
 
-export const usePendingEnrichment = (token: string, type: 'track' | 'artist' | 'album' = 'track', includeFailed: boolean = false) => {
+export const usePendingEnrichment = (token: string, type: 'track' | 'artist' | 'album' = 'track', includeFailed: boolean = false, lite: boolean = false) => {
     return useQuery({
-        queryKey: ['pending-enrichment', token, type, includeFailed],
+        queryKey: ['pending-enrichment', token, type, includeFailed, lite],
         queryFn: async () => {
-            const res = await fetch(`/api/enrich/pending?type=${type}&includeFailed=${includeFailed}`, {
+            const res = await fetch(`/api/enrich/pending?type=${type}&includeFailed=${includeFailed}&lite=${lite}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (!res.ok) throw new Error('Failed to fetch pending items');
@@ -353,10 +353,10 @@ export const useManualEnrichmentSteps = (token: string) => {
     const queryClient = useQueryClient();
 
     const createPlaylist = useMutation({
-        mutationFn: async (name?: string) => {
+        mutationFn: async (name: string) => {
             const res = await fetch('/api/enrich/manual/create-playlist', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name })
             });
             if (!res.ok) throw new Error('Failed to create playlist');
@@ -368,26 +368,26 @@ export const useManualEnrichmentSteps = (token: string) => {
         mutationFn: async ({ playlistId, uris }: { playlistId: string, uris: string[] }) => {
             const res = await fetch('/api/enrich/manual/add-to-playlist', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ playlistId, uris })
             });
-            if (!res.ok) throw new Error('Failed to add tracks');
+            if (!res.ok) throw new Error('Failed to add tracks to playlist');
             return res.json();
         }
     });
 
     const extractData = useMutation({
-        mutationFn: async ({ playlistId, ids }: { playlistId: string, ids: string[] }) => {
+        mutationFn: async ({ playlistId, ids, lite }: { playlistId: string, ids: string[], lite?: boolean }) => {
             const res = await fetch('/api/enrich/manual/extract', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ playlistId, ids })
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playlistId, ids, lite })
             });
             if (!res.ok) throw new Error('Failed to extract data');
             return res.json();
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['system-status'] });
+            queryClient.invalidateQueries({ queryKey: ['admin-status'] });
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
         }
     });

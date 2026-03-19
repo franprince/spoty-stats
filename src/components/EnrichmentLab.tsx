@@ -11,15 +11,32 @@ type Step = 'select' | 'create' | 'add' | 'extract' | 'delete' | 'done';
 
 export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const [entityType, setEntityType] = useState<'track' | 'artist' | 'album'>('track');
-    const [includeFailed, setIncludeFailed] = useState(false);
+    const [includeFailed, setIncludeFailed] = useState(true);
+    const [liteMode, setLiteMode] = useState(true);
     
-    const { data: pendingData, isLoading: loadingPending } = usePendingEnrichment(token, entityType, includeFailed);
+    const { data: pendingData, isLoading: loadingPending, refetch: refetchPending } = usePendingEnrichment(token, entityType, includeFailed, liteMode);
     const { createPlaylist, addTracks, extractData, deletePlaylist } = useManualEnrichmentSteps(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
     const [, setPlaylistId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [logs, setLogs] = useState<string[]>([]);
+
+    const handleResetQueue = async () => {
+        if (!confirm('Are you sure you want to clear the enrichment queue? This will remove all pending/failed items. They will be repopulated during the next sync.')) return;
+        try {
+            const res = await fetch('/api/enrich/queue/reset', { 
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) {
+                addLog('Enrichment queue has been reset.');
+                refetchPending();
+            }
+        } catch (e) {
+            console.error('Failed to reset queue:', e);
+        }
+    };
 
     const addLog = (msg: string) => setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
 
@@ -57,8 +74,15 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             await new Promise(r => setTimeout(r, 4000));
 
             // STEP 3: EXTRACT
-            const extractRes = await extractData.mutateAsync({ playlistId: createRes.playlistId, ids: pendingData.ids });
+            const extractRes = await extractData.mutateAsync({ 
+                playlistId: createRes.playlistId, 
+                ids: pendingData.ids,
+                lite: liteMode 
+            });
             addLog(`Step 3/4: Harvested metadata for ${extractRes.count} tracks.`);
+            if (extractRes.siblings > 0) {
+                addLog(`PROJECTION: Filled ${extractRes.siblings} sibling tracks via album propagation!`);
+            }
             setCurrentStep('delete');
 
             // STEP 4: DELETE
@@ -105,15 +129,27 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                         <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic tracking-wider opacity-60">Manual Batch Pipeline (50 items max)</p>
                     </div>
 
-                    {currentStep !== 'select' && (
-                        <button 
-                            onClick={reset}
-                            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors text-[#a1a1aa]"
-                            title="Reset Tool"
-                        >
-                            <RefreshCw size={16} />
-                        </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                        {currentStep === 'select' && (
+                            <button 
+                                onClick={handleResetQueue}
+                                className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 transition-all text-red-500 flex items-center gap-2 border border-red-500/20"
+                                title="Purge Enrichment Queue"
+                            >
+                                <Trash2 size={14} />
+                                <span className="text-[9px] font-black uppercase tracking-widest">Purge</span>
+                            </button>
+                        )}
+                        {currentStep !== 'select' && (
+                            <button 
+                                onClick={reset}
+                                className="p-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors text-[#a1a1aa]"
+                                title="Reset Tool"
+                            >
+                                <RefreshCw size={16} />
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 <div className="flex flex-col gap-6">
@@ -137,13 +173,24 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     ))}
                                 </div>
                                 
-                                <button 
-                                    onClick={() => setIncludeFailed(!includeFailed)}
-                                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all ${includeFailed ? 'border-red-500/40 bg-red-500/10 text-red-500 shadow-[0_0_20px_rgba(239,68,68,0.1)]' : 'border-white/5 bg-white/5 text-[#a1a1aa]'}`}
-                                >
-                                    <div className={`w-2 h-2 rounded-full ${includeFailed ? 'bg-red-500 animate-pulse' : 'bg-white/20'}`} />
-                                    <span className="text-[9px] font-black uppercase tracking-widest italic">Retry Failed Items</span>
-                                </button>
+                                <div className="flex items-center gap-4">
+                                    <button 
+                                        onClick={() => setLiteMode(!liteMode)}
+                                        className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all ${liteMode ? 'border-[#1db954]/40 bg-[#1db954]/10 text-[#1db954] shadow-[0_0_20px_rgba(29,185,84,0.1)]' : 'border-white/5 bg-white/5 text-[#a1a1aa]'}`}
+                                        title="Harvest 1 track per album and propagate metadata to others"
+                                    >
+                                        <div className={`w-2 h-2 rounded-full ${liteMode ? 'bg-[#1db954] animate-pulse' : 'bg-white/20'}`} />
+                                        <span className="text-[9px] font-black uppercase tracking-widest italic">Lite Mode</span>
+                                    </button>
+
+                                    <button 
+                                        onClick={() => setIncludeFailed(!includeFailed)}
+                                        className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all ${includeFailed ? 'border-red-500/40 bg-red-500/10 text-red-500 shadow-[0_0_20px_rgba(239,68,68,0.1)]' : 'border-white/5 bg-white/5 text-[#a1a1aa]'}`}
+                                    >
+                                        <div className={`w-2 h-2 rounded-full ${includeFailed ? 'bg-red-500 animate-pulse' : 'bg-white/20'}`} />
+                                        <span className="text-[9px] font-black uppercase tracking-widest italic">Retry Failed</span>
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between gap-4 group hover:bg-white/10 transition-all cursor-default">

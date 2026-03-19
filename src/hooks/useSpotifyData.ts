@@ -101,13 +101,29 @@ export const useArtistData = (token: string | null, artistId: string | null) => 
             
             // Map artist info to Spotify structure for compatibility
             const artist = data.artist || {};
+            const rawGenres = artist.genres;
+            let genres = [];
+            if (Array.isArray(rawGenres)) {
+                genres = rawGenres;
+            } else if (typeof rawGenres === 'string') {
+                try { genres = JSON.parse(rawGenres); } catch (e) { genres = []; }
+            }
+
+            const followers = typeof artist.followers === 'object' && artist.followers !== null
+                ? artist.followers.total
+                : (artist.followers || 0);
+
+            const images = artist.images && artist.images.length > 0
+                ? artist.images
+                : (artist.image ? [{ url: artist.image }] : []);
+
             return {
                 ...data,
                 artist: {
                     ...artist,
-                    images: artist.image ? [{ url: artist.image }] : [],
-                    followers: { total: artist.followers || 0 },
-                    genres: artist.genres ? JSON.parse(artist.genres) : []
+                    images,
+                    followers: { total: followers },
+                    genres
                 }
             };
         },

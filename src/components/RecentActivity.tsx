@@ -22,15 +22,19 @@ interface RecentActivityProps {
 }
 
 export const RecentActivity: React.FC<RecentActivityProps> = ({ items }) => {
-    // Group items by date string natively
+    // Group items by date string into an array to preserve stable order
     const groupedItems = items.reduce((acc, item) => {
         const dateObj = new Date(item.played_at);
         const dateStr = dateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-        if (!acc[dateStr]) acc[dateStr] = [];
-        acc[dateStr].push(item);
+        const existingGroup = acc.find(g => g.dateLabel === dateStr);
+        if (existingGroup) {
+            existingGroup.dateItems.push(item);
+        } else {
+            acc.push({ dateLabel: dateStr, dateItems: [item] });
+        }
         return acc;
-    }, {} as Record<string, ActivityItem[]>);
+    }, [] as { dateLabel: string, dateItems: ActivityItem[] }[]);
 
     // Helper functions for time ago formatting
     const getTimeAgo = (dateStr: string) => {
@@ -50,7 +54,7 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({ items }) => {
 
     return (
         <div className="flex flex-col gap-12">
-            {Object.entries(groupedItems).map(([dateLabel, dateItems], groupIndex) => (
+            {groupedItems.map(({ dateLabel, dateItems }, groupIndex) => (
                 <div key={dateLabel} className="flex flex-col gap-4">
                     {/* Date Section Header */}
                     <div className="sticky top-[80px] z-10 py-2 bg-[#09090b]/80 backdrop-blur-md border-b border-white/5">

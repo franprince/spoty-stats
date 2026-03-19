@@ -47,8 +47,16 @@ interface PlaylistEnrichResult {
  * Enriches tracks using a temporary private playlist as a vehicle to fetch full objects in one batch call.
  * 4-step lifecycle: Create -> Populate -> Extract -> Delete.
  */
-export async function enrichTracksViaPlaylist(trackUris: string[], userId: string, token: string): Promise<PlaylistEnrichResult> {
-    if (trackUris.length === 0) {
+export async function enrichTracksViaPlaylist(trackUris: string[], token: string): Promise<PlaylistEnrichResult> {
+    // Ensure we have full Spotify URIs for all tracks
+    const formattedUris = trackUris.map(uri => {
+        if (uri && uri.startsWith('spotify:track:')) return uri;
+        // If it looks like just an ID (22 chars), prepend the prefix
+        if (uri && uri.length === 22) return `spotify:track:${uri}`;
+        return uri;
+    }).filter(Boolean) as string[];
+
+    if (formattedUris.length === 0) {
         return { tracks: [], albums: [], artistIds: [], failedUris: [] };
     }
 
@@ -62,7 +70,7 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
 
     try {
         // 1. Create a temporary private playlist
-        const createRes = await fetchWithRetry(`${SPOTIFY_API}/users/${userId}/playlists`, {
+        const createRes = await fetchWithRetry(`${SPOTIFY_API}/me/playlists`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
@@ -87,13 +95,13 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
 
         // 2. Populate the playlist
         // Spotify limits to 100 tracks per request, we are doing batches of 50.
-        const populateRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks`, {
+        const populateRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ uris: trackUris })
+            body: JSON.stringify({ uris: formattedUris })
         });
 
         if (!populateRes.ok) {
@@ -105,7 +113,7 @@ export async function enrichTracksViaPlaylist(trackUris: string[], userId: strin
         await new Promise(r => setTimeout(r, 3000));
 
         // 3. Extract full track objects
-        const extractRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks?limit=50`, {
+        const extractRes = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items?limit=50`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
 

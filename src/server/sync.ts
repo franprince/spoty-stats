@@ -16,8 +16,8 @@ export async function syncRecentActivity(accessToken: string) {
 
     // Prepare statements
     const upsertTrack = db.query(`
-        INSERT OR REPLACE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms)
-        VALUES ($id, $name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms)
+        INSERT OR REPLACE INTO tracks (id, name, artist_names, artist_ids, album_name, album_id, album_image, popularity, duration_ms, uri)
+        VALUES ($id, $name, $artist_names, $artist_ids, $album_name, $album_id, $album_image, $popularity, $duration_ms, $uri)
     `);
 
     const upsertArtist = db.query(`
@@ -115,7 +115,8 @@ export async function syncRecentActivity(accessToken: string) {
                         $album_id: track.album.id,
                         $album_image: image,
                         $popularity: track.popularity,
-                        $duration_ms: track.duration_ms
+                        $duration_ms: track.duration_ms,
+                        $uri: track.uri
                     });
 
                     insertStmt.run({
@@ -204,7 +205,8 @@ export async function syncTopItems(accessToken: string) {
                         $album_id: track.album.id,
                         $album_image: track.album.images?.[0]?.url || null,
                         $popularity: track.popularity,
-                        $duration_ms: track.duration_ms
+                        $duration_ms: track.duration_ms,
+                        $uri: track.uri
                     });
                 }
             })();

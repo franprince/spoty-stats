@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 
 export const useHistoricalStats = (token?: string) => {
 
@@ -80,6 +80,7 @@ export const useHistoricalHistory = (token: string, limit: number = 100, from?: 
         },
         staleTime: 30000, // 30 seconds
         enabled: !!token,
+        placeholderData: keepPreviousData,
     });
 };
 

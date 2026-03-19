@@ -8,8 +8,7 @@ import {
     claimNextBatch,
     markDone,
     markFailed,
-    getQueueStats,
-    getPendingItems
+    getQueueStats
 } from './enrichmentQueue';
 
 // initDb will be called after coolifyServe to ensure DB_PATH is set
@@ -461,8 +460,19 @@ coolifyServe({
 
             if (pathname === '/api/enrich/pending' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                const type = (new URL(req.url).searchParams.get('type') as any) || 'track';
-                return jsonResponse({ ids: getPendingItems(type, 100) });
+                const url = new URL(req.url);
+                const type = (url.searchParams.get('type') as any) || 'track';
+                const includeFailed = url.searchParams.get('includeFailed') === 'true';
+                
+                const statusFilter = includeFailed ? "status IN ('pending', 'failed')" : "status = 'pending'";
+                const rows = db.query(`
+                    SELECT entity_id FROM enrichment_queue 
+                    WHERE entity_type = ? AND ${statusFilter}
+                    ORDER BY status DESC, created_at ASC
+                    LIMIT 100
+                `).all(type) as { entity_id: string }[];
+                
+                return jsonResponse({ ids: rows.map(r => r.entity_id) });
             }
 
             if (pathname === '/api/enrich/manual/create-playlist' && req.method === 'POST') {

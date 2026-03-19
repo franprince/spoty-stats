@@ -10,7 +10,10 @@ interface EnrichmentLabProps {
 type Step = 'select' | 'create' | 'add' | 'extract' | 'delete' | 'done';
 
 export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
-    const { data: pendingData, isLoading: loadingPending } = usePendingEnrichment(token);
+    const [entityType, setEntityType] = useState<'track' | 'artist' | 'album'>('track');
+    const [includeFailed, setIncludeFailed] = useState(false);
+    
+    const { data: pendingData, isLoading: loadingPending } = usePendingEnrichment(token, entityType, includeFailed);
     const { createPlaylist, addTracks, extractData, deletePlaylist } = useManualEnrichmentSteps(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
@@ -22,6 +25,13 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
 
     const handleStart = async () => {
         if (!pendingData?.ids || pendingData.ids.length === 0) return;
+        
+        // Playlist strategy only for tracks!
+        if (entityType !== 'track') {
+            setError('Manual batching is currently optimized for Tracks (Playlist strategy). Background worker handles Artists/Albums!');
+            return;
+        }
+
         setError(null);
         setLogs([]);
         setCurrentStep('create');
@@ -82,7 +92,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const pendingCount = pendingData?.ids?.length || 0;
 
     return (
-        <div className="glass-card overflow-hidden flex flex-col border-[#1db954]/20 relative">
+        <div className="glass-card shadow-[0_0_100px_rgba(29,185,84,0.05)] overflow-hidden flex flex-col border-[#1db954]/20 relative">
             <div className="absolute top-0 left-0 w-full h-1 bg-linear-to-r from-transparent via-[#1db954] to-transparent opacity-50" />
             
             <div className="p-8 flex flex-col gap-8">
@@ -113,23 +123,52 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                             animate={{ opacity: 1, y: 0 }}
                             className="flex flex-col gap-6"
                         >
+                            {/* Type Selector & Options */}
+                            <div className="flex items-center justify-between gap-6 pb-2">
+                                <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-white/5">
+                                    {(['track', 'artist', 'album'] as const).map(type => (
+                                        <button
+                                            key={type}
+                                            onClick={() => setEntityType(type)}
+                                            className={`px-4 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${entityType === type ? 'bg-[#1db954] text-black shadow-[0_5px_15px_rgba(29,185,84,0.3)]' : 'text-[#a1a1aa] hover:text-white'}`}
+                                        >
+                                            {type}s
+                                        </button>
+                                    ))}
+                                </div>
+                                
+                                <button 
+                                    onClick={() => setIncludeFailed(!includeFailed)}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all ${includeFailed ? 'border-red-500/40 bg-red-500/10 text-red-500 shadow-[0_0_20px_rgba(239,68,68,0.1)]' : 'border-white/5 bg-white/5 text-[#a1a1aa]'}`}
+                                >
+                                    <div className={`w-2 h-2 rounded-full ${includeFailed ? 'bg-red-500 animate-pulse' : 'bg-white/20'}`} />
+                                    <span className="text-[9px] font-black uppercase tracking-widest italic">Retry Failed Items</span>
+                                </button>
+                            </div>
+
                             <div className="p-6 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between gap-4 group hover:bg-white/10 transition-all cursor-default">
                                 <div className="flex flex-col gap-1">
-                                    <span className="text-xs font-black uppercase tracking-widest italic text-[#1db954]">Ready for Harvest</span>
-                                    <h4 className="text-2xl font-black tracking-tighter uppercase italic">{pendingCount} Tracks</h4>
-                                    <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic max-w-[200px] leading-tight opacity-50">These tracks have missing artwork or popularity scores.</p>
+                                    <span className={`text-xs font-black uppercase tracking-widest italic ${includeFailed ? 'text-red-500' : 'text-[#1db954]'}`}>
+                                        {includeFailed ? 'Ready for Rescue' : 'Ready for Harvest'}
+                                    </span>
+                                    <h4 className="text-2xl font-black tracking-tighter uppercase italic">{pendingCount} {entityType}s</h4>
+                                    <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic max-w-[200px] leading-tight opacity-50">
+                                        Manual batching is optimized for **tracks** using the playlist strategy.
+                                    </p>
                                 </div>
-                                <div className="w-16 h-16 rounded-full bg-[#1db954]/20 flex items-center justify-center text-[#1db954] group-hover:scale-110 transition-transform shadow-[0_0_30px_rgba(29,185,84,0.1)]">
+                                <div className={`w-16 h-16 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform ${includeFailed ? 'bg-red-500/20 text-red-500' : 'bg-[#1db954]/20 text-[#1db954] shadow-[0_0_30px_rgba(29,185,84,0.1)]'}`}>
                                     <Database size={32} />
                                 </div>
                             </div>
 
                             <button
                                 onClick={handleStart}
-                                disabled={pendingCount === 0}
-                                className="btn-primary w-full py-5 flex items-center justify-center gap-3 disabled:opacity-30 disabled:grayscale transition-all shadow-[0_20px_40px_rgba(29,185,84,0.15)] group"
+                                disabled={pendingCount === 0 || entityType !== 'track'}
+                                className={`btn-primary w-full py-5 flex items-center justify-center gap-3 disabled:opacity-30 disabled:grayscale transition-all shadow-[0_20px_40px_rgba(29,185,84,0.15)] group ${includeFailed ? 'bg-red-500 hover:bg-red-600 shadow-red-500/20' : ''}`}
                             >
-                                <span className="text-sm font-black uppercase italic tracking-widest">Execute Manual Batch</span>
+                                <span className={`text-sm font-black uppercase italic tracking-widest ${includeFailed ? 'text-white' : ''}`}>
+                                    {entityType === 'track' ? 'Execute Manual Batch' : `Use Workers for ${entityType}s`}
+                                </span>
                                 <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
                             </button>
                         </motion.div>

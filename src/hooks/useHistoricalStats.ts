@@ -335,11 +335,11 @@ export const useSystemStatus = (token: string) => {
     });
 };
 
-export const usePendingEnrichment = (token: string, type: 'track' | 'artist' | 'album' = 'track') => {
+export const usePendingEnrichment = (token: string, type: 'track' | 'artist' | 'album' = 'track', includeFailed: boolean = false) => {
     return useQuery({
-        queryKey: ['pending-enrichment', token, type],
+        queryKey: ['pending-enrichment', token, type, includeFailed],
         queryFn: async () => {
-            const res = await fetch(`/api/enrich/pending?type=${type}`, {
+            const res = await fetch(`/api/enrich/pending?type=${type}&includeFailed=${includeFailed}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (!res.ok) throw new Error('Failed to fetch pending items');

@@ -304,12 +304,31 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ token }) => {
                                                 <span className="text-[8px] font-black uppercase tracking-tighter opacity-40">Processing</span>
                                             </div>
                                             <div className="flex flex-col">
-                                                <span className="text-xl font-black opacity-70">
+                                                <span className="text-xl font-black text-red-500">
                                                     {(status?.queue.track.failed || 0) + (status?.queue.artist.failed || 0) + (status?.queue.album.failed || 0)}
                                                 </span>
-                                                <span className="text-[8px] font-black uppercase tracking-tighter opacity-40">Failed</span>
+                                                <span className="text-[8px] font-black uppercase tracking-tighter opacity-40 text-red-500/60">Failed</span>
                                             </div>
                                         </div>
+
+                                        {status?.queue.latest_failures && status.queue.latest_failures.length > 0 && (
+                                            <div className="flex flex-col gap-2 mt-2">
+                                                <span className="text-[9px] font-black uppercase tracking-widest opacity-40 italic">Recent Failures</span>
+                                                <div className="flex flex-col gap-1.5 max-h-[120px] overflow-y-auto pr-1 no-scrollbar">
+                                                    {status.queue.latest_failures.slice(0, 5).map((f: any, i: number) => (
+                                                        <div key={i} className="p-2 rounded-lg bg-red-500/5 border border-red-500/10 flex flex-col gap-1">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="text-[9px] font-black text-red-500 uppercase tracking-tighter">{f.entity_type}: {f.entity_id}</span>
+                                                                <span className="text-[8px] font-medium opacity-30">{new Date(f.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                                            </div>
+                                                            <p className="text-[9px] font-bold text-red-500/70 italic leading-tight truncate">
+                                                                {f.error_message || 'Unknown error'}
+                                                            </p>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* Database Performance */}

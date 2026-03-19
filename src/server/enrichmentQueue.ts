@@ -131,14 +131,14 @@ export function markDone(entityType: 'track' | 'artist' | 'album', ids: string[]
 /**
  * Marks a list of queue items as 'failed'.
  */
-export function markFailed(entityType: 'track' | 'artist' | 'album', ids: string[]): void {
+export function markFailed(entityType: 'track' | 'artist' | 'album', ids: string[], message?: string): void {
     if (ids.length === 0) return;
     const placeholders = ids.map(() => '?').join(', ');
     db.run(`
         UPDATE enrichment_queue
-        SET status = 'failed', updated_at = CURRENT_TIMESTAMP
+        SET status = 'failed', error_message = ?, updated_at = CURRENT_TIMESTAMP
         WHERE entity_type = ? AND entity_id IN (${placeholders})
-    `, [entityType, ...ids]);
+    `, [message || null, entityType, ...ids]);
 }
 
 /**

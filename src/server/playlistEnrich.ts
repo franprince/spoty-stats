@@ -85,10 +85,14 @@ export async function enrichTracksViaPlaylist(trackUris: string[], token: string
 
         if (!createRes.ok) {
             const errorBody = await createRes.text();
-            throw new Error(`Step 1 (Create Playlist) failed [${createRes.status}]: ${errorBody}`);
+            const message = `Playlist creation failed [${createRes.status}]: ${errorBody}. Cancelling enrichment.`;
+            throw new Error(message);
         }
         const playlist = await createRes.json();
         playlistId = playlist.id;
+        if (!playlistId) {
+            throw new Error("Playlist created but no ID received. Cancelling enrichment.");
+        }
 
         // Wait 3 seconds to ensure playlist creation is propagated
         await new Promise(r => setTimeout(r, 3000));

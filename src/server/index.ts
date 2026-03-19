@@ -239,26 +239,32 @@ async function runMetadataEnrichment(token: string) {
         let trackBatch = claimNextBatch('track');
         while (trackBatch.ids.length > 0) {
             for (const id of trackBatch.ids) {
-                const track = await enrichTrackIndividual(id, token);
                 stats.tracks.total++;
-                if (track) {
-                    stats.tracks.fetched++;
-                    db.transaction(() => {
-                        const albumImage = track.album?.images?.[0]?.url || null;
-                        const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
-                        const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
-                        db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
-                            $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: id
-                        });
-                        db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_id = COALESCE(album_id, $album_id), album_name = COALESCE(album_name, $album_name), artist_names = COALESCE(artist_names, $artist_names), artist_ids = COALESCE(artist_ids, $artist_ids) WHERE track_id = $id`).run({
-                            $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $id: id
-                        });
-                        for (const artist of track.artists || []) artistIdsToEnrich.add(artist.id);
-                        markDone('track', [id]);
-                    })();
-                } else {
+                try {
+                    const track = await enrichTrackIndividual(id, token);
+                    if (track) {
+                        stats.tracks.fetched++;
+                        db.transaction(() => {
+                            const albumImage = track.album?.images?.[0]?.url || null;
+                            const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
+                            const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
+                            db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
+                                $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: id
+                            });
+                            db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_id = COALESCE(album_id, $album_id), album_name = COALESCE(album_name, $album_name), artist_names = COALESCE(artist_names, $artist_names), artist_ids = COALESCE(artist_ids, $artist_ids) WHERE track_id = $id`).run({
+                                $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $id: id
+                            });
+                            for (const artist of track.artists || []) artistIdsToEnrich.add(artist.id);
+                            markDone('track', [id]);
+                        })();
+                    } else {
+                        stats.tracks.failed++;
+                        markFailed('track', [id], 'Track not found or enrichment failed');
+                    }
+                } catch (e: any) {
+                    console.error(`Failed to enrich track ${id}:`, e.message);
                     stats.tracks.failed++;
-                    markFailed('track', [id]);
+                    markFailed('track', [id], e.message);
                 }
                 await new Promise(r => setTimeout(r, 3000)); // STRICTOR THAN EVER: 3s delay
             }
@@ -276,20 +282,26 @@ async function runMetadataEnrichment(token: string) {
         let artistBatch = claimNextBatch('artist');
         while (artistBatch.ids.length > 0) {
             for (const id of artistBatch.ids) {
-                const artist = await enrichArtistIndividual(id, token);
                 stats.artists.total++;
-                if (artist) {
-                    stats.artists.fetched++;
-                    db.transaction(() => {
-                        db.query(`INSERT OR IGNORE INTO artists (id, name) VALUES (?, ?)`).run(artist.id, artist.name);
-                        db.query(`UPDATE artists SET image = COALESCE(image, $image), popularity = COALESCE(popularity, $popularity), followers = COALESCE(followers, $followers), genres = COALESCE(genres, $genres), external_url = $external_url, href = $href, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
-                            $image: artist.images?.[0]?.url || null, $popularity: artist.popularity || 0, $followers: artist.followers?.total || 0, $genres: JSON.stringify(artist.genres || []), $external_url: artist.external_urls?.spotify || null, $href: artist.href || null, $uri: artist.uri || null, $raw_json: JSON.stringify(artist), $now: now, $id: artist.id
-                        });
-                        markDone('artist', [id]);
-                    })();
-                } else {
+                try {
+                    const artist = await enrichArtistIndividual(id, token);
+                    if (artist) {
+                        stats.artists.fetched++;
+                        db.transaction(() => {
+                            db.query(`INSERT OR IGNORE INTO artists (id, name) VALUES (?, ?)`).run(artist.id, artist.name);
+                            db.query(`UPDATE artists SET image = COALESCE(image, $image), popularity = COALESCE(popularity, $popularity), followers = COALESCE(followers, $followers), genres = COALESCE(genres, $genres), external_url = $external_url, href = $href, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
+                                $image: artist.images?.[0]?.url || null, $popularity: artist.popularity || 0, $followers: artist.followers?.total || 0, $genres: JSON.stringify(artist.genres || []), $external_url: artist.external_urls?.spotify || null, $href: artist.href || null, $uri: artist.uri || null, $raw_json: JSON.stringify(artist), $now: now, $id: artist.id
+                            });
+                            markDone('artist', [id]);
+                        })();
+                    } else {
+                        stats.artists.failed++;
+                        markFailed('artist', [id], 'Artist not found or enrichment failed');
+                    }
+                } catch (e: any) {
+                    console.error(`Failed to enrich artist ${id}:`, e.message);
                     stats.artists.failed++;
-                    markFailed('artist', [id]);
+                    markFailed('artist', [id], e.message);
                 }
                 await new Promise(r => setTimeout(r, 3000)); // STRICTOR THAN EVER: 3s delay
             }
@@ -299,20 +311,26 @@ async function runMetadataEnrichment(token: string) {
         let albumBatch = claimNextBatch('album');
         while (albumBatch.ids.length > 0) {
             for (const id of albumBatch.ids) {
-                const album = await enrichAlbumIndividual(id, token);
                 stats.albums.total++;
-                if (album) {
-                    stats.albums.fetched++;
-                    db.transaction(() => {
-                        const imageUrl = album.images?.[0]?.url || null;
-                        db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(album.id, album.name, imageUrl, now, JSON.stringify(album));
-                        db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
-                        db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
-                        markDone('album', [id]);
-                    })();
-                } else {
+                try {
+                    const album = await enrichAlbumIndividual(id, token);
+                    if (album) {
+                        stats.albums.fetched++;
+                        db.transaction(() => {
+                            const imageUrl = album.images?.[0]?.url || null;
+                            db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(album.id, album.name, imageUrl, now, JSON.stringify(album));
+                            db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
+                            db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
+                            markDone('album', [id]);
+                        })();
+                    } else {
+                        stats.albums.failed++;
+                        markFailed('album', [id], 'Album not found or enrichment failed');
+                    }
+                } catch (e: any) {
+                    console.error(`Failed to enrich album ${id}:`, e.message);
                     stats.albums.failed++;
-                    markFailed('album', [id]);
+                    markFailed('album', [id], e.message);
                 }
                 await new Promise(r => setTimeout(r, 3000)); // STRICTOR THAN EVER: 3s delay
             }
@@ -447,13 +465,24 @@ coolifyServe({
                 const lastMetaSync = db.query("SELECT value FROM user_settings WHERE key = 'last_metadata_sync'").get() as { value: string } | null;
                 const lastError = db.query("SELECT value FROM user_settings WHERE key = 'last_enrichment_error'").get() as { value: string } | null;
 
+                const latestFailures = db.query(`
+                    SELECT entity_type, entity_id, error_message, updated_at 
+                    FROM enrichment_queue 
+                    WHERE status = 'failed' 
+                    ORDER BY updated_at DESC 
+                    LIMIT 10
+                `).all() as any[];
+
                 return jsonResponse({
                     workers: {
                         syncing: isSyncing,
                         enriching: isEnriching
                     },
                     last_error: lastError?.value || null,
-                    queue: getQueueStats(),
+                    queue: {
+                        ...getQueueStats(),
+                        latest_failures: latestFailures
+                    },
                     database: getQueryStats(),
                     timestamps: {
                         last_sync: lastSync?.value || null,

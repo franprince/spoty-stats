@@ -386,11 +386,19 @@ export const initDb = () => {
             status       TEXT NOT NULL DEFAULT 'pending'
                              CHECK(status IN ('pending', 'processing', 'done', 'failed')),
             attempts     INTEGER NOT NULL DEFAULT 0,
+            error_message TEXT,
             enqueued_at  TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
             updated_at   TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
             PRIMARY KEY (entity_type, entity_id)
         )
     `);
+
+    // Migration for error_message column
+    const qInfo = db.query("PRAGMA table_info(enrichment_queue)").all() as any[];
+    if (!qInfo.some(col => col.name === 'error_message')) {
+        console.log('[DB] Migrating: Adding error_message column to enrichment_queue...');
+        db.run("ALTER TABLE enrichment_queue ADD COLUMN error_message TEXT");
+    }
 
     // Covering index: batch-pull queries always filter on (status, entity_type)
     db.run(`

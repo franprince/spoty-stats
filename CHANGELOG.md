@@ -7,9 +7,9 @@
 - **Auth Unit Tests**: Added a new test suite specifically for verifying Spotify authorization URL construction and scope compliance.
 - **Health Endpoint**: Added `/api/health` returning 200 OK to support Coolify deployment health checks.
 
-### Fixed
 - **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.
 - **Build Stability**: Removed an unused variable in `ProfilePage.test.tsx` that was causing production builds to fail under strict TypeScript checking.
+- **Playlist Extraction**: Updated the manual enrichment extraction endpoint to use `/items` instead of the legacy `/tracks` alias, ensuring better alignment with current Spotify API standards.
 
 ## [1.3.1] - 2026-03-19
 ### Added

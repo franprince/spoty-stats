@@ -607,7 +607,7 @@ coolifyServe({
                 console.log(`[MANUAL-ENRICH] Harvesting ${ids.length} tracks from playlist ${playlistId} (Lite: ${lite})`);
 
                 // Fetch tracks from playlist
-                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks?limit=100`, {
+                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items?limit=100`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (!res.ok) {

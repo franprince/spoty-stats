@@ -18,7 +18,7 @@
 - Deploys as a standard HTTP server on port 3005.
 - Provides API endpoints for data synchronization, historical analytics, and artist metadata.
 - Implements an hourly background sync job to track recent plays.
-- **Security Middleware**: Integrates `src/server/auth.ts` to verify Spotify Access Tokens on every `/api/*` request.
+- **Security Middleware**: Integrates `src/server/auth.ts` to verify Spotify Access Tokens on every `/api/*` request. The authentication module is refactored to separate scope-based URL generation from Browser-side redirects for improved testability.
 - **API Resilience Layer**: Implements a transparent proxy with `spotify_cache` (SQLite) to intercept Spotify API calls, providing daily persistence and local history fallbacks when upstream APIs fail.
 - **Persistent Enrichment Queue**: Implements a robust 4-phase worker pipeline (Detection, Tracks, Artists, Albums) that manages metadata enrichment via the `enrichment_queue` table. The system processes items in batches (up to 50 for tracks/artists, 20 for albums) with a 1-second delay between Spotify API batch requests for high efficiency while maintaining rate-limit safety. Includes a 10-minute crash recovery mechanism and database-backed error message storage for failed items.
 - **System-Wide Lite Mode**: When enabled, the enrichment detector groups pending tracks by `album_id`, enqueuing only one track per album. Upon successful enrichment of a track, its metadata (images, name, release date) is automatically propagated to all sibling tracks in the same album, significantly reducing API overhead and redundant processing.

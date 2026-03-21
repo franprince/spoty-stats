@@ -21,7 +21,7 @@ export const generateCodeChallenge = async (codeVerifier: string) => {
         .replace(/=+$/, '');
 };
 
-export const redirectToSpotifyAuth = async (clientId: string) => {
+export const getSpotifyAuthUrl = async (clientId: string) => {
     const verifier = generateCodeVerifier(128);
     const challenge = await generateCodeChallenge(verifier);
 
@@ -31,11 +31,15 @@ export const redirectToSpotifyAuth = async (clientId: string) => {
     params.append('client_id', clientId);
     params.append('response_type', 'code');
     params.append('redirect_uri', window.location.origin);
-    params.append('scope', 'user-read-private user-read-email user-top-read user-read-recently-played playlist-modify-public playlist-modify-private');
+    params.append('scope', 'user-read-private user-read-email user-top-read user-read-recently-played playlist-modify-public playlist-modify-private playlist-read-private playlist-read-collaborative');
     params.append('code_challenge_method', 'S256');
     params.append('code_challenge', challenge);
 
-    document.location = `https://accounts.spotify.com/authorize?${params.toString()}`;
+    return `https://accounts.spotify.com/authorize?${params.toString()}`;
+};
+
+export const redirectToSpotifyAuth = async (clientId: string) => {
+    document.location = await getSpotifyAuthUrl(clientId) as unknown as string;
 };
 
 export const getAccessToken = async (clientId: string, code: string) => {

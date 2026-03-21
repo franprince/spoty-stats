@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.2] - 2026-03-21
+### Added
+- **Expanded Spotify Scopes**: Added `playlist-read-private` and `playlist-read-collaborative` to the authentication flow. This resolves 403 Forbidden errors when extracting metadata from private playlists in the Enrichment Lab.
+- **Improved Auth Testability**: Refactored the authentication module to decouple URL generation from side-effect-heavy redirects, enabling reliable unit testing of requested scopes.
+- **Auth Unit Tests**: Added a new test suite specifically for verifying Spotify authorization URL construction and scope compliance.
+
+### Fixed
+- **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.
+
 ## [1.3.1] - 2026-03-19
 ### Added
 - **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes background API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.

@@ -8,6 +8,7 @@
 
 ### Fixed
 - **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.
+- **Build Stability**: Removed an unused variable in `ProfilePage.test.tsx` that was causing production builds to fail under strict TypeScript checking.
 
 ## [1.3.1] - 2026-03-19
 ### Added

@@ -6,7 +6,6 @@ import { useSettings } from '../../hooks/useHistoricalStats';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, expect, describe, it, beforeEach } from 'vitest';
 
-const mockMutate = vi.fn();
 
 vi.mock('../../hooks/useSpotifyData', () => ({
     useProfile: vi.fn(),

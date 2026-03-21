@@ -243,12 +243,54 @@ async function enrichArtist(artistId: string, token: string) {
     
     // If we've found a canonical ID that differs from our input ID, link them
     if (enriched && enriched.id !== artistId) {
-        db.query(`INSERT OR IGNORE INTO artist_aliases (source_id, canonical_id) VALUES (?, ?)`).run(artistId, enriched.id);
     }
     
     return enriched;
 }
+export function processTrackMetadata(track: any, now: string, lite: boolean = false) {
+    if (!track) return;
 
+    const albumImage = track.album?.images?.[0]?.url || null;
+    const albumId = track.album?.id || null;
+    const albumName = track.album?.name || null;
+    const releaseDate = track.album?.release_date || null;
+    const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
+    const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
+
+    // 1. Update tracks table
+    db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
+        $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: releaseDate, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: track.id
+    });
+
+    markDone('track', [track.id]);
+
+    // 2. Update play_history (denormalized)
+    db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_id = COALESCE(album_id, $album_id), album_name = COALESCE(album_name, $album_name), artist_names = COALESCE(artist_names, $artist_names), artist_ids = COALESCE(artist_ids, $artist_ids) WHERE track_id = $id`).run({
+        $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds, $id: track.id
+    });
+
+    // 3. Update albums table (Unified Logic)
+    if (albumId) {
+        db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(albumId, albumName, albumImage, now, JSON.stringify(track.album));
+        // Mark album as done in the queue if it exists
+        markDone('album', [albumId]);
+    }
+
+    // 4. LITE MODE: Propagate album data to siblings
+    if (lite && albumId && albumImage) {
+        const siblings = db.query(`
+            UPDATE tracks 
+            SET album_image = $image, album_name = COALESCE(album_name, $name), release_date = COALESCE(release_date, $date)
+            WHERE album_id = $album_id AND album_image IS NULL
+            RETURNING id
+        `).all({ $image: albumImage, $name: albumName, $date: releaseDate, $album_id: albumId }) as { id: string }[];
+        
+        if (siblings.length > 0) {
+            const siblingIds = siblings.map(s => s.id);
+            markDone('track', siblingIds);
+        }
+    }
+}
 
 async function runMetadataEnrichment(token: string) {
     if (isEnriching) return null;
@@ -280,42 +322,17 @@ async function runMetadataEnrichment(token: string) {
             stats.tracks.total += ids.length;
             try {
                 const tracks = await enrichTracksBatch(ids, token);
-                const foundIds = new Set(tracks.map((t: any) => t.id));
+                const foundIds = new Set(tracks.map((t: any) => t?.id).filter(Boolean));
                 
                 db.transaction(() => {
                     for (const track of tracks) {
                         if (!track) continue;
                         stats.tracks.fetched++;
-                        const albumImage = track.album?.images?.[0]?.url || null;
-                        const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
-                        const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
-                        
-                        db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
-                            $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: track.album?.release_date, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: track.id
-                        });
-                        db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_id = COALESCE(album_id, $album_id), album_name = COALESCE(album_name, $album_name), artist_names = COALESCE(artist_names, $artist_names), artist_ids = COALESCE(artist_ids, $artist_ids) WHERE track_id = $id`).run({
-                            $image: albumImage, $album_id: track.album?.id || null, $album_name: track.album?.name || null, $artist_names: artistNames, $artist_ids: artistIds, $id: track.id
-                        });
-
-                        // LITE MODE: Propagate album data to siblings
-                        if (lite && track.album?.id && albumImage) {
-                            const siblings = db.query(`
-                                UPDATE tracks 
-                                SET album_image = $image, album_name = COALESCE(album_name, $name), release_date = COALESCE(release_date, $date)
-                                WHERE album_id = $album_id AND album_image IS NULL
-                                RETURNING id
-                            `).all({ $image: albumImage, $name: track.album.name, $date: track.album.release_date, $album_id: track.album.id }) as { id: string }[];
-                            
-                            if (siblings.length > 0) {
-                                markDone('track', siblings.map(s => s.id));
-                            }
-                        }
-
-                        for (const artist of track.artists || []) artistIdsToEnrich.add(artist.id);
-                        markDone('track', [track.id]);
+                        processTrackMetadata(track, now, lite);
                     }
                     
                     const missing = ids.filter(id => !foundIds.has(id));
+;
                     if (missing.length > 0) {
                         stats.tracks.failed += missing.length;
                         markFailed('track', missing, 'Track not found in Spotify batch response');
@@ -372,10 +389,12 @@ async function runMetadataEnrichment(token: string) {
             artistBatch = claimNextBatch('artist');
         }
 
+        // --- PHASE 4: ALBUMS ---
+        // With unified logic, most albums are already enriched by now.
+        // This phase handles standalone albums that were not enriched via tracks.
         let albumBatch = claimNextBatch('album');
         while (albumBatch.ids.length > 0) {
-            const ids = albumBatch.ids; // Note: Albums limit is usually 20 in Spotify, but claimNextBatch returns 50. I'll split or adjust.
-            // Actually, Spotify albums batch limit is 20. I should handle that.
+            const ids = albumBatch.ids;
             for (let i = 0; i < ids.length; i += 20) {
                 const chunk = ids.slice(i, i + 20);
                 stats.albums.total += chunk.length;
@@ -394,10 +413,11 @@ async function runMetadataEnrichment(token: string) {
                             markDone('album', [album.id]);
                         }
                         
+                        // If an album is truly not found, mark it as not_found in DB to avoid repeated failures
                         const missing = chunk.filter(id => !foundIds.has(id));
-                        if (missing.length > 0) {
-                            stats.albums.failed += missing.length;
-                            markFailed('album', missing, 'Album not found in Spotify batch response');
+                        for (const mid of missing) {
+                            db.query(`INSERT OR IGNORE INTO albums (id, not_found, last_sync_at) VALUES (?, 1, ?)`).run(mid, now);
+                            markDone('album', [mid]); // Mark as done to remove from queue, since we know it's missing
                         }
                     })();
                 } catch (e: any) {
@@ -622,43 +642,13 @@ coolifyServe({
                 let successCount = 0;
                 let siblingCount = 0;
                 const foundIds = new Set<string>();
-                const now = new Date().toISOString();
-
-                db.transaction(() => {
+                const now = new Date().toISOString();                db.transaction(() => {
                     for (const track of fetchedTracks) {
                         const matchedId = ids.find(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
                         if (!matchedId) continue;
                         foundIds.add(matchedId);
                         
-                        const albumId = track.album?.id || null;
-                        const albumName = track.album?.name || null;
-                        const albumImage = track.album?.images?.[0]?.url || null;
-                        const releaseDate = track.album?.release_date || null;
-                        const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
-                        const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;
-
-                        // Update current track
-                        db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_id = COALESCE($album_id, album_id), album_name = COALESCE($album_name, album_name), artist_names = COALESCE($artist_names, artist_names), artist_ids = COALESCE($artist_ids, artist_ids), popularity = $popularity, release_date = COALESCE($release_date, release_date), track_number = $track_number, disc_number = $disc_number, explicit = $explicit, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
-                            $image: albumImage, $album_id: albumId, $album_name: albumName, $artist_names: artistNames, $artist_ids: artistIds, $popularity: track.popularity, $release_date: releaseDate, $track_number: track.track_number, $disc_number: track.disc_number, $explicit: track.explicit ? 1 : 0, $uri: track.uri, $raw_json: JSON.stringify(track), $now: now, $id: track.id
-                        });
-                        
-                        // LITE MODE: Propagate album data to siblings
-                        if (lite && albumId && albumImage) {
-                            const siblings = db.query(`
-                                UPDATE tracks 
-                                SET album_image = $image, album_name = COALESCE(album_name, $name), release_date = COALESCE(release_date, $date)
-                                WHERE album_id = $album_id AND album_image IS NULL
-                                RETURNING id
-                            `).all({ $image: albumImage, $name: albumName, $date: releaseDate, $album_id: albumId }) as { id: string }[];
-                            
-                            if (siblings.length > 0) {
-                                siblingCount += siblings.length;
-                                const siblingIds = siblings.map(s => s.id);
-                                markDone('track', siblingIds);
-                            }
-                        }
-
-                        markDone('track', [track.id]);
+                        processTrackMetadata(track, now, lite);
                         successCount++;
                     }
                 })();

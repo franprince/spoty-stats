@@ -5,6 +5,7 @@
 - **Expanded Spotify Scopes**: Added `playlist-read-private` and `playlist-read-collaborative` to the authentication flow. This resolves 403 Forbidden errors when extracting metadata from private playlists in the Enrichment Lab.
 - **Improved Auth Testability**: Refactored the authentication module to decouple URL generation from side-effect-heavy redirects, enabling reliable unit testing of requested scopes.
 - **Auth Unit Tests**: Added a new test suite specifically for verifying Spotify authorization URL construction and scope compliance.
+- **Health Endpoint**: Added `/api/health` returning 200 OK to support Coolify deployment health checks.
 
 ### Fixed
 - **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.

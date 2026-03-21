@@ -24,6 +24,7 @@
 - **System-Wide Lite Mode**: When enabled, the enrichment detector groups pending tracks by `album_id`, enqueuing only one track per album. Upon successful enrichment of a track, its metadata (images, name, release date) is automatically propagated to all sibling tracks in the same album, significantly reducing API overhead and redundant processing.
 - **Diff-Aware Synchronization**: To minimize redundant database operations and terminal log noise, the synchronization process for recent activity and top items now performs an `INSERT OR REPLACE` only if the fetched metadata (specifically popularity and album images) has actually changed.
 - **Admin Status Endpoint**: Provides a consolidated `/api/admin/status` endpoint for real-time monitoring of workers, enrichment queue state, database performance, and the latest enrichment error diagnostics.
+- **Health Check**: Dedicated `/api/health` endpoint for external monitoring and deployment orchestration (e.g., Coolify).
 
 ### 2. Database Layer (`src/server/db.ts`)
 - SQLite database stored at `data/spoty.db`.

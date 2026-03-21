@@ -842,6 +842,11 @@ coolifyServe({
                 return jsonResponse(exportData);
             }
 
+            // Health Check for Deployments (Coolify)
+            if (pathname === '/api/health') {
+                return jsonResponse({ status: 'ok', timestamp: new Date().toISOString() });
+            }
+
             // -- PUBLIC API ROUTES (Verify Spotify Token for protected calls) --
 
             // Spotify Profile Proxy (essential for login)

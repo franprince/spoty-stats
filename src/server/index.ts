@@ -654,7 +654,7 @@ coolifyServe({
                 
                 let totalCount = rows.length;
                 if (lite && type === 'track') {
-                    const totalRow = db.query(`SELECT COUNT(*) as total FROM enrichment_queue WHERE entity_type = 'track' AND ${statusFilter}`).get() as { total: number };
+                    const totalRow = db.query(`SELECT COUNT(*) as total FROM enrichment_queue q WHERE q.entity_type = 'track' AND ${statusFilter}`).get() as { total: number };
                     totalCount = totalRow.total;
                 }
 

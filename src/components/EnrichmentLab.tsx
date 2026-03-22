@@ -130,7 +130,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                             <Zap size={20} />
                             <h3 className="text-xl font-black tracking-tighter uppercase italic text-white line-height-1">Enrichment Lab</h3>
                         </div>
-                        <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic tracking-wider opacity-60">Manual Batch Pipeline (50 items max)</p>
+                        <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic tracking-wider opacity-60">Manual Batch Pipeline (100 items max)</p>
                     </div>
 
                     <div className="flex items-center gap-2">

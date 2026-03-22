@@ -9,6 +9,7 @@
 
 - **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.
 - **Build Stability**: Removed an unused variable in `ProfilePage.test.tsx` that was causing production builds to fail under strict TypeScript checking.
+- **Maximized Enrichment Throughput**: Increased the global batch size from 50 to 100 items for both background and manual enrichment processes. This doubles the speed of data harvesting and ensures the Enrichment Lab utilizes the full capacity of the Spotify API (100 items per call).
 - **Playlist Extraction**: Updated the manual enrichment extraction endpoint to use `/items` instead of the legacy `/tracks` alias, ensuring better alignment with current Spotify API standards.
 - **Unified Enrichment Logic**: Refactored the background enrichment pipeline and manual extraction to use a shared `processTrackMetadata` helper. This ensures that album metadata is correctly propagated during track enrichment, resolving "Album not found" errors in the background worker and reducing redundant API calls.
 - **Market-Aware Enrichment**: Added `country` storage to the `users` table and integrated the `market` parameter across all Spotify API enrichment calls.

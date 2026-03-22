@@ -6,7 +6,7 @@ export interface DetectionResult {
     albums: number;
 }
 
-const BATCH_SIZE = 50;
+const BATCH_SIZE = 100;
 const MAX_ATTEMPTS = 3;
 
 export interface QueueBatch {
@@ -92,7 +92,7 @@ export function detectAndEnqueue(lite: boolean = false): DetectionResult {
  * Returns a list of pending items for manual enrichment inspection.
  * Does NOT claim them.
  */
-export function getPendingItems(entityType: 'track' | 'artist' | 'album', limit: number = 50): string[] {
+export function getPendingItems(entityType: 'track' | 'artist' | 'album', limit: number = 100): string[] {
     const rows = db.query(`
         SELECT entity_id FROM enrichment_queue 
         WHERE entity_type = ? AND status = 'pending'

@@ -9,8 +9,9 @@
 
 - **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.
 - **Build Stability**: Removed an unused variable in `ProfilePage.test.tsx` that was causing production builds to fail under strict TypeScript checking.
-- **Maximized Enrichment Throughput**: Increased the global batch size from 50 to 100 items for both background and manual enrichment processes. This doubles the speed of data harvesting and ensures the Enrichment Lab utilizes the full capacity of the Spotify API (100 items per call). Fixed residual 10-item limits in several stats and history endpoints.
-- **Detailed UI Error Reporting**: Added explicit error capturing and display to the Enrichment Lab. The UI now shows specific error messages from the server (e.g., "Failed to harvest metadata from Spotify") instead of silent or generic failures.
+- **Maximized Enrichment Throughput**: Increased the global batch size from 50 to 100 items. Fixed residual 10-item limits in several stats, history, and album endpoints.
+- **System-Wide Status Transparency**: Redesigned the Enrichment Lab with dynamic **Alert Banners**. The UI now explicitly shows when the system is **Rate Limited** (with a live countdown) or when the **Background Worker** is active, preventing "stuck" states without feedback.
+- **Robust Error Diagnostics**: Enhanced all enrichment mutations to capture and display technical server-side error messages (e.g., specific HTTP status codes and Spotify API responses) directly in the Process Log.
 - **Playlist Extraction**: Updated the manual enrichment extraction endpoint to use `/items` instead of the legacy `/tracks` alias, ensuring better alignment with current Spotify API standards.
 - **Unified Enrichment Logic**: Refactored the background enrichment pipeline and manual extraction to use a shared `processTrackMetadata` helper. This ensures that album metadata is correctly propagated during track enrichment, resolving "Album not found" errors in the background worker and reducing redundant API calls.
 - **Market-Aware Enrichment**: Added `country` storage to the `users` table and integrated the `market` parameter across all Spotify API enrichment calls.

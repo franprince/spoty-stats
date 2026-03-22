@@ -90,9 +90,9 @@ export async function fetchWithRetry(url: string, options: any, retries = 3, att
 
         if (res.status === 429) {
             const retryAfter = parseInt(res.headers.get('Retry-After') || '5');
-            rateLimitResetTime = Date.now() + (retryAfter * 1000) + 1000; // Add 1s buffer
-            console.error(`[RATE-LIMIT] 429 Received. STOPPING PIPELINE. Reset in ${retryAfter}s.`);
-            throw new Error(`Spotify Rate Limit (429). Retry after ${retryAfter}s.`);
+            rateLimitResetTime = Date.now() + (retryAfter * 1000) + 1000;
+            console.error(`[RATE-LIMIT] 429 Received. Reset in ${retryAfter}s.`);
+            return res; // Return the 429 response so the caller can see it
         }
 
         return res;
@@ -777,7 +777,9 @@ coolifyServe({
                 return jsonResponse({
                     workers: {
                         syncing: isSyncing,
-                        enriching: isEnriching
+                        enriching: isEnriching,
+                        rate_limited: rateLimitResetTime > Date.now(),
+                        retry_after: rateLimitResetTime > Date.now() ? Math.ceil((rateLimitResetTime - Date.now()) / 1000) : 0
                     },
                     last_error: lastError?.value || null,
                     queue: {

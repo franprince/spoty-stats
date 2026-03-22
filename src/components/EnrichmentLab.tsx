@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { usePendingEnrichment, useManualEnrichmentSteps, useSettings } from '../hooks/useHistoricalStats';
-import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, Ban, RefreshCw, Activity } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus } from '../hooks/useHistoricalStats';
+import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, Ban, RefreshCw, Activity, AlertTriangle, Clock } from 'lucide-react';
 
 interface EnrichmentLabProps {
     token: string;
@@ -17,11 +17,17 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     
     const { data: pendingData, isLoading: loadingPending, refetch: refetchPending } = usePendingEnrichment(token, entityType, includeFailed, liteMode);
     const { createPlaylist, addTracks, extractData, deletePlaylist } = useManualEnrichmentSteps(token);
+    const { data: systemStatus } = useSystemStatus(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
     const [, setPlaylistId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [logs, setLogs] = useState<string[]>([]);
+
+    // Determine system state
+    const isRateLimited = systemStatus?.workers?.rate_limited;
+    const isEnrichingWorkerBusy = systemStatus?.workers?.enriching;
+    const retryAfter = systemStatus?.workers?.retry_after || 0;
 
     const handleResetQueue = async () => {
         if (!confirm('Are you sure you want to clear the enrichment queue? This will remove all pending/failed items. They will be repopulated during the next sync.')) return;
@@ -47,6 +53,11 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         // Playlist strategy only for tracks!
         if (entityType !== 'track') {
             setError('Manual batching is currently optimized for Tracks (Playlist strategy). Background worker handles Artists/Albums!');
+            return;
+        }
+
+        if (isRateLimited) {
+            setError(`System is currently Rate Limited by Spotify. Please wait ${retryAfter}s.`);
             return;
         }
 
@@ -122,6 +133,41 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     return (
         <div className="glass-card shadow-[0_0_100px_rgba(29,185,84,0.05)] overflow-hidden flex flex-col border-[#1db954]/20 relative">
             <div className="absolute top-0 left-0 w-full h-1 bg-linear-to-r from-transparent via-[#1db954] to-transparent opacity-50" />
+
+            {/* SYTEM ALERT BANNERS */}
+            <AnimatePresence>
+                {isRateLimited && (
+                    <motion.div 
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="bg-red-500/20 border-b border-red-500/30 p-3 px-6 flex items-center justify-between"
+                    >
+                        <div className="flex items-center gap-3 text-red-500">
+                            <AlertTriangle size={16} className="animate-pulse" />
+                            <span className="text-[10px] font-black uppercase tracking-widest italic">Spotify Rate Limit Active</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-red-500 font-mono text-[10px]">
+                            <Clock size={12} />
+                            <span>Retry in {retryAfter}s</span>
+                        </div>
+                    </motion.div>
+                )}
+                {isEnrichingWorkerBusy && !isRateLimited && (
+                    <motion.div 
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="bg-[#1db954]/10 border-b border-[#1db954]/20 p-3 px-6 flex items-center justify-between"
+                    >
+                        <div className="flex items-center gap-3 text-[#1db954]">
+                            <Activity size={16} className="animate-spin" />
+                            <span className="text-[10px] font-black uppercase tracking-widest italic">System Background Worker Active</span>
+                        </div>
+                        <span className="text-[8px] font-bold text-[#1db954]/60 uppercase italic">Concurrency Shared</span>
+                    </motion.div>
+                )}
+            </AnimatePresence>
             
             <div className="p-8 flex flex-col gap-8">
                 <div className="flex items-center justify-between gap-4">

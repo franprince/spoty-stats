@@ -342,6 +342,13 @@ async function runMetadataEnrichment(token: string) {
                         if (!track) continue;
                         stats.tracks.fetched++;
                         processTrackMetadata(track, now, lite);
+                        
+                        // Restore artist enrichment trigger
+                        if (track.artists) {
+                            for (const artist of track.artists) {
+                                artistIdsToEnrich.add(artist.id);
+                            }
+                        }
                     }
                     
                     const missing = ids.filter(id => !foundIds.has(id));
@@ -689,26 +696,37 @@ coolifyServe({
                 console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks (Market: ${market})`);
                 
                 let successCount = 0;
-                let siblingCount = 0;
                 const foundIds = new Set<string>();
-                const now = new Date().toISOString();                db.transaction(() => {
-                    for (const track of fetchedTracks) {
-                        const matchedId = ids.find(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
-                        if (!matchedId) continue;
-                        foundIds.add(matchedId);
-                        
-                        processTrackMetadata(track, now, lite);
-                        successCount++;
-                    }
-                })();
-                
-                const missing = ids.filter(id => !foundIds.has(id));
-                if (missing.length > 0) {
-                    markFailed('track', missing, 'Not found in playlist during manual harvest');
-                }
+                const now = new Date().toISOString(); 
 
-                console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} items updated, ${siblingCount} siblings filled. ${missing.length} missing.`);
-                return jsonResponse({ success: true, count: successCount, siblings: siblingCount, missingCount: missing.length });
+                try {
+                    db.transaction(() => {
+                        for (const track of fetchedTracks) {
+                            const matchedId = ids.find(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
+                            if (!matchedId) continue;
+                            foundIds.add(matchedId);
+                            
+                            processTrackMetadata(track, now, lite);
+                            successCount++;
+                        }
+                    })();
+                    
+                    const missing = ids.filter(id => !foundIds.has(id));
+                    if (missing.length > 0) {
+                        markFailed('track', missing, 'Not found in playlist during manual harvest');
+                    }
+
+                    console.log(`[MANUAL-ENRICH] Harvest complete. ${successCount} updated. ${missing.length} missing.`);
+                    return jsonResponse({ 
+                        success: true, 
+                        message: `Successfully processed ${successCount} tracks.`,
+                        count: successCount, 
+                        missingCount: missing.length 
+                    });
+                } catch (txErr: any) {
+                    console.error(`[MANUAL-ENRICH] Transaction failed:`, txErr);
+                    return jsonResponse({ error: `Database error: ${txErr.message}` }, 500);
+                }
             }
 
             if (pathname === '/api/enrich/manual/delete-playlist' && req.method === 'POST') {

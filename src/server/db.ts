@@ -393,6 +393,13 @@ export const initDb = () => {
         )
     `);
 
+    // Migration for country column in users
+    const usersInfo = db.query("PRAGMA table_info(users)").all() as any[];
+    if (usersInfo.length > 0 && !usersInfo.some(col => col.name === 'country')) {
+        console.log('[DB] Migrating: Adding country column to users...');
+        db.run("ALTER TABLE users ADD COLUMN country TEXT");
+    }
+
     // Migration for error_message column
     const qInfo = db.query("PRAGMA table_info(enrichment_queue)").all() as any[];
     if (!qInfo.some(col => col.name === 'error_message')) {

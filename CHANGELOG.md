@@ -11,7 +11,8 @@
 - **Build Stability**: Removed an unused variable in `ProfilePage.test.tsx` that was causing production builds to fail under strict TypeScript checking.
 - **Playlist Extraction**: Updated the manual enrichment extraction endpoint to use `/items` instead of the legacy `/tracks` alias, ensuring better alignment with current Spotify API standards.
 - **Unified Enrichment Logic**: Refactored the background enrichment pipeline and manual extraction to use a shared `processTrackMetadata` helper. This ensures that album metadata is correctly propagated during track enrichment, resolving "Album not found" errors in the background worker and reducing redundant API calls.
-- **Market-Aware Enrichment**: Added `country` storage to the `users` table and integrated the `market` parameter across all Spotify API enrichment calls. This improves metadata resolution for region-restricted tracks and albums, specifically addressing "Album not found" false positives.
+- **Market-Aware Enrichment**: Added `country` storage to the `users` table and integrated the `market` parameter across all Spotify API enrichment calls.
+- **Stability Fixes**: Resolved a regression where the `users.country` migration was missing and restored the artist enrichment trigger during track processing. Improved error reporting in the manual enrichment lab to prevent silent failures.
 
 ## [1.3.1] - 2026-03-19
 ### Added

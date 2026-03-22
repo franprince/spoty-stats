@@ -202,9 +202,13 @@ export async function enrichAlbumIndividual(id: string, token: string) {
     return null;
 }
 
-export async function enrichTracksBatch(ids: string[], token: string) {
+export async function enrichTracksBatch(ids: string[], token: string, market?: string) {
     if (ids.length === 0) return [];
-    const res = await fetchWithRetry(`${SPOTIFY_API}/tracks?ids=${ids.join(',')}`, {
+    const url = new URL(`${SPOTIFY_API}/tracks`);
+    url.searchParams.set('ids', ids.join(','));
+    if (market) url.searchParams.set('market', market);
+
+    const res = await fetchWithRetry(url.toString(), {
         headers: { Authorization: `Bearer ${token}` }
     });
     if (res.ok) {
@@ -226,9 +230,13 @@ export async function enrichArtistsBatch(ids: string[], token: string) {
     return [];
 }
 
-export async function enrichAlbumsBatch(ids: string[], token: string) {
+export async function enrichAlbumsBatch(ids: string[], token: string, market?: string) {
     if (ids.length === 0) return [];
-    const res = await fetchWithRetry(`${SPOTIFY_API}/albums?ids=${ids.join(',')}`, {
+    const url = new URL(`${SPOTIFY_API}/albums`);
+    url.searchParams.set('ids', ids.join(','));
+    if (market) url.searchParams.set('market', market);
+
+    const res = await fetchWithRetry(url.toString(), {
         headers: { Authorization: `Bearer ${token}` }
     });
     if (res.ok) {
@@ -308,9 +316,14 @@ async function runMetadataEnrichment(token: string) {
         const liteSetting = db.query("SELECT value FROM user_settings WHERE key = 'lite_mode'").get() as { value: string } | null;
         const lite = liteSetting ? liteSetting.value !== 'false' : true; // Default to true
 
+        // Get user's country for market-aware API calls
+        const user = db.query("SELECT country FROM users LIMIT 1").get() as { country: string | null } | null;
+        const market = user?.country || 'ES';
+        console.log(`[ENRICH] Market: ${market} (Lite: ${lite})`);
+
         // --- PHASE 1: DETECTION ---
         const detected = detectAndEnqueue(lite);
-        console.log(`[ENRICH] Detection complete (Lite: ${lite}). Enqueued: ${JSON.stringify(detected)}`);
+        console.log(`[ENRICH] Detection complete. Enqueued: ${JSON.stringify(detected)}`);
 
         // --- PHASE 2: TRACKS ---
         const now = new Date().toISOString();
@@ -321,7 +334,7 @@ async function runMetadataEnrichment(token: string) {
             const ids = trackBatch.ids;
             stats.tracks.total += ids.length;
             try {
-                const tracks = await enrichTracksBatch(ids, token);
+                const tracks = await enrichTracksBatch(ids, token, market);
                 const foundIds = new Set(tracks.map((t: any) => t?.id).filter(Boolean));
                 
                 db.transaction(() => {
@@ -399,7 +412,7 @@ async function runMetadataEnrichment(token: string) {
                 const chunk = ids.slice(i, i + 20);
                 stats.albums.total += chunk.length;
                 try {
-                    const albums = await enrichAlbumsBatch(chunk, token);
+                    const albums = await enrichAlbumsBatch(chunk, token, market);
                     const foundIds = new Set(albums.map((a: any) => a?.id).filter(Boolean));
 
                     db.transaction(() => {
@@ -411,15 +424,46 @@ async function runMetadataEnrichment(token: string) {
                             db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
                             db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
                             markDone('album', [album.id]);
+                            
+                            // If it's a different canonical ID, mark the original provided ID as done too
+                            const matchingInputId = chunk.find(cid => album.id !== cid && (album.uri === cid || album.uri === `spotify:album:${cid}`));
+                            if (matchingInputId) markDone('album', [matchingInputId]);
                         }
                         
-                        // If an album is truly not found, mark it as not_found in DB to avoid repeated failures
+                        // Handle missing ids from batch by attempting individual fetch (more robust/unified-like)
                         const missing = chunk.filter(id => !foundIds.has(id));
                         for (const mid of missing) {
-                            db.query(`INSERT OR IGNORE INTO albums (id, not_found, last_sync_at) VALUES (?, 1, ?)`).run(mid, now);
-                            markDone('album', [mid]); // Mark as done to remove from queue, since we know it's missing
+                            console.log(`[ENRICH] Album ${mid} not in batch. Trying individual fetch...`);
                         }
                     })();
+                    
+                    // Individual fallbacks for missing
+                    for (const mid of chunk.filter(id => !foundIds.has(id))) {
+                        try {
+                            const res = await fetchWithRetry(`${SPOTIFY_API}/albums/${mid}?market=${market}`, {
+                                headers: { Authorization: `Bearer ${token}` }
+                            });
+                            if (res.ok) {
+                                const album = await res.json();
+                                if (album) {
+                                    db.transaction(() => {
+                                        stats.albums.fetched++;
+                                        const imageUrl = album.images?.[0]?.url || null;
+                                        db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(album.id, album.name, imageUrl, now, JSON.stringify(album));
+                                        db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
+                                        db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
+                                        markDone('album', [mid]);
+                                        if (album.id !== mid) markDone('album', [album.id]);
+                                    })();
+                                }
+                            } else if (res.status === 404) {
+                                db.query(`INSERT OR REPLACE INTO albums (id, not_found, last_sync_at) VALUES (?, 1, ?)`).run(mid, now);
+                                markDone('album', [mid]);
+                            }
+                        } catch (err) {
+                            console.error(`[ENRICH] Individual album fetch failed for ${mid}:`, err);
+                        }
+                    }
                 } catch (e: any) {
                     console.error(`Failed to enrich album chunk:`, e.message);
                     stats.albums.failed += chunk.length;
@@ -635,9 +679,14 @@ coolifyServe({
                     console.error(`[MANUAL-ENRICH] Failed to fetch tracks: ${error}`);
                     return jsonResponse({ error: 'Failed to extract tracks from playlist' }, res.status);
                 }
-                const data = await res.json();                const fetchedTracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
+                const data = await res.json();
+                const fetchedTracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
                 
-                console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks for analysis`);
+                // Get user market
+                const user = db.query("SELECT country FROM users LIMIT 1").get() as { country: string | null } | null;
+                const market = user?.country || 'ES';
+
+                console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks (Market: ${market})`);
                 
                 let successCount = 0;
                 let siblingCount = 0;
@@ -782,8 +831,12 @@ coolifyServe({
                         // 6. Users (needed for playlist strategy in tests)
                         if (Array.isArray(body.users)) {
                             for (const item of body.users) {
-                                db.query(`INSERT OR REPLACE INTO users (id, display_name, email, raw_json) VALUES ($id, $display_name, $email, $raw_json)`).run({
-                                    $id: String(item.id), $display_name: String(item.display_name), $email: String(item.email), $raw_json: item.raw_json ? String(item.raw_json) : '{}'
+                                db.query(`INSERT OR REPLACE INTO users (id, display_name, email, country, raw_json) VALUES ($id, $display_name, $email, $country, $raw_json)`).run({
+                                    $id: String(item.id), 
+                                    $display_name: String(item.display_name), 
+                                    $email: String(item.email), 
+                                    $country: item.country ? String(item.country) : null,
+                                    $raw_json: item.raw_json ? String(item.raw_json) : '{}'
                                 });
                             }
                         }

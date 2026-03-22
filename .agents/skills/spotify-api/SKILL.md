@@ -45,15 +45,17 @@ If you need a parameter or response schema not listed below, you MUST consult yo
 
 ### 4. Tracks & Audio Analysis
 * **`GET /tracks/{id}`** / **`GET /tracks`**
-  * `ids` (query): Comma-separated list of Spotify IDs (max 50).
+  * `ids` (query): Comma-separated list of Spotify IDs (**max 50**).
   * `market` (query): ISO 3166-1 alpha-2 country code.
 * **`GET /audio-features/{id}`** / **`GET /audio-features`**
-  * `ids` (query): Comma-separated list of Spotify IDs (max 100).
+  * `ids` (query): Comma-separated list of Spotify IDs (**max 100**).
   * *Note:* Crucial for stats like danceability, energy, acousticness, valence.
 
 ### 5. Artists & Albums
 * **`GET /artists/{id}`** / **`GET /artists`**
-  * `ids` (query): Comma-separated list of Spotify IDs (max 50).
+  * `ids` (query): Comma-separated list of Spotify IDs (**max 50**).
+* **`GET /albums/{id}`** / **`GET /albums`**
+  * `ids` (query): Comma-separated list of Spotify IDs (**max 20**).
 * **`GET /artists/{id}/related-artists`**
 * **`GET /artists/{id}/albums`**
   * `include_groups` (query): `album`, `single`, `appears_on`, `compilation`.
@@ -67,12 +69,10 @@ If you need a parameter or response schema not listed below, you MUST consult yo
 * **`GET /playlists/{playlist_id}`**
   * `fields` (query): Filters the JSON response (e.g., `tracks.items(track(name,id))`). Highly recommended to save bandwidth.
   * `market` (query), `additional_types` (query).
-* **`POST /users/{user_id}/playlists`** (Create Playlist)
-  * `name` (body, required): String.
-  * `public` (body): Boolean.
-  * `collaborative` (body): Boolean.
-  * `description` (body): String.
-  * *Required Scope:* `playlist-modify-public` or `playlist-modify-private`
+* **`GET /playlists/{playlist_id}/items`**
+  * `limit` (query): Max 100.
+* **`POST /playlists/{playlist_id}/items`** (Add Items)
+  * `uris` (body): URIs list (**max 100**).
 
 ### 7. Search
 * **`GET /search`**

@@ -204,46 +204,64 @@ export async function enrichAlbumIndividual(id: string, token: string) {
 
 export async function enrichTracksBatch(ids: string[], token: string, market?: string) {
     if (ids.length === 0) return [];
-    const url = new URL(`${SPOTIFY_API}/tracks`);
-    url.searchParams.set('ids', ids.join(','));
-    if (market) url.searchParams.set('market', market);
+    
+    // Spotify limit: 50 tracks per call
+    const results = [];
+    for (let i = 0; i < ids.length; i += 50) {
+        const chunk = ids.slice(i, i + 50);
+        const url = new URL(`${SPOTIFY_API}/tracks`);
+        url.searchParams.set('ids', chunk.join(','));
+        if (market) url.searchParams.set('market', market);
 
-    const res = await fetchWithRetry(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` }
-    });
-    if (res.ok) {
-        const data = await res.json();
-        return data.tracks || [];
+        const res = await fetchWithRetry(url.toString(), {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.tracks) results.push(...data.tracks);
+        }
     }
-    return [];
+    return results;
 }
 
 export async function enrichArtistsBatch(ids: string[], token: string) {
     if (ids.length === 0) return [];
-    const res = await fetchWithRetry(`${SPOTIFY_API}/artists?ids=${ids.join(',')}`, {
-        headers: { Authorization: `Bearer ${token}` }
-    });
-    if (res.ok) {
-        const data = await res.json();
-        return data.artists || [];
+    
+    // Spotify limit: 50 artists per call
+    const results = [];
+    for (let i = 0; i < ids.length; i += 50) {
+        const chunk = ids.slice(i, i + 50);
+        const res = await fetchWithRetry(`${SPOTIFY_API}/artists?ids=${chunk.join(',')}`, {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.artists) results.push(...data.artists);
+        }
     }
-    return [];
+    return results;
 }
 
 export async function enrichAlbumsBatch(ids: string[], token: string, market?: string) {
     if (ids.length === 0) return [];
-    const url = new URL(`${SPOTIFY_API}/albums`);
-    url.searchParams.set('ids', ids.join(','));
-    if (market) url.searchParams.set('market', market);
+    
+    // Spotify limit: 20 albums per call
+    const results = [];
+    for (let i = 0; i < ids.length; i += 20) {
+        const chunk = ids.slice(i, i + 20);
+        const url = new URL(`${SPOTIFY_API}/albums`);
+        url.searchParams.set('ids', chunk.join(','));
+        if (market) url.searchParams.set('market', market);
 
-    const res = await fetchWithRetry(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` }
-    });
-    if (res.ok) {
-        const data = await res.json();
-        return data.albums || [];
+        const res = await fetchWithRetry(url.toString(), {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.albums) results.push(...data.albums);
+        }
     }
-    return [];
+    return results;
 }
 
 async function enrichArtist(artistId: string, token: string) {

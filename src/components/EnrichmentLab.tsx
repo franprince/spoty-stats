@@ -45,7 +45,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         }
     };
 
-    const addLog = (msg: string) => setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
+    const addLog = (msg: string) => setLogs((prev: string[]) => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
 
     const handleStart = async () => {
         if (!pendingData?.ids || pendingData.ids.length === 0) return;
@@ -350,7 +350,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     <span className="text-[9px] font-black uppercase tracking-widest italic opacity-50">Process Log</span>
                                 </div>
                                 <div className="p-4 rounded-xl bg-black/60 border border-white/5 font-mono text-[9px] flex flex-col gap-1.5 h-[100px] overflow-y-auto no-scrollbar">
-                                    {logs.map((log, i) => (
+                                    {logs.map((log: string, i: number) => (
                                         <div key={i} className="flex gap-2 text-[#a1a1aa]">
                                             <span className="text-[#1db954]/40 shrink-0 select-none">{'>'}</span>
                                             <span className={

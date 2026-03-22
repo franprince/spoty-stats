@@ -9,8 +9,9 @@
 
 - **Manual Enrichment 403**: Fixed a critical issue where the "Harvest Metadata" step would fail for private playlists due to insufficient permissions.
 - **Build Stability**: Removed an unused variable in `ProfilePage.test.tsx` that was causing production builds to fail under strict TypeScript checking.
-- **Maximized Enrichment Throughput**: Increased the global batch size from 50 to 100 items. Fixed residual 10-item limits in several stats, history, and album endpoints.
-- **System-Wide Status Transparency**: Redesigned the Enrichment Lab with dynamic **Alert Banners**. The UI now explicitly shows when the system is **Rate Limited** (with a live countdown) or when the **Background Worker** is active, preventing "stuck" states without feedback.
+- **Maximized Enrichment Throughput**: Increased the global batch size to 100 items and fixed all residual 10-item bottlenecks across stats, history, and album APIs.
+- **System-Wide Status Transparency**: Redesigned the Enrichment Lab with dynamic **Alert Banners**. The UI now explicitly shows **Rate Limits** (with live countdowns) and **Background Worker** activity.
+- **Lite Mode Count Clarity**: When Lite Mode is active, the UI now displays both the collapsed count and the total number of tracks affected (e.g., "10 Tracks - Collapsed from 50 total"), clarifying that lower numbers are due to compression, not a technical limit.
 - **Robust Error Diagnostics**: Enhanced all enrichment mutations to capture and display technical server-side error messages (e.g., specific HTTP status codes and Spotify API responses) directly in the Process Log.
 - **Playlist Extraction**: Updated the manual enrichment extraction endpoint to use `/items` instead of the legacy `/tracks` alias, ensuring better alignment with current Spotify API standards.
 - **Unified Enrichment Logic**: Refactored the background enrichment pipeline and manual extraction to use a shared `processTrackMetadata` helper. This ensures that album metadata is correctly propagated during track enrichment, resolving "Album not found" errors in the background worker and reducing redundant API calls.

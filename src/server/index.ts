@@ -650,8 +650,18 @@ coolifyServe({
                     `;
                 }
                 
-                const rows = db.query(query).all(type === 'track' && !lite ? type : []) as { entity_id: string }[];
-                return jsonResponse({ ids: rows.map(r => r.entity_id) });
+                const rows = (lite && type === 'track') ? db.query(query).all() : db.query(query).all(type);
+                
+                let totalCount = rows.length;
+                if (lite && type === 'track') {
+                    const totalRow = db.query(`SELECT COUNT(*) as total FROM enrichment_queue WHERE entity_type = 'track' AND ${statusFilter}`).get() as { total: number };
+                    totalCount = totalRow.total;
+                }
+
+                return jsonResponse({ 
+                    ids: rows.map((r: any) => r.entity_id),
+                    totalCount 
+                });
             }
 
             if (pathname === '/api/enrich/queue/reset' && req.method === 'POST') {
@@ -771,7 +781,7 @@ coolifyServe({
                     FROM enrichment_queue 
                     WHERE status = 'failed' 
                     ORDER BY updated_at DESC 
-                    LIMIT 10
+                    LIMIT 50
                 `).all() as any[];
 
                 return jsonResponse({

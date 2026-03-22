@@ -129,6 +129,8 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     }
 
     const pendingCount = pendingData?.ids?.length || 0;
+    const totalPendingCount = pendingData?.totalCount || 0;
+    const isLiteCompressionActive = liteMode && entityType === 'track' && totalPendingCount > pendingCount;
 
     return (
         <div className="glass-card shadow-[0_0_100px_rgba(29,185,84,0.05)] overflow-hidden flex flex-col border-[#1db954]/20 relative">
@@ -248,7 +250,14 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     <span className={`text-xs font-black uppercase tracking-widest italic ${includeFailed ? 'text-red-500' : 'text-[#1db954]'}`}>
                                         {includeFailed ? 'Ready for Rescue' : 'Ready for Harvest'}
                                     </span>
-                                    <h4 className="text-2xl font-black tracking-tighter uppercase italic">{pendingCount} {entityType}s</h4>
+                                    <div className="flex items-baseline gap-2">
+                                        <h4 className="text-2xl font-black tracking-tighter uppercase italic">{pendingCount} {entityType}s</h4>
+                                        {isLiteCompressionActive && (
+                                            <span className="text-[10px] font-bold text-[#1db954] bg-[#1db954]/10 px-2 py-0.5 rounded-full uppercase italic animate-pulse">
+                                                Collapsed from {totalPendingCount} total
+                                            </span>
+                                        )}
+                                    </div>
                                     <p className="text-[10px] font-bold text-[#a1a1aa] uppercase italic max-w-[200px] leading-tight opacity-50">
                                         Manual batching is optimized for **tracks** using the playlist strategy.
                                     </p>

@@ -359,7 +359,10 @@ export const useManualEnrichmentSteps = (token: string) => {
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name })
             });
-            if (!res.ok) throw new Error('Failed to create playlist');
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'Failed to create enrichment playlist');
+            }
             return res.json();
         }
     });
@@ -371,7 +374,10 @@ export const useManualEnrichmentSteps = (token: string) => {
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ playlistId, uris })
             });
-            if (!res.ok) throw new Error('Failed to add tracks to playlist');
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'Failed to add tracks to enrichment playlist');
+            }
             return res.json();
         }
     });
@@ -383,7 +389,10 @@ export const useManualEnrichmentSteps = (token: string) => {
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ playlistId, ids, lite })
             });
-            if (!res.ok) throw new Error('Failed to extract data');
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'Failed to harvest metadata from Spotify');
+            }
             return res.json();
         },
         onSuccess: () => {
@@ -399,7 +408,10 @@ export const useManualEnrichmentSteps = (token: string) => {
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({ playlistId })
             });
-            if (!res.ok) throw new Error('Failed to delete playlist');
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'Failed to delete temporary playlist');
+            }
             return res.json();
         }
     });

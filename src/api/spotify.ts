@@ -70,7 +70,7 @@ export const fetchArtists = async (token: string, artistIds: string[]) => {
     return result.json();
 };
 
-export const fetchArtistAlbums = async (token: string, artistId: string, limit: number = 10) => {
+export const fetchArtistAlbums = async (token: string, artistId: string, limit: number = 50) => {
     const params = new URLSearchParams({ include_groups: 'album,single', limit: limit.toString() });
     const result = await fetch(`${BASE_URL}/artists/${artistId}/albums?${params.toString()}`, {
         method: 'GET',

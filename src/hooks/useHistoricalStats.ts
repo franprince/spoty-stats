@@ -418,3 +418,39 @@ export const useManualEnrichmentSteps = (token: string) => {
 
     return { createPlaylist, addTracks, extractData, deletePlaylist };
 };
+
+export const useMissingArtists = (token: string) => {
+    return useQuery({
+        queryKey: ['missing-artists', token],
+        queryFn: async () => {
+            const res = await fetch('/api/enrich/missing-artists', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('Failed to fetch missing artists');
+            return res.json();
+        },
+        enabled: !!token,
+    });
+};
+
+export const useEnqueueProxyTracks = (token: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async (trackIds: string[]) => {
+            const res = await fetch('/api/enrich/enqueue-proxy', {
+                method: 'POST',
+                headers: { 
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ trackIds })
+            });
+            if (!res.ok) throw new Error('Failed to enqueue proxy tracks');
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+            queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+        }
+    });
+};

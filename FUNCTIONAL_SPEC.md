@@ -34,7 +34,8 @@ Spoty Stats is a web application that provides users with detailed insights into
 ### 6. API Resilience & Caching
 - **Daily Caching**: Top tracks and artists are cached for 24 hours to prevent Spotify API rate limiting.
 - **Local Fallback**: If the Spotify API is unavailable or rate-limited, the system maintains functionality by calculating top items from the local database.
-- **Strict Throttled Enrichment**: Processes tracks, artists, and albums individually with a mandatory 3-second delay between every single Spotify API request. This approach ensures 100% compliance with rate limits and prevents account penalties.
+- **Batch-Only Enrichment**: The background worker strictly uses batch endpoints for all metadata fetching, eliminating individual item requests. This maximizes throughput while strictly adhering to Spotify's rate limits.
+- **Missing Artists Proxy Flow**: Identifies artists lacking rich metadata (images or genres) and leverages a "proxy track" to fetch their data through the highly efficient track batching pipeline, avoiding individual artist lookups.
 - **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks and detailed error tracking for every failed item.
 - **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes background API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.
 - **Diff-Aware Synchronization**: Optimized the recent activity and top item sync processes to perform database writes only when metadata has actually changed, significantly reducing terminal log noise and redundant disk operations.

@@ -36,7 +36,7 @@ describe('Enrichment Batching E2E', () => {
             }
             
             // Mock Playlist Creation
-            if (url.pathname.startsWith('/v1/users/') && url.pathname.endsWith('/playlists') && req.method === 'POST') {
+            if ((url.pathname.startsWith('/v1/users/') || url.pathname === '/v1/me/playlists') && url.pathname.endsWith('/playlists') && req.method === 'POST') {
                 res.writeHead(201, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ id: 'tmp_playlist_123', name: 'temp' }));
                 return;
@@ -124,11 +124,11 @@ describe('Enrichment Batching E2E', () => {
             play_history: [1, 2, 3].map(i => ({
                 played_at: new Date(Date.now() - i * 1000).toISOString(),
                 track_id: `t${i}`, track_name: `T${i}`, artist_names: 'A', artist_ids: 'a',
-                album_name: 'Al', album_id: 'al', album_image: null, popularity: 50, duration_ms: 100
+                album_name: `Al${i}`, album_id: `al${i}`, album_image: null, popularity: 50, duration_ms: 100
             })),
             tracks: [1, 2, 3].map(i => ({
                 id: `t${i}`, name: `T${i}`, artist_names: 'A', artist_ids: 'a',
-                album_name: 'Al', album_id: 'al', album_image: null, popularity: 50, duration_ms: 100
+                album_name: `Al${i}`, album_id: `al${i}`, album_image: null, popularity: 50, duration_ms: 100
             }))
         };
 

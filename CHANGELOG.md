@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.3] - 2026-03-23
+### Added
+- **Missing Artists Enrichment**: Added a new tab in the Enrichment Lab to identify artists missing images or genres and enqueue proxy tracks to fetch their metadata.
+
+### Changed
+- **Batch-Only Enrichment**: Completely removed individual entity fetch calls from the background worker. All background metadata fetching now strictly uses Spotify batch endpoints to eliminate rate-limiting penalties.
+- **Enrichment Redundancy Fix**: Removed unintended enrichment triggers from `top-items` endpoints that were causing double-processing during polling.
+- **Propagation Robustness**: Updated the lite-mode propagation logic to handle mid-flight album ID reconciliation from the Spotify API.
+
 ## [1.3.2] - 2026-03-21
 ### Added
 - **Expanded Spotify Scopes**: Added `playlist-read-private` and `playlist-read-collaborative` to the authentication flow. This resolves 403 Forbidden errors when extracting metadata from private playlists in the Enrichment Lab.

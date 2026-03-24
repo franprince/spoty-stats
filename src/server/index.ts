@@ -253,7 +253,7 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
 
     const albumImage = track.album?.images?.[0]?.url || null;
     const albumId = track.album?.id || null;
-    const albumName = track.album?.name || null;
+    const albumName = track.album?.name || 'Unknown Album';
     const releaseDate = track.album?.release_date || null;
     const artistNames = track.artists?.map((a: any) => a.name).join(', ') || 'Unknown';
     const artistIds = track.artists?.map((a: any) => a.id).join(', ') || null;

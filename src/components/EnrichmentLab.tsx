@@ -83,9 +83,12 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         setCurrentStep('create');
         addLog(`Starting manual enrichment for ${pendingData.ids.length} tracks...`);
 
+        let currentPlaylistId: string | null = null;
+
         try {
             // STEP 1: CREATE
             const createRes = await createPlaylist.mutateAsync(`_manual-enrich-${Date.now()}`);
+            currentPlaylistId = createRes.playlistId;
             setPlaylistId(createRes.playlistId);
             addLog(`Step 1/4: Created temporary playlist: ${createRes.playlistId}`);
             setCurrentStep('add');
@@ -134,6 +137,9 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             const msg = err instanceof Error ? err.message : 'An unexpected error occurred during the enrichment process.';
             setError(msg);
             addLog(`ERROR: ${msg}`);
+            if (currentPlaylistId) {
+                setIsHarvestFailed(true);
+            }
         }
     };
 

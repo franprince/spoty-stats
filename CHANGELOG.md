@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.8] - 2026-03-24
+### Added
+- **Detailed JSON Response Logging**: Full Spotify artist metadata is now logged to the server console for every enrichment request (as requested by user).
+- **Enhanced Activity Logs**: Activity log entries in the Enrichment Lab now include genre counts and image status for immediate verification.
+### Fixed
+- **Artist Persistence in Missing Data**: Successfully enriched artists are now strictly excluded from the "Missing Metadata" list for 24 hours post-sync, even if they have no image on Spotify.
+
 ## [1.4.7] - 2026-03-24
 ### Added
 - **Persistent Enrichment Activity Log**: Enrichment actions (requests, successes, failures) are now stored in an `audit_logs` database table and displayed in the Enrichment Lab.

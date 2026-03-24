@@ -288,8 +288,14 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
 
 export function processArtistMetadata(artist: any, now: string) {
     if (!artist) return;
+    
+    // LOG FULL RESPONSE DATA as requested by user
+    console.log(`[SPOTIFY-RESPONSE] Artist Data for ${artist.id}:`, JSON.stringify(artist, null, 2));
+
+    const genresCount = artist.genres?.length || 0;
     const genres = artist.genres && artist.genres.length > 0 ? artist.genres.join(', ') : null;
     const image = artist.images && artist.images.length > 0 ? artist.images[0].url : null;
+    const hasImage = !!image;
 
     db.query(`
         INSERT OR REPLACE INTO artists (id, name, image, popularity, followers, genres, external_url, href, uri, raw_json, last_sync_at)
@@ -308,7 +314,8 @@ export function processArtistMetadata(artist: any, now: string) {
         $now: now
     });
     
-    addAuditLog('artist', artist.id, 'enrich', 'success', `Enriched artist: ${artist.name}`);
+    const detailMessage = `Enriched artist: ${artist.name} (Genres: ${genresCount}, Image: ${hasImage ? 'YES' : 'NO'}${image ? ` - ${image}` : ''})`;
+    addAuditLog('artist', artist.id, 'enrich', 'success', detailMessage);
 }
 
 export function processAlbumMetadata(album: any, now: string) {
@@ -663,7 +670,7 @@ coolifyServe({
             if (pathname === '/api/enrich/missing-artists' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 
-                const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+                const oneHourAgo = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
                 const artists = db.query(`
                     SELECT a.id, a.name, a.image, a.genres,
                     (SELECT t.id FROM tracks t WHERE t.artist_ids LIKE '%' || a.id || '%' LIMIT 1) as proxy_track_id
@@ -671,8 +678,9 @@ coolifyServe({
                     WHERE a.image IS NULL
                     AND a.not_found = 0
                     AND (a.last_sync_at IS NULL OR a.last_sync_at < ?)
+                    ORDER BY a.name ASC
                     LIMIT 200
-                `).all(oneDayAgo) as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;
+                `).all(oneHourAgo) as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;
                 
                 return jsonResponse({ artists });
             }

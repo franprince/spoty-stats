@@ -385,6 +385,7 @@ export const initDb = () => {
             uri          TEXT,
             status       TEXT NOT NULL DEFAULT 'pending'
                              CHECK(status IN ('pending', 'processing', 'done', 'failed')),
+            is_manual    INTEGER NOT NULL DEFAULT 0,
             attempts     INTEGER NOT NULL DEFAULT 0,
             error_message TEXT,
             enqueued_at  TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
@@ -405,6 +406,12 @@ export const initDb = () => {
     if (!qInfo.some(col => col.name === 'error_message')) {
         console.log('[DB] Migrating: Adding error_message column to enrichment_queue...');
         db.run("ALTER TABLE enrichment_queue ADD COLUMN error_message TEXT");
+    }
+
+    // Migration for is_manual column
+    if (!qInfo.some(col => col.name === 'is_manual')) {
+        console.log('[DB] Migrating: Adding is_manual column to enrichment_queue...');
+        db.run("ALTER TABLE enrichment_queue ADD COLUMN is_manual INTEGER NOT NULL DEFAULT 0");
     }
 
     // Covering index: batch-pull queries always filter on (status, entity_type)
@@ -612,6 +619,7 @@ export const resetDb = () => {
             uri          TEXT,
             status       TEXT NOT NULL DEFAULT 'pending'
                              CHECK(status IN ('pending', 'processing', 'done', 'failed')),
+            is_manual    INTEGER NOT NULL DEFAULT 0,
             attempts     INTEGER NOT NULL DEFAULT 0,
             enqueued_at  TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
             updated_at   TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),

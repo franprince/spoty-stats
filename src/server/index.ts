@@ -433,21 +433,21 @@ coolifyServe({
                 
                 let query = '';
                 if (lite && type === 'track') {
-                    // Group by album_id to pick only 1 track per album
+                    // Group by album_id to pick only 1 track per album, BUT ALWAYS INCLUDE ALL MANUAL TRACKS
                     query = `
                         SELECT q.entity_id 
                         FROM enrichment_queue q
                         JOIN tracks t ON q.entity_id = t.id
                         WHERE q.entity_type = 'track' AND ${statusFilter}
-                        GROUP BY t.album_id
-                        ORDER BY q.status DESC, q.enqueued_at ASC
+                        GROUP BY CASE WHEN q.is_manual = 1 THEN q.entity_id ELSE t.album_id END
+                        ORDER BY q.is_manual DESC, q.status DESC, q.enqueued_at ASC
                         LIMIT 100
                     `;
                 } else {
                     query = `
                         SELECT entity_id FROM enrichment_queue q
                         WHERE entity_type = ? AND ${statusFilter}
-                        ORDER BY status DESC, enqueued_at ASC
+                        ORDER BY is_manual DESC, status DESC, enqueued_at ASC
                         LIMIT 100
                     `;
                 }
@@ -613,7 +613,7 @@ coolifyServe({
                 
                 try {
                     db.transaction(() => {
-                        const stmt = db.prepare(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status, enqueued_at) VALUES (?, ?, 'pending', ?)`);
+                        const stmt = db.prepare(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status, is_manual, enqueued_at) VALUES (?, ?, 'pending', 1, ?)`);
                         const now = new Date().toISOString();
                         for (const id of ids) {
                             if (!id) continue;

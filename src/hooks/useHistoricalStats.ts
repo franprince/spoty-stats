@@ -497,6 +497,7 @@ export const useEnqueueManualIds = (token: string) => {
             return res.json();
         },
         onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['admin-status'] });
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
         }
     });

@@ -609,7 +609,7 @@ coolifyServe({
                 
                 try {
                     db.transaction(() => {
-                        const stmt = db.prepare(`INSERT OR IGNORE INTO enrichment_queue (id, type, status, added_at) VALUES (?, ?, 'pending', ?)`);
+                        const stmt = db.prepare(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status, enqueued_at) VALUES (?, ?, 'pending', ?)`);
                         const now = new Date().toISOString();
                         for (const id of ids) {
                             if (!id) continue;
@@ -619,7 +619,7 @@ coolifyServe({
                             // Extract ID from URI if necessary (e.g. spotify:track:ID)
                             const cleanId = trimmedId.includes(':') ? trimmedId.split(':').pop()! : trimmedId;
                             if (cleanId) {
-                                stmt.run(cleanId, type, now);
+                                stmt.run(type, cleanId, now);
                             }
                         }
                     })();

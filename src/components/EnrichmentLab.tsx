@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-    usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus, 
+import {
+    usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus,
     useMissingArtists, useEnqueueProxyTracks, useScanEnrichment, useProcessDirectBatch,
-    useEnqueueManualIds, useProcessIndividualArtists
+    useEnqueueManualIds, useProcessIndividualArtists, useAuditLogs
 } from '../hooks/useHistoricalStats';
 import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, RefreshCw, AlertTriangle, Clock, User, LayoutGrid, Info } from 'lucide-react';
 
@@ -50,6 +50,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
 
     const { data: missingArtistsData, isLoading: loadingMissing, refetch: refetchMissing } = useMissingArtists(token);
     const enqueueProxy = useEnqueueProxyTracks(token);
+    const { data: auditLogData } = useAuditLogs(token);
 
     // Determine system state
     const isRateLimited = systemStatus?.workers?.rate_limited;
@@ -671,20 +672,43 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                             </motion.div>
                         )}
 
-                        {/* LOGS PANEL */}
-                        {logs.length > 0 && (
+                        {/* PERSISTENT ACTIVITY LOG */}
+                        {(logs.length > 0 || (auditLogData?.logs?.length ?? 0) > 0) && (
                             <div className="flex flex-col gap-4">
                                 <div className="flex items-center justify-between">
-                                    <h5 className="text-[10px] font-black uppercase tracking-widest text-white italic">Activity Logs</h5>
-                                    <span className="text-[8px] font-bold text-white/20 uppercase italic tracking-widest">{logs.length} events recorded</span>
+                                    <div className="flex items-center gap-2">
+                                        <h5 className="text-[10px] font-black uppercase tracking-widest text-white italic">Enrichment Activity</h5>
+                                        <div className="w-1.5 h-1.5 rounded-full bg-[#1db954] animate-pulse" />
+                                    </div>
+                                    <span className="text-[8px] font-bold text-white/20 uppercase italic tracking-widest">Persistent Audit Log</span>
                                 </div>
-                                <div className="p-6 rounded-2xl bg-black/40 border border-white/10 font-mono text-[10px] leading-relaxed max-h-[200px] overflow-y-auto flex flex-col gap-2 custom-scrollbar">
+                                <div className="p-6 rounded-2xl bg-black/40 border border-white/10 font-mono text-[10px] leading-relaxed max-h-[300px] overflow-y-auto flex flex-col gap-2 custom-scrollbar">
+                                    {/* Show transient logs first (live feedback) */}
                                     {logs.map((log, i) => (
-                                        <div key={i} className={`flex gap-3 ${log.includes('ERROR') ? 'text-red-400' : log.includes('WARNING') ? 'text-yellow-400' : 'text-[#1db954]/70'}`}>
-                                            <span className="opacity-40 select-none">[{i.toString().padStart(2, '0')}]</span>
+                                        <div key={`transient-${i}`} className={`flex gap-3 ${log.includes('ERROR') ? 'text-red-400' : log.includes('WARNING') ? 'text-yellow-400' : 'text-[#1db954]/70'}`}>
+                                            <span className="opacity-40 select-none">[*]</span>
+                                            <span className="font-bold underline italic tracking-tighter uppercase text-[8px] opacity-50">LIVE</span>
                                             <span>{log}</span>
                                         </div>
                                     ))}
+                                    
+                                    {/* Show persistent audit logs */}
+                                    {auditLogData?.logs?.map((log: any) => (
+                                        <div key={log.id} className={`flex gap-3 ${log.status === 'failed' ? 'text-red-400/80' : 'text-white/60'}`}>
+                                            <span className="opacity-40 select-none">[{new Date(log.created_at).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}]</span>
+                                            <span className={`px-1.5 py-0.5 rounded-[4px] text-[7px] font-black uppercase italic tracking-widest border ${log.status === 'success' ? 'bg-[#1db954]/10 border-[#1db954]/20 text-[#1db954]' : 'bg-red-500/10 border-red-500/20 text-red-500'}`}>
+                                                {log.status}
+                                            </span>
+                                            <span className="text-white/20 font-bold uppercase text-[8px] tracking-tighter">{log.entity_type}:{log.entity_id}</span>
+                                            <span>{log.message || `${log.action} ${log.status}`}</span>
+                                        </div>
+                                    ))}
+                                    
+                                    {logs.length === 0 && (!auditLogData?.logs || auditLogData.logs.length === 0) && (
+                                        <div className="py-8 text-center text-white/10 italic font-bold uppercase tracking-widest text-[10px]">
+                                            No recent activity found in database
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -815,22 +839,38 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                                             <span className="text-[10px] font-black uppercase italic text-red-500/40 font-bold">NO TRACK FOUND</span>
                                                         )}
                                                     </td>
-                                                    <td className="px-6 py-4 text-right">
-                                                        <button 
-                                                            disabled={!artist.proxy_track_id || enqueueProxy.isPending}
-                                                            onClick={async () => {
-                                                                if (artist.proxy_track_id) {
-                                                                    await enqueueProxy.mutateAsync([artist.proxy_track_id]);
-                                                                    addLog(`Enqueued proxy track ${artist.proxy_track_id} for ${artist.name}`);
+                                                     <td className="px-6 py-4 text-right">
+                                                         <div className="flex gap-2 justify-end">
+                                                            <button 
+                                                                disabled={isProcessingIndividual}
+                                                                onClick={async () => {
+                                                                    await processIndividual([artist.id]);
                                                                     refetchMissing();
                                                                     refetchPending();
-                                                                }
-                                                            }}
-                                                            className={`p-2 rounded-lg transition-all ${artist.proxy_track_id ? 'bg-[#1db954]/10 text-[#1db954] hover:bg-[#1db954]' : 'bg-white/5 text-white/10 cursor-not-allowed'}`}
-                                                        >
-                                                            <ArrowRight size={14} className={artist.proxy_track_id ? 'group-hover:text-black transition-colors' : ''} />
-                                                        </button>
-                                                    </td>
+                                                                }}
+                                                                title="Direct Fetch metadata"
+                                                                className="p-2 rounded-lg bg-amber-500/10 text-amber-500 hover:bg-amber-500 hover:text-black transition-all"
+                                                            >
+                                                                <Zap size={14} className={isProcessingIndividual ? 'animate-pulse' : ''} />
+                                                            </button>
+                                                            
+                                                            <button 
+                                                                disabled={!artist.proxy_track_id || enqueueProxy.isPending}
+                                                                onClick={async () => {
+                                                                    if (artist.proxy_track_id) {
+                                                                        await enqueueProxy.mutateAsync([artist.proxy_track_id]);
+                                                                        addLog(`Enqueued proxy track ${artist.proxy_track_id} for ${artist.name}`);
+                                                                        refetchMissing();
+                                                                        refetchPending();
+                                                                    }
+                                                                }}
+                                                                title="Enqueue proxy track"
+                                                                className={`p-2 rounded-lg transition-all ${artist.proxy_track_id ? 'bg-[#1db954]/10 text-[#1db954] hover:bg-[#1db954]' : 'bg-white/5 text-white/10 cursor-not-allowed'}`}
+                                                            >
+                                                                <ArrowRight size={14} className={artist.proxy_track_id ? 'group-hover:text-black transition-colors' : ''} />
+                                                            </button>
+                                                         </div>
+                                                     </td>
                                                 </tr>
                                             ))}
                                             {missingArtistsData?.artists?.length === 0 && (

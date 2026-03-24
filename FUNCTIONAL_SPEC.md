@@ -19,7 +19,9 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Artist Details**: Display exact play counts and total listening time (locally calculated).
 - **Artist Enrichment**:
     - **Direct Batching**: High-speed enrichment for up to 50 artists at a time.
-    - **Throttled Individual Fetch**: Slow but reliable individual enrichment using `/v1/artists/{id}` with a strict 5-second delay (Max 15 items per batch).
+    - **Throttled Individual Fetch**: Slow but reliable individual enrichment using `/v1/artists/{id}` with a user-defined quantity (1-100) and a strict 5-second delay.
+    - **Direct Fetch (Zap)**: Immediate individual metadata fetch for a single artist directly from the Missing Metadata table.
+    - **Persistent Enrichment Activity Log**: A durable history of all enrichment requests, successes, and failures, visible in the Enrichment Lab and surviving page refreshes.
 - **Genres**: Fetch and display genres via Spotify metadata and Everynoise integration. **Genre data is considered optional; artists are only flagged as "Missing Metadata" if they lack an image.**
 
 ### 4. Playback History

@@ -1,6 +1,6 @@
 import { coolifyServe } from '../../modules/coolify-adapter';
 import { join } from 'node:path';
-import { initDb, db, getQueryStats } from './db';
+import { initDb, db, getQueryStats, addAuditLog } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 import {
@@ -288,22 +288,27 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
 
 export function processArtistMetadata(artist: any, now: string) {
     if (!artist) return;
+    const genres = artist.genres && artist.genres.length > 0 ? artist.genres.join(', ') : null;
+    const image = artist.images && artist.images.length > 0 ? artist.images[0].url : null;
+
     db.query(`
         INSERT OR REPLACE INTO artists (id, name, image, popularity, followers, genres, external_url, href, uri, raw_json, last_sync_at)
         VALUES ($id, $name, $image, $popularity, $followers, $genres, $external_url, $href, $uri, $raw_json, $now)
     `).run({
         $id: String(artist.id),
         $name: String(artist.name),
-        $image: artist.images?.[0]?.url || null,
+        $image: image,
         $popularity: Number(artist.popularity || 0),
         $followers: Number(artist.followers?.total || 0),
-        $genres: JSON.stringify(artist.genres || []),
+        $genres: genres,
         $external_url: artist.external_urls?.spotify || null,
         $href: String(artist.href || ''),
         $uri: String(artist.uri || ''),
         $raw_json: JSON.stringify(artist),
         $now: now
     });
+    
+    addAuditLog('artist', artist.id, 'enrich', 'success', `Enriched artist: ${artist.name}`);
 }
 
 export function processAlbumMetadata(album: any, now: string) {
@@ -744,6 +749,8 @@ coolifyServe({
                             successCount++;
                             console.log(`[MANUAL-ENRICH] [${i+1}/${ids.length}] Processed artist: ${artist.name}`);
                         } else {
+                            const error = await res.text();
+                            addAuditLog('artist', id, 'enrich', 'failed', `Spotify API error: ${res.status} ${error}`);
                             console.warn(`[MANUAL-ENRICH] [${i+1}/${ids.length}] Failed to process artist ${id}: ${res.status}`);
                         }
 
@@ -809,6 +816,17 @@ coolifyServe({
                         last_metadata_sync: lastMetaSync?.value || null
                     }
                 });
+            }
+
+            if (pathname === '/api/admin/audit-logs' && req.method === 'GET') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const limit = parseInt(url.searchParams.get('limit') || '50');
+                const logs = db.query(`
+                    SELECT * FROM audit_logs 
+                    ORDER BY created_at DESC 
+                    LIMIT ?
+                `).all(limit) as any[];
+                return jsonResponse({ logs });
             }
 
             if (pathname === '/api/import' && req.method === 'POST') {

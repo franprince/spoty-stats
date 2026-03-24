@@ -365,6 +365,7 @@ export const useProcessIndividualArtists = (token: string) => {
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
             queryClient.invalidateQueries({ queryKey: ['admin-status'] });
             queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
+            queryClient.invalidateQueries({ queryKey: ['audit-logs'] });
         }
     });
 };
@@ -526,5 +527,19 @@ export const useEnqueueManualIds = (token: string) => {
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
             queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
         }
+    });
+};
+
+export const useAuditLogs = (token: string, limit: number = 50) => {
+    return useQuery({
+        queryKey: ['audit-logs', token, limit],
+        queryFn: async () => {
+            const res = await fetch(`/api/admin/audit-logs?limit=${limit}`, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error(await res.text());
+            return res.json() as Promise<{ logs: any[] }>;
+        },
+        refetchInterval: 5000 // Refresh every 5s while in Enrichment Lab
     });
 };

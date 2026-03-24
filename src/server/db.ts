@@ -10,12 +10,12 @@ const logQuery = (sql: string, duration: number, params?: any) => {
         stats.slowestDuration = duration;
         stats.slowestQuery = sql;
     }
-    
+
     // Keep last 10 queries
-    stats.lastQueries.unshift({ 
-        sql: sql.replace(/\s+/g, ' ').trim(), 
-        duration, 
-        timestamp: new Date().toISOString() 
+    stats.lastQueries.unshift({
+        sql: sql.replace(/\s+/g, ' ').trim(),
+        duration,
+        timestamp: new Date().toISOString()
     });
     if (stats.lastQueries.length > 10) stats.lastQueries.pop();
 
@@ -46,7 +46,7 @@ const wrapDatabase = (database: any): Database => {
 
     database.query = (sql: string) => {
         const stmt = originalQuery(sql);
-        
+
         if (stmt._is_wrapped) return stmt;
         stmt._is_wrapped = true;
 
@@ -302,7 +302,7 @@ export const initDb = () => {
             updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
         )
     `);
-    
+
     // Add table for pre-calculated weekly champions
     db.run(`
         CREATE TABLE IF NOT EXISTS weekly_champions (
@@ -361,7 +361,7 @@ export const initDb = () => {
             scheduled_for_date TEXT NOT NULL
         )
     `);
-    
+
     // Add table for users (needed for playlist strategy)
     db.run(`
         CREATE TABLE IF NOT EXISTS users (
@@ -420,14 +420,40 @@ export const initDb = () => {
             ON enrichment_queue (status, entity_type)
     `);
 
-    console.log(`Database initialized at ${dbPath}`);
+    db.run(`
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            status TEXT NOT NULL,
+            message TEXT,
+            created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+        )
+    `);
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC)`);
+    db.run(`CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs (entity_type, entity_id)`);
+
+    console.log("[DB] Schema initialized successfully.");
 };
+
+export function addAuditLog(entity_type: string, entity_id: string, action: string, status: string, message?: string) {
+    try {
+        db.prepare(`
+            INSERT INTO audit_logs (entity_type, entity_id, action, status, message)
+            VALUES (?, ?, ?, ?, ?)
+        `).run(entity_type, entity_id, action, status, message || null);
+    } catch (err) {
+        console.error("[DB] Failed to add audit log:", err);
+    }
+}
 
 export const resetDb = () => {
     if (!db) return;
 
     console.log('[DB] NUCLEAR OPTION TRIGGERED: Resetting database...');
-    
+
     // Drop all tables
     db.run("DROP TABLE IF EXISTS play_history");
     db.run("DROP TABLE IF EXISTS tracks");
@@ -445,11 +471,11 @@ export const resetDb = () => {
     db.run("DROP TABLE IF EXISTS user_top_artists");
     db.run("DROP TABLE IF EXISTS user_top_tracks");
     db.run("DROP TABLE IF EXISTS enrichment_queue");
-    
+
     // Re-initialize
     const dbPath = process.env.DB_PATH || 'data/spoty.db';
     console.log(`[DB] Re-initializing cleaned database at ${dbPath}`);
-    
+
     // Use the exact same creation logic as initDb()
     db.run(`
         CREATE TABLE tracks (

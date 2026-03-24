@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.7] - 2026-03-24
+### Added
+- **Persistent Enrichment Activity Log**: Enrichment actions (requests, successes, failures) are now stored in an `audit_logs` database table and displayed in the Enrichment Lab.
+- **Direct Fetch Artist Action**: Added a "Zap" button to the Missing Metadata table to immediately fetch metadata for a specific artist without enqueuing proxy tracks.
+
 ## [1.4.6] - 2026-03-24
 ### Added
 - **User-Defined Enrichment Quantity**: Added a UI slider to the Enrichment Lab to select between 1 and 100 artists for throttled enrichment.

@@ -658,15 +658,16 @@ coolifyServe({
             if (pathname === '/api/enrich/missing-artists' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 
-                // Get artists missing metadata and find a proxy track for each
+                const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
                 const artists = db.query(`
                     SELECT a.id, a.name, a.image, a.genres,
                     (SELECT t.id FROM tracks t WHERE t.artist_ids LIKE '%' || a.id || '%' LIMIT 1) as proxy_track_id
                     FROM artists a
                     WHERE a.image IS NULL
                     AND a.not_found = 0
+                    AND (a.last_sync_at IS NULL OR a.last_sync_at < ?)
                     LIMIT 200
-                `).all() as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;
+                `).all(oneDayAgo) as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;
                 
                 return jsonResponse({ artists });
             }
@@ -698,6 +699,10 @@ coolifyServe({
                         for (const item of items) processAlbumMetadata(item, now);
                     }
                     
+                    
+                    // Mark only the FOUND items as done, or mark everything? 
+                    // To avoid infinite loops for missing things, we mark requested as done
+                    // but ideally only if we actually tried to fetch them.
                     markDone(type, ids);
                     return jsonResponse({ 
                         success: true, 
@@ -724,7 +729,10 @@ coolifyServe({
                     let successCount = 0;
                     
                     for (let i = 0; i < ids.length; i++) {
-                        const id = ids[i];
+                        const rawId = ids[i];
+                        if (!rawId) continue;
+                        const id = rawId.includes(':') ? rawId.split(':').pop()! : rawId;
+                        
                         const res = await fetchWithRetry(`${SPOTIFY_API}/artists/${id}`, {
                             headers: { Authorization: `Bearer ${token}` }
                         });

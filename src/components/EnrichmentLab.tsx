@@ -718,24 +718,43 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                         >
                                             <RefreshCw size={14} className={loadingMissing ? 'animate-spin' : ''} />
                                         </button>
-                                        <button 
-                                            onClick={async () => {
-                                            const idsToEnqueue = (missingArtistsData as MissingArtistsResponse)?.artists
-                                                    ?.filter((a: MissingArtist) => a.proxy_track_id)
-                                                    ?.map((a: MissingArtist) => a.proxy_track_id as string);
-                                                    
-                                                if (idsToEnqueue?.length > 0) {
-                                                    await enqueueProxy.mutateAsync(idsToEnqueue);
-                                                    refetchMissing();
-                                                    refetchPending();
-                                                    addLog(`Enqueued ${idsToEnqueue.length} proxy tracks for artist enrichment.`);
-                                                }
-                                            }}
-                                            disabled={!missingArtistsData?.artists?.some((a: any) => a.proxy_track_id) || enqueueProxy.isPending}
-                                            className="px-4 py-2 rounded-lg bg-[#1db954] text-black text-[10px] font-black uppercase tracking-widest italic hover:bg-[#1ed760] transition-colors disabled:opacity-50 font-bold"
-                                        >
-                                            {enqueueProxy.isPending ? 'ENQUEUING...' : 'ENQUEUE PROXY TRACKS'}
-                                        </button>
+                                        <div className="flex items-center gap-2">
+                                            <button 
+                                                onClick={async () => {
+                                                    const artistIds = missingArtistsData?.artists?.map((a: any) => a.id).filter((id: string) => !!id);
+                                                    if (artistIds && artistIds.length > 0) {
+                                                        await enqueueManualIds({ ids: artistIds, type: 'artist' });
+                                                        refetchMissing();
+                                                        refetchPending();
+                                                        addLog(`Enqueued ${artistIds.length} artists directly for metadata enrichment.`);
+                                                        addLog(`NEXT STEP: Switch to "ARTIST" category above to process them.`);
+                                                    }
+                                                }}
+                                                disabled={!missingArtistsData?.artists?.length || isEnqueuingManual}
+                                                className="px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[10px] font-black uppercase tracking-widest italic hover:bg-amber-500/20 transition-colors disabled:opacity-50"
+                                            >
+                                                {isEnqueuingManual ? 'ENQUEUING...' : 'ENQUEUE ARTISTS DIRECTLY'}
+                                            </button>
+
+                                            <button 
+                                                onClick={async () => {
+                                                    const idsToEnqueue = (missingArtistsData as MissingArtistsResponse)?.artists
+                                                            ?.filter((a: MissingArtist) => a.proxy_track_id)
+                                                            ?.map((a: MissingArtist) => a.proxy_track_id as string);
+                                                            
+                                                        if (idsToEnqueue && idsToEnqueue.length > 0) {
+                                                            await enqueueProxy.mutateAsync(idsToEnqueue);
+                                                            refetchMissing();
+                                                            refetchPending();
+                                                            addLog(`Enqueued ${idsToEnqueue.length} proxy tracks for artist enrichment.`);
+                                                        }
+                                                }}
+                                                disabled={!missingArtistsData?.artists?.some((a: any) => a.proxy_track_id) || enqueueProxy.isPending}
+                                                className="px-4 py-2 rounded-lg bg-[#1db954] text-black text-[10px] font-black uppercase tracking-widest italic hover:bg-[#1ed760] transition-colors disabled:opacity-50 font-bold"
+                                            >
+                                                {enqueueProxy.isPending ? 'ENQUEUING...' : 'ENQUEUE PROXY TRACKS'}
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 

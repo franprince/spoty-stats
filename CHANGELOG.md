@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.5] - 2026-03-24
+### Fixed
+- **Artist Enrichment Persistence**: Fixed a bug where artists with no image on Spotify would persist indefinitely in the "Missing Metadata" list. Added a `last_sync_at` check to exclude recently synced artists.
+- **Spotify URI Support**: Added ID extraction to the individual throttled fetch to support full Spotify URIs.
+### Added
+- **Direct Artist Enqueuing**: Added "ENQUEUE ARTISTS DIRECTLY" button to the Missing Metadata table to facilitate using the Individual Throttled Fetch flow without proxy tracks.
+
 ## [1.4.4] - 2026-03-24
 ### Added
 - **Throttled Individual Artist Fetch**: Added a specific "Slow Individual Fetch" mode for artists that uses the `/v1/artists/{id}` endpoint with a strict 5-second delay between requests. Limited to 15 artists per batch for maximum reliability and rate-limit compliance.

@@ -115,6 +115,9 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             }
             if (extractRes.missingCount > 0) {
                 addLog(`WARNING: ${extractRes.missingCount} tracks were not found in the playlist. Stopping for manual retry.`);
+                if (extractRes.rawData) {
+                    addLog(`RAW API ITEM: ${JSON.stringify(extractRes.rawData)}`);
+                }
                 setIsHarvestFailed(true);
                 return;
             }
@@ -148,6 +151,9 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             addLog(`Step 3/4 (RETRY): Harvested metadata for ${extractRes.count} tracks.`);
             if (extractRes.missingCount > 0) {
                 addLog(`WARNING: Still missing ${extractRes.missingCount} tracks. You can try again or cleanup.`);
+                if (extractRes.rawData) {
+                    addLog(`RAW API ITEM: ${JSON.stringify(extractRes.rawData)}`);
+                }
                 setIsHarvestFailed(true);
                 return;
             }

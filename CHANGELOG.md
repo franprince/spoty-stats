@@ -11,6 +11,8 @@
 
 ### Fixed
 - **Track Relinking Resilience**: Explicitly fetch and map `linked_from` track references during manual extraction. This prevents "tracks not found" errors when Spotify automatically proxies regional variants back to their playable canonical counterparts (e.g. when `market=ES` is specified).
+- **Missing Payload Data**: Removed the `fields` query parameter extraction to prevent Spotify from silently omitting entire track objects when nested relinking data is requested but unavailable.
+- **Diagnostics**: Added raw API object logging to the Enrichment Lab failure output to aid future extraction debugging.
 
 ## [1.3.3] - 2026-03-23
 ### Added

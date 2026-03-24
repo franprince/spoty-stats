@@ -705,15 +705,14 @@ coolifyServe({
                 let offset = 0;
                 let hasMore = true;
 
-                // User requested fields (expanded to what's necessary for enrichment logic to work)
-                const fields = 'items(added_by.id,track(id,name,popularity,duration_ms,track_number,disc_number,explicit,uri,linked_from(id,uri),album(id,name,images,release_date),artists(id,name)))';
+                // Removed 'fields' parameter to ensure Spotify returns the full object (including linked_from when present)
+                // because explicit nested field selection can cause Spotify to strip the entire track object if the field is absent.
                 const market = 'ES';
 
                 while (hasMore) {
                     const url = new URL(`${SPOTIFY_API}/playlists/${playlistId}/items`);
                     url.searchParams.set('limit', limit.toString());
                     url.searchParams.set('offset', offset.toString());
-                    url.searchParams.set('fields', fields);
                     url.searchParams.set('market', market);
 
                     const res = await fetchWithRetry(url.toString(), {
@@ -728,6 +727,9 @@ coolifyServe({
                     }
 
                     const data = await res.json() as { items: any[] };
+                    if (offset === 0 && data.items && data.items.length > 0) {
+                        (req as any).firstItemRaw = data.items[0];
+                    }
                     const tracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
                     fetchedTracks.push(...tracks);
 
@@ -776,7 +778,8 @@ coolifyServe({
                         success: true, 
                         message: `Successfully processed ${successCount} tracks.`,
                         count: successCount, 
-                        missingCount: missing.length 
+                        missingCount: missing.length,
+                        rawData: (req as any).firstItemRaw
                     });
                 } catch (txErr: any) {
                     console.error(`[MANUAL-ENRICH] Transaction failed:`, txErr);

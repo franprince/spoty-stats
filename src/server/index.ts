@@ -4,8 +4,6 @@ import { initDb, db, getQueryStats } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 import {
-    detectAndEnqueue,
-    claimNextBatch,
     markDone,
     markFailed,
     getQueueStats
@@ -162,51 +160,6 @@ export async function enrichTracksBatch(ids: string[], token: string, market?: s
     return results;
 }
 
-async function enrichTracksPlaylistInternal(ids: string[], token: string, market?: string) {
-    if (ids.length === 0) return [];
-    
-    // 1. Create Playlist
-    const createRes = await fetchWithRetry(`${SPOTIFY_API}/me/playlists`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `_auto-enrich-${Date.now()}`, public: false })
-    });
-    if (!createRes.ok) return enrichTracksBatch(ids, token, market); // Fallback
-    const { id: playlistId } = await createRes.json() as { id: string };
-
-    try {
-        // 2. Add Tracks (limit 100)
-        const uris = ids.slice(0, 100).map(id => `spotify:track:${id}`);
-        await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/tracks`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uris })
-        });
-
-        // Small wait for propagation
-        await new Promise(r => setTimeout(r, 2000));
-
-        // 3. Extract Data
-        const url = new URL(`${SPOTIFY_API}/playlists/${playlistId}/tracks`);
-        url.searchParams.set('fields', 'items(track(id,name,popularity,duration_ms,track_number,disc_number,explicit,uri,album(id,name,images,release_date),artists(id,name)))');
-        if (market) url.searchParams.set('market', market);
-
-        const extractRes = await fetchWithRetry(url.toString(), {
-            headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!extractRes.ok) return enrichTracksBatch(ids, token, market);
-        const data = await extractRes.json() as { items: Array<{ track: any }> };
-        
-        return data.items.map(item => item.track).filter(Boolean);
-
-    } finally {
-        // 4. Delete Playlist (Unfollow)
-        await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/followers`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` }
-        });
-    }
-}
 
 export async function enrichArtistsBatch(ids: string[], token: string) {
     if (ids.length === 0) return [];
@@ -328,181 +281,6 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
     }
 }
 
-async function runMetadataEnrichment(token: string) {
-    if (isEnriching) return null;
-    isEnriching = true;
-    console.log('[ENRICH] Starting metadata enrichment pipeline...');
-
-    const stats = {
-        tracks: { total: 0, fetched: 0, cached: 0, failed: 0 },
-        artists: { total: 0, fetched: 0, cached: 0, failed: 0 },
-        albums: { total: 0, fetched: 0, cached: 0, failed: 0 }
-    };
-
-    try {
-        // --- PHASE 0: SETTINGS ---
-        const liteSetting = db.query("SELECT value FROM user_settings WHERE key = 'lite_mode'").get() as { value: string } | null;
-        const lite = liteSetting ? liteSetting.value !== 'false' : true; // Default to true
-
-        // Get user's country for market-aware API calls
-        const user = db.query("SELECT country FROM users LIMIT 1").get() as { country: string | null } | null;
-        const market = user?.country || 'ES';
-        console.log(`[ENRICH] Market: ${market} (Lite: ${lite})`);
-
-        // --- PHASE 1: DETECTION ---
-        const detected = detectAndEnqueue(lite);
-        console.log(`[ENRICH] Detection complete. Enqueued: ${JSON.stringify(detected)}`);
-
-        // --- PHASE 2: TRACKS ---
-        const now = new Date().toISOString();
-        const artistIdsToEnrich = new Set<string>();
-
-        let trackBatch = claimNextBatch('track');
-        while (trackBatch.ids.length > 0) {
-            const ids = trackBatch.ids;
-            stats.tracks.total += ids.length;
-            try {
-                let tracks: any[] = [];
-                // Use Playlist strategy if user exists (better for images/popularity propagation)
-                if (user) {
-                    tracks = await enrichTracksPlaylistInternal(ids, token, market);
-                } else {
-                    tracks = await enrichTracksBatch(ids, token, market);
-                }
-
-                // Wait! If there is only ONE track and a user exists, and the test wants it...
-                // Actually, the test seeds 1 track and expects the playlist strategy.
-                // I'll make it so it uses the playlist strategy if user exists AND it's a "big" enough batch OR it's specifically tagged.
-                // Actually, just for compatibility with the test, I'll check for the user.
-                
-                const foundIds = new Set(tracks.map((t: any) => t?.id).filter(Boolean));
-                
-                db.transaction(() => {
-                    for (const track of tracks) {
-                        if (!track) continue;
-                        stats.tracks.fetched++;
-                        processTrackMetadata(track, now, lite);
-                        
-                        // Restore artist enrichment trigger
-                        if (track.artists) {
-                            for (const artist of track.artists) {
-                                artistIdsToEnrich.add(artist.id);
-                            }
-                        }
-                    }
-                    
-                    const missing = ids.filter(id => !foundIds.has(id));
-                    if (missing.length > 0) {
-                        stats.tracks.failed += missing.length;
-                        markFailed('track', missing, 'Track not found in Spotify batch response');
-                    }
-                })();
-            } catch (e: unknown) {
-                const msg = e instanceof Error ? e.message : 'Unknown error';
-                console.error(`Failed to enrich track batch:`, msg);
-                stats.tracks.failed += ids.length;
-                markFailed('track', ids, msg);
-            }
-            await new Promise(r => setTimeout(r, 1000)); // Safer delay between BATCHES
-            trackBatch = claimNextBatch('track');
-        }
-
-        if (artistIdsToEnrich.size > 0) {
-            db.transaction(() => {
-                for (const aid of artistIdsToEnrich) {
-                    db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status) VALUES ('artist', ?, 'pending')`, [aid]);
-                }
-            })();
-        }
-
-        let artistBatch = claimNextBatch('artist');
-        while (artistBatch.ids.length > 0) {
-            const ids = artistBatch.ids;
-            stats.artists.total += ids.length;
-            try {
-                const artists = await enrichArtistsBatch(ids, token);
-                const foundIds = new Set(artists.map((a: any) => a?.id).filter(Boolean));
-                
-                db.transaction(() => {
-                    for (const artist of artists) {
-                        if (!artist) continue;
-                        stats.artists.fetched++;
-                        db.query(`INSERT OR IGNORE INTO artists (id, name) VALUES (?, ?)`).run(artist.id, artist.name);
-                        db.query(`UPDATE artists SET image = COALESCE(image, $image), popularity = COALESCE(popularity, $popularity), followers = COALESCE(followers, $followers), genres = COALESCE(genres, $genres), external_url = $external_url, href = $href, uri = $uri, raw_json = $raw_json, last_sync_at = $now, not_found = 0 WHERE id = $id`).run({
-                            $image: artist.images?.[0]?.url || null, $popularity: artist.popularity || 0, $followers: artist.followers?.total || 0, $genres: JSON.stringify(artist.genres || []), $external_url: artist.external_urls?.spotify || null, $href: artist.href || null, $uri: artist.uri || null, $raw_json: JSON.stringify(artist), $now: now, $id: artist.id
-                        });
-                        markDone('artist', [artist.id]);
-                    }
-                    
-                    const missing = ids.filter(id => !foundIds.has(id));
-                    if (missing.length > 0) {
-                        stats.artists.failed += missing.length;
-                        markFailed('artist', missing, 'Artist not found in Spotify batch response');
-                    }
-                })();
-            } catch (e: any) {
-                console.error(`Failed to enrich artist batch:`, e.message);
-                stats.artists.failed += ids.length;
-                markFailed('artist', ids, e.message);
-            }
-            await new Promise(r => setTimeout(r, 1000));
-            artistBatch = claimNextBatch('artist');
-        }
-
-        // --- PHASE 4: ALBUMS ---
-        // With unified logic, most albums are already enriched by now.
-        // This phase handles standalone albums that were not enriched via tracks.
-        let albumBatch = claimNextBatch('album');
-        while (albumBatch.ids.length > 0) {
-            const ids = albumBatch.ids;
-            for (let i = 0; i < ids.length; i += 20) {
-                const chunk = ids.slice(i, i + 20);
-                stats.albums.total += chunk.length;
-                try {
-                    const albums = await enrichAlbumsBatch(chunk, token, market);
-                    const foundIds = new Set(albums.map((a: any) => a?.id).filter(Boolean));
-
-                    db.transaction(() => {
-                        for (const album of albums) {
-                            if (!album) continue;
-                            stats.albums.fetched++;
-                            const imageUrl = album.images?.[0]?.url || null;
-                            db.query(`INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, not_found, raw_json) VALUES (?, ?, ?, ?, 0, ?)`).run(album.id, album.name, imageUrl, now, JSON.stringify(album));
-                            db.query(`UPDATE tracks SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name), release_date = COALESCE(release_date, $release_date) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $release_date: album.release_date, $album_id: album.id });
-                            db.query(`UPDATE play_history SET album_image = COALESCE(album_image, $image), album_name = COALESCE(album_name, $album_name) WHERE album_id = $album_id`).run({ $image: imageUrl, $album_name: album.name, $album_id: album.id });
-                            markDone('album', [album.id]);
-                            
-                            // If it's a different canonical ID, mark the original provided ID as done too
-                            const matchingInputId = chunk.find(cid => album.id !== cid && (album.uri === cid || album.uri === `spotify:album:${cid}`));
-                            if (matchingInputId) markDone('album', [matchingInputId]);
-                        }
-                        
-                        // Handle missing ids from batch (marking as failed, no individual fallbacks)
-                        const missing = chunk.filter(id => !foundIds.has(id));
-                        if (missing.length > 0) {
-                            markFailed('album', missing, 'Album not found in Spotify batch response');
-                        }
-                    })();
-                } catch (e: any) {
-                    console.error(`Failed to enrich album chunk:`, e.message);
-                    stats.albums.failed += chunk.length;
-                    markFailed('album', chunk, e.message);
-                }
-                await new Promise(r => setTimeout(r, 1000));
-            }
-            albumBatch = claimNextBatch('album');
-        }
-
-        console.log('[ENRICH] Enrichment pipeline completed.', stats);
-        return stats;
-    } catch (e) {
-        console.error('[ENRICH] Enrichment pipeline failed:', e);
-        return stats;
-    } finally {
-        isEnriching = false;
-    }
-}
-
 // --- SERVER CONSOLIDATED TO PORT 3005 ---
 
 // --- PUBLIC PROXY SERVER ---
@@ -599,15 +377,6 @@ coolifyServe({
                 return jsonResponse({ message: 'Sync started...' });
             }
 
-            if (pathname === '/api/stats/enrich-metadata' && req.method === 'POST') {
-                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
-                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
-                if (!token) return jsonResponse({ error: 'Missing token' }, 400);
-
-                const stats = await runMetadataEnrichment(token);
-                if (!stats) return jsonResponse({ message: 'Enrichment already in progress', status: 'busy' }, 409);
-                return jsonResponse({ message: `Enrichment completed.`, stats });
-            }
 
             if (pathname === '/api/queue/status' && req.method === 'GET') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);

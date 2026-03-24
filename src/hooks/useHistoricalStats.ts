@@ -267,26 +267,7 @@ export const useWeeklyPodium = (token: string, tzOffset: string) => {
         enabled: !!token,
     });
 };
-export const useEnrichMetadata = (token: string) => {
-    const queryClient = useQueryClient();
 
-    return useMutation({
-        mutationFn: async () => {
-            const res = await fetch('/api/stats/enrich-metadata', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-            if (!res.ok) throw new Error('Failed to enrich metadata');
-            return res.json();
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['historical-stats'] });
-            queryClient.invalidateQueries({ queryKey: ['historical-history'] });
-        }
-    });
-};
 
 export const useDashboardStats = (token: string, tzOffset: string) => {
     return useQuery({

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.9] - 2026-03-24
+### Added
+- **Artist Enrichment Play Count Filter**: The "Missing Metadata" list now only includes artists with **3 or more total plays**, focusing enrichment efforts on relevant content.
+
 ## [1.4.8] - 2026-03-24
 ### Added
 - **Detailed JSON Response Logging**: Full Spotify artist metadata is now logged to the server console for every enrichment request (as requested by user).

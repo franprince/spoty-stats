@@ -678,6 +678,7 @@ coolifyServe({
                     WHERE a.image IS NULL
                     AND a.not_found = 0
                     AND (a.last_sync_at IS NULL OR a.last_sync_at < ?)
+                    AND (SELECT COUNT(*) FROM play_history ph WHERE ph.artist_ids LIKE '%' || a.id || '%') >= 3
                     ORDER BY a.name ASC
                     LIMIT 200
                 `).all(oneHourAgo) as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;

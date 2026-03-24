@@ -1,13 +1,19 @@
 # Changelog
-3: 
-4: ## [1.4.2] - 2026-03-24
-5: ### Fixed
-6: - **Manual Enrichment Visibility**: Using `LEFT JOIN` in pending queries to ensure manually added tracks are always visible, even if they haven't been played yet.
-7: - **Artist Priority Propagation**: Harvesting a manual track now automatically enqueues its artists with `is_manual=1` priority.
-8: - **UI Sync Consistency**: Added automatic invalidation for the "Missing Artists" query after successful enrichment.
-9: 
-10: ### Changed
-11: - **Manual ID Entry UX**: Improved the entry box with automatic URI type detection (track/artist/album) and clearer "Next Step" guidance logs.
+
+## [1.4.3] - 2026-03-24
+### Changed
+- **Genre Non-Required**: Artist genres are now considered optional. Artists are only flagged as "Missing Metadata" if they lack an image, though genres will still be fetched and saved whenever possible during an enrichment harvest.
+- **UI De-clutter**: Removed the "GENRES" tag from the Enrichment Lab table to clearly distinguish between required (Image) and optional data.
+
+## [1.4.2] - 2026-03-24
+### Fixed
+- **Manual Enrichment Visibility**: Using `LEFT JOIN` in pending queries to ensure manually added tracks are always visible, even if they haven't been played yet.
+- **Artist Priority Propagation**: Harvesting a manual track now automatically enqueues its artists with `is_manual=1` priority.
+- **UI Sync Consistency**: Added automatic invalidation for the "Missing Artists" query after successful enrichment.
+
+### Changed
+- **Manual ID Entry UX**: Improved the entry box with automatic URI type detection (track/artist/album) and clearer "Next Step" guidance logs.
+
 
 ## [1.4.1] - 2026-03-24
 ### Added

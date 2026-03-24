@@ -22,7 +22,7 @@
 - **API Resilience Layer**: Implements a transparent proxy with `spotify_cache` (SQLite) to intercept Spotify API calls, providing daily persistence and local history fallbacks when upstream APIs fail.
 - **Manual Enrichment Pipeline**: Replaced the background worker with a 100% manual, user-triggered workflow via the Enrichment Lab.
     - **Scanning & Enqueueing**:
-        - **Scanning (`/api/enrich/scan`)**: Manually repopulate the `enrichment_queue` with missing metadata.
+        - **Scanning (`/api/enrich/scan`)**: Manually repopulate the `enrichment_queue` with artists missing an image.
         - **Manual Enqueue (`/api/enrich/manual/enqueue`)**: Allows direct insertion of track/artist/album IDs or URIs into the pending queue. Sets `is_manual = 1` for immediate prioritization.
     - **Playlist Harvesting (`/api/enrich/manual/extract`)**: Paginated playlist parsing with a mandatory 20-second propagation delay. The frontend automatically chunks large inputs into sets of **100** for addition and **50** for extraction. Manually harvested tracks propagate their `is_manual` priority to associated artists.
     - **Direct Batching (`/api/enrich/manual/process-batch`)**: High-speed enrichment for Artists and Albums (up to 50 items) using direct Spotify API calls.

@@ -19,7 +19,7 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Artist Details**: Display exact play counts and total listening time (locally calculated).
 - **Artist Metadata**: Display artist follower counts and popularity scores fetched from Spotify.
 - **Smart Aliasing**: Automatically resolves and links legacy name-based artist IDs to canonical Spotify IDs to ensure metadata consistency across refreshes.
-- **Genres**: Fetch and display genres via Spotify metadata and Everynoise integration.
+- **Genres**: Fetch and display genres via Spotify metadata and Everynoise integration. **Genre data is considered optional; artists are only flagged as "Missing Metadata" if they lack an image.**
 
 ### 4. Playback History
 - **Persistent Tracking**: Automatically saves recent plays into a local SQLite database.

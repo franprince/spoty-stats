@@ -261,8 +261,8 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
                 // Populate basic info if missing
                 db.run(`INSERT OR IGNORE INTO artists (id, name, uri) VALUES (?, ?, ?)`, [artist.id, artist.name, artist.uri]);
 
-                // If the artist has no image/genres, mark it for re-enrichment
-                const existing = db.query(`SELECT 1 FROM artists WHERE id = ? AND image IS NOT NULL AND genres IS NOT NULL`).get(artist.id);
+                // If the artist has no image, mark it for re-enrichment
+                const existing = db.query(`SELECT 1 FROM artists WHERE id = ? AND image IS NOT NULL`).get(artist.id);
                 if (!existing) {
                     db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status, is_manual, enqueued_at) VALUES ('artist', ?, 'pending', ?, ?)`, [artist.id, isManual ? 1 : 0, now]);
                 }
@@ -663,7 +663,7 @@ coolifyServe({
                     SELECT a.id, a.name, a.image, a.genres,
                     (SELECT t.id FROM tracks t WHERE t.artist_ids LIKE '%' || a.id || '%' LIMIT 1) as proxy_track_id
                     FROM artists a
-                    WHERE (a.image IS NULL OR a.genres IS NULL OR a.genres = '[]' OR a.genres = '')
+                    WHERE a.image IS NULL
                     AND a.not_found = 0
                     LIMIT 200
                 `).all() as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;

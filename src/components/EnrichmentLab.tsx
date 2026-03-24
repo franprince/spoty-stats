@@ -723,7 +723,6 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                                     <td className="px-6 py-4">
                                                         <div className="flex gap-2">
                                                             {!artist.image && <span className="px-2 py-0.5 rounded bg-red-500/10 text-red-500 text-[8px] font-black uppercase italic tracking-widest border border-red-500/20 font-bold">IMAGE</span>}
-                                                            {(!artist.genres || artist.genres === '[]') && <span className="px-2 py-0.5 rounded bg-yellow-500/10 text-yellow-500 text-[8px] font-black uppercase italic tracking-widest border border-yellow-500/20 font-bold">GENRES</span>}
                                                         </div>
                                                     </td>
                                                     <td className="px-6 py-4">

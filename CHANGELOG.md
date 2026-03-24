@@ -9,6 +9,9 @@
 - **Robust Propagation**: Increased the mandatory wait time for Spotify's data propagation during manual enrichment from 4 to 20 seconds, virtually eliminating "missing tracks" errors.
 - **Targeted Harvesting**: Applied exact field filtering and localized market targeting (`market=ES`) to Spotify API extraction calls to ensure fast, predictable parsing.
 
+### Fixed
+- **Track Relinking Resilience**: Explicitly fetch and map `linked_from` track references during manual extraction. This prevents "tracks not found" errors when Spotify automatically proxies regional variants back to their playable canonical counterparts (e.g. when `market=ES` is specified).
+
 ## [1.3.3] - 2026-03-23
 ### Added
 - **Missing Artists Enrichment**: Added a new tab in the Enrichment Lab to identify artists missing images or genres and enqueue proxy tracks to fetch their metadata.

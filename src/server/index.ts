@@ -4,6 +4,7 @@ import { initDb, db, getQueryStats } from './db';
 import { syncRecentActivity, syncTopItems } from './sync';
 import { calculateAndCacheDashboardStats, getCachedDashboardStats } from './dashboardStats';
 import {
+    detectAndEnqueue,
     markDone,
     markFailed,
     getQueueStats
@@ -279,6 +280,40 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
             markDone('track', siblingIds);
         }
     }
+}
+
+export function processArtistMetadata(artist: any, now: string) {
+    if (!artist) return;
+    db.query(`
+        INSERT OR REPLACE INTO artists (id, name, image, popularity, followers, genres, external_url, href, uri, raw_json, last_sync_at)
+        VALUES ($id, $name, $image, $popularity, $followers, $genres, $external_url, $href, $uri, $raw_json, $now)
+    `).run({
+        $id: String(artist.id),
+        $name: String(artist.name),
+        $image: artist.images?.[0]?.url || null,
+        $popularity: Number(artist.popularity || 0),
+        $followers: Number(artist.followers?.total || 0),
+        $genres: JSON.stringify(artist.genres || []),
+        $external_url: artist.external_urls?.spotify || null,
+        $href: String(artist.href || ''),
+        $uri: String(artist.uri || ''),
+        $raw_json: JSON.stringify(artist),
+        $now: now
+    });
+}
+
+export function processAlbumMetadata(album: any, now: string) {
+    if (!album) return;
+    db.query(`
+        INSERT OR REPLACE INTO albums (id, name, image, last_sync_at, raw_json)
+        VALUES ($id, $name, $image, $now, $raw_json)
+    `).run({
+        $id: String(album.id),
+        $name: String(album.name),
+        $image: album.images?.[0]?.url || null,
+        $now: now,
+        $raw_json: JSON.stringify(album)
+    });
 }
 
 // --- SERVER CONSOLIDATED TO PORT 3005 ---
@@ -588,6 +623,44 @@ coolifyServe({
                 `).all() as Array<{ id: string; name: string; image: string | null; genres: string | null; proxy_track_id: string | null }>;
                 
                 return jsonResponse({ artists });
+            }
+
+            if (pathname === '/api/enrich/scan' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const { lite } = await req.json() as { lite?: boolean };
+                console.log(`[ADMIN] Manual scan triggered (Lite: ${lite})`);
+                const detected = detectAndEnqueue(lite || false);
+                return jsonResponse({ success: true, detected });
+            }
+
+            if (pathname === '/api/enrich/manual/process-batch' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+                const { type, ids } = await req.json() as { type: 'artist' | 'album', ids: string[] };
+                
+                if (!token) return jsonResponse({ error: 'Missing token' }, 400);
+                console.log(`[MANUAL-ENRICH] Processing batch of ${ids.length} ${type}s`);
+
+                try {
+                    const now = new Date().toISOString();
+                    let items: any[] = [];
+                    if (type === 'artist') {
+                        items = await enrichArtistsBatch(ids, token);
+                        for (const item of items) processArtistMetadata(item, now);
+                    } else {
+                        items = await enrichAlbumsBatch(ids, token);
+                        for (const item of items) processAlbumMetadata(item, now);
+                    }
+                    
+                    markDone(type, ids);
+                    return jsonResponse({ 
+                        success: true, 
+                        processed: items.length
+                    });
+                } catch (err: any) {
+                    console.error(`[MANUAL-ENRICH] Batch processing error:`, err);
+                    return jsonResponse({ error: err.message }, 500);
+                }
             }
 
             if (pathname === '/api/enrich/enqueue-proxy' && req.method === 'POST') {

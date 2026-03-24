@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus, useMissingArtists, useEnqueueProxyTracks } from '../hooks/useHistoricalStats';
-import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, Ban, RefreshCw, Activity, AlertTriangle, Clock, User, LayoutGrid, Info } from 'lucide-react';
+import { 
+    usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus, 
+    useMissingArtists, useEnqueueProxyTracks, useScanEnrichment, useProcessDirectBatch 
+} from '../hooks/useHistoricalStats';
+import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, RefreshCw, AlertTriangle, Clock, User, LayoutGrid, Info } from 'lucide-react';
 
 interface EnrichmentLabProps {
     token: string;
@@ -30,6 +33,8 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const { data: pendingData, isLoading: loadingPending, refetch: refetchPending } = usePendingEnrichment(token, entityType, includeFailed, liteMode);
     const { createPlaylist, addTracks, extractData, deletePlaylist } = useManualEnrichmentSteps(token);
     const { data: systemStatus } = useSystemStatus(token);
+    const { mutate: scanMetadata, isPending: isScanning } = useScanEnrichment(token);
+    const { mutateAsync: processDirectBatch, isPending: isProcessingDirect } = useProcessDirectBatch(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
     const [playlistId, setPlaylistId] = useState<string | null>(null);
@@ -43,8 +48,17 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
 
     // Determine system state
     const isRateLimited = systemStatus?.workers?.rate_limited;
-    const isEnrichingWorkerBusy = systemStatus?.workers?.enriching;
     const retryAfter = systemStatus?.workers?.retry_after || 0;
+
+    const handleScan = async () => {
+        try {
+            scanMetadata(liteMode);
+            addLog(`Scan complete. Check the queue for new missing metadata.`);
+        } catch (e) {
+            setError('Failed to scan for metadata.');
+            addLog(`ERROR: Failed to scan for metadata.`);
+        }
+    };
 
     const handleResetQueue = async () => {
         if (!confirm('Are you sure you want to clear the enrichment queue? This will remove all pending/failed items. They will be repopulated during the next sync.')) return;
@@ -67,21 +81,35 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const handleStart = async () => {
         if (!pendingData?.ids || pendingData.ids.length === 0) return;
         
-        // Playlist strategy only for tracks!
-        if (entityType !== 'track') {
-            setError('Manual batching is currently optimized for Tracks (Playlist strategy). Background worker handles Artists/Albums!');
-            return;
-        }
-
         if (isRateLimited) {
-            setError(`System is currently Rate Limited by Spotify. Please wait ${retryAfter}s.`);
+            const retryAfterTime = systemStatus?.workers?.retry_after || 0;
+            setError(`System is currently Rate Limited by Spotify. Please wait ${retryAfterTime}s.`);
             return;
         }
 
         setError(null);
         setLogs([]);
-        setCurrentStep('create');
+
+        if (entityType !== 'track') {
+            // DIRECT BATCH STRATEGY (Artists/Albums)
+            setCurrentStep('extract');
+            addLog(`Starting manual batch enrichment for ${pendingData.ids.length} ${entityType}s...`);
+            try {
+                const res = await processDirectBatch({ type: entityType, ids: pendingData.ids });
+                addLog(`Step 3/4: Successfully processed ${res.processed} ${entityType}s.`);
+                setCurrentStep('done');
+                addLog(`All steps completed successfully!`);
+            } catch (err: any) {
+                const msg = err instanceof Error ? err.message : 'Batch processing failed.';
+                setError(msg);
+                addLog(`ERROR: ${msg}`);
+            }
+            return;
+        }
+
+        // PLAYLIST STRATEGY (Tracks)
         addLog(`Starting manual enrichment for ${pendingData.ids.length} tracks...`);
+        setCurrentStep('create');
 
         let currentPlaylistId: string | null = null;
 
@@ -234,20 +262,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                         </div>
                     </motion.div>
                 )}
-                {isEnrichingWorkerBusy && !isRateLimited && (
-                    <motion.div 
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        className="bg-[#1db954]/10 border-b border-[#1db954]/20 p-3 px-6 flex items-center justify-between"
-                    >
-                        <div className="flex items-center gap-3 text-[#1db954]">
-                            <Activity size={16} className="animate-spin" />
-                            <span className="text-[10px] font-black uppercase tracking-widest italic">System Background Worker Active</span>
-                        </div>
-                        <span className="text-[8px] font-bold text-[#1db954]/60 uppercase italic">Concurrency Shared</span>
-                    </motion.div>
-                )}
+
             </AnimatePresence>
             
             <div className="p-8 flex flex-col gap-8">
@@ -263,14 +278,26 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
 
                         <div className="flex items-center gap-2">
                             {currentStep === 'select' && activeTab === 'playlist' && (
-                                <button 
-                                    onClick={handleResetQueue}
-                                    className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 transition-all text-red-500 flex items-center gap-2 border border-red-500/20"
-                                    title="Purge Enrichment Queue"
-                                >
-                                    <Trash2 size={14} />
-                                    <span className="text-[9px] font-black uppercase tracking-widest">Purge</span>
-                                </button>
+                                <div className="flex items-center gap-2">
+                                    <button 
+                                        onClick={handleScan}
+                                        disabled={isScanning}
+                                        className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-2 border ${isScanning ? 'bg-white/5 border-white/10 text-white/20' : 'bg-[#1db954]/10 hover:bg-[#1db954]/20 text-[#1db954] border-[#1db954]/20'}`}
+                                        title="Scan for missing metadata"
+                                    >
+                                        <RefreshCw size={14} className={isScanning ? 'animate-spin' : ''} />
+                                        <span className="text-[9px] font-black uppercase tracking-widest">{isScanning ? 'Scanning...' : 'Scan Now'}</span>
+                                    </button>
+
+                                    <button 
+                                        onClick={handleResetQueue}
+                                        className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 transition-all text-red-500 flex items-center gap-2 border border-red-500/20"
+                                        title="Purge Enrichment Queue"
+                                    >
+                                        <Trash2 size={14} />
+                                        <span className="text-[9px] font-black uppercase tracking-widest">Purge</span>
+                                    </button>
+                                </div>
                             )}
                             {currentStep !== 'select' && (
                                 <button 
@@ -393,24 +420,29 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     
                                     <button 
                                         onClick={handleStart}
-                                        disabled={pendingCount === 0 || entityType !== 'track' || isRateLimited}
+                                        disabled={pendingCount === 0 || isRateLimited || isScanning || isProcessingDirect}
                                         className="w-full py-4 rounded-2xl bg-[#1db954] hover:bg-[#1ed760] disabled:opacity-50 disabled:cursor-not-allowed transition-all text-black font-black uppercase tracking-[0.2em] italic flex items-center justify-center gap-3 shadow-[0_20px_40px_rgba(29,185,84,0.2)] transform hover:-translate-y-1 active:translate-y-0"
                                     >
-                                        {entityType === 'track' ? (
+                                        {isScanning || isProcessingDirect ? (
+                                            <>
+                                                <Loader2 size={20} className="animate-spin" />
+                                                Processing Batch...
+                                            </>
+                                        ) : entityType === 'track' ? (
                                             <>
                                                 <Play size={20} fill="currentColor" />
                                                 Initialize Playlist Harvest
                                             </>
                                         ) : (
                                             <>
-                                                <Ban size={20} />
-                                                Background Worker Only
+                                                <Zap size={20} />
+                                                Enrich {entityType}s Direct
                                             </>
                                         )}
                                     </button>
                                     
                                     {entityType !== 'track' && (
-                                        <p className="text-[10px] text-center font-bold text-[#1db954] uppercase italic tracking-widest animate-pulse opacity-70">Switch to Track mode to use manual harvester</p>
+                                        <p className="text-[9px] text-center font-bold text-[#1db954] uppercase italic tracking-widest opacity-70 italic">Artist/Album enrichment now uses direct batching</p>
                                     )}
                                 </div>
                             </motion.div>

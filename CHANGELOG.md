@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0] - 2026-03-24
+### Added
+- **Manual Scanning**: Introduced a "Scan Now" button in the Enrichment Lab to manually trigger a database audit for missing metadata and imagery.
+- **Artist/Album Direct Harvesting**: Restored the ability to manually enrich Artists and Albums using a high-speed Direct Batching strategy (up to 50 items), eliminating the need for temporary playlists for non-track entities.
+- **Enrichment Hooks**: New `useScanEnrichment` and `useProcessDirectBatch` hooks for granular control over the metadata lifecycle.
+- **Metadata Processing Helpers**: Re-implemented dedicated `processArtistMetadata` and `processAlbumMetadata` backend functions to handle direct Spotify API responses.
+
+### Changed
+- **Manual-Only Enrichment Model**: Completely removed the background metadata enrichment worker and associated API routes to ensure 100% data integrity and eliminate background rate-limiting overhead.
+- **Unified Lab UI**: Optimized the Enrichment Lab as the single point of truth for metadata management, removing obsolete background worker status banners.
+- **System-Wide Status Monitoring**: Retired the `isEnriching` system flag in favor of explicit manual status tracking within the Lab.
+
+### Fixed
+- **Missing Artist Imagery**: Resolved the issue where new artists (e.g., Greta Van Fleet) would remain without profile pictures due to the disabled background worker.
+- **Manual Extraction Logic**: Fixed a regression where the manual harvest would fail to correctly attribute `processed` counts for non-track entities.
+
 ## [1.3.4] - 2026-03-23
 ### Added
 - **Manual Enrichment Controls**: Added "Retry Harvest" and "Manual Cleanup" UI controls to the Enrichment Lab to recover from API failures or missing tracking data during playlist extraction.

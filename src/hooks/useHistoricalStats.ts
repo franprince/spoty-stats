@@ -301,6 +301,51 @@ export const useRefreshDashboardStats = (token: string, tzOffset: string) => {
     });
 };
 
+export const useScanEnrichment = (token: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async (lite: boolean = false) => {
+            const res = await fetch('/api/enrich/scan', {
+                method: 'POST',
+                headers: { 
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ lite })
+            });
+            if (!res.ok) throw new Error('Failed to scan for missing metadata');
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+            queryClient.invalidateQueries({ queryKey: ['system-status'] });
+        }
+    });
+};
+
+export const useProcessDirectBatch = (token: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async (params: { type: 'artist' | 'album', ids: string[] }) => {
+            const res = await fetch('/api/enrich/manual/process-batch', {
+                method: 'POST',
+                headers: { 
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(params)
+            });
+            if (!res.ok) throw new Error(`Failed to process ${params.type} batch`);
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+            queryClient.invalidateQueries({ queryKey: ['system-status'] });
+            queryClient.invalidateQueries({ queryKey: ['historical-stats'] });
+        }
+    });
+};
+
 export const useSystemStatus = (token: string) => {
     return useQuery({
         queryKey: ['system-status', token],

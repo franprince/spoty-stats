@@ -706,7 +706,7 @@ coolifyServe({
                 let hasMore = true;
 
                 // User requested fields (expanded to what's necessary for enrichment logic to work)
-                const fields = 'items(added_by.id,track(id,name,popularity,duration_ms,track_number,disc_number,explicit,uri,album(id,name,images,release_date),artists(id,name)))';
+                const fields = 'items(added_by.id,track(id,name,popularity,duration_ms,track_number,disc_number,explicit,uri,linked_from(id,uri),album(id,name,images,release_date),artists(id,name)))';
                 const market = 'ES';
 
                 while (hasMore) {
@@ -747,7 +747,17 @@ coolifyServe({
                 try {
                     db.transaction(() => {
                         for (const track of fetchedTracks) {
-                            const matchedId = ids.find(id => track.id === id || track.uri === id || track.uri === `spotify:track:${id}`);
+                            const originalId = track.linked_from?.id || track.id;
+                            const originalUri = track.linked_from?.uri || track.uri;
+                            
+                            const matchedId = ids.find(id => 
+                                originalId === id || 
+                                originalUri === id || 
+                                originalUri === `spotify:track:${id}` ||
+                                track.id === id || 
+                                track.uri === id || 
+                                track.uri === `spotify:track:${id}`
+                            );
                             if (!matchedId) continue;
                             foundIds.add(matchedId);
                             

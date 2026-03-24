@@ -720,7 +720,7 @@ coolifyServe({
                 const { ids } = await req.json() as { ids: string[] };
                 
                 if (!token) return jsonResponse({ error: 'Missing token' }, 400);
-                if (!ids || ids.length > 15) return jsonResponse({ error: 'Max 15 artists allowed for individual fetch' }, 400);
+                if (!ids) return jsonResponse({ error: 'Missing IDs' }, 400);
                 
                 console.log(`[MANUAL-ENRICH] Processing ${ids.length} artists individually (5s delay)`);
 

@@ -27,6 +27,7 @@ type Step = 'select' | 'create' | 'add' | 'extract' | 'delete' | 'done';
 
 export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const [entityType, setEntityType] = useState<'track' | 'artist' | 'album'>('track');
+    const [throttledCount, setThrottledCount] = useState(15);
     const [includeFailed, setIncludeFailed] = useState(true);
     const { settings, updateSetting } = useSettings(token);
     const liteMode = settings.lite_mode !== 'false'; // Default to true if not set
@@ -487,40 +488,63 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     </button>
                                     
                                     {entityType === 'artist' && (
-                                        <button 
-                                            onClick={async () => {
-                                                if (!pendingData?.ids) return;
-                                                if (isRateLimited) {
-                                                    const retryAfterTime = systemStatus?.workers?.retry_after || 0;
-                                                    setError(`System is currently Rate Limited. Wait ${retryAfterTime}s.`);
-                                                    return;
-                                                }
-                                                setError(null);
-                                                setLogs([]);
-                                                setCurrentStep('extract');
-                                                addLog(`Starting SLOW individual enrichment for ${pendingData.ids.length} artists... (5s delay between requests)`);
-                                                
-                                                try {
-                                                    const res = await processIndividual(pendingData.ids);
-                                                    addLog(`Successfully processed ${res.processed} artists individually.`);
-                                                    setCurrentStep('done');
-                                                } catch (err: any) {
-                                                    const msg = err instanceof Error ? err.message : 'Individual processing failed.';
-                                                    setError(msg);
-                                                    addLog(`ERROR: ${msg}`);
-                                                }
-                                            }}
-                                            disabled={pendingCount === 0 || pendingCount > 15 || isRateLimited || isScanning || isProcessingDirect || isProcessingIndividual}
-                                            className="w-full py-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 disabled:opacity-30 disabled:cursor-not-allowed transition-all text-amber-500 font-black uppercase tracking-widest italic flex flex-col items-center justify-center gap-1 group shadow-lg"
-                                        >
-                                            <div className="flex items-center gap-2">
-                                                {isProcessingIndividual ? <Loader2 size={18} className="animate-spin" /> : <Clock size={18} />}
-                                                <span className="text-[12px]">Throttled Individual Fetch</span>
+                                        <div className="flex flex-col gap-4 w-full">
+                                            <div className="bg-black/20 rounded-xl p-4 border border-white/5">
+                                                <div className="flex justify-between items-center mb-2">
+                                                    <span className="text-[10px] font-black uppercase tracking-widest text-white/60 italic">Quantity to Process</span>
+                                                    <span className="text-[10px] font-black text-amber-500 italic">{throttledCount} Artists</span>
+                                                </div>
+                                                <input 
+                                                    type="range" 
+                                                    min="1" 
+                                                    max={Math.min(pendingCount, 100)} 
+                                                    value={throttledCount} 
+                                                    onChange={(e) => setThrottledCount(parseInt(e.target.value))}
+                                                    className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                                                />
+                                                <div className="flex justify-between mt-1 text-[8px] font-bold text-white/20 uppercase">
+                                                    <span>1</span>
+                                                    <span>{Math.min(pendingCount, 100)}</span>
+                                                </div>
                                             </div>
-                                            <span className="text-[9px] opacity-40 group-hover:opacity-100 transition-opacity">
-                                                {pendingCount > 15 ? "MAX 15 ARTISTS ALLOWED" : "STRICT 5S DELAY PER ARTIST"}
-                                            </span>
-                                        </button>
+
+                                            <button 
+                                                onClick={async () => {
+                                                    if (!pendingData?.ids) return;
+                                                    if (isRateLimited) {
+                                                        const retryAfterTime = systemStatus?.workers?.retry_after || 0;
+                                                        setError(`System is currently Rate Limited. Wait ${retryAfterTime}s.`);
+                                                        return;
+                                                    }
+                                                    setError(null);
+                                                    setLogs([]);
+                                                    setCurrentStep('extract');
+                                                    
+                                                    const idsToProcess = pendingData.ids.slice(0, throttledCount);
+                                                    addLog(`Starting SLOW individual enrichment for ${idsToProcess.length} artists... (5s delay between requests)`);
+                                                    
+                                                    try {
+                                                        const res = await processIndividual(idsToProcess);
+                                                        addLog(`Successfully processed ${res.processed} artists individually.`);
+                                                        setCurrentStep('done');
+                                                    } catch (err: any) {
+                                                        const msg = err instanceof Error ? err.message : 'Individual processing failed.';
+                                                        setError(msg);
+                                                        addLog(`ERROR: ${msg}`);
+                                                    }
+                                                }}
+                                                disabled={pendingCount === 0 || isRateLimited || isScanning || isProcessingDirect || isProcessingIndividual}
+                                                className="w-full py-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 disabled:opacity-30 disabled:cursor-not-allowed transition-all text-amber-500 font-black uppercase tracking-widest italic flex flex-col items-center justify-center gap-1 group shadow-lg"
+                                            >
+                                                <div className="flex items-center gap-2">
+                                                    {isProcessingIndividual ? <Loader2 size={18} className="animate-spin" /> : <Clock size={18} />}
+                                                    <span className="text-[12px]">Throttled Individual Fetch</span>
+                                                </div>
+                                                <span className="text-[9px] opacity-40 group-hover:opacity-100 transition-opacity uppercase">
+                                                    STRICT 5S DELAY PER ARTIST
+                                                </span>
+                                            </button>
+                                        </div>
                                     )}
 
                                     {entityType !== 'track' && (

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.6] - 2026-03-24
+### Added
+- **User-Defined Enrichment Quantity**: Added a UI slider to the Enrichment Lab to select between 1 and 100 artists for throttled enrichment.
+### Removed
+- **Hard-coded Artist Limit**: Removed the backend restriction of 15 artists per throttled fetch.
+
 ## [1.4.5] - 2026-03-24
 ### Fixed
 - **Artist Enrichment Persistence**: Fixed a bug where artists with no image on Spotify would persist indefinitely in the "Missing Metadata" list. Added a `last_sync_at` check to exclude recently synced artists.

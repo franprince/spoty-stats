@@ -76,9 +76,23 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         if (ids.length === 0) return;
 
         try {
-            await enqueueManualIds({ ids, type: entityType });
+            // Detect if user pasted a different type of URI
+            let actualType = entityType;
+            const firstId = manualIdsText.split(/[\n,]/)[0]?.trim();
+            if (firstId) {
+                if (firstId.startsWith('spotify:track:')) actualType = 'track';
+                else if (firstId.startsWith('spotify:artist:')) actualType = 'artist';
+                else if (firstId.startsWith('spotify:album:')) actualType = 'album';
+            }
+
+            if (actualType !== entityType) {
+                if (!confirm(`You seem to be enqueuing ${actualType}s while the category is set to ${entityType}s. Continue enqueuing as ${actualType}s?`)) return;
+            }
+
+            await enqueueManualIds({ ids, type: actualType });
             setManualIdsText('');
-            addLog(`Successfully enqueued ${ids.length} ${entityType}s.`);
+            addLog(`Successfully enqueued ${ids.length} ${actualType}s.`);
+            addLog(`NEXT STEP: Switch to the "${actualType}" category and click "Initialize Harvest" to process them.`);
         } catch (e: any) {
             setError('Failed to enqueue IDs.');
             addLog(`ERROR: Failed to enqueue IDs.`);

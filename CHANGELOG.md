@@ -1,4 +1,13 @@
 # Changelog
+3: 
+4: ## [1.4.2] - 2026-03-24
+5: ### Fixed
+6: - **Manual Enrichment Visibility**: Using `LEFT JOIN` in pending queries to ensure manually added tracks are always visible, even if they haven't been played yet.
+7: - **Artist Priority Propagation**: Harvesting a manual track now automatically enqueues its artists with `is_manual=1` priority.
+8: - **UI Sync Consistency**: Added automatic invalidation for the "Missing Artists" query after successful enrichment.
+9: 
+10: ### Changed
+11: - **Manual ID Entry UX**: Improved the entry box with automatic URI type detection (track/artist/album) and clearer "Next Step" guidance logs.
 
 ## [1.4.1] - 2026-03-24
 ### Added

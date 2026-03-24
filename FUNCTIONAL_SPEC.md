@@ -41,7 +41,8 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Unified Harvesting Strategies**:
     - **Tracks**: Uses a private playlist strategy with a mandatory 20-second propagation delay. Automatically chunks large inputs into batches of **100** (for playlist addition) and **50** (for metadata extraction) to ensure 100% reliability.
     - **Artists/Albums**: Uses a high-speed Direct Batching strategy (up to 50 items) for immediate imagery and genre updates without temporary playlists.
-- **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.
+- **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album. **Manual enrichment items always bypass this optimization to ensure 100% data coverage for user-selected tracks.**
+- **Manual Priority & Visibility**: Manually enqueued items are prioritized at the top of the processing list and stay visible in the Enrichment Lab even if they are not yet present in the playback history.
 - **Diff-Aware Synchronization**: Optimized the recent activity and top item sync processes to perform database writes only when metadata has actually changed, significantly reducing terminal log noise and redundant disk operations.
 - **Enrichment Lab Resilience**: Includes interactive Retry/Cleanup controls for failure recovery and detailed logging for every step of the manual harvest.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.

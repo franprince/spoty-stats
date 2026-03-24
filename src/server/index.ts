@@ -202,7 +202,7 @@ export async function enrichAlbumsBatch(ids: string[], token: string, market?: s
     return results;
 }
 
-export function processTrackMetadata(track: any, now: string, lite: boolean = false) {
+export function processTrackMetadata(track: any, now: string, lite: boolean = false, isManual: boolean = false) {
     if (!track) return;
 
     const albumImage = track.album?.images?.[0]?.url || null;
@@ -264,7 +264,7 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
                 // If the artist has no image/genres, mark it for re-enrichment
                 const existing = db.query(`SELECT 1 FROM artists WHERE id = ? AND image IS NOT NULL AND genres IS NOT NULL`).get(artist.id);
                 if (!existing) {
-                    db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status) VALUES ('artist', ?, 'pending')`, [artist.id]);
+                    db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status, is_manual, enqueued_at) VALUES ('artist', ?, 'pending', ?, ?)`, [artist.id, isManual ? 1 : 0, now]);
                 }
             }
         })();
@@ -434,12 +434,13 @@ coolifyServe({
                 let query = '';
                 if (lite && type === 'track') {
                     // Group by album_id to pick only 1 track per album, BUT ALWAYS INCLUDE ALL MANUAL TRACKS
+                    // Use LEFT JOIN to ensure tracks not yet in history are visible
                     query = `
                         SELECT q.entity_id 
                         FROM enrichment_queue q
-                        JOIN tracks t ON q.entity_id = t.id
+                        LEFT JOIN tracks t ON q.entity_id = t.id
                         WHERE q.entity_type = 'track' AND ${statusFilter}
-                        GROUP BY CASE WHEN q.is_manual = 1 THEN q.entity_id ELSE t.album_id END
+                        GROUP BY CASE WHEN q.is_manual = 1 OR t.id IS NULL THEN q.entity_id ELSE t.album_id END
                         ORDER BY q.is_manual DESC, q.status DESC, q.enqueued_at ASC
                         LIMIT 100
                     `;
@@ -456,8 +457,16 @@ coolifyServe({
                 
                 let totalCount = rows.length;
                 if (lite && type === 'track') {
-                    const totalRow = db.query(`SELECT COUNT(*) as total FROM enrichment_queue q WHERE q.entity_type = 'track' AND ${statusFilter}`).get() as { total: number };
-                    totalCount = totalRow.total;
+                    // For Lite mode, the "total" should be the number of GROUPS, not raw items
+                    const totalGroupsRow = db.query(`
+                        SELECT COUNT(*) as total FROM (
+                            SELECT 1 FROM enrichment_queue q
+                            LEFT JOIN tracks t ON q.entity_id = t.id
+                            WHERE q.entity_type = 'track' AND ${statusFilter}
+                            GROUP BY CASE WHEN q.is_manual = 1 OR t.id IS NULL THEN q.entity_id ELSE t.album_id END
+                        )
+                    `).get() as { total: number };
+                    totalCount = totalGroupsRow.total;
                 }
 
                 return jsonResponse({ 
@@ -577,7 +586,7 @@ coolifyServe({
                             if (!matchedId) continue;
                             foundIds.add(matchedId);
                             
-                            processTrackMetadata(track, now, lite);
+                            processTrackMetadata(track, now, lite, true);
                             successCount++;
                         }
                     })();

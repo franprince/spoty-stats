@@ -23,8 +23,8 @@
 - **Manual Enrichment Pipeline**: Replaced the background worker with a 100% manual, user-triggered workflow via the Enrichment Lab.
     - **Scanning & Enqueueing**:
         - **Scanning (`/api/enrich/scan`)**: Manually repopulate the `enrichment_queue` with missing metadata.
-        - **Manual Enqueue (`/api/enrich/manual/enqueue`)**: Allows direct insertion of track/artist/album IDs or URIs into the pending queue.
-    - **Playlist Harvesting (`/api/enrich/manual/extract`)**: Paginated playlist parsing with a mandatory 20-second propagation delay. The frontend automatically chunks large inputs into sets of **100** for addition and **50** for extraction.
+        - **Manual Enqueue (`/api/enrich/manual/enqueue`)**: Allows direct insertion of track/artist/album IDs or URIs into the pending queue. Sets `is_manual = 1` for immediate prioritization.
+    - **Playlist Harvesting (`/api/enrich/manual/extract`)**: Paginated playlist parsing with a mandatory 20-second propagation delay. The frontend automatically chunks large inputs into sets of **100** for addition and **50** for extraction. Manually harvested tracks propagate their `is_manual` priority to associated artists.
     - **Direct Batching (`/api/enrich/manual/process-batch`)**: High-speed enrichment for Artists and Albums (up to 50 items) using direct Spotify API calls.
 - **System-Wide Lite Mode**: When enabled, the enrichment detector groups pending tracks by `album_id`, enqueuing only one track per album. Metadata is automatically propagated to sibling tracks upon successful harvest.
 - **Diff-Aware Synchronization**: Minimizes redundant database operations by only updating `tracks` or `artists` if fetched metadata (images, popularity) has changed.
@@ -34,7 +34,7 @@
 ### 2. Database Layer (`src/server/db.ts`)
 - SQLite database stored at `data/spoty.db`.
 - WAL (Write-Ahead Logging) mode enabled for concurrency.
-- Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`, `users`, `enrichment_queue` (with `error_message` tracking).
+- Tables: `play_history`, `tracks`, `artists`, `artist_aliases`, `track_aliases`, `playlists`, `user_settings`, `artist_genres`, `weekly_champions`, `users`, `enrichment_queue` (with `is_manual` and `error_message` tracking).
 - **Instrumentation**: Implements a transparent proxy over the `Database` instance to capture SQL, parameters, and execution latency for real-time visualization.
 - **Worker Status Tracking**: Exposes internal state flags (e.g., `isSyncing`) for system-wide status reporting. The `isEnriching` worker flag has been retired.
 

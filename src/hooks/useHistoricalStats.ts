@@ -424,6 +424,7 @@ export const useManualEnrichmentSteps = (token: string) => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['admin-status'] });
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+            queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
         }
     });
 
@@ -477,6 +478,7 @@ export const useEnqueueProxyTracks = (token: string) => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
             queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+            queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
         }
     });
 };
@@ -499,6 +501,7 @@ export const useEnqueueManualIds = (token: string) => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['admin-status'] });
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+            queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
         }
     });
 };

@@ -727,10 +727,16 @@ coolifyServe({
                     }
 
                     const data = await res.json() as { items: any[] };
+                    // The Spotify API may return the nested track object under "track" or "item"
                     if (offset === 0 && data.items && data.items.length > 0) {
                         (req as any).firstItemRaw = data.items[0];
                     }
-                    const tracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
+                    const tracks = (data.items || [])
+                        .filter((i: any) => {
+                            const t = i.track || i.item;
+                            return t && !t.is_local && t.type === 'track';
+                        })
+                        .map((i: any) => i.track || i.item);
                     fetchedTracks.push(...tracks);
 
                     if (!data.items || data.items.length < limit || fetchedTracks.length >= ids.length) {

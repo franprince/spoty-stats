@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.4] - 2026-03-23
+### Added
+- **Manual Enrichment Controls**: Added "Retry Harvest" and "Manual Cleanup" UI controls to the Enrichment Lab to recover from API failures or missing tracking data during playlist extraction.
+- **Paginated Enrichment**: The backend `/api/enrich/manual/extract` endpoint now elegantly processes playlists in chunks of 50 items, supporting infinite-length temporary tracking playlists.
+
+### Changed
+- **Robust Propagation**: Increased the mandatory wait time for Spotify's data propagation during manual enrichment from 4 to 20 seconds, virtually eliminating "missing tracks" errors.
+- **Targeted Harvesting**: Applied exact field filtering and localized market targeting (`market=ES`) to Spotify API extraction calls to ensure fast, predictable parsing.
+
 ## [1.3.3] - 2026-03-23
 ### Added
 - **Missing Artists Enrichment**: Added a new tab in the Enrichment Lab to identify artists missing images or genres and enqueue proxy tracks to fetch their metadata.

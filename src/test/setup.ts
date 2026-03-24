@@ -79,6 +79,7 @@ vi.mock('lucide-react', () => {
         Grid: (props: any) => React.createElement('div', { 'data-testid': 'icon-grid', ...props }),
         Layers: (props: any) => React.createElement('div', { 'data-testid': 'icon-layers', ...props }),
         Layout: (props: any) => React.createElement('div', { 'data-testid': 'icon-layout', ...props }),
+        LayoutGrid: (props: any) => React.createElement('div', { 'data-testid': 'icon-layout-grid', ...props }),
         Zap: (props: any) => React.createElement('div', { 'data-testid': 'icon-zap', ...props }),
         Shield: (props: any) => React.createElement('div', { 'data-testid': 'icon-shield', ...props }),
         Mail: (props: any) => React.createElement('div', { 'data-testid': 'icon-mail', ...props }),
@@ -102,6 +103,8 @@ vi.mock('lucide-react', () => {
         Upload: (props: any) => React.createElement('div', { 'data-testid': 'icon-upload', ...props }),
         RefreshCcw: (props: any) => React.createElement('div', { 'data-testid': 'icon-refresh-ccw', ...props }),
         ChevronLeft: (props: any) => React.createElement('div', { 'data-testid': 'icon-chevron-left', ...props }),
+        Loader2: (props: any) => React.createElement('div', { 'data-testid': 'icon-loader2', ...props }),
+        Ban: (props: any) => React.createElement('div', { 'data-testid': 'icon-ban', ...props }),
     };
 
     return new Proxy(icons, {

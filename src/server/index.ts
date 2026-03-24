@@ -699,21 +699,44 @@ coolifyServe({
                 
                 console.log(`[MANUAL-ENRICH] Harvesting ${ids.length} tracks from playlist ${playlistId} (Lite: ${lite})`);
 
-                // Fetch tracks from playlist
-                const res = await fetchWithRetry(`${SPOTIFY_API}/playlists/${playlistId}/items?limit=100`, {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                if (!res.ok) {
-                    const error = await res.text();
-                    console.error(`[MANUAL-ENRICH] Failed to fetch tracks: ${error}`);
-                    return jsonResponse({ error: 'Failed to extract tracks from playlist' }, res.status);
+                // Fetch tracks from playlist with pagination
+                const fetchedTracks: any[] = [];
+                const limit = 50;
+                let offset = 0;
+                let hasMore = true;
+
+                // User requested fields (expanded to what's necessary for enrichment logic to work)
+                const fields = 'items(added_by.id,track(id,name,popularity,duration_ms,track_number,disc_number,explicit,uri,album(id,name,images,release_date),artists(id,name)))';
+                const market = 'ES';
+
+                while (hasMore) {
+                    const url = new URL(`${SPOTIFY_API}/playlists/${playlistId}/items`);
+                    url.searchParams.set('limit', limit.toString());
+                    url.searchParams.set('offset', offset.toString());
+                    url.searchParams.set('fields', fields);
+                    url.searchParams.set('market', market);
+
+                    const res = await fetchWithRetry(url.toString(), {
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+
+                    if (!res.ok) {
+                        const error = await res.text();
+                        console.error(`[MANUAL-ENRICH] Failed to fetch tracks at offset ${offset}: ${error}`);
+                        if (offset === 0) return jsonResponse({ error: 'Failed to extract tracks from playlist' }, res.status);
+                        break;
+                    }
+
+                    const data = await res.json() as { items: any[] };
+                    const tracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
+                    fetchedTracks.push(...tracks);
+
+                    if (!data.items || data.items.length < limit || fetchedTracks.length >= ids.length) {
+                        hasMore = false;
+                    } else {
+                        offset += limit;
+                    }
                 }
-                const data = await res.json();
-                const fetchedTracks = (data.items || []).filter((i: any) => i.track && !i.track.is_local).map((i: any) => i.track);
-                
-                // Get user market
-                const user = db.query("SELECT country FROM users LIMIT 1").get() as { country: string | null } | null;
-                const market = user?.country || 'ES';
 
                 console.log(`[MANUAL-ENRICH] Spotify returned ${fetchedTracks.length} tracks (Market: ${market})`);
                 

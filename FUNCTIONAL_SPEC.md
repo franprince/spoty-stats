@@ -39,6 +39,7 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Persistent Enrichment Queue**: Implements an idempotent, database-backed state machine (`enrichment_queue`) that ensures 100% data coverage. It automatically detects missing metadata and processes it in 4 distinct phases (Detect → Track → Artist → Album), with automatic recovery for stalled tasks and detailed error tracking for every failed item.
 - **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes background API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.
 - **Diff-Aware Synchronization**: Optimized the recent activity and top item sync processes to perform database writes only when metadata has actually changed, significantly reducing terminal log noise and redundant disk operations.
+- **Manual Enrichment Resilience**: The manual playlist extraction pipeline employs a strict 20-second minimum propagation delay, API response pagination (limit 50 items), exact field filtering, and interactive recovery controls (Retry/Cleanup) to guarantee 100% metadata extraction without orphaned processing states.
 - **Fail-safe UI**: A global Error Boundary and fallback user profiles ensure the application remains navigable and functional even during partial API outages.
 
 ### 7. System Status Dashboard

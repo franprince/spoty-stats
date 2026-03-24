@@ -32,6 +32,8 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const { data: systemStatus } = useSystemStatus(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
+    const [playlistId, setPlaylistId] = useState<string | null>(null);
+    const [isHarvestFailed, setIsHarvestFailed] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [logs, setLogs] = useState<string[]>([]);
     const [activeTab, setActiveTab] = useState<'playlist' | 'missing'>('playlist');
@@ -84,11 +86,11 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         try {
             // STEP 1: CREATE
             const createRes = await createPlaylist.mutateAsync(`_manual-enrich-${Date.now()}`);
-            // setPlaylistId(createRes.playlistId);
+            setPlaylistId(createRes.playlistId);
             addLog(`Step 1/4: Created temporary playlist: ${createRes.playlistId}`);
             setCurrentStep('add');
 
-            // Wait more for Spotify propagation
+            // Wait for Spotify propagation
             await new Promise(r => setTimeout(r, 4000));
 
             // STEP 2: ADD
@@ -97,8 +99,9 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             addLog(`Step 2/4: Successfully transferred ${uris.length} tracks to playlist.`);
             setCurrentStep('extract');
 
-            // Wait more for propagation
-            await new Promise(r => setTimeout(r, 4000));
+            // Wait 20 seconds for propagation (per user request)
+            addLog(`SYSTEM: Waiting 20s for Spotify consistency...`);
+            await new Promise(r => setTimeout(r, 20000));
 
             // STEP 3: EXTRACT
             const extractRes = await extractData.mutateAsync({ 
@@ -111,12 +114,15 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                 addLog(`PROJECTION: Filled ${extractRes.siblings} sibling tracks via album propagation!`);
             }
             if (extractRes.missingCount > 0) {
-                addLog(`WARNING: ${extractRes.missingCount} tracks were not found in the playlist.`);
+                addLog(`WARNING: ${extractRes.missingCount} tracks were not found in the playlist. Stopping for manual retry.`);
+                setIsHarvestFailed(true);
+                return;
             }
             setCurrentStep('delete');
 
             // STEP 4: DELETE
             await deletePlaylist.mutateAsync(createRes.playlistId);
+            setPlaylistId(null);
             addLog(`Step 4/4: Cleaned up temporary playlist.`);
             setCurrentStep('done');
             addLog(`All steps completed successfully!`);
@@ -128,8 +134,54 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         }
     };
 
+    const handleRetryHarvest = async () => {
+        if (!playlistId || !pendingData?.ids) return;
+        setError(null);
+        setIsHarvestFailed(false);
+        addLog('RETRY: Harvesting metadata again...');
+        try {
+            const extractRes = await extractData.mutateAsync({ 
+                playlistId, 
+                ids: pendingData.ids,
+                lite: liteMode 
+            });
+            addLog(`Step 3/4 (RETRY): Harvested metadata for ${extractRes.count} tracks.`);
+            if (extractRes.missingCount > 0) {
+                addLog(`WARNING: Still missing ${extractRes.missingCount} tracks. You can try again or cleanup.`);
+                setIsHarvestFailed(true);
+                return;
+            }
+            // Proceed to delete if all good
+            setCurrentStep('delete');
+            await deletePlaylist.mutateAsync(playlistId);
+            setPlaylistId(null);
+            addLog(`Step 4/4: Cleaned up temporary playlist.`);
+            setCurrentStep('done');
+            addLog(`All steps completed successfully!`);
+        } catch (err: any) {
+            setError(err.message);
+            setIsHarvestFailed(true);
+        }
+    };
+
+    const handleManualCleanup = async () => {
+        if (!playlistId) return;
+        try {
+            await deletePlaylist.mutateAsync(playlistId);
+            addLog('MANUAL CLEANUP: Playlist removed. Resetting lab.');
+            setPlaylistId(null);
+            setIsHarvestFailed(false);
+            setCurrentStep('select');
+            setError(null);
+        } catch (err: any) {
+            setError('Cleanup failed: ' + err.message);
+        }
+    };
+
     const reset = () => {
         setCurrentStep('select');
+        setPlaylistId(null);
+        setIsHarvestFailed(false);
         setError(null);
         setLogs([]);
     };
@@ -370,10 +422,33 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
 
                                 <div className="p-8 rounded-2xl bg-white/5 border border-white/10 flex flex-col items-center justify-center gap-6 min-h-[300px] relative overflow-hidden">
                                     <div className="absolute inset-0 bg-[#1db954]/5 animate-pulse" />
-                                    <Loader2 className="animate-spin text-[#1db954] relative" size={48} strokeWidth={3} />
+                                    {!isHarvestFailed && <Loader2 className="animate-spin text-[#1db954] relative" size={48} strokeWidth={3} />}
                                     <div className="flex flex-col items-center gap-2 relative">
-                                        <h4 className="text-2xl font-black text-white italic tracking-tighter uppercase">Processing Step {['create', 'add', 'extract', 'delete'].indexOf(currentStep) + 1}/4</h4>
-                                        <p className="text-[10px] font-bold text-[#1db954] uppercase italic tracking-[0.2em]">{currentStep} in progress...</p>
+                                        <h4 className="text-2xl font-black text-white italic tracking-tighter uppercase">
+                                            {isHarvestFailed ? 'Harvest Interrupted' : `Processing Step ${['create', 'add', 'extract', 'delete'].indexOf(currentStep) + 1}/4`}
+                                        </h4>
+                                        <p className="text-[10px] font-bold text-[#1db954] uppercase italic tracking-[0.2em]">
+                                            {isHarvestFailed ? 'Tracks missing in playlist' : `${currentStep} in progress...`}
+                                        </p>
+                                        
+                                        {isHarvestFailed && (
+                                            <div className="flex gap-4 mt-6 relative z-10">
+                                                <button 
+                                                    onClick={handleRetryHarvest}
+                                                    className="px-6 py-3 rounded-lg bg-[#1db954] text-black text-[10px] font-black uppercase tracking-widest italic hover:bg-[#1ed760] transition-all flex items-center gap-2 shadow-lg"
+                                                >
+                                                    <RefreshCw size={14} className={extractData.isPending ? 'animate-spin' : ''} />
+                                                    Retry Harvest
+                                                </button>
+                                                <button 
+                                                    onClick={handleManualCleanup}
+                                                    className="px-6 py-3 rounded-lg bg-red-500/20 text-red-500 border border-red-500/30 text-[10px] font-black uppercase tracking-widest italic hover:bg-red-500/30 transition-colors flex items-center gap-2 shadow-lg"
+                                                >
+                                                    <Trash2 size={14} className={deletePlaylist.isPending ? 'animate-spin' : ''} />
+                                                    Manual Cleanup
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </div>

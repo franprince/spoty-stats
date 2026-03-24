@@ -1275,10 +1275,12 @@ coolifyServe({
                             SELECT 
                                 COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))) as resolved_id,
                                 MIN(ph.artist_names) as resolved_name,
-                                MIN(ph.album_image) as resolved_image,
+                                MIN(a.image) as artist_image,
+                                MIN(ph.album_image) as fallback_image,
                                 COUNT(*) as play_count 
                             FROM play_history ph 
                             LEFT JOIN artist_aliases aa ON aa.source_id = TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1))
+                            LEFT JOIN artists a ON a.id = COALESCE(aa.canonical_id, TRIM(SUBSTR(ph.artist_ids, 1, INSTR(ph.artist_ids || ',', ',') - 1)))
                             ${dateFilter}
                             GROUP BY 1
                             ORDER BY play_count DESC LIMIT ?
@@ -1287,8 +1289,8 @@ coolifyServe({
                         const items = artists.map(a => ({
                             name: a.resolved_name,
                             id: a.resolved_id?.split(', ')[0] || a.resolved_id,
-                            album_image: a.resolved_image,
-                            images: a.resolved_image ? [{ url: a.resolved_image }] : []
+                            album_image: a.artist_image || a.fallback_image,
+                            images: a.artist_image || a.fallback_image ? [{ url: a.artist_image || a.fallback_image }] : []
                         }));
 
                         return jsonResponse({ items });

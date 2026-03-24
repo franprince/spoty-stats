@@ -15,6 +15,7 @@
 - **Payload Wrapping Flexibility**: Refactored the manual extraction mapper to correctly detect tracks when the API wraps them as an `item` object instead of a `track` object within the playlist.
 - **Data Integrity Constraints**: Provided "Unknown Album" as a fallback value for tracks with empty album titles to prevent `NOT NULL` constraint database crashes during extraction.
 - **Error Handling UI**: Updated the `EnrichmentLab` error handler so the Retry button is correctly presented even when underlying API or Database errors short-circuit the harvest flow.
+- **Hall of Fame Imagery**: Top Artist API calls now properly join local artist caches to retrieve their native Spotify avatars rather than randomly assigning an album cover.
 - **Diagnostics**: Added raw API object logging to the Enrichment Lab failure output to aid future extraction debugging.
 
 ## [1.3.3] - 2026-03-23

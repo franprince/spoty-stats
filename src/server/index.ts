@@ -709,6 +709,52 @@ coolifyServe({
                 }
             }
 
+            if (pathname === '/api/enrich/manual/process-artist-individual' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+                const { ids } = await req.json() as { ids: string[] };
+                
+                if (!token) return jsonResponse({ error: 'Missing token' }, 400);
+                if (!ids || ids.length > 15) return jsonResponse({ error: 'Max 15 artists allowed for individual fetch' }, 400);
+                
+                console.log(`[MANUAL-ENRICH] Processing ${ids.length} artists individually (5s delay)`);
+
+                try {
+                    const now = new Date().toISOString();
+                    let successCount = 0;
+                    
+                    for (let i = 0; i < ids.length; i++) {
+                        const id = ids[i];
+                        const res = await fetchWithRetry(`${SPOTIFY_API}/artists/${id}`, {
+                            headers: { Authorization: `Bearer ${token}` }
+                        });
+                        
+                        if (res.ok) {
+                            const artist = await res.json();
+                            processArtistMetadata(artist, now);
+                            markDone('artist', [id]);
+                            successCount++;
+                            console.log(`[MANUAL-ENRICH] [${i+1}/${ids.length}] Processed artist: ${artist.name}`);
+                        } else {
+                            console.warn(`[MANUAL-ENRICH] [${i+1}/${ids.length}] Failed to process artist ${id}: ${res.status}`);
+                        }
+
+                        // Always wait 5 seconds between requests as requested, except after the last one
+                        if (i < ids.length - 1) {
+                            await new Promise(resolve => setTimeout(resolve, 5000));
+                        }
+                    }
+                    
+                    return jsonResponse({ 
+                        success: true, 
+                        processed: successCount
+                    });
+                } catch (err: any) {
+                    console.error(`[MANUAL-ENRICH] Individual processing error:`, err);
+                    return jsonResponse({ error: err.message }, 500);
+                }
+            }
+
             if (pathname === '/api/enrich/enqueue-proxy' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const { trackIds } = await req.json() as { trackIds: string[] };

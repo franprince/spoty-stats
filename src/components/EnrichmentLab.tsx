@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
     usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus, 
     useMissingArtists, useEnqueueProxyTracks, useScanEnrichment, useProcessDirectBatch,
-    useEnqueueManualIds
+    useEnqueueManualIds, useProcessIndividualArtists
 } from '../hooks/useHistoricalStats';
 import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, RefreshCw, AlertTriangle, Clock, User, LayoutGrid, Info } from 'lucide-react';
 
@@ -36,6 +36,7 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const { data: systemStatus } = useSystemStatus(token);
     const { mutate: scanMetadata, isPending: isScanning } = useScanEnrichment(token);
     const { mutateAsync: processDirectBatch, isPending: isProcessingDirect } = useProcessDirectBatch(token);
+    const { mutateAsync: processIndividual, isPending: isProcessingIndividual } = useProcessIndividualArtists(token);
     const { mutateAsync: enqueueManualIds, isPending: isEnqueuingManual } = useEnqueueManualIds(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
@@ -485,6 +486,43 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                         )}
                                     </button>
                                     
+                                    {entityType === 'artist' && (
+                                        <button 
+                                            onClick={async () => {
+                                                if (!pendingData?.ids) return;
+                                                if (isRateLimited) {
+                                                    const retryAfterTime = systemStatus?.workers?.retry_after || 0;
+                                                    setError(`System is currently Rate Limited. Wait ${retryAfterTime}s.`);
+                                                    return;
+                                                }
+                                                setError(null);
+                                                setLogs([]);
+                                                setCurrentStep('extract');
+                                                addLog(`Starting SLOW individual enrichment for ${pendingData.ids.length} artists... (5s delay between requests)`);
+                                                
+                                                try {
+                                                    const res = await processIndividual(pendingData.ids);
+                                                    addLog(`Successfully processed ${res.processed} artists individually.`);
+                                                    setCurrentStep('done');
+                                                } catch (err: any) {
+                                                    const msg = err instanceof Error ? err.message : 'Individual processing failed.';
+                                                    setError(msg);
+                                                    addLog(`ERROR: ${msg}`);
+                                                }
+                                            }}
+                                            disabled={pendingCount === 0 || pendingCount > 15 || isRateLimited || isScanning || isProcessingDirect || isProcessingIndividual}
+                                            className="w-full py-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 disabled:opacity-30 disabled:cursor-not-allowed transition-all text-amber-500 font-black uppercase tracking-widest italic flex flex-col items-center justify-center gap-1 group shadow-lg"
+                                        >
+                                            <div className="flex items-center gap-2">
+                                                {isProcessingIndividual ? <Loader2 size={18} className="animate-spin" /> : <Clock size={18} />}
+                                                <span className="text-[12px]">Throttled Individual Fetch</span>
+                                            </div>
+                                            <span className="text-[9px] opacity-40 group-hover:opacity-100 transition-opacity">
+                                                {pendingCount > 15 ? "MAX 15 ARTISTS ALLOWED" : "STRICT 5S DELAY PER ARTIST"}
+                                            </span>
+                                        </button>
+                                    )}
+
                                     {entityType !== 'track' && (
                                         <p className="text-[9px] text-center font-bold text-[#1db954] uppercase italic tracking-widest opacity-70 italic">Artist/Album enrichment now uses direct batching</p>
                                     )}

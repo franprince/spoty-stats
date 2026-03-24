@@ -340,8 +340,31 @@ export const useProcessDirectBatch = (token: string) => {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
-            queryClient.invalidateQueries({ queryKey: ['system-status'] });
-            queryClient.invalidateQueries({ queryKey: ['historical-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+            queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
+        }
+    });
+};
+
+export const useProcessIndividualArtists = (token: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async (ids: string[]) => {
+            const res = await fetch('/api/enrich/manual/process-artist-individual', {
+                method: 'POST',
+                headers: { 
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ ids })
+            });
+            if (!res.ok) throw new Error(await res.text());
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+            queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+            queryClient.invalidateQueries({ queryKey: ['missing-artists'] });
         }
     });
 };

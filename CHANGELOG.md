@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.4] - 2026-03-24
+### Added
+- **Throttled Individual Artist Fetch**: Added a specific "Slow Individual Fetch" mode for artists that uses the `/v1/artists/{id}` endpoint with a strict 5-second delay between requests. Limited to 15 artists per batch for maximum reliability and rate-limit compliance.
+
 ## [1.4.3] - 2026-03-24
 ### Changed
 - **Genre Non-Required**: Artist genres are now considered optional. Artists are only flagged as "Missing Metadata" if they lack an image, though genres will still be fetched and saved whenever possible during an enrichment harvest.

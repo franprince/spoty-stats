@@ -252,15 +252,19 @@ export function processTrackMetadata(track: any, now: string, lite: boolean = fa
         markDone('album', [albumId]);
     }
 
-    // 4. Update enrichment queue for artists
-    if (artistIds) {
-        const ids = artistIds.split(',').map((id: string) => id.trim());
+    // 4. Update enrichment queue for artists & populate basic info
+    if (artistIds && track.artists) {
         db.transaction(() => {
-            for (const aid of ids) {
-                // If the artist exists but has no image/genres, mark it for re-enrichment
-                const existing = db.query(`SELECT 1 FROM artists WHERE id = ? AND image IS NOT NULL AND genres IS NOT NULL`).get(aid);
-                if (!existing && !aid.startsWith('local:')) {
-                    db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status) VALUES ('artist', ?, 'pending')`, [aid]);
+            for (const artist of track.artists) {
+                if (!artist.id || artist.id.startsWith('local:')) continue;
+                
+                // Populate basic info if missing
+                db.run(`INSERT OR IGNORE INTO artists (id, name, uri) VALUES (?, ?, ?)`, [artist.id, artist.name, artist.uri]);
+
+                // If the artist has no image/genres, mark it for re-enrichment
+                const existing = db.query(`SELECT 1 FROM artists WHERE id = ? AND image IS NOT NULL AND genres IS NOT NULL`).get(artist.id);
+                if (!existing) {
+                    db.run(`INSERT OR IGNORE INTO enrichment_queue (entity_type, entity_id, status) VALUES ('artist', ?, 'pending')`, [artist.id]);
                 }
             }
         })();

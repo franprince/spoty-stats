@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.1] - 2026-03-24
+### Added
+- **Manual ID Entry**: Added support for bulk-pasting Spotify IDs or URIs directly in the Enrichment Lab.
+- **Batch Harvester**: Optimized the playlist enrichment strategy to automatically chunk operations (100 for additions, 50 for extraction).
+- **Manual Enqueue API**: New `/api/enrich/manual/enqueue` endpoint for high-throughput queue population.
+
 ## [1.4.0] - 2026-03-24
 ### Added
 - **Manual Scanning**: Introduced a "Scan Now" button in the Enrichment Lab to manually trigger a database audit for missing metadata and imagery.

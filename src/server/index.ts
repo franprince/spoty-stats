@@ -597,6 +597,39 @@ coolifyServe({
                 }
             }
 
+            if (pathname === '/api/enrich/manual/enqueue' && req.method === 'POST') {
+                if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
+                const { ids, type = 'track' } = await req.json() as { ids: string[], type?: string };
+                
+                if (!ids || !Array.isArray(ids)) {
+                    return jsonResponse({ error: 'Invalid IDs provided' }, 400);
+                }
+
+                console.log(`[MANUAL-ENQUEUE] Enqueueing ${ids.length} ${type}s`);
+                
+                try {
+                    db.transaction(() => {
+                        const stmt = db.prepare(`INSERT OR IGNORE INTO enrichment_queue (id, type, status, added_at) VALUES (?, ?, 'pending', ?)`);
+                        const now = new Date().toISOString();
+                        for (const id of ids) {
+                            if (!id) continue;
+                            const trimmedId = id.trim();
+                            if (!trimmedId) continue;
+                            
+                            // Extract ID from URI if necessary (e.g. spotify:track:ID)
+                            const cleanId = trimmedId.includes(':') ? trimmedId.split(':').pop()! : trimmedId;
+                            if (cleanId) {
+                                stmt.run(cleanId, type, now);
+                            }
+                        }
+                    })();
+                    return jsonResponse({ success: true, count: ids.length });
+                } catch (e: any) {
+                    console.error(`[MANUAL-ENQUEUE] Failed:`, e);
+                    return jsonResponse({ error: `Database error: ${e.message}` }, 500);
+                }
+            }
+
             if (pathname === '/api/enrich/manual/delete-playlist' && req.method === 'POST') {
                 if (!isInternal && !hasToken) return jsonResponse({ error: 'Unauthorized' }, 401);
                 const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;

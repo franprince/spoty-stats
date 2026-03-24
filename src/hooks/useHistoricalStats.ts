@@ -480,3 +480,24 @@ export const useEnqueueProxyTracks = (token: string) => {
         }
     });
 };
+
+export const useEnqueueManualIds = (token: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async ({ ids, type }: { ids: string[], type: string }) => {
+            const res = await fetch('/api/enrich/manual/enqueue', {
+                method: 'POST',
+                headers: { 
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ ids, type })
+            });
+            if (!res.ok) throw new Error(await res.text());
+            return res.json();
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['pending-enrichment'] });
+        }
+    });
+};

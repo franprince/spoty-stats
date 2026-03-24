@@ -35,10 +35,12 @@ Spoty Stats is a web application that provides users with detailed insights into
 - **Daily Caching**: Top tracks and artists are cached for 24 hours to prevent Spotify API rate limiting.
 - **Local Fallback**: If the Spotify API is unavailable or rate-limited, the system maintains functionality by calculating top items from the local database.
 - **Manual-Only Enrichment Pipeline**: Metadata enrichment is a 100% user-controlled process managed within the Enrichment Lab. The background worker has been removed to ensure data integrity and prevent rate-limiting overhead.
-- **Manual Scanning**: A "Scan Now" feature allows users to manually trigger a database scan to identify tracks, artists, and albums with missing metadata/images.
+- **Manual Scanning & Enqueueing**:
+    - **Scan Now**: Automatically identifies tracks, artists, and albums with missing metadata in the local database and enqueues them.
+    - **Manual ID Entry**: Allows users to bulk-paste Spotify IDs or URIs (comma/newline separated) to manually populate the enrichment queue.
 - **Unified Harvesting Strategies**:
-    - **Tracks**: Uses a private playlist strategy with a strict 20-second propagation delay ensuring 100% extraction rates.
-    - **Artists/Albums**: Uses a high-speed Direct Batching strategy (up to 50 items) for immediate imagery and genre updates without the need for temporary playlists.
+    - **Tracks**: Uses a private playlist strategy with a mandatory 20-second propagation delay. Automatically chunks large inputs into batches of **100** (for playlist addition) and **50** (for metadata extraction) to ensure 100% reliability.
+    - **Artists/Albums**: Uses a high-speed Direct Batching strategy (up to 50 items) for immediate imagery and genre updates without temporary playlists.
 - **System-Wide Lite Mode**: An "optimized experience" toggle that minimizes API usage. When enabled, the system enqueues only one track per album for enrichment and automatically propagates metadata (images, release dates) to all other tracks in the same album.
 - **Diff-Aware Synchronization**: Optimized the recent activity and top item sync processes to perform database writes only when metadata has actually changed, significantly reducing terminal log noise and redundant disk operations.
 - **Enrichment Lab Resilience**: Includes interactive Retry/Cleanup controls for failure recovery and detailed logging for every step of the manual harvest.

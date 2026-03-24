@@ -21,9 +21,11 @@
 - **Security Middleware**: Integrates `src/server/auth.ts` to verify Spotify Access Tokens on every `/api/*` request. The authentication module is refactored to separate scope-based URL generation from Browser-side redirects for improved testability.
 - **API Resilience Layer**: Implements a transparent proxy with `spotify_cache` (SQLite) to intercept Spotify API calls, providing daily persistence and local history fallbacks when upstream APIs fail.
 - **Manual Enrichment Pipeline**: Replaced the background worker with a 100% manual, user-triggered workflow via the Enrichment Lab.
-    - **Scanning (`/api/enrich/scan`)**: Exposes `detectAndEnqueue` to manually repopulate the `enrichment_queue` with missing metadata.
-    - **Playlist Harvesting (`/api/enrich/manual/extract`)**: Paginated playlist parsing (chunked by 50 items) with a mandatory 20-second propagation delay ensuring 100% extraction for tracks.
-    - **Direct Batching (`/api/enrich/manual/process-batch`)**: High-speed enrichment for Artists and Albums (up to 50 items) using direct Spotify API calls, eliminating the need for temporary playlists.
+    - **Scanning & Enqueueing**:
+        - **Scanning (`/api/enrich/scan`)**: Manually repopulate the `enrichment_queue` with missing metadata.
+        - **Manual Enqueue (`/api/enrich/manual/enqueue`)**: Allows direct insertion of track/artist/album IDs or URIs into the pending queue.
+    - **Playlist Harvesting (`/api/enrich/manual/extract`)**: Paginated playlist parsing with a mandatory 20-second propagation delay. The frontend automatically chunks large inputs into sets of **100** for addition and **50** for extraction.
+    - **Direct Batching (`/api/enrich/manual/process-batch`)**: High-speed enrichment for Artists and Albums (up to 50 items) using direct Spotify API calls.
 - **System-Wide Lite Mode**: When enabled, the enrichment detector groups pending tracks by `album_id`, enqueuing only one track per album. Metadata is automatically propagated to sibling tracks upon successful harvest.
 - **Diff-Aware Synchronization**: Minimizes redundant database operations by only updating `tracks` or `artists` if fetched metadata (images, popularity) has changed.
 - **Admin Status Endpoint**: Provides a consolidated `/api/admin/status` endpoint for real-time monitoring of workers, enrichment queue state, database performance, and the latest enrichment error diagnostics.
@@ -37,7 +39,7 @@
 - **Worker Status Tracking**: Exposes internal state flags (e.g., `isSyncing`) for system-wide status reporting. The `isEnriching` worker flag has been retired.
 
 ### 3. Frontend Architecture
-- **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend. Includes `useScanEnrichment` and `useProcessDirectBatch` for manual metadata management.
+- **Hooks**: Custom hooks in `src/hooks` manage communication with Spotify and the local backend. Includes `useScanEnrichment`, `useProcessDirectBatch`, and `useEnqueueManualIds` for manual metadata management.
 - **Components**: Modular React components for dashboard features, artists, and playback timeline. `EnrichmentLab` serves as the central hub for all metadata lifecycle management.
 - **State**: React Query handles caching and synchronization of remote/local data.
 

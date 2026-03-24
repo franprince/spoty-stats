@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
     usePendingEnrichment, useManualEnrichmentSteps, useSettings, useSystemStatus, 
-    useMissingArtists, useEnqueueProxyTracks, useScanEnrichment, useProcessDirectBatch 
+    useMissingArtists, useEnqueueProxyTracks, useScanEnrichment, useProcessDirectBatch,
+    useEnqueueManualIds
 } from '../hooks/useHistoricalStats';
 import { Zap, Play, CheckCircle2, Loader2, Trash2, Database, ArrowRight, RefreshCw, AlertTriangle, Clock, User, LayoutGrid, Info } from 'lucide-react';
 
@@ -35,12 +36,14 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
     const { data: systemStatus } = useSystemStatus(token);
     const { mutate: scanMetadata, isPending: isScanning } = useScanEnrichment(token);
     const { mutateAsync: processDirectBatch, isPending: isProcessingDirect } = useProcessDirectBatch(token);
+    const { mutateAsync: enqueueManualIds, isPending: isEnqueuingManual } = useEnqueueManualIds(token);
 
     const [currentStep, setCurrentStep] = useState<Step>('select');
     const [playlistId, setPlaylistId] = useState<string | null>(null);
-    const [isHarvestFailed, setIsHarvestFailed] = useState(false);
-    const [error, setError] = useState<string | null>(null);
     const [logs, setLogs] = useState<string[]>([]);
+    const [error, setError] = useState<string | null>(null);
+    const [isHarvestFailed, setIsHarvestFailed] = useState(false);
+    const [manualIdsText, setManualIdsText] = useState('');
     const [activeTab, setActiveTab] = useState<'playlist' | 'missing'>('playlist');
 
     const { data: missingArtistsData, isLoading: loadingMissing, refetch: refetchMissing } = useMissingArtists(token);
@@ -57,6 +60,28 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
         } catch (e) {
             setError('Failed to scan for metadata.');
             addLog(`ERROR: Failed to scan for metadata.`);
+        }
+    };
+
+    const handleManualEnqueue = async () => {
+        if (!manualIdsText.trim()) return;
+        
+        setError(null);
+        const ids = manualIdsText
+            .split(/[\n,]/)
+            .map((s: string) => s.trim())
+            .filter((s: string) => s.length > 0)
+            .map((s: string) => s.includes(':') ? s.split(':').pop()! : s);
+
+        if (ids.length === 0) return;
+
+        try {
+            await enqueueManualIds({ ids, type: entityType });
+            setManualIdsText('');
+            addLog(`Successfully enqueued ${ids.length} ${entityType}s.`);
+        } catch (e: any) {
+            setError('Failed to enqueue IDs.');
+            addLog(`ERROR: Failed to enqueue IDs.`);
         }
     };
 
@@ -119,39 +144,44 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
             currentPlaylistId = createRes.playlistId;
             setPlaylistId(createRes.playlistId);
             addLog(`Step 1/4: Created temporary playlist: ${createRes.playlistId}`);
-            setCurrentStep('add');
-
+            
             // Wait for Spotify propagation
             await new Promise(r => setTimeout(r, 4000));
+            setCurrentStep('add');
 
-            // STEP 2: ADD
+            // STEP 2: ADD (BATCHED BY 100)
             const uris = pendingData.ids.map((id: string) => `spotify:track:${id}`);
-            await addTracks.mutateAsync({ playlistId: createRes.playlistId, uris });
-            addLog(`Step 2/4: Successfully transferred ${uris.length} tracks to playlist.`);
+            const ADD_BATCH_SIZE = 100;
+            for (let i = 0; i < uris.length; i += ADD_BATCH_SIZE) {
+                const batch = uris.slice(i, i + ADD_BATCH_SIZE);
+                await addTracks.mutateAsync({ playlistId: createRes.playlistId, uris: batch });
+                addLog(`Step 2/4: Successfully transferred ${i + batch.length}/${uris.length} tracks to playlist.`);
+            }
+            
             setCurrentStep('extract');
 
             // Wait 20 seconds for propagation (per user request)
             addLog(`SYSTEM: Waiting 20s for Spotify consistency...`);
             await new Promise(r => setTimeout(r, 20000));
 
-            // STEP 3: EXTRACT
-            const extractRes = await extractData.mutateAsync({ 
-                playlistId: createRes.playlistId, 
-                ids: pendingData.ids,
-                lite: liteMode 
-            });
-            addLog(`Step 3/4: Harvested metadata for ${extractRes.count} tracks.`);
-            if (extractRes.siblings > 0) {
-                addLog(`PROJECTION: Filled ${extractRes.siblings} sibling tracks via album propagation!`);
-            }
-            if (extractRes.missingCount > 0) {
-                addLog(`WARNING: ${extractRes.missingCount} tracks were not found in the playlist. Stopping for manual retry.`);
-                if (extractRes.rawData) {
-                    addLog(`RAW API ITEM: ${JSON.stringify(extractRes.rawData)}`);
+            // STEP 3: EXTRACT (BATCHED BY 50)
+            const EXTRACT_BATCH_SIZE = 50;
+            let totalHarvested = 0;
+            for (let i = 0; i < pendingData.ids.length; i += EXTRACT_BATCH_SIZE) {
+                const batchIds = pendingData.ids.slice(i, i + EXTRACT_BATCH_SIZE);
+                const extractRes = await extractData.mutateAsync({ 
+                    playlistId: createRes.playlistId, 
+                    ids: batchIds,
+                    lite: liteMode 
+                });
+                totalHarvested += extractRes.count;
+                addLog(`Step 3/4: Harvested metadata for ${totalHarvested}/${pendingData.ids.length} tracks.`);
+                
+                if (extractRes.missingCount > 0) {
+                    addLog(`WARNING: ${extractRes.missingCount} tracks from this batch were not found. Continuing...`);
                 }
-                setIsHarvestFailed(true);
-                return;
             }
+            
             setCurrentStep('delete');
 
             // STEP 4: DELETE
@@ -444,6 +474,50 @@ export const EnrichmentLab: React.FC<EnrichmentLabProps> = ({ token }) => {
                                     {entityType !== 'track' && (
                                         <p className="text-[9px] text-center font-bold text-[#1db954] uppercase italic tracking-widest opacity-70 italic">Artist/Album enrichment now uses direct batching</p>
                                     )}
+                                </div>
+
+                                {/* MANUAL ENTRY SECTION */}
+                                <div className="mt-8 pt-8 border-t border-white/5">
+                                    <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+                                        <div className="flex items-center gap-3 mb-4">
+                                            <div className="p-2 rounded-lg bg-[#1db954]/10 text-[#1db954]">
+                                                <Database size={16} />
+                                            </div>
+                                            <div>
+                                                <h3 className="text-[10px] font-black uppercase tracking-widest italic text-white/90">Manual ID Entry</h3>
+                                                <p className="text-[8px] font-bold text-white/40 uppercase tracking-wider italic">Bulk enqueue Spotify {entityType} IDs (comma or newline separated)</p>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-col gap-3">
+                                            <textarea
+                                                value={manualIdsText}
+                                                onChange={(e) => setManualIdsText(e.target.value)}
+                                                placeholder={entityType === 'track' ? "Paste track IDs or URIs here...\n20mpQabqb1ULJzVpwDiZWn\nspotify:track:20mpQabqb1ULJzVpwDiZWn" : `Paste ${entityType} IDs here...`}
+                                                className="w-full h-24 bg-black/40 border border-white/10 rounded-xl p-3 text-[10px] font-mono text-white/80 placeholder:text-white/10 focus:border-[#1db954]/50 focus:ring-1 focus:ring-[#1db954]/50 transition-all outline-none resize-none"
+                                            />
+                                            
+                                            <div className="flex justify-end">
+                                                <button
+                                                    onClick={handleManualEnqueue}
+                                                    disabled={!manualIdsText.trim() || isEnqueuingManual}
+                                                    className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-all border border-white/10 hover:border-white/20 text-white font-black uppercase tracking-widest text-[9px] italic flex items-center gap-2"
+                                                >
+                                                    {isEnqueuingManual ? (
+                                                        <>
+                                                            <Loader2 size={12} className="animate-spin" />
+                                                            Adding...
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <CheckCircle2 size={12} />
+                                                            Add to Enrichment Queue
+                                                        </>
+                                                    )}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </motion.div>
                         )}

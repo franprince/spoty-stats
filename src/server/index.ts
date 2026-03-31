@@ -1236,7 +1236,7 @@ coolifyServe({
                     const range = url.searchParams.get('time_range') || 'long_term';
 
                     let dateFilter = "";
-                    if (range === 'short_term') dateFilter = "WHERE played_at > date('now', '-4 weeks')";
+                    if (range === 'short_term') dateFilter = "WHERE played_at > date('now', '-28 days')";
                     else if (range === 'medium_term') dateFilter = "WHERE played_at > date('now', '-6 months')";
 
                     if (type === 'artists') {

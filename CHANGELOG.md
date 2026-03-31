@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.10] - 2026-03-31
+### Fixed
+- **Dashboard 4-Week Filter**: Corrected the SQLite date modifier from '-4 weeks' to '-28 days' to ensure accurate top item filtering.
+- **E2E Test Suite**: Added a new E2E test `src/test/dashboardFilter.e2e.test.ts` to prevent regressions in dashboard time filtering.
+
 ## [1.4.9] - 2026-03-24
 ### Added
 - **Artist Enrichment Play Count Filter**: The "Missing Metadata" list now only includes artists with **3 or more total plays**, focusing enrichment efforts on relevant content.

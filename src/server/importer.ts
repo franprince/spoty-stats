@@ -9,7 +9,13 @@ import type {
   Source,
 } from '../shared/types';
 import { bumpRevision } from './database';
-import { exportCatalog, restoreCatalog, ingestSpotifyCatalog } from './catalog';
+import {
+  exportCatalog,
+  restoreCatalog,
+  ingestSpotifyCatalog,
+  exportAssociations,
+  restoreAssociations,
+} from './catalog';
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): value is Row =>
@@ -356,9 +362,10 @@ export function importHistory(
 export function exportBackup(db: Database) {
   return {
     format: 'spoty-stats-archive',
-    version: 3,
+    version: 4,
     exported_at: new Date().toISOString(),
     catalog: exportCatalog(db),
+    associations: exportAssociations(db),
     imports: db.query('SELECT * FROM imports ORDER BY id').all(),
     observations: db.query('SELECT * FROM observations ORDER BY id').all(),
     import_observations: db
@@ -383,7 +390,7 @@ export function exportBackup(db: Database) {
 
 function restoreBackup(db: Database, name: string, input: Row): ImportResult {
   if (
-    ![2, 3].includes(Number(input.version)) ||
+    ![2, 3, 4].includes(Number(input.version)) ||
     !Array.isArray(input.observations) ||
     !Array.isArray(input.imports) ||
     !Array.isArray(input.import_observations) ||
@@ -494,6 +501,10 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
     }
     const catalogInserted =
       input.catalog !== undefined ? restoreCatalog(db, input.catalog) : 0;
+    const associationsInserted =
+      input.associations !== undefined
+        ? restoreAssociations(db, input.associations)
+        : 0;
     reconcile(db);
     return {
       name,
@@ -502,7 +513,8 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       inserted,
       catalog_inserted: catalogInserted,
       rejected: rejects.length,
-      already_imported: inserted === 0 && catalogInserted === 0,
+      already_imported:
+        inserted === 0 && catalogInserted === 0 && associationsInserted === 0,
     };
   })();
 }

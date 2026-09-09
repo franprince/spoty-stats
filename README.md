@@ -18,7 +18,7 @@ For development, run `bun run server:dev` and `bun run dev` in separate terminal
 
 ## Import your history
 
-Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3 archive backups are supported. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
+Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3/v4 archive backups are supported. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
 
 You can also import local files or folders from the command line:
 
@@ -111,7 +111,7 @@ Place the server behind HTTPS and mount its data directory on persistent storage
 
 ## Backup and recovery
 
-**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 3 to preserve catalog field provenance, artist relationships and reversible artwork overrides. Earlier v2 backups remain supported. Restoring into an existing archive retains its existing catalog IDs; use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 4 to preserve catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations; use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
 
 The JSON request limit is 512 MiB. For larger backups, use the local CLI. For filesystem backups of a running SQLite database, use SQLite's backup operation rather than copying only the `.db` file while WAL writes are active.
 
@@ -128,3 +128,6 @@ bun run build
 Server tests use in-memory databases or unique temporary directories and mock Spotify requests. `bunfig.toml` keeps default Bun test discovery inside the active server tests. Vitest discovers only the active UI tests. Persistent databases under the repository are rejected in test mode. The legacy source and tests are excluded from the active build and lint.
 
 See [the refactor specification](specs/2026-09-08-lossless-history/spec.md) and [verification record](specs/2026-09-08-lossless-history/tasks.md).
+
+
+For a name-only track with several saved editions, open its details and use **Choose a display edition → Use this edition**. Candidates show album, artwork and Spotify ID. This choice supplies display metadata and enables the player/catalog controls; it does not prove which edition was played or merge plays with Spotify-ID entries. Change the edition or use **Remove display association** at any time. The chooser uses your local catalog and requires no Spotify connection. Full catalog requests still require connection.

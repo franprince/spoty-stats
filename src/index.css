@@ -905,3 +905,25 @@ summary {
     width: 100%;
   }
 }
+
+.edition-list {
+  list-style: none;
+  padding: 0;
+}
+.edition-list li {
+  display: flex;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.edition-list li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.edition-list p {
+  margin: 8px 0;
+}
+.edition-list button {
+  display: block;
+  margin-top: 12px;
+}

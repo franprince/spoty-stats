@@ -9,6 +9,8 @@ import type {
 import { readState } from './database';
 
 const normalize = (s: string) => s.normalize('NFC').trim().toLowerCase();
+// Broader equivalence is only for owner-reviewed candidates, never history or automatic aliases.
+const candidateName = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 export const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9]{22}$/.test(value);
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -441,6 +443,44 @@ export function catalogStats(db: Database) {
   };
 }
 
+export function exportAssociations(db: Database) {
+  return db
+    .query('SELECT * FROM catalog_associations ORDER BY name,artist')
+    .all();
+}
+
+export function restoreAssociations(db: Database, input: unknown) {
+  if (!Array.isArray(input)) throw new Error('Invalid display associations.');
+  let inserted = 0;
+  for (const row of input) {
+    if (
+      !record(row) ||
+      typeof row.name !== 'string' ||
+      !row.name.trim() ||
+      typeof row.artist !== 'string' ||
+      !row.artist.trim() ||
+      !validId(row.track_id) ||
+      !getCatalog(db, 'track', row.track_id) ||
+      typeof row.selected_at !== 'string' ||
+      !Number.isFinite(Date.parse(row.selected_at))
+    )
+      throw new Error('Invalid display association.');
+    inserted += db
+      .query('INSERT OR IGNORE INTO catalog_associations VALUES (?,?,?,?)')
+      .run(
+        normalize(row.name),
+        normalize(row.artist),
+        row.track_id,
+        row.selected_at,
+      ).changes;
+  }
+  if (inserted)
+    db.run(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+    );
+  return inserted;
+}
+
 export function createCatalog(db: Database) {
   let revision: string | null = null;
   let byId = new Map<string, CatalogItem>();
@@ -469,6 +509,61 @@ export function createCatalog(db: Database) {
       }
     }
   }
+  function association(name: string, artist: string) {
+    return db
+      .query(
+        'SELECT track_id,selected_at FROM catalog_associations WHERE name=? AND artist=?',
+      )
+      .get(normalize(name), normalize(artist)) as {
+      track_id: string;
+      selected_at: string;
+    } | null;
+  }
+  function candidates(name: string, artist: string) {
+    load();
+    return [...byId.values()]
+      .filter(
+        (item) =>
+          item.kind === 'track' &&
+          candidateName(item.name) === candidateName(name) &&
+          candidateName(item.artist) === candidateName(artist),
+      )
+      .sort(
+        (a, b) =>
+          (a.album || '').localeCompare(b.album || '') ||
+          a.id.localeCompare(b.id),
+      );
+  }
+  function select(name: unknown, artist: unknown, id: unknown, remove = false) {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      typeof artist !== 'string' ||
+      !artist.trim()
+    )
+      throw new Error('Track and artist names are required.');
+    if (
+      !remove &&
+      (!validId(id) || !candidates(name, artist).some((c) => c.id === id))
+    )
+      throw new Error('Choose a saved edition matching this track and artist.');
+    if (remove)
+      db.query(
+        'DELETE FROM catalog_associations WHERE name=? AND artist=?',
+      ).run(normalize(name), normalize(artist));
+    else
+      db.query(
+        'INSERT INTO catalog_associations VALUES (?,?,?,?) ON CONFLICT(name,artist) DO UPDATE SET track_id=excluded.track_id,selected_at=excluded.selected_at',
+      ).run(
+        normalize(name),
+        normalize(artist),
+        id as string,
+        new Date().toISOString(),
+      );
+    db.run(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+    );
+  }
   function find(
     kind: CatalogKind,
     name: string,
@@ -480,6 +575,10 @@ export function createCatalog(db: Database) {
       const match = uri.match(/^spotify:track:([a-zA-Z0-9]{22})$/);
       // A known URI must never fall back to an unrelated namesake.
       return match ? (byId.get(`track:${match[1]}`) ?? null) : null;
+    }
+    if (kind === 'track') {
+      const selected = association(name, artist);
+      if (selected) return byId.get('track:' + selected.track_id) ?? null;
     }
     return (
       aliases.get(
@@ -497,5 +596,5 @@ export function createCatalog(db: Database) {
         kind === 'track' ? item.uri || item.key : null,
       ),
     }));
-  return { find, decorate };
+  return { find, decorate, candidates, association, select };
 }

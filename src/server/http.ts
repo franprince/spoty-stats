@@ -153,6 +153,14 @@ export function createApp(db: Database, options: Options) {
             detail.artist,
             detail.kind === 'track' ? detail.key : null,
           ),
+          candidates:
+            detail.kind === 'track' && detail.key.startsWith('local:music:')
+              ? catalog.candidates(detail.name, detail.artist)
+              : [],
+          association:
+            detail.kind === 'track' && detail.key.startsWith('local:music:')
+              ? catalog.association(detail.name, detail.artist)
+              : null,
           tracks: catalog.decorate('track', detail.tracks),
           albums: catalog.decorate('album', detail.albums),
         });
@@ -228,6 +236,19 @@ export function createApp(db: Database, options: Options) {
           body.kind,
           body.id,
           body.image,
+          req.method === 'DELETE',
+        );
+        return json({ updated: true });
+      }
+      if (
+        path === '/api/metadata/association' &&
+        ['POST', 'DELETE'].includes(req.method)
+      ) {
+        const body = await req.json();
+        catalog.select(
+          body.name,
+          body.artist,
+          body.id,
           req.method === 'DELETE',
         );
         return json({ updated: true });

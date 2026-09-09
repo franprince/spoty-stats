@@ -78,6 +78,8 @@ export interface CatalogItem {
   overrides?: { image?: string | null };
 }
 export interface EntityDetails {
+  candidates?: CatalogItem[];
+  association?: { track_id: string; selected_at: string } | null;
   kind: CatalogKind;
   key: string;
   name: string;

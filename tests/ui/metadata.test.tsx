@@ -10,6 +10,8 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MetadataControls } from '../../src/components/MetadataControls';
 import { MetadataPanel } from '../../src/components/MetadataPanel';
+import { EditionChooser } from '../../src/components/EditionChooser';
+import type { CatalogItem } from '../../src/shared/types';
 import { SpotifyLink } from '../../src/components/Artwork';
 
 afterEach(() => {
@@ -130,4 +132,81 @@ it('shows background limits and sends no completion request until explicitly sta
   expect(
     fetcher.mock.calls.some(([url]) => url === '/api/metadata/backlog'),
   ).toBe(true);
+});
+
+it('shows album candidates without making a request and saves only an explicit edition choice', async () => {
+  const fetcher = vi.fn<
+    (url: string, options: RequestInit) => Promise<Response>
+  >(async () => new Response(JSON.stringify({ updated: true })));
+  vi.stubGlobal('fetch', fetcher);
+  const candidate: CatalogItem = {
+    kind: 'track',
+    id,
+    name: "WHAT's",
+    artist: '植田真梨恵',
+    album: 'ハートブレイカー',
+    album_id: null,
+    image: null,
+    genres: [],
+    release_date: null,
+    source: 'legacy-cache',
+    recovered_at: '2026-09-09',
+  };
+  mount(
+    <EditionChooser
+      name={candidate.name}
+      artist={candidate.artist}
+      candidates={[
+        candidate,
+        { ...candidate, id: 'z'.repeat(22), album: "WHAT's" },
+      ]}
+    />,
+  );
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(screen.getByText('ハートブレイカー')).toBeInTheDocument();
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Use this edition' })[0],
+  );
+  expect(
+    await screen.findByText(
+      'Display edition saved. Listening history is unchanged.',
+    ),
+  ).toBeInTheDocument();
+  expect(JSON.parse(fetcher.mock.calls[0]![1].body as string)).toEqual({
+    name: "WHAT's",
+    artist: '植田真梨恵',
+    id,
+  });
+});
+
+it('lets the owner remove a saved association', async () => {
+  const fetcher = vi.fn<
+    (url: string, options: RequestInit) => Promise<Response>
+  >(async () => new Response(JSON.stringify({ updated: true })));
+  vi.stubGlobal('fetch', fetcher);
+  mount(
+    <EditionChooser
+      name="Song"
+      artist="Artist"
+      candidates={[]}
+      selected={id}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Remove display association' }),
+  );
+  expect(
+    await screen.findByText('Display association removed.'),
+  ).toBeInTheDocument();
+  expect(fetcher.mock.calls[0]![1].method).toBe('DELETE');
+});
+
+it('explains why a name-only entry has no local edition candidates', () => {
+  mount(
+    <EditionChooser name="Uncached song" artist="Artist" candidates={[]} />,
+  );
+  expect(screen.getByText(/No matching edition is saved/)).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Use this edition' }),
+  ).not.toBeInTheDocument();
 });

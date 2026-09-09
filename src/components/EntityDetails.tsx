@@ -8,6 +8,7 @@ import type {
   Ranking,
 } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
+import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
 
 export function EntityDetails({
@@ -41,7 +42,7 @@ export function EntityDetails({
         `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(item.key)}`,
       ),
   });
-  const catalog = data?.catalog ?? item.catalog;
+  const catalog = data ? data.catalog : item.catalog;
   const spotifyId =
     catalog?.id ??
     (kind === 'track'
@@ -187,6 +188,14 @@ export function EntityDetails({
           </p>
         )}
       </section>
+      {data && kind === 'track' && item.key.startsWith('local:music:') && (
+        <EditionChooser
+          name={data.name}
+          artist={data.artist}
+          candidates={data.candidates || []}
+          selected={data.association?.track_id}
+        />
+      )}
       {spotifyId ? (
         <MetadataControls
           key={`${kind}:${spotifyId}`}

@@ -1,0 +1,232 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { TrackGrouping } from '../../src/components/TrackGrouping';
+import type { TrackGroupReview, TrackGroupSet } from '../../src/shared/types';
+
+const clients: QueryClient[] = [];
+afterEach(() => {
+  cleanup();
+  for (const client of clients.splice(0)) client.clear();
+  vi.unstubAllGlobals();
+});
+const uri = (id: string) => `spotify:track:${id.repeat(22)}`;
+const group = (key: string, name = 'Fatal'): TrackGroupSet => ({
+  key,
+  name,
+  artist: 'Pearl Jam',
+  album: 'Lost Dogs',
+  members: ['a', 'b'].map((id, i) => ({
+    key: uri(id),
+    uri: uri(id),
+    name,
+    artist: 'Pearl Jam',
+    album: 'Lost Dogs',
+    count: i ? 65 : 150,
+    measured_ms: 60000,
+    measured_events: 1,
+    first_observed: '2026-01-01',
+  })),
+});
+function mount(uri?: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  render(
+    <QueryClientProvider client={client}>
+      <TrackGrouping uri={uri} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: uri ? 'Review this track’s groups' : 'Review duplicate songs',
+    }),
+  );
+  return client;
+}
+
+it('reviews members and submits only selected groups, refreshes reports, and supports undo', async () => {
+  const first = group('fatal');
+  const other = group('other', 'Other song');
+  let review: TrackGroupReview = {
+    revision: 1,
+    suggestions: [first, other],
+    groups: [],
+  };
+  const writes: { method: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_path: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (method !== 'GET') {
+        writes.push({ method, body: JSON.parse(init!.body as string) });
+        review =
+          method === 'POST'
+            ? {
+                revision: 2,
+                suggestions: [other],
+                groups: [{ ...first, key: uri('a') }],
+              }
+            : { revision: 3, suggestions: [first, other], groups: [] };
+        return Response.json({ updated: true });
+      }
+      return Response.json(review);
+    }),
+  );
+  const client = mount();
+  client.setQueryData(['report', 'all'], { old: true });
+  expect(
+    await screen.findByRole('checkbox', {
+      name: 'Fatal · Pearl Jam · Lost Dogs',
+    }),
+  ).not.toBeChecked();
+  expect(
+    screen.getByRole('button', { name: 'Join selected groups (0)' }),
+  ).toBeDisabled();
+  expect(screen.getAllByText('215 combined events')).toHaveLength(2);
+  expect(
+    screen.getAllByRole('link', { name: /Open Spotify/ })[0],
+  ).toHaveAttribute('href', `https://open.spotify.com/track/${'a'.repeat(22)}`);
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Fatal · Pearl Jam · Lost Dogs' }),
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Join selected groups (1)' }),
+  );
+  expect(
+    await screen.findByText(
+      'Selected groups joined. Statistics now combine their IDs.',
+    ),
+  ).toBeInTheDocument();
+  expect(writes[0]).toEqual({
+    method: 'POST',
+    body: {
+      revision: 1,
+      groups: [{ key: 'fatal', members: [uri('a'), uri('b')] }],
+    },
+  });
+  expect(client.getQueryState(['report', 'all'])?.isInvalidated).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo this group' }));
+  expect(
+    await screen.findByText(
+      'Group undone. Its tracks are counted separately again.',
+    ),
+  ).toBeInTheDocument();
+  expect(writes[1]).toEqual({
+    method: 'DELETE',
+    body: { revision: 2, key: uri('a') },
+  });
+});
+
+it('selects the visible page only and retains explicit selections across pages/search', async () => {
+  const review: TrackGroupReview = {
+    revision: 1,
+    suggestions: Array.from({ length: 21 }, (_, i) =>
+      group(`g${i}`, `Song ${i}`),
+    ),
+    groups: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(review)),
+  );
+  mount();
+  await screen.findByRole('checkbox', {
+    name: 'Song 0 · Pearl Jam · Lost Dogs',
+  });
+  expect(screen.getAllByRole('checkbox')).toHaveLength(20);
+  fireEvent.click(screen.getByRole('button', { name: 'Select this page' }));
+  expect(
+    screen.getByRole('button', { name: 'Join selected groups (20)' }),
+  ).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Next groups' }));
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(
+    screen.getByRole('button', { name: 'Join selected groups (21)' }),
+  ).toBeEnabled();
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'missing' },
+  });
+  expect(screen.getByText('No groups match your search.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+  expect(
+    screen.getByRole('button', { name: 'Join selected groups (0)' }),
+  ).toBeDisabled();
+});
+
+it('shows failed mutations and clears stale selection after refreshing changed suggestions', async () => {
+  let revision = 1;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        revision++;
+        return Response.json(
+          { error: 'The archive changed. Refresh and review again.' },
+          { status: 400 },
+        );
+      }
+      return Response.json({
+        revision,
+        suggestions: [group('fatal')],
+        groups: [],
+      });
+    }),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Join selected groups (1)' }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The archive changed.',
+  );
+  await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked());
+  expect(
+    screen.getByRole('button', { name: 'Join selected groups (0)' }),
+  ).toBeDisabled();
+  expect(
+    screen.queryByText(
+      'Selected groups joined. Statistics now combine their IDs.',
+    ),
+  ).not.toBeInTheDocument();
+});
+
+it('loads only the requested track context and separates an individual member of a larger group', async () => {
+  const joined = group(uri('a'));
+  joined.members.push({ ...joined.members[0], key: uri('c'), uri: uri('c') });
+  const fetcher = vi.fn(async (_path: string, init?: RequestInit) =>
+    init?.method === 'DELETE'
+      ? Response.json({ updated: true })
+      : Response.json({ revision: 1, suggestions: [], groups: [joined] }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(uri('b'));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Joined groups (1)' }),
+  );
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Separate this track' })[0],
+  );
+  await screen.findByText('Track removed from the group. Statistics updated.');
+  expect(fetcher.mock.calls[0][0]).toBe(
+    '/api/track-groups?uri=' + encodeURIComponent(uri('b')),
+  );
+  const mutation = fetcher.mock.calls.find(
+    (call) => call[1]?.method === 'DELETE',
+  )!;
+  expect(JSON.parse(mutation[1]!.body as string)).toEqual({
+    revision: 1,
+    key: uri('a'),
+    uri: uri('a'),
+  });
+});

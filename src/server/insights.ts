@@ -26,6 +26,7 @@ export function buildInsights(
   archive: Observation[],
   rows: Observation[],
   local: (timestamp: number) => { day: string; hour: number },
+  resolveTrack?: (row: Observation) => string,
 ): ListeningInsights {
   // Credited names repeat heavily in a personal archive. Normalize each distinct
   // string once per calculation, keeping the exact existing identity semantics.
@@ -38,7 +39,8 @@ export function buildInsights(
     }
     return normalized;
   };
-  const keyForTrack = (row: Observation) => trackKey(row, norm);
+  const keyForTrack =
+    resolveTrack ?? ((row: Observation) => trackKey(row, norm));
   const trackIdentity = (row: Observation) =>
     JSON.stringify([row.content_type, keyForTrack(row)]);
   const artistIdentity = (row: Observation) =>
@@ -49,7 +51,7 @@ export function buildInsights(
     key: artist ? norm(row.artist) : keyForTrack(row),
     name: artist ? row.artist : row.title,
     artist: row.artist,
-    uri: artist ? null : row.uri,
+    uri: artist || !row.uri ? null : keyForTrack(row),
     content_type: row.content_type,
   });
   const addArtist = (map: Map<string, ArtistCount>, row: Observation) => {

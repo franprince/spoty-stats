@@ -66,6 +66,71 @@
 * {
   box-sizing: border-box;
 }
+.group-search {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+  max-width: 540px;
+}
+.group-cards {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0;
+}
+.group-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  background: var(--surface);
+  min-width: 0;
+}
+.group-card-heading {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.group-card-heading label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.group-card-heading input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.group-card-heading h3 {
+  margin: 0;
+}
+.group-members {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+.group-members li {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+.group-members li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.group-members p {
+  margin: 4px 0;
+}
+.group-members code {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.group-members button {
+  margin-top: 8px;
+}
 body {
   margin: 0;
   min-width: 320px;

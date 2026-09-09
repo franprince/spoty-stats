@@ -12,6 +12,7 @@ import type {
 import { readState } from './database';
 import { normalize } from './importer';
 import { buildInsights, trackKey } from './insights';
+import { trackGroupAliases } from './track-groups';
 
 export function parseFilters(params: URLSearchParams): Filters {
   const timezone = params.get('timezone') || 'UTC';
@@ -148,11 +149,16 @@ export function createAnalytics(db: Database) {
   let lastRevision = -1;
   let all: Observation[] = [];
   let archiveCoverage: Coverage;
+  let aliases = new Map<string, string>();
+  const keyForTrack = (row: Observation) =>
+    (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
+    trackKey(row);
   function select(filters: Filters, now = Date.now()) {
     const revision = Number(readState(db, 'revision'));
     if (lastRevision !== revision) {
       cache.clear();
       lastRevision = revision;
+      aliases = trackGroupAliases(db);
       // Share one observation snapshot across filter caches, rather than duplicating
       // the full archive in memory for every date range and timezone.
       all = db
@@ -242,7 +248,7 @@ export function createAnalytics(db: Database) {
         key,
         name,
         artist: row.artist,
-        uri: row.uri,
+        uri: key.startsWith('spotify:track:') ? key : row.uri,
         count: 0,
         measured_ms: 0,
         measured_events: 0,
@@ -266,7 +272,7 @@ export function createAnalytics(db: Database) {
         summary.known_skips++;
         summary.skipped += row.skipped;
       }
-      rank(tracks, trackKey(row), row.title, row, day);
+      rank(tracks, keyForTrack(row), row.title, row, day);
       rank(
         artists,
         normalize(row.artist),
@@ -290,13 +296,13 @@ export function createAnalytics(db: Database) {
       const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
       const week = shiftDay(day, -((weekday + 6) % 7));
       const items = weeks.get(week) || new Map();
-      const item = items.get(trackKey(row)) || {
+      const item = items.get(keyForTrack(row)) || {
         title: row.title,
         artist: row.artist,
         count: 0,
       };
       item.count++;
-      items.set(trackKey(row), item);
+      items.set(keyForTrack(row), item);
       weeks.set(week, items);
     }
     const observedDays = [...days.keys()].sort();
@@ -337,7 +343,7 @@ export function createAnalytics(db: Database) {
         daily.push(days.get(day) || { date: day, count: 0, measured_ms: 0 });
     }
     const report: Report = {
-      insights: buildInsights(all, rows, local),
+      insights: buildInsights(all, rows, local, keyForTrack),
       filters,
       period: { from, to },
       coverage,
@@ -369,10 +375,12 @@ export function createAnalytics(db: Database) {
       kind: CatalogKind,
       key: string,
     ): EntityDetails | null => {
-      const rows = select(filters).rows.filter(
+      const selected = select(filters);
+      if (kind === 'track') key = aliases.get(key) ?? key;
+      const rows = selected.rows.filter(
         (row) =>
           (kind === 'track'
-            ? trackKey(row)
+            ? keyForTrack(row)
             : kind === 'artist'
               ? normalize(row.artist)
               : row.album
@@ -392,7 +400,7 @@ export function createAnalytics(db: Database) {
           key,
           name,
           artist: row.artist,
-          uri: row.uri,
+          uri: key.startsWith('spotify:track:') ? key : row.uri,
           count: 0,
           measured_ms: 0,
           measured_events: 0,
@@ -404,7 +412,7 @@ export function createAnalytics(db: Database) {
         map.set(key, item);
       };
       for (const row of rows) {
-        add(tracks, trackKey(row), row.title, row);
+        add(tracks, keyForTrack(row), row.title, row);
         if (row.album)
           add(
             albums,

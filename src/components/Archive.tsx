@@ -4,6 +4,7 @@ import { Upload, Download } from 'lucide-react';
 import { api, number } from '../api';
 import type { Coverage, ImportResult } from '../shared/types';
 import { MetadataPanel } from './MetadataPanel';
+import { TrackGrouping } from './TrackGrouping';
 
 interface ArchiveData {
   catalog?: { entities: { kind: string; count: number; images: number }[] };
@@ -349,6 +350,7 @@ export function Archive() {
         )}
       </section>
       <MetadataPanel />
+      <TrackGrouping />
       <section className="panel archive-wide">
         <h2>Saved artist and album data</h2>
         <p>

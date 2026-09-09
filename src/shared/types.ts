@@ -78,6 +78,7 @@ export interface CatalogItem {
   overrides?: { image?: string | null };
 }
 export interface EntityDetails {
+  grouping?: TrackGroupSet | null;
   candidates?: CatalogItem[];
   association?: { track_id: string; selected_at: string } | null;
   kind: CatalogKind;
@@ -92,6 +93,21 @@ export interface EntityDetails {
   last: string;
   tracks: Ranking[];
   albums: Ranking[];
+}
+export interface TrackGroupMember extends Ranking {
+  album: string | null;
+}
+export interface TrackGroupSet {
+  key: string;
+  name: string;
+  artist: string;
+  album: string | null;
+  members: TrackGroupMember[];
+}
+export interface TrackGroupReview {
+  revision: number;
+  suggestions: TrackGroupSet[];
+  groups: TrackGroupSet[];
 }
 export interface Coverage {
   first: string | null;

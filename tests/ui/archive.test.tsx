@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../src/App';
+import { Archive } from '../../src/components/Archive';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const coverage = {
+  first: null,
+  last: null,
+  observations: 0,
+  effective: 0,
+  sources: [],
+  reconciled: 0,
+  review: 0,
+  rejected: 0,
+  revision: 0,
+};
+const archive = {
+  coverage,
+  imports: [],
+  spotify: {
+    configured: false,
+    connected: false,
+    enabled: false,
+    interval_minutes: 15,
+    cooldown_until: 0,
+  },
+};
+const summary = {
+  events: 0,
+  measured_ms: 0,
+  measured_events: 0,
+  estimated_ms: 0,
+  estimated_events: 0,
+  known_skips: 0,
+  skipped: 0,
+  unique_tracks: 0,
+  unique_artists: 0,
+  active_days: 0,
+  longest_observed_streak: 0,
+  first_observed_artists: 0,
+};
+const report = {
+  coverage,
+  summary,
+  period: { from: null, to: null },
+  tracks: [],
+  artists: [],
+  albums: [],
+  daily: [],
+  hours: [],
+  weekly: [],
+};
+function mount(element: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  return client;
+}
+function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
+  const mock = vi.fn(async (input: string, init?: RequestInit) => {
+    const value =
+      handler?.(input, init) ??
+      (input === '/api/session'
+        ? { authenticated: true, password_required: false }
+        : input.startsWith('/api/report')
+          ? report
+          : archive);
+    return new Response(JSON.stringify(value), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+describe('offline app', () => {
+  it('exposes concise filter labels and supports latest versus current windows', async () => {
+    const fetcher = mockApi();
+    mount(<App />);
+    const period = await screen.findByRole('combobox', {
+      name: 'Period',
+      exact: true,
+    });
+    expect(
+      screen.getByRole('combobox', { name: 'Timezone', exact: true }),
+    ).toBeInTheDocument();
+    fireEvent.change(period, { target: { value: '28d' } });
+    fireEvent.change(
+      await screen.findByRole('combobox', { name: 'Window ends', exact: true }),
+      { target: { value: 'today' } },
+    );
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(
+          ([url]) => url.includes('range=28d') && url.includes('anchor=today'),
+        ),
+      ).toBe(true),
+    );
+  });
+  it('opens without Spotify and guides an empty archive to imports', async () => {
+    const fetcher = mockApi();
+    mount(<App />);
+    expect(
+      await screen.findByText('No listening events in this selection'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Open your data'));
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Add your listening history',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Connect Spotify' }),
+    ).toBeDisabled();
+    expect(fetcher.mock.calls.every(([url]) => url.startsWith('/api/'))).toBe(
+      true,
+    );
+  });
+  it('imports JSON, shows the result, and refreshes local reports', async () => {
+    const fetcher = mockApi((url) =>
+      url === '/api/import'
+        ? {
+            name: 'history.json',
+            source: 'standard',
+            records: 1,
+            inserted: 1,
+            rejected: 0,
+            already_imported: false,
+          }
+        : undefined,
+    );
+    const client = mount(<Archive />);
+    await screen.findByText('Archive coverage');
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const file = new File(['[]'], 'history.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => '[]' });
+    fireEvent.change(screen.getByLabelText('History JSON files'), {
+      target: { files: [file] },
+    });
+    expect(
+      await screen.findByText('history.json: 1 observations added'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    expect(
+      fetcher.mock.calls.some(
+        ([url, init]) => url === '/api/import' && init?.method === 'POST',
+      ),
+    ).toBe(true);
+  });
+  it('shows parse errors without pretending the import succeeded', async () => {
+    mockApi();
+    mount(<Archive />);
+    const file = new File(['bad'], 'history.json', {
+      type: 'application/json',
+    });
+    Object.defineProperty(file, 'text', { value: async () => 'bad' });
+    fireEvent.change(screen.getByLabelText('History JSON files'), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Import JSON files' }),
+    ).toBeEnabled();
+  });
+});

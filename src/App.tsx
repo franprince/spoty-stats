@@ -1,68 +1,393 @@
-import { useSpotifyAuth } from './hooks/useSpotifyAuth';
-import { useProfile } from './hooks/useSpotifyData';
-import { useSync } from './hooks/useHistoricalStats';
-import { Login } from './components/Login';
-import { Dashboard } from './components/Dashboard';
-import { ActivityPage } from './components/ActivityPage';
-import { ProfilePage } from './components/ProfilePage';
-import { StatsPage } from './components/StatsPage';
-import { ToolsPage } from './components/ToolsPage';
-import { ArtistPage } from './components/ArtistPage';
-import { UserCard } from './components/UserCard';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Routes, Route, Navigate } from 'react-router-dom';
-import './index.css';
+import { lazy, Suspense, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AudioLines,
+  ChartNoAxesCombined,
+  History,
+  Library,
+  Database,
+  LogOut,
+} from 'lucide-react';
+import { api } from './api';
+import type { Filters, Report } from './shared/types';
+import { Rankings } from './components/Rankings';
+import { Activity } from './components/Activity';
+import { Archive } from './components/Archive';
 
-const AuthenticatedApp = ({ token, logout }: { token: string, logout: () => void }) => {
-  const { data: profile } = useProfile(token);
-  return (
-    <div className="w-full flex flex-col min-h-screen">
-      <UserCard profile={profile} onLogout={logout} />
-      <ErrorBoundary>
-        <Routes>
-          <Route path="/dashboard" element={<Dashboard onLogout={logout} token={token} />} />
-          <Route path="/activity" element={<ActivityPage token={token} />} />
-          <Route path="/stats" element={<StatsPage token={token} />} />
-          <Route path="/tools" element={<ToolsPage token={token} />} />
-          <Route path="/profile" element={<ProfilePage token={token} />} />
-          <Route path="/artist/:id" element={<ArtistPage token={token} />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </ErrorBoundary>
-    </div>
-  );
+const defaults: Filters = {
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  range: 'all',
+  anchor: 'latest',
+  from: '',
+  to: '',
+  content: 'music',
+  minimum_ms: 0,
 };
-
-function App({ initialToken = null }: { initialToken?: string | null }) {
-  const { token, login, logout } = useSpotifyAuth(initialToken);
-  useSync(token);
-
+const Overview = lazy(() =>
+  import('./components/Overview').then((module) => ({
+    default: module.Overview,
+  })),
+);
+function initialFilters(): Filters {
+  try {
+    const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
+    return { ...defaults, timezone: saved.timezone || defaults.timezone };
+  } catch {
+    return defaults;
+  }
+}
+export default function App() {
+  const client = useQueryClient();
+  const session = useQuery({
+    queryKey: ['session'],
+    queryFn: () =>
+      api<{ authenticated: boolean; password_required: boolean }>(
+        '/api/session',
+      ),
+    retry: false,
+  });
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [tab, setTab] = useState(
+    new URLSearchParams(window.location.search).get('tab') || 'overview',
+  );
+  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const query = new URLSearchParams(
+    Object.entries(filters).map(([key, value]) => [key, String(value)]),
+  ).toString();
+  const customValid =
+    filters.range !== 'custom' ||
+    (!!filters.from && !!filters.to && filters.from <= filters.to);
+  const report = useQuery({
+    queryKey: ['report', query],
+    queryFn: () => api<Report>('/api/report?' + query),
+    enabled: !!session.data?.authenticated && customValid,
+    refetchInterval: 60000,
+  });
+  function update<K extends keyof Filters>(key: K, value: Filters[K]) {
+    setFilters((old) => ({ ...old, [key]: value }));
+    if (key === 'timezone')
+      localStorage.setItem(
+        'archive-filters',
+        JSON.stringify({ timezone: value }),
+      );
+  }
+  async function login(e: FormEvent) {
+    e.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      await api('/api/session', {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      });
+      setPassword('');
+      await session.refetch();
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Sign-in failed.');
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+  if (session.isPending)
+    return (
+      <main className="login">
+        <p>Opening your archive…</p>
+      </main>
+    );
+  if (session.error)
+    return (
+      <main className="login">
+        <h1>Archive unavailable</h1>
+        <p role="alert">{session.error.message}</p>
+        <button onClick={() => void session.refetch()}>Try again</button>
+        <p>In development, start both the Vite and Bun servers.</p>
+      </main>
+    );
+  if (!session.data?.authenticated)
+    return (
+      <main className="login">
+        <AudioLines size={46} />
+        <span className="eyebrow">SPOTY STATS</span>
+        <h1>
+          Your listening,
+          <br />
+          remembered.
+        </h1>
+        <p>Sign in to your personal listening archive.</p>
+        <form onSubmit={(e) => void login(e)}>
+          <label>
+            Archive password
+            <input
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <button className="primary" disabled={loggingIn}>
+            {loggingIn ? 'Signing in…' : 'Open archive'}
+          </button>
+          {loginError && (
+            <p role="alert" className="error">
+              {loginError}
+            </p>
+          )}
+        </form>
+      </main>
+    );
+  const navigation = [
+    { id: 'overview', label: 'Overview', icon: ChartNoAxesCombined },
+    { id: 'rankings', label: 'Rankings', icon: Library },
+    { id: 'activity', label: 'Activity', icon: History },
+    { id: 'data', label: 'Your data', icon: Database },
+  ];
+  const c = report.data?.coverage;
   return (
-    <div className="app-main">
-      <AnimatePresence mode="wait" initial={false}>
-        {!token ? (
-          <motion.div
-            key="login"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <Login onLogin={login} />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="content"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="w-full"
-          >
-            <AuthenticatedApp token={token} logout={logout} />
-          </motion.div>
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="/">
+          <AudioLines size={30} />
+          <span>
+            spoty<span className="accent">stats</span>
+          </span>
+        </a>
+        <div className="sidebar-caption">PERSONAL LISTENING ARCHIVE</div>
+        <nav aria-label="Main navigation">
+          {navigation.map((n) => (
+            <button
+              className={tab === n.id ? 'active' : ''}
+              aria-current={tab === n.id ? 'page' : undefined}
+              key={n.id}
+              onClick={() => {
+                setTab(n.id);
+                history.replaceState(null, '', '?tab=' + n.id);
+              }}
+            >
+              <n.icon size={19} />
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <span className="status-dot" /> Stored on your server
+          <p>
+            Statistics from your history.
+            <br />
+            No catalog enrichment required.
+          </p>
+          {session.data.password_required && (
+            <button
+              onClick={() => {
+                void api('/api/session', { method: 'DELETE' }).then(() => {
+                  client.clear();
+                  void session.refetch();
+                });
+              }}
+            >
+              <LogOut size={16} /> Sign out
+            </button>
+          )}
+        </div>
+      </aside>
+      <main className="main">
+        <header className="page-heading">
+          <div>
+            <span className="eyebrow">THE SOUNDTRACK YOU KEEP</span>
+            <h1>
+              {tab === 'data'
+                ? 'Your listening archive'
+                : tab === 'activity'
+                  ? 'Every recorded moment'
+                  : tab === 'rankings'
+                    ? 'The music you return to'
+                    : 'Your listening, in perspective'}
+            </h1>
+            <p>Measured history. Familiar favorites. Room for discovery.</p>
+          </div>
+          <span className="badge">Personal archive</span>
+        </header>
+        {tab !== 'data' && (
+          <>
+            <div className="filters">
+              <label>
+                Period
+                <select
+                  aria-label="Period"
+                  value={filters.range}
+                  onChange={(e) =>
+                    update('range', e.target.value as Filters['range'])
+                  }
+                >
+                  <option value="all">All recorded history</option>
+                  <option value="28d">28 days</option>
+                  <option value="6m">6 months</option>
+                  <option value="custom">Custom dates</option>
+                </select>
+              </label>
+              {filters.range !== 'all' && filters.range !== 'custom' && (
+                <label>
+                  Window ends
+                  <select
+                    aria-label="Window ends"
+                    value={filters.anchor}
+                    onChange={(e) =>
+                      update('anchor', e.target.value as Filters['anchor'])
+                    }
+                  >
+                    <option value="latest">Latest recorded day</option>
+                    <option value="today">Today</option>
+                  </select>
+                </label>
+              )}
+              {filters.range === 'custom' && (
+                <>
+                  <label>
+                    From
+                    <input
+                      type="date"
+                      value={filters.from}
+                      onChange={(e) => update('from', e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Through
+                    <input
+                      type="date"
+                      value={filters.to}
+                      onChange={(e) => update('to', e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              <label>
+                Content
+                <select
+                  aria-label="Content"
+                  value={filters.content}
+                  onChange={(e) =>
+                    update('content', e.target.value as Filters['content'])
+                  }
+                >
+                  <option value="music">Music</option>
+                  <option value="podcast">Podcasts</option>
+                  <option value="audiobook">Audiobooks</option>
+                  <option value="all">All content</option>
+                  <option value="unknown">Unidentified</option>
+                </select>
+              </label>
+              <label>
+                Count
+                <select
+                  aria-label="Count"
+                  value={filters.minimum_ms}
+                  onChange={(e) => update('minimum_ms', Number(e.target.value))}
+                >
+                  <option value={0}>Every event</option>
+                  <option value={30000}>Measured listens ≥30s</option>
+                </select>
+              </label>
+              <label>
+                Timezone
+                <select
+                  aria-label="Timezone"
+                  value={filters.timezone}
+                  onChange={(e) => update('timezone', e.target.value)}
+                >
+                  {[
+                    ...new Set([
+                      'UTC',
+                      defaults.timezone,
+                      ...Intl.supportedValuesOf('timeZone'),
+                    ]),
+                  ].map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {c && (
+              <div className="coverage-banner">
+                <span className="status-dot" />
+                <div>
+                  {c.last ? (
+                    <>
+                      Archive records span{' '}
+                      <strong>{c.first?.slice(0, 10)}</strong> to{' '}
+                      <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+                      {report.data?.period.from && (
+                        <>
+                          Selected window: {report.data.period.from} through{' '}
+                          {report.data.period.to}.{' '}
+                        </>
+                      )}
+                      Coverage may contain gaps.
+                    </>
+                  ) : (
+                    'Your archive is empty. Import history to get started.'
+                  )}
+                  {c.review > 0 && (
+                    <>
+                      {' '}
+                      {c.review} ambiguous records are excluded pending
+                      reconciliation.
+                    </>
+                  )}
+                </div>
+                <button onClick={() => setTab('data')}>
+                  {c.last ? 'Manage data' : 'Import history'}
+                </button>
+              </div>
+            )}
+            {!customValid && (
+              <p role="alert" className="notice">
+                Choose a valid start and end date.
+              </p>
+            )}
+            {report.error && (
+              <p role="alert" className="error">
+                {report.error.message}{' '}
+                <button onClick={() => void report.refetch()}>Try again</button>
+              </p>
+            )}
+            {report.isPending && customValid && (
+              <div className="empty">Calculating your local statistics…</div>
+            )}
+            {report.data &&
+              customValid &&
+              (report.data.summary.events === 0 ? (
+                <section className="panel empty">
+                  <h2>No listening events in this selection</h2>
+                  <p>
+                    Choose all recorded history, end the window on your latest
+                    recorded day, or import a newer export.
+                  </p>
+                  <button onClick={() => setTab('data')}>Open your data</button>
+                </section>
+              ) : tab === 'overview' ? (
+                <Suspense fallback={<p className="empty">Loading charts…</p>}>
+                  <Overview report={report.data} />
+                </Suspense>
+              ) : tab === 'rankings' ? (
+                <Rankings report={report.data} query={query} />
+              ) : (
+                <Activity
+                  key={query}
+                  query={query}
+                  timezone={filters.timezone}
+                />
+              ))}
+          </>
         )}
-      </AnimatePresence>
+        {tab === 'data' && <Archive />}
+        <footer>
+          Listening time uses measured source durations. Unknown values stay
+          unknown. <span>Spoty Stats · self-hosted</span>
+        </footer>
+      </main>
     </div>
   );
 }
-
-export default App;

@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { Observation, CatalogItem, Ranking } from '../shared/types';
+import { api, number } from '../api';
+import { Artwork, SpotifyLink } from './Artwork';
+import { EntityDetails } from './EntityDetails';
+
+export function Activity({
+  query,
+  timezone,
+}: {
+  query: string;
+  timezone: string;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState(
+    new URLSearchParams(window.location.search).get('search') || '',
+  );
+  const [selected, setSelected] = useState<Ranking | null>(null);
+  const { data, error, isPending } = useQuery({
+    queryKey: ['activity', query, offset, search],
+    queryFn: () =>
+      api<{
+        total: number;
+        items: (Observation & { catalog?: CatalogItem | null })[];
+      }>(
+        `/api/history?${query}&offset=${offset}&limit=50&search=${encodeURIComponent(search)}`,
+      ),
+  });
+  const format = new Intl.DateTimeFormat(undefined, {
+    timeZone: timezone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  return (
+    <section className="panel">
+      <div className="section-heading">
+        <div>
+          <h2>Listening history</h2>
+          <p>
+            Original source timestamps in {timezone}. Exports report end time;
+            API timestamps are provisional.
+          </p>
+        </div>
+        <span className="badge">{data ? number(data.total) : '…'} events</span>
+      </div>
+      <label className="search">
+        Search history
+        <input
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setOffset(0);
+          }}
+          placeholder="Search artists, tracks and albums"
+        />
+      </label>
+      {error && (
+        <p role="alert" className="error">
+          {error.message}
+        </p>
+      )}
+      {isPending ? (
+        <p className="empty">Loading history…</p>
+      ) : (
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>What you listened to</th>
+                <th>Time listened</th>
+                <th>Evidence</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data?.items.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    {format.format(row.occurred_at)}
+                    <span className="subtext">
+                      {row.timestamp_kind === 'end' ? 'Ended' : 'Reported'} ·{' '}
+                      {row.precision} precision
+                    </span>
+                  </td>
+                  <td>
+                    <div className="catalog-cell">
+                      <Artwork item={row.catalog} name={row.title} />
+                      <div>
+                        <button
+                          className="name-button"
+                          onClick={() =>
+                            setSelected({
+                              key:
+                                row.uri ||
+                                `local:${row.content_type}:${row.artist.normalize('NFC').trim().toLowerCase()}:${row.title.normalize('NFC').trim().toLowerCase()}`,
+                              name: row.title,
+                              artist: row.artist,
+                              uri: row.uri,
+                              count: 1,
+                              measured_ms: row.ms_played ?? 0,
+                              measured_events: Number(row.ms_played !== null),
+                              first_observed: new Date(
+                                row.occurred_at,
+                              ).toISOString(),
+                              catalog: row.catalog,
+                            })
+                          }
+                        >
+                          {row.title}
+                        </button>
+                        <span className="subtext">
+                          {row.artist}
+                          {row.album ? ' · ' + row.album : ''}
+                        </span>
+                        <SpotifyLink item={row.catalog} uri={row.uri} />
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    {row.ms_played === null
+                      ? 'Unknown'
+                      : (row.ms_played / 60000).toFixed(2) + ' min'}
+                    <span className="subtext">
+                      {row.skipped === null
+                        ? 'Skip unknown'
+                        : row.skipped
+                          ? 'Reported skipped'
+                          : 'Not reported skipped'}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="badge">{row.source}</span>
+                    <span className="subtext">{row.content_type}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && !data.total && (
+        <p className="empty">No events match these filters.</p>
+      )}
+      <div className="pagination">
+        <button
+          disabled={offset === 0}
+          onClick={() => setOffset(Math.max(0, offset - 50))}
+        >
+          Previous
+        </button>
+        <span>
+          {data?.total
+            ? `${offset + 1}–${Math.min(offset + 50, data.total)} of ${number(data.total)}`
+            : '0 results'}
+        </span>
+        <button
+          disabled={!data || offset + 50 >= data.total}
+          onClick={() => setOffset(offset + 50)}
+        >
+          Next
+        </button>
+      </div>
+      {selected && (
+        <EntityDetails
+          kind="track"
+          item={selected}
+          query={query}
+          timezone={timezone}
+          close={() => setSelected(null)}
+        />
+      )}
+    </section>
+  );
+}

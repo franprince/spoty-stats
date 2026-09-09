@@ -1,0 +1,131 @@
+export type Source = 'extended' | 'standard' | 'recent';
+export type ContentType = 'music' | 'podcast' | 'audiobook' | 'unknown';
+export interface Observation {
+  id: string;
+  source: Source;
+  content_type: ContentType;
+  occurred_at: number;
+  timestamp_kind: 'end' | 'reported';
+  precision: 'minute' | 'second' | 'millisecond';
+  title: string;
+  artist: string;
+  album: string | null;
+  uri: string | null;
+  ms_played: number | null;
+  track_duration_ms: number | null;
+  skipped: number | null;
+  reason_end: string | null;
+  match_key: string;
+  identity_key: string;
+  occurrence: number;
+  raw_json: string;
+}
+export interface ImportResult {
+  name: string;
+  source: Source | 'backup';
+  records: number;
+  inserted: number;
+  rejected: number;
+  already_imported: boolean;
+  catalog_inserted?: number;
+}
+export interface Filters {
+  timezone: string;
+  range: 'all' | '28d' | '6m' | 'custom';
+  anchor: 'latest' | 'today';
+  from: string;
+  to: string;
+  content: 'all' | ContentType;
+  minimum_ms: number;
+}
+export interface Ranking {
+  key: string;
+  name: string;
+  artist: string;
+  uri: string | null;
+  count: number;
+  measured_ms: number;
+  measured_events: number;
+  first_observed: string;
+  catalog?: CatalogItem | null;
+}
+export type CatalogKind = 'track' | 'artist' | 'album';
+export type CatalogSource =
+  'legacy-cache' | 'spotify-oembed' | 'spotify-api' | 'recent-api';
+export interface CatalogField {
+  source: CatalogSource;
+  fetched_at: string | null;
+  status: 'supplied' | 'absent' | 'stale';
+}
+export interface CatalogItem {
+  kind: CatalogKind;
+  id: string;
+  name: string;
+  artist: string;
+  album: string | null;
+  album_id: string | null;
+  image: string | null;
+  genres: string[];
+  release_date: string | null;
+  source: CatalogSource;
+  recovered_at: string;
+  fetched_at?: string;
+  artists?: { id: string; name: string }[];
+  release_date_precision?: string | null;
+  duration_ms?: number | null;
+  isrc?: string | null;
+  fields?: Record<string, CatalogField>;
+  overrides?: { image?: string | null };
+}
+export interface EntityDetails {
+  candidates?: CatalogItem[];
+  association?: { track_id: string; selected_at: string } | null;
+  kind: CatalogKind;
+  key: string;
+  name: string;
+  artist: string;
+  catalog: CatalogItem | null;
+  events: number;
+  measured_ms: number;
+  measured_events: number;
+  first: string;
+  last: string;
+  tracks: Ranking[];
+  albums: Ranking[];
+}
+export interface Coverage {
+  first: string | null;
+  last: string | null;
+  observations: number;
+  effective: number;
+  sources: { source: Source; count: number; first: string; last: string }[];
+  reconciled: number;
+  review: number;
+  rejected: number;
+  revision: number;
+}
+export interface Report {
+  filters: Filters;
+  period: { from: string | null; to: string | null };
+  coverage: Coverage;
+  summary: {
+    events: number;
+    measured_ms: number;
+    measured_events: number;
+    estimated_ms: number;
+    estimated_events: number;
+    known_skips: number;
+    skipped: number;
+    unique_tracks: number;
+    unique_artists: number;
+    active_days: number;
+    longest_observed_streak: number;
+    first_observed_artists: number;
+  };
+  tracks: Ranking[];
+  artists: Ranking[];
+  albums: Ranking[];
+  daily: { date: string; count: number; measured_ms: number }[];
+  hours: { hour: number; count: number }[];
+  weekly: { week: string; title: string; artist: string; count: number }[];
+}

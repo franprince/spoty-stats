@@ -1,0 +1,383 @@
+import { afterEach, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../../src/server/database';
+import {
+  createCatalog,
+  importLegacyCatalog,
+  restoreCatalog,
+  safeImage,
+  exportCatalog,
+} from '../../src/server/catalog';
+import { importHistory, exportBackup } from '../../src/server/importer';
+import {
+  createAnalytics,
+  parseFilters,
+  getCoverage,
+} from '../../src/server/analytics';
+import { createApp } from '../../src/server/http';
+import type { CatalogItem } from '../../src/shared/types';
+
+const dbs: Database[] = [];
+const dirs: string[] = [];
+const memory = () => {
+  const db = openDatabase(':memory:');
+  dbs.push(db);
+  return db;
+};
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+const id = 'a'.repeat(22);
+const albumId = 'b'.repeat(22);
+const artistId = 'c'.repeat(22);
+const image = 'https://i.scdn.co/image/abc123';
+const cached = (
+  kind: CatalogItem['kind'] = 'track',
+  overrides: Partial<CatalogItem> = {},
+): CatalogItem => ({
+  kind,
+  id: kind === 'track' ? id : kind === 'album' ? albumId : artistId,
+  name: kind === 'track' ? 'Song' : kind === 'album' ? 'Album' : 'Artist',
+  artist: 'Artist',
+  album: 'Album',
+  album_id: albumId,
+  image,
+  genres: [],
+  release_date: null,
+  source: 'legacy-cache',
+  recovered_at: '2026-09-08T12:00:00Z',
+  ...overrides,
+});
+const event = (
+  day = '2026-01-01',
+  name = 'Song',
+  artist = 'Artist',
+  ms = 60000,
+) => ({
+  ts: day + 'T12:00:00Z',
+  ms_played: ms,
+  master_metadata_track_name: name,
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
+});
+
+test('legacy catalog recovery is read-only and idempotent, and does not change history or cached statistics', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spoty-catalog-'));
+  dirs.push(dir);
+  const path = join(dir, 'legacy.db');
+  const legacy = new Database(path);
+  legacy.exec(
+    'CREATE TABLE tracks (id,name,artist_names,album_name,album_id,album_image,release_date); CREATE TABLE artists (id,name,image,genres); CREATE TABLE user_settings (secret); INSERT INTO user_settings VALUES ("must-not-copy");',
+  );
+  legacy
+    .query('INSERT INTO tracks VALUES (?,?,?,?,?,?,?)')
+    .run(id, 'Song', 'Artist', 'Album', albumId, image, null);
+  legacy
+    .query('INSERT INTO artists VALUES (?,?,?,?)')
+    .run(artistId, 'Artist', image, '["rock"]');
+  legacy.close();
+  const bytes = readFileSync(path);
+  const db = memory();
+  importHistory(db, 'history.json', [event()]);
+  const analytics = createAnalytics(db);
+  const filters = parseFilters(new URLSearchParams());
+  const before = JSON.stringify(analytics.report(filters));
+  const resolver = createCatalog(db);
+  expect(resolver.find('artist', 'Artist', 'Artist')).toBeNull();
+  expect(importLegacyCatalog(db, path).inserted).toBe(3);
+  expect(importLegacyCatalog(db, path).inserted).toBe(0);
+  expect(readFileSync(path).equals(bytes)).toBe(true);
+  expect(JSON.stringify(analytics.report(filters))).toBe(before);
+  expect(resolver.find('artist', 'Artist', 'Artist')?.genres).toEqual(['rock']);
+  expect(resolver.find('album', 'Album', 'Artist')?.image).toBe(image);
+  expect(JSON.stringify(exportBackup(db))).not.toContain('must-not-copy');
+});
+
+test('metadata uses exact IDs or unique names, refusing ambiguous editions and unsafe images', () => {
+  const db = memory();
+  restoreCatalog(db, [cached(), cached('artist'), cached('album')]);
+  const resolver = createCatalog(db);
+  expect(
+    resolver.find(
+      'track',
+      'Changed title',
+      'Different credit',
+      `spotify:track:${id}`,
+    )?.id,
+  ).toBe(id);
+  expect(
+    resolver.find('track', 'Song', 'Artist', `spotify:track:${'z'.repeat(22)}`),
+  ).toBeNull();
+  expect(resolver.find('track', ' song ', 'ARTIST')?.id).toBe(id);
+  expect(
+    resolver.find('track', 'Song', 'Artist', 'local:podcast:artist:song'),
+  ).toBeNull();
+  expect(
+    resolver.find('track', 'Song', 'Artist', 'local:music:artist:song')?.id,
+  ).toBe(id);
+  restoreCatalog(db, [
+    cached('track', { id: 'd'.repeat(22), album_id: 'e'.repeat(22) }),
+    cached('album', { id: 'e'.repeat(22) }),
+    cached('artist', { id: 'f'.repeat(22) }),
+  ]);
+  expect(resolver.find('track', 'Song', 'Artist')).toBeNull();
+  expect(resolver.find('album', 'Album', 'Artist')).toBeNull();
+  expect(resolver.find('artist', 'Artist', 'Artist')).toBeNull();
+  for (const url of [
+    'javascript:alert(1)',
+    'https://i.scdn.co.evil.test/image/abc',
+    'http://i.scdn.co/image/abc',
+    'https://user:secret@i.scdn.co/image/abc',
+    'https://127.0.0.1/image/abc',
+    'https://i.scdn.co:123/image/abc',
+  ])
+    expect(safeImage(url)).toBeNull();
+  expect(safeImage(image)).toBe(image);
+});
+
+test('catalog survives portable backups, old backups remain compatible, and invalid catalog rolls back everything', () => {
+  const source = memory();
+  importHistory(source, 'history.json', [event()]);
+  restoreCatalog(source, [cached(), cached('artist'), cached('album')]);
+  const backup = exportBackup(source);
+  const target = memory();
+  expect(importHistory(target, 'backup.json', backup).catalog_inserted).toBe(3);
+  expect(exportCatalog(target)).toEqual(exportCatalog(source));
+  expect(importHistory(target, 'again.json', backup).already_imported).toBe(
+    true,
+  );
+  const old = memory();
+  const oldBackup = { ...backup, catalog: undefined };
+  importHistory(old, 'old.json', oldBackup);
+  expect(getCoverage(old).effective).toBe(1);
+  const added = importHistory(old, 'new.json', backup);
+  expect(added.inserted).toBe(0);
+  expect(added.catalog_inserted).toBe(3);
+  expect(added.already_imported).toBe(false);
+  const broken = memory();
+  expect(() =>
+    importHistory(broken, 'broken.json', {
+      ...backup,
+      catalog: [{ ...cached(), id: 'bad' }],
+    }),
+  ).toThrow('Invalid catalog');
+  expect(getCoverage(broken).observations).toBe(0);
+  expect(exportCatalog(broken)).toEqual([]);
+});
+
+test('entity details use full filtered history even when tracks are outside the global top 100', () => {
+  const db = memory();
+  const unrelated = Array.from({ length: 110 }, (_, i) =>
+    event('2026-01-01', `Other${i}`, 'Other artist', 100000),
+  );
+  importHistory(db, 'history.json', [
+    ...unrelated,
+    event(),
+    event('2026-02-01', 'Song', 'Artist', 90000),
+  ]);
+  const analytics = createAnalytics(db);
+  const filters = parseFilters(
+    new URLSearchParams('range=custom&from=2026-01-01&to=2026-01-31'),
+  );
+  expect(analytics.report(filters).tracks.some((t) => t.name === 'Song')).toBe(
+    false,
+  );
+  const detail = analytics.details(filters, 'artist', 'artist');
+  expect(detail?.events).toBe(1);
+  expect(detail?.measured_ms).toBe(60000);
+  expect(detail?.tracks[0].name).toBe('Song');
+  expect(detail?.albums[0].name).toBe('Album');
+  expect(analytics.details(filters, 'album', 'artist:album')?.events).toBe(1);
+  expect(analytics.details(filters, 'artist', 'missing')).toBeNull();
+});
+
+test('HTTP metadata and details are protected, and catalog changes appear without invalidating listening statistics', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [event()]);
+  const base = 'http://127.0.0.1:3005';
+  const app = createApp(db, { publicUrl: base });
+  const request = (path: string) => app.handle(new Request(base + path));
+  const first = await (await request('/api/report')).json();
+  expect(first.tracks[0].catalog).toBeNull();
+  restoreCatalog(db, [cached(), cached('artist'), cached('album')]);
+  const second = await (await request('/api/report')).json();
+  expect(second.summary).toEqual(first.summary);
+  expect(second.coverage).toEqual(first.coverage);
+  expect(second.tracks[0].catalog.image).toBe(image);
+  const detail = await (
+    await request('/api/entity?kind=artist&key=artist')
+  ).json();
+  expect(detail.catalog.id).toBe(artistId);
+  expect(detail.tracks[0].catalog.id).toBe(id);
+  expect((await request('/api/entity?kind=invalid&key=artist')).status).toBe(
+    400,
+  );
+  expect((await request('/api/entity?kind=artist&key=missing')).status).toBe(
+    404,
+  );
+  const protectedApp = createApp(db, {
+    publicUrl: base,
+    password: 'local-password',
+  });
+  expect(
+    (
+      await protectedApp.handle(
+        new Request(base + '/api/entity?kind=artist&key=artist'),
+      )
+    ).status,
+  ).toBe(401);
+});
+
+test('manual display editions are reversible, preserve URI identities and history, and survive backups', () => {
+  const db = memory();
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-01-01 12:00',
+      trackName: 'Song',
+      artistName: 'Artist',
+      msPlayed: 1234,
+    },
+  ]);
+  importHistory(db, 'extended.json', [event('2026-02-01')]);
+  const second = 'z'.repeat(22);
+  restoreCatalog(db, [
+    cached(),
+    cached('track', { id: second, album: 'Single' }),
+    cached('track', { id: 'x'.repeat(22), name: 'Other' }),
+  ]);
+  const catalog = createCatalog(db);
+  const before = exportBackup(db);
+  const coverage = getCoverage(db);
+  expect(catalog.find('track', 'Song', 'Artist')).toBeNull();
+  expect(
+    catalog
+      .candidates(' SONG ', 'artist')
+      .map((c) => c.id)
+      .sort(),
+  ).toEqual([id, second].sort());
+  expect(() => catalog.select('Song', 'Artist', 'x'.repeat(22))).toThrow();
+  catalog.select('Song', 'Artist', second);
+  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+  expect(
+    catalog.find('track', 'Song', 'Artist', 'spotify:track:' + id)?.id,
+  ).toBe(id);
+  expect(
+    catalog.decorate('track', [
+      {
+        key: 'local:music:artist:song',
+        name: 'Song',
+        artist: 'Artist',
+        uri: null,
+        count: 1,
+        measured_ms: 1234,
+        measured_events: 1,
+        first_observed: '2026-01-01',
+      },
+    ])[0].catalog?.id,
+  ).toBe(second);
+  const backup = exportBackup(db);
+  expect(backup.version).toBe(4);
+  const restored = memory();
+  importHistory(restored, 'backup.json', backup);
+  expect(createCatalog(restored).association('Song', 'Artist')?.track_id).toBe(
+    second,
+  );
+  expect(exportBackup(restored).associations).toEqual(backup.associations);
+  expect(
+    importHistory(restored, 'backup-again.json', backup).already_imported,
+  ).toBe(true);
+  catalog.select('Song', 'Artist', id);
+  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(id);
+  catalog.select('Song', 'Artist', undefined, true);
+  expect(catalog.find('track', 'Song', 'Artist')).toBeNull();
+  expect(catalog.association('Song', 'Artist')).toBeNull();
+  expect(exportBackup(db).observations).toEqual(before.observations);
+  expect(getCoverage(db)).toEqual(coverage);
+  const invalid = memory();
+  expect(() =>
+    importHistory(invalid, 'bad.json', {
+      ...backup,
+      associations: [
+        {
+          name: 'Song',
+          artist: 'Artist',
+          track_id: 'q'.repeat(22),
+          selected_at: new Date().toISOString(),
+        },
+      ],
+    }),
+  ).toThrow();
+  expect(getCoverage(invalid).observations).toBe(0);
+  expect(exportCatalog(invalid)).toEqual([]);
+  const old = memory();
+  const { associations: _associations, ...v3 } = backup;
+  void _associations;
+  importHistory(old, 'v3.json', { ...v3, version: 3 });
+  expect(createCatalog(old).association('Song', 'Artist')).toBeNull();
+});
+
+test('edition candidate responses and association writes use existing HTTP protection', async () => {
+  const db = memory();
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-01-01 12:00',
+      trackName: 'Song',
+      artistName: 'Artist',
+      msPlayed: 1234,
+    },
+  ]);
+  restoreCatalog(db, [
+    cached(),
+    cached('track', { id: 'z'.repeat(22), album: 'Single' }),
+  ]);
+  const base = 'http://127.0.0.1:3001';
+  const app = createApp(db, { publicUrl: base });
+  const detail = await (
+    await app.handle(
+      new Request(
+        base + '/api/entity?kind=track&key=local%3Amusic%3Aartist%3Asong',
+      ),
+    )
+  ).json();
+  expect(detail.candidates).toHaveLength(2);
+  expect(detail.association).toBeNull();
+  const request = (origin: string) =>
+    new Request(base + '/api/metadata/association', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Song', artist: 'Artist', id }),
+    });
+  expect((await app.handle(request('https://evil.test'))).status).toBe(403);
+  expect((await app.handle(request(base))).status).toBe(200);
+  const locked = createApp(db, { publicUrl: base, password: 'secret' });
+  expect((await locked.handle(request(base))).status).toBe(401);
+});
+
+test('Unicode compatibility variants are candidates only; source identities and automatic matching stay unchanged', () => {
+  const db = memory();
+  restoreCatalog(db, [
+    cached('track', {
+      name: 'サファイア!',
+      artist: '植田真梨恵',
+      album: '心/S/サ',
+    }),
+  ]);
+  const catalog = createCatalog(db);
+  expect(
+    catalog.candidates('サファイア！', '植田真梨恵').map((c) => c.id),
+  ).toEqual([id]);
+  expect(catalog.find('track', 'サファイア！', '植田真梨恵')).toBeNull();
+  expect(catalog.candidates('サファイア！ (Live)', '植田真梨恵')).toEqual([]);
+  expect(catalog.candidates('サファイア！', 'Other artist')).toEqual([]);
+  catalog.select('サファイア！', '植田真梨恵', id);
+  expect(catalog.find('track', 'サファイア！', '植田真梨恵')?.id).toBe(id);
+  expect(catalog.association('サファイア!', '植田真梨恵')).toBeNull();
+  catalog.select('サファイア！', '植田真梨恵', undefined, true);
+  expect(catalog.find('track', 'サファイア！', '植田真梨恵')).toBeNull();
+});

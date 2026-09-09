@@ -1,58 +1,133 @@
-# Spoty Stats 🎵
+# Spoty Stats
 
-Spoty Stats is a powerful, self-hosted web application that provides deep insights into your Spotify listening history. Unlike standard Spotify Wrapped, it maintains a persistent local database, allowing you to track your habits over years with zero data loss.
+A personal, self-hosted listening archive. Import Spotify history, keep every source record, and calculate statistics locally with React, Bun and SQLite. Spotify authentication and catalog enrichment are not required.
 
-## 🚀 Features
+## Run locally
 
-- **Full Playback History**: Persistent tracking that goes beyond Spotify's 50-item limit.
-- **Advanced Dashboard**: Real-time stats for top tracks, artists, and recent activity.
-- **Artist Deep Dives**: Locally calculated play counts, total listening time, and genre discovery.
-- **Data Portability**: Built-in JSON Export and Import for easy backups and migrations.
-- **Privacy First**: Secure local storage with an SQLite database and Spotify token-based authentication.
-- **Developer Friendly**: Real-time DB query logging and performance monitoring.
+Requires Bun (tested with 1.3.5).
 
-## 🛠️ Tech Stack
-
-- **Frontend**: React 19, TypeScript, Vite, Vanilla CSS.
-- **Backend**: Bun (High-performance JS runtime).
-- **Database**: SQLite (via `bun:sqlite`).
-- **Telemetry**: Playwright (for metadata scraping) and custom query logging.
-- **Deployment**: Zero-config VPS deployment via `coolify-adapter`.
-
-## ⚙️ Setup & Development
-
-### Prerequisites
-- [Bun](https://bun.sh) installed.
-- A Spotify Developer Application for Client ID/Secret.
-
-### Installation
-```bash
+```sh
 bun install
-```
-
-### Environment Variables
-Create a `.env` file:
-```env
-VITE_SPOTIFY_CLIENT_ID=your_client_id
-VITE_SPOTIFY_CLIENT_SECRET=your_client_secret
-DB_PATH=data/spoty.db
-```
-
-### Running Locally
-```bash
-# Start development server (frontend + backend proxy)
-bun run dev
-```
-
-### Production Build
-```bash
 bun run build
 bun run server
 ```
 
-## 🔐 Security
+Open http://127.0.0.1:3005. The default database is `data/listening.db`; old databases are never used as the active archive or modified. Explicit catalog recovery opens the selected legacy database read-only.
 
-All API endpoints are protected by a Spotify Token Verification layer. Only users with a valid Spotify session and the correct permissions can access the underlying data.
+For development, run `bun run server:dev` and `bun run dev` in separate terminals, then open http://127.0.0.1:5173. Production serves the built frontend and API from one Bun process. Fonts and statistics work offline. Saved artwork URLs load directly from Spotify's image CDN when online and fall back to placeholders when unavailable.
 
----
-Built with ❤️ by [franprince](https://github.com/franprince)
+## Import your history
+
+Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3/v4 archive backups are supported. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
+
+You can also import local files or folders from the command line:
+
+```sh
+bun run import:history /path/to/extended-history data/all-data
+```
+
+Folder imports read only files named `Streaming_History_*.json` or `StreamingHistory_*.json`; account, payment, library and playlist files are unnecessary. Single JSON files can also be passed. Original source files are never modified.
+
+- **Extended history:** retains timestamps, actual milliseconds played, Spotify URIs, credited names, album names, skip flags, end reasons, and every original field.
+- **Standard history:** retains names, actual milliseconds played and minute-precision end timestamps. Missing URIs, album names and skip information remain unknown.
+- **Repeated imports:** normalized file fingerprints and observation identities prevent double counting. Identical repeated records within an export retain their multiplicity. With no source event IDs, identical observations repeated across different files are treated as overlap; the source rows remain archived.
+- **Source preservation:** every row is retained in `source_records`, including raw variants and rejected records. Malformed observations are excluded from reports with an explanation. Original raw fields can include sensitive information supplied by Spotify; they stay in your local database and downloaded backups.
+
+Standard and extended records reconcile one-to-one on content type, normalized credited names, UTC end minute and measured duration. Exact matches use the extended record. Same-name/minute observations with conflicting duration or multiplicity remain stored for review but are excluded from reports. Unmatched standard records remain available, including records filling holes in an older extended export. Import order does not change this policy.
+
+The interface lists ambiguous and rejected records. It does not guess replacements or modify raw records. Import a fresh extended export to improve coverage and resolve source ambiguity.
+
+## What the statistics mean
+
+- **Listening events** count every retained record, including partial and zero-duration events. A reversible filter limits reports to known listens of at least 30 seconds.
+- **Measured listening** sums actual `ms_played`/`msPlayed`. Track length is separate and never substituted into measured totals.
+- **Reported skip rate** uses only records with an explicit skip flag. A short listen does not automatically mean a skip.
+- **Artist rankings** use the credited artist name provided by each source. They do not infer all collaborators. Track identities use Spotify URIs when present and source names otherwise; unresolved names may represent multiple editions.
+- **Album rankings** cover records with album names; standard exports do not supply them.
+- **First observed artists** means first in the available archive, not necessarily first ever heard.
+- **Observed streaks and active days** reflect available records. No-data days may be collection gaps.
+- **Time charts** bucket events and their measured durations by the source timestamp, rather than reconstructing exact wall-clock sessions. Exports report end timestamps; API timestamps are labeled as reported.
+- **Date filters** use IANA timezones, including daylight-saving changes. Relative windows can end at the latest recorded day, making old exports useful, or at today. Custom dates are inclusive.
+
+The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
+
+## Artist and album artwork and details
+
+Open a track name in **Activity**, or a track, artist or album name in **Rankings** to see its listening statistics for the current filters, recorded tracks and albums, and saved catalog data. Detail lists rank up to 50 items within the selected entity, independently of the global top 100. Artist albums describe your recorded history, not a complete discography. Rankings and activity display saved artwork where available.
+
+Recover the catalog from an earlier Spoty Stats database with:
+
+```sh
+bun src/server/index.ts --import-catalog data/spoty.db.bak
+```
+
+This command reads only selected fields from `tracks` and `artists`. It imports names, album IDs, artwork URLs, artist genres and release dates when saved. It does not read account/session tables, copy old listening events, alter source files, or call Spotify. Repeated recovery fills missing legacy fields and trustworthy single-artist ID relationships without replacing richer provider values. Unchanged records are skipped. Original fetch dates were not retained by the old cache, so the UI labels this information as potentially outdated. Popularity and follower counts are not presented as current metrics.
+
+Catalog matches use a track's exact Spotify URI; observations without a URI may use unique normalized names. Artists require a unique cached name; albums require a unique cached album ID associated with the credited artist and album name. Ambiguous names and editions stay unmatched. Catalog data never fills or rewrites observation fields, merges track identities, or changes album ranking coverage. Completion is optional and described below; unavailable or ambiguous fields remain explicit.
+
+Artwork is displayed without cropping, attributed to Spotify and linked to the corresponding Spotify entity, following the [Spotify design guidance](https://developer.spotify.com/documentation/design). Backups preserve catalog fields and URLs, not image bytes. The previous cache is incomplete, so restoring it cannot supply images for every artist or album.
+
+## Complete metadata
+
+Open an entity detail view and choose **Load artwork / Spotify player**. A known Spotify ID is required. The server requests Spotify’s documented public oEmbed endpoint and stores its thumbnail with field provenance; the player loads only after your action and does not autoplay. Existing artwork can open the player without another lookup. An Open Spotify link is available from a known track URI even when catalog data is missing. Spotify controls playback availability.
+
+Choose **Fetch missing details** to request that exact track, artist or album through your configured Spotify connection. Track responses also populate embedded album information and artist references. Missing artist records are queued once; enable completion in Your data to process those dependencies. Recent-history sync passively saves catalog fields it already receives. Catalog values never replace measured listening duration, reassign plays or merge history identities. A response returning a different ID is held for review.
+
+Under **Refresh or correct artwork**, refresh a lookup or save a supported Spotify image URL as a manual override. An empty override hides artwork. Remove the override to return to the provider value. Field provenance distinguishes supplied, absent and stale values. An absent field does not erase a previously supplied value. Supported image hosts are `i.scdn.co`, `image-cdn-fa.spotifycdn.com` and `image-cdn-ak.spotifycdn.com`; unsupported URLs produce an error rather than silently appearing complete.
+
+In **Your data → Complete missing metadata**, connect Spotify and choose **Queue next 100 tracks**. Selection prioritizes missing artwork, then play count, and skips already queued or recently completed entries. Queue another set to advance through the remaining backlog. One Bun worker processes jobs sequentially. The default daily catalog budget is 50 requests (UTC), configurable from 1 to 500; retries and dependent artist/album requests count. This application limit is not a Spotify quota guarantee. Public oEmbed lookups have a separate 100-request daily cap and are never traversed automatically as a catalog backlog.
+
+The worker preserves jobs and budgets across server restarts and recovers expired leases. Ordinary 429 responses pause for Retry-After; `QUOTA_EXCEEDED` pauses until you explicitly resume after the cooldown. Authorization/access failures also require a reconnect or explicit resume. Missing entities are negatively cached for 30 days. Successful lookups are reused for 90 days; an explicit refresh can check again, still respecting budgets and provider cooldowns. Transient failures have bounded retries and delayed eligibility. No archive-wide periodic refresh is scheduled. Pause stops background processing after the current request; explicit detail actions remain available.
+
+**Pause history polling** and metadata completion are independent controls. Both share one serialized Spotify transport, coalesced token refresh and provider cooldown. Metadata jobs yield while history sync is running. Your archive remains usable when either integration is paused or disconnected.
+
+## Optional Spotify collection
+
+Importing an export is the primary history source. The public Spotify API cannot supply guaranteed lifetime backfill or actual time listened. Optional polling provides provisional recent observations only.
+
+Set `SPOTIFY_CLIENT_ID` and `PUBLIC_URL`, then register the exact callback URL `${PUBLIC_URL}/api/spotify/callback` in your Spotify app. In **Your data**, choose **Connect Spotify**. OAuth uses PKCE and only the `user-read-recently-played` scope. No client secret or playlist permissions are needed.
+
+The server retains refresh credentials in its private SQLite file, outside browser state and application JSON backups. Disconnect removes the credentials and stops collection; it retains collected observations. A restored archive needs a new Spotify connection. Use filesystem encryption if you need encryption at rest.
+
+Polling defaults to 15 minutes (minimum configurable interval: 5 minutes). A single job uses overlap windows and bounded pagination. All requests share bounded transient retries and a persistent cooldown for 429 responses, including `QUOTA_EXCEEDED`. No fixed polling interval guarantees complete capture or a particular quota allowance. Restarts, expired authorization, server downtime and API limits can leave gaps.
+
+When an export is imported, provisional API observations within that file's observed interval for the same content type are superseded in reports. Raw observations remain stored. This is an explicit source-precedence policy, not proof the export contains every event. Potential collection gaps are reported, not repaired through catalog metadata.
+
+Spotify's [Developer Policy](https://developer.spotify.com/policy) contains a broad restriction on derived listenership and usage statistics. Evaluate that restriction before enabling API-based collection; personal deployment alone does not establish permission. The offline archive is independent of the Spotify API.
+
+## Hosting and privacy
+
+Copy `.env.example` to `.env` and configure it for your deployment. Defaults bind to loopback. Binding to a network interface or configuring a public hostname requires `APP_PASSWORD`.
+
+```env
+HOST=0.0.0.0
+PORT=3005
+PUBLIC_URL=https://your-private-host.example
+APP_PASSWORD=your-long-private-password
+DB_PATH=/persistent/spotystats/listening.db
+```
+
+Place the server behind HTTPS and mount its data directory on persistent storage. `PUBLIC_URL` must match the browser origin. Sessions use HttpOnly, SameSite cookies and Secure cookies for HTTPS. No CORS wildcard or Spotify-token authentication fallback exists. All archive API routes require the local session when a password is configured. Sessions expire after seven days and are cleared by a server restart. There is no destructive reset endpoint.
+
+## Backup and recovery
+
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 4 to preserve catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations; use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+
+The JSON request limit is 512 MiB. For larger backups, use the local CLI. For filesystem backups of a running SQLite database, use SQLite's backup operation rather than copying only the `.db` file while WAL writes are active.
+
+The September 2026 refactor retains the original implementation under `legacy/`. Those scripts and tests are obsolete and some are destructive. Do not run them. A preserved history backup is at `data/backups/2026-09-08-legacy-history.db`; the original databases and exports remain untouched. The new archive was populated from the available raw exports, not from the old filtered database.
+
+## Verification
+
+```sh
+bun run test       # Bun server tests + Vitest component tests
+bun run lint
+bun run build
+```
+
+Server tests use in-memory databases or unique temporary directories and mock Spotify requests. `bunfig.toml` keeps default Bun test discovery inside the active server tests. Vitest discovers only the active UI tests. Persistent databases under the repository are rejected in test mode. The legacy source and tests are excluded from the active build and lint.
+
+See [the refactor specification](specs/2026-09-08-lossless-history/spec.md) and [verification record](specs/2026-09-08-lossless-history/tasks.md).
+
+
+For a name-only track with several saved editions, open its details and use **Choose a display edition → Use this edition**. Candidates show album, artwork and Spotify ID. This choice supplies display metadata and enables the player/catalog controls; it does not prove which edition was played or merge plays with Spotify-ID entries. Change the edition or use **Remove display association** at any time. The chooser uses your local catalog and requires no Spotify connection. Full catalog requests still require connection.

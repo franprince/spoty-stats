@@ -34,3 +34,5 @@ data/*
 .env*
 !.env.example
 temp_data
+**/__pycache__/
+*.tsbuildinfo

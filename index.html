@@ -2,9 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#0d1510" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#f7f8fa" />
+    <script>
+      // Apply the saved choice before styles and React load, including on sign-in.
+      try {
+        const theme =
+          localStorage.getItem('spotystats-theme') === 'dark'
+            ? 'dark'
+            : 'light';
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === 'dark' ? '#171b24' : '#f7f8fa';
+      } catch {
+        document.documentElement.dataset.theme = 'light';
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Your personal listening archive: measured history, familiar favorites, and room for discovery." />
+    <meta
+      name="description"
+      content="Your personal listening archive: measured history, familiar favorites, and room for discovery."
+    />
     <title>Spoty Stats — Your listening archive</title>
   </head>
   <body>

@@ -16,7 +16,7 @@ export function Artwork({
   const [failed, setFailed] = useState<string | null>(null);
   const image = item?.image;
   const attempt = `${image}:${item?.fetched_at || item?.recovered_at || ''}`;
-  const className = `artwork${large ? ' artwork-large' : ''}`;
+  const className = `artwork${artist ? ' artwork-artist' : ''}${large ? ' artwork-large' : ''}`;
   if (!image || failed === attempt)
     return (
       <span

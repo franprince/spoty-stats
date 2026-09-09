@@ -99,9 +99,9 @@ export function Archive() {
   }
   const c = data?.coverage;
   return (
-    <>
+    <div className="archive-layout">
       {isPending && <p role="status">Loading archive details…</p>}
-      <section className="panel import-panel">
+      <section className="panel import-panel archive-wide">
         <span className="eyebrow">YOUR DATA, KEPT INTACT</span>
         <h2>Add your listening history</h2>
         <p>
@@ -159,7 +159,7 @@ export function Archive() {
         )}
       </section>
       {c && (
-        <section className="panel">
+        <section className="panel archive-wide">
           <h2>Archive coverage</h2>
           <p>
             These dates describe available records, not a guarantee that every
@@ -254,7 +254,7 @@ export function Archive() {
           )}
         </section>
       )}
-      <section className="panel">
+      <section className="panel connection-panel">
         <div className="section-heading">
           <div>
             <h2>Spotify connection</h2>
@@ -349,7 +349,7 @@ export function Archive() {
         )}
       </section>
       <MetadataPanel />
-      <section className="panel">
+      <section className="panel archive-wide">
         <h2>Saved artist and album data</h2>
         <p>
           Catalog information is independent of your listening records. Saved
@@ -379,7 +379,7 @@ export function Archive() {
           files are not embedded.
         </p>
       </section>
-      <section className="panel">
+      <section className="panel archive-wide">
         <h2>Import history</h2>
         <div className="table-scroll">
           <table>
@@ -407,6 +407,6 @@ export function Archive() {
           </table>
         </div>
       </section>
-    </>
+    </div>
   );
 }

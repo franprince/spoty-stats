@@ -4,6 +4,7 @@ import type { Observation, CatalogItem, Ranking } from '../shared/types';
 import { api, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
+import { Search } from 'lucide-react';
 
 export function Activity({
   query,
@@ -33,9 +34,10 @@ export function Activity({
     timeStyle: 'short',
   });
   return (
-    <section className="panel">
+    <section className="panel activity-panel">
       <div className="section-heading">
         <div>
+          <span className="eyebrow">YOUR LISTENING JOURNAL</span>
           <h2>Listening history</h2>
           <p>
             Original source timestamps in {timezone}. Exports report end time;
@@ -46,14 +48,17 @@ export function Activity({
       </div>
       <label className="search">
         Search history
-        <input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setOffset(0);
-          }}
-          placeholder="Search artists, tracks and albums"
-        />
+        <span className="search-field">
+          <Search size={17} aria-hidden="true" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setOffset(0);
+            }}
+            placeholder="Search artists, tracks and albums"
+          />
+        </span>
       </label>
       {error && (
         <p role="alert" className="error">

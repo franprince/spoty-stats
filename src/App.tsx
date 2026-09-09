@@ -9,12 +9,18 @@ import {
   Database,
   LogOut,
   Sparkles,
+  ChevronRight,
+  Headphones,
+  SlidersHorizontal,
+  ArrowUpRight,
 } from 'lucide-react';
 import { api } from './api';
 import type { Filters, Report } from './shared/types';
 import { Rankings } from './components/Rankings';
 import { Activity } from './components/Activity';
 import { Archive } from './components/Archive';
+import { ThemeToggle } from './components/ThemeToggle';
+import { useTheme } from './theme';
 
 const defaults: Filters = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -44,6 +50,7 @@ function initialFilters(): Filters {
   }
 }
 export default function App() {
+  const appearance = useTheme();
   const client = useQueryClient();
   const session = useQuery({
     queryKey: ['session'],
@@ -72,6 +79,10 @@ export default function App() {
     enabled: !!session.data?.authenticated && customValid,
     refetchInterval: 60000,
   });
+  function navigate(next: string) {
+    setTab(next);
+    history.replaceState(null, '', '?tab=' + next);
+  }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
     if (key === 'timezone')
@@ -100,12 +111,14 @@ export default function App() {
   if (session.isPending)
     return (
       <main className="login">
+        <ThemeToggle {...appearance} />
         <p>Opening your archive…</p>
       </main>
     );
   if (session.error)
     return (
       <main className="login">
+        <ThemeToggle {...appearance} />
         <h1>Archive unavailable</h1>
         <p role="alert">{session.error.message}</p>
         <button onClick={() => void session.refetch()}>Try again</button>
@@ -115,14 +128,20 @@ export default function App() {
   if (!session.data?.authenticated)
     return (
       <main className="login">
-        <AudioLines size={46} />
+        <ThemeToggle {...appearance} />
+        <span className="brand-mark">
+          <AudioLines size={28} />
+        </span>
         <span className="eyebrow">SPOTY STATS</span>
         <h1>
           Your listening,
           <br />
           remembered.
         </h1>
-        <p>Sign in to your personal listening archive.</p>
+        <p>
+          A home for every era of you. Sign in to your personal listening
+          archive.
+        </p>
         <form onSubmit={(e) => void login(e)}>
           <label>
             Archive password
@@ -155,24 +174,26 @@ export default function App() {
   const c = report.data?.coverage;
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
       <aside className="sidebar">
         <a className="brand" href="/">
-          <AudioLines size={30} />
+          <span className="brand-mark">
+            <AudioLines size={24} />
+          </span>
           <span>
             spoty<span className="accent">stats</span>
           </span>
         </a>
-        <div className="sidebar-caption">PERSONAL LISTENING ARCHIVE</div>
+        <div className="sidebar-caption">YOUR LISTENING SPACE</div>
         <nav aria-label="Main navigation">
           {navigation.map((n) => (
             <button
               className={tab === n.id ? 'active' : ''}
               aria-current={tab === n.id ? 'page' : undefined}
               key={n.id}
-              onClick={() => {
-                setTab(n.id);
-                history.replaceState(null, '', '?tab=' + n.id);
-              }}
+              onClick={() => navigate(n.id)}
             >
               <n.icon size={19} />
               {n.label}
@@ -180,12 +201,20 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="status-dot" /> Stored on your server
-          <p>
-            Statistics from your history.
-            <br />
-            No catalog enrichment required.
-          </p>
+          <div className="sidebar-note">
+            <Headphones size={22} aria-hidden="true" />
+            <h3>Every era of you.</h3>
+            <p>Your old favorites and next obsessions, all in one place.</p>
+            <button
+              className="text-button"
+              onClick={() => navigate('insights')}
+            >
+              Find your patterns <ArrowUpRight size={14} />
+            </button>
+          </div>
+          <div className="local-status">
+            <span className="status-dot" /> Your archive, on your server
+          </div>
           {session.data.password_required && (
             <button
               onClick={() => {
@@ -200,10 +229,29 @@ export default function App() {
           )}
         </div>
       </aside>
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
+        <div className="topbar">
+          <div className="breadcrumb">
+            <span>Your library</span>
+            <ChevronRight size={14} aria-hidden="true" />
+            <strong>
+              {navigation.find((item) => item.id === tab)?.label || 'Overview'}
+            </strong>
+          </div>
+          <div className="topbar-actions">
+            <span className="personal-badge">
+              <span className="status-dot" /> Personal archive
+            </span>
+            <ThemeToggle {...appearance} />
+          </div>
+        </div>
         <header className="page-heading">
           <div>
-            <span className="eyebrow">THE SOUNDTRACK YOU KEEP</span>
+            <span className="eyebrow">
+              {tab === 'overview'
+                ? 'A LITTLE NOSTALGIA. A LITTLE DISCOVERY.'
+                : 'YOUR MUSIC, A LITTLE CLOSER'}
+            </span>
             <h1>
               {tab === 'data'
                 ? 'Your listening archive'
@@ -215,13 +263,34 @@ export default function App() {
                       ? 'The music you return to'
                       : 'Your listening, in perspective'}
             </h1>
-            <p>Measured history. Familiar favorites. Room for discovery.</p>
+            <p>
+              {tab === 'data'
+                ? 'A little housekeeping for the music you keep.'
+                : tab === 'insights'
+                  ? 'The little habits that tell your bigger listening story.'
+                  : tab === 'rankings'
+                    ? 'Old favorites, new obsessions, and everything in between.'
+                    : tab === 'activity'
+                      ? 'Follow the trail, one recorded moment at a time.'
+                      : 'A space for your favorites, your phases, and everything you discover.'}
+            </p>
           </div>
-          <span className="badge">Personal archive</span>
+          {tab === 'overview' && (
+            <button
+              className="heading-action"
+              onClick={() => navigate('insights')}
+            >
+              <Sparkles size={16} /> Explore insights <ArrowUpRight size={16} />
+            </button>
+          )}
         </header>
         {tab !== 'data' && (
           <>
             <div className="filters">
+              <div className="filter-caption">
+                <SlidersHorizontal size={16} aria-hidden="true" />
+                <span>Your view</span>
+              </div>
               <label>
                 Period
                 <select
@@ -346,7 +415,7 @@ export default function App() {
                     </>
                   )}
                 </div>
-                <button onClick={() => setTab('data')}>
+                <button onClick={() => navigate('data')}>
                   {c.last ? 'Manage data' : 'Import history'}
                 </button>
               </div>
@@ -374,11 +443,13 @@ export default function App() {
                     Choose all recorded history, end the window on your latest
                     recorded day, or import a newer export.
                   </p>
-                  <button onClick={() => setTab('data')}>Open your data</button>
+                  <button onClick={() => navigate('data')}>
+                    Open your data
+                  </button>
                 </section>
               ) : tab === 'overview' ? (
                 <Suspense fallback={<p className="empty">Loading charts…</p>}>
-                  <Overview report={report.data} />
+                  <Overview report={report.data} navigate={navigate} />
                 </Suspense>
               ) : tab === 'insights' ? (
                 <Suspense fallback={<p className="empty">Loading insights…</p>}>

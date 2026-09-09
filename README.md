@@ -39,6 +39,8 @@ The interface lists ambiguous and rejected records. It does not guess replacemen
 
 ## What the statistics mean
 
+The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the five main views live in the bottom navigation. Overview highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
+
 - **Listening events** count every retained record, including partial and zero-duration events. A reversible filter limits reports to known listens of at least 30 seconds.
 - **Measured listening** sums actual `ms_played`/`msPlayed`. Track length is separate and never substituted into measured totals.
 - **Reported skip rate** uses only records with an explicit skip flag. A short listen does not automatically mean a skip.

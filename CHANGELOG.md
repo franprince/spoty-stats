@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Redesign the complete interface around white surfaces and calm sage, lavender, peach and blue accents, with a persistent dark-mode switch, responsive bottom navigation, a record-inspired overview, artwork-led ranking highlights, themed charts and refreshed archive tools/dialogs.
+
 - Add an Insights tab with listening variety and concentration, an interactive weekly heatmap, daypart artists, adjacent artist pairings, repeat runs, rediscoveries, monthly discovery and artist breadth. Preserve filter boundaries, unknown measurements and archive identity semantics; reuse entity detail drilldowns.
 
 - Add reversible edition selection for ambiguous name-only tracks, with album/artwork candidates and unchanged listening identities.

@@ -8,6 +8,7 @@ import {
   Library,
   Database,
   LogOut,
+  Sparkles,
 } from 'lucide-react';
 import { api } from './api';
 import type { Filters, Report } from './shared/types';
@@ -27,6 +28,11 @@ const defaults: Filters = {
 const Overview = lazy(() =>
   import('./components/Overview').then((module) => ({
     default: module.Overview,
+  })),
+);
+const Insights = lazy(() =>
+  import('./components/Insights').then((module) => ({
+    default: module.Insights,
   })),
 );
 function initialFilters(): Filters {
@@ -141,6 +147,7 @@ export default function App() {
     );
   const navigation = [
     { id: 'overview', label: 'Overview', icon: ChartNoAxesCombined },
+    { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'rankings', label: 'Rankings', icon: Library },
     { id: 'activity', label: 'Activity', icon: History },
     { id: 'data', label: 'Your data', icon: Database },
@@ -202,9 +209,11 @@ export default function App() {
                 ? 'Your listening archive'
                 : tab === 'activity'
                   ? 'Every recorded moment'
-                  : tab === 'rankings'
-                    ? 'The music you return to'
-                    : 'Your listening, in perspective'}
+                  : tab === 'insights'
+                    ? 'The patterns that make it yours'
+                    : tab === 'rankings'
+                      ? 'The music you return to'
+                      : 'Your listening, in perspective'}
             </h1>
             <p>Measured history. Familiar favorites. Room for discovery.</p>
           </div>
@@ -370,6 +379,10 @@ export default function App() {
               ) : tab === 'overview' ? (
                 <Suspense fallback={<p className="empty">Loading charts…</p>}>
                   <Overview report={report.data} />
+                </Suspense>
+              ) : tab === 'insights' ? (
+                <Suspense fallback={<p className="empty">Loading insights…</p>}>
+                  <Insights key={query} report={report.data} query={query} />
                 </Suspense>
               ) : tab === 'rankings' ? (
                 <Rankings report={report.data} query={query} />

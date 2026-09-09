@@ -51,6 +51,22 @@ The interface lists ambiguous and rejected records. It does not guess replacemen
 
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
 
+## Explore your listening patterns
+
+Open **Insights** for relationships and habits calculated locally from the same date, content, duration and timezone filters:
+
+- **On repeat, inner circle and one-time encounters:** events beyond the first per track identity in the selection, the top five artists’ share of events with identified credits, and track identities appearing exactly once.
+- **First appearances, daily pace and night listening:** first archive events for track identities, events per active recorded day, the share timestamped between midnight and 06:00, and the busiest recorded day. The average event duration includes measured zeros and excludes unknown durations.
+- **Weekly pulse and daypart favorites:** select a weekday/hour cell to see its top three artists; compare the artists leading each six-hour slice of the day.
+- **Artists that travel together:** up to twelve artist pairings from consecutive events at most 30 minutes apart. Counts combine both directions; shares use all eligible different-artist transitions. Recorded days use the later event's local date. These relationships describe listening order, not musical similarity.
+- **Repeat runs and rediscoveries:** up to eight longest consecutive runs and eight longest returns after at least 30 elapsed days without another recorded event for the same identity. Returns look back through earlier history even outside the selected dates and duration filter; runs require all their events inside the selection.
+- **Your changing soundtrack:** switch years to explore monthly artist leaders, first-observed artists, and first track appearances versus subsequent events. A filtered-out first event is not counted as a new discovery later. Boundary months may be partial, and months without records are omitted.
+- **How deep you go:** up to twelve artists ranked by distinct track identities, with at least five events each, their active recorded months, and the share belonging to their signature track.
+
+Click an artist or track name to open its details under the current filters. For mixed content, that drilldown narrows to the item's content type. Unidentified artist credits are excluded from artist insights. Podcasts and audiobooks use their source show/book credits and episode/chapter identities. Source IDs and credited names retain the archive's existing identity rules; metadata availability never affects these calculations.
+
+Filtered-out events break adjacency instead of creating new pairings or runs. Connections also exclude tied timestamp groups, mixed content types and differing timestamp conventions. Gaps in the archive are not proof of silence or continuous listening sessions. Every percentage and measurement states its denominator in the interface.
+
 ## Artist and album artwork and details
 
 Open a track name in **Activity**, or a track, artist or album name in **Rankings** to see its listening statistics for the current filters, recorded tracks and albums, and saved catalog data. Detail lists rank up to 50 items within the selected entity, independently of the global top 100. Artist albums describe your recorded history, not a complete discography. Rankings and activity display saved artwork where available.

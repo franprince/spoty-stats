@@ -11,6 +11,7 @@ import type {
 } from '../shared/types';
 import { readState } from './database';
 import { normalize } from './importer';
+import { buildInsights, trackKey } from './insights';
 
 export function parseFilters(params: URLSearchParams): Filters {
   const timezone = params.get('timezone') || 'UTC';
@@ -141,9 +142,6 @@ function sixMonthsBefore(day: string) {
   date.setUTCDate(Math.min(originalDay, last));
   return date.toISOString().slice(0, 10);
 }
-const trackKey = (row: Observation) =>
-  row.uri ||
-  `local:${row.content_type}:${normalize(row.artist)}:${normalize(row.title)}`;
 
 export function createAnalytics(db: Database) {
   const cache = new Map<string, { report: Report; rows: Observation[] }>();
@@ -339,6 +337,7 @@ export function createAnalytics(db: Database) {
         daily.push(days.get(day) || { date: day, count: 0, measured_ms: 0 });
     }
     const report: Report = {
+      insights: buildInsights(all, rows, local),
       filters,
       period: { from, to },
       coverage,

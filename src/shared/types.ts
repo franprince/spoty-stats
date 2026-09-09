@@ -105,6 +105,7 @@ export interface Coverage {
   revision: number;
 }
 export interface Report {
+  insights: import('./insights').ListeningInsights;
   filters: Filters;
   period: { from: string | null; to: string | null };
   coverage: Coverage;

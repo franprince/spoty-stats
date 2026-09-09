@@ -67,6 +67,20 @@ Catalog matches use a track's exact Spotify URI; observations without a URI may 
 
 Artwork is displayed without cropping, attributed to Spotify and linked to the corresponding Spotify entity, following the [Spotify design guidance](https://developer.spotify.com/documentation/design). Backups preserve catalog fields and URLs, not image bytes. The previous cache is incomplete, so restoring it cannot supply images for every artist or album.
 
+## Complete metadata
+
+Open an entity detail view and choose **Load artwork / Spotify player**. A known Spotify ID is required. The server requests Spotify’s documented public oEmbed endpoint and stores its thumbnail with field provenance; the player loads only after your action and does not autoplay. Existing artwork can open the player without another lookup. An Open Spotify link is available from a known track URI even when catalog data is missing. Spotify controls playback availability.
+
+Choose **Fetch missing details** to request that exact track, artist or album through your configured Spotify connection. Track responses also populate embedded album information and artist references. Missing artist records are queued once; enable completion in Your data to process those dependencies. Recent-history sync passively saves catalog fields it already receives. Catalog values never replace measured listening duration, reassign plays or merge history identities. A response returning a different ID is held for review.
+
+Under **Refresh or correct artwork**, refresh a lookup or save a supported Spotify image URL as a manual override. An empty override hides artwork. Remove the override to return to the provider value. Field provenance distinguishes supplied, absent and stale values. An absent field does not erase a previously supplied value. Supported image hosts are `i.scdn.co`, `image-cdn-fa.spotifycdn.com` and `image-cdn-ak.spotifycdn.com`; unsupported URLs produce an error rather than silently appearing complete.
+
+In **Your data → Complete missing metadata**, connect Spotify and choose **Queue next 100 tracks**. Selection prioritizes missing artwork, then play count, and skips already queued or recently completed entries. Queue another set to advance through the remaining backlog. One Bun worker processes jobs sequentially. The default daily catalog budget is 50 requests (UTC), configurable from 1 to 500; retries and dependent artist/album requests count. This application limit is not a Spotify quota guarantee. Public oEmbed lookups have a separate 100-request daily cap and are never traversed automatically as a catalog backlog.
+
+The worker preserves jobs and budgets across server restarts and recovers expired leases. Ordinary 429 responses pause for Retry-After; `QUOTA_EXCEEDED` pauses until you explicitly resume after the cooldown. Authorization/access failures also require a reconnect or explicit resume. Missing entities are negatively cached for 30 days. Successful lookups are reused for 90 days; an explicit refresh can check again, still respecting budgets and provider cooldowns. Transient failures have bounded retries and delayed eligibility. No archive-wide periodic refresh is scheduled. Pause stops background processing after the current request; explicit detail actions remain available.
+
+**Pause history polling** and metadata completion are independent controls. Both share one serialized Spotify transport, coalesced token refresh and provider cooldown. Metadata jobs yield while history sync is running. Your archive remains usable when either integration is paused or disconnected.
+
 ## Optional Spotify collection
 
 Importing an export is the primary history source. The public Spotify API cannot supply guaranteed lifetime backfill or actual time listened. Optional polling provides provisional recent observations only.
@@ -97,7 +111,7 @@ Place the server behind HTTPS and mount its data directory on persistent storage
 
 ## Backup and recovery
 
-**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 3 to preserve catalog field provenance, artist relationships and reversible artwork overrides. Earlier v2 backups remain supported. Restoring into an existing archive retains its existing catalog IDs; use a fresh archive for an exact backup restoration. Credentials are not exported; restored archives require a new Spotify connection.
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 3 to preserve catalog field provenance, artist relationships and reversible artwork overrides. Earlier v2 backups remain supported. Restoring into an existing archive retains its existing catalog IDs; use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
 
 The JSON request limit is 512 MiB. For larger backups, use the local CLI. For filesystem backups of a running SQLite database, use SQLite's backup operation rather than copying only the `.db` file while WAL writes are active.
 

@@ -1,0 +1,180 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, number } from '../api';
+
+interface Status {
+  enabled: boolean;
+  connected: boolean;
+  running: boolean;
+  pause_reason: string | null;
+  cooldown_until: number;
+  budget: { used: number; limit: number };
+  jobs: { status: string; count: number }[];
+  recent: {
+    job_key: string;
+    kind: string;
+    entity_id: string;
+    status: string;
+    error: string | null;
+    next_attempt: number;
+  }[];
+  coverage: {
+    tracks: number;
+    events: number;
+    tracks_with_artwork: number | null;
+    events_with_artwork: number | null;
+  };
+}
+export function MetadataPanel() {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false),
+    [message, setMessage] = useState(''),
+    [limit, setLimit] = useState('');
+  const { data, error } = useQuery({
+    queryKey: ['metadata-status'],
+    queryFn: () => api<Status>('/api/metadata'),
+    refetchInterval: 15000,
+  });
+  async function action(path: string, body: unknown) {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api<{ selected?: number }>(path, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setMessage(
+        result.selected !== undefined
+          ? `${number(result.selected)} tracks selected. Completion runs while enabled and connected.`
+          : 'Metadata settings saved.',
+      );
+      await client.invalidateQueries();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Metadata action failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>Complete missing metadata</h2>
+      <p>
+        Start with your most-played tracks missing artwork or catalog details.
+        This job uses your connected Spotify account; your listening statistics
+        do not depend on its progress.
+      </p>
+      {data && (
+        <>
+          <div className="coverage-grid">
+            <div>
+              <strong>
+                {number(data.coverage?.tracks_with_artwork || 0)} /{' '}
+                {number(data.coverage?.tracks || 0)}
+              </strong>
+              <span>Spotify track IDs with a saved artwork URL</span>
+            </div>
+            <div>
+              <strong>
+                {number(data.coverage?.events_with_artwork || 0)} /{' '}
+                {number(data.coverage?.events || 0)}
+              </strong>
+              <span>Recorded events covered by those URLs</span>
+            </div>
+          </div>
+          <p>
+            {data.enabled
+              ? 'Background completion enabled'
+              : 'Background completion paused'}{' '}
+            · {data.budget?.used || 0} / {data.budget?.limit || 50} catalog
+            requests today (UTC)
+          </p>
+          {data.pause_reason && <p className="notice">{data.pause_reason}</p>}
+          {data.cooldown_until > Date.now() && (
+            <p>
+              Spotify cooldown until{' '}
+              {new Date(data.cooldown_until).toLocaleString()}.
+            </p>
+          )}
+          <div className="actions">
+            <button
+              disabled={busy || !data.connected}
+              onClick={() =>
+                void action('/api/metadata/backlog', { limit: 100 })
+              }
+            >
+              Queue next 100 tracks
+            </button>
+            <button
+              disabled={busy || (!data.enabled && !data.connected)}
+              onClick={() =>
+                void action('/api/metadata/settings', {
+                  enabled: !data.enabled,
+                })
+              }
+            >
+              {data.enabled ? 'Pause completion' : 'Resume completion'}
+            </button>
+          </div>
+          <label className="metadata-budget">
+            Daily catalog request limit
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={limit || String(data.budget?.limit || 50)}
+              onChange={(e) => setLimit(e.target.value)}
+            />
+          </label>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void action('/api/metadata/settings', {
+                enabled: data.enabled,
+                daily_limit: Number(limit || data.budget?.limit || 50),
+              })
+            }
+          >
+            Save request limit
+          </button>
+          <p className="muted">
+            This is your application budget, not Spotify’s quota. Retries and
+            related artist requests count too. Quota exhaustion pauses requests
+            until you explicitly resume after the cooldown. Browsing a ranking
+            does not start a batch.
+          </p>
+          {!!data.jobs?.length && (
+            <p>
+              {data.jobs
+                .map((j) => `${number(j.count)} ${j.status}`)
+                .join(' · ')}
+            </p>
+          )}
+          <details>
+            <summary>Recent metadata jobs</summary>
+            <ul className="results">
+              {data.recent?.map((j) => (
+                <li key={j.job_key}>
+                  <a
+                    href={`https://open.spotify.com/${j.kind}/${j.entity_id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {j.kind} {j.entity_id}
+                  </a>{' '}
+                  · {j.status}
+                  {j.error ? ' · ' + j.error : ''}
+                  {j.status === 'queued' && j.next_attempt > Date.now()
+                    ? ' · eligible ' + new Date(j.next_attempt).toLocaleString()
+                    : ''}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+      {!data && !error && <p>Loading completion status…</p>}
+      {error && <p role="alert">{error.message}</p>}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

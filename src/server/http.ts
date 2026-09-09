@@ -3,7 +3,8 @@ import type { Database } from 'bun:sqlite';
 import { createAnalytics, getCoverage, parseFilters } from './analytics';
 import { exportBackup, importHistory } from './importer';
 import { createSpotify, SpotifyError } from './spotify';
-import { createCatalog, catalogStats } from './catalog';
+import { createCatalog, catalogStats, setImageOverride } from './catalog';
+import { createMetadata } from './metadata';
 import type { CatalogKind } from '../shared/types';
 
 interface Options {
@@ -11,6 +12,7 @@ interface Options {
   publicUrl: string;
   clientId?: string;
   spotifyFetch?: typeof fetch;
+  metadataFetch?: typeof fetch;
   intervalMs?: number;
 }
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -33,6 +35,9 @@ export function createApp(db: Database, options: Options) {
     redirectUri: options.publicUrl + '/api/spotify/callback',
     fetch: options.spotifyFetch,
     intervalMs: options.intervalMs,
+  });
+  const metadata = createMetadata(db, spotify, {
+    fetch: options.metadataFetch,
   });
   const sessions = new Map<string, number>();
   let attempts: number[] = [];
@@ -189,6 +194,44 @@ export function createApp(db: Database, options: Options) {
           spotify: spotify.status(),
           catalog: catalogStats(db),
         });
+      if (path === '/api/metadata' && req.method === 'GET')
+        return json(metadata.status());
+      if (path === '/api/metadata/resolve' && req.method === 'POST') {
+        const body = await req.json();
+        return json(
+          await metadata.resolve(
+            body.kind,
+            body.id,
+            body.provider,
+            body.force === true,
+          ),
+        );
+      }
+      if (path === '/api/metadata/backlog' && req.method === 'POST') {
+        const body = await req.json();
+        return json(metadata.startBacklog(body.limit ?? 100));
+      }
+      if (path === '/api/metadata/settings' && req.method === 'POST') {
+        const body = await req.json();
+        if (typeof body.enabled !== 'boolean')
+          throw new Error('An enabled flag is required.');
+        metadata.configure(body.enabled, body.daily_limit);
+        return json(metadata.status());
+      }
+      if (
+        path === '/api/metadata/artwork' &&
+        ['POST', 'DELETE'].includes(req.method)
+      ) {
+        const body = await req.json();
+        setImageOverride(
+          db,
+          body.kind,
+          body.id,
+          body.image,
+          req.method === 'DELETE',
+        );
+        return json({ updated: true });
+      }
       if (path === '/api/import' && req.method === 'POST') {
         const body = (await req.json()) as { name?: unknown; data?: unknown };
         if (typeof body.name !== 'string')
@@ -247,5 +290,5 @@ export function createApp(db: Database, options: Options) {
       );
     }
   }
-  return { handle, spotify };
+  return { handle, spotify, metadata };
 }

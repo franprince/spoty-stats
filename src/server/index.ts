@@ -79,9 +79,14 @@ if (args[0] === '--import-catalog') {
     },
   });
   const stop = app.spotify.start();
+  const metadataTimer = setInterval(
+    () => void app.metadata.tick().catch(() => {}),
+    15000,
+  );
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.on(signal, () => {
       stop();
+      clearInterval(metadataTimer);
       server.stop(true);
       db.close();
       process.exit(0);

@@ -8,6 +8,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 - `src/server/importer.ts`: source parsers, transactional ingestion, source preservation, cross-source reconciliation, folder import, portable backup/restore.
 - `src/server/analytics.ts`: common filter validation, IANA calendar conversion, local reports/history, revision/timezone/filter/day cache.
 - `src/server/catalog.ts`: read-only legacy metadata recovery, URL validation, exact-ID/unique-name display matching, catalog backups and independent cache revision.
+- `src/server/metadata.ts`: exact-ID oEmbed/catalog completion, persistent deduplicated jobs, leases, budgets, backoff, negative caching and explicit quota/access pauses.
 - `src/server/spotify.ts`: optional PKCE connection and single-flight collection, refresh, bounded requests/pagination and persistent cooldown.
 - `src/server/http.ts`: password sessions, host/origin validation and protected archive API.
 - `src/server/index.ts`: configuration, CLI entry point, static serving and scheduler lifecycle.
@@ -20,7 +21,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 
 The default path is `data/listening.db`. Legacy databases are never migrated in place. The schema deliberately has no timestamp-only primary key or five-minute deduplication rule. No statistic depends on a successful metadata request.
 
-`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. New portable backups use version 3; v2 imports remain supported.
+`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. New portable backups use version 3; v2 imports remain supported. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
 
 ## APIs
 
@@ -28,5 +29,6 @@ GET `/api/session`, POST `/api/session`, DELETE `/api/session`; GET `/api/report
 
 ## Verification
 
+Metadata routes: GET `/api/metadata`; POST `/api/metadata/resolve`, `/api/metadata/backlog`, `/api/metadata/settings`; POST/DELETE `/api/metadata/artwork`; POST `/api/spotify/polling`. They use the same local-session and mutation-origin protections as archive routes. Provider URLs are constructed from validated kinds and Spotify IDs. The UI constructs the player iframe URL and never injects returned HTML. Field refreshes are isolated from observations; provider ID mismatches become review jobs.
 
 Active tests are under `tests/server` (Bun, SQLite and mocked HTTP) and `tests/ui` (Vitest/jsdom). Legacy source is excluded from lint, build and default test discovery. Database protections reject non-temporary persistent paths in test mode. See the feature's tasks for current verification results.

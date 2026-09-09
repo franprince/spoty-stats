@@ -8,6 +8,7 @@ import type {
   Ranking,
 } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
+import { MetadataControls } from './MetadataControls';
 
 export function EntityDetails({
   kind,
@@ -41,6 +42,11 @@ export function EntityDetails({
       ),
   });
   const catalog = data?.catalog ?? item.catalog;
+  const spotifyId =
+    catalog?.id ??
+    (kind === 'track'
+      ? item.uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
+      : undefined);
   const date = (s: string) =>
     new Intl.DateTimeFormat(undefined, {
       timeZone: timezone,
@@ -181,6 +187,19 @@ export function EntityDetails({
           </p>
         )}
       </section>
+      {spotifyId ? (
+        <MetadataControls
+          key={`${kind}:${spotifyId}`}
+          kind={kind}
+          id={spotifyId}
+          catalog={catalog}
+        />
+      ) : (
+        <p className="muted">
+          An exact Spotify ID is needed before fetching metadata. This name-only
+          entry remains unmatched.
+        </p>
+      )}
       {data && kind !== 'track' && (
         <section>
           <h3>Tracks in this selection</h3>

@@ -864,3 +864,44 @@ footer {
   height: auto;
   width: 70px;
 }
+.metadata-controls {
+  padding: 0 0 24px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+}
+.metadata-controls details {
+  margin-top: 18px;
+}
+.metadata-controls label {
+  margin: 16px 0;
+  gap: 8px;
+}
+.metadata-controls .actions {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.spotify-embed {
+  border: 0;
+  border-radius: 12px;
+  display: block;
+  margin: 15px 0;
+}
+.metadata-budget {
+  max-width: 220px;
+  gap: 8px;
+  margin: 16px 0;
+}
+summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.results a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .metadata-controls .actions button {
+    width: 100%;
+  }
+}

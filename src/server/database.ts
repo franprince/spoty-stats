@@ -108,6 +108,12 @@ export function openDatabase(
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
+    CREATE TABLE IF NOT EXISTS metadata_jobs (
+      job_key TEXT PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL,
+      provider TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
+      lease_until INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at TEXT NOT NULL
+    );
   `);
   return db;
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased] - 2026-09-09
+
+
+- Add on-demand Spotify artwork/player loading and exact-ID catalog completion with field provenance and reversible artwork overrides.
+- Add an opt-in persistent metadata queue, daily request limits, negative caching and quota/access pauses; share transport and token refresh with history sync.
+- Capture metadata from recent-history responses and preserve single-artist relationships recovered from the legacy cache.
+- Make Activity tracks open detail views, including tracks outside the global top 100. Support the verified Spotify `image-cdn-fa` and `image-cdn-ak` image hosts.
+- Export v3 portable backups containing metadata provenance and overrides while continuing to import v2 backups.
+
 ## [2.0.0] - 2026-09-08
 
 ### Changed

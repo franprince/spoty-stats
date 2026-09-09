@@ -1,0 +1,133 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MetadataControls } from '../../src/components/MetadataControls';
+import { MetadataPanel } from '../../src/components/MetadataPanel';
+import { SpotifyLink } from '../../src/components/Artwork';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const id = '1M9TBUjYiUhtjJWAZtlddn';
+function mount(element: React.ReactNode) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {element}
+    </QueryClientProvider>,
+  );
+}
+it('loads artwork only on explicit action and constructs the exact-ID player instead of using returned HTML or URLs', async () => {
+  const fetcher = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({
+          job: { status: 'done', error: null },
+          embed_url: 'https://evil.test',
+        }),
+      ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(<MetadataControls kind="track" id={id} />);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Load artwork / Spotify player' }),
+  );
+  expect(await screen.findByTitle('Spotify player')).toHaveAttribute(
+    'src',
+    'https://open.spotify.com/embed/track/' + id,
+  );
+  expect(screen.getByTitle('Spotify player')).not.toHaveAttribute(
+    'allow',
+    'autoplay',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Hide Spotify player' }));
+  await waitFor(() =>
+    expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument(),
+  );
+});
+it('shows connection or quota failures without pretending metadata was completed', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            job: {
+              status: 'blocked',
+              error: 'Connect Spotify to fetch catalog details.',
+            },
+          }),
+        ),
+    ),
+  );
+  mount(<MetadataControls kind="track" id={id} />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Fetch missing details' }),
+  );
+  expect(
+    await screen.findByText('Connect Spotify to fetch catalog details.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
+});
+it('keeps a Spotify link available from a known URI without a catalog row', () => {
+  render(<SpotifyLink uri={'spotify:track:' + id} />);
+  expect(screen.getByRole('link', { name: 'Open Spotify' })).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/track/' + id,
+  );
+});
+it('shows background limits and sends no completion request until explicitly started', async () => {
+  const fetcher = vi.fn(
+    async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url === '/api/metadata'
+            ? {
+                enabled: false,
+                connected: true,
+                running: false,
+                pause_reason: null,
+                cooldown_until: 0,
+                budget: { used: 4, limit: 50 },
+                jobs: [],
+                recent: [],
+                coverage: {
+                  tracks: 100,
+                  events: 1000,
+                  tracks_with_artwork: 50,
+                  events_with_artwork: 700,
+                },
+              }
+            : { selected: 100 },
+        ),
+      ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(<MetadataPanel />);
+  expect(
+    await screen.findByText(/4 \/ 50 catalog requests/),
+  ).toBeInTheDocument();
+  expect(fetcher.mock.calls.every(([url]) => url === '/api/metadata')).toBe(
+    true,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Queue next 100 tracks' }),
+  );
+  expect(await screen.findByText(/100 tracks selected/)).toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.some(([url]) => url === '/api/metadata/backlog'),
+  ).toBe(true);
+});

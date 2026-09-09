@@ -1,0 +1,38 @@
+# Tasks
+
+- [x] Restore cached catalog metadata and artwork without changing listening observations.
+- [x] Add artist/album details, metadata provenance, missing-artwork states and backup compatibility.
+- [x] Verify catalog recovery and filtered details with tests and real data; inspect desktop/mobile presentation.
+
+- [x] Inspect original exports and legacy failure modes; obtain full-refactor authorization.
+- [x] Create topic branch and preserve legacy implementation. Remote fetch unavailable in initial sandbox; no publication planned.
+- [x] Implement independent database, parsing, reconciliation, backup/restore.
+- [x] Implement local analytics with evidence and consistent time/filter semantics.
+- [x] Implement protected API and optional server-side Spotify integration.
+- [x] Implement offline UI, imports, coverage and filtering.
+- [x] Verify meaningful automated tests, lint, production build and local HTTP/UI behavior.
+- [x] Import real exports and verify idempotence and source preservation.
+- [x] Update README and specifications; record final verification.
+
+## Verification
+
+- 39 server tests and 6 UI tests pass. External Spotify API requests are mocked; no live account was connected.
+- ESLint, Prettier, TypeScript and the production Vite build pass.
+- HTTP smoke checks verify reports, history pagination, latest-record windows and empty current windows.
+- Headless Chromium checks cover all four pages, pagination, responsive navigation, date filters, unknown measurements, idempotent file upload and review diagnostics. No browser exceptions, external requests or mobile page overflow. Desktop and mobile screenshots were visually inspected.
+- Fourteen original export files produce 184,733 retained source records, 19,656 superseded overlaps and 165,077 effective events, with no rejected or ambiguous records. Music accounts for 162,306 events and 29,082,943,771 measured milliseconds. Available records span September 6, 2015 through March 10, 2026; this does not establish complete coverage.
+- Reimporting every file inserts zero additional observations. A full JSON backup restores all source records and identical effective totals into a fresh temporary database.
+- SQLite integrity and foreign-key checks pass. SHA-256 checks confirm all imported source files and both original databases remain unchanged.
+- Private validation artifacts and screenshots are in ignored `data/validation/`; the portable backup and preserved legacy database copy are in ignored `data/backups/`.
+
+### Catalog follow-up verification
+
+- Recovered 13,539 catalog records read-only from `data/spoty.db.bak`: 10,438 tracks (5,579 artwork URLs), 3,041 albums (3,032 artwork URLs), and 60 artists (50 artwork URLs). Repeating recovery inserts zero records. Original-file SHA-256 checks still pass.
+- Music remains 162,306 events and 29,082,943,771 measured milliseconds; listening revision remains 28. Catalog revision is independently 1.
+- New tests verify exact IDs, ambiguous names/editions, non-music isolation, safe artwork URLs, cache refresh, filtered details beyond the global top 100, authentication, backup compatibility/rollback, unknown measurements and broken-image fallbacks.
+- Real desktop/mobile browser checks load artist and album artwork successfully, verify dialog keyboard focus and Escape restoration, and show no browser exceptions, no Spotify API calls and no horizontal dialog overflow. Screenshots were visually inspected. The all-history top 100 matches saved artwork for 67 tracks, 37 artists and 35 albums; the cache is intentionally incomplete and ambiguous matches remain unassigned.
+- Full backup `data/backups/2026-09-08-listening-with-catalog.json` restores all 184,733 observations, 165,077 effective events and 13,539 catalog records in a fresh temporary database. Validation is in `data/validation/catalog-backup-roundtrip.json` and `catalog-browser.json`.
+
+## Handoff
+
+The active database is `data/listening.db`. Original databases and exports are preserved. Previous implementation and scripts are in `legacy/`, excluded from the active build and tests. Optional Spotify collection remains disconnected and requires owner configuration. A fresh extended export is required to improve historical coverage after the available data; polling cannot recover lifetime history or measure exact listening time.

@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0] - 2026-09-08
+
+### Changed
+- Restore saved artist and album artwork, genres and catalog identities from the previous cache, with filtered listening detail views and portable catalog backups. Metadata remains separate from listening facts.
+- Rebuilt the personal app around a local listening archive that works without Spotify access or catalog enrichment.
+- Import extended and standard history with raw source preservation, idempotent reimports, explicit overlap reconciliation, and portable backup/restore.
+- Compute rankings, activity and time patterns from shared filters and measured listening duration; retain partial plays and unknown values.
+- Make recent Spotify collection optional and server-managed, with bounded retries, persistent cooldowns and explicit coverage limits.
+- Add independent local authentication, protected database paths and isolated tests.
+- Move the previous application and processing scripts to `legacy/`. The new `data/listening.db` is separate from existing databases; old database files are not migrated in place.
+
 ## [1.4.10] - 2026-03-31
 ### Fixed
 - **Dashboard 4-Week Filter**: Corrected the SQLite date modifier from '-4 weeks' to '-28 days' to ensure accurate top item filtering.

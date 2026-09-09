@@ -1,0 +1,372 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../../src/server/database';
+import {
+  exportBackup,
+  importHistory,
+  parseObservation,
+} from '../../src/server/importer';
+import {
+  calendar,
+  createAnalytics,
+  getCoverage,
+  parseFilters,
+} from '../../src/server/analytics';
+
+const dbs: ReturnType<typeof openDatabase>[] = [];
+const database = () => {
+  const db = openDatabase(':memory:');
+  dbs.push(db);
+  return db;
+};
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+});
+const ext = (
+  ts = '2026-01-01T12:00:00Z',
+  ms = 180000,
+  title = 'Repeat',
+  artist = 'Artist',
+) => ({
+  ts,
+  ms_played: ms,
+  master_metadata_track_name: title,
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: 'spotify:track:' + title,
+  skipped: false,
+  reason_end: 'trackdone',
+  custom_field: 'preserved',
+});
+const std = (
+  endTime = '2026-01-01 12:00',
+  msPlayed = 180000,
+  trackName = 'Repeat',
+  artistName = 'Artist',
+) => ({ endTime, msPlayed, trackName, artistName });
+const filters = (params = '') => parseFilters(new URLSearchParams(params));
+
+describe('lossless archive', () => {
+  test('preserves zero and partial listening, raw fields, and actual duration', () => {
+    const db = database();
+    const result = importHistory(db, 'history.json', [
+      ext(),
+      ext('2026-01-01T12:01:00Z', 0),
+      { ...ext('2026-01-01T12:02:00Z', 1500), skipped: true },
+    ]);
+    expect(result.inserted).toBe(3);
+    const report = createAnalytics(db).report(filters());
+    expect(report.summary.measured_ms).toBe(181500);
+    expect(report.summary.skipped).toBe(1);
+    expect(report.summary.known_skips).toBe(3);
+    const backup = exportBackup(db);
+    expect(JSON.stringify(backup)).toContain('custom_field');
+    expect(
+      db
+        .query(
+          'SELECT COUNT(*) AS n FROM observations WHERE track_duration_ms IS NOT NULL',
+        )
+        .get(),
+    ).toEqual({ n: 0 });
+  });
+  test('same-file reimport and reordered JSON do not alter totals', () => {
+    const db = database();
+    const rows = [ext(), ext('2026-01-01T12:04:00Z')];
+    expect(importHistory(db, 'a.json', rows).inserted).toBe(2);
+    const revision = getCoverage(db).revision;
+    expect(
+      importHistory(db, 'renamed.json', rows.slice().reverse())
+        .already_imported,
+    ).toBe(true);
+    expect(getCoverage(db).revision).toBe(revision);
+    expect(getCoverage(db).effective).toBe(2);
+  });
+  test('raw variants of the same event are preserved without counting it twice', () => {
+    const db = database();
+    importHistory(db, 'a', [ext()]);
+    importHistory(db, 'b', [
+      { ...ext(), custom_field: 'updated source field' },
+    ]);
+    expect(getCoverage(db).effective).toBe(1);
+    const backup = exportBackup(db);
+    expect(backup.source_records.length).toBe(2);
+    expect(JSON.stringify(backup)).toContain('updated source field');
+    const restored = database();
+    importHistory(restored, 'backup', backup);
+    expect(exportBackup(restored).source_records).toEqual(
+      backup.source_records,
+    );
+  });
+  test('repeated observations within one API response do not duplicate the same event', () => {
+    const db = database();
+    const row = {
+      played_at: '2026-01-01T12:00:00Z',
+      track: {
+        name: 'Repeat',
+        uri: 'spotify:track:1',
+        artists: [{ name: 'Artist' }],
+      },
+    };
+    importHistory(db, 'recent', [row, row]);
+    expect(getCoverage(db).effective).toBe(1);
+    expect(exportBackup(db).source_records.length).toBe(2);
+  });
+  test('legitimate repeat plays within five minutes and exact repeated records survive', () => {
+    const db = database();
+    const same = ext();
+    importHistory(db, 'a.json', [same, same, ext('2026-01-01T12:03:00Z')]);
+    expect(getCoverage(db).effective).toBe(3);
+    importHistory(db, 'more.json', [
+      same,
+      same,
+      ext('2026-01-01T12:03:00Z'),
+      ext('2026-01-01T12:06:00Z'),
+    ]);
+    expect(getCoverage(db).effective).toBe(4);
+  });
+  test('cross-source reconciliation is one-to-one and independent of import order', () => {
+    for (const reverse of [false, true]) {
+      const db = database();
+      const sources: [string, unknown[]][] = [
+        ['extended', [ext(), ext('2026-01-01T12:00:30Z')]],
+        ['standard', [std(), std(), std('2026-01-02 12:00')]],
+      ];
+      if (reverse) sources.reverse();
+      for (const [name, rows] of sources) importHistory(db, name, rows);
+      const coverage = getCoverage(db);
+      expect(coverage.observations).toBe(5);
+      expect(coverage.effective).toBe(3);
+      expect(coverage.reconciled).toBe(2);
+      expect(coverage.review).toBe(0);
+    }
+  });
+  test('ambiguous overlaps are retained for review and missing artist IDs do not collapse artists', () => {
+    const db = database();
+    importHistory(db, 'extended', [ext()]);
+    importHistory(db, 'standard', [
+      std(undefined, 500),
+      std('2026-01-02 12:00', 30000, 'Other', 'Other artist'),
+    ]);
+    expect(getCoverage(db).review).toBe(1);
+    expect(getCoverage(db).observations).toBe(3);
+    const report = createAnalytics(db).report(filters());
+    expect(report.summary.unique_artists).toBe(2);
+    expect(report.summary.events).toBe(2);
+  });
+  test('malformed rows remain in rejected records and do not abort valid records', () => {
+    const db = database();
+    const result = importHistory(db, 'mixed', [
+      ext(),
+      null,
+      { ...ext(), ms_played: -1 },
+      { ...ext(), ts: '2026-02-30T10:00:00Z' },
+    ]);
+    expect(result.inserted).toBe(1);
+    expect(result.rejected).toBe(3);
+    expect(exportBackup(db).rejected_records.length).toBe(3);
+  });
+  test('format detection tolerates malformed records before the first valid record', () => {
+    const db = database();
+    const result = importHistory(db, 'mixed', [
+      null,
+      { unexpected: true },
+      ext(),
+    ]);
+    expect(result.inserted).toBe(1);
+    expect(result.rejected).toBe(2);
+    expect(exportBackup(db).source_records.length).toBe(3);
+  });
+  test('test mode refuses the real archive path before opening it', () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'test';
+    try {
+      expect(() => openDatabase('data/listening.db')).toThrow('Tests must use');
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  });
+  test('rejects account metadata as history', () => {
+    expect(() =>
+      importHistory(database(), 'Payments.json', { payments: [] }),
+    ).toThrow();
+    expect(() =>
+      importHistory(database(), 'library.json', [{ uri: 'spotify:track:1' }]),
+    ).toThrow();
+  });
+  test('podcasts, audiobooks and unidentified content are retained', () => {
+    const db = database();
+    importHistory(db, 'extended', [
+      {
+        ts: '2026-01-01T12:00:00Z',
+        ms_played: 100,
+        episode_name: 'Episode',
+        episode_show_name: 'Show',
+        spotify_episode_uri: 'spotify:episode:x',
+      },
+      {
+        ts: '2026-01-01T13:00:00Z',
+        ms_played: 200,
+        audiobook_title: 'Book',
+        audiobook_chapter_title: 'Chapter',
+      },
+      { ts: '2026-01-01T14:00:00Z', ms_played: 0 },
+    ]);
+    expect(getCoverage(db).effective).toBe(3);
+    expect(createAnalytics(db).report(filters()).summary.events).toBe(0);
+    expect(
+      createAnalytics(db).report(filters('content=all')).summary.events,
+    ).toBe(3);
+  });
+  test('backup round trip preserves sources, raw records, rejects, counts and repeated imports', () => {
+    const db = database();
+    importHistory(db, 'a', [ext(), null]);
+    importHistory(db, 'b', [std(), std('2026-01-02 13:00')]);
+    const backup = exportBackup(db);
+    const restored = database();
+    expect(importHistory(restored, 'backup', backup).inserted).toBe(3);
+    expect(exportBackup(restored).observations).toEqual(backup.observations);
+    expect(exportBackup(restored).imports).toEqual(backup.imports);
+    expect(exportBackup(restored).rejected_records).toEqual(
+      backup.rejected_records,
+    );
+    expect(getCoverage(restored).effective).toBe(2);
+    expect(importHistory(restored, 'backup', backup).inserted).toBe(0);
+  });
+  test('corrupt backup rolls back the entire import', () => {
+    const db = database();
+    importHistory(db, 'a', [ext()]);
+    const backup = exportBackup(db) as { observations: { id: string }[] };
+    backup.observations[0].id = 'tampered';
+    const restored = database();
+    expect(() => importHistory(restored, 'bad', backup)).toThrow();
+    expect(restored.query('SELECT COUNT(*) AS n FROM imports').get()).toEqual({
+      n: 0,
+    });
+    expect(getCoverage(restored).observations).toBe(0);
+  });
+  test('database persists and rejects legacy database paths', () => {
+    expect(() => openDatabase('data/spoty.db')).toThrow('Legacy');
+    const dir = mkdtempSync(join(tmpdir(), 'spotystats-test-'));
+    try {
+      const path = join(dir, 'archive.db');
+      const db = openDatabase(path);
+      importHistory(db, 'a', [ext()]);
+      db.close();
+      const reopened = openDatabase(path);
+      expect(getCoverage(reopened).effective).toBe(1);
+      reopened.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('statistics semantics', () => {
+  test('recent activity never invents listened duration or skip flags', () => {
+    const db = database();
+    importHistory(db, 'recent', [
+      {
+        played_at: '2026-02-01T12:00:00Z',
+        track: {
+          name: 'Track',
+          uri: 'spotify:track:x',
+          duration_ms: 200000,
+          artists: [{ name: 'Artist' }],
+        },
+      },
+    ]);
+    const report = createAnalytics(db).report(filters());
+    expect(report.summary.measured_events).toBe(0);
+    expect(report.summary.measured_ms).toBe(0);
+    expect(report.summary.estimated_ms).toBe(200000);
+    expect(report.summary.known_skips).toBe(0);
+    expect(
+      createAnalytics(db).report(filters('minimum_ms=30000')).summary.events,
+    ).toBe(0);
+  });
+  test('an export supersedes provisional events in its interval', () => {
+    const db = database();
+    importHistory(db, 'recent', [
+      {
+        played_at: '2026-01-01T12:01:00Z',
+        track: {
+          name: 'Repeat',
+          uri: 'spotify:track:Repeat',
+          duration_ms: 180000,
+          artists: [{ name: 'Artist' }],
+        },
+      },
+    ]);
+    importHistory(db, 'extended', [ext(), ext('2026-01-01T12:04:00Z')]);
+    expect(getCoverage(db).effective).toBe(2);
+    expect(getCoverage(db).reconciled).toBe(1);
+  });
+  test('new data invalidates cached statistics on the same day', () => {
+    const db = database();
+    const analytics = createAnalytics(db);
+    importHistory(db, 'a', [ext()]);
+    expect(analytics.report(filters()).summary.events).toBe(1);
+    importHistory(db, 'b', [ext('2026-01-01T12:05:00Z')]);
+    expect(analytics.report(filters()).summary.events).toBe(2);
+  });
+  test('timezone and DST apply consistently to report and activity filters', () => {
+    const db = database();
+    importHistory(db, 'a', [
+      ext('2026-03-08T04:30:00Z'),
+      ext('2026-03-08T07:30:00Z'),
+    ]);
+    const analytics = createAnalytics(db);
+    const f = filters(
+      'range=custom&from=2026-03-07&to=2026-03-07&timezone=America/New_York',
+    );
+    expect(analytics.report(f).summary.events).toBe(1);
+    expect(analytics.history(f, 0, 50).total).toBe(1);
+    expect(
+      calendar('America/New_York')(Date.parse('2026-03-08T07:30:00Z')),
+    ).toEqual({ day: '2026-03-08', hour: 3 });
+    expect(
+      calendar('Asia/Kathmandu')(Date.parse('2026-03-08T18:20:00Z')).day,
+    ).toBe('2026-03-09');
+  });
+  test('latest recorded windows remain useful for an outdated export; today stays empty', () => {
+    const db = database();
+    importHistory(db, 'a', [ext()]);
+    const analytics = createAnalytics(db);
+    expect(
+      analytics.report(filters('range=28d'), Date.parse('2026-09-08')).summary
+        .events,
+    ).toBe(1);
+    expect(
+      analytics.report(
+        filters('range=28d&anchor=today'),
+        Date.parse('2026-09-08'),
+      ).summary.events,
+    ).toBe(0);
+  });
+  test('unknown skips are excluded from denominator; minimum-duration filter is reversible', () => {
+    const db = database();
+    importHistory(db, 'a', [
+      ext(),
+      { ...ext('2026-01-01T12:04:00Z', 1000), skipped: true },
+    ]);
+    importHistory(db, 'b', [std('2026-02-01 12:00')]);
+    const analytics = createAnalytics(db);
+    expect(analytics.report(filters()).summary.known_skips).toBe(2);
+    expect(analytics.report(filters('minimum_ms=30000')).summary.events).toBe(
+      2,
+    );
+    expect(analytics.report(filters()).summary.events).toBe(3);
+  });
+  test('validates filters and detects malformed timestamps', () => {
+    expect(() => filters('timezone=invalid')).toThrow();
+    expect(() =>
+      filters('range=custom&from=2026-02-30&to=2026-03-01'),
+    ).toThrow();
+    expect(() =>
+      parseObservation({ ...ext(), ts: '2026-01-01T12:60:00Z' }, 'extended'),
+    ).toThrow();
+  });
+});

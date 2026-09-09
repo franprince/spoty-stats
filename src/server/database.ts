@@ -1,0 +1,131 @@
+import { Database } from 'bun:sqlite';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+
+/** The new archive never opens the old application's database. */
+export function openDatabase(
+  path = process.env.DB_PATH || 'data/listening.db',
+): Database {
+  if (path !== ':memory:') {
+    const absolute = existsSync(path) ? realpathSync(path) : resolve(path);
+    if (
+      basename(absolute).startsWith('spoty.db') ||
+      absolute.endsWith('.bak')
+    ) {
+      throw new Error(
+        'Legacy databases are read-only migration sources. Use data/listening.db or a new path.',
+      );
+    }
+    mkdirSync(dirname(absolute), { recursive: true });
+    const parent = realpathSync(dirname(absolute));
+    if (
+      (process.env.NODE_ENV === 'test' || process.env.VITEST) &&
+      (!parent.startsWith(realpathSync(tmpdir()) + sep) ||
+        parent.startsWith(
+          realpathSync(resolve(import.meta.dir, '../..')) + sep,
+        ))
+    ) {
+      throw new Error(
+        'Tests must use an in-memory database or a unique directory under the system temporary directory.',
+      );
+    }
+  }
+  const db = new Database(path, { create: true, strict: true });
+  const tables = db
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+    )
+    .all();
+  if (tables.length && !tables.some((t) => t.name === 'schema_info')) {
+    db.close();
+    throw new Error(
+      'This is not a v2 listening archive. Choose a new database path; legacy data is never migrated in place.',
+    );
+  }
+  if (tables.some((t) => t.name === 'schema_info')) {
+    const versions = db
+      .query<{ version: number }, []>('SELECT version FROM schema_info')
+      .all();
+    if (versions.length !== 1 || versions[0].version !== 2) {
+      db.close();
+      throw new Error(
+        'Unsupported archive schema version. This application will not modify it.',
+      );
+    }
+  }
+  db.exec(`
+    PRAGMA journal_mode=WAL;
+    PRAGMA foreign_keys=ON;
+    PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS schema_info (version INTEGER PRIMARY KEY CHECK(version=2));
+    INSERT OR IGNORE INTO schema_info VALUES (2);
+    CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT OR IGNORE INTO state VALUES ('revision', '0');
+    CREATE TABLE IF NOT EXISTS imports (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
+      imported_at TEXT NOT NULL, records INTEGER NOT NULL, rejected INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS observations (
+      id TEXT PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('extended','standard','recent')),
+      content_type TEXT NOT NULL, occurred_at INTEGER NOT NULL,
+      timestamp_kind TEXT NOT NULL, precision TEXT NOT NULL,
+      title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT, uri TEXT,
+      ms_played INTEGER CHECK(ms_played >= 0), track_duration_ms INTEGER CHECK(track_duration_ms >= 0),
+      skipped INTEGER CHECK(skipped IN (0,1)), reason_end TEXT,
+      match_key TEXT NOT NULL, identity_key TEXT NOT NULL,
+      occurrence INTEGER NOT NULL, raw_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS observations_date ON observations(occurred_at);
+    CREATE INDEX IF NOT EXISTS observations_match ON observations(match_key, source);
+    CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
+    CREATE TABLE IF NOT EXISTS import_observations (
+      import_id TEXT NOT NULL REFERENCES imports(id), observation_id TEXT NOT NULL REFERENCES observations(id),
+      PRIMARY KEY(import_id, observation_id)
+    );
+    CREATE TABLE IF NOT EXISTS rejected_records (
+      import_id TEXT NOT NULL REFERENCES imports(id), row_number INTEGER NOT NULL,
+      reason TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(import_id, row_number)
+    );
+    CREATE TABLE IF NOT EXISTS source_records (
+      import_id TEXT NOT NULL REFERENCES imports(id), row_number INTEGER NOT NULL,
+      observation_id TEXT REFERENCES observations(id), raw_json TEXT NOT NULL,
+      PRIMARY KEY(import_id,row_number)
+    );
+    CREATE TABLE IF NOT EXISTS reconciliation (
+      observation_id TEXT PRIMARY KEY REFERENCES observations(id),
+      status TEXT NOT NULL CHECK(status IN ('matched','review','covered')),
+      preferred_id TEXT REFERENCES observations(id), reason TEXT NOT NULL
+    );
+    CREATE VIEW IF NOT EXISTS effective_events AS
+      SELECT o.* FROM observations o LEFT JOIN reconciliation r ON r.observation_id=o.id
+      WHERE r.observation_id IS NULL;
+    CREATE TABLE IF NOT EXISTS metadata (
+      uri TEXT PRIMARY KEY, image TEXT, fetched_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS catalog (
+      kind TEXT NOT NULL, id TEXT NOT NULL, data_json TEXT NOT NULL,
+      PRIMARY KEY(kind,id)
+    );
+    INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
+  `);
+  return db;
+}
+
+export function readState(db: Database, key: string): string | null {
+  return (
+    db
+      .query<{ value: string }, [string]>('SELECT value FROM state WHERE key=?')
+      .get(key)?.value ?? null
+  );
+}
+export function writeState(db: Database, key: string, value: string) {
+  db.query(
+    'INSERT INTO state VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+  ).run(key, value);
+}
+export function bumpRevision(db: Database) {
+  db.exec(
+    "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='revision'",
+  );
+}

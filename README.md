@@ -39,6 +39,8 @@ The interface lists ambiguous and rejected records. It does not guess replacemen
 
 ## What the statistics mean
 
+The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the five main views live in the bottom navigation. Overview highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
+
 - **Listening events** count every retained record, including partial and zero-duration events. A reversible filter limits reports to known listens of at least 30 seconds.
 - **Measured listening** sums actual `ms_played`/`msPlayed`. Track length is separate and never substituted into measured totals.
 - **Reported skip rate** uses only records with an explicit skip flag. A short listen does not automatically mean a skip.
@@ -50,6 +52,22 @@ The interface lists ambiguous and rejected records. It does not guess replacemen
 - **Date filters** use IANA timezones, including daylight-saving changes. Relative windows can end at the latest recorded day, making old exports useful, or at today. Custom dates are inclusive.
 
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
+
+## Explore your listening patterns
+
+Open **Insights** for relationships and habits calculated locally from the same date, content, duration and timezone filters:
+
+- **On repeat, inner circle and one-time encounters:** events beyond the first per track identity in the selection, the top five artists’ share of events with identified credits, and track identities appearing exactly once.
+- **First appearances, daily pace and night listening:** first archive events for track identities, events per active recorded day, the share timestamped between midnight and 06:00, and the busiest recorded day. The average event duration includes measured zeros and excludes unknown durations.
+- **Weekly pulse and daypart favorites:** select a weekday/hour cell to see its top three artists; compare the artists leading each six-hour slice of the day.
+- **Artists that travel together:** up to twelve artist pairings from consecutive events at most 30 minutes apart. Counts combine both directions; shares use all eligible different-artist transitions. Recorded days use the later event's local date. These relationships describe listening order, not musical similarity.
+- **Repeat runs and rediscoveries:** up to eight longest consecutive runs and eight longest returns after at least 30 elapsed days without another recorded event for the same identity. Returns look back through earlier history even outside the selected dates and duration filter; runs require all their events inside the selection.
+- **Your changing soundtrack:** switch years to explore monthly artist leaders, first-observed artists, and first track appearances versus subsequent events. A filtered-out first event is not counted as a new discovery later. Boundary months may be partial, and months without records are omitted.
+- **How deep you go:** up to twelve artists ranked by distinct track identities, with at least five events each, their active recorded months, and the share belonging to their signature track.
+
+Click an artist or track name to open its details under the current filters. For mixed content, that drilldown narrows to the item's content type. Unidentified artist credits are excluded from artist insights. Podcasts and audiobooks use their source show/book credits and episode/chapter identities. Source IDs and credited names retain the archive's existing identity rules; metadata availability never affects these calculations.
+
+Filtered-out events break adjacency instead of creating new pairings or runs. Connections also exclude tied timestamp groups, mixed content types and differing timestamp conventions. Gaps in the archive are not proof of silence or continuous listening sessions. Every percentage and measurement states its denominator in the interface.
 
 ## Artist and album artwork and details
 
@@ -111,7 +129,15 @@ Place the server behind HTTPS and mount its data directory on persistent storage
 
 ## Backup and recovery
 
-**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 4 to preserve catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations; use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 5 to also preserve owner-approved track groups alongside catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3/v4 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical track groups are idempotent; conflicting memberships reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+
+### Join duplicate songs
+
+In **Archive → Duplicate songs → Review duplicate songs**, inspect suggestions with matching artist, track title and recorded album names. Comparisons ignore case, surrounding spaces and Unicode composition differences, but retain punctuation and qualifiers such as “Remastered” or “Deluxe”. Missing album names, conflicting identities for the same ID, name-only records and nonmusic content are excluded. Suggestions use your observations, not optional catalog metadata.
+
+Search by song, artist, album or Spotify ID. Select individual groups or the current page, then choose **Join selected groups**. Nothing joins automatically. Counts in this review cover the whole archive; rankings, album details and Insights still respect your report filters. Joining combines track identities while preserving every listening event, original ID and measurement. Album totals continue to follow each event's recorded album. New IDs require another explicit review; metadata changes never join tracks.
+
+Open **Joined groups** to undo a group or separate a member of a larger group. A track detail also provides access to its matching suggestions and joined group. Each original Spotify link stays available. If history changes while you are reviewing, refresh and select the suggestions again. Version 5 backups include these decisions. See the [track grouping specification](specs/2026-09-09-track-grouping/spec.md).
 
 The JSON request limit is 512 MiB. For larger backups, use the local CLI. For filesystem backups of a running SQLite database, use SQLite's backup operation rather than copying only the `.db` file while WAL writes are active.
 

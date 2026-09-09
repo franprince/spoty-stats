@@ -10,6 +10,7 @@ import type {
 import { Artwork, SpotifyLink } from './Artwork';
 import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
+import { TrackGrouping } from './TrackGrouping';
 
 export function EntityDetails({
   kind,
@@ -123,6 +124,12 @@ export function EntityDetails({
           <p>
             First recorded {date(data.first)} · Last recorded {date(data.last)}
           </p>
+          {data.grouping && (
+            <p className="notice">
+              These statistics combine {data.grouping.members.length} Spotify
+              IDs. Review the group below to see each release or undo the join.
+            </p>
+          )}
         </>
       )}
       <section className="catalog-note">
@@ -188,6 +195,9 @@ export function EntityDetails({
           </p>
         )}
       </section>
+      {kind === 'track' && /^spotify:track:[a-zA-Z0-9]{22}$/.test(item.key) && (
+        <TrackGrouping uri={item.key} />
+      )}
       {data && kind === 'track' && item.key.startsWith('local:music:') && (
         <EditionChooser
           name={data.name}

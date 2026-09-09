@@ -3,6 +3,7 @@ import type { Report, Ranking, CatalogKind } from '../shared/types';
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
+import { ArrowUpRight, Search, Trophy } from 'lucide-react';
 
 export function Rankings({ report, query }: { report: Report; query: string }) {
   const [kind, setKind] = useState<'tracks' | 'artists' | 'albums'>('tracks');
@@ -12,10 +13,18 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
     item: Ranking;
   } | null>(null);
   const items = report[kind];
+  const filtered = items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) =>
+      `${item.name} ${item.artist}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+    );
   return (
-    <section className="panel">
+    <section className="panel rankings-panel">
       <div className="section-heading">
         <div>
+          <span className="eyebrow">THE ONES THAT STAY WITH YOU</span>
           <h2>Your most recorded {kind}</h2>
           <p>
             Up to 100 results · ranked by events, then measured listening time
@@ -34,13 +43,52 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
           ))}
         </div>
       </div>
+      {!search && items.length > 0 && (
+        <div className="ranking-highlights">
+          {items.slice(0, 3).map((item, index) => (
+            <article className="ranking-highlight" key={item.key}>
+              <span className="podium-rank">
+                {index === 0 ? <Trophy size={16} aria-hidden="true" /> : null}{' '}
+                No. {index + 1}
+              </span>
+              <Artwork
+                item={item.catalog}
+                name={item.name}
+                artist={kind === 'artists'}
+                large
+              />
+              <button
+                className="name-button"
+                onClick={() =>
+                  setSelected({ kind: kind.slice(0, -1) as CatalogKind, item })
+                }
+              >
+                {item.name} <ArrowUpRight size={14} aria-hidden="true" />
+              </button>
+              <p>
+                {kind === 'artists'
+                  ? `${number(item.count)} recorded events`
+                  : item.artist}
+              </p>
+              {kind !== 'artists' && (
+                <span className="subtext">
+                  {number(item.count)} recorded events
+                </span>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
       <label className="search">
         Filter these rankings
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Artist, track or album"
-        />
+        <span className="search-field">
+          <Search size={17} aria-hidden="true" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Artist, track or album"
+          />
+        </span>
       </label>
       {kind === 'albums' && (
         <p className="notice">
@@ -59,68 +107,66 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
             </tr>
           </thead>
           <tbody>
-            {items
-              .map((item, index) => ({ item, index }))
-              .filter(({ item }) =>
-                `${item.name} ${item.artist}`
-                  .toLowerCase()
-                  .includes(search.toLowerCase()),
-              )
-              .map(({ item, index }) => (
-                <tr key={item.key}>
-                  <td className="rank">{String(index + 1).padStart(2, '0')}</td>
-                  <td>
-                    <div className="catalog-cell">
-                      <Artwork
+            {filtered.map(({ item, index }) => (
+              <tr key={item.key}>
+                <td className="rank">{String(index + 1).padStart(2, '0')}</td>
+                <td>
+                  <div className="catalog-cell">
+                    <Artwork
+                      item={item.catalog}
+                      name={item.name}
+                      artist={kind === 'artists'}
+                    />
+                    <div>
+                      <button
+                        className="name-button"
+                        onClick={() =>
+                          setSelected({
+                            kind: kind.slice(0, -1) as CatalogKind,
+                            item,
+                          })
+                        }
+                      >
+                        {item.name}
+                      </button>
+                      {kind !== 'artists' && (
+                        <span className="subtext">{item.artist}</span>
+                      )}
+                      {kind === 'tracks' && !item.uri && (
+                        <span className="subtext">
+                          Identity based on source names
+                        </span>
+                      )}
+                      <SpotifyLink
                         item={item.catalog}
-                        name={item.name}
-                        artist={kind === 'artists'}
+                        uri={kind === 'tracks' ? item.uri : null}
                       />
-                      <div>
-                        <button
-                          className="name-button"
-                          onClick={() =>
-                            setSelected({
-                              kind: kind.slice(0, -1) as CatalogKind,
-                              item,
-                            })
-                          }
-                        >
-                          {item.name}
-                        </button>
-                        {kind !== 'artists' && (
-                          <span className="subtext">{item.artist}</span>
-                        )}
-                        {kind === 'tracks' && !item.uri && (
-                          <span className="subtext">
-                            Identity based on source names
-                          </span>
-                        )}
-                        <SpotifyLink
-                          item={item.catalog}
-                          uri={kind === 'tracks' ? item.uri : null}
-                        />
-                      </div>
                     </div>
-                  </td>
-                  <td>{number(item.count)}</td>
-                  <td>
-                    {item.measured_events
-                      ? hours(item.measured_ms) + ' hrs'
-                      : 'Unknown'}
-                    {item.measured_events < item.count && (
-                      <span className="subtext">
-                        {number(item.measured_events)} measured events
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                  </div>
+                </td>
+                <td>{number(item.count)}</td>
+                <td>
+                  {item.measured_events
+                    ? hours(item.measured_ms) + ' hrs'
+                    : 'Unknown'}
+                  {item.measured_events < item.count && (
+                    <span className="subtext">
+                      {number(item.measured_events)} measured events
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
       {!items.length && (
         <p className="empty">No rankings for this selection.</p>
+      )}
+      {!!items.length && !filtered.length && (
+        <p className="empty">
+          No rankings match “{search}”. Try another artist or title.
+        </p>
       )}
       <p className="muted">
         Open a name for listening details. Artwork and catalog data come from

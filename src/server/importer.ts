@@ -9,6 +9,7 @@ import type {
   Source,
 } from '../shared/types';
 import { bumpRevision } from './database';
+import { exportTrackGroups, restoreTrackGroups } from './track-groups';
 import {
   exportCatalog,
   restoreCatalog,
@@ -362,7 +363,8 @@ export function importHistory(
 export function exportBackup(db: Database) {
   return {
     format: 'spoty-stats-archive',
-    version: 4,
+    version: 5,
+    track_groups: exportTrackGroups(db),
     exported_at: new Date().toISOString(),
     catalog: exportCatalog(db),
     associations: exportAssociations(db),
@@ -390,7 +392,8 @@ export function exportBackup(db: Database) {
 
 function restoreBackup(db: Database, name: string, input: Row): ImportResult {
   if (
-    ![2, 3, 4].includes(Number(input.version)) ||
+    ![2, 3, 4, 5].includes(Number(input.version)) ||
+    (Number(input.version) === 5 && !Array.isArray(input.track_groups)) ||
     !Array.isArray(input.observations) ||
     !Array.isArray(input.imports) ||
     !Array.isArray(input.import_observations) ||
@@ -505,6 +508,10 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       input.associations !== undefined
         ? restoreAssociations(db, input.associations)
         : 0;
+    const groupsInserted =
+      input.track_groups !== undefined
+        ? restoreTrackGroups(db, input.track_groups)
+        : 0;
     reconcile(db);
     return {
       name,
@@ -514,7 +521,10 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       catalog_inserted: catalogInserted,
       rejected: rejects.length,
       already_imported:
-        inserted === 0 && catalogInserted === 0 && associationsInserted === 0,
+        inserted === 0 &&
+        catalogInserted === 0 &&
+        associationsInserted === 0 &&
+        groupsInserted === 0,
     };
   })();
 }

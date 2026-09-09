@@ -112,6 +112,10 @@ export function openDatabase(
       name TEXT NOT NULL, artist TEXT NOT NULL, track_id TEXT NOT NULL,
       selected_at TEXT NOT NULL, PRIMARY KEY(name, artist)
     );
+    CREATE TABLE IF NOT EXISTS track_group_members (
+      uri TEXT PRIMARY KEY, group_key TEXT NOT NULL, joined_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS track_group_key ON track_group_members(group_key);
     CREATE TABLE IF NOT EXISTS metadata_jobs (
       job_key TEXT PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL,
       provider TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,

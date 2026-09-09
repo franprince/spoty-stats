@@ -5,7 +5,8 @@ import { exportBackup, importHistory } from './importer';
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog, catalogStats, setImageOverride } from './catalog';
 import { createMetadata } from './metadata';
-import type { CatalogKind } from '../shared/types';
+import type { CatalogKind, TrackGroupSet } from '../shared/types';
+import { createTrackGroups } from './track-groups';
 
 interface Options {
   password?: string;
@@ -30,6 +31,14 @@ const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
 export function createApp(db: Database, options: Options) {
   const analytics = createAnalytics(db);
   const catalog = createCatalog(db);
+  const trackGroups = createTrackGroups(db);
+  const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
+    ...group,
+    members: group.members.map((member) => ({
+      ...member,
+      catalog: catalog.find('track', member.name, member.artist, member.uri),
+    })),
+  });
   const spotify = createSpotify(db, {
     clientId: options.clientId,
     redirectUri: options.publicUrl + '/api/spotify/callback',
@@ -131,6 +140,21 @@ export function createApp(db: Database, options: Options) {
           albums: catalog.decorate('album', report.albums),
         });
       }
+      if (path === '/api/track-groups' && req.method === 'GET') {
+        const review = trackGroups.review();
+        const uri = url.searchParams.get('uri');
+        const relevant = (group: TrackGroupSet) =>
+          !uri || group.members.some((member) => member.uri === uri);
+        return json({
+          ...review,
+          suggestions: review.suggestions.filter(relevant).map(decorateGroup),
+          groups: review.groups.filter(relevant).map(decorateGroup),
+        });
+      }
+      if (path === '/api/track-groups' && req.method === 'POST')
+        return json(trackGroups.join(await req.json()));
+      if (path === '/api/track-groups' && req.method === 'DELETE')
+        return json(trackGroups.undo(await req.json()));
       if (path === '/api/entity' && req.method === 'GET') {
         const kind = url.searchParams.get('kind') || '';
         if (!['track', 'artist', 'album'].includes(kind))
@@ -147,6 +171,15 @@ export function createApp(db: Database, options: Options) {
           );
         return json({
           ...detail,
+          grouping:
+            detail.kind === 'track'
+              ? (() => {
+                  const group = trackGroups
+                    .review()
+                    .groups.find((group) => group.key === detail.key);
+                  return group ? decorateGroup(group) : null;
+                })()
+              : null,
           catalog: catalog.find(
             detail.kind,
             detail.name,

@@ -5,6 +5,7 @@ import type { Report, CatalogKind } from '../shared/types';
 import type { InsightEntity } from '../shared/insights';
 import { number } from '../api';
 import { EntityDetails } from './EntityDetails';
+import { PatternLab } from './PatternLab';
 
 const weekdays = [
   'Monday',
@@ -161,6 +162,8 @@ export function Insights({ report, query }: { report: Report; query: string }) {
             : 'No days in this selection.'}
         </Metric>
       </div>
+
+      <PatternLab data={data.patterns} name={name} />
 
       <section className="panel">
         <div className="section-heading">

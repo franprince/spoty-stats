@@ -319,3 +319,259 @@ test('pair identities combine both directions even when credited spelling varies
   expect(insights.connections).toHaveLength(1);
   expect(insights.connections[0].count).toBe(3);
 });
+
+test('artist clocks retain zero and unknown measurements, normalize credits and compare same-type hourly shares', () => {
+  const db = database();
+  importHistory(
+    db,
+    'clock',
+    Array.from({ length: 10 }, (_, i) => [
+      event(
+        `2026-01-01T23:${String(i).padStart(2, '0')}:00Z`,
+        'A',
+        i % 2 ? ' ALPHA ' : 'Alpha',
+        0,
+      ),
+      event(`2026-01-01T12:${String(i).padStart(2, '0')}:00Z`, 'B', 'Beta'),
+      {
+        ...event(`2026-01-01T15:${String(i).padStart(2, '0')}:00Z`, 'Unknown'),
+        master_metadata_album_artist_name: null,
+      },
+      {
+        ts: `2026-01-01T10:${String(i).padStart(2, '0')}:00Z`,
+        ms_played: 60000,
+        episode_name: 'Episode',
+        episode_show_name: 'Alpha',
+      },
+    ]).flat(),
+  );
+  importHistory(db, 'recent', [
+    {
+      played_at: '2026-01-02T23:00:00Z',
+      track: {
+        name: 'A',
+        uri: 'spotify:track:A',
+        duration_ms: 999999,
+        artists: [{ name: 'Alpha' }],
+      },
+    },
+  ]);
+  const analytics = createAnalytics(db);
+  const clocks = analytics.report(filters('content=all')).insights.patterns
+    .clocks;
+  expect(clocks).toHaveLength(3);
+  const alpha = clocks.find(
+    (c) => c.entity.key === 'alpha' && c.entity.content_type === 'music',
+  )!;
+  expect(alpha).toMatchObject({ count: 11, baseline_count: 21, peak_hour: 23 });
+  expect(alpha.peak_lift).toBeCloseTo(21 / 11);
+  expect(alpha.hours[23]).toBe(11);
+  expect(clocks.find((c) => c.entity.content_type === 'podcast')).toMatchObject(
+    { baseline_count: 10, peak_lift: 1 },
+  );
+  expect(
+    analytics.report(filters('minimum_ms=30000')).insights.patterns.clocks,
+  ).toHaveLength(1);
+  expect(
+    analytics
+      .report(filters('timezone=Asia/Kathmandu'))
+      .insights.patterns.clocks.find((c) => c.entity.key === 'alpha')
+      ?.peak_hour,
+  ).toBe(4);
+});
+
+test('shared-day attraction counts distinct local days with exact baseline and duration-filter recalculation', () => {
+  const db = database();
+  importHistory(
+    db,
+    'days',
+    Array.from({ length: 20 }, (_, i) => {
+      const day = `2026-01-${String(i + 1).padStart(2, '0')}`;
+      return i < 5
+        ? [
+            event(`${day}T12:00:00Z`),
+            event(`${day}T12:05:00Z`),
+            event(`${day}T12:10:00Z`, 'B', 'Beta', 0),
+          ]
+        : [event(`${day}T12:00:00Z`, 'C', 'Gamma')];
+    }).flat(),
+  );
+  const analytics = createAnalytics(db);
+  const pair = analytics.report(filters()).insights.patterns.shared_days[0];
+  expect(pair).toMatchObject({
+    left: { key: 'alpha' },
+    right: { key: 'beta' },
+    left_days: 5,
+    right_days: 5,
+    shared_days: 5,
+    total_days: 20,
+    expected_days: 1.25,
+    lift: 4,
+  });
+  expect(
+    analytics.report(filters('minimum_ms=30000')).insights.patterns.shared_days,
+  ).toEqual([]);
+  expect(
+    analytics.report(filters('range=custom&from=2026-01-01&to=2026-01-05'))
+      .insights.patterns.shared_days,
+  ).toEqual([]);
+  importHistory(db, 'extra-day', [
+    {
+      ...event('2026-01-21T12:00:00Z', 'Unknown'),
+      master_metadata_album_artist_name: null,
+    },
+  ]);
+  expect(
+    analytics.report(filters()).insights.patterns.shared_days[0],
+  ).toMatchObject({ total_days: 21, lift: 4.2 });
+});
+
+test('shared-day evidence changes at timezone midnight and never pairs music with a show', () => {
+  const db = database();
+  importHistory(
+    db,
+    'midnight',
+    Array.from({ length: 20 }, (_, i) => {
+      const day = `2026-01-${String(i + 1).padStart(2, '0')}`;
+      return i < 5
+        ? [
+            event(`${day}T01:00:00Z`),
+            event(`${day}T23:00:00Z`, 'B', 'Beta'),
+            {
+              ts: `${day}T02:00:00Z`,
+              ms_played: 60000,
+              episode_name: 'Episode',
+              episode_show_name: 'Show',
+            },
+          ]
+        : [event(`${day}T12:00:00Z`, 'C', 'Gamma')];
+    }).flat(),
+  );
+  const analytics = createAnalytics(db);
+  expect(
+    analytics.report(filters('content=all')).insights.patterns.shared_days,
+  ).toHaveLength(1);
+  const local = analytics.report(
+    filters('timezone=America/Argentina/Buenos_Aires'),
+  ).insights.patterns.shared_days[0];
+  expect(local).toMatchObject({
+    shared_days: 4,
+    left_days: 5,
+    right_days: 5,
+    total_days: 21,
+  });
+});
+
+test('taste shifts use full artist proportions, cross year boundaries, and break at missing or undersampled months', () => {
+  const db = database();
+  const month = (date: string, credits: string[]) =>
+    credits.map((artist, i) =>
+      event(`${date}-01T12:${String(i).padStart(2, '0')}:00Z`, artist, artist),
+    );
+  importHistory(db, 'eras', [
+    ...month('2025-12', Array(20).fill('Alpha')),
+    ...month('2026-01', [
+      ...Array(10).fill('Alpha'),
+      ...Array(10).fill('Beta'),
+    ]),
+    ...month('2026-02', Array(20).fill('Gamma')),
+    ...month('2026-04', Array(20).fill('Gamma')),
+    ...month('2026-05', Array(20).fill('Gamma')),
+    ...month('2026-06', Array(19).fill('Alpha')),
+    ...month('2026-07', Array(20).fill('Alpha')),
+  ]);
+  const analytics = createAnalytics(db);
+  const shifts = analytics.report(filters()).insights.patterns.taste_shifts;
+  expect(shifts.map((s) => [s.from, s.to, s.distance])).toEqual([
+    ['2025-12', '2026-01', 50],
+    ['2026-01', '2026-02', 100],
+    ['2026-04', '2026-05', 0],
+  ]);
+  expect(shifts[0]).toMatchObject({
+    previous_events: 20,
+    current_events: 20,
+    rising: { entity: { name: 'Beta' }, change: 50 },
+    fading: { entity: { name: 'Alpha' }, change: -50 },
+  });
+  expect(shifts[2]).toMatchObject({ rising: null, fading: null });
+  expect(
+    analytics.report(filters('range=custom&from=2026-01-01&to=2026-01-31'))
+      .insights.patterns.taste_shifts,
+  ).toEqual([]);
+});
+
+test('boomerangs count overlapping ordered triples with normalized artists and local return days', () => {
+  const db = database();
+  importHistory(db, 'loops', [
+    event('2026-01-02T00:00:00Z'),
+    event('2026-01-02T00:30:00Z', 'B', 'Beta'),
+    event('2026-01-02T01:00:00Z', 'Another A', ' ALPHA '),
+    event('2026-01-02T01:05:00Z', 'B', 'Beta'),
+    event('2026-01-02T01:10:00Z'),
+    event('2026-01-02T12:00:00Z'),
+    event('2026-01-02T12:05:00Z', 'B', 'Beta'),
+    event('2026-01-02T12:10:00Z'),
+  ]);
+  const analytics = createAnalytics(db);
+  expect(
+    analytics.report(filters()).insights.patterns.boomerangs,
+  ).toMatchObject([
+    { home: { key: 'alpha' }, away: { key: 'beta' }, count: 3, days: 1 },
+    { home: { key: 'beta' }, away: { key: 'alpha' }, count: 1, days: 1 },
+  ]);
+  expect(
+    analytics.report(filters('timezone=America/Argentina/Buenos_Aires'))
+      .insights.patterns.boomerangs[0].days,
+  ).toBe(2);
+});
+
+test('boomerangs cannot cross excluded events, tied groups, long gaps, unknown credits or timestamp conventions', () => {
+  const db = database();
+  importHistory(db, 'broken-loops', [
+    event('2026-01-01T12:00:00Z'),
+    event('2026-01-01T12:05:00Z', 'B', 'Beta', 0),
+    event('2026-01-01T12:10:00Z'),
+    event('2026-01-02T12:00:00Z'),
+    event('2026-01-02T12:05:00Z', 'B', 'Beta'),
+    event('2026-01-02T12:10:00Z'),
+    event('2026-01-02T12:10:00Z', 'C', 'Gamma'),
+    event('2026-01-03T12:00:00Z'),
+    event('2026-01-03T12:31:00Z', 'B', 'Beta'),
+    event('2026-01-03T12:35:00Z'),
+    event('2026-01-04T12:00:00Z'),
+    {
+      ...event('2026-01-04T12:05:00Z', 'B'),
+      master_metadata_album_artist_name: null,
+    },
+    event('2026-01-04T12:10:00Z'),
+    event('2026-01-05T12:00:00Z'),
+    event('2026-01-05T12:10:00Z'),
+    event('2026-01-06T12:00:00Z'),
+    {
+      ts: '2026-01-06T12:05:00Z',
+      ms_played: 60000,
+      episode_name: 'Episode',
+      episode_show_name: 'Beta',
+    },
+    event('2026-01-06T12:10:00Z'),
+  ]);
+  importHistory(db, 'different-convention', [
+    {
+      played_at: '2026-01-05T12:05:00Z',
+      track: { name: 'B', uri: 'spotify:track:B', artists: [{ name: 'Beta' }] },
+    },
+  ]);
+  const analytics = createAnalytics(db);
+  expect(
+    analytics.report(filters('content=all')).insights.patterns.boomerangs,
+  ).toHaveLength(1);
+  expect(
+    analytics.report(filters('minimum_ms=30000&content=all')).insights.patterns
+      .boomerangs,
+  ).toEqual([]);
+  expect(
+    analytics.report(
+      filters('range=custom&from=2026-01-02&to=2026-01-06&content=all'),
+    ).insights.patterns.boomerangs,
+  ).toEqual([]);
+});

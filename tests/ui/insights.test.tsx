@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import type {
   InsightEntity,
   ListeningInsights,
+  ListeningPatterns,
 } from '../../src/shared/insights';
 import { Insights } from '../../src/components/Insights';
 import App from '../../src/App';
@@ -39,6 +41,7 @@ const alpha: InsightEntity = {
   content_type: 'music',
 };
 const data: ListeningInsights = {
+  patterns: { clocks: [], shared_days: [], taste_shifts: [], boomerangs: [] },
   totals: {
     events: 10,
     unique_tracks: 4,
@@ -313,4 +316,217 @@ it('renders populated relationships, repeat runs, returns and artist depth with 
     screen.getAllByRole('button', { name: 'Favorite', exact: true })[0],
   );
   expect(screen.getByRole('dialog', { name: 'Favorite' })).toBeInTheDocument();
+});
+
+const beta: InsightEntity = {
+  ...alpha,
+  key: 'beta',
+  name: 'Beta',
+  artist: 'Beta',
+};
+const hours = (hour: number, count: number) =>
+  Array.from({ length: 24 }, (_, h) => (h === hour ? count : 0));
+const patterns: ListeningPatterns = {
+  clocks: [alpha, beta].map((entity, i) => ({
+    entity,
+    count: 10,
+    hours: hours(i ? 12 : 23, 10),
+    baseline_count: 20,
+    baseline_hours: hours(12, 10).map((n, h) => n + (h === 23 ? 10 : 0)),
+    peak_hour: i ? 12 : 23,
+    peak_lift: 2,
+  })),
+  shared_days: [
+    {
+      left: alpha,
+      right: beta,
+      left_days: 5,
+      right_days: 5,
+      shared_days: 5,
+      total_days: 20,
+      expected_days: 1.25,
+      lift: 4,
+    },
+  ],
+  taste_shifts: [
+    {
+      content_type: 'music',
+      from: '2025-11',
+      to: '2025-12',
+      previous_events: 20,
+      current_events: 20,
+      distance: 100,
+      rising: { entity: beta, change: 100 },
+      fading: { entity: alpha, change: -100 },
+    },
+    {
+      content_type: 'music',
+      from: '2025-12',
+      to: '2026-01',
+      previous_events: 20,
+      current_events: 40,
+      distance: 50,
+      rising: { entity: alpha, change: 50 },
+      fading: { entity: beta, change: -50 },
+    },
+    {
+      content_type: 'music',
+      from: '2026-01',
+      to: '2026-02',
+      previous_events: 40,
+      current_events: 40,
+      distance: 0,
+      rising: null,
+      fading: null,
+    },
+    {
+      content_type: 'podcast',
+      from: '2026-02',
+      to: '2026-03',
+      previous_events: 20,
+      current_events: 20,
+      distance: 0,
+      rising: null,
+      fading: null,
+    },
+  ],
+  boomerangs: [
+    { home: alpha, away: beta, count: 3, days: 2 },
+    { home: beta, away: alpha, count: 2, days: 1 },
+  ],
+};
+
+it('renders all four new graphics with evidence and supports keyboard artist selection', async () => {
+  const user = userEvent.setup();
+  render(
+    <Insights
+      report={{ ...report, insights: { ...data, patterns } }}
+      query="range=28d&minimum_ms=30000&content=all&timezone=UTC"
+    />,
+  );
+  expect(
+    screen.getByRole('img', {
+      name: /Alpha hourly listening clock. Peak 23:00, 2.0 times/,
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('img', {
+      name: /Alpha and Beta: 5 shared days, 1.3 expected, 4.0 times/,
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('img', {
+      name: /Alpha to Beta and back: 3 boomerangs across 2 return days/,
+    }),
+  ).toBeInTheDocument();
+  const select = screen.getByRole('combobox', { name: 'Explore an artist' });
+  select.focus();
+  expect(select).toHaveFocus();
+  await user.selectOptions(select, 'music:beta');
+  expect(
+    screen.getByRole('img', {
+      name: /Beta hourly listening clock. Peak 12:00/,
+    }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByText('See all 24 hours'));
+  expect(
+    screen.getByRole('columnheader', { name: 'Usual share' }),
+  ).toBeVisible();
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Beta', exact: true })[0],
+  );
+  expect(screen.getByRole('dialog', { name: 'Beta' })).toHaveTextContent(
+    'range=28d&minimum_ms=30000&content=music&timezone=UTC',
+  );
+});
+
+it('explores taste-shift years, zero shifts, separate content, and directional boomerangs', () => {
+  render(
+    <Insights
+      report={{ ...report, insights: { ...data, patterns } }}
+      query=""
+    />,
+  );
+  const january = screen.getByRole('button', {
+    name: '2026-01: 50.0% taste shift',
+  });
+  expect(january).toHaveAttribute('aria-pressed', 'true');
+  const february = screen.getByRole('button', {
+    name: '2026-02: 0.0% taste shift',
+  });
+  fireEvent.click(february);
+  expect(february).toHaveAttribute('aria-pressed', 'true');
+  expect(january).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    screen.getByText(
+      'The artist proportions are identical in these two months.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /2026-04: .*taste shift/ }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Taste shift year' }), {
+    target: { value: '2025' },
+  });
+  expect(
+    screen.getByRole('button', { name: '2025-12: 100.0% taste shift' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(
+    screen.getByRole('combobox', { name: 'Taste shift content' }),
+    { target: { value: 'podcast' } },
+  );
+  expect(
+    screen.getByRole('button', { name: '2026-03: 0.0% taste shift' }),
+  ).toBeInTheDocument();
+  const loop = screen.getByRole('combobox', { name: 'Explore a boomerang' });
+  fireEvent.change(loop, {
+    target: { value: JSON.stringify(['music:beta', 'music:alpha']) },
+  });
+  expect(
+    screen.getByRole('img', {
+      name: /Beta to Alpha and back: 2 boomerangs across 1 return days/,
+    }),
+  ).toBeInTheDocument();
+});
+
+it('resolves stale chart selections after filtering and shows finite empty states', () => {
+  const { rerender } = render(
+    <Insights
+      report={{ ...report, insights: { ...data, patterns } }}
+      query=""
+    />,
+  );
+  fireEvent.change(
+    screen.getByRole('combobox', { name: 'Explore an artist' }),
+    { target: { value: 'music:beta' } },
+  );
+  rerender(
+    <Insights
+      report={{
+        ...report,
+        insights: {
+          ...data,
+          patterns: { ...patterns, clocks: [patterns.clocks[0]] },
+        },
+      }}
+      query=""
+    />,
+  );
+  expect(
+    screen.getByRole('combobox', { name: 'Explore an artist' }),
+  ).toHaveValue('music:alpha');
+  rerender(<Insights report={report} query="" />);
+  expect(
+    screen.getByText(/An artist needs at least 10 events/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/No above-baseline pairings yet/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Taste shifts need two consecutive calendar months/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/No boomerangs in this selection/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
 });

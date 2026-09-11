@@ -9,3 +9,10 @@ Authorized by the user's request and follow-up “go”.
 5. Run `bun run test`, `bun run lint`, and `bun run build`. Check read-only performance on the real archive and visually inspect desktop/mobile if browser tooling is available. Update product documentation and spec status.
 
 Acceptance coverage: steps 1–2 cover criteria 1–7; step 3 exposes criteria 1–7; steps 4–5 verify criterion 8 and the semantics of criteria 1–7.
+
+## Authorized continuation
+
+1. Extend shared insight types and add an aggregation helper fed by the existing selected-event and adjacency passes. Bound shared-day comparisons to 40 artists per content type; avoid event-pair quadratic work.
+2. Add a PatternLab component with an artist clock, shared-day connection diagram, taste-shift timeline and boomerang paths. Reuse Insights entity drilldowns and CSS theme tokens; use native SVG and accessible form controls.
+3. Verify formulas, minimum samples, filters, timezone boundaries, unknown credits, content separation and ordered-triple exclusions in memory. Verify UI selections, populated/empty graphics and filter-preserving drilldowns.
+4. Run test, lint and build; inspect read-only archive performance and browser rendering when available. Update product documentation and this continuation's checklist.

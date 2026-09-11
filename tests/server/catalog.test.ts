@@ -10,6 +10,7 @@ import {
   restoreCatalog,
   safeImage,
   exportCatalog,
+  mergeCatalog,
 } from '../../src/server/catalog';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
@@ -65,6 +66,61 @@ const event = (
   master_metadata_album_artist_name: artist,
   master_metadata_album_album_name: 'Album',
   spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
+});
+
+test('saved artist references enable artwork lookup without an artist record and refresh after resolution', () => {
+  const db = memory();
+  restoreCatalog(db, [
+    cached('track', { artists: [{ id: artistId, name: 'Incubus' }] }),
+  ]);
+  const resolver = createCatalog(db);
+  const before = exportBackup(db);
+  expect(resolver.find('artist', ' INCUBUS ', '')).toMatchObject({
+    kind: 'artist',
+    id: artistId,
+    name: 'Incubus',
+    image: null,
+    album: null,
+    album_id: null,
+    genres: [],
+  });
+  expect({ ...exportBackup(db), exported_at: before.exported_at }).toEqual(
+    before,
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    artistId,
+    { name: 'Incubus', image },
+    'spotify-oembed',
+  );
+  expect(resolver.find('artist', 'Incubus', '')?.image).toBe(image);
+});
+
+test('artist references preserve ambiguity, support album credits, and never infer IDs from plain names', () => {
+  const db = memory();
+  restoreCatalog(db, [cached()]);
+  const resolver = createCatalog(db);
+  expect(resolver.find('artist', 'Artist', '')).toBeNull();
+  restoreCatalog(db, [
+    cached('album', { artists: [{ id: artistId, name: 'Artist' }] }),
+  ]);
+  expect(resolver.find('artist', 'Artist', '')?.id).toBe(artistId);
+  restoreCatalog(db, [
+    cached('track', {
+      id: 'z'.repeat(22),
+      artists: [{ id: 'x'.repeat(22), name: 'Artist' }],
+    }),
+  ]);
+  expect(resolver.find('artist', 'Artist', '')).toBeNull();
+  mergeCatalog(
+    db,
+    'artist',
+    artistId,
+    { name: 'Artist', image },
+    'spotify-oembed',
+  );
+  expect(resolver.find('artist', 'Artist', '')).toBeNull();
 });
 
 test('legacy catalog recovery is read-only and idempotent, and does not change history or cached statistics', () => {

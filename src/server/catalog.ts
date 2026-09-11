@@ -508,6 +508,41 @@ export function createCatalog(db: Database) {
           );
       }
     }
+    // Track/album responses often include an exact artist ID without a full
+    // artist object. Keep that identity usable for explicit artwork lookups,
+    // without borrowing an album cover or inventing artist metadata.
+    for (const item of items) {
+      if (item.kind === 'artist') continue;
+      for (const artist of item.artists ?? []) {
+        if (!artist.name.trim()) continue;
+        const saved = byId.get(`artist:${artist.id}`);
+        const source = item.fields?.artists?.source ?? item.source;
+        alias(
+          `artist:${normalize(artist.name)}`,
+          saved ?? {
+            kind: 'artist',
+            id: artist.id,
+            name: artist.name,
+            artist: artist.name,
+            album: null,
+            album_id: null,
+            image: null,
+            genres: [],
+            release_date: null,
+            source,
+            recovered_at: item.recovered_at,
+            fields: {
+              name: {
+                source,
+                status: 'supplied',
+                fetched_at:
+                  item.fields?.artists?.fetched_at ?? item.fetched_at ?? null,
+              },
+            },
+          },
+        );
+      }
+    }
   }
   function association(name: string, artist: string) {
     return db

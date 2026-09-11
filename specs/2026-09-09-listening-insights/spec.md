@@ -1,6 +1,6 @@
 # Listening connections and insights
 
-Status: Done.
+Status: Done (including additional patterns).
 
 Authorization: The user requested many creative relationships and interesting statistics. This covers implementation of a new Insights view and supporting local analytics.
 
@@ -27,7 +27,24 @@ Ordered pairings and repeat runs also exclude tied timestamp groups and differin
 
 Declined: user said “go” after the offer; proceed with planning and implementation.
 
-## Verification
+## September 9 continuation
+
+Authorization: the user requested continuing with more unusual patterns, relationships and graphics. This extends the existing approved scope and retains the declined refinement choice.
+
+- Artist body clocks: compare hourly event shares for up to 12 artists with at least 10 events against identified credits of the same content type. Show the peak hour and its baseline ratio; a circular chart must not average midnight and noon together.
+- Shared-day attraction: among the 40 most recorded artists per content type with at least five active days, count overlapping local days. Require at least three shared days and display observed / expected overlap, where expected = left days × right days / all selected active days of that content type. Rank above-baseline pairs and show a selectable connection graphic. Describe this as association, not statistical significance or musical similarity.
+- Taste shifts: compare artist event shares across consecutive calendar months of each content type, requiring 20 identified events in each. Use total variation distance (0–100%), show counts and largest gaining/losing shares. Missing calendar months break comparisons; boundary months may be partial.
+- Boomerangs: count A → B → A artist triples only when all three events are retained, both edges meet existing adjacency rules, and A differs from B. Show counts and local return days. Ties, excluded rows, content changes, timestamp conventions and gaps must break triples.
+- All graphics need text evidence, keyboard-accessible controls, theme support, sparse states and bounded output. Preserve grouping behavior and archive data. Add regression tests and run all repository gates.
+
+## Continuation verification
+
+- `bun run test`: 75 server tests and 32 UI tests passed, including six new server regressions and three new UI tests.
+- `bun run lint`, `bun run build`, and `git diff --check`: passed.
+- Read-only real-archive aggregation: 162,306 music events in approximately 1.7 seconds, producing 12 clocks, 12 shared-day pairs, 113 month comparisons and eight boomerang patterns. Additional pattern payload approximately 59 KB before compression. Full report timing was unavailable on the read-only archive because it has not yet received the existing track-grouping table migration; the application aggregator was measured directly without changing its schema or records.
+- UI tests verified graphic evidence, artist selection, the hourly table, year/month/content controls, boomerang direction, stale-selection fallback, empty states and filter-preserving drilldowns. Browser visual inspection remains unavailable: CUA returned no browsers or apps. Responsive and themed CSS is implemented, but no screenshot QA is claimed.
+
+## Previous verification
 
 - `bun run test`: 62 server tests and 18 UI tests passed, including 15 new insights tests.
 - `bun run lint`, `bun run build`, and `git diff --check`: passed.

@@ -5,6 +5,7 @@ import type {
   ListeningInsights,
 } from '../shared/insights';
 import { normalize } from './importer';
+import { createPatternCollector } from './patterns';
 
 const DAY = 86400000;
 const NEARBY = 30 * 60000;
@@ -102,8 +103,15 @@ export function buildInsights(
   >();
   let measuredEvents = 0;
   let measuredMs = 0;
+  const patterns = createPatternCollector();
   for (const row of rows) {
     const { day, hour } = local(row.occurred_at);
+    patterns.observe(
+      row.content_type,
+      knownArtist(row) ? entity(row, true) : null,
+      day,
+      hour,
+    );
     const weekday = (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7;
     const cell = heatmap[weekday * 24 + hour];
     cell.count++;
@@ -205,6 +213,11 @@ export function buildInsights(
         row.content_type === previous.content_type &&
         row.timestamp_kind === previous.timestamp_kind &&
         row.occurred_at - previous.occurred_at <= NEARBY;
+      patterns.edge(
+        adjacent && knownArtist(previous) ? entity(previous, true) : null,
+        adjacent && knownArtist(row) ? entity(row, true) : null,
+        day,
+      );
       if (
         adjacent &&
         knownArtist(row) &&
@@ -244,6 +257,7 @@ export function buildInsights(
       }
     } else {
       flushRun();
+      patterns.edge(null, null, '');
     }
     lastTrack.set(key, row);
     seenArtists.add(artistKey);
@@ -253,6 +267,7 @@ export function buildInsights(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
   )[0];
   return {
+    patterns: patterns.finish(),
     totals: {
       events: rows.length,
       unique_tracks: tracks.size,

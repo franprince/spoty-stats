@@ -11,7 +11,45 @@ export interface ArtistCount {
   entity: InsightEntity;
   count: number;
 }
+export interface ListeningPatterns {
+  clocks: {
+    entity: InsightEntity;
+    count: number;
+    hours: number[];
+    baseline_hours: number[];
+    baseline_count: number;
+    peak_hour: number;
+    peak_lift: number;
+  }[];
+  shared_days: {
+    left: InsightEntity;
+    right: InsightEntity;
+    left_days: number;
+    right_days: number;
+    shared_days: number;
+    total_days: number;
+    expected_days: number;
+    lift: number;
+  }[];
+  taste_shifts: {
+    content_type: ContentType;
+    from: string;
+    to: string;
+    previous_events: number;
+    current_events: number;
+    distance: number;
+    rising: { entity: InsightEntity; change: number } | null;
+    fading: { entity: InsightEntity; change: number } | null;
+  }[];
+  boomerangs: {
+    home: InsightEntity;
+    away: InsightEntity;
+    count: number;
+    days: number;
+  }[];
+}
 export interface ListeningInsights {
+  patterns: ListeningPatterns;
   totals: {
     events: number;
     unique_tracks: number;

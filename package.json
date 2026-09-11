@@ -16,10 +16,17 @@
     "lint": "eslint .",
     "format": "prettier --write src tests package.json vite.config.ts vitest.config.ts eslint.config.js",
     "format:check": "prettier --check src tests package.json vite.config.ts vitest.config.ts eslint.config.js",
-    "test": "bun test tests/server && vitest run",
+    "test": "bun test tests/server && vitest run && python3 -m unittest discover -s tests/scripts",
+    "test:scripts": "python3 -m unittest discover -s tests/scripts",
     "test:server": "bun test tests/server",
     "test:ui": "vitest run",
     "import:history": "bun src/server/index.ts --import",
+    "update:history": "python3 scripts/update_history.py",
+    "spotify:sync": "bun scripts/sync_spotify_history.ts",
+    "history:update:install-service": "bash scripts/systemd/install-history-update-service.sh",
+    "history:update:uninstall-service": "bash scripts/systemd/uninstall-history-update-service.sh",
+    "spotify:update:install-service": "bash scripts/systemd/install-spotify-sync-service.sh",
+    "spotify:update:uninstall-service": "bash scripts/systemd/uninstall-spotify-sync-service.sh",
     "preview": "vite preview"
   },
   "dependencies": {

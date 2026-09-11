@@ -37,6 +37,46 @@ Standard and extended records reconcile one-to-one on content type, normalized c
 
 The interface lists ambiguous and rejected records. It does not guess replacements or modify raw records. Import a fresh extended export to improve coverage and resolve source ambiguity.
 
+### Keep local export files imported
+
+The Python 3 script `scripts/update_history.py` runs the existing Bun importer against `data/all-data`. Run it once after adding exports, or keep it running to check for changes every 15 minutes:
+
+```sh
+bun run update:history
+bun run update:history --watch
+```
+
+You can also invoke the script with Python from any working directory. Its default folder and application entry point are relative to the repository. `--history-dir /path/to/exports` selects another folder; `--database /path/to/archive.db` overrides the app's database; `--bun /path/to/bun` selects Bun explicitly. Otherwise the importer retains its normal `DB_PATH` and `.env` configuration, and the wrapper checks PATH and `~/.bun/bin/bun` for Bun.
+
+Watch mode detects added files or changes to their size/modification time, skips importing while the history files are unchanged, and retries a failed import on the next check. It checks immediately on startup, so restarting safely rechecks the folder. Set `--interval-minutes 5` for a different interval (minimum one minute). Press Ctrl+C to stop. The process and computer must stay running; closing the terminal stops it.
+
+You can also run it on a periodic Linux service (systemd) instead of a terminal loop. The one-shot service installs under your user systemd units and runs every 15 minutes by default:
+
+```sh
+bun run history:update:install-service
+```
+
+Service files are in `scripts/systemd/`:
+
+- `spoty-stats-history-update.service`
+- `spoty-stats-history-update.timer`
+
+Optional customization:
+
+- Edit `~/.config/systemd/user/spoty-stats-history-update.service` and `~/.config/systemd/user/spoty-stats-history-update.timer` after installation to change database path, history folder, Bun path, or interval.
+- Reload, then restart: `systemctl --user daemon-reload && systemctl --user restart spoty-stats-history-update.timer`.
+- Check status: `systemctl --user status spoty-stats-history-update.timer` and logs: `journalctl --user -u spoty-stats-history-update.service`.
+
+Uninstall with:
+
+```sh
+bun run history:update:uninstall-service
+```
+
+The script remains a non-interactive wrapper around the app importer, so repeated runs stay idempotent and safe while waiting for new files.
+
+This script imports export files you place in the folder; it does not download new history from Spotify. For automatic collection of recent plays, use the optional Spotify connection and server polling described below. New complete exports remain useful for reconciling that provisional data.
+
 ## What the statistics mean
 
 The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the five main views live in the bottom navigation. Overview highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
@@ -113,6 +153,32 @@ The server retains refresh credentials in its private SQLite file, outside brows
 
 Polling defaults to 15 minutes (minimum configurable interval: 5 minutes). A single job uses overlap windows and bounded pagination. All requests share bounded transient retries and a persistent cooldown for 429 responses, including `QUOTA_EXCEEDED`. No fixed polling interval guarantees complete capture or a particular quota allowance. Restarts, expired authorization, server downtime and API limits can leave gaps.
 
+You can also run a periodic one-shot Spotify sync service with systemd (no terminal session required):
+
+```sh
+bun run spotify:sync
+bun run spotify:update:install-service
+```
+
+The command uses the same database state used by the web app (including the stored Spotify tokens), so connect Spotify once in the UI first with **Your data → Connect Spotify**.
+
+Service files are in `scripts/systemd/`:
+
+- `spoty-stats-spotify-sync.service`
+- `spoty-stats-spotify-sync.timer`
+
+Optional customization:
+
+- Set `SPOTY_STATS_DB_PATH`, `SPOTY_STATS_BUN_PATH`, and `SPOTY_STATS_CLIENT_ID` in `~/.config/systemd/user/spoty-stats-spotify-sync.service` after installation.
+- Reload and restart: `systemctl --user daemon-reload && systemctl --user restart spoty-stats-spotify-sync.timer`.
+- Check status: `systemctl --user status spoty-stats-spotify-sync.timer` and logs: `journalctl --user -u spoty-stats-spotify-sync.service`.
+
+Uninstall with:
+
+```sh
+bun run spotify:update:uninstall-service
+```
+
 When an export is imported, provisional API observations within that file's observed interval for the same content type are superseded in reports. Raw observations remain stored. This is an explicit source-precedence policy, not proof the export contains every event. Potential collection gaps are reported, not repaired through catalog metadata.
 
 Spotify's [Developer Policy](https://developer.spotify.com/policy) contains a broad restriction on derived listenership and usage statistics. Evaluate that restriction before enabling API-based collection; personal deployment alone does not establish permission. The offline archive is independent of the Spotify API.
@@ -156,6 +222,8 @@ bun run build
 ```
 
 Server tests use in-memory databases or unique temporary directories and mock Spotify requests. `bunfig.toml` keeps default Bun test discovery inside the active server tests. Vitest discovers only the active UI tests. Persistent databases under the repository are rejected in test mode. The legacy source and tests are excluded from the active build and lint.
+
+The full test command also requires Python 3 and runs the updater's temporary-archive and watch-loop checks. Run those separately with `bun run test:scripts`.
 
 See [the refactor specification](specs/2026-09-08-lossless-history/spec.md) and [verification record](specs/2026-09-08-lossless-history/tasks.md).
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Fix missing artist artwork controls when track or album credits already contain a unique Spotify artist ID but no full artist record is cached. Preserve ambiguous names and unknown images; prefer saved artist metadata after lookup.
+
 - Extend Insights with interactive artist body clocks, shared-day attraction diagrams, monthly taste-shift charts and boomerang paths. Include exact baselines, minimum samples, accessible selections and entity drilldowns; preserve filters, content separation and archive data.
 
 - Add bulk review and reversible joining of duplicate Spotify track IDs with matching artist, title and album names; combine rankings, details and Insights without altering listening records. Preserve groups in v5 backups while accepting v2–v4 archives.

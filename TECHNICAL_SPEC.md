@@ -7,8 +7,8 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 - `src/server/database.ts`: independent v2 schema, protected database paths, revision state.
 - `src/server/importer.ts`: source parsers, transactional ingestion, source preservation, cross-source reconciliation, folder import, portable backup/restore.
 - `scripts/update_history.py`: Python standard-library wrapper around the Bun import CLI; optional sequential folder polling, file size/mtime change detection, explicit paths and failure reporting. Record parsing and database writes remain in the application importer.
-- `scripts/systemd/*`: optional host-level, user-mode unit and install helper to run `scripts/update_history.py` periodically as a one-shot service.
-- `scripts/sync_spotify_history.ts`: one-shot Spotify recent-play sync runner that reuses `createSpotify` with existing DB-stored OAuth state.
+- `scripts/systemd/*`: optional host-level user service templates and Python renderer. Installation resolves checkout/Bun paths and preserves previous units as backups. The history wrapper retains `DB_PATH`/dotenv configuration unless explicitly overridden by `SPOTY_STATS_DB_PATH`.
+- `scripts/sync_spotify_history.ts`: authenticated HTTP client for the running server's sync endpoint. It signs in, requests sync and logs out; it never opens SQLite or creates another Spotify client. Host/Origin headers use `PUBLIC_URL`; transport defaults to loopback and rejects redirects.
 - `src/server/analytics.ts`: common filter validation, IANA calendar conversion, local reports/history, revision/timezone/filter/day cache.
 - `src/server/catalog.ts`: read-only legacy metadata recovery, URL validation, exact-ID/unique-name display matching, catalog backups and independent cache revision.
 - `src/server/metadata.ts`: exact-ID oEmbed/catalog completion, persistent deduplicated jobs, leases, budgets, backoff, negative caching and explicit quota/access pauses.

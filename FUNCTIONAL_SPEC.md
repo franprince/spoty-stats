@@ -6,7 +6,7 @@ The app works without Spotify. Users import original extended or standard stream
 
 The local Python updater can import export files once or watch a folder for changes. It calls the same application importer, preserves source files and duplicate handling, and retries failed updates on later checks. It does not download exports; recent-play collection remains the optional Spotify connection. A periodic systemd one-shot service is available for Linux users via `scripts/systemd` and package scripts.
 
-Recent-play collection can also be driven by a one-shot Spotify sync command (`bun run spotify:sync`) and scheduled timer; it uses the same app database and OAuth state.
+Recent-play collection can also be triggered by a one-shot Spotify sync command (`bun run spotify:sync`) and scheduled timer. The command authenticates with the running web server, so all collection shares the server's worker and disconnect protection. It requires that server to remain running; it never reads the database or Spotify credentials itself.
 
 Local password sessions protect network deployments. Optional server-side Spotify OAuth/polling provides provisional recent activity, with bounded retries, persistent cooldowns and explicit export precedence. It does not guarantee complete history.
 

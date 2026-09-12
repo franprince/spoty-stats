@@ -4,11 +4,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-export SPOTY_STATS_HISTORY_DIR="${SPOTY_STATS_HISTORY_DIR:-$REPO_ROOT/data/all-data}"
-export SPOTY_STATS_DB_PATH="${SPOTY_STATS_DB_PATH:-$REPO_ROOT/data/listening.db}"
-export SPOTY_STATS_BUN_PATH="${SPOTY_STATS_BUN_PATH:-$HOME/.bun/bin/bun}"
-
-python3 "$REPO_ROOT/scripts/update_history.py" \
-  --history-dir "$SPOTY_STATS_HISTORY_DIR" \
-  --database "$SPOTY_STATS_DB_PATH" \
-  ${SPOTY_STATS_BUN_PATH:+--bun "$SPOTY_STATS_BUN_PATH"}
+args=(--history-dir "${SPOTY_STATS_HISTORY_DIR:-$REPO_ROOT/data/all-data}")
+# Only an explicit service override outranks the app's DB_PATH/.env settings.
+if [[ -n "${SPOTY_STATS_DB_PATH:-}" ]]; then
+  args+=(--database "$SPOTY_STATS_DB_PATH")
+fi
+if [[ -n "${SPOTY_STATS_BUN_PATH:-}" ]]; then
+  args+=(--bun "$SPOTY_STATS_BUN_PATH")
+fi
+exec python3 "$REPO_ROOT/scripts/update_history.py" "${args[@]}"

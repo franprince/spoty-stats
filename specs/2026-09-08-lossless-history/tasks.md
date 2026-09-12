@@ -35,6 +35,16 @@
 
 ## Handoff
 
+### September 12 requested recent-song fallback
+
+- [x] Confirm PR #16 removed the requested fallback and reproduce the failure in component tests.
+- [x] Restore recent-music duration fallback in the time column while retaining measured zero/partial values and labeling its source.
+- [x] Verify recorded/catalog precedence, missing durations and excluded sources/content; pass all repository gates and prepare a corrective PR.
+
+This supersedes the prior Activity correction's presentation requirement. Stored observations, measured totals and the generated archive backup remain unchanged.
+
+Fallback verification: four regression cases failed against PR #16's display before the correction; all 14 Activity cases now pass. The full suite passes 88 Bun server tests, 46 UI tests and 10 Python tests (144 total), along with lint, production build, changed-file formatting and diff checks. A read-only archive check found recorded track duration on all 120 effective recent observations. No source data, credentials, live Spotify calls or Dokploy settings were changed.
+
 ### September 12 Activity correction
 
 - [x] Reproduce the track-length substitution with component regression tests.

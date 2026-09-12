@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Activity } from '../../src/components/Activity';
-import type { Observation } from '../../src/shared/types';
+import type { CatalogItem, Observation } from '../../src/shared/types';
 
 afterEach(() => {
   cleanup();
@@ -31,60 +31,115 @@ const observation: Observation = {
   raw_json: '{}',
 };
 
+const catalog: CatalogItem = {
+  kind: 'track',
+  id: 'a'.repeat(22),
+  name: 'Fixture song',
+  artist: 'Fixture artist',
+  album: 'Fixture album',
+  album_id: null,
+  image: null,
+  genres: [],
+  release_date: null,
+  source: 'recent-api',
+  recovered_at: '2026-09-12T12:00:00Z',
+  duration_ms: 240000,
+};
+
 const cases: {
   name: string;
-  values: Partial<Observation>;
-  listened: string;
+  values: Partial<Observation & { catalog: CatalogItem }>;
+  displayed: string;
   length: string | null;
+  fallback?: boolean;
   skip: string;
 }[] = [
   {
     name: 'recent music with unknown listening time',
     values: {},
-    listened: 'Unknown',
-    length: '3.00 min',
+    displayed: '3.00 min',
+    length: null,
+    fallback: true,
+    skip: 'Skip unknown',
+  },
+  {
+    name: 'recent music using saved catalog duration when the observation lacks it',
+    values: { track_duration_ms: null, catalog },
+    displayed: '4.00 min',
+    length: null,
+    fallback: true,
+    skip: 'Skip unknown',
+  },
+  {
+    name: 'recent music preferring its observed track duration over catalog duration',
+    values: { catalog },
+    displayed: '3.00 min',
+    length: null,
+    fallback: true,
     skip: 'Skip unknown',
   },
   {
     name: 'music with no saved track length',
     values: { track_duration_ms: null },
-    listened: 'Unknown',
+    displayed: 'Unknown',
     length: null,
     skip: 'Skip unknown',
   },
   {
     name: 'a measured zero-duration extended event',
     values: { source: 'extended', ms_played: 0, skipped: 1 },
-    listened: '0.00 min',
+    displayed: '0.00 min',
     length: '3.00 min',
     skip: 'Reported skipped',
   },
   {
     name: 'a measured partial standard event',
     values: { source: 'standard', ms_played: 45000, skipped: 0 },
-    listened: '0.75 min',
+    displayed: '0.75 min',
     length: '3.00 min',
     skip: 'Not reported skipped',
   },
   {
     name: 'a saved zero track length distinct from measured listening',
     values: { track_duration_ms: 0, ms_played: 15000 },
-    listened: '0.25 min',
+    displayed: '0.25 min',
     length: '0.00 min',
     skip: 'Skip unknown',
   },
+  {
+    name: 'recent music with a measured zero rather than a duration fallback',
+    values: { ms_played: 0 },
+    displayed: '0.00 min',
+    length: '3.00 min',
+    skip: 'Skip unknown',
+  },
+  {
+    name: 'recent music with a known zero track duration fallback',
+    values: { track_duration_ms: 0 },
+    displayed: '0.00 min',
+    length: null,
+    fallback: true,
+    skip: 'Skip unknown',
+  },
+  ...(['extended', 'standard'] as const).map((source) => ({
+    name: `${source} content without an unrequested listening-time fallback`,
+    values: { source },
+    displayed: 'Unknown',
+    length: '3.00 min',
+    skip: 'Skip unknown',
+  })),
   ...(['podcast', 'audiobook', 'unknown'] as const).map((content_type) => ({
     name: `${content_type} content without a music track-length label`,
     values: { content_type },
-    listened: 'Unknown',
+    displayed: 'Unknown',
     length: null,
     skip: 'Skip unknown',
   })),
 ];
 
 it.each(cases)(
-  'keeps listening evidence separate from track length: $name',
-  async ({ values, listened, length, skip }) => {
+  'displays the requested recent-song fallback without changing measured evidence: $name',
+  async ({ values, displayed, length, fallback = false, skip }) => {
     const fetcher = vi.fn(async (input: string) => {
       if (input !== '/api/history?range=all&offset=0&limit=50&search=')
         throw new Error(`Unexpected request: ${input}`);
@@ -104,10 +159,19 @@ it.each(cases)(
     await screen.findByRole('button', { name: 'Fixture song' });
     const cells = screen.getAllByRole('cell');
     const metadata = cells[1];
-    const measured = cells[2];
-    expect(within(measured).getByText(listened, { exact: true })).toBeVisible();
-    expect(within(measured).getByText(skip, { exact: true })).toBeVisible();
-    expect(measured).not.toHaveTextContent('Track length:');
+    const time = cells[2];
+    expect(within(time).getByText(displayed, { exact: true })).toBeVisible();
+    expect(within(time).getByText(skip, { exact: true })).toBeVisible();
+    expect(time).not.toHaveTextContent('Track length:');
+    if (fallback) {
+      expect(
+        within(time).getByText('Track duration', { exact: true }),
+      ).toBeVisible();
+    } else {
+      expect(
+        within(time).queryByText('Track duration', { exact: true }),
+      ).not.toBeInTheDocument();
+    }
     if (length === null) {
       expect(screen.queryByText(/Track length:/)).not.toBeInTheDocument();
     } else {

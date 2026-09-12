@@ -2,7 +2,7 @@
 
 ## [Unreleased] - 2026-09-09
 
-- Correct Activity's time-listened display: retain unknown, zero and partial measurements, and label known music track length separately under the song details. Add regression coverage across export/recent sources and nonmusic content.
+- Restore the requested Activity fallback: recent songs without measured listening time show recorded track duration (or saved catalog duration), labeled as track duration in the time column. Preserve real zero/partial measurements, unknown values when no duration is available, stored observations and measured totals. Cover source/content isolation and fallback precedence in UI tests.
 
 - Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.
 - Add optional systemd user service wrappers and install/uninstall scripts to run the local history updater on a periodic schedule without a foreground watcher.

@@ -2,6 +2,9 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add configurable listening-history race videos in Insights, with independent date bounds, rolling/yearly/cumulative rankings, preview and private background MP4 exports. Bundle the renderer, fonts and browser in the production image.
+- Clarify merged artist rankings and make them searchable by either credited name. Separate Spotify attribution from names and keep the logo visible in both themes.
+
 - Add passkey sign-in and named passkey management in Your data. Keep the archive password for enrollment, removal and recovery; require verified, single-use WebAuthn ceremonies and persist public credentials privately in SQLite. Removing a passkey revokes its sessions. JSON backups exclude authentication state.
 
 - Restore the requested Activity fallback: recent songs without measured listening time show recorded track duration (or saved catalog duration), labeled as track duration in the time column. Preserve real zero/partial measurements, unknown values when no duration is available, stored observations and measured totals. Cover source/content isolation and fallback precedence in UI tests.

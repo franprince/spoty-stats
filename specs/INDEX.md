@@ -2,6 +2,7 @@
 
 | Date | Slug | Status | Summary |
 | --- | --- | --- | --- |
+| 2026-09-12 | [soundtrack-video](2026-09-12-soundtrack-video/spec.md) | Done | Configurable period-based ranking videos, MP4 exports and artist statistics display fixes; implemented locally |
 | 2026-09-12 | [artist-profiles](2026-09-12-artist-profiles/spec.md) | Done | Resolve ambiguous artist metadata and support reversible grouping of artist entries |
 | 2026-09-12 | [passkey-login](2026-09-12-passkey-login/spec.md) | Done | Passkey sign-in and management with password recovery for the personal archive |
 | 2026-09-12 | [archive-portability](2026-09-12-archive-portability/spec.md) | Done | Selective exports, responsive background imports and isolated deployment persistence tests; PR #18, not deployed |

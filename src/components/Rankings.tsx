@@ -16,7 +16,7 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
   const filtered = items
     .map((item, index) => ({ item, index }))
     .filter(({ item }) =>
-      `${item.name} ${item.artist}`
+      `${item.name} ${item.artist} ${(item.artist_names ?? []).join(' ')}`
         .toLowerCase()
         .includes(search.toLowerCase()),
     );
@@ -101,7 +101,7 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
           <thead>
             <tr>
               <th>Rank</th>
-              <th>{kind === 'artists' ? 'Credited artist' : 'Name'}</th>
+              <th>{kind === 'artists' ? 'Artist' : 'Name'}</th>
               <th>Events</th>
               <th>Measured time</th>
             </tr>
@@ -129,6 +129,16 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
                       >
                         {item.name}
                       </button>
+                      {kind === 'artists' &&
+                        item.artist_names &&
+                        item.artist_names.length > 1 && (
+                          <span
+                            className="subtext"
+                            title={item.artist_names.join(' · ')}
+                          >
+                            Merged {item.artist_names.length} artist names
+                          </span>
+                        )}
                       {kind !== 'artists' && (
                         <span className="subtext">{item.artist}</span>
                       )}

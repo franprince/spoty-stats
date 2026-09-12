@@ -6,6 +6,7 @@ import type { InsightEntity } from '../shared/insights';
 import { number } from '../api';
 import { EntityDetails } from './EntityDetails';
 import { PatternLab } from './PatternLab';
+import { SoundtrackStudio } from './SoundtrackStudio';
 
 const weekdays = [
   'Monday',
@@ -439,6 +440,10 @@ export function Insights({ report, query }: { report: Report; query: string }) {
             </select>
           </label>
         </div>
+        <SoundtrackStudio
+          timezone={report.filters.timezone}
+          revision={report.coverage.revision}
+        />
         <div className="insight-legend">
           <span>
             <i className="discovery-swatch" />

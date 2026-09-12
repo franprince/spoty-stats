@@ -40,6 +40,7 @@ export interface Filters {
   minimum_ms: number;
 }
 export interface Ranking {
+  artist_names?: string[];
   music_artist?: boolean;
   key: string;
   name: string;

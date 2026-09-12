@@ -33,6 +33,84 @@
   color: var(--text);
   background: var(--bg);
 }
+.soundtrack-studio {
+  margin: 18px 0 28px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.soundtrack-studio summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--accent);
+}
+.soundtrack-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 340px);
+  gap: 28px;
+  margin-top: 22px;
+}
+.soundtrack-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+  margin: 20px 0;
+}
+.soundtrack-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+}
+.soundtrack-fields input,
+.soundtrack-fields select {
+  width: 100%;
+  min-width: 0;
+}
+.soundtrack-full {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: center;
+}
+.soundtrack-full input {
+  width: auto;
+}
+.soundtrack-player {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #11231f;
+}
+.soundtrack-workspace p {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.soundtrack-placeholder {
+  padding: 40px 25px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.soundtrack-workspace progress {
+  display: block;
+  width: 100%;
+  margin-bottom: 12px;
+  accent-color: var(--accent);
+}
+@media (max-width: 760px) {
+  .soundtrack-workspace {
+    grid-template-columns: 1fr;
+  }
+  .soundtrack-player {
+    max-width: 340px;
+    margin: auto;
+  }
+}
+@media (max-width: 420px) {
+  .soundtrack-fields {
+    grid-template-columns: 1fr;
+  }
+}
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #171b24;
@@ -1377,6 +1455,10 @@ footer {
 .catalog-cell > div {
   min-width: 0;
   overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 .artwork {
   width: 48px;
@@ -1427,12 +1509,15 @@ footer {
   align-items: center;
   gap: 5px;
   margin-top: 7px;
-  color: var(--muted);
-  font-size: 9px;
+  color: #fff;
+  background: #191414;
+  padding: 7px 10px;
+  border-radius: 5px;
+  font-size: 11px;
   text-decoration: none;
 }
 .spotify-link:hover {
-  color: var(--accent);
+  color: #fff;
   text-decoration: underline;
 }
 .spotify-link img {

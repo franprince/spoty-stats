@@ -6,6 +6,7 @@ import { importPath } from './importer';
 import { importLegacyCatalog } from './catalog';
 import { createImportJobs } from './import-jobs';
 import { createExports } from './exporter';
+import { createVideos } from './videos';
 
 const db = openDatabase();
 if (process.env.DB_PATH !== ':memory:')
@@ -63,6 +64,10 @@ if (args[0] === '--import-catalog') {
     db,
     process.env.DB_PATH || 'data/listening.db',
   );
+  const videos = await createVideos(
+    db,
+    process.env.DB_PATH || 'data/listening.db',
+  );
   // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
   db.exec('PRAGMA busy_timeout=0');
   const app: ReturnType<typeof createApp> = createApp(db, {
@@ -73,6 +78,7 @@ if (args[0] === '--import-catalog') {
     intervalMs: Number(process.env.SPOTIFY_POLL_MINUTES || 15) * 60000,
     importJobs,
     exports,
+    videos,
   });
   const staticRoot = resolve('dist');
   const server = Bun.serve({
@@ -119,6 +125,7 @@ if (args[0] === '--import-catalog') {
       server.stop(true);
       await importJobs.close();
       await exports.close();
+      await videos.close();
       db.close();
       process.exit(0);
     });

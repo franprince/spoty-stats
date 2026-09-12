@@ -1,0 +1,406 @@
+import { lazy, Suspense, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../api';
+import type {
+  SoundtrackBounds,
+  SoundtrackJob,
+  SoundtrackOptions,
+  SoundtrackPreview,
+} from '../shared/soundtrack';
+import { soundtrackModeLabels } from '../shared/soundtrack';
+
+const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
+export function SoundtrackStudio({
+  timezone,
+  revision,
+}: {
+  timezone: string;
+  revision: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [settings, setSettings] = useState<Omit<SoundtrackOptions, 'timezone'>>(
+    {
+      period: 'full',
+      from: '',
+      to: '',
+      mode: 'rolling',
+      metric: 'hours',
+      top: 7,
+      seconds: 45,
+      theme: 'dark',
+      title: 'My changing soundtrack',
+    },
+  );
+  const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
+  const [job, setJob] = useState<SoundtrackJob | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const client = useQueryClient();
+  const bounds = useQuery({
+    queryKey: ['soundtrack-bounds', timezone, revision],
+    queryFn: () =>
+      api<SoundtrackBounds>(
+        '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
+      ),
+    enabled: open,
+    refetchInterval: 60000,
+  });
+  const previous = useQuery({
+    queryKey: ['soundtrack-jobs'],
+    queryFn: () => api<{ jobs: SoundtrackJob[] }>('/api/soundtrack/jobs'),
+    enabled: open && !job,
+    staleTime: 0,
+  });
+  const activeJob = job ?? previous.data?.jobs?.[0] ?? null;
+  const status = useQuery({
+    queryKey: ['soundtrack-job', activeJob?.id],
+    queryFn: () => api<SoundtrackJob>('/api/soundtrack/jobs/' + activeJob!.id),
+    enabled: Boolean(activeJob),
+    refetchInterval: (query) =>
+      (query.state.data?.status ?? activeJob?.status) === 'rendering' &&
+      !query.state.error
+        ? 1000
+        : false,
+  });
+  const currentJob = status.data ?? activeJob;
+  const options: SoundtrackOptions = {
+    ...settings,
+    timezone,
+    title: settings.title.trim(),
+    from:
+      settings.period === 'full' ? (bounds.data?.from ?? '') : settings.from,
+    to: settings.period === 'full' ? (bounds.data?.to ?? '') : settings.to,
+  };
+  const same =
+    preview &&
+    Object.entries(options).every(
+      ([key, value]) =>
+        preview.data.options[key as keyof SoundtrackOptions] === value,
+    );
+  const stale =
+    preview && bounds.data && preview.data.revision !== bounds.data.revision;
+  const expired = preview && Date.parse(preview.expires_at) <= Date.now();
+  const valid = Boolean(
+    bounds.data?.from &&
+    options.from >= bounds.data.from &&
+    options.to <= bounds.data.to! &&
+    options.from <= options.to &&
+    options.title.trim() &&
+    options.seconds >= 15 &&
+    options.seconds <= 90,
+  );
+  const rendering = currentJob?.status === 'rendering' && !status.error;
+  function update<K extends keyof typeof settings>(
+    key: K,
+    value: (typeof settings)[K],
+  ) {
+    setSettings((old) => ({ ...old, [key]: value }));
+  }
+  async function action(fn: () => Promise<void>) {
+    setPending(true);
+    setError('');
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Video request failed.');
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <details
+      className="soundtrack-studio"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Create a shareable video</summary>
+      {open && !bounds.data && (
+        <p role="status">
+          {bounds.error?.message || 'Loading your full listening period…'}
+        </p>
+      )}
+      {bounds.data && !bounds.data.from && (
+        <p>Import music history to create your video.</p>
+      )}
+      {bounds.data?.from && (
+        <div className="soundtrack-workspace">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void action(async () =>
+                setPreview(
+                  await api<SoundtrackPreview>('/api/soundtrack/previews', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      ...options,
+                      title: options.title.trim(),
+                    }),
+                  }),
+                ),
+              );
+            }}
+          >
+            <p>
+              Make a vertical artist race from your listening history. This
+              period is independent of the dashboard filters.
+            </p>
+            <label className="soundtrack-full">
+              <input
+                type="checkbox"
+                checked={settings.period === 'full'}
+                onChange={(event) =>
+                  setSettings((old) => ({
+                    ...old,
+                    period: event.target.checked ? 'full' : 'custom',
+                    from: options.from,
+                    to: options.to,
+                  }))
+                }
+              />{' '}
+              Full history — first to latest recorded song
+            </label>
+            <div className="soundtrack-fields">
+              <label>
+                Video starts
+                <input
+                  type="date"
+                  aria-label="Video starts"
+                  min={bounds.data.from}
+                  max={bounds.data.to!}
+                  value={options.from}
+                  disabled={settings.period === 'full'}
+                  required
+                  onChange={(event) => update('from', event.target.value)}
+                />
+              </label>
+              <label>
+                Video ends
+                <input
+                  type="date"
+                  aria-label="Video ends"
+                  min={options.from || bounds.data.from}
+                  max={bounds.data.to!}
+                  value={options.to}
+                  disabled={settings.period === 'full'}
+                  required
+                  onChange={(event) => update('to', event.target.value)}
+                />
+              </label>
+              <label>
+                Ranking window
+                <select
+                  value={settings.mode}
+                  onChange={(event) =>
+                    update(
+                      'mode',
+                      event.target.value as SoundtrackOptions['mode'],
+                    )
+                  }
+                >
+                  {Object.entries(soundtrackModeLabels).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Rank artists by
+                <select
+                  value={settings.metric}
+                  onChange={(event) =>
+                    update(
+                      'metric',
+                      event.target.value as SoundtrackOptions['metric'],
+                    )
+                  }
+                >
+                  <option value="hours">Listening hours</option>
+                  <option value="events">Listening events</option>
+                </select>
+              </label>
+              <label>
+                Artists shown
+                <select
+                  value={settings.top}
+                  onChange={(event) =>
+                    update(
+                      'top',
+                      Number(event.target.value) as SoundtrackOptions['top'],
+                    )
+                  }
+                >
+                  {[5, 7, 10].map((n) => (
+                    <option key={n} value={n}>
+                      Top {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Video length (seconds)
+                <input
+                  type="number"
+                  min="15"
+                  max="90"
+                  step="1"
+                  value={settings.seconds}
+                  onChange={(event) =>
+                    update('seconds', Number(event.target.value))
+                  }
+                  required
+                />
+              </label>
+              <label>
+                Video theme
+                <select
+                  value={settings.theme}
+                  onChange={(event) =>
+                    update(
+                      'theme',
+                      event.target.value as SoundtrackOptions['theme'],
+                    )
+                  }
+                >
+                  <option value="dark">Forest</option>
+                  <option value="light">Paper</option>
+                </select>
+              </label>
+              <label>
+                Video title
+                <input
+                  maxLength={70}
+                  value={settings.title}
+                  onChange={(event) => update('title', event.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <p className="muted">
+              Available: {bounds.data.from} to {bounds.data.to} · {timezone}.
+              Dates include the whole selected day.
+            </p>
+            <p>
+              {settings.mode === 'rolling'
+                ? 'Ranks the previous 12 calendar months as time moves forward.'
+                : settings.mode === 'year'
+                  ? 'Starts counting again each calendar year.'
+                  : 'Builds up totals from the start of your selected period.'}{' '}
+              All windows stay within your selected dates. Merged artist names
+              count together.
+            </p>
+            <button type="submit" disabled={pending || !valid}>
+              Update video preview
+            </button>
+            {!valid && (
+              <p role="status">
+                Choose a title, a 15–90 second duration, and dates within your
+                recorded history.
+              </p>
+            )}
+          </form>
+          <div>
+            {preview ? (
+              <>
+                <div className="soundtrack-player">
+                  <Suspense fallback={<p>Loading video preview…</p>}>
+                    <SoundtrackPlayer key={preview.id} data={preview.data} />
+                  </Suspense>
+                </div>
+                <p className="muted">
+                  1080 × 1920 · 30 fps · silent MP4. Add music in Instagram when
+                  sharing.
+                </p>
+                {(!same || stale || expired) && (
+                  <p role="status">
+                    Update the preview to include your latest settings and
+                    history before exporting.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    pending || rendering || !same || Boolean(stale || expired)
+                  }
+                  onClick={() =>
+                    void action(async () =>
+                      setJob(
+                        await api<SoundtrackJob>('/api/soundtrack/jobs', {
+                          method: 'POST',
+                          body: JSON.stringify({ preview_id: preview.id }),
+                        }),
+                      ),
+                    )
+                  }
+                >
+                  Export MP4
+                </button>
+              </>
+            ) : (
+              <p className="soundtrack-placeholder">
+                Choose your period and update the preview to watch the race.
+              </p>
+            )}
+            {currentJob?.status === 'rendering' && (
+              <div role="status">
+                <p>Rendering video: {Math.round(currentJob.progress * 100)}%</p>
+                <progress
+                  max={1}
+                  value={currentJob.progress}
+                  aria-label="Video rendering progress"
+                />
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    void action(async () => {
+                      const cancelled = await api<SoundtrackJob>(
+                        '/api/soundtrack/jobs/' + currentJob.id,
+                        { method: 'DELETE' },
+                      );
+                      client.setQueryData(
+                        ['soundtrack-job', currentJob.id],
+                        cancelled,
+                      );
+                      setJob(cancelled);
+                    })
+                  }
+                >
+                  Cancel video export
+                </button>
+              </div>
+            )}
+            {currentJob?.status === 'done' && !status.error && (
+              <p>
+                <a
+                  className="button"
+                  href={'/api/soundtrack/jobs/' + currentJob.id + '/download'}
+                  download
+                >
+                  Download MP4
+                </a>
+                <br />
+                <small>
+                  This rendered video is available for one hour. It keeps the
+                  settings used when export began.
+                </small>
+              </p>
+            )}
+            {currentJob?.status === 'cancelled' && (
+              <p role="status">Video export cancelled.</p>
+            )}
+            {(error || currentJob?.error || status.error) && (
+              <p role="alert">
+                {error || currentJob?.error || status.error?.message}
+              </p>
+            )}
+            {status.error && (
+              <button type="button" onClick={() => void status.refetch()}>
+                Refresh video status
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </details>
+  );
+}

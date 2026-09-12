@@ -2,6 +2,16 @@
 
 A personal, self-hosted listening archive. Import Spotify history, keep every source record, and calculate statistics locally with React, Bun and SQLite. Spotify authentication and catalog enrichment are not required.
 
+### Share your changing soundtrack
+
+In **Insights → Your changing soundtrack → Create a shareable video**, select full music history or your own start and end dates. The available period follows the first and latest recorded songs in the selected timezone, independently of dashboard filters.
+
+Choose a moving 12-month window, calendar years or cumulative totals; listening hours or events; 5, 7 or 10 artists; 15–90 seconds; a theme and title. Update the playable preview, then export a silent vertical H.264 MP4 (1080 × 1920, 30 fps). Add music in Instagram when sharing. Merged artists use their chosen group name and combined listening; unknown durations do not become listening hours.
+
+Rendering runs separately from the HTTP server. Progress, cancellation and finished downloads remain available when you reopen the controls. Each video freezes its preview data, lasts one hour, and is removed on server restart. The server permits one render at a time, keeps at most two video jobs and three previews, limits each video to 256 MiB and rendering to ten minutes. Files live in a private `soundtrack-videos` folder beside the database and are excluded from JSON backups.
+
+The Docker image includes the composition, local Latin/Japanese fonts and Chrome Headless Shell; rendering needs no network access. Local development requires `bun run build:video` and a supported Chrome installation. Set `VIDEO_BROWSER_EXECUTABLE` to its absolute path, or install Remotion's matching browser once with `bun --no-env-file -e 'import {ensureBrowser} from "@remotion/renderer"; await ensureBrowser(); process.exit(0)'`. The full `bun run build` also builds the video composition. All Remotion packages are pinned to the same version; update them together.
+
 ## Run locally
 
 Requires Bun (tested with 1.3.5).

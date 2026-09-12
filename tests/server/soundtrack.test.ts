@@ -1,0 +1,373 @@
+import { afterEach, expect, test } from 'bun:test';
+import {
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../../src/server/database';
+import { importHistory } from '../../src/server/importer';
+import { createArtists } from '../../src/server/artists';
+import {
+  buildSoundtrack,
+  soundtrackBounds,
+  soundtrackOptions,
+} from '../../src/server/soundtrack';
+import { createVideos } from '../../src/server/videos';
+import { createApp } from '../../src/server/http';
+import { artistColor, soundtrackFrame } from '../../src/video/frames';
+import type { SoundtrackOptions } from '../../src/shared/soundtrack';
+
+const databases: ReturnType<typeof openDatabase>[] = [];
+const managers: Awaited<ReturnType<typeof createVideos>>[] = [];
+const directories: string[] = [];
+afterEach(async () => {
+  for (const manager of managers.splice(0)) await manager.close();
+  for (const db of databases.splice(0)) db.close();
+  for (const dir of directories.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+const options: SoundtrackOptions = {
+  period: 'full',
+  from: '',
+  to: '',
+  timezone: 'UTC',
+  mode: 'cumulative',
+  metric: 'events',
+  top: 5,
+  seconds: 15,
+  theme: 'dark',
+  title: 'My soundtrack',
+};
+const event = (day: string, artist = 'Alpha', ms: number | null = 3600000) => ({
+  ts: day.includes('T') ? day : day + 'T12:00:00Z',
+  ms_played: ms,
+  master_metadata_track_name: 'Song',
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
+});
+function fixture(path = ':memory:') {
+  const db = openDatabase(path);
+  databases.push(db);
+  for (const row of [
+    event('2023-01-01'),
+    event('2023-06-12', 'Beta'),
+    event('2024-03-15', 'Beta'),
+  ])
+    importHistory(db, row.ts, [row]);
+  importHistory(db, 'recent.json', [
+    {
+      played_at: '2024-01-02T12:00:00Z',
+      track: {
+        name: 'Song',
+        uri: 'spotify:track:' + 'a'.repeat(22),
+        artists: [{ name: 'アルファ' }],
+        duration_ms: 3600000,
+      },
+    },
+  ]);
+  return db;
+}
+
+test('bounds follow effective music records and timezone, including unknown durations and single-day periods', () => {
+  const db = fixture();
+  importHistory(db, 'more.json', [
+    event('2024-03-16T01:00:00Z', 'Alpha'),
+    {
+      ts: '2025-01-01T12:00:00Z',
+      ms_played: 1000,
+      episode_name: 'Podcast',
+      episode_show_name: 'Show',
+      spotify_episode_uri: 'spotify:episode:' + 'p'.repeat(22),
+    },
+  ]);
+  expect(soundtrackBounds(db, 'UTC')).toMatchObject({
+    from: '2023-01-01',
+    to: '2024-03-16',
+    last: '2024-03-16T01:00:00.000Z',
+  });
+  const bounds = soundtrackBounds(db, 'America/Argentina/Buenos_Aires');
+  expect(bounds.to).toBe('2024-03-15');
+  const data = buildSoundtrack(db, {
+    ...options,
+    period: 'custom',
+    timezone: bounds.timezone,
+    from: '2024-03-15',
+    to: '2024-03-15',
+  });
+  expect(data.events).toBe(2);
+  expect(data.steps).toHaveLength(1);
+  expect(soundtrackFrame(data, 449).progress).toBe(1);
+  expect(soundtrackFrame(data, 449).artists).toHaveLength(2);
+});
+test('all modes respect selected boundaries and represent missing months and unknown listening time', () => {
+  const db = fixture();
+  const custom = {
+    ...options,
+    period: 'custom',
+    from: '2023-06-12',
+    to: '2024-03-15',
+  };
+  const cumulative = buildSoundtrack(db, custom);
+  expect(cumulative.events).toBe(3);
+  expect(cumulative.steps.at(-1)?.events).toBe(3);
+  expect(
+    cumulative.steps.find((step) => step.date === '2023-07-31'),
+  ).toMatchObject({ events: 1, new_events: 0 });
+  expect(cumulative.steps.every((step) => step.from >= custom.from)).toBe(true);
+  const year = buildSoundtrack(db, { ...custom, mode: 'year' });
+  expect(year.steps.at(-1)).toMatchObject({
+    from: '2024-01-01',
+    events: 2,
+    partial: true,
+  });
+  const rolling = buildSoundtrack(db, { ...options, mode: 'rolling' });
+  expect(rolling.steps.at(-1)).toMatchObject({ from: '2023-04-01', events: 3 });
+  const hours = buildSoundtrack(db, { ...custom, metric: 'hours' });
+  expect(hours).toMatchObject({ unknown_events: 1, measured_ms: 7200000 });
+  expect(hours.steps.at(-1)?.artists).toEqual([
+    { key: 'beta', name: 'Beta', value: 2, rank: 0 },
+  ]);
+});
+test('artist groups aggregate into stable chosen names without rewriting source observations', () => {
+  const db = fixture();
+  const artists = createArtists(db);
+  const source = db.query('SELECT * FROM observations ORDER BY id').all();
+  const group = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: '植田真梨恵',
+    members: ['alpha', 'アルファ'],
+  });
+  const data = buildSoundtrack(db, options);
+  expect(
+    data.steps.at(-1)?.artists.find((item) => item.key === group.key),
+  ).toMatchObject({ name: '植田真梨恵', value: 2 });
+  expect(db.query('SELECT * FROM observations ORDER BY id').all()).toEqual(
+    source,
+  );
+  expect(artistColor(group.key)).toBe(artistColor(group.key));
+  for (const frame of [0, 60, 110, 240, 449]) {
+    const current = soundtrackFrame(data, frame);
+    expect(current).toEqual(soundtrackFrame(data, frame));
+    expect(
+      current.artists.every(
+        (a) => Number.isFinite(a.value) && Number.isFinite(a.rank),
+      ),
+    ).toBe(true);
+  }
+  expect(soundtrackFrame(data, 0).intro).toBe(true);
+  expect(soundtrackFrame(data, 449)).toMatchObject({
+    outro: true,
+    progress: 1,
+  });
+});
+test('options reject malformed dates, ranges, enums and empty periods while full history follows new imports', () => {
+  const db = fixture();
+  const bounds = soundtrackBounds(db, 'UTC');
+  for (const patch of [
+    { period: ['full'] },
+    { mode: ['rolling'] },
+    { seconds: 14 },
+    { seconds: 15.5 },
+    { top: '5' },
+    { title: '' },
+    { title: 'x'.repeat(71) },
+    { surprise: true },
+    { timezone: 'Not/AZone' },
+    { period: 'custom', from: '2023-02-30', to: '2023-03-01' },
+    { period: 'custom', from: '2022-01-01', to: '2024-03-15' },
+    { period: 'custom', from: '2024-03-15', to: '2023-01-01' },
+  ]) {
+    expect(() => soundtrackOptions({ ...options, ...patch }, bounds)).toThrow();
+  }
+  expect(() =>
+    buildSoundtrack(db, {
+      ...options,
+      period: 'custom',
+      from: '2023-02-01',
+      to: '2023-02-28',
+    }),
+  ).toThrow('No music records');
+  importHistory(db, 'new.json', [event('2026-01-01')]);
+  expect(buildSoundtrack(db, options).options.to).toBe('2026-01-01');
+  const empty = openDatabase(':memory:');
+  databases.push(empty);
+  expect(soundtrackBounds(empty, 'UTC').first).toBeNull();
+  expect(() => buildSoundtrack(empty, options)).toThrow('Import music history');
+});
+
+async function manager(settings: Parameters<typeof createVideos>[2] = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'spotystats-video-test-'));
+  directories.push(dir);
+  const path = join(dir, 'archive.db');
+  const db = fixture(path);
+  const videos = await createVideos(db, path, settings);
+  managers.push(videos);
+  return { db, videos, dir, path };
+}
+async function finished(
+  videos: Awaited<ReturnType<typeof createVideos>>,
+  id: string,
+) {
+  for (let i = 0; i < 100 && videos.get(id).status === 'rendering'; i++)
+    await Bun.sleep(5);
+  return videos.get(id);
+}
+test('exports freeze preview data, report progress, cap concurrent work, and clean up private artifacts', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { db, videos, dir } = await manager({
+    render: async ({ input, output, progress }) => {
+      const data = await Bun.file(input).json();
+      expect(data.events).toBe(4);
+      expect(data).not.toHaveProperty('observations');
+      progress(0.5);
+      await gate;
+      await Bun.write(output, 'synthetic mp4');
+    },
+  });
+  const preview = await videos.preview(options);
+  importHistory(db, 'later.json', [event('2025-01-01')]);
+  const job = await videos.start(preview.id);
+  try {
+    await expect(videos.start(preview.id)).rejects.toThrow('already rendering');
+  } finally {
+    release();
+  }
+  expect(await finished(videos, job.id)).toMatchObject({
+    status: 'done',
+    progress: 1,
+    bytes: 13,
+  });
+  const response = await videos.download(job.id);
+  expect(response.headers.get('Content-Type')).toBe('video/mp4');
+  expect(response.headers.get('Cache-Control')).toContain('no-store');
+  expect(await response.text()).toBe('synthetic mp4');
+  const output = join(dir, 'soundtrack-videos', job.id + '.mp4');
+  expect(statSync(output).mode & 0o777).toBe(0o600);
+  expect(readdirSync(join(dir, 'soundtrack-videos'))).toEqual([
+    job.id + '.mp4',
+  ]);
+  await videos.cancel(job.id);
+  expect(readdirSync(join(dir, 'soundtrack-videos'))).toEqual([]);
+  await expect(videos.start('../archive.db')).rejects.toThrow(
+    'Preview expired',
+  );
+});
+test('cancel and timeout stop work and remove partial output; stale artifacts are removed on restart', async () => {
+  const { videos, dir, db, path } = await manager({
+    timeout: 40,
+    render: async ({ signal }) => {
+      if (signal.aborted) signal.throwIfAborted();
+      await new Promise<void>((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    },
+  });
+  const preview = await videos.preview(options);
+  const job = await videos.start(preview.id);
+  expect((await videos.cancel(job.id)).status).toBe('cancelled');
+  const timed = await videos.start(preview.id);
+  expect(await finished(videos, timed.id)).toMatchObject({
+    status: 'failed',
+    error: 'Rendering took too long. Try a shorter video.',
+  });
+  expect(readdirSync(join(dir, 'soundtrack-videos'))).toEqual([]);
+  await videos.close();
+  writeFileSync(join(dir, 'soundtrack-videos', job.id + '.mp4'), 'abandoned');
+  writeFileSync(join(dir, 'soundtrack-videos', 'keep.txt'), 'unrelated');
+  const next = await createVideos(db, path);
+  managers.push(next);
+  expect(readdirSync(join(dir, 'soundtrack-videos'))).toEqual(['keep.txt']);
+});
+test('video HTTP routes enforce sign-in and origin checks, and bound full history independently of dashboard filters', async () => {
+  const { db, videos } = await manager();
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005', videos });
+  const request = (path: string, init?: RequestInit) =>
+    app.handle(new Request('http://127.0.0.1:3005' + path, init));
+  expect(
+    await (
+      await request('/api/soundtrack?timezone=UTC&from=2024-01-01')
+    ).json(),
+  ).toMatchObject({ from: '2023-01-01', to: '2024-03-15' });
+  const body = JSON.stringify(options);
+  expect(
+    (
+      await request('/api/soundtrack/previews', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example' },
+        body,
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await request('/api/soundtrack/previews', {
+        method: 'POST',
+        headers: { Origin: 'http://127.0.0.1:3005' },
+        body,
+      })
+    ).status,
+  ).toBe(200);
+  const privateApp = createApp(db, {
+    publicUrl: 'https://archive.example',
+    password: 'secret',
+    videos,
+  });
+  for (const path of [
+    '/api/soundtrack',
+    '/api/soundtrack/jobs/00000000-0000-4000-8000-000000000000/download',
+  ]) {
+    expect(
+      (await privateApp.handle(new Request('https://archive.example' + path)))
+        .status,
+    ).toBe(401);
+  }
+});
+
+test('stats expose merged names with combined totals and canonical drilldowns after cached reports refresh', async () => {
+  const db = fixture();
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+  const get = (path: string) =>
+    app.handle(new Request('http://127.0.0.1:3005' + path));
+  await get('/api/report?range=all&timezone=UTC');
+  const artists = createArtists(db);
+  const group = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: '植田真梨恵',
+    members: ['alpha', 'アルファ'],
+  });
+  const report = await (await get('/api/report?range=all&timezone=UTC')).json();
+  expect(report.artists).toHaveLength(2);
+  expect(
+    report.artists.find((item: { key: string }) => item.key === group.key),
+  ).toMatchObject({
+    name: '植田真梨恵',
+    count: 2,
+    measured_events: 1,
+    measured_ms: 3600000,
+    artist_names: ['Alpha', 'アルファ'],
+  });
+  const detail = await (
+    await get(
+      '/api/entity?kind=artist&key=' +
+        encodeURIComponent(group.key) +
+        '&range=all&timezone=UTC',
+    )
+  ).json();
+  expect(detail).toMatchObject({
+    name: '植田真梨恵',
+    events: 2,
+    artist_config: { group: { key: group.key } },
+  });
+});

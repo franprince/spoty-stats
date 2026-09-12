@@ -10,6 +10,8 @@ import { createArtists } from './artists';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
+import { soundtrackBounds } from './soundtrack';
+import { VideoError, type createVideos } from './videos';
 
 interface Options {
   password?: string;
@@ -20,6 +22,7 @@ interface Options {
   intervalMs?: number;
   importJobs?: ImportJobs;
   exports?: Awaited<ReturnType<typeof createExports>>;
+  videos?: Awaited<ReturnType<typeof createVideos>>;
 }
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
   new Response(JSON.stringify(body), {
@@ -90,6 +93,34 @@ export function createApp(db: Database, options: Options) {
       if (authResponse) return authResponse;
       if (!auth.authorized(req))
         return json({ error: 'Sign in to your archive.' }, 401);
+      if (path === '/api/soundtrack' && req.method === 'GET')
+        return json(
+          soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC'),
+        );
+      if (path === '/api/soundtrack/jobs' && req.method === 'GET')
+        return json({ jobs: options.videos?.list() ?? [] });
+      // Cancellation must remain available while a history import is running.
+      if (
+        path.startsWith('/api/soundtrack/jobs/') &&
+        ['GET', 'DELETE'].includes(req.method)
+      ) {
+        if (!options.videos)
+          throw new VideoError(
+            'Video exports require a running file-backed server.',
+            503,
+          );
+        const match = path.match(
+          /^\/api\/soundtrack\/jobs\/([a-f0-9-]{36})(\/download)?$/,
+        );
+        if (!match) throw new VideoError('Video not found.', 404);
+        if (req.method === 'DELETE' && !match[2])
+          return json(await options.videos.cancel(match[1]));
+        if (req.method === 'GET')
+          return match[2]
+            ? await options.videos.download(match[1])
+            : json(options.videos.get(match[1]));
+        throw new VideoError('Video route not found.', 404);
+      }
       if (path === '/api/import-jobs' || path.startsWith('/api/import-jobs/')) {
         const jobs = options.importJobs;
         if (!jobs)
@@ -141,6 +172,25 @@ export function createApp(db: Database, options: Options) {
         writing = true;
         mutations++;
       }
+      if (path.startsWith('/api/soundtrack/') && req.method === 'POST') {
+        if (!options.videos)
+          throw new VideoError(
+            'Video exports require a running file-backed server.',
+            503,
+          );
+        if (path === '/api/soundtrack/previews')
+          return json(await options.videos.preview(await req.json()));
+        if (path === '/api/soundtrack/jobs') {
+          const body = await req.json();
+          if (
+            !body ||
+            typeof body !== 'object' ||
+            Object.keys(body).some((key) => key !== 'preview_id')
+          )
+            throw new VideoError('A preview ID is required.');
+          return json(await options.videos.start(body.preview_id), 202);
+        }
+      }
       if (path === '/api/exports' || path.startsWith('/api/exports/')) {
         const exports = options.exports;
         if (!exports)
@@ -168,6 +218,15 @@ export function createApp(db: Database, options: Options) {
           tracks: catalog.decorate('track', report.tracks),
           artists: report.artists.map((item) => ({
             ...item,
+            artist_names:
+              item.music_artist && artists.has(item.key)
+                ? (() => {
+                    const config = artists.configuration(item.key);
+                    return config.group
+                      ? config.members.map((member) => member.name)
+                      : undefined;
+                  })()
+                : undefined,
             catalog:
               item.music_artist && artists.has(item.key)
                 ? artists.find(item.key)
@@ -398,6 +457,7 @@ export function createApp(db: Database, options: Options) {
         { error: message },
         error instanceof SpotifyError ||
           error instanceof ImportJobError ||
+          error instanceof VideoError ||
           error instanceof AuthError
           ? error.status
           : 400,

@@ -26,6 +26,45 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(cleanup);
+it('finds merged artist rankings by either original name and keeps the group explanation separate from Spotify attribution', () => {
+  const artist = {
+    key: 'artist-group:test',
+    name: '植田真梨恵',
+    artist: '植田真梨恵',
+    artist_names: ['UEDA MARIE', '植田真梨恵'],
+    uri: null,
+    count: 18283,
+    measured_ms: 4046400000,
+    measured_events: 18241,
+    first_observed: '2015-01-01',
+    catalog: { kind: 'artist', id: 'a'.repeat(22), name: '植田真梨恵' },
+  } as Ranking;
+  render(
+    <Rankings report={{ ...report, artists: [artist] }} query="timezone=UTC" />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'artists', exact: true }));
+  fireEvent.change(screen.getByLabelText('Filter these rankings'), {
+    target: { value: 'UEDA MARIE' },
+  });
+  const row = within(screen.getByRole('table'))
+    .getByText('植田真梨恵')
+    .closest('tr')!;
+  expect(within(row).getByText('Merged 2 artist names')).toHaveAttribute(
+    'title',
+    'UEDA MARIE · 植田真梨恵',
+  );
+  expect(within(row).getByText('18,283')).toBeInTheDocument();
+  expect(
+    within(row).getByRole('link', { name: /Open Spotify/ }),
+  ).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/artist/' + 'a'.repeat(22),
+  );
+  fireEvent.click(within(row).getByRole('button', { name: '植田真梨恵' }));
+  expect(
+    screen.getByRole('dialog', { name: '植田真梨恵' }),
+  ).toBeInTheDocument();
+});
 const track: Ranking = {
   key: 'track-a',
   name: 'Favorite song',

@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Correct Activity's time-listened display: retain unknown, zero and partial measurements, and label known music track length separately under the song details. Add regression coverage across export/recent sources and nonmusic content.
+
 - Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.
 - Add optional systemd user service wrappers and install/uninstall scripts to run the local history updater on a periodic schedule without a foreground watcher.
 - Add an optional systemd one-shot Spotify sync mode (`bun run spotify:sync`) for periodic `user-read-recently-played` updates when Spotify is connected.

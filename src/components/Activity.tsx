@@ -80,11 +80,7 @@ export function Activity({
             </thead>
             <tbody>
               {data?.items.map((row) => {
-                const listenedMs =
-                  row.ms_played ??
-                  (row.source === 'recent' && row.content_type === 'music'
-                    ? row.track_duration_ms
-                    : null);
+                const listenedMs = row.ms_played;
                 return (
                   <tr key={row.id}>
                     <td>
@@ -124,6 +120,13 @@ export function Activity({
                             {row.artist}
                             {row.album ? ' · ' + row.album : ''}
                           </span>
+                          {row.content_type === 'music' &&
+                            row.track_duration_ms !== null && (
+                              <span className="subtext">
+                                Track length:{' '}
+                                {(row.track_duration_ms / 60000).toFixed(2)} min
+                              </span>
+                            )}
                           <SpotifyLink item={row.catalog} uri={row.uri} />
                         </div>
                       </div>

@@ -13,6 +13,7 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
   const dark = data.options.theme === 'dark';
   const ink = dark ? '#f4f4ee' : '#243632';
   const muted = dark ? '#a5b9b2' : '#526a63';
+  const accent = dark ? '#5d9c81' : '#326d54';
   const unit = data.options.metric === 'hours' ? 'hrs' : 'events';
   const format = (value: number) =>
     new Intl.NumberFormat('en', {
@@ -55,6 +56,8 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
         </div>
         <h1
           style={{
+            color: ink,
+            fontWeight: 700,
             fontSize: data.options.title.length > 40 ? 43 : 58,
             lineHeight: 1.15,
             letterSpacing: -1.5,
@@ -172,7 +175,7 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
                   height: Math.min(45, height * 0.28),
                   marginLeft: 55,
                   width: Math.max(0.5, (artist.value / current.max) * 92) + '%',
-                  background: artistColor(artist.key),
+                  background: artistColor(artist.key, data.options.theme),
                   borderRadius: 5,
                 }}
               />
@@ -200,7 +203,7 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
             style={{
               height: '100%',
               width: `${current.progress * 100}%`,
-              background: '#5d9c81',
+              background: accent,
             }}
           />
         </div>
@@ -235,13 +238,13 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
       {current.intro && (
         <AbsoluteFill
           style={{
-            background: dark ? '#11231ff5' : '#f5f3e9f5',
+            background: dark ? '#11231f' : '#f5f3e9',
             padding: '420px 90px',
             boxSizing: 'border-box',
             opacity: Math.min(1, (60 - frame) / 18),
           }}
         >
-          <div style={{ color: '#5d9c81', fontSize: 24, letterSpacing: 5 }}>
+          <div style={{ color: accent, fontSize: 24, letterSpacing: 5 }}>
             YOUR CHANGING SOUNDTRACK
           </div>
           <div

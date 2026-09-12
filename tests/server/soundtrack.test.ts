@@ -281,6 +281,13 @@ test('cancel and timeout stop work and remove partial output; stale artifacts ar
     status: 'failed',
     error: 'Rendering took too long. Try a shorter video.',
   });
+  // Failure status is published before the asynchronous file cleanup finishes.
+  for (
+    let i = 0;
+    i < 100 && readdirSync(join(dir, 'soundtrack-videos')).length;
+    i++
+  )
+    await Bun.sleep(5);
   expect(readdirSync(join(dir, 'soundtrack-videos'))).toEqual([]);
   await videos.close();
   writeFileSync(join(dir, 'soundtrack-videos', job.id + '.mp4'), 'abandoned');

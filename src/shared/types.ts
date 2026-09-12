@@ -1,3 +1,4 @@
+import type { ArtistConfiguration } from './artists';
 export type Source = 'extended' | 'standard' | 'recent';
 export type ContentType = 'music' | 'podcast' | 'audiobook' | 'unknown';
 export interface Observation {
@@ -39,6 +40,7 @@ export interface Filters {
   minimum_ms: number;
 }
 export interface Ranking {
+  music_artist?: boolean;
   key: string;
   name: string;
   artist: string;
@@ -51,7 +53,11 @@ export interface Ranking {
 }
 export type CatalogKind = 'track' | 'artist' | 'album';
 export type CatalogSource =
-  'legacy-cache' | 'spotify-oembed' | 'spotify-api' | 'recent-api';
+  | 'owner-selection'
+  | 'legacy-cache'
+  | 'spotify-oembed'
+  | 'spotify-api'
+  | 'recent-api';
 export interface CatalogField {
   source: CatalogSource;
   fetched_at: string | null;
@@ -78,6 +84,8 @@ export interface CatalogItem {
   overrides?: { image?: string | null };
 }
 export interface EntityDetails {
+  music_artist?: boolean;
+  artist_config?: ArtistConfiguration | null;
   grouping?: TrackGroupSet | null;
   candidates?: CatalogItem[];
   association?: { track_id: string; selected_at: string } | null;

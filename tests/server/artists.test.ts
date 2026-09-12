@@ -1,0 +1,547 @@
+import { afterEach, expect, test } from 'bun:test';
+import { openDatabase, readState } from '../../src/server/database';
+import { exportBackup, importHistory } from '../../src/server/importer';
+import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import {
+  createArtists,
+  exportArtistSettings,
+  parseArtistId,
+} from '../../src/server/artists';
+import {
+  createCatalog,
+  getCatalog,
+  ingestSpotifyCatalog,
+  mergeCatalog,
+  setImageOverride,
+} from '../../src/server/catalog';
+import { createApp } from '../../src/server/http';
+
+test('an explicit artwork lookup replaces an owner-supplied name with provider evidence and retains the override', async () => {
+  const { db, artists } = fixture();
+  artists.profile({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    id: id('m'),
+  });
+  setImageOverride(db, 'artist', id('m'), 'https://i.scdn.co/image/abc');
+  const app = createApp(db, {
+    publicUrl: 'http://127.0.0.1:3005',
+    metadataFetch: (async () =>
+      new Response(
+        JSON.stringify({
+          provider_name: 'Spotify',
+          type: 'rich',
+          title: 'Provider artist name',
+          thumbnail_url: 'https://i.scdn.co/image/def',
+        }),
+      )) as typeof fetch,
+  });
+  const result = await app.metadata.resolve(
+    'artist',
+    id('m'),
+    'spotify-oembed',
+  );
+  expect(result.job.status).toBe('done');
+  expect(artists.find('alpha')).toMatchObject({
+    name: 'Provider artist name',
+    image: 'https://i.scdn.co/image/abc',
+    fields: { name: { source: 'spotify-oembed', status: 'supplied' } },
+  });
+  expect(getCatalog(db, 'artist', id('m'))?.image).toBe(
+    'https://i.scdn.co/image/def',
+  );
+});
+
+const databases: ReturnType<typeof openDatabase>[] = [];
+const memory = () => {
+  const db = openDatabase(':memory:');
+  databases.push(db);
+  return db;
+};
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+});
+const id = (letter: string) => letter.repeat(22);
+const event = (artist: string, day: number, ms = 60000) => ({
+  ts: `2026-01-${String(day).padStart(2, '0')}T12:00:00Z`,
+  ms_played: ms,
+  master_metadata_track_name: 'Song',
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: `spotify:track:${id(day === 1 ? 't' : 'u')}`,
+});
+const filters = parseFilters(new URLSearchParams());
+function fixture() {
+  const db = memory();
+  importHistory(db, 'artists.json', [
+    event('Alpha', 1),
+    event('アルファ', 2, 1000),
+    event('アルファ', 3),
+  ]);
+  mergeCatalog(db, 'artist', id('a'), { name: 'Alpha' }, 'spotify-api');
+  mergeCatalog(
+    db,
+    'track',
+    id('t'),
+    { name: 'Song', artists: [{ id: id('b'), name: 'Alpha' }] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'album',
+    id('z'),
+    { name: 'Album', artists: [{ id: id('c'), name: 'アルファ' }] },
+    'spotify-api',
+  );
+  return { db, artists: createArtists(db), analytics: createAnalytics(db) };
+}
+
+test('ambiguous profiles include embedded identities; exact selections and artwork work before fetching metadata', () => {
+  const { db, artists, analytics } = fixture();
+  const original = exportBackup(db);
+  const stats = analytics.report(filters);
+  expect(createCatalog(db).find('artist', 'Alpha', 'Alpha')).toBeNull();
+  expect(artists.find('alpha')).toBeNull();
+  const config = artists.configuration('alpha');
+  expect(config.candidates.map((c) => c.id)).toEqual([id('a'), id('b')]);
+  artists.profile({
+    key: 'alpha',
+    revision: config.revision,
+    id: `spotify:artist:${id('b')}`,
+  });
+  expect(artists.find('alpha')?.id).toBe(id('b'));
+  expect(getCatalog(db, 'artist', id('b'))).toMatchObject({
+    source: 'owner-selection',
+    fields: { name: { fetched_at: null } },
+  });
+  expect(getCatalog(db, 'artist', id('b'))?.fetched_at).toBeUndefined();
+  setImageOverride(db, 'artist', id('b'), 'https://i.scdn.co/image/abc');
+  ingestSpotifyCatalog(db, 'artist', {
+    id: id('b'),
+    name: 'Verified Alpha',
+    images: [{ url: 'https://i.scdn.co/image/def' }],
+    genres: ['rock'],
+  });
+  expect(artists.find('alpha')).toMatchObject({
+    name: 'Verified Alpha',
+    image: 'https://i.scdn.co/image/abc',
+    source: 'spotify-api',
+  });
+  expect(getCatalog(db, 'artist', id('b'))?.image).toBe(
+    'https://i.scdn.co/image/def',
+  );
+  setImageOverride(db, 'artist', id('b'), null, true);
+  expect(artists.find('alpha')?.image).toBe('https://i.scdn.co/image/def');
+  artists.profile(
+    { key: 'alpha', revision: artists.configuration('alpha').revision },
+    true,
+  );
+  expect(artists.find('alpha')).toBeNull();
+  artists.profile({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    id: `https://open.spotify.com/intl-es/artist/${id('m')}?si=example`,
+  });
+  expect(artists.find('alpha')?.id).toBe(id('m'));
+  expect(artists.configuration('alpha').profile?.artist_id).toBe(id('m'));
+  artists.profile(
+    { key: 'alpha', revision: artists.configuration('alpha').revision },
+    true,
+  );
+  expect(artists.find('alpha')).toBeNull();
+  expect(exportBackup(db).observations).toEqual(original.observations);
+  expect(analytics.report(filters).summary).toEqual(stats.summary);
+  expect(analytics.report(filters).tracks).toEqual(stats.tracks);
+  expect(analytics.report(filters).artists).toEqual(stats.artists);
+});
+
+test('a sole embedded artist ID supports manual artwork, validates URLs and never borrows an album cover', () => {
+  const { db, artists } = fixture();
+  expect(artists.find('アルファ')).toMatchObject({ id: id('c'), image: null });
+  expect(() =>
+    setImageOverride(db, 'artist', id('c'), 'https://example.com/image/abc'),
+  ).toThrow('supported HTTPS');
+  expect(getCatalog(db, 'artist', id('c'))).toBeNull();
+  setImageOverride(db, 'artist', id('c'), 'https://i.scdn.co/image/abc');
+  expect(artists.find('アルファ')?.image).toBe('https://i.scdn.co/image/abc');
+  for (const value of [
+    `https://evil.test/artist/${id('a')}`,
+    `https://open.spotify.com/track/${id('a')}`,
+    `spotify:album:${id('a')}`,
+    `https://open.spotify.com@evil.test/artist/${id('a')}`,
+    'javascript:alert(1)',
+    'a',
+    null,
+  ])
+    expect(() => parseArtistId(value)).toThrow();
+  expect(parseArtistId(id('a'))).toBe(id('a'));
+});
+
+test('music grouping consistently resolves totals, first observations, Insights and details without changing source/track/album identities', () => {
+  const { db, artists, analytics } = fixture();
+  importHistory(db, 'podcast.json', [
+    {
+      ts: '2026-01-04T12:00:00Z',
+      ms_played: 60000,
+      episode_name: 'Episode',
+      episode_show_name: 'Alpha',
+      spotify_episode_uri: `spotify:episode:${id('e')}`,
+    },
+  ]);
+  const original = exportBackup(db);
+  const before = analytics.report(filters);
+  const history = analytics.history(filters, 0, 100);
+  const grouped = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'My artist',
+    members: ['alpha', 'アルファ'],
+  });
+  const report = analytics.report(filters);
+  expect(report.summary).toEqual({
+    ...before.summary,
+    unique_artists: 1,
+    first_observed_artists: 1,
+  });
+  expect(report.artists).toHaveLength(1);
+  expect(report.artists[0]).toMatchObject({
+    key: grouped.key,
+    name: 'My artist',
+    count: 3,
+    measured_ms: 121000,
+  });
+  expect(report.tracks).toEqual(before.tracks);
+  expect(report.albums).toEqual(before.albums);
+  expect(report.insights.months[0]).toMatchObject({
+    first_observed_artists: 1,
+    leader: { count: 3, entity: { key: grouped.key, name: 'My artist' } },
+  });
+  expect(report.insights.dayparts[2].artists).toHaveLength(1);
+  expect(analytics.details(filters, 'artist', 'alpha')).toMatchObject({
+    key: grouped.key,
+    name: 'My artist',
+    events: 3,
+    measured_ms: 121000,
+  });
+  expect(
+    analytics.details(filters, 'artist', grouped.key)?.tracks,
+  ).toHaveLength(2);
+  const filtered = parseFilters(
+    new URLSearchParams(
+      'range=custom&from=2026-01-02&to=2026-01-03&minimum_ms=30000',
+    ),
+  );
+  expect(analytics.report(filtered).summary).toMatchObject({
+    events: 1,
+    unique_artists: 1,
+    first_observed_artists: 0,
+  });
+  expect(
+    analytics.report(filtered).insights.months[0].first_observed_artists,
+  ).toBe(0);
+  expect(analytics.details(filtered, 'artist', grouped.key)?.events).toBe(1);
+  const all = analytics.report(
+    parseFilters(new URLSearchParams('content=all')),
+  );
+  expect(all.artists.map((a) => [a.name, a.count])).toEqual([
+    ['My artist', 3],
+    ['Alpha', 1],
+  ]);
+  expect(
+    analytics.report(parseFilters(new URLSearchParams('content=podcast')))
+      .artists[0],
+  ).toMatchObject({
+    key: 'alpha',
+    name: 'Alpha',
+    count: 1,
+    music_artist: false,
+  });
+  expect(analytics.history(filters, 0, 100)).toEqual(history);
+  const after = exportBackup(db);
+  for (const field of [
+    'observations',
+    'source_records',
+    'import_observations',
+  ] as const)
+    expect(after[field]).toEqual(original[field]);
+  artists.undo({
+    key: grouped.key,
+    revision: artists.configuration(grouped.key).revision,
+  });
+  expect(analytics.report(filters).artists).toEqual(before.artists);
+  expect(analytics.report(filters).insights).toEqual(before.insights);
+});
+
+test('group names do not collide with existing artists; edits require current explicit membership and undo preserves member profile choices', () => {
+  const { db, artists, analytics } = fixture();
+  importHistory(db, 'third.json', [event('Other', 5)]);
+  artists.profile({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    id: id('a'),
+  });
+  const input = {
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'Other',
+    members: ['alpha', 'アルファ'],
+  };
+  const group = artists.group(input);
+  expect(artists.configuration(group.key).profile).toBeNull();
+  expect(analytics.report(filters).artists).toHaveLength(2);
+  expect(
+    new Set(analytics.report(filters).artists.map((a) => a.key)).size,
+  ).toBe(2);
+  expect(() => artists.group(input)).toThrow('archive changed');
+  const config = artists.configuration(group.key);
+  expect(() =>
+    artists.group({
+      key: 'other',
+      revision: config.revision,
+      name: 'Bad',
+      members: ['other', 'alpha'],
+    }),
+  ).toThrow('ungrouped');
+  expect(() =>
+    artists.group({
+      key: group.key,
+      revision: config.revision,
+      name: 'Bad',
+      members: ['alpha', 'other'],
+    }),
+  ).toThrow('all current');
+  artists.group({
+    key: group.key,
+    revision: config.revision,
+    name: 'Renamed',
+    members: [...config.group!.members, 'other'],
+  });
+  expect(analytics.report(filters).artists[0]).toMatchObject({
+    name: 'Renamed',
+    count: 4,
+  });
+  artists.profile({
+    key: group.key,
+    revision: artists.configuration(group.key).revision,
+    id: id('m'),
+  });
+  artists.undo({
+    key: group.key,
+    revision: artists.configuration(group.key).revision,
+  });
+  expect(artists.configuration('alpha').profile?.artist_id).toBe(id('a'));
+  expect(
+    exportArtistSettings(db).artist_profiles.map((p) => p.artist_key),
+  ).toEqual(['alpha']);
+});
+
+test('v6 backups restore artist decisions and overrides idempotently; older versions work and conflicts roll back every table', () => {
+  const { db, artists } = fixture();
+  const group = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'Combined',
+    members: ['alpha', 'アルファ'],
+  });
+  artists.profile({
+    key: group.key,
+    revision: artists.configuration(group.key).revision,
+    id: id('m'),
+  });
+  setImageOverride(db, 'artist', id('m'), 'https://i.scdn.co/image/abc');
+  const backup = exportBackup(db);
+  const target = memory();
+  importHistory(target, 'backup.json', backup);
+  expect(exportArtistSettings(target)).toEqual(exportArtistSettings(db));
+  expect(createArtists(target).find(group.key)?.image).toBe(
+    'https://i.scdn.co/image/abc',
+  );
+  expect(importHistory(target, 'again.json', backup).already_imported).toBe(
+    true,
+  );
+  for (const version of [2, 3, 4, 5]) {
+    const old = memory();
+    importHistory(old, 'old.json', {
+      ...backup,
+      version,
+      artist_groups: undefined,
+      artist_profiles: undefined,
+    });
+    expect(exportArtistSettings(old)).toEqual({
+      artist_groups: [],
+      artist_profiles: [],
+    });
+  }
+  const invalid = [
+    { ...backup, artist_groups: undefined },
+    {
+      ...backup,
+      artist_groups: [
+        { ...backup.artist_groups[0], members: ['alpha', 'alpha'] },
+      ],
+    },
+    {
+      ...backup,
+      artist_profiles: [{ ...backup.artist_profiles[0], artist_id: id('q') }],
+    },
+    {
+      ...backup,
+      artist_profiles: [backup.artist_profiles[0], backup.artist_profiles[0]],
+    },
+  ];
+  for (const value of invalid) {
+    const empty = memory();
+    const before = exportBackup(empty);
+    expect(() => importHistory(empty, 'invalid.json', value)).toThrow();
+    expect({ ...exportBackup(empty), exported_at: before.exported_at }).toEqual(
+      before,
+    );
+  }
+  const before = exportBackup(target);
+  const revision = readState(target, 'revision');
+  expect(() =>
+    importHistory(target, 'conflict.json', {
+      ...backup,
+      artist_groups: [{ ...backup.artist_groups[0], name: 'Conflicting' }],
+    }),
+  ).toThrow('conflict');
+  expect({ ...exportBackup(target), exported_at: before.exported_at }).toEqual(
+    before,
+  );
+  expect(readState(target, 'revision')).toBe(revision);
+  const targetArtists = createArtists(target);
+  targetArtists.profile({
+    key: group.key,
+    revision: targetArtists.configuration(group.key).revision,
+    id: id('q'),
+  });
+  const changed = exportBackup(target);
+  expect(() => importHistory(target, 'profile-conflict.json', backup)).toThrow(
+    'profile selections conflict',
+  );
+  expect({ ...exportBackup(target), exported_at: changed.exported_at }).toEqual(
+    changed,
+  );
+});
+
+test('artist routes require authentication and same origin, expose options for music, and perform no implicit provider requests', async () => {
+  const { db, artists } = fixture();
+  const base = 'http://127.0.0.1:3005';
+  const request = (
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    origin = base,
+  ) =>
+    new Request(base + path, {
+      method,
+      headers: { Origin: origin },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const protectedApp = createApp(db, { password: 'test', publicUrl: base });
+  for (const [path, method] of [
+    ['/api/artists', 'GET'],
+    ['/api/artists/profile', 'POST'],
+    ['/api/artists/profile', 'DELETE'],
+    ['/api/artist-groups', 'POST'],
+    ['/api/artist-groups', 'DELETE'],
+  ])
+    expect((await protectedApp.handle(request(path, method))).status).toBe(401);
+  let calls = 0;
+  const offline = (() => {
+    calls++;
+    throw new Error('Unexpected network request');
+  }) as unknown as typeof fetch;
+  const app = createApp(db, {
+    publicUrl: base,
+    spotifyFetch: offline,
+    metadataFetch: offline,
+  });
+  const detail = await (
+    await app.handle(request('/api/entity?kind=artist&key=alpha'))
+  ).json();
+  expect(detail.catalog).toBeNull();
+  expect(detail.artist_config.candidates).toHaveLength(2);
+  const input = {
+    key: 'alpha',
+    revision: detail.artist_config.revision,
+    id: id('b'),
+  };
+  expect(
+    (
+      await app.handle(
+        request(
+          '/api/artists/profile',
+          'POST',
+          input,
+          'https://elsewhere.test',
+        ),
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await app.handle(
+        request('/api/artists/profile', 'POST', {
+          ...input,
+          id: `spotify:track:${id('b')}`,
+        }),
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (await app.handle(request('/api/artists/profile', 'POST', input))).status,
+  ).toBe(200);
+  expect(
+    (
+      await (
+        await app.handle(request('/api/entity?kind=artist&key=alpha'))
+      ).json()
+    ).catalog.id,
+  ).toBe(id('b'));
+  const report = await (await app.handle(request('/api/report'))).json();
+  expect(
+    report.artists.find((a: { key: string }) => a.key === 'alpha').catalog.id,
+  ).toBe(id('b'));
+  const groupInput = {
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'Combined',
+    members: ['alpha', 'アルファ'],
+  };
+  expect(
+    (
+      await app.handle(
+        request(
+          '/api/artist-groups',
+          'POST',
+          groupInput,
+          'https://elsewhere.test',
+        ),
+      )
+    ).status,
+  ).toBe(403);
+  const response = await app.handle(
+    request('/api/artist-groups', 'POST', groupInput),
+  );
+  expect(response.status).toBe(200);
+  const group = await response.json();
+  expect(
+    (
+      await (
+        await app.handle(request(`/api/entity?kind=artist&key=${group.key}`))
+      ).json()
+    ).events,
+  ).toBe(3);
+  expect(
+    (
+      await app.handle(
+        request('/api/artist-groups', 'DELETE', {
+          key: group.key,
+          revision: artists.configuration(group.key).revision,
+        }),
+      )
+    ).status,
+  ).toBe(200);
+  expect(calls).toBe(0);
+});

@@ -36,7 +36,7 @@ def container_info(volume="fixture-volume"):
 
 def archive():
     result = {key: [] for key in harness.ARCHIVE_ARRAYS}
-    result.update({"format": "spoty-stats-archive", "version": 5, "exported_at": "first"})
+    result.update({"format": "spoty-stats-archive", "version": 6, "exported_at": "first"})
     result["observations"] = [
         {"id": "zero", "source": "extended", "ms_played": 0, "track_duration_ms": None},
         {"id": "partial", "source": "extended", "ms_played": 1500, "track_duration_ms": None},

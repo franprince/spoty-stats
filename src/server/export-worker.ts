@@ -8,6 +8,7 @@ import type { CatalogItem, Observation } from '../shared/types';
 import { exportAssociations, exportCatalog } from './catalog';
 import { normalize } from './importer';
 import { exportTrackGroups } from './track-groups';
+import { exportArtistSettings } from './artists';
 
 const namesKey = (name: string, artist: string) =>
   JSON.stringify([normalize(name), normalize(artist)]);
@@ -25,6 +26,13 @@ function selectCatalog(db: Database, observations: Observation[]) {
     music.map((row) => candidatesKey(row.title, row.artist)),
   );
   const uris = new Set(music.map((row) => row.uri));
+  const artistNames = new Set(music.map((row) => normalize(row.artist)));
+  const artistSettings = exportArtistSettings(db, artistNames);
+  const artistTargets = new Set(
+    artistSettings.artist_profiles.map((p) => p.artist_id),
+  );
+  for (const group of artistSettings.artist_groups)
+    for (const name of group.members) artistNames.add(name);
   const associations = exportAssociations(db) as {
     name: string;
     artist: string;
@@ -50,6 +58,11 @@ function selectCatalog(db: Database, observations: Observation[]) {
   }
   for (const item of catalog) {
     if (
+      item.kind === 'artist' &&
+      (artistNames.has(normalize(item.name)) || artistTargets.has(item.id))
+    )
+      retain(item);
+    if (
       item.kind === 'track' &&
       (uris.has(`spotify:track:${item.id}`) ||
         candidates.has(candidatesKey(item.name, item.artist)) ||
@@ -67,6 +80,7 @@ function selectCatalog(db: Database, observations: Observation[]) {
       retain(byId.get(`artist:${artist.id}`));
   }
   return {
+    ...artistSettings,
     catalog: catalog.filter((item) => retained.has(`${item.kind}:${item.id}`)),
     associations: selectedAssociations,
     track_groups: exportTrackGroups(db).filter((group) =>
@@ -121,7 +135,7 @@ function snapshot(
     db.query(`WITH selected AS (${selected}) ${sql}`).all(...parameters);
   const backup = {
     format: 'spoty-stats-archive',
-    version: 5,
+    version: 6,
     partial: true,
     notice: partialExportNotice,
     exported_at: new Date().toISOString(),

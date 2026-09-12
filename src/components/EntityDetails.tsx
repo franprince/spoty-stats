@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, hours, number } from '../api';
@@ -11,6 +11,7 @@ import { Artwork, SpotifyLink } from './Artwork';
 import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
 import { TrackGrouping } from './TrackGrouping';
+import { ArtistOptions } from './ArtistOptions';
 
 export function EntityDetails({
   kind,
@@ -26,6 +27,7 @@ export function EntityDetails({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [targetKey, setTargetKey] = useState(item.key);
   const dismiss = () => {
     // Close before React removes the dialog so the browser restores focus to its opener.
     dialog.current?.close();
@@ -37,10 +39,10 @@ export function EntityDetails({
     return () => node?.close();
   }, []);
   const { data, error, isPending } = useQuery({
-    queryKey: ['entity', kind, item.key, query],
+    queryKey: ['entity', kind, targetKey, query],
     queryFn: () =>
       api<Detail>(
-        `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(item.key)}`,
+        `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(targetKey)}`,
       ),
   });
   const catalog = data ? data.catalog : item.catalog;
@@ -74,13 +76,13 @@ export function EntityDetails({
       <div className="entity-hero">
         <Artwork
           item={catalog}
-          name={item.name}
+          name={data?.name ?? item.name}
           artist={kind === 'artist'}
           large
         />
         <div>
           <span className="eyebrow">{kind} · YOUR HISTORY</span>
-          <h2 id="entity-title">{item.name}</h2>
+          <h2 id="entity-title">{data?.name ?? item.name}</h2>
           {kind !== 'artist' && <p>{item.artist}</p>}
           {catalog?.album && kind === 'track' && <p>{catalog.album}</p>}
           <SpotifyLink
@@ -152,7 +154,12 @@ export function EntityDetails({
               <p>Release date: {catalog.release_date || 'Not saved'}</p>
             )}
             {!catalog.image && <p>No artwork URL saved.</p>}
-            {catalog.source === 'legacy-cache' ? (
+            {catalog.source === 'owner-selection' ? (
+              <p className="muted">
+                Profile selected by you. Spotify metadata has not been fetched
+                for this identity.
+              </p>
+            ) : catalog.source === 'legacy-cache' ? (
               <p className="muted">
                 Recovered from your previous Spotify cache. Original fetch date
                 is unknown; this information may be outdated.
@@ -174,7 +181,9 @@ export function EntityDetails({
                       {evidence.source}
                       {evidence.fetched_at
                         ? ' · ' + date(evidence.fetched_at)
-                        : ' · original date unknown'}
+                        : evidence.source === 'owner-selection'
+                          ? ' · selected by you'
+                          : ' · original date unknown'}
                     </li>
                   ))}
                 </ul>
@@ -204,6 +213,13 @@ export function EntityDetails({
           artist={data.artist}
           candidates={data.candidates || []}
           selected={data.association?.track_id}
+        />
+      )}
+      {data?.artist_config && (
+        <ArtistOptions
+          key={`${data.artist_config.key}:${data.artist_config.revision}`}
+          config={data.artist_config}
+          changed={(key, undone) => (undone ? dismiss() : setTargetKey(key))}
         />
       )}
       {spotifyId ? (

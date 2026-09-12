@@ -6,6 +6,7 @@ import { createCatalog, catalogStats, setImageOverride } from './catalog';
 import { createMetadata } from './metadata';
 import type { CatalogKind, TrackGroupSet } from '../shared/types';
 import { createTrackGroups } from './track-groups';
+import { createArtists } from './artists';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
@@ -35,6 +36,7 @@ export function createApp(db: Database, options: Options) {
   const analytics = createAnalytics(db);
   const catalog = createCatalog(db);
   const trackGroups = createTrackGroups(db);
+  const artists = createArtists(db);
   const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
     ...group,
     members: group.members.map((member) => ({
@@ -164,7 +166,13 @@ export function createApp(db: Database, options: Options) {
         return json({
           ...report,
           tracks: catalog.decorate('track', report.tracks),
-          artists: catalog.decorate('artist', report.artists),
+          artists: report.artists.map((item) => ({
+            ...item,
+            catalog:
+              item.music_artist && artists.has(item.key)
+                ? artists.find(item.key)
+                : catalog.find('artist', item.name, item.artist),
+          })),
           albums: catalog.decorate('album', report.albums),
         });
       }
@@ -183,6 +191,17 @@ export function createApp(db: Database, options: Options) {
         return json(trackGroups.join(await req.json()));
       if (path === '/api/track-groups' && req.method === 'DELETE')
         return json(trackGroups.undo(await req.json()));
+      if (path === '/api/artists' && req.method === 'GET')
+        return json(artists.list(url.searchParams.get('search') || ''));
+      if (
+        path === '/api/artists/profile' &&
+        ['POST', 'DELETE'].includes(req.method)
+      )
+        return json(artists.profile(await req.json(), req.method === 'DELETE'));
+      if (path === '/api/artist-groups' && req.method === 'POST')
+        return json(artists.group(await req.json()));
+      if (path === '/api/artist-groups' && req.method === 'DELETE')
+        return json(artists.undo(await req.json()));
       if (path === '/api/entity' && req.method === 'GET') {
         const kind = url.searchParams.get('kind') || '';
         if (!['track', 'artist', 'album'].includes(kind))
@@ -197,8 +216,15 @@ export function createApp(db: Database, options: Options) {
             { error: 'No events for this entity in the selected period.' },
             404,
           );
+        const artistConfig =
+          detail.kind === 'artist' &&
+          detail.music_artist &&
+          artists.has(detail.key)
+            ? artists.configuration(detail.key)
+            : null;
         return json({
           ...detail,
+          artist_config: artistConfig,
           grouping:
             detail.kind === 'track'
               ? (() => {
@@ -208,12 +234,14 @@ export function createApp(db: Database, options: Options) {
                   return group ? decorateGroup(group) : null;
                 })()
               : null,
-          catalog: catalog.find(
-            detail.kind,
-            detail.name,
-            detail.artist,
-            detail.kind === 'track' ? detail.key : null,
-          ),
+          catalog: artistConfig
+            ? artists.find(detail.key)
+            : catalog.find(
+                detail.kind,
+                detail.name,
+                detail.artist,
+                detail.kind === 'track' ? detail.key : null,
+              ),
           candidates:
             detail.kind === 'track' && detail.key.startsWith('local:music:')
               ? catalog.candidates(detail.name, detail.artist)

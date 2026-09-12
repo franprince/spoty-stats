@@ -35,6 +35,7 @@ PROXY_VARIABLES = tuple(name for upper in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PRO
 ARCHIVE_ARRAYS = {
     "observations", "imports", "import_observations", "source_records",
     "rejected_records", "catalog", "associations", "track_groups",
+    "artist_groups", "artist_profiles",
 }
 BUILD_FILES = (
     "Dockerfile", ".dockerignore", "package.json", "bun.lock", "index.html",

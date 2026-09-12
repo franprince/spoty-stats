@@ -44,9 +44,13 @@ function validate(value: unknown): CatalogItem {
     !['track', 'artist', 'album'].includes(str(value.kind)) ||
     !validId(value.id) ||
     !str(value.name).trim() ||
-    !['legacy-cache', 'spotify-oembed', 'spotify-api', 'recent-api'].includes(
-      str(value.source),
-    ) ||
+    ![
+      'legacy-cache',
+      'spotify-oembed',
+      'spotify-api',
+      'recent-api',
+      'owner-selection',
+    ].includes(str(value.source)) ||
     !Number.isFinite(Date.parse(str(value.recovered_at)))
   )
     throw new Error('Invalid catalog record.');
@@ -124,9 +128,13 @@ function validateFields(
     const v = value[key];
     if (
       record(v) &&
-      ['legacy-cache', 'spotify-oembed', 'spotify-api', 'recent-api'].includes(
-        str(v.source),
-      ) &&
+      [
+        'legacy-cache',
+        'spotify-oembed',
+        'spotify-api',
+        'recent-api',
+        'owner-selection',
+      ].includes(str(v.source)) &&
       ['supplied', 'absent', 'stale'].includes(str(v.status))
     )
       fields[key] = {
@@ -197,6 +205,7 @@ export function mergeCatalog(
           status: base[key] === null ? 'absent' : 'supplied',
         };
     const priority: Record<CatalogSource, number> = {
+      'owner-selection': -1,
       'legacy-cache': 0,
       'spotify-oembed': 1,
       'recent-api': 2,
@@ -224,14 +233,16 @@ export function mergeCatalog(
         Object.assign(next, { [key]: incoming });
       next.fields[key] = {
         source: has(incoming) || !has(existing) ? source : oldSource,
-        fetched_at: source === 'legacy-cache' ? null : at,
+        fetched_at:
+          source === 'legacy-cache' || source === 'owner-selection' ? null : at,
         status: has(incoming) ? 'supplied' : has(existing) ? 'stale' : 'absent',
       };
       changed = true;
     }
     if (!changed && previous) return 0;
     next.source = source;
-    if (source !== 'legacy-cache') next.fetched_at = at;
+    if (source !== 'legacy-cache' && source !== 'owner-selection')
+      next.fetched_at = at;
     db.query(
       'INSERT INTO catalog VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json',
     ).run(kind, id, JSON.stringify(next));
@@ -248,10 +259,22 @@ export function setImageOverride(
   image: unknown,
   remove = false,
 ) {
-  const item = getCatalog(db, kind, id);
-  if (!item) throw new Error('Load metadata before overriding artwork.');
+  if (!['track', 'artist', 'album'].includes(kind) || !validId(id))
+    throw new Error('Invalid Spotify identity.');
   if (!remove && image !== null && !safeImage(image))
     throw new Error('Use a supported HTTPS Spotify image URL.');
+  let item = getCatalog(db, kind, id);
+  if (!item && kind === 'artist') {
+    const identity = createCatalog(db).artistById(id);
+    if (identity) {
+      mergeCatalog(db, kind, id, { name: identity.name }, 'owner-selection');
+      item = getCatalog(db, kind, id);
+    }
+  }
+  if (!item)
+    throw new Error(
+      'Choose a metadata profile or load metadata before overriding artwork.',
+    );
   if (remove) delete item.overrides;
   else item.overrides = { image: safeImage(image) };
   db.query('UPDATE catalog SET data_json=? WHERE kind=? AND id=?').run(
@@ -485,6 +508,7 @@ export function createCatalog(db: Database) {
   let revision: string | null = null;
   let byId = new Map<string, CatalogItem>();
   let aliases = new Map<string, CatalogItem | null>();
+  let artistNames = new Map<string, Set<string>>();
   function load() {
     const current = readState(db, 'catalog_revision');
     if (revision === current) return;
@@ -492,12 +516,23 @@ export function createCatalog(db: Database) {
     const items = exportCatalog(db).map(displayCatalog);
     byId = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
     aliases = new Map();
+    artistNames = new Map();
+    const artistName = (name: string, id: string) => {
+      const key = candidateName(name);
+      const ids = artistNames.get(key) ?? new Set<string>();
+      ids.add(id);
+      artistNames.set(key, ids);
+    };
     const alias = (key: string, item: CatalogItem) => {
       if (!aliases.has(key)) aliases.set(key, item);
       else if (aliases.get(key)?.id !== item.id) aliases.set(key, null);
     };
     for (const item of items) {
-      if (item.kind === 'artist') alias(`artist:${normalize(item.name)}`, item);
+      if (item.kind === 'artist') {
+        artistName(item.name, item.id);
+        if (item.source !== 'owner-selection')
+          alias(`artist:${normalize(item.name)}`, item);
+      }
       if (item.kind === 'track') {
         alias(`track:${normalize(item.artist)}:${normalize(item.name)}`, item);
         const album = item.album_id && byId.get(`album:${item.album_id}`);
@@ -517,32 +552,47 @@ export function createCatalog(db: Database) {
         if (!artist.name.trim()) continue;
         const saved = byId.get(`artist:${artist.id}`);
         const source = item.fields?.artists?.source ?? item.source;
-        alias(
-          `artist:${normalize(artist.name)}`,
-          saved ?? {
-            kind: 'artist',
-            id: artist.id,
-            name: artist.name,
-            artist: artist.name,
-            album: null,
-            album_id: null,
-            image: null,
-            genres: [],
-            release_date: null,
-            source,
-            recovered_at: item.recovered_at,
-            fields: {
-              name: {
-                source,
-                status: 'supplied',
-                fetched_at:
-                  item.fields?.artists?.fetched_at ?? item.fetched_at ?? null,
-              },
+        const identity: CatalogItem = saved ?? {
+          kind: 'artist',
+          id: artist.id,
+          name: artist.name,
+          artist: artist.name,
+          album: null,
+          album_id: null,
+          image: null,
+          genres: [],
+          release_date: null,
+          source,
+          recovered_at: item.recovered_at,
+          fields: {
+            name: {
+              source,
+              status: 'supplied',
+              fetched_at:
+                item.fields?.artists?.fetched_at ?? item.fetched_at ?? null,
             },
           },
-        );
+        };
+        byId.set(`artist:${artist.id}`, identity);
+        artistName(artist.name, artist.id);
+        alias(`artist:${normalize(artist.name)}`, identity);
       }
     }
+  }
+  function artistCandidates(names: string[]) {
+    load();
+    const ids = new Set(
+      names.flatMap((name) => [
+        ...(artistNames.get(candidateName(name)) ?? []),
+      ]),
+    );
+    return [...ids]
+      .map((id) => byId.get(`artist:${id}`)!)
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+  function artistById(id: string) {
+    load();
+    return byId.get(`artist:${id}`) ?? null;
   }
   function association(name: string, artist: string) {
     return db
@@ -631,5 +681,13 @@ export function createCatalog(db: Database) {
         kind === 'track' ? item.uri || item.key : null,
       ),
     }));
-  return { find, decorate, candidates, association, select };
+  return {
+    find,
+    decorate,
+    candidates,
+    association,
+    select,
+    artistCandidates,
+    artistById,
+  };
 }

@@ -22,6 +22,8 @@ import {
 } from '../../src/server/track-groups';
 import type { PreparedExport } from '../../src/shared/archive-export';
 import type { CatalogItem, Observation } from '../../src/shared/types';
+import { createArtists, exportArtistSettings } from '../../src/server/artists';
+import { setImageOverride } from '../../src/server/catalog';
 
 type Exports = Awaited<ReturnType<typeof createExports>>;
 const databases: ReturnType<typeof openDatabase>[] = [];
@@ -107,7 +109,96 @@ const checkpoints = (db: ReturnType<typeof openDatabase>) =>
     )
     .all();
 
-test('selective v5 restores exact observations, repeats, raw variants and original row numbers without operational state', async () => {
+test('selective backups retain complete relevant artist decisions and artwork without exporting unselected listening', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'artist-names.json', [
+    extended('2026-01-01T12:00:00Z', 60000, 'a'),
+    extended('2026-01-02T12:00:00Z', 60000, 'b', {
+      master_metadata_album_artist_name: 'Alias',
+    }),
+    extended('2026-01-03T12:00:00Z', 60000, 'c', {
+      master_metadata_album_artist_name: 'Unrelated',
+    }),
+  ]);
+  const artists = createArtists(f.db);
+  for (const [key, letter] of [
+    ['artist', 'j'],
+    ['alias', 'k'],
+    ['unrelated', 'l'],
+  ])
+    artists.profile({
+      key,
+      revision: artists.configuration(key).revision,
+      id: id(letter),
+    });
+  const group = artists.group({
+    key: 'artist',
+    revision: artists.configuration('artist').revision,
+    name: 'Combined',
+    members: ['artist', 'alias'],
+  });
+  artists.profile({
+    key: group.key,
+    revision: artists.configuration(group.key).revision,
+    id: id('m'),
+  });
+  setImageOverride(f.db, 'artist', id('m'), 'https://i.scdn.co/image/abc');
+  const prepared = await f.exports.prepare({
+    source: 'all',
+    from: '2026-01-01',
+    to: '2026-01-01',
+  });
+  const { backup } = await contents(f.exports, prepared);
+  expect(backup.version).toBe(6);
+  expect(backup.observations).toHaveLength(1);
+  expect(backup.observations[0].artist).toBe('Artist');
+  expect(backup.artist_groups[0].members).toEqual(['alias', 'artist']);
+  expect(backup.artist_profiles.map((p) => p.artist_id).sort()).toEqual(
+    ['j', 'k', 'm'].map(id),
+  );
+  expect(backup.catalog.some((c) => c.id === id('l'))).toBe(false);
+  const restored = memory();
+  importHistory(restored, 'partial.json', backup);
+  const settings = exportArtistSettings(restored);
+  expect(settings.artist_groups).toEqual(backup.artist_groups);
+  expect(settings.artist_profiles).toEqual(backup.artist_profiles);
+  const restoredArtists = createArtists(restored);
+  expect(restoredArtists.find(group.key)?.image).toBe(
+    'https://i.scdn.co/image/abc',
+  );
+  expect(
+    restoredArtists
+      .configuration(group.key)
+      .members.find((m) => m.key === 'alias')?.count,
+  ).toBe(0);
+  const undone = memory();
+  importHistory(undone, 'partial.json', backup);
+  const undoneArtists = createArtists(undone);
+  undoneArtists.undo({
+    key: group.key,
+    revision: undoneArtists.configuration(group.key).revision,
+  });
+  const undoneCopy = memory();
+  importHistory(undoneCopy, 'after-undo.json', exportBackup(undone));
+  expect(
+    exportArtistSettings(undoneCopy)
+      .artist_profiles.map((p) => p.artist_id)
+      .sort(),
+  ).toEqual(['j', 'k'].map(id));
+  // Later observations use the explicit decision carried by the partial backup.
+  importHistory(restored, 'later.json', [
+    extended('2026-01-02T12:00:00Z', 60000, 'b', {
+      master_metadata_album_artist_name: 'Alias',
+    }),
+  ]);
+  expect(
+    restoredArtists
+      .configuration(group.key)
+      .members.find((m) => m.key === 'alias')?.count,
+  ).toBe(1);
+});
+
+test('selective v6 restores exact observations, repeats, raw variants and original row numbers without operational state', async () => {
   const f = await fixture();
   importHistory(f.db, 'mixed.json', [
     extended('2026-01-01T00:00:00Z', 0),

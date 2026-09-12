@@ -10,7 +10,8 @@
 - [x] B: integrate protected HTTP routes, writer coordination and import UI.
 - [x] B: verify health responsiveness, auth, queue limits and recovery.
 - [x] C: implement fixture-only container replacement regression harness/CI.
-- [ ] C: run harness unit tests and actual Docker persistence check.
+- [x] C: run harness unit tests and actual Docker persistence check (35 unit tests; exact archive preservation and idempotent reimport; five owned resources removed, zero remaining).
 - [x] Integrate and review all three tracks, update user/deployment docs.
-- [x] Run full test/lint/build gates and resolve failures (199 suite tests + 34 harness unit tests).
+- [x] Run full test/lint/build gates and resolve failures (201 suite tests + 35 harness unit tests).
+- [x] Fix and regress real HTTP upload cleanup and full-backup read-snapshot consistency found during integration.
 - [ ] Create Conventional Commits, publish PR, inspect remote checks/mergeability.

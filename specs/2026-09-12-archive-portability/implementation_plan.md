@@ -65,7 +65,9 @@ offline/direct. Production always supplies the job manager.
 
 Build the production image. Use generated container/volume names with an
 ownership label, a loopback-only published port, synthetic password and a
-reserved public-host value. Disable external access/Spotify in tests. Assert the
+reserved public-host value. Keep Spotify offline with empty credentials, loopback
+DNS/provider mappings and cleared proxies; this is not a general outbound IP
+firewall. Assert the
 image health check and mount/database-path contract, import synthetic fixtures,
 export, replace the container with the same volume, then verify exact persisted
 archive arrays and idempotent reimport. Negative mount checks must fail. Cleanup
@@ -79,3 +81,11 @@ B1-B7: job lifecycle/real subprocess tests, importer regression tests, UI tests,
 real HTTP health probes while import is running, interrupted/retry scenarios.
 C1-C5: harness unit tests, actual local Docker run where available, CI workflow.
 All: bun run test, bun run lint, bun run build; inspect diffs and check PR status.
+
+## Verification outcome
+
+201 application/script tests and 35 harness unit tests passed, along with lint
+and production build. The real production-image harness preserved every archive
+array exactly after replacement and passed idempotent reimport. It removed all
+five owned resources and left zero remaining. Integration also added real HTTP
+upload-stream coverage and a concurrent-commit full-backup snapshot regression.

@@ -147,3 +147,61 @@ Spotify credentials, so a JSON restore needs a new connection.
 
 Before changing the domain, `PUBLIC_URL`, or password, download an archive
 backup. Changing `PUBLIC_URL` requires updating the Spotify redirect URI too.
+
+## Local deployment persistence regression
+
+Run the standard-library Python harness from the repository root with Python 3
+and a running local Docker daemon (Unix socket, including rootless Docker):
+
+```sh
+python3 -B tests/deployment/persistence.py
+python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v
+```
+
+The harness builds the production Dockerfile's `runtime` stage from a temporary
+context containing only build configuration, `src/` and `public/`. It never
+copies `.env*`, `data/`, databases or symlink targets. The build may download
+the base image and dependencies. To reuse an already built local production
+image, pass `--image your-local-image:tag`; that image is never pulled or removed.
+
+Each run generates names and an ownership label for its image, dedicated Docker
+network, named volume and containers. HTTP is published on a dynamically assigned
+loopback port. A generated password and `http://persistence.test:3005` public
+origin exercise session/host validation; Spotify client IDs are empty. Only
+synthetic fixtures are used. Container DNS points to loopback and the Spotify
+API, accounts, open and image hosts are explicitly mapped to loopback. Proxy
+settings from the host or Docker client configuration are explicitly cleared
+for the build and fixture containers.
+
+Docker [does not publish ports for containers attached only to an `--internal`
+network](https://github.com/moby/moby/issues/36174), so the harness uses its own
+bridge network. These DNS/host guards keep
+the fixture's provider requests offline; they are not a general outbound firewall
+for arbitrary IP traffic. The harness does not modify host firewall rules.
+
+The test checks the actual image health check, `HOST=0.0.0.0`, production port,
+and `DB_PATH=/app/data/listening.db` inside the expected read/write named volume.
+It imports zero/partial listens, a recent observation with unknown listened time
+and known track duration, and a rejected source row. It then stops/removes the
+first container, starts a replacement on the same volume and exact image,
+authenticates again, compares every exported archive array, and checks idempotent
+reimport. The replacement comparison is exact, including all metadata. The
+subsequent reimport comparison permits refreshed catalog fetch/field provenance,
+which recent-API ingestion deliberately updates; history, decisions, catalog
+identities and display values must remain unchanged. Unit tests also reject
+missing, incorrect and read-only mounts.
+
+Cleanup runs on success, failure and ordinary interruption, removing only exact
+resources recorded by this run after verifying their ownership labels. There is
+no prune or name-pattern deletion. Failures produce bounded, filtered diagnostics;
+passwords, sessions and archive payloads are not logged. The final line reports
+cleanup counts. A daemon outage or forced kill can leave resources behind: use
+the printed run prefix to inspect exact names and verify the
+`io.spoty-stats.persistence-test` label before any manual removal. Base images
+and shared build cache remain; a supplied `--image` always remains.
+
+The `Deployment persistence` GitHub Actions workflow runs on pull requests and
+pushes to `main`, alongside full tests, lint and build. This checks the repository
+image contract and container replacement on one local daemon. It does not inspect
+live Dokploy mount/domain settings, exercise a real Spotify account, simulate
+power loss, or protect against deleting a volume or losing the VPS.

@@ -15,3 +15,9 @@
 - Headless Chromium fixture: 1440×1100 desktop and 390×844 mobile. Verified ambiguous candidates, selected metadata, artwork override before lookup, explicit group members/counts/name, combined metadata choice, reload persistence, undo restoring per-member preferences, unchanged raw observations, Escape dismissal and no horizontal overflow or page errors.
 - Provider lookups are mocked in regression tests. Browser verification uses a temporary synthetic archive and intercepted artwork; no personal database or live Spotify profile was changed.
 - Delivery on `feat/artist-profiles`, targeting `main`; PR publication authorized by the user. No deployment or personal merge performed.
+
+## CI follow-up
+
+- PR #20's first CI run exceeded Bun's default five-second timeout during the artist selective-backup fixture setup; pending directory creation then failed after timeout cleanup removed the fixture.
+- Give this real-filesystem/worker/restore integration test the same bounded 30-second budget used by existing import integration tests. Keep all backup, artwork, isolation and restore assertions unchanged.
+- Follow-up local verification: all 150 server tests, ESLint, formatting and whitespace checks pass.

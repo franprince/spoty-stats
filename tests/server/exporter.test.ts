@@ -109,6 +109,8 @@ const checkpoints = (db: ReturnType<typeof openDatabase>) =>
     )
     .all();
 
+// Real disk setup, worker startup and backup restores can exceed Bun's 5s
+// default on shared CI runners. Keep a bounded integration-test budget.
 test('selective backups retain complete relevant artist decisions and artwork without exporting unselected listening', async () => {
   const f = await fixture();
   importHistory(f.db, 'artist-names.json', [
@@ -196,7 +198,7 @@ test('selective backups retain complete relevant artist decisions and artwork wi
       .configuration(group.key)
       .members.find((m) => m.key === 'alias')?.count,
   ).toBe(1);
-});
+}, 30000);
 
 test('selective v6 restores exact observations, repeats, raw variants and original row numbers without operational state', async () => {
   const f = await fixture();

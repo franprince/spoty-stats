@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Database } from 'bun:sqlite';
+import type { ImportProgress } from '../shared/import-jobs';
 import type {
   ContentType,
   ImportResult,
@@ -233,11 +234,13 @@ const columns = [
   'raw_json',
 ] as const;
 function insertObservation(db: Database, row: Observation): number {
-  return db
+  const inserted = db
     .query(
-      `INSERT OR IGNORE INTO observations (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
+      `INSERT OR IGNORE INTO observations (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')}) RETURNING id`,
     )
-    .run(...columns.map((k) => row[k])).changes;
+    .get(...columns.map((k) => row[k]));
+  // Bun's changes count includes trigger writes; only count the observation.
+  return inserted ? 1 : 0;
 }
 function detectSource(rows: unknown[]): Source {
   const first = rows.find(
@@ -266,13 +269,15 @@ export function importHistory(
   name: string,
   input: unknown,
   forcedSource?: Source,
+  onProgress?: (progress: ImportProgress) => void,
 ): ImportResult {
   if (object(input) && input.format === 'spoty-stats-archive')
-    return restoreBackup(db, name, input);
+    return restoreBackup(db, name, input, onProgress);
   if (!Array.isArray(input))
     throw new Error('Expected an array of Spotify history records.');
   if (input.length === 0) throw new Error('The history file is empty.');
   const source = forcedSource || detectSource(input);
+  onProgress?.({ stage: 'validating', processed: 0, total: input.length });
   if (source === 'recent')
     for (const value of input) {
       if (object(value))
@@ -312,6 +317,12 @@ export function importHistory(
     let rejected = 0;
     const occurrences = new Map<string, number>();
     input.forEach((value, index) => {
+      if (index % 250 === 0)
+        onProgress?.({
+          stage: 'importing',
+          processed: index,
+          total: input.length,
+        });
       try {
         const initial = parseObservation(value, source);
         const occurrence =
@@ -348,6 +359,11 @@ export function importHistory(
       }
     });
     db.query('UPDATE imports SET rejected=? WHERE id=?').run(rejected, id);
+    onProgress?.({
+      stage: 'reconciling',
+      processed: input.length,
+      total: input.length,
+    });
     reconcile(db);
     return {
       name,
@@ -390,7 +406,12 @@ export function exportBackup(db: Database) {
   };
 }
 
-function restoreBackup(db: Database, name: string, input: Row): ImportResult {
+function restoreBackup(
+  db: Database,
+  name: string,
+  input: Row,
+  onProgress?: (progress: ImportProgress) => void,
+): ImportResult {
   if (
     ![2, 3, 4, 5].includes(Number(input.version)) ||
     (Number(input.version) === 5 && !Array.isArray(input.track_groups)) ||
@@ -407,8 +428,21 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
   const links = input.import_observations;
   const rejects = input.rejected_records;
   const sourceRecords = input.source_records;
+  const total =
+    observations.length +
+    manifests.length +
+    links.length +
+    rejects.length +
+    sourceRecords.length;
+  let processed = 0;
+  const progress = () => {
+    if (processed++ % 250 === 0)
+      onProgress?.({ stage: 'importing', processed: processed - 1, total });
+  };
+  onProgress?.({ stage: 'validating', processed: 0, total });
   return db.transaction(() => {
     for (const row of manifests) {
+      progress();
       if (
         !object(row) ||
         typeof row.id !== 'string' ||
@@ -430,6 +464,7 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
     }
     let inserted = 0;
     for (const value of observations) {
+      progress();
       if (
         !object(value) ||
         !['extended', 'standard', 'recent'].includes(String(value.source)) ||
@@ -450,6 +485,7 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       inserted += insertObservation(db, parsed);
     }
     for (const row of links) {
+      progress();
       if (
         !object(row) ||
         typeof row.import_id !== 'string' ||
@@ -462,6 +498,7 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       );
     }
     for (const row of rejects) {
+      progress();
       if (
         !object(row) ||
         typeof row.import_id !== 'string' ||
@@ -478,6 +515,7 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       );
     }
     for (const row of sourceRecords) {
+      progress();
       if (
         !object(row) ||
         typeof row.import_id !== 'string' ||
@@ -512,6 +550,7 @@ function restoreBackup(db: Database, name: string, input: Row): ImportResult {
       input.track_groups !== undefined
         ? restoreTrackGroups(db, input.track_groups)
         : 0;
+    onProgress?.({ stage: 'reconciling', processed: total, total });
     reconcile(db);
     return {
       name,

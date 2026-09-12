@@ -7,6 +7,8 @@ import { createCatalog, catalogStats, setImageOverride } from './catalog';
 import { createMetadata } from './metadata';
 import type { CatalogKind, TrackGroupSet } from '../shared/types';
 import { createTrackGroups } from './track-groups';
+import { ImportJobError, type ImportJobs } from './import-jobs';
+import type { createExports } from './exporter';
 
 interface Options {
   password?: string;
@@ -15,6 +17,8 @@ interface Options {
   spotifyFetch?: typeof fetch;
   metadataFetch?: typeof fetch;
   intervalMs?: number;
+  importJobs?: ImportJobs;
+  exports?: Awaited<ReturnType<typeof createExports>>;
 }
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
@@ -44,12 +48,14 @@ export function createApp(db: Database, options: Options) {
     redirectUri: options.publicUrl + '/api/spotify/callback',
     fetch: options.spotifyFetch,
     intervalMs: options.intervalMs,
+    paused: () => options.importJobs?.busy() ?? false,
   });
   const metadata = createMetadata(db, spotify, {
     fetch: options.metadataFetch,
   });
   const sessions = new Map<string, number>();
   let attempts: number[] = [];
+  let mutations = 0;
   const secure = new URL(options.publicUrl).protocol === 'https:';
   const cookie = (value: string, age: number) =>
     `spoty_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`;
@@ -67,6 +73,7 @@ export function createApp(db: Database, options: Options) {
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
+    let writing = false;
     try {
       // The expected public origin is configuration, never an untrusted forwarded header.
       const expected = new URL(options.publicUrl);
@@ -78,14 +85,12 @@ export function createApp(db: Database, options: Options) {
         permittedHosts.add('127.0.0.1:' + expected.port);
         permittedHosts.add('localhost:' + expected.port);
       }
-      if (
-        !(
-          permittedHosts.has(url.host) ||
-          (expectedLoopback &&
-            !options.password &&
-            loopbackHosts.has(requestHostname))
-        )
-      )
+      if (!(
+        permittedHosts.has(url.host) ||
+        (expectedLoopback &&
+          !options.password &&
+          loopbackHosts.has(requestHostname))
+      ))
         return json({ error: 'Unexpected host.' }, 403);
       if (!['GET', 'HEAD'].includes(req.method)) {
         const origin = req.headers.get('Origin');
@@ -140,6 +145,77 @@ export function createApp(db: Database, options: Options) {
         return json({ authenticated: false }, 200, {
           'Set-Cookie': cookie('', 0),
         });
+      }
+      if (path === '/api/import-jobs' || path.startsWith('/api/import-jobs/')) {
+        const jobs = options.importJobs;
+        if (!jobs)
+          return json(
+            { error: 'Background imports require a file-backed server.' },
+            503,
+          );
+        if (path === '/api/import-jobs' && req.method === 'GET')
+          return json({ jobs: jobs.list() });
+        if (path === '/api/import-jobs' && req.method === 'POST')
+          return json(
+            await jobs.enqueue(req, url.searchParams.get('name') || ''),
+            202,
+          );
+        const match = path.match(
+          /^\/api\/import-jobs\/([a-f0-9-]{36})(\/retry)?$/,
+        );
+        if (match && !match[2] && req.method === 'GET')
+          return json(jobs.get(match[1]));
+        if (match && match[2] && req.method === 'POST')
+          return json(await jobs.retry(match[1]), 202);
+        return json({ error: 'Import job route not found.' }, 404);
+      }
+      // Legacy clients still receive a final result, but parsing/writes are off-thread.
+      if (
+        path === '/api/import' &&
+        req.method === 'POST' &&
+        options.importJobs
+      ) {
+        const job = await options.importJobs.enqueue(
+          req,
+          'history.json',
+          'envelope',
+        );
+        return json(await options.importJobs.wait(job.id));
+      }
+      if (
+        !['GET', 'HEAD'].includes(req.method) ||
+        path === '/api/spotify/callback'
+      ) {
+        if (options.importJobs?.busy())
+          return json(
+            {
+              error:
+                'History import is running. Retry this change after it finishes.',
+            },
+            409,
+          );
+        writing = true;
+        mutations++;
+      }
+      if (path === '/api/exports' || path.startsWith('/api/exports/')) {
+        const exports = options.exports;
+        if (!exports)
+          return json(
+            { error: 'Prepared exports require a file-backed server.' },
+            503,
+          );
+        if (path === '/api/exports' && req.method === 'POST')
+          return json(await exports.prepare(await req.json()));
+        const match = path.match(
+          /^\/api\/exports\/([a-f0-9-]{36})(\/confirm)?$/,
+        );
+        if (match && !match[2] && req.method === 'GET')
+          return await exports.download(match[1]);
+        if (match && !match[2] && req.method === 'DELETE')
+          return json(await exports.release(match[1]));
+        if (match && match[2] && req.method === 'POST')
+          return json(await exports.confirm(match[1]));
+        return json({ error: 'Prepared export not found.' }, 404);
       }
       if (path === '/api/report' && req.method === 'GET') {
         const report = analytics.report(parseFilters(url.searchParams));
@@ -350,9 +426,19 @@ export function createApp(db: Database, options: Options) {
         error instanceof Error ? error.message : 'Request failed.';
       return json(
         { error: message },
-        error instanceof SpotifyError ? error.status : 400,
+        error instanceof SpotifyError || error instanceof ImportJobError
+          ? error.status
+          : 400,
       );
+    } finally {
+      if (writing) mutations--;
     }
   }
-  return { handle, spotify, metadata };
+  return {
+    handle,
+    spotify,
+    metadata,
+    backgroundBusy: () =>
+      mutations > 0 || spotify.isBusy() || metadata.isBusy(),
+  };
 }

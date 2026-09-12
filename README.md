@@ -18,7 +18,7 @@ For development, run `bun run server:dev` and `bun run dev` in separate terminal
 
 ## Import your history
 
-Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3/v4 archive backups are supported. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
+Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3/v4/v5 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
 
 You can also import local files or folders from the command line:
 
@@ -236,6 +236,63 @@ DB_PATH=/persistent/spotystats/listening.db
 Place the server behind HTTPS and mount its data directory on persistent storage. `PUBLIC_URL` must match the browser origin. Sessions use HttpOnly, SameSite cookies and Secure cookies for HTTPS. No CORS wildcard or Spotify-token authentication fallback exists. All archive API routes require the local session when a password is configured. Sessions expire after seven days and are cleared by a server restart. There is no destructive reset endpoint.
 
 ## Backup and recovery
+
+### Smaller exports
+
+Use the selective export controls in **Your data** to choose activity API records
+(`recent`), standard history, extended history, or all observations. Optional
+date bounds are inclusive UTC calendar dates. Prepare an export to see its exact
+JSON size and observation count, then download the frozen selection.
+
+**New observations since confirmed export** uses arrival order, not play time:
+old listens imported later are still new data. Each source/date-filter combination
+has its own checkpoint. Previewing or downloading never advances it. Click
+**I saved this export** only after saving the file; the browser cannot verify
+that a download reached your filesystem. Checkpoints survive restarts, and
+confirmation cannot move them backward. Newly changed metadata for previously
+exported observations is not an incremental history export.
+
+Selective files preserve original selected observations and their available
+provenance/related metadata, but are **not complete archive backups**. Rejected
+rows are omitted because their play dates may be invalid; original import
+manifests may describe larger files. Groups crossing the selection boundary are
+omitted rather than truncated. Reconciliation is recomputed when importing a
+subset, so effective report counts may differ. Use the full backup below when
+you need every source row, rejected record, metadata item and grouping decision.
+
+Prepared files expire after one hour (and are unavailable after a server
+restart); at most two are retained with a 1 GiB combined limit. They contain
+private listening history and stay beside the database in a private spool.
+Use **Discard prepared export** to free a slot sooner; this removes only the
+temporary download, not archive data or a confirmed checkpoint.
+
+### Background import jobs
+
+Uploads are limited to 512 MiB each and a 1 GiB combined private upload spool.
+Only one import writes at a time, with at most four uploading/queued/running jobs.
+Spotify polling, metadata work and conflicting archive changes wait for the
+import writer; no external collection happens in the import process. The UI
+shows parsing, validation, import and reconciliation stages without inventing
+percentage progress where the total is unknown.
+
+Successful uploads are removed after import. Failed/interrupted uploads can be
+retried for 24 hours; expired files are cleaned on startup or the next upload.
+Job history is bounded to 20 entries. A restart never turns an unconfirmed import
+into a success: retry an interrupted job, or select its file again if the upload
+itself was incomplete. Import identities and transactions prevent duplicate
+listens on retry. Import processing has a 30-minute limit.
+JSON parsing still needs memory in the import process: the upload limit is not a
+RAM guarantee. A VPS must have enough memory and disk for the selected file;
+smaller source files or selective exports reduce those requirements.
+
+Authenticated clients can POST raw JSON bytes to
+`/api/import-jobs?name=history.json` and poll `/api/import-jobs/<id>`; listing jobs
+uses `GET /api/import-jobs`, and retry uses `POST /api/import-jobs/<id>/retry`.
+The older `/api/import` envelope endpoint still waits asynchronously for its
+final result. CLI imports remain supported for offline maintenance; do not run
+a second direct database writer alongside the server.
+
+### Complete archive backup
 
 **Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 5 to also preserve owner-approved track groups alongside catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3/v4 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical track groups are idempotent; conflicting memberships reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
 

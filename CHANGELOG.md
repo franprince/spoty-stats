@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Correct Dokploy Application versus Compose setup and explain recovery from Nixpacks' Node 18 build failure. Make the container health check work with a public HTTPS origin while retaining API host and session protection.
+
 - Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.
 - Add optional systemd user service wrappers and install/uninstall scripts to run the local history updater on a periodic schedule without a foreground watcher.
 - Add an optional systemd one-shot Spotify sync mode (`bun run spotify:sync`) for periodic `user-read-recently-played` updates when Spotify is connected.

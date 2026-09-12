@@ -35,6 +35,17 @@
 
 ## Handoff
 
+### September 12 Activity correction
+
+- [x] Reproduce the track-length substitution with component regression tests.
+- [x] Restore unknown/zero/partial listening measurements and label music track length separately.
+- [x] Pass the complete test suite, lint, build and diff checks; prepare the follow-up PR.
+- [x] Build the production Docker image and smoke-test health, login protection, import, backup/restore and persistence with disposable archives.
+- [x] Align the Dokploy guide's timer warning with server-owned sync.
+- [ ] Verify the deployed VPS configuration and smoke tests once its URL/session is available.
+
+Activity verification: the original component failed the unknown-listening regression (displayed track length instead); all eight new cases now pass. The full suite passes 88 Bun server tests, 40 UI tests and 10 Python tests, plus lint, production build and diff checks. The production Docker image builds and runs as the non-root `bun` user. Network-disabled smoke containers verified built frontend assets, authentication and host/origin checks, measured zero/partial fixtures, idempotent import, JSON backup, persistence after container replacement, and restoration into a fresh volume with identical statistics. Only synthetic events were used; test containers and volumes were removed. No live Spotify requests or production deployment changes were made. Live VPS validation remains pending the deployment URL and access.
+
 ### Local updater continuation
 
 - [x] Add the Python wrapper around the application importer with one-off and watch modes.

@@ -131,7 +131,9 @@ SQLite's backup operation.
 
 The application itself runs Spotify polling and metadata completion in the web
 process. Keep one running instance and use the built-in worker; a separate
-Spotify systemd timer would compete with that worker for stored credentials.
+Spotify systemd timer is unnecessary. The supported `spotify:sync` command
+authenticates to that same server instead of opening its database. Do not run
+an older direct-database sync worker against the archive volume.
 
 After an import, redeploy once and verify the archive is still present. Named
 volumes survive container replacement, but deleting a volume or switching to a

@@ -80,7 +80,16 @@ export function Activity({
             </thead>
             <tbody>
               {data?.items.map((row) => {
-                const listenedMs = row.ms_played;
+                const trackDurationMs =
+                  row.track_duration_ms ?? row.catalog?.duration_ms ?? null;
+                const useTrackDuration =
+                  row.ms_played === null &&
+                  row.source === 'recent' &&
+                  row.content_type === 'music' &&
+                  trackDurationMs !== null;
+                const displayedMs = useTrackDuration
+                  ? trackDurationMs
+                  : row.ms_played;
                 return (
                   <tr key={row.id}>
                     <td>
@@ -121,10 +130,11 @@ export function Activity({
                             {row.album ? ' · ' + row.album : ''}
                           </span>
                           {row.content_type === 'music' &&
-                            row.track_duration_ms !== null && (
+                            trackDurationMs !== null &&
+                            !useTrackDuration && (
                               <span className="subtext">
                                 Track length:{' '}
-                                {(row.track_duration_ms / 60000).toFixed(2)} min
+                                {(trackDurationMs / 60000).toFixed(2)} min
                               </span>
                             )}
                           <SpotifyLink item={row.catalog} uri={row.uri} />
@@ -132,9 +142,12 @@ export function Activity({
                       </div>
                     </td>
                     <td>
-                      {listenedMs === null
+                      {displayedMs === null
                         ? 'Unknown'
-                        : (listenedMs / 60000).toFixed(2) + ' min'}
+                        : (displayedMs / 60000).toFixed(2) + ' min'}
+                      {useTrackDuration && (
+                        <span className="subtext">Track duration</span>
+                      )}
                       <span className="subtext">
                         {row.skipped === null
                           ? 'Skip unknown'

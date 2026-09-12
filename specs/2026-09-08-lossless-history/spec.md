@@ -27,6 +27,10 @@ The old import pipeline filters out partial plays and records with missing metad
 
 ## Inputs and outputs
 
+### Activity duration display clarification
+
+On September 12 the user explicitly clarified that recent songs with no measured time listened must fall back to song duration in Activity's time column. Prefer `ms_played`, including zero and partial measurements. Only for recent music with null `ms_played`, use `track_duration_ms`, then saved catalog `duration_ms`; show **Unknown** if neither is available. Label a fallback **Track duration** so it remains distinct from measured listening. This overrides the display-only restriction introduced in PR #16, not the archive's data semantics: never write fallback values into observations, detail measurements, reports or exports. Do not extend this fallback to export sources or nonmusic content.
+
 ### Follow-up: artist and album presentation
 
 The user identified missing artist/album images and data after the refactor. Restore the saved catalog display layer within the already authorized refactor: read legacy track/artist tables without modifying the source, keep catalog records independent of observations, show artwork and artist/album details, and include the catalog in portable backups. Exact IDs and unambiguous normalized names may attach display metadata; ambiguous matches must remain unknown. Artist/album detail statistics must use the current filters and full matching history, not a truncated global ranking. Existing cache dates are unknown and must not be presented as current. No live Spotify calls or automatic enrichment queues are needed. Verify unchanged listening totals, safe images, idempotent recovery, backup compatibility, missing-artwork fallback and filtered details.

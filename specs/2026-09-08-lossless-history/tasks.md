@@ -41,6 +41,15 @@
 - [x] Verify temporary-archive imports, overlap handling, failures, file preservation and watch retries.
 - [x] Document usage and pass the repository checks.
 
+### September 12 review fixes
+
+- [x] Route scheduled Spotify sync through the authenticated running server; regress disconnect-during-refresh and concurrent web/CLI sync.
+- [x] Render checkout/Bun paths when installing services; preserve existing units as backups and test with a fake service manager.
+- [x] Preserve environment and dotenv database selection unless explicitly overridden; test both priorities with temporary archives.
+- [x] Complete repository gates and prepare the shared fixes for both existing sync PRs.
+
+Review-fix verification: 88 Bun server tests, 32 UI tests and 10 Python tests pass. Lint, production build, shell syntax and `git diff --check` pass. Actual CLI subprocesses verified disconnect protection and single-flight collection with mocked Spotify requests. `systemd-analyze verify` accepted rendered units, including temporary checkout paths containing spaces, `%` and `$`. No real archives or user services were changed.
+
 September 10 verification: `bun run test` passed 77 server tests, 32 UI tests and four Python updater tests. `bun run lint`, `bun run build` and `git diff --check` passed. The real-folder one-off command checked all 27 history files with zero new observations and zero rejected rows. Watch behavior was checked with simulated changes and failures; no persistent watcher or live Spotify collection was started.
 
 The active database is `data/listening.db`. Original databases and exports are preserved. Previous implementation and scripts are in `legacy/`, excluded from the active build and tests. Optional Spotify collection remains disconnected and requires owner configuration. A fresh extended export is required to improve historical coverage after the available data; polling cannot recover lifetime history or measure exact listening time.

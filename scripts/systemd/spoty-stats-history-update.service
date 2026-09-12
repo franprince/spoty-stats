@@ -3,12 +3,9 @@ Description=Import Spoty Stats local history exports
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/Documentos/repos/spoty-stats
+WorkingDirectory=@WORKDIR@
 Environment=PYTHONUNBUFFERED=1
-Environment=SPOTY_STATS_HISTORY_DIR=%h/Documentos/repos/spoty-stats/data/all-data
-Environment=SPOTY_STATS_DB_PATH=%h/Documentos/repos/spoty-stats/data/listening.db
-Environment=SPOTY_STATS_BUN_PATH=%h/.bun/bin/bun
-ExecStart=%h/Documentos/repos/spoty-stats/scripts/systemd/run_history_update.sh
+Environment=@BUN_ENV@
+ExecStart=:/bin/bash @RUNNER@
 StandardOutput=journal
 StandardError=journal
-

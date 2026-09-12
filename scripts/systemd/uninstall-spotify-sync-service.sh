@@ -8,4 +8,3 @@ rm -f "$SYSTEMD_DIR/spoty-stats-spotify-sync.timer" "$SYSTEMD_DIR/spoty-stats-sp
 systemctl --user daemon-reload
 
 echo "Removed Spotify sync unit files from $SYSTEMD_DIR"
-

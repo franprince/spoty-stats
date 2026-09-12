@@ -5,6 +5,8 @@
 - Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.
 - Add optional systemd user service wrappers and install/uninstall scripts to run the local history updater on a periodic schedule without a foreground watcher.
 - Add an optional systemd one-shot Spotify sync mode (`bun run spotify:sync`) for periodic `user-read-recently-played` updates when Spotify is connected.
+
+- Route scheduled Spotify sync through the running server's authenticated API so it shares token refresh, single-flight and disconnect protection. Generate portable systemd units for the current checkout/Bun paths, back up replaced units, and retain the history importer's configured `DB_PATH`/dotenv values.
 - Correct Dokploy Application versus Compose setup and explain recovery from Nixpacks' Node 18 build failure. Make the container health check work with a public HTTPS origin while retaining API host and session protection.
 
 - Fix missing artist artwork controls when track or album credits already contain a unique Spotify artist ID but no full artist record is cached. Preserve ambiguous names and unknown images; prefer saved artist metadata after lookup.

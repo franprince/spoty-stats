@@ -8,4 +8,3 @@ rm -f "$SYSTEMD_DIR/spoty-stats-history-update.timer" "$SYSTEMD_DIR/spoty-stats-
 systemctl --user daemon-reload
 
 echo "Removed spoty-stats-history-update systemd user unit files from $SYSTEMD_DIR"
-

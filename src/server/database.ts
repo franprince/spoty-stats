@@ -79,6 +79,18 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS observations_date ON observations(occurred_at);
     CREATE INDEX IF NOT EXISTS observations_match ON observations(match_key, source);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
+    CREATE TABLE IF NOT EXISTS observation_arrivals (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)
+    );
+    INSERT OR IGNORE INTO observation_arrivals(observation_id)
+      SELECT o.id FROM observations o
+      WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
+      ORDER BY o.rowid;
+    CREATE TRIGGER IF NOT EXISTS record_observation_arrival AFTER INSERT ON observations
+      BEGIN
+        INSERT OR IGNORE INTO observation_arrivals(observation_id) VALUES (NEW.id);
+      END;
     CREATE TABLE IF NOT EXISTS import_observations (
       import_id TEXT NOT NULL REFERENCES imports(id), observation_id TEXT NOT NULL REFERENCES observations(id),
       PRIMARY KEY(import_id, observation_id)

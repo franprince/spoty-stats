@@ -343,6 +343,7 @@ export function createMetadata(
   }
   return {
     status,
+    isBusy: () => ticking || active.size > 0,
     async resolve(
       kind: CatalogKind,
       id: string,

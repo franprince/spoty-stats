@@ -75,9 +75,11 @@ function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
       handler?.(input, init) ??
       (input === '/api/session'
         ? { authenticated: true, password_required: false }
-        : input.startsWith('/api/report')
-          ? report
-          : archive);
+        : input === '/api/import-jobs'
+          ? { jobs: [] }
+          : input.startsWith('/api/report')
+            ? report
+            : archive);
     return new Response(JSON.stringify(value), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -130,23 +132,46 @@ describe('offline app', () => {
     );
   });
   it('imports JSON, shows the result, and refreshes local reports', async () => {
-    const fetcher = mockApi((url) =>
-      url === '/api/import'
-        ? {
-            name: 'history.json',
-            source: 'standard',
-            records: 1,
-            inserted: 1,
-            rejected: 0,
-            already_imported: false,
-          }
-        : undefined,
-    );
+    const job = {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'history.json',
+      stage: 'complete',
+      bytes: 2,
+      created_at: '2026-09-12T00:00:00Z',
+      updated_at: '2026-09-12T00:00:00Z',
+      retryable: false,
+      result: {
+        name: 'history.json',
+        source: 'standard',
+        records: 1,
+        inserted: 1,
+        rejected: 0,
+        already_imported: false,
+      },
+    };
+    let uploaded = false;
+    const fetcher = mockApi((url) => {
+      if (url.startsWith('/api/import-jobs?')) {
+        uploaded = true;
+        return job;
+      }
+      if (url === '/api/import-jobs') return { jobs: uploaded ? [job] : [] };
+      if (url === '/api/import-jobs/' + job.id) return job;
+    });
     const client = mount(<Archive />);
     await screen.findByText('Archive coverage');
     const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Import JSON files' }),
+      ).toBeEnabled(),
+    );
     const file = new File(['[]'], 'history.json', { type: 'application/json' });
-    Object.defineProperty(file, 'text', { value: async () => '[]' });
+    Object.defineProperty(file, 'text', {
+      value: () => {
+        throw new Error('Browser must upload the original file.');
+      },
+    });
     fireEvent.change(screen.getByLabelText('History JSON files'), {
       target: { files: [file] },
     });
@@ -156,13 +181,39 @@ describe('offline app', () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalled());
     expect(
       fetcher.mock.calls.some(
-        ([url, init]) => url === '/api/import' && init?.method === 'POST',
+        ([url, init]) =>
+          url.startsWith('/api/import-jobs?') &&
+          init?.method === 'POST' &&
+          init.body === file,
       ),
     ).toBe(true);
   });
-  it('shows parse errors without pretending the import succeeded', async () => {
-    mockApi();
+  it('shows server parse errors without pretending the import succeeded', async () => {
+    const job = {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'history.json',
+      stage: 'failed',
+      error: 'The uploaded file is not valid JSON.',
+      retryable: true,
+      bytes: 3,
+      created_at: '2026-09-12T00:00:00Z',
+      updated_at: '2026-09-12T00:00:00Z',
+    };
+    let uploaded = false;
+    mockApi((url) => {
+      if (url.startsWith('/api/import-jobs?')) {
+        uploaded = true;
+        return job;
+      }
+      if (url === '/api/import-jobs') return { jobs: uploaded ? [job] : [] };
+      if (url === '/api/import-jobs/' + job.id) return job;
+    });
     mount(<Archive />);
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Import JSON files' }),
+      ).toBeEnabled(),
+    );
     const file = new File(['bad'], 'history.json', {
       type: 'application/json',
     });
@@ -170,7 +221,7 @@ describe('offline app', () => {
     fireEvent.change(screen.getByLabelText('History JSON files'), {
       target: { files: [file] },
     });
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
     expect(
       screen.getByRole('button', { name: 'Import JSON files' }),
     ).toBeEnabled();

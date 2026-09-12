@@ -1,0 +1,619 @@
+import { afterEach, expect, spyOn, test } from 'bun:test';
+import {
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase, writeState } from '../../src/server/database';
+import { createExports } from '../../src/server/exporter';
+import { exportBackup, importHistory } from '../../src/server/importer';
+import {
+  exportCatalog,
+  restoreAssociations,
+  restoreCatalog,
+} from '../../src/server/catalog';
+import {
+  exportTrackGroups,
+  restoreTrackGroups,
+} from '../../src/server/track-groups';
+import type { PreparedExport } from '../../src/shared/archive-export';
+import type { CatalogItem, Observation } from '../../src/shared/types';
+
+type Exports = Awaited<ReturnType<typeof createExports>>;
+const databases: ReturnType<typeof openDatabase>[] = [];
+const managers: Exports[] = [];
+const directories: string[] = [];
+afterEach(async () => {
+  for (const manager of managers.splice(0)) await manager.close();
+  for (const db of databases.splice(0)) db.close();
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+async function fixture() {
+  const directory = mkdtempSync(join(tmpdir(), 'spotystats-export-test-'));
+  directories.push(directory);
+  const path = join(directory, 'archive.db');
+  const db = openDatabase(path);
+  databases.push(db);
+  async function controller() {
+    const manager = await createExports(db, path);
+    managers.push(manager);
+    return manager;
+  }
+  return { directory, path, db, controller, exports: await controller() };
+}
+function memory() {
+  const db = openDatabase(':memory:');
+  databases.push(db);
+  return db;
+}
+const id = (letter: string) => letter.repeat(22);
+const uri = (letter: string) => `spotify:track:${id(letter)}`;
+const extended = (
+  ts = '2026-01-01T12:00:00Z',
+  ms = 1500,
+  letter = 'a',
+  patch: Record<string, unknown> = {},
+) => ({
+  ts,
+  ms_played: ms,
+  master_metadata_track_name: 'Café',
+  master_metadata_album_artist_name: 'Artist',
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: uri(letter),
+  custom_field: 'original',
+  skipped: false,
+  ...patch,
+});
+const recent = (ts = '2026-01-01T12:00:00.000Z', letter = 'a') => ({
+  played_at: ts,
+  track: {
+    id: id(letter),
+    uri: uri(letter),
+    name: 'Café',
+    artists: [{ name: 'Artist' }],
+    duration_ms: 180000,
+  },
+});
+type Payload = ReturnType<typeof exportBackup> & {
+  partial: boolean;
+  notice: string;
+  observations: Observation[];
+  imports: { id: string; name: string; records: number; rejected: number }[];
+  source_records: {
+    import_id: string;
+    row_number: number;
+    observation_id: string;
+    raw_json: string | null;
+  }[];
+  import_observations: { import_id: string; observation_id: string }[];
+};
+async function contents(exports: Exports, prepared: PreparedExport) {
+  const response = await exports.download(prepared.id);
+  const text = await response.text();
+  expect(Buffer.byteLength(text)).toBe(prepared.bytes);
+  expect(response.headers.get('Content-Length')).toBe(String(prepared.bytes));
+  return { text, backup: JSON.parse(text) as Payload };
+}
+const checkpoints = (db: ReturnType<typeof openDatabase>) =>
+  db
+    .query<{ key: string; value: string }, []>(
+      "SELECT * FROM state WHERE key LIKE 'archive_export_checkpoint:%' ORDER BY key",
+    )
+    .all();
+
+test('selective v5 restores exact observations, repeats, raw variants and original row numbers without operational state', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'mixed.json', [
+    extended('2026-01-01T00:00:00Z', 0),
+    null,
+    extended('2026-01-01T12:00:00Z', 1500),
+    extended('2026-01-01T12:00:00Z', 1500),
+    extended('2026-01-01T23:59:59.999Z', 17, 'b'),
+    extended('2026-01-02T00:00:00Z', 12000),
+  ]);
+  importHistory(f.db, 'variant.json', [
+    extended('2026-01-01T12:00:00Z', 1500, 'a', {
+      custom_field: 'raw variant',
+    }),
+  ]);
+  importHistory(f.db, 'recent.json', [recent('2026-01-01T13:00:00.001Z')]);
+  importHistory(f.db, 'standard.json', [
+    {
+      endTime: '2026-01-01 15:00',
+      trackName: 'Café',
+      artistName: 'Artist',
+      msPlayed: 3,
+    },
+  ]);
+  writeState(f.db, 'spotify_credentials', 'fixture-secret-not-for-export');
+  writeState(f.db, 'archive_export_checkpoint:unrelated', '12345');
+  f.db
+    .query('INSERT INTO metadata VALUES (?,?,?)')
+    .run('private-uri', 'private-artwork', '2026-01-01');
+  f.db
+    .query('INSERT INTO metadata_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(
+      'private-job',
+      'track',
+      id('a'),
+      'spotify-api',
+      'queued',
+      0,
+      0,
+      0,
+      0,
+      null,
+      '2026-01-01',
+    );
+  const before = exportBackup(f.db);
+  const prepared = await f.exports.prepare({
+    source: 'all',
+    from: '2026-01-01',
+    to: '2026-01-01',
+  });
+  const { backup, text } = await contents(f.exports, prepared);
+  const expected = (before.observations as Observation[]).filter(
+    (row) => row.occurred_at < Date.parse('2026-01-02T00:00:00Z'),
+  );
+  expect(prepared.observations).toBe(6);
+  expect(backup.observations).toEqual(expected);
+  expect(backup.observations.map((row) => row.ms_played)).toContain(null);
+  expect(backup.observations.map((row) => row.ms_played)).toContain(0);
+  expect(
+    backup.observations.find((row) => row.source === 'recent')
+      ?.track_duration_ms,
+  ).toBe(180000);
+  const selected = new Set(expected.map((row) => row.id));
+  expect(backup.source_records).toEqual(
+    (before.source_records as Payload['source_records']).filter((row) =>
+      selected.has(row.observation_id),
+    ),
+  );
+  expect(backup.import_observations).toEqual(
+    (before.import_observations as Payload['import_observations']).filter(
+      (row) => selected.has(row.observation_id),
+    ),
+  );
+  const mixed = backup.imports.find((row) => row.name === 'mixed.json')!;
+  expect(mixed).toMatchObject({ records: 6, rejected: 1 });
+  expect(
+    backup.source_records
+      .filter((row) => row.import_id === mixed.id)
+      .map((row) => row.row_number),
+  ).toEqual([0, 2, 3, 4]);
+  expect(backup.source_records.some((row) => row.raw_json === null)).toBe(true);
+  expect(text).toContain('raw variant');
+  expect(backup.rejected_records).toEqual([]);
+  expect(backup.partial).toBe(true);
+  expect(backup.notice).toContain('not a full archive backup');
+  for (const secret of [
+    'fixture-secret',
+    'private-job',
+    'private-artwork',
+    'observation_arrivals',
+    'archive_export_checkpoint',
+    'metadata_jobs',
+  ])
+    expect(text).not.toContain(secret);
+  const restored = memory();
+  expect(importHistory(restored, prepared.filename, backup).inserted).toBe(
+    expected.length,
+  );
+  expect(exportBackup(restored).observations).toEqual(expected);
+  expect(exportBackup(restored).source_records).toEqual(backup.source_records);
+  expect(
+    importHistory(restored, prepared.filename, backup).already_imported,
+  ).toBe(true);
+  expect(exportBackup(f.db).observations).toEqual(before.observations);
+});
+
+test('preview and repeated downloads do not confirm; frozen artifacts and monotonic confirmations include late arrivals', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'recent.json', [recent('2026-06-01T12:00:00Z')]);
+  const first = await f.exports.prepare({});
+  expect(first).toMatchObject({
+    source: 'recent',
+    from: null,
+    to: null,
+    incremental: false,
+    observations: 1,
+  });
+  const frozen = (await contents(f.exports, first)).text;
+  const preview = await f.exports.prepare({ incremental: true });
+  expect(preview.observations).toBe(1);
+  expect(checkpoints(f.db)).toEqual([]);
+  importHistory(f.db, 'late.json', [recent('2010-01-01T12:00:00Z', 'b')]);
+  expect((await contents(f.exports, first)).text).toBe(frozen);
+  expect(checkpoints(f.db)).toEqual([]);
+  expect(await f.exports.confirm(first.id)).toEqual({ confirmed: true });
+  expect(checkpoints(f.db).map((row) => Number(row.value))).toEqual([
+    first.watermark,
+  ]);
+  await f.exports.close();
+  const exports = await f.controller();
+  const late = await exports.prepare({ incremental: true });
+  expect(late.observations).toBe(1);
+  expect(
+    (await contents(exports, late)).backup.observations[0].occurred_at,
+  ).toBe(Date.parse('2010-01-01T12:00:00Z'));
+  importHistory(f.db, 'same-time.json', [recent('2026-06-01T12:00:00Z', 'c')]);
+  const newer = await exports.prepare({});
+  expect(newer.observations).toBe(3);
+  await exports.confirm(newer.id);
+  await exports.confirm(late.id);
+  await exports.confirm(newer.id);
+  expect(checkpoints(f.db).map((row) => Number(row.value))).toEqual([
+    newer.watermark,
+  ]);
+  const catalogOnly = recent('2026-06-01T12:00:00Z', 'c');
+  catalogOnly.track.duration_ms = 222000;
+  expect(
+    importHistory(f.db, 'metadata-change.json', [catalogOnly]).inserted,
+  ).toBe(0);
+  await exports.close();
+  const restarted = await f.controller();
+  expect((await restarted.prepare({ incremental: true })).observations).toBe(0);
+  // Same source/date scope, independently of the incremental switch.
+  expect((await restarted.prepare({ incremental: false })).observations).toBe(
+    3,
+  );
+});
+
+test('checkpoints belong only to the normalized source/from/to scope and retain late records inside UTC bounds', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'history.json', [
+    extended('2026-01-01T00:00:00Z'),
+    extended('2026-01-02T00:00:00Z'),
+  ]);
+  importHistory(f.db, 'recent.json', [recent('2026-01-01T23:59:59.999Z')]);
+  const filters = {
+    source: 'all' as const,
+    from: '2026-01-01',
+    to: '2026-01-01',
+  };
+  const first = await f.exports.prepare(filters);
+  expect(first.observations).toBe(2);
+  await f.exports.confirm(first.id);
+  importHistory(f.db, 'backfill.json', [
+    extended('2026-01-01T01:00:00Z', 2, 'b'),
+    extended('2025-12-31T23:59:59.999Z'),
+  ]);
+  const incremental = await f.exports.prepare({
+    ...filters,
+    incremental: true,
+  });
+  expect(incremental.observations).toBe(1);
+  await f.exports.close();
+  const exports = await f.controller();
+  expect(
+    (
+      await exports.prepare({
+        ...filters,
+        source: 'extended',
+        incremental: true,
+      })
+    ).observations,
+  ).toBe(2);
+  expect(
+    (await exports.prepare({ ...filters, to: '2026-01-02', incremental: true }))
+      .observations,
+  ).toBe(4);
+  expect(checkpoints(f.db)).toHaveLength(1);
+});
+
+const cached = (
+  kind: CatalogItem['kind'],
+  letter: string,
+  patch: Partial<CatalogItem> = {},
+): CatalogItem => ({
+  kind,
+  id: id(letter),
+  name: 'Café',
+  artist: 'Artist',
+  album: null,
+  album_id: null,
+  image: null,
+  genres: [],
+  release_date: null,
+  source: 'legacy-cache',
+  recovered_at: '2026-09-12T00:00:00Z',
+  ...patch,
+});
+
+test('keeps whole observed groups, every matching catalog candidate, associations and transitive album/artist dependencies', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'groups.json', [
+    extended(undefined, 0, 'a'),
+    extended('2026-01-01T12:01:00Z', 1, 'b'),
+    extended('2026-01-01T12:02:00Z', 2, 'c', {
+      master_metadata_track_name: 'Other',
+    }),
+    extended('2026-01-02T12:03:00Z', 3, 'd', {
+      master_metadata_track_name: 'Other',
+    }),
+  ]);
+  restoreTrackGroups(f.db, [
+    {
+      key: uri('a'),
+      members: [uri('a'), uri('b')],
+      joined_at: '2026-09-12T00:00:00Z',
+    },
+    {
+      key: uri('c'),
+      members: [uri('c'), uri('d')],
+      joined_at: '2026-09-12T00:00:00Z',
+    },
+  ]);
+  restoreCatalog(f.db, [
+    cached('track', 'a', {
+      name: 'Different catalog title',
+      album_id: id('e'),
+      artists: [{ id: id('f'), name: 'Artist' }],
+    }),
+    cached('track', 'y', {
+      name: ' CAFE\u0301 ',
+      artist: ' ARTIST ',
+      album_id: id('e'),
+    }),
+    cached('track', 'z', { album_id: id('e') }),
+    cached('track', 'w', { name: 'Ｃａｆé', artist: 'Ａｒｔｉｓｔ' }),
+    cached('track', 'x', {
+      name: 'Saved display edition',
+      album_id: id('h'),
+      overrides: { image: 'https://i.scdn.co/image/abc123' },
+      fields: {
+        name: { source: 'legacy-cache', status: 'supplied', fetched_at: null },
+      },
+    }),
+    cached('album', 'e', { artists: [{ id: id('g'), name: 'Album artist' }] }),
+    cached('album', 'h', {
+      artists: [{ id: id('q'), name: 'Identity without metadata' }],
+    }),
+    cached('artist', 'f'),
+    cached('artist', 'g'),
+    cached('track', 'u', { name: 'Unrelated', album_id: id('u') }),
+    cached('album', 'u'),
+    cached('artist', 'u'),
+  ]);
+  restoreAssociations(f.db, [
+    {
+      name: 'café',
+      artist: 'artist',
+      track_id: id('x'),
+      selected_at: '2026-09-12T00:00:00Z',
+    },
+    {
+      name: 'unrelated',
+      artist: 'artist',
+      track_id: id('u'),
+      selected_at: '2026-09-12T00:00:00Z',
+    },
+  ]);
+  const before = exportBackup(f.db);
+  const prepared = await f.exports.prepare({ source: 'all', to: '2026-01-01' });
+  const { backup } = await contents(f.exports, prepared);
+  expect(backup.track_groups).toEqual([before.track_groups[0]]);
+  expect(backup.catalog).toEqual(
+    exportCatalog(f.db).filter((item) => item.id !== id('u')),
+  );
+  expect(backup.catalog.some((item) => item.id === id('q'))).toBe(false);
+  expect(backup.associations).toEqual([
+    {
+      name: 'café',
+      artist: 'artist',
+      track_id: id('x'),
+      selected_at: '2026-09-12T00:00:00Z',
+    },
+  ]);
+  const restored = memory();
+  importHistory(restored, 'partial.json', backup);
+  expect(exportTrackGroups(restored)).toEqual(backup.track_groups);
+  expect(exportCatalog(restored)).toEqual(backup.catalog);
+  expect(exportBackup(restored).observations).toEqual(backup.observations);
+  expect(importHistory(restored, 'again.json', backup).already_imported).toBe(
+    true,
+  );
+});
+
+test('rejects unknown options, invalid types/dates/ranges before consuming an artifact slot; empty exports restore', async () => {
+  const f = await fixture();
+  for (const input of [
+    null,
+    [],
+    'recent',
+    { unknown: true },
+    { source: 'spotify' },
+    { source: null },
+    { source: undefined },
+    { incremental: 'true' },
+    { incremental: null },
+    { from: 2026 },
+    { from: null },
+    { from: '' },
+    { from: '2026-02-30' },
+    { to: '2025-02-29' },
+    { from: '2026-1-01' },
+    { to: '2026-01-01T00:00:00Z' },
+    { from: '2026-02-01', to: '2026-01-01' },
+  ])
+    await expect(f.exports.prepare(input)).rejects.toThrow();
+  const prepared = await f.exports.prepare({
+    from: '2024-02-29',
+    to: '2024-02-29',
+  });
+  expect(prepared.observations).toBe(0);
+  const { backup } = await contents(f.exports, prepared);
+  expect(backup.imports).toEqual([]);
+  expect(backup.catalog).toEqual([]);
+  expect(backup.track_groups).toEqual([]);
+  expect(importHistory(memory(), 'empty.json', backup).inserted).toBe(0);
+  expect(checkpoints(f.db)).toEqual([]);
+});
+
+test('limits prepared/running artifacts, uses private modes, rejects unsafe IDs, and expires without confirmation', async () => {
+  const f = await fixture();
+  const first = f.exports.prepare({});
+  const second = f.exports.prepare({ source: 'all' });
+  await expect(f.exports.prepare({ source: 'standard' })).rejects.toThrow(
+    'Two exports',
+  );
+  const results = await Promise.all([first, second]);
+  const directory = join(f.directory, 'exports');
+  expect(statSync(directory).mode & 0o777).toBe(0o700);
+  expect(readdirSync(directory)).toHaveLength(2);
+  for (const result of results)
+    expect(statSync(join(directory, result.id + '.json')).mode & 0o777).toBe(
+      0o600,
+    );
+  await expect(f.exports.download('../archive.db')).rejects.toThrow(
+    'not found',
+  );
+  await expect(f.exports.confirm(results[0].id + '/..')).rejects.toThrow(
+    'not found',
+  );
+  const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 3600001);
+  try {
+    await expect(f.exports.confirm(results[0].id)).rejects.toThrow('expired');
+    await expect(f.exports.download(results[1].id)).rejects.toThrow('expired');
+  } finally {
+    clock.mockRestore();
+  }
+  expect(readdirSync(directory)).toEqual([]);
+  expect(checkpoints(f.db)).toEqual([]);
+  expect((await f.exports.prepare({})).observations).toBe(0);
+});
+
+test('reports a failed child and frees its slot; restart cleanup only removes UUID artifacts', async () => {
+  const f = await fixture();
+  f.db
+    .query('INSERT INTO catalog VALUES (?,?,?)')
+    .run('track', id('a'), 'malformed JSON');
+  await expect(f.exports.prepare({})).rejects.toThrow(
+    'Export preparation failed',
+  );
+  expect(checkpoints(f.db)).toEqual([]);
+  expect(readdirSync(join(f.directory, 'exports'))).toEqual([]);
+  f.db.exec('DELETE FROM catalog');
+  const prepared = await f.exports.prepare({});
+  await f.exports.close();
+  writeFileSync(
+    join(f.directory, 'exports', prepared.id + '.json'),
+    'orphaned synthetic artifact',
+  );
+  writeFileSync(join(f.directory, 'exports', 'keep.txt'), 'unrelated file');
+  const restarted = await f.controller();
+  expect(readdirSync(join(f.directory, 'exports'))).toEqual(['keep.txt']);
+  await expect(restarted.download(prepared.id)).rejects.toThrow('not found');
+  await expect(restarted.confirm(prepared.id)).rejects.toThrow('not found');
+  expect((await restarted.prepare({})).observations).toBe(0);
+});
+
+test('worker enforces its remaining byte budget before writing an artifact', async () => {
+  const f = await fixture();
+  const output = join(
+    f.directory,
+    'exports',
+    'a0000000-0000-4000-8000-000000000000.json',
+  );
+  const child = Bun.spawn({
+    cmd: [
+      process.execPath,
+      '--no-env-file',
+      join(import.meta.dir, '../../src/server/export-worker.ts'),
+      f.path,
+      output,
+      JSON.stringify({
+        source: 'all',
+        from: null,
+        to: null,
+        incremental: false,
+      }),
+      'archive_export_checkpoint:test',
+      '10',
+    ],
+    cwd: f.directory,
+    env: { TZ: 'UTC' },
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const [code, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+  ]);
+  expect(code).toBe(1);
+  expect(stderr).toContain('storage limit');
+  expect(readdirSync(join(f.directory, 'exports'))).toEqual([]);
+  expect(checkpoints(f.db)).toEqual([]);
+});
+
+test('close terminates a running child, cancels queued preparation, and leaves no artifacts or checkpoints', async () => {
+  const f = await fixture();
+  const spawn = spyOn(Bun, 'spawn');
+  try {
+    const outcomes = Promise.allSettled([
+      f.exports.prepare({}),
+      f.exports.prepare({ source: 'all' }),
+    ]);
+    // Wait for the first spawn, without letting its pipe reads complete.
+    for (let turn = 0; turn < 20 && !spawn.mock.calls.length; turn++)
+      await Promise.resolve();
+    expect(spawn.mock.calls).toHaveLength(1);
+    const closed = f.exports.close();
+    expect(f.exports.close()).toBe(closed);
+    await closed;
+    expect((await outcomes).map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+    ]);
+    expect(readdirSync(join(f.directory, 'exports'))).toEqual([]);
+    expect(checkpoints(f.db)).toEqual([]);
+    await expect(f.exports.prepare({})).rejects.toThrow('closed');
+  } finally {
+    spawn.mockRestore();
+  }
+});
+
+test('release frees a completed slot without confirming or deleting arbitrary files, including after confirmation', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'recent.json', [recent()]);
+  const first = await f.exports.prepare({});
+  const second = await f.exports.prepare({ source: 'all' });
+  const saved = join(f.directory, 'saved-export.json');
+  writeFileSync(saved, (await contents(f.exports, first)).text);
+  const unknown = 'b0000000-0000-4000-8000-000000000000';
+  const unowned = join(f.directory, 'exports', unknown + '.json');
+  writeFileSync(unowned, 'not registered to this controller');
+  await expect(f.exports.release('../saved-export.json')).rejects.toThrow(
+    'not found',
+  );
+  await expect(f.exports.release(unknown)).rejects.toThrow('not found');
+  expect(await Bun.file(unowned).text()).toBe(
+    'not registered to this controller',
+  );
+  expect(await f.exports.release(first.id)).toEqual({ discarded: true });
+  expect(
+    await Bun.file(join(f.directory, 'exports', first.id + '.json')).exists(),
+  ).toBe(false);
+  expect(await Bun.file(saved).exists()).toBe(true);
+  expect(checkpoints(f.db)).toEqual([]);
+  await expect(f.exports.download(first.id)).rejects.toThrow('not found');
+  await expect(f.exports.confirm(first.id)).rejects.toThrow('not found');
+  await expect(f.exports.release(first.id)).rejects.toThrow('not found');
+  expect((await f.exports.prepare({ incremental: true })).observations).toBe(1);
+  await f.exports.confirm(second.id);
+  const confirmed = checkpoints(f.db);
+  // Confirmation leaves the artifact available until explicit release or expiry.
+  expect((await contents(f.exports, second)).backup.observations).toHaveLength(
+    1,
+  );
+  await f.exports.release(second.id);
+  expect(checkpoints(f.db)).toEqual(confirmed);
+  expect(await Bun.file(saved).exists()).toBe(true);
+});

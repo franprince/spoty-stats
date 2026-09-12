@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -246,6 +246,40 @@ describe('lossless archive', () => {
       n: 0,
     });
     expect(getCoverage(restored).observations).toBe(0);
+  });
+  test('full backup stays consistent when another connection commits between its reads', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spotystats-backup-snapshot-'));
+    const path = join(dir, 'archive.db');
+    const reader = openDatabase(path);
+    const writer = openDatabase(path);
+    const originalQuery = reader.query.bind(reader);
+    let committed = false;
+    const query = spyOn(reader, 'query').mockImplementation((sql: string) => {
+      if (sql === 'SELECT * FROM observations ORDER BY id' && !committed) {
+        committed = true;
+        importHistory(writer, 'late.json', [ext('2026-01-02T00:00:00Z')]);
+      }
+      return originalQuery(sql);
+    });
+    try {
+      importHistory(writer, 'first.json', [ext()]);
+      const backup = exportBackup(reader);
+      expect(committed).toBe(true);
+      expect(backup.observations).toHaveLength(1);
+      expect(backup.imports).toHaveLength(1);
+      expect(backup.source_records).toHaveLength(1);
+      const restored = database();
+      expect(importHistory(restored, 'snapshot.json', backup).inserted).toBe(1);
+      expect(restored.query('PRAGMA foreign_key_check').all()).toEqual([]);
+      expect(
+        writer.query('SELECT COUNT(*) AS n FROM observations').get(),
+      ).toEqual({ n: 2 });
+    } finally {
+      query.mockRestore();
+      reader.close();
+      writer.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
   test('database persists and rejects legacy database paths', () => {
     expect(() => openDatabase('data/spoty.db')).toThrow('Legacy');

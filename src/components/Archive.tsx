@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Upload, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { api, number } from '../api';
-import type { Coverage, ImportResult } from '../shared/types';
+import type { Coverage } from '../shared/types';
 import { MetadataPanel } from './MetadataPanel';
 import { TrackGrouping } from './TrackGrouping';
+import { ImportControls } from './ImportControls';
+import { ExportControls } from './ExportControls';
 
 interface ArchiveData {
   catalog?: { entities: { kind: string; count: number; images: number }[] };
@@ -31,10 +33,8 @@ interface ArchiveData {
 }
 export function Archive() {
   const client = useQueryClient();
-  const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [results, setResults] = useState<ImportResult[]>([]);
   const [review, setReview] = useState(false);
   const {
     data,
@@ -54,35 +54,6 @@ export function Archive() {
       }>('/api/review'),
     enabled: review,
   });
-  async function importFiles(files: File[]) {
-    setError('');
-    setResults([]);
-    // Prefer extended history first; final reconciliation is independent of import order.
-    files.sort(
-      (a, b) =>
-        Number(!a.name.startsWith('Streaming_History')) -
-        Number(!b.name.startsWith('Streaming_History')),
-    );
-    try {
-      for (const file of files) {
-        setBusy('Importing ' + file.name + '…');
-        const result = await api<ImportResult>('/api/import', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: file.name,
-            data: JSON.parse(await file.text()),
-          }),
-        });
-        setResults((old) => [...old, result]);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Import failed.');
-    } finally {
-      setBusy('');
-      if (input.current) input.current.value = '';
-      await client.invalidateQueries();
-    }
-  }
   async function spotifyAction(action: string) {
     setBusy('Updating Spotify connection…');
     setError('');
@@ -110,27 +81,12 @@ export function Archive() {
           Spoty Stats archive backup. Extended and standard exports are
           supported. Reimporting files is safe.
         </p>
+        <ImportControls />
         <div className="actions">
-          <button
-            className="primary"
-            disabled={!!busy}
-            onClick={() => input.current?.click()}
-          >
-            <Upload size={18} /> Import JSON files
-          </button>
           <a className="button" href="/api/export" download>
             <Download size={18} /> Download archive backup
           </a>
         </div>
-        <input
-          ref={input}
-          type="file"
-          accept=".json,application/json"
-          multiple
-          hidden
-          aria-label="History JSON files"
-          onChange={(e) => void importFiles(Array.from(e.target.files || []))}
-        />
         <p className="muted">
           Choose files named Streaming_History_Audio… or StreamingHistory_music…
           / podcast…. Account, payment and playlist files are unnecessary.
@@ -142,22 +98,7 @@ export function Archive() {
             {error || queryError?.message}
           </p>
         )}
-        {results.length > 0 && (
-          <ul className="results">
-            {results.map((r, i) => (
-              <li key={i}>
-                {r.name}:{' '}
-                {r.already_imported
-                  ? 'already imported'
-                  : `${number(r.inserted)} observations added`}
-                {r.catalog_inserted
-                  ? ` · ${number(r.catalog_inserted)} catalog records added`
-                  : ''}
-                {r.rejected ? ` · ${r.rejected} rejected records retained` : ''}
-              </li>
-            ))}
-          </ul>
-        )}
+        <ExportControls />
       </section>
       {c && (
         <section className="panel archive-wide">

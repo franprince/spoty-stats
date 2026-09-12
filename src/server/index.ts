@@ -4,6 +4,8 @@ import { openDatabase } from './database';
 import { createApp } from './http';
 import { importPath } from './importer';
 import { importLegacyCatalog } from './catalog';
+import { createImportJobs } from './import-jobs';
+import { createExports } from './exporter';
 
 const db = openDatabase();
 if (process.env.DB_PATH !== ':memory:')
@@ -41,13 +43,36 @@ if (args[0] === '--import-catalog') {
     !password
   )
     throw new Error('A public URL requires APP_PASSWORD.');
-  const app = createApp(db, {
+  const importJobs = await createImportJobs(
+    process.env.DB_PATH || 'data/listening.db',
+    {
+      async beforeStart(signal) {
+        const deadline = Date.now() + 120000;
+        while (app?.backgroundBusy()) {
+          signal.throwIfAborted();
+          if (Date.now() > deadline)
+            throw new Error(
+              'Background activity did not finish. Retry the import shortly.',
+            );
+          await Bun.sleep(100);
+        }
+      },
+    },
+  );
+  const exports = await createExports(
+    db,
+    process.env.DB_PATH || 'data/listening.db',
+  );
+  // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
+  db.exec('PRAGMA busy_timeout=0');
+  const app: ReturnType<typeof createApp> = createApp(db, {
     password,
     publicUrl,
     clientId:
-      process.env.SPOTIFY_CLIENT_ID ||
-      process.env.VITE_SPOTIFY_CLIENT_ID,
+      process.env.SPOTIFY_CLIENT_ID || process.env.VITE_SPOTIFY_CLIENT_ID,
     intervalMs: Number(process.env.SPOTIFY_POLL_MINUTES || 15) * 60000,
+    importJobs,
+    exports,
   });
   const staticRoot = resolve('dist');
   const server = Bun.serve({
@@ -81,15 +106,19 @@ if (args[0] === '--import-catalog') {
     },
   });
   const stop = app.spotify.start();
-  const metadataTimer = setInterval(
-    () => void app.metadata.tick().catch(() => {}),
-    15000,
-  );
+  const metadataTimer = setInterval(() => {
+    if (!importJobs.busy()) void app.metadata.tick().catch(() => {});
+  }, 15000);
+  let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
-    process.on(signal, () => {
+    process.on(signal, async () => {
+      if (stopping) return;
+      stopping = true;
       stop();
       clearInterval(metadataTimer);
       server.stop(true);
+      await importJobs.close();
+      await exports.close();
       db.close();
       process.exit(0);
     });

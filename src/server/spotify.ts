@@ -29,6 +29,7 @@ export function createSpotify(
     redirectUri: string;
     fetch?: Fetch;
     intervalMs?: number;
+    paused?: () => boolean;
   },
 ) {
   const fetcher = options.fetch || fetch;
@@ -227,6 +228,11 @@ export function createSpotify(
     return res.json() as Promise<unknown>;
   }
   async function sync() {
+    if (options.paused?.())
+      throw new SpotifyError(
+        'History import is running. Try sync again after it finishes.',
+        409,
+      );
     if (running) return { message: 'Sync already running.', inserted: 0 };
     if (!status().enabled)
       throw new SpotifyError('Spotify sync is disabled.', 400);
@@ -334,6 +340,7 @@ export function createSpotify(
     }
   }
   return {
+    isBusy: () => running,
     catalogGet,
     setPolling(enabled: boolean) {
       writeState(db, 'spotify_enabled', String(enabled));
@@ -402,6 +409,7 @@ export function createSpotify(
     },
     start() {
       const tick = () => {
+        if (options.paused?.()) return;
         const s = status();
         if (
           s.enabled &&

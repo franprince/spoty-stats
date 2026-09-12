@@ -14,4 +14,4 @@
 - [x] Integrate and review all three tracks, update user/deployment docs.
 - [x] Run full test/lint/build gates and resolve failures (201 suite tests + 35 harness unit tests).
 - [x] Fix and regress real HTTP upload cleanup and full-backup read-snapshot consistency found during integration.
-- [ ] Create Conventional Commits, publish PR, inspect remote checks/mergeability.
+- [x] Create Conventional Commits, publish PR, inspect remote checks/mergeability ([PR #18](https://github.com/franprince/spoty-stats/pull/18), no conflicts; GitHub CI running at publication).

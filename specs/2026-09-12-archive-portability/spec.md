@@ -1,6 +1,6 @@
 # Archive portability and deployment confidence
 
-Status: In Progress.
+Status: Done — implemented and locally verified in [PR #18](https://github.com/franprince/spoty-stats/pull/18); not merged or deployed.
 
 ## Authorization
 

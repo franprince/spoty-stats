@@ -11,6 +11,7 @@ import type {
 } from '../shared/types';
 import { bumpRevision } from './database';
 import { exportTrackGroups, restoreTrackGroups } from './track-groups';
+import { exportArtistSettings, restoreArtistSettings } from './artists';
 import {
   exportCatalog,
   restoreCatalog,
@@ -380,7 +381,8 @@ export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
   return db.transaction(() => ({
     format: 'spoty-stats-archive',
-    version: 5,
+    version: 6,
+    ...exportArtistSettings(db),
     track_groups: exportTrackGroups(db),
     exported_at: new Date().toISOString(),
     catalog: exportCatalog(db),
@@ -414,8 +416,11 @@ function restoreBackup(
   onProgress?: (progress: ImportProgress) => void,
 ): ImportResult {
   if (
-    ![2, 3, 4, 5].includes(Number(input.version)) ||
-    (Number(input.version) === 5 && !Array.isArray(input.track_groups)) ||
+    ![2, 3, 4, 5, 6].includes(Number(input.version)) ||
+    (Number(input.version) >= 5 && !Array.isArray(input.track_groups)) ||
+    (Number(input.version) >= 6 &&
+      (!Array.isArray(input.artist_groups) ||
+        !Array.isArray(input.artist_profiles))) ||
     !Array.isArray(input.observations) ||
     !Array.isArray(input.imports) ||
     !Array.isArray(input.import_observations) ||
@@ -551,6 +556,11 @@ function restoreBackup(
       input.track_groups !== undefined
         ? restoreTrackGroups(db, input.track_groups)
         : 0;
+    const artistSettingsInserted = restoreArtistSettings(
+      db,
+      input.artist_groups ?? [],
+      input.artist_profiles ?? [],
+    );
     onProgress?.({ stage: 'reconciling', processed: total, total });
     reconcile(db);
     return {
@@ -564,7 +574,8 @@ function restoreBackup(
         inserted === 0 &&
         catalogInserted === 0 &&
         associationsInserted === 0 &&
-        groupsInserted === 0,
+        groupsInserted === 0 &&
+        artistSettingsInserted === 0,
     };
   })();
 }

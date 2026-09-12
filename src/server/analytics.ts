@@ -13,6 +13,7 @@ import { readState } from './database';
 import { normalize } from './importer';
 import { buildInsights, trackKey } from './insights';
 import { trackGroupAliases } from './track-groups';
+import { artistResolver } from './artists';
 
 export function parseFilters(params: URLSearchParams): Filters {
   const timezone = params.get('timezone') || 'UTC';
@@ -150,6 +151,7 @@ export function createAnalytics(db: Database) {
   let all: Observation[] = [];
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
+  let resolveArtist = artistResolver(db);
   const keyForTrack = (row: Observation) =>
     (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
     trackKey(row);
@@ -159,6 +161,7 @@ export function createAnalytics(db: Database) {
       cache.clear();
       lastRevision = revision;
       aliases = trackGroupAliases(db);
+      resolveArtist = artistResolver(db);
       // Share one observation snapshot across filter caches, rather than duplicating
       // the full archive in memory for every date range and timezone.
       all = db
@@ -210,7 +213,7 @@ export function createAnalytics(db: Database) {
     const albums = new Map<string, Ranking>();
     const firstArtist = new Map<string, string>();
     for (const row of contentRows) {
-      const artist = normalize(row.artist);
+      const artist = resolveArtist(row).key;
       if (!firstArtist.has(artist))
         firstArtist.set(artist, local(row.occurred_at).day);
     }
@@ -273,13 +276,18 @@ export function createAnalytics(db: Database) {
         summary.skipped += row.skipped;
       }
       rank(tracks, keyForTrack(row), row.title, row, day);
+      const artist = resolveArtist(row);
       rank(
         artists,
-        normalize(row.artist),
-        row.artist,
+        artist.key,
+        artist.name,
         row,
-        firstArtist.get(normalize(row.artist)) || day,
+        firstArtist.get(artist.key) || day,
       );
+      const artistRank = artists.get(artist.key)!;
+      artistRank.artist = artist.name;
+      artistRank.music_artist =
+        (artistRank.music_artist ?? true) && row.content_type === 'music';
       if (row.album)
         rank(
           albums,
@@ -343,7 +351,7 @@ export function createAnalytics(db: Database) {
         daily.push(days.get(day) || { date: day, count: 0, measured_ms: 0 });
     }
     const report: Report = {
-      insights: buildInsights(all, rows, local, keyForTrack),
+      insights: buildInsights(all, rows, local, keyForTrack, resolveArtist),
       filters,
       period: { from, to },
       coverage,
@@ -377,12 +385,14 @@ export function createAnalytics(db: Database) {
     ): EntityDetails | null => {
       const selected = select(filters);
       if (kind === 'track') key = aliases.get(key) ?? key;
+      if (kind === 'artist' && filters.content === 'music')
+        key = resolveArtist({ artist: key, content_type: 'music' }).key;
       const rows = selected.rows.filter(
         (row) =>
           (kind === 'track'
             ? keyForTrack(row)
             : kind === 'artist'
-              ? normalize(row.artist)
+              ? resolveArtist(row).key
               : row.album
                 ? `${normalize(row.artist)}:${normalize(row.album)}`
                 : null) === key,
@@ -434,9 +444,12 @@ export function createAnalytics(db: Database) {
       return {
         kind,
         key,
+        ...(kind === 'artist'
+          ? { music_artist: rows.every((r) => r.content_type === 'music') }
+          : {}),
         name:
           kind === 'artist'
-            ? first.artist
+            ? resolveArtist(first).name
             : kind === 'album'
               ? first.album!
               : first.title,

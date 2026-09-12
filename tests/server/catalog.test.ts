@@ -338,7 +338,7 @@ test('manual display editions are reversible, preserve URI identities and histor
     ])[0].catalog?.id,
   ).toBe(second);
   const backup = exportBackup(db);
-  expect(backup.version).toBe(5);
+  expect(backup.version).toBe(6);
   const restored = memory();
   importHistory(restored, 'backup.json', backup);
   expect(createCatalog(restored).association('Song', 'Artist')?.track_id).toBe(

@@ -134,6 +134,16 @@ export function openDatabase(
       uri TEXT PRIMARY KEY, group_key TEXT NOT NULL, joined_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS track_group_key ON track_group_members(group_key);
+    CREATE TABLE IF NOT EXISTS artist_groups (
+      key TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS artist_group_members (
+      artist_key TEXT PRIMARY KEY, group_key TEXT NOT NULL REFERENCES artist_groups(key) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS artist_group_key ON artist_group_members(group_key);
+    CREATE TABLE IF NOT EXISTS artist_profiles (
+      artist_key TEXT PRIMARY KEY, artist_id TEXT NOT NULL, selected_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS metadata_jobs (
       job_key TEXT PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL,
       provider TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,

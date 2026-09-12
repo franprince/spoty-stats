@@ -199,7 +199,10 @@ export function createMetadata(
           job.kind,
           job.entity_id,
           {
-            name: existing?.name || sourceName?.title || body.title,
+            name:
+              existing?.fields?.name?.source === 'owner-selection'
+                ? body.title
+                : existing?.name || sourceName?.title || body.title,
             ...(!existing && sourceName
               ? { artist: sourceName.artist, album: sourceName.album }
               : {}),

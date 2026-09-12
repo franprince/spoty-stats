@@ -1,0 +1,252 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, number } from '../api';
+import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
+import { Artwork, SpotifyLink } from './Artwork';
+
+export function ArtistOptions({
+  config,
+  changed,
+}: {
+  config: ArtistConfiguration;
+  changed: (key: string, undone: boolean) => void;
+}) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [artistId, setArtistId] = useState('');
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [name, setName] = useState(config.name);
+  const [members, setMembers] = useState<ArtistEntry[]>(config.members);
+  const review = useQuery({
+    queryKey: ['artist-entries', search],
+    queryFn: () =>
+      api<{ total: number; entries: ArtistEntry[] }>(
+        `/api/artists?search=${encodeURIComponent(search)}`,
+      ),
+    enabled: groupOpen,
+  });
+  async function save(
+    path: string,
+    body: Record<string, unknown>,
+    remove = false,
+  ) {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api<{ key: string }>(path, {
+        method: remove ? 'DELETE' : 'POST',
+        body: JSON.stringify({
+          ...body,
+          key: config.key,
+          revision: config.revision,
+        }),
+      });
+      changed(result.key, remove && path === '/api/artist-groups');
+      setMessage(remove ? 'Artist option removed.' : 'Artist option saved.');
+      await client.invalidateQueries();
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not save artist options.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="artist-options">
+      <h3>Artist options</h3>
+      <details open>
+        <summary>Choose metadata profile</summary>
+        <p>
+          Choose which Spotify profile supplies artwork and details. This choice
+          does not combine listening counts.
+        </p>
+        {config.profile && (
+          <p className="notice">
+            Selected profile: <code>{config.profile.artist_id}</code>
+          </p>
+        )}
+        {config.candidates.length > 0 ? (
+          <ul className="artist-candidates">
+            {config.candidates.map((candidate) => (
+              <li key={candidate.id}>
+                <Artwork item={candidate} name={candidate.name} artist />
+                <div>
+                  <strong>{candidate.name}</strong>
+                  <code>{candidate.id}</code>
+                  <SpotifyLink item={candidate} />
+                </div>
+                <button
+                  disabled={busy || config.profile?.artist_id === candidate.id}
+                  onClick={() =>
+                    void save('/api/artists/profile', { id: candidate.id })
+                  }
+                >
+                  {config.profile?.artist_id === candidate.id
+                    ? 'Selected'
+                    : 'Use this profile'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            No candidate profiles are saved. You can supply an exact artist link
+            below.
+          </p>
+        )}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save('/api/artists/profile', { id: artistId });
+          }}
+        >
+          <label>
+            Spotify artist link, URI or ID
+            <input
+              value={artistId}
+              onChange={(event) => setArtistId(event.target.value)}
+              placeholder="https://open.spotify.com/artist/…"
+            />
+          </label>
+          <div className="actions">
+            <button disabled={busy || !artistId.trim()}>
+              Save metadata profile
+            </button>
+            {config.profile && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void save('/api/artists/profile', {}, true)}
+              >
+                Use automatic matching
+              </button>
+            )}
+          </div>
+        </form>
+        <p className="muted">
+          After choosing a profile, use the artwork and detail controls below. A
+          selection is your own correction; it is not a verified Spotify match.
+        </p>
+      </details>
+      <details onToggle={(event) => setGroupOpen(event.currentTarget.open)}>
+        <summary>
+          {config.group
+            ? 'Manage combined artist entries'
+            : 'Combine artist entries'}
+        </summary>
+        <p>
+          Optionally count different credited names as one music artist in this
+          archive. Choose the entries and display name. Original history credits
+          stay available.
+        </p>
+        <label>
+          Artist display name
+          <input
+            value={name}
+            maxLength={300}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <h4>
+          Selected entries ·{' '}
+          {number(members.reduce((sum, member) => sum + member.count, 0))}{' '}
+          events
+        </h4>
+        <p className="muted">
+          Counts cover all recorded music, before date and duration filters.
+          Only selected entries will be combined.
+        </p>
+        <ul className="artist-members">
+          {members.map((member) => (
+            <li key={member.key}>
+              <span>
+                {member.name} · {number(member.count)} events
+              </span>
+              {!config.members.some((m) => m.key === member.key) && (
+                <button
+                  disabled={busy}
+                  aria-label={`Remove ${member.name}`}
+                  onClick={() =>
+                    setMembers(members.filter((m) => m.key !== member.key))
+                  }
+                >
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <label>
+          Find another artist entry
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search credited artist names"
+          />
+        </label>
+        {review.isLoading && <p role="status">Loading artist entries…</p>}
+        {review.error && <p role="alert">{review.error.message}</p>}
+        <ul className="artist-members artist-search-results">
+          {review.data?.entries
+            .filter((entry) => !members.some((m) => m.key === entry.key))
+            .map((entry) => (
+              <li key={entry.key}>
+                <span>
+                  {entry.name} · {number(entry.count)} events
+                </span>
+                <button
+                  disabled={busy || !!entry.group_key || members.length >= 100}
+                  aria-label={`Add ${entry.name}`}
+                  onClick={() => setMembers([...members, entry])}
+                >
+                  {entry.group_key ? 'Already grouped' : 'Add'}
+                </button>
+              </li>
+            ))}
+        </ul>
+        {review.data && review.data.total > review.data.entries.length && (
+          <p>
+            Showing the first 100 matches. Refine your search to find another
+            entry.
+          </p>
+        )}
+        {review.data?.total === 0 && (
+          <p>No artist entries match this search.</p>
+        )}
+        <div className="actions">
+          <button
+            disabled={busy || members.length < 2 || !name.trim()}
+            onClick={() =>
+              void save('/api/artist-groups', {
+                name,
+                members: members.map((m) => m.key),
+              })
+            }
+          >
+            {config.group ? 'Save artist group' : 'Combine selected entries'}
+          </button>
+          {config.group && (
+            <button
+              disabled={busy}
+              onClick={() => void save('/api/artist-groups', {}, true)}
+            >
+              Undo artist group
+            </button>
+          )}
+        </div>
+        <p className="muted">
+          You can undo the group here. After combining entries, choose the
+          metadata profile for the combined artist above. Spotify profiles are
+          unchanged.
+        </p>
+      </details>
+      {busy && <p role="status">Saving artist options…</p>}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

@@ -1,0 +1,34 @@
+services:
+  spoty-stats:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3005
+      DB_PATH: /app/data/listening.db
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3005}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_POLL_MINUTES: ${SPOTIFY_POLL_MINUTES:-15}
+    expose:
+      - "3005"
+    volumes:
+      - spoty-stats-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3005/api/health').then((response) =>
+          process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  spoty-stats-data:

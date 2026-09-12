@@ -90,6 +90,10 @@ https://stats.example.com/api/health
 ```
 
 The first visit shows the password screen when `APP_PASSWORD` is configured.
+After signing in, open **Your data → Passkeys** to add a passkey. Confirm the
+archive password and complete the request on your device. The configured
+`PUBLIC_URL` must be your exact HTTPS browser origin. Keep `APP_PASSWORD` for
+recovery and adding/removing passkeys; it remains required for public hosting.
 Import Spotify JSON exports from **Your data → Import JSON files**, or restore
 a backup from the same area.
 
@@ -142,11 +146,16 @@ must be writable by the image's `bun` user (UID/GID 1000).
 
 For rollback, redeploy the previous known-good commit with the same volume and
 environment. Application login sessions reset on restart; saved archive data
-and Spotify connection state persist in SQLite. Archive JSON backups exclude
-Spotify credentials, so a JSON restore needs a new connection.
+and Spotify connection state persist in SQLite. Registered passkeys also persist
+in the same volume. Archive JSON backups exclude Spotify and passkey credentials,
+so a JSON restore needs a new Spotify connection and passkey enrollment.
 
 Before changing the domain, `PUBLIC_URL`, or password, download an archive
 backup. Changing `PUBLIC_URL` requires updating the Spotify redirect URI too.
+Passkeys belong to their hostname. After moving domains, sign in with the archive
+password and register a passkey on the new hostname. Changing `APP_PASSWORD`
+restarts sessions but does not revoke saved passkeys; remove lost or unwanted
+passkeys in Your data.
 
 ## Local deployment persistence regression
 

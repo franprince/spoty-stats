@@ -7,6 +7,7 @@ import { MetadataPanel } from './MetadataPanel';
 import { TrackGrouping } from './TrackGrouping';
 import { ImportControls } from './ImportControls';
 import { ExportControls } from './ExportControls';
+import { PasskeyPanel } from './PasskeyPanel';
 
 interface ArchiveData {
   catalog?: { entities: { kind: string; count: number; images: number }[] };
@@ -72,6 +73,7 @@ export function Archive() {
   const c = data?.coverage;
   return (
     <div className="archive-layout">
+      <PasskeyPanel />
       {isPending && <p role="status">Loading archive details…</p>}
       <section className="panel import-panel archive-wide">
         <span className="eyebrow">YOUR DATA, KEPT INTACT</span>

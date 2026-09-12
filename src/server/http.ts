@@ -1,4 +1,3 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
 import { createAnalytics, getCoverage, parseFilters } from './analytics';
 import { exportBackup, importHistory } from './importer';
@@ -9,6 +8,7 @@ import type { CatalogKind, TrackGroupSet } from '../shared/types';
 import { createTrackGroups } from './track-groups';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
+import { createAuth, AuthError } from './auth';
 
 interface Options {
   password?: string;
@@ -20,7 +20,6 @@ interface Options {
   importJobs?: ImportJobs;
   exports?: Awaited<ReturnType<typeof createExports>>;
 }
-const digest = (value: string) => createHash('sha256').update(value).digest();
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
   new Response(JSON.stringify(body), {
     status,
@@ -53,23 +52,8 @@ export function createApp(db: Database, options: Options) {
   const metadata = createMetadata(db, spotify, {
     fetch: options.metadataFetch,
   });
-  const sessions = new Map<string, number>();
-  let attempts: number[] = [];
+  const auth = createAuth(db, options);
   let mutations = 0;
-  const secure = new URL(options.publicUrl).protocol === 'https:';
-  const cookie = (value: string, age: number) =>
-    `spoty_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`;
-  const sessionKey = (req: Request) =>
-    req.headers.get('Cookie')?.match(/(?:^|;\s*)spoty_session=([^;]+)/)?.[1] ||
-    '';
-  function authorized(req: Request) {
-    if (!options.password) return true;
-    const key = digest(sessionKey(req)).toString('hex');
-    const expires = sessions.get(key);
-    if (expires && expires > Date.now()) return true;
-    sessions.delete(key);
-    return false;
-  }
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
@@ -93,59 +77,17 @@ export function createApp(db: Database, options: Options) {
       ))
         return json({ error: 'Unexpected host.' }, 403);
       if (!['GET', 'HEAD'].includes(req.method)) {
-        const origin = req.headers.get('Origin');
-        const localDev =
-          origin === 'http://127.0.0.1:5173' ||
-          origin === 'http://localhost:5173';
         if (
-          (origin &&
-            origin !== expected.origin &&
-            !(
-              process.env.NODE_ENV !== 'production' &&
-              localDev &&
-              expected.hostname === '127.0.0.1'
-            )) ||
+          !auth.originAllowed(req.headers.get('Origin')) ||
           req.headers.get('Sec-Fetch-Site') === 'cross-site'
         )
           return json({ error: 'Cross-origin mutation rejected.' }, 403);
       }
       if (path === '/api/health') return json({ ok: true });
-      if (path === '/api/session' && req.method === 'GET')
-        return json({
-          authenticated: authorized(req),
-          password_required: !!options.password,
-        });
-      if (path === '/api/session' && req.method === 'POST') {
-        attempts = attempts.filter((t) => t > Date.now() - 60000);
-        if (attempts.length >= 10)
-          return json(
-            { error: 'Too many login attempts. Wait one minute.' },
-            429,
-          );
-        attempts.push(Date.now());
-        const input = (await req.json()) as { password?: unknown };
-        if (
-          typeof input.password !== 'string' ||
-          (options.password &&
-            !timingSafeEqual(digest(input.password), digest(options.password)))
-        )
-          return json({ error: 'Incorrect password.' }, 401);
-        const token = randomBytes(32).toString('hex');
-        for (const [key, expiry] of sessions)
-          if (expiry < Date.now()) sessions.delete(key);
-        sessions.set(digest(token).toString('hex'), Date.now() + 7 * 86400000);
-        return json({ authenticated: true }, 200, {
-          'Set-Cookie': cookie(token, 7 * 86400),
-        });
-      }
-      if (!authorized(req))
+      const authResponse = await auth.handle(req);
+      if (authResponse) return authResponse;
+      if (!auth.authorized(req))
         return json({ error: 'Sign in to your archive.' }, 401);
-      if (path === '/api/session' && req.method === 'DELETE') {
-        sessions.delete(digest(sessionKey(req)).toString('hex'));
-        return json({ authenticated: false }, 200, {
-          'Set-Cookie': cookie('', 0),
-        });
-      }
       if (path === '/api/import-jobs' || path.startsWith('/api/import-jobs/')) {
         const jobs = options.importJobs;
         if (!jobs)
@@ -426,7 +368,9 @@ export function createApp(db: Database, options: Options) {
         error instanceof Error ? error.message : 'Request failed.';
       return json(
         { error: message },
-        error instanceof SpotifyError || error instanceof ImportJobError
+        error instanceof SpotifyError ||
+          error instanceof ImportJobError ||
+          error instanceof AuthError
           ? error.status
           : 400,
       );

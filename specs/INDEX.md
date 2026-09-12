@@ -2,6 +2,7 @@
 
 | Date | Slug | Status | Summary |
 | --- | --- | --- | --- |
+| 2026-09-12 | [passkey-login](2026-09-12-passkey-login/spec.md) | Done | Passkey sign-in and management with password recovery for the personal archive |
 | 2026-09-12 | [archive-portability](2026-09-12-archive-portability/spec.md) | Done | Selective exports, responsive background imports and isolated deployment persistence tests; PR #18, not deployed |
 | 2026-09-09 | [track-grouping](2026-09-09-track-grouping/spec.md) | Done | Bulk review and reversible grouping by artist, title and album; consistent statistics and portable backups |
 | 2026-09-09 | [vercel-sync](2026-09-09-vercel-sync/spec.md) | Draft | Vercel deployment, hosted SQLite, shared authentication and scheduled three-hour collection; scope authorized, refinement choice pending |

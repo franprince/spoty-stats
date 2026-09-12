@@ -62,6 +62,12 @@ export function openDatabase(
     INSERT OR IGNORE INTO schema_info VALUES (2);
     CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     INSERT OR IGNORE INTO state VALUES ('revision', '0');
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY, rp_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      public_key BLOB NOT NULL, counter INTEGER NOT NULL CHECK(counter >= 0),
+      transports TEXT NOT NULL, device_type TEXT NOT NULL, backed_up INTEGER NOT NULL,
+      name TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT
+    );
     CREATE TABLE IF NOT EXISTS imports (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
       imported_at TEXT NOT NULL, records INTEGER NOT NULL, rejected INTEGER NOT NULL

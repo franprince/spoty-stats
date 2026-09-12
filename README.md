@@ -235,6 +235,20 @@ DB_PATH=/persistent/spotystats/listening.db
 
 Place the server behind HTTPS and mount its data directory on persistent storage. `PUBLIC_URL` must match the browser origin. Sessions use HttpOnly, SameSite cookies and Secure cookies for HTTPS. No CORS wildcard or Spotify-token authentication fallback exists. All archive API routes require the local session when a password is configured. Sessions expire after seven days and are cleared by a server restart. There is no destructive reset endpoint.
 
+## Sign in with a passkey
+
+1. Sign in with your archive password, then open **Your data → Passkeys**.
+2. Give the passkey a name, confirm your archive password, and choose **Add passkey**. Complete the fingerprint, face or device-PIN prompt on your device or password manager.
+3. Next time, choose **Sign in with a passkey** on the login screen. The archive password remains available for recovery.
+
+You can save up to 20 passkeys. Adding and removing them requires your archive password again. Remove a lost device's passkey from Your data; this also signs out sessions opened with that passkey. Removal from the archive does not delete the saved entry in your device or password manager. You may remove the last passkey because password sign-in remains available. Changing `APP_PASSWORD` does not revoke passkeys; remove unwanted ones explicitly.
+
+Public deployments need a valid HTTPS certificate and `PUBLIC_URL` equal to the browser origin, such as `https://stats.example.com`. No additional environment variables or Spotify connection are needed. Passkeys are bound to the hostname; after moving domains, use the password to sign in and enroll on the new hostname. The password remains required for network exposure. Passkeys are disabled on unprotected archives and public HTTP/IP addresses.
+
+For local development, set `APP_PASSWORD` and open **http://localhost:3005**, or **http://localhost:5173** when using the Vite proxy. The default loopback `PUBLIC_URL` also accepts this explicit localhost alias; IP addresses themselves cannot be used as WebAuthn relying-party IDs. Vite's origin is accepted only outside production and only for a local HTTP configuration. Production verification uses the configured origin, without trusting forwarded headers. These origin requirements follow [WebAuthn's relying-party rules](https://www.w3.org/TR/webauthn-3/#relying-party-identifier).
+
+The server uses [SimpleWebAuthn](https://simplewebauthn.dev/docs/packages/server) to verify credentials. It stores public keys, names, counters and usage dates in the private SQLite database; private keys and biometrics stay with your authenticator. Passkey sessions expire after seven days or a server restart. Passkeys survive a restart with the same database, but portable JSON backups exclude them. After restoring JSON into a new archive, sign in with the configured password and enroll again. Preserve the private SQLite volume to retain existing credentials.
+
 ## Backup and recovery
 
 ### Smaller exports
@@ -294,7 +308,7 @@ a second direct database writer alongside the server.
 
 ### Complete archive backup
 
-**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 5 to also preserve owner-approved track groups alongside catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3/v4 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical track groups are idempotent; conflicting memberships reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials, passkeys and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 5 to also preserve owner-approved track groups alongside catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3/v4 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical track groups are idempotent; conflicting memberships reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
 
 ### Join duplicate songs
 

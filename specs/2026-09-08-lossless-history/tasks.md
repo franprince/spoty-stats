@@ -35,4 +35,12 @@
 
 ## Handoff
 
+### Local updater continuation
+
+- [x] Add the Python wrapper around the application importer with one-off and watch modes.
+- [x] Verify temporary-archive imports, overlap handling, failures, file preservation and watch retries.
+- [x] Document usage and pass the repository checks.
+
+September 10 verification: `bun run test` passed 77 server tests, 32 UI tests and four Python updater tests. `bun run lint`, `bun run build` and `git diff --check` passed. The real-folder one-off command checked all 27 history files with zero new observations and zero rejected rows. Watch behavior was checked with simulated changes and failures; no persistent watcher or live Spotify collection was started.
+
 The active database is `data/listening.db`. Original databases and exports are preserved. Previous implementation and scripts are in `legacy/`, excluded from the active build and tests. Optional Spotify collection remains disconnected and requires owner configuration. A fresh extended export is required to improve historical coverage after the available data; polling cannot recover lifetime history or measure exact listening time.

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Spoty Stats history importer every 15 minutes
+
+[Timer]
+Unit=spoty-stats-history-update.service
+OnBootSec=2m
+OnUnitActiveSec=15m
+AccuracySec=1m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

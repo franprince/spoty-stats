@@ -1,0 +1,13 @@
+[Unit]
+Description=Import recent Spotify plays into Spoty Stats
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Documentos/repos/spoty-stats
+EnvironmentFile=-%h/Documentos/repos/spoty-stats/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=SPOTY_STATS_DB_PATH=%h/Documentos/repos/spoty-stats/data/listening.db
+Environment=SPOTY_STATS_BUN_PATH=%h/.bun/bin/bun
+ExecStart=%h/Documentos/repos/spoty-stats/scripts/systemd/run_spotify_sync.sh
+StandardOutput=journal
+StandardError=journal

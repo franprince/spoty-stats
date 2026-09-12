@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.
+- Add optional systemd user service wrappers and install/uninstall scripts to run the local history updater on a periodic schedule without a foreground watcher.
+- Add an optional systemd one-shot Spotify sync mode (`bun run spotify:sync`) for periodic `user-read-recently-played` updates when Spotify is connected.
+
 - Fix missing artist artwork controls when track or album credits already contain a unique Spotify artist ID but no full artist record is cached. Preserve ambiguous names and unknown images; prefer saved artist metadata after lookup.
 
 - Extend Insights with interactive artist body clocks, shared-day attraction diagrams, monthly taste-shift charts and boomerang paths. Include exact baselines, minimum samples, accessible selections and entity drilldowns; preserve filters, content separation and archive data.

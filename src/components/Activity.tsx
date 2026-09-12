@@ -79,67 +79,74 @@ export function Activity({
               </tr>
             </thead>
             <tbody>
-              {data?.items.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    {format.format(row.occurred_at)}
-                    <span className="subtext">
-                      {row.timestamp_kind === 'end' ? 'Ended' : 'Reported'} ·{' '}
-                      {row.precision} precision
-                    </span>
-                  </td>
-                  <td>
-                    <div className="catalog-cell">
-                      <Artwork item={row.catalog} name={row.title} />
-                      <div>
-                        <button
-                          className="name-button"
-                          onClick={() =>
-                            setSelected({
-                              key:
-                                row.uri ||
-                                `local:${row.content_type}:${row.artist.normalize('NFC').trim().toLowerCase()}:${row.title.normalize('NFC').trim().toLowerCase()}`,
-                              name: row.title,
-                              artist: row.artist,
-                              uri: row.uri,
-                              count: 1,
-                              measured_ms: row.ms_played ?? 0,
-                              measured_events: Number(row.ms_played !== null),
-                              first_observed: new Date(
-                                row.occurred_at,
-                              ).toISOString(),
-                              catalog: row.catalog,
-                            })
-                          }
-                        >
-                          {row.title}
-                        </button>
-                        <span className="subtext">
-                          {row.artist}
-                          {row.album ? ' · ' + row.album : ''}
-                        </span>
-                        <SpotifyLink item={row.catalog} uri={row.uri} />
+              {data?.items.map((row) => {
+                const listenedMs =
+                  row.ms_played ??
+                  (row.source === 'recent' && row.content_type === 'music'
+                    ? row.track_duration_ms
+                    : null);
+                return (
+                  <tr key={row.id}>
+                    <td>
+                      {format.format(row.occurred_at)}
+                      <span className="subtext">
+                        {row.timestamp_kind === 'end' ? 'Ended' : 'Reported'} ·{' '}
+                        {row.precision} precision
+                      </span>
+                    </td>
+                    <td>
+                      <div className="catalog-cell">
+                        <Artwork item={row.catalog} name={row.title} />
+                        <div>
+                          <button
+                            className="name-button"
+                            onClick={() =>
+                              setSelected({
+                                key:
+                                  row.uri ||
+                                  `local:${row.content_type}:${row.artist.normalize('NFC').trim().toLowerCase()}:${row.title.normalize('NFC').trim().toLowerCase()}`,
+                                name: row.title,
+                                artist: row.artist,
+                                uri: row.uri,
+                                count: 1,
+                                measured_ms: row.ms_played ?? 0,
+                                measured_events: Number(row.ms_played !== null),
+                                first_observed: new Date(
+                                  row.occurred_at,
+                                ).toISOString(),
+                                catalog: row.catalog,
+                              })
+                            }
+                          >
+                            {row.title}
+                          </button>
+                          <span className="subtext">
+                            {row.artist}
+                            {row.album ? ' · ' + row.album : ''}
+                          </span>
+                          <SpotifyLink item={row.catalog} uri={row.uri} />
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td>
-                    {row.ms_played === null
-                      ? 'Unknown'
-                      : (row.ms_played / 60000).toFixed(2) + ' min'}
-                    <span className="subtext">
-                      {row.skipped === null
-                        ? 'Skip unknown'
-                        : row.skipped
-                          ? 'Reported skipped'
-                          : 'Not reported skipped'}
-                    </span>
-                  </td>
-                  <td>
-                    <span className="badge">{row.source}</span>
-                    <span className="subtext">{row.content_type}</span>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>
+                      {listenedMs === null
+                        ? 'Unknown'
+                        : (listenedMs / 60000).toFixed(2) + ' min'}
+                      <span className="subtext">
+                        {row.skipped === null
+                          ? 'Skip unknown'
+                          : row.skipped
+                            ? 'Reported skipped'
+                            : 'Not reported skipped'}
+                      </span>
+                    </td>
+                    <td>
+                      <span className="badge">{row.source}</span>
+                      <span className="subtext">{row.content_type}</span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

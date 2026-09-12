@@ -70,12 +70,22 @@ export function createApp(db: Database, options: Options) {
     try {
       // The expected public origin is configuration, never an untrusted forwarded header.
       const expected = new URL(options.publicUrl);
+      const requestHostname = url.hostname;
       const permittedHosts = new Set([expected.host]);
-      if (['127.0.0.1', 'localhost', '[::1]'].includes(expected.hostname)) {
+      const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+      const expectedLoopback = loopbackHosts.has(expected.hostname);
+      if (expectedLoopback) {
         permittedHosts.add('127.0.0.1:' + expected.port);
         permittedHosts.add('localhost:' + expected.port);
       }
-      if (!permittedHosts.has(url.host))
+      if (
+        !(
+          permittedHosts.has(url.host) ||
+          (expectedLoopback &&
+            !options.password &&
+            loopbackHosts.has(requestHostname))
+        )
+      )
         return json({ error: 'Unexpected host.' }, 403);
       if (!['GET', 'HEAD'].includes(req.method)) {
         const origin = req.headers.get('Origin');

@@ -1,5 +1,7 @@
 # Verification — 2026-09-12
 
+Paper contrast follow-up: the dashboard's global heading color overrode the preview title, producing light text when the dashboard was dark. The composition now explicitly colors its title, uses darker Paper bars/accent, and gives the intro an opaque background. TypeScript, lint, build, formatting, eight soundtrack server tests and four UI tests passed. The timeout cleanup assertion now waits for asynchronous artifact removal rather than racing the published failure status.
+
 - Full regression run: 158 server tests, 98 UI tests and 10 Python script tests passed. An additional expired-job/reload UI regression then passed with all four soundtrack UI tests; the UI suite now contains 99 tests.
 - TypeScript, ESLint and Prettier passed. Production Vite/Remotion builds passed.
 - All 35 deployment-harness guard tests passed. The actual production container persistence harness built from a source-only context, imported a synthetic archive, replaced the container on the same volume, verified exact archive equality and idempotent reimport, and cleaned all five owned resources.

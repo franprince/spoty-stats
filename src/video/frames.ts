@@ -60,8 +60,20 @@ const palette = [
   '#d2a9db',
   '#91c6b8',
 ];
-export function artistColor(key: string) {
+const paperPalette = [
+  '#39846c',
+  '#986323',
+  '#6d67ad',
+  '#417a9b',
+  '#a45a6e',
+  '#687b39',
+  '#865c91',
+  '#477d70',
+];
+export function artistColor(key: string, theme: 'light' | 'dark' = 'dark') {
   let hash = 0;
   for (const c of key) hash = (Math.imul(hash, 31) + c.codePointAt(0)!) | 0;
-  return palette[(hash >>> 0) % palette.length];
+  return (theme === 'light' ? paperPalette : palette)[
+    (hash >>> 0) % palette.length
+  ];
 }

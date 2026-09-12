@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Fix Paper video contrast: isolate the title from the dashboard theme, strengthen chart/accent colors and use an opaque intro background.
+
 - Add configurable listening-history race videos in Insights, with independent date bounds, rolling/yearly/cumulative rankings, preview and private background MP4 exports. Bundle the renderer, fonts and browser in the production image.
 - Clarify merged artist rankings and make them searchable by either credited name. Separate Spotify attribution from names and keep the logo visible in both themes.
 

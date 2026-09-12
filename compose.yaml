@@ -17,18 +17,7 @@ services:
       - "3005"
     volumes:
       - spoty-stats-data:/app/data
-    healthcheck:
-      test:
-        - CMD
-        - bun
-        - -e
-        - >-
-          fetch('http://127.0.0.1:3005/api/health').then((response) =>
-          process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
+    # Inherit the image health check, including its PUBLIC_URL host handling.
 
 volumes:
   spoty-stats-data:

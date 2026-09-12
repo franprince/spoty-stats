@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Correct Dokploy Application versus Compose setup and explain recovery from Nixpacks' Node 18 build failure. Make the container health check work with a public HTTPS origin while retaining API host and session protection.
+
 - Fix missing artist artwork controls when track or album credits already contain a unique Spotify artist ID but no full artist record is cached. Preserve ambiguous names and unknown images; prefer saved artist metadata after lookup.
 
 - Extend Insights with interactive artist body clocks, shared-day attraction diagrams, monthly taste-shift charts and boomerang paths. Include exact baselines, minimum samples, accessible selections and entity drilldowns; preserve filters, content separation and archive data.

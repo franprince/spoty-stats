@@ -377,7 +377,8 @@ export function importHistory(
 }
 
 export function exportBackup(db: Database) {
-  return {
+  // A background importer can commit between SELECTs; pin one read snapshot.
+  return db.transaction(() => ({
     format: 'spoty-stats-archive',
     version: 5,
     track_groups: exportTrackGroups(db),
@@ -403,7 +404,7 @@ export function exportBackup(db: Database) {
       ORDER BY s.import_id,s.row_number`,
       )
       .all(),
-  };
+  }))();
 }
 
 function restoreBackup(

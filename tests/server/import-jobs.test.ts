@@ -250,6 +250,46 @@ describe('durable offline import jobs', () => {
     expect(stages.has('importing') || stages.has('reconciling')).toBe(true);
   }, 30000);
 
+  test('real Bun HTTP request streams return accepted jobs and legacy final results', async () => {
+    const { jobs, db } = await setup();
+    const app = createApp(db, {
+      publicUrl: 'http://stream.test',
+      importJobs: jobs,
+    });
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: app.handle,
+    });
+    servers.push(server);
+    const origin = `http://127.0.0.1:${server.port}`;
+    const headers = { Host: 'stream.test', 'Content-Type': 'application/json' };
+    const legacy = await fetch(origin + '/api/import', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'legacy.json', data: history() }),
+    });
+    expect(legacy.status).toBe(200);
+    expect((await legacy.json()).inserted).toBe(1);
+    const raw = await fetch(origin + '/api/import-jobs?name=raw.json', {
+      method: 'POST',
+      headers,
+      body: new Blob([JSON.stringify(history(2))]),
+    });
+    expect(raw.status).toBe(202);
+    const job = await raw.json();
+    expect((await finished(jobs, job.id)).stage).toBe('complete');
+    const invalid = await fetch(origin + '/api/import-jobs?name=invalid.json', {
+      method: 'POST',
+      headers,
+      body: 'not-json',
+    });
+    expect(invalid.status).toBe(202);
+    expect((await finished(jobs, (await invalid.json()).id)).stage).toBe(
+      'failed',
+    );
+  });
+
   test('new endpoints enforce auth/origin and preserve the legacy result contract', async () => {
     const { jobs, db } = await setup();
     const base = 'https://imports.test';

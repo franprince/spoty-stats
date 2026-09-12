@@ -337,11 +337,18 @@ export async function createImportJobs(
     spoolReservations.set(id, reservation);
     await persist(job);
     const reader = request.body.getReader();
+    const cancelReader = async () => {
+      try {
+        await reader.cancel();
+      } catch {
+        /* The request may already be closed. */
+      }
+    };
     let handle: Awaited<ReturnType<typeof open>> | undefined;
     let uploadTimedOut = false;
     const uploadTimeout = setTimeout(() => {
       uploadTimedOut = true;
-      void reader.cancel('Upload timed out.');
+      void cancelReader();
     }, 10 * 60000);
     try {
       handle = await open(file(id, '.upload'), 'wx', 0o600);
@@ -382,7 +389,7 @@ export async function createImportJobs(
       pump();
       return publicJob(job);
     } catch (error) {
-      await reader.cancel().catch(() => {});
+      await cancelReader();
       await handle?.close();
       await remove(id, '.upload');
       job.stage = 'failed';
@@ -392,7 +399,14 @@ export async function createImportJobs(
       throw error;
     } finally {
       clearTimeout(uploadTimeout);
-      reader.releaseLock();
+      // Bun 1.3.5 can throw inside releaseLock on fully consumed HTTP request
+      // streams (unlike constructed Request fixtures). Cleanup must not turn an
+      // accepted import into an HTTP error; this request has no second reader.
+      try {
+        reader.releaseLock();
+      } catch {
+        /* Already consumed or cancelled. */
+      }
       if (spoolReservations.has(id)) spoolReservations.set(id, job.bytes);
     }
   }

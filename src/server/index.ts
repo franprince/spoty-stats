@@ -44,7 +44,9 @@ if (args[0] === '--import-catalog') {
   const app = createApp(db, {
     password,
     publicUrl,
-    clientId: process.env.SPOTIFY_CLIENT_ID,
+    clientId:
+      process.env.SPOTIFY_CLIENT_ID ||
+      process.env.VITE_SPOTIFY_CLIENT_ID,
     intervalMs: Number(process.env.SPOTIFY_POLL_MINUTES || 15) * 60000,
   });
   const staticRoot = resolve('dist');

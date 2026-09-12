@@ -4,6 +4,10 @@ Spoty Stats is a single-owner local listening archive. The active specification 
 
 The app works without Spotify. Users import original extended or standard streaming-history JSON, inspect coverage and excluded ambiguities, and browse an overview, rankings and activity. Every source row is retained, even when invalid for statistics. Filters never delete records. Measured time, estimated track length and unknown data are distinct.
 
+The local Python updater can import export files once or watch a folder for changes. It calls the same application importer, preserves source files and duplicate handling, and retries failed updates on later checks. It does not download exports; recent-play collection remains the optional Spotify connection. A periodic systemd one-shot service is available for Linux users via `scripts/systemd` and package scripts.
+
+Recent-play collection can also be triggered by a one-shot Spotify sync command (`bun run spotify:sync`) and scheduled timer. The command authenticates with the running web server, so all collection shares the server's worker and disconnect protection. It requires that server to remain running; it never reads the database or Spotify credentials itself.
+
 Local password sessions protect network deployments. Optional server-side Spotify OAuth/polling provides provisional recent activity, with bounded retries, persistent cooldowns and explicit export precedence. It does not guarantee complete history.
 
 Rankings and activity display saved artwork. Track, artist and album names in rankings open a detail view with statistics for the current filters, recorded tracks/albums and saved catalog data. The owner can recover the legacy catalog read-only. Catalog matches and image availability never change listening facts; ambiguous matches and unknown metadata remain unknown. Saved metadata includes provenance and is preserved in portable backups. Image URLs require connectivity to Spotify's image CDN.

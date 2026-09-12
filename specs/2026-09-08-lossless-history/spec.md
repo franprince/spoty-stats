@@ -36,3 +36,14 @@ Inputs: Spotify extended/standard history JSON; v2 application JSON backup; opti
 ## Assumptions and limits
 
 Single owner, self-hosted. Export filenames supply no guarantee of complete listening coverage. Standard timestamps have minute precision. Artist grouping uses the credited name supplied by the source, not inferred collaborators. Unknown or ambiguous catalog identities remain local. Source export records are the authority for measured time; polling cannot guarantee full capture or infer exact time listened. A fresh extended export remains the preferred reconciliation mechanism. The Spotify developer-policy restriction identified in the analysis remains a deployment consideration for optional API collection.
+
+## Local export updater continuation
+
+Authorization: on September 10, 2026, the user requested a local script to keep history updated after importing refreshed exports. Extend the existing approved CLI import workflow with a Python wrapper. The default source is `data/all-data`; optional Spotify collection remains the application's existing connected-account workflow.
+
+- Run the application importer once, or watch the folder at a configurable interval (15 minutes by default). Preserve raw files, existing observations and source reconciliation.
+- Resolve the default source and application entry point relative to the repository, so the command also works from another directory. Support an explicit database path and Bun executable; otherwise retain Bun's existing database/environment configuration.
+- Only consider streaming-history JSON filenames. Watch mode skips unchanged folders, runs imports sequentially, retries failed imports on later checks, and stops cleanly on Ctrl+C. It does not download exports.
+- A periodic one-shot Spotify sync service is also available for Linux via `spoty-stats-spotify-sync.service` when the web server is running and API collection is configured and connected. It authenticates to the app's sync API instead of independently opening its database, preserving the same worker's single-flight and disconnect guarantees.
+- Render installed service paths from the current checkout and resolved Bun executable. Preserve normal `DB_PATH`/dotenv configuration unless `SPOTY_STATS_DB_PATH` is explicitly selected for local imports.
+- A one-off import failure must exit unsuccessfully. Validate arguments and missing prerequisites without touching the archive. Verify with temporary archives and the existing repository gates.

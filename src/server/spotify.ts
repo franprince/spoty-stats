@@ -352,7 +352,7 @@ export function createSpotify(
     authorize() {
       if (!options.clientId)
         throw new Error(
-          'Set SPOTIFY_CLIENT_ID and PUBLIC_URL on the server first.',
+          'Set SPOTIFY_CLIENT_ID (or VITE_SPOTIFY_CLIENT_ID) and PUBLIC_URL on the server first.',
         );
       for (const [key, value] of pending)
         if (value.expires < Date.now()) pending.delete(key);

@@ -1,0 +1,11 @@
+[Unit]
+Description=Import Spoty Stats local history exports
+
+[Service]
+Type=oneshot
+WorkingDirectory=@WORKDIR@
+Environment=PYTHONUNBUFFERED=1
+Environment=@BUN_ENV@
+ExecStart=:/bin/bash @RUNNER@
+StandardOutput=journal
+StandardError=journal

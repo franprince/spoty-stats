@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add passkey sign-in and named passkey management in Your data. Keep the archive password for enrollment, removal and recovery; require verified, single-use WebAuthn ceremonies and persist public credentials privately in SQLite. Removing a passkey revokes its sessions. JSON backups exclude authentication state.
+
 - Restore the requested Activity fallback: recent songs without measured listening time show recorded track duration (or saved catalog duration), labeled as track duration in the time column. Preserve real zero/partial measurements, unknown values when no duration is available, stored observations and measured totals. Cover source/content isolation and fallback precedence in UI tests.
 
 - Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.

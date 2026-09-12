@@ -1,0 +1,185 @@
+import { useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Fingerprint, Trash2 } from 'lucide-react';
+import { api } from '../api';
+import { addPasskey, passkeyBrowserIssue, passkeyError } from '../passkeys';
+import type { PasskeyList, SavedPasskey, SessionStatus } from '../shared/auth';
+
+export function PasskeyPanel() {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: ['passkeys'],
+    queryFn: () => api<PasskeyList>('/api/passkeys'),
+    retry: false,
+  });
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [removing, setRemoving] = useState<SavedPasskey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const issue = passkeyBrowserIssue(query.data?.status);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    const confirmation = password;
+    setPassword('');
+    try {
+      if (removing) {
+        await api('/api/passkeys', {
+          method: 'DELETE',
+          body: JSON.stringify({ id: removing.id, password: confirmation }),
+        });
+        setRemoving(null);
+        setMessage('Passkey removed. It can no longer open this archive.');
+      } else {
+        await addPasskey(name.trim(), confirmation);
+        setName('');
+        setMessage('Passkey added. You can use it the next time you sign in.');
+      }
+      const session = await api<SessionStatus>('/api/session');
+      if (!session.authenticated) {
+        // Keep the observed session query so App receives the signed-out state.
+        client.removeQueries({
+          predicate: (query) => query.queryKey[0] !== 'session',
+        });
+        client.setQueryData(['session'], session);
+      } else {
+        client.setQueryData(['session'], session);
+        await query.refetch();
+      }
+    } catch (error) {
+      setError(passkeyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section
+      className="panel archive-wide passkey-panel"
+      aria-labelledby="passkey-heading"
+    >
+      <h2 id="passkey-heading">
+        <Fingerprint size={22} aria-hidden="true" /> Passkeys
+      </h2>
+      <p>
+        Open your archive with your fingerprint, face, or device PIN. Keep your
+        archive password for recovery and managing passkeys.
+      </p>
+      {query.isPending && <p role="status">Loading passkeys…</p>}
+      {query.error && (
+        <p className="error" role="alert">
+          {query.error.message}{' '}
+          <button onClick={() => void query.refetch()}>Try again</button>
+        </p>
+      )}
+      {query.data && (
+        <>
+          {query.data.passkeys?.length === 0 && (
+            <p className="muted">No passkeys saved yet.</p>
+          )}
+          <ul className="passkey-list">
+            {query.data.passkeys?.map((passkey) => (
+              <li key={passkey.id}>
+                <div>
+                  <strong>{passkey.name}</strong>
+                  <span className="muted">
+                    {passkey.rp_id} · Added{' '}
+                    {new Date(passkey.created_at).toLocaleDateString()}
+                    {passkey.last_used_at
+                      ? ` · Last used ${new Date(passkey.last_used_at).toLocaleDateString()}`
+                      : ' · Not used yet'}
+                  </span>
+                </div>
+                <button
+                  disabled={busy}
+                  aria-label={`Remove ${passkey.name}`}
+                  onClick={() => {
+                    setRemoving(passkey);
+                    setPassword('');
+                    setError('');
+                    setMessage('');
+                  }}
+                >
+                  <Trash2 size={16} aria-hidden="true" /> Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          {issue && <p className="notice">{issue}</p>}
+          {(removing || (query.data.status?.enabled && !issue)) && (
+            <form
+              className="passkey-form"
+              onSubmit={(event) => void submit(event)}
+            >
+              {removing ? (
+                <div>
+                  <h3>Remove “{removing.name}”?</h3>
+                  <p>
+                    Sessions opened with this passkey will be signed out. Your
+                    archive password will still work.
+                  </p>
+                </div>
+              ) : (
+                <label>
+                  Passkey name
+                  <input
+                    value={name}
+                    maxLength={80}
+                    required
+                    placeholder="For example, my phone"
+                    autoComplete="off"
+                    disabled={busy}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+              )}
+              <label>
+                Confirm archive password
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  required
+                  disabled={busy}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <div className="actions">
+                <button className="primary" disabled={busy}>
+                  {busy
+                    ? 'Waiting…'
+                    : removing
+                      ? 'Remove passkey'
+                      : 'Add passkey'}
+                </button>
+                {removing && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setRemoving(null);
+                      setPassword('');
+                      setError('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </>
+      )}
+      {busy && <p role="status">Complete the request on your device…</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

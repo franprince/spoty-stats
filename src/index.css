@@ -1326,6 +1326,49 @@ footer {
 .login .primary {
   padding: 13px;
 }
+.passkey-login {
+  padding: 13px;
+  background: var(--accent-soft);
+}
+.login-divider {
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+}
+.passkey-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.passkey-form {
+  display: grid;
+  gap: 16px;
+  max-width: 420px;
+  margin-top: 20px;
+}
+.passkey-list {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0;
+}
+.passkey-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.passkey-list li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.passkey-list .muted {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+}
 .catalog-cell {
   display: flex;
   align-items: center;

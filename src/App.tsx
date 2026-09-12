@@ -13,6 +13,7 @@ import {
   Headphones,
   SlidersHorizontal,
   ArrowUpRight,
+  Fingerprint,
 } from 'lucide-react';
 import { api } from './api';
 import type { Filters, Report } from './shared/types';
@@ -21,6 +22,12 @@ import { Activity } from './components/Activity';
 import { Archive } from './components/Archive';
 import { ThemeToggle } from './components/ThemeToggle';
 import { useTheme } from './theme';
+import type { SessionStatus } from './shared/auth';
+import {
+  passkeyBrowserIssue,
+  passkeyError,
+  signInWithPasskey,
+} from './passkeys';
 
 const defaults: Filters = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -54,10 +61,7 @@ export default function App() {
   const client = useQueryClient();
   const session = useQuery({
     queryKey: ['session'],
-    queryFn: () =>
-      api<{ authenticated: boolean; password_required: boolean }>(
-        '/api/session',
-      ),
+    queryFn: () => api<SessionStatus>('/api/session'),
     retry: false,
   });
   const [password, setPassword] = useState('');
@@ -108,6 +112,19 @@ export default function App() {
       setLoggingIn(false);
     }
   }
+  async function passkeyLogin() {
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      await signInWithPasskey();
+      setPassword('');
+      await session.refetch();
+    } catch (error) {
+      setLoginError(passkeyError(error));
+    } finally {
+      setLoggingIn(false);
+    }
+  }
   if (session.isPending)
     return (
       <main className="login">
@@ -143,6 +160,30 @@ export default function App() {
           archive.
         </p>
         <form onSubmit={(e) => void login(e)}>
+          {session.data?.passkeys?.available && (
+            <>
+              <button
+                type="button"
+                className="passkey-login"
+                disabled={
+                  loggingIn || !!passkeyBrowserIssue(session.data.passkeys)
+                }
+                onClick={() => void passkeyLogin()}
+              >
+                <Fingerprint size={20} aria-hidden="true" /> Sign in with a
+                passkey
+              </button>
+              {passkeyBrowserIssue(session.data.passkeys) ? (
+                <p className="muted">
+                  {passkeyBrowserIssue(session.data.passkeys)}
+                </p>
+              ) : (
+                <span className="login-divider">
+                  or use your archive password
+                </span>
+              )}
+            </>
+          )}
           <label>
             Archive password
             <input
@@ -150,6 +191,7 @@ export default function App() {
               autoComplete="current-password"
               required
               value={password}
+              disabled={loggingIn}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>

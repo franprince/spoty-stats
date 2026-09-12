@@ -119,6 +119,10 @@ Spotify's [Developer Policy](https://developer.spotify.com/policy) contains a br
 
 ## Hosting and privacy
 
+For a VPS, follow the [Dokploy deployment guide](deploy/DOKPLOY.md). An existing
+Dokploy Application must explicitly select the **Dockerfile** build type;
+the default Nixpacks builder does not use this repository's Dockerfile.
+
 Copy `.env.example` to `.env` and configure it for your deployment. Defaults bind to loopback. Binding to a network interface or configuring a public hostname requires `APP_PASSWORD`.
 
 ```env

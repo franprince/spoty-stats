@@ -149,6 +149,7 @@ export function createAnalytics(db: Database) {
   const cache = new Map<string, { report: Report; rows: Observation[] }>();
   let lastRevision = -1;
   let all: Observation[] = [];
+  let neighborIntervals = new Map<string, number>();
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
@@ -169,6 +170,44 @@ export function createAnalytics(db: Database) {
           'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
         )
         .all();
+      neighborIntervals = new Map();
+      const timestampCounts = new Map<string, number>();
+      const timestampKey = (row: Observation) =>
+        `${row.timestamp_kind}:${row.occurred_at}`;
+      for (const row of all) {
+        const key = timestampKey(row);
+        timestampCounts.set(key, (timestampCounts.get(key) ?? 0) + 1);
+      }
+      const previousByKind = new Map<
+        Observation['timestamp_kind'],
+        Observation
+      >();
+      for (const row of all) {
+        const previous = previousByKind.get(row.timestamp_kind);
+        if (
+          row.timestamp_kind === 'end' &&
+          previous !== undefined &&
+          row.occurred_at > previous.occurred_at &&
+          timestampCounts.get(timestampKey(row)) === 1 &&
+          timestampCounts.get(timestampKey(previous)) === 1
+        )
+          neighborIntervals.set(row.id, row.occurred_at - previous.occurred_at);
+        previousByKind.set(row.timestamp_kind, row);
+      }
+      const nextByKind = new Map<Observation['timestamp_kind'], Observation>();
+      for (let index = all.length - 1; index >= 0; index--) {
+        const row = all[index];
+        const next = nextByKind.get(row.timestamp_kind);
+        if (
+          row.timestamp_kind === 'reported' &&
+          next !== undefined &&
+          next.occurred_at > row.occurred_at &&
+          timestampCounts.get(timestampKey(row)) === 1 &&
+          timestampCounts.get(timestampKey(next)) === 1
+        )
+          neighborIntervals.set(row.id, next.occurred_at - row.occurred_at);
+        nextByKind.set(row.timestamp_kind, row);
+      }
       archiveCoverage = getCoverage(db);
     }
     const local = calendar(filters.timezone);
@@ -478,7 +517,11 @@ export function createAnalytics(db: Database) {
         items: rows
           .slice()
           .reverse()
-          .slice(offset, offset + limit),
+          .slice(offset, offset + limit)
+          .map((row) => ({
+            ...row,
+            neighbor_interval_ms: neighborIntervals.get(row.id) ?? null,
+          })),
         offset,
         limit,
       };

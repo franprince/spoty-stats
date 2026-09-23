@@ -26,6 +26,8 @@ Open http://127.0.0.1:3005. The default database is `data/listening.db`; old dat
 
 For development, run `bun run server:dev` and `bun run dev` in separate terminals, then open http://127.0.0.1:5173. Production serves the built frontend and API from one Bun process. Fonts and statistics work offline. Saved artwork URLs load directly from Spotify's image CDN when online and fall back to placeholders when unavailable.
 
+To run the full CI checks before each push, enable the repository pre-push hook with `bun run hooks:install`. It runs `bun run ci` and cancels the push if any check fails. Hook setup is local to each clone.
+
 ## Import your history
 
 Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3/v4/v5 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
@@ -355,6 +357,5 @@ Server tests use in-memory databases or unique temporary directories and mock Sp
 The full test command also requires Python 3 and runs the updater's temporary-archive and watch-loop checks. Run those separately with `bun run test:scripts`.
 
 See [the refactor specification](specs/2026-09-08-lossless-history/spec.md) and [verification record](specs/2026-09-08-lossless-history/tasks.md).
-
 
 For a name-only track with several saved editions, open its details and use **Choose a display edition → Use this edition**. Candidates show album, artwork and Spotify ID. This choice supplies display metadata and enables the player/catalog controls; it does not prove which edition was played or merge plays with Spotify-ID entries. Change the edition or use **Remove display association** at any time. The chooser uses your local catalog and requires no Spotify connection. Full catalog requests still require connection.

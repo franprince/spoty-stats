@@ -243,14 +243,16 @@ export function createSpotify(
       let token = await accessToken();
       const previous = Number(readState(db, 'spotify_latest') || 0);
       const params = new URLSearchParams({ limit: '50' });
-      if (previous)
-        params.set('after', String(Math.max(0, previous - 10 * 60000)));
+      const overlapFloor = previous ? Math.max(0, previous - 10 * 60000) : 0;
       let next: string | null =
         'https://api.spotify.com/v1/me/player/recently-played?' + params;
       const visited = new Set<string>();
       const records: unknown[] = [];
       let refreshed = false;
-      for (let page = 0; next && page < 5; page++) {
+      // Start at the newest page on every run so a stale watermark after an
+      // outage cannot hide plays that Spotify still exposes. Follow `next`
+      // to walk back through the gap; imports are idempotent across overlap.
+      for (let page = 0; next && page < 100; page++) {
         const address = new URL(next);
         if (
           address.origin !== 'https://api.spotify.com' ||
@@ -287,11 +289,20 @@ export function createSpotify(
             502,
           );
         records.push(...data.items);
-        next = data.items.length ? data.next || null : null;
+        const reachedWatermark =
+          overlapFloor > 0 &&
+          data.items.some((item) => {
+            const timestamp = Date.parse(
+              (item as { played_at?: string }).played_at || '',
+            );
+            return Number.isFinite(timestamp) && timestamp <= overlapFloor;
+          });
+        next =
+          data.items.length && !reachedWatermark ? data.next || null : null;
       }
       if (next)
         throw new SpotifyError(
-          'History exceeded the bounded pagination window. Import an export to reconcile the gap.',
+          'History exceeded the bounded pagination window. Retry sync or import an export to reconcile the gap.',
           502,
         );
       if (generation !== startedGeneration)

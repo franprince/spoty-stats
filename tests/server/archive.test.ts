@@ -49,6 +49,29 @@ const std = (
 const filters = (params = '') => parseFilters(new URLSearchParams(params));
 
 describe('lossless archive', () => {
+  test('estimates reported play time from the previous older event', () => {
+    const db = database();
+    const reported = (playedAt: string, name: string) => ({
+      played_at: playedAt,
+      track: {
+        uri: `spotify:track:${name}`,
+        name,
+        duration_ms: 240000,
+        artists: [{ name: 'Artist' }],
+      },
+    });
+    importHistory(db, 'recent', [
+      reported('2026-01-01T12:00:00Z', 'Older'),
+      reported('2026-01-01T12:02:00Z', 'Middle'),
+      reported('2026-01-01T12:07:00Z', 'Newer'),
+    ]);
+
+    const middle = createAnalytics(db)
+      .history(filters(), 0, 10)
+      .items.find((item) => item.title === 'Middle');
+    expect(middle?.neighbor_interval_ms).toBe(120000);
+  });
+
   test('preserves zero and partial listening, raw fields, and actual duration', () => {
     const db = database();
     const result = importHistory(db, 'history.json', [

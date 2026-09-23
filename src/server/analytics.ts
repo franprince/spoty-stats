@@ -185,7 +185,7 @@ export function createAnalytics(db: Database) {
       for (const row of all) {
         const previous = previousByKind.get(row.timestamp_kind);
         if (
-          row.timestamp_kind === 'end' &&
+          (row.timestamp_kind === 'end' || row.timestamp_kind === 'reported') &&
           previous !== undefined &&
           row.occurred_at > previous.occurred_at &&
           timestampCounts.get(timestampKey(row)) === 1 &&
@@ -193,20 +193,6 @@ export function createAnalytics(db: Database) {
         )
           neighborIntervals.set(row.id, row.occurred_at - previous.occurred_at);
         previousByKind.set(row.timestamp_kind, row);
-      }
-      const nextByKind = new Map<Observation['timestamp_kind'], Observation>();
-      for (let index = all.length - 1; index >= 0; index--) {
-        const row = all[index];
-        const next = nextByKind.get(row.timestamp_kind);
-        if (
-          row.timestamp_kind === 'reported' &&
-          next !== undefined &&
-          next.occurred_at > row.occurred_at &&
-          timestampCounts.get(timestampKey(row)) === 1 &&
-          timestampCounts.get(timestampKey(next)) === 1
-        )
-          neighborIntervals.set(row.id, next.occurred_at - row.occurred_at);
-        nextByKind.set(row.timestamp_kind, row);
       }
       archiveCoverage = getCoverage(db);
     }

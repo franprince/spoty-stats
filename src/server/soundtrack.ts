@@ -8,6 +8,7 @@ import type {
 import { calendar } from './analytics';
 import { artistResolver } from './artists';
 import { readState } from './database';
+import { statisticalEvents } from './activity-estimates';
 
 function timezone(value: unknown): string {
   if (typeof value !== 'string') throw new Error('Choose a valid timezone.');
@@ -31,19 +32,19 @@ export function soundtrackBounds(
   zone: unknown,
 ): SoundtrackBounds {
   const tz = timezone(zone);
-  const row = db
-    .query<{ first: number | null; last: number | null }, []>(
-      "SELECT MIN(occurred_at) AS first,MAX(occurred_at) AS last FROM effective_events WHERE content_type='music'",
-    )
-    .get()!;
+  const events = statisticalEvents(db).filter(
+    (event) => event.content_type === 'music',
+  );
+  const first = events[0]?.occurred_at ?? null;
+  const last = events.at(-1)?.occurred_at ?? null;
   const local = calendar(tz);
   return {
     revision: Number(readState(db, 'revision')),
     timezone: tz,
-    first: row.first === null ? null : new Date(row.first).toISOString(),
-    last: row.last === null ? null : new Date(row.last).toISOString(),
-    from: row.first === null ? null : local(row.first).day,
-    to: row.last === null ? null : local(row.last).day,
+    first: first === null ? null : new Date(first).toISOString(),
+    last: last === null ? null : new Date(last).toISOString(),
+    from: first === null ? null : local(first).day,
+    to: last === null ? null : local(last).day,
   };
 }
 export function soundtrackOptions(
@@ -141,16 +142,12 @@ export function buildSoundtrack(db: Database, input: unknown): SoundtrackData {
     const options = soundtrackOptions(input, bounds);
     const local = calendar(options.timezone);
     const artistFor = artistResolver(db);
-    const rows = db
-      .query<
-        { artist: string; occurred_at: number; ms_played: number | null },
-        [number, number]
-      >(
-        "SELECT artist,occurred_at,ms_played FROM effective_events WHERE content_type='music' AND occurred_at>=? AND occurred_at<? ORDER BY occurred_at,id",
-      )
-      .all(
-        Date.parse(options.from) - 86400000,
-        Date.parse(options.to) + 2 * 86400000,
+    const rows = statisticalEvents(db)
+      .filter(
+        (row) =>
+          row.content_type === 'music' &&
+          row.occurred_at >= Date.parse(options.from) - 86400000 &&
+          row.occurred_at < Date.parse(options.to) + 2 * 86400000,
       )
       .map((row) => ({
         day: local(row.occurred_at).day,

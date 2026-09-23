@@ -96,16 +96,6 @@ export function Activity({
                   (timeSource === 'track-duration'
                     ? trackDurationMs
                     : row.ms_played);
-                const displayedPercent =
-                  row.completion_percent == null
-                    ? null
-                    : Math.floor(row.completion_percent * 10) / 10;
-                const skipSource =
-                  row.activity_skip_source ??
-                  (row.skipped === null ? 'unknown' : 'reported');
-                const skipped =
-                  row.activity_skipped ??
-                  (row.skipped === null ? null : row.skipped === 1);
                 return (
                   <tr key={row.id}>
                     <td>
@@ -169,27 +159,6 @@ export function Activity({
                           Estimated from activity times
                         </span>
                       )}
-                      {displayedPercent !== null && (
-                        <span className="subtext">
-                          {displayedPercent.toFixed(1)}% listened
-                          {timeSource === 'estimated' ? ' · estimated' : ''}
-                        </span>
-                      )}
-                      <span className="subtext">
-                        {skipSource === 'reported'
-                          ? skipped
-                            ? 'Reported skipped'
-                            : 'Not reported skipped'
-                          : skipSource === 'unknown'
-                            ? 'Skip unknown'
-                            : skipped
-                              ? timeSource === 'estimated'
-                                ? 'Estimated skip (<65%)'
-                                : 'Inferred skip (<65%)'
-                              : timeSource === 'estimated'
-                                ? 'Estimated not skipped (≥65%)'
-                                : 'Inferred not skipped (≥65%)'}
-                      </span>
                     </td>
                     <td>
                       <span className="badge">{row.source}</span>

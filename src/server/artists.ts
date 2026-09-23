@@ -9,6 +9,7 @@ import type { Observation } from '../shared/types';
 import { createCatalog, getCatalog, mergeCatalog, validId } from './catalog';
 import { bumpRevision, readState } from './database';
 import { normalize } from './importer';
+import { statisticalEvents } from './activity-estimates';
 
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -234,11 +235,19 @@ export function createArtists(db: Database) {
       ),
     );
     const names = new Map<string, ArtistEntry>();
-    for (const row of db
-      .query<{ artist: string; count: number }, []>(
-        "SELECT artist,COUNT(*) AS count FROM effective_events WHERE content_type='music' GROUP BY artist ORDER BY artist",
-      )
-      .all()) {
+    const counts = new Map<string, { artist: string; count: number }>();
+    for (const event of statisticalEvents(db)) {
+      if (event.content_type !== 'music') continue;
+      const row = counts.get(event.artist) ?? {
+        artist: event.artist,
+        count: 0,
+      };
+      row.count++;
+      counts.set(event.artist, row);
+    }
+    for (const row of [...counts.values()].sort((a, b) =>
+      a.artist.localeCompare(b.artist),
+    )) {
       const key = normalize(row.artist);
       if (!memberKey(key)) continue;
       const entry = names.get(key) ?? {

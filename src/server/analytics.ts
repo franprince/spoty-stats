@@ -14,6 +14,10 @@ import { normalize } from './importer';
 import { buildInsights, trackKey } from './insights';
 import { trackGroupAliases } from './track-groups';
 import { artistResolver } from './artists';
+import {
+  buildNeighborIntervals,
+  skippedMusicEventIds,
+} from './activity-estimates';
 
 export function parseFilters(params: URLSearchParams): Filters {
   const timezone = params.get('timezone') || 'UTC';
@@ -149,6 +153,7 @@ export function createAnalytics(db: Database) {
   const cache = new Map<string, { report: Report; rows: Observation[] }>();
   let lastRevision = -1;
   let all: Observation[] = [];
+  let statisticalAll: Observation[] = [];
   let neighborIntervals = new Map<string, number>();
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
@@ -170,30 +175,9 @@ export function createAnalytics(db: Database) {
           'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
         )
         .all();
-      neighborIntervals = new Map();
-      const timestampCounts = new Map<string, number>();
-      const timestampKey = (row: Observation) =>
-        `${row.timestamp_kind}:${row.occurred_at}`;
-      for (const row of all) {
-        const key = timestampKey(row);
-        timestampCounts.set(key, (timestampCounts.get(key) ?? 0) + 1);
-      }
-      const previousByKind = new Map<
-        Observation['timestamp_kind'],
-        Observation
-      >();
-      for (const row of all) {
-        const previous = previousByKind.get(row.timestamp_kind);
-        if (
-          (row.timestamp_kind === 'end' || row.timestamp_kind === 'reported') &&
-          previous !== undefined &&
-          row.occurred_at > previous.occurred_at &&
-          timestampCounts.get(timestampKey(row)) === 1 &&
-          timestampCounts.get(timestampKey(previous)) === 1
-        )
-          neighborIntervals.set(row.id, row.occurred_at - previous.occurred_at);
-        previousByKind.set(row.timestamp_kind, row);
-      }
+      neighborIntervals = buildNeighborIntervals(all);
+      const skipped = skippedMusicEventIds(all, neighborIntervals);
+      statisticalAll = all.filter((row) => !skipped.has(row.id));
       archiveCoverage = getCoverage(db);
     }
     const local = calendar(filters.timezone);
@@ -202,7 +186,7 @@ export function createAnalytics(db: Database) {
     const cached = cache.get(key);
     if (cached) return cached;
     const coverage = archiveCoverage;
-    const contentRows = all.filter(
+    const contentRows = statisticalAll.filter(
       (r) => filters.content === 'all' || r.content_type === filters.content,
     );
     const last = contentRows.at(-1)?.occurred_at;
@@ -257,8 +241,6 @@ export function createAnalytics(db: Database) {
       measured_events: 0,
       estimated_ms: 0,
       estimated_events: 0,
-      known_skips: 0,
-      skipped: 0,
       unique_tracks: 0,
       unique_artists: 0,
       active_days: 0,
@@ -295,10 +277,6 @@ export function createAnalytics(db: Database) {
       } else if (row.track_duration_ms !== null) {
         summary.estimated_ms += row.track_duration_ms;
         summary.estimated_events++;
-      }
-      if (row.skipped !== null) {
-        summary.known_skips++;
-        summary.skipped += row.skipped;
       }
       rank(tracks, keyForTrack(row), row.title, row, day);
       const artist = resolveArtist(row);
@@ -376,7 +354,13 @@ export function createAnalytics(db: Database) {
         daily.push(days.get(day) || { date: day, count: 0, measured_ms: 0 });
     }
     const report: Report = {
-      insights: buildInsights(all, rows, local, keyForTrack, resolveArtist),
+      insights: buildInsights(
+        statisticalAll,
+        rows,
+        local,
+        keyForTrack,
+        resolveArtist,
+      ),
       filters,
       period: { from, to },
       coverage,

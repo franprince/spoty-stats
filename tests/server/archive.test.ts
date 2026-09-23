@@ -56,7 +56,6 @@ describe('lossless archive', () => {
       track: {
         uri: `spotify:track:${name}`,
         name,
-        duration_ms: 240000,
         artists: [{ name: 'Artist' }],
       },
     });
@@ -72,6 +71,43 @@ describe('lossless archive', () => {
     expect(middle?.neighbor_interval_ms).toBe(120000);
   });
 
+  test('hides inferred skipped songs from activity and excludes them from statistics', () => {
+    const db = database();
+    const reported = (playedAt: string, name: string) => ({
+      played_at: playedAt,
+      track: {
+        uri: `spotify:track:${name}`,
+        name,
+        duration_ms: 200000,
+        artists: [{ name: 'Artist' }],
+      },
+    });
+    importHistory(db, 'recent', [
+      reported('2026-01-01T12:00:00Z', 'First'),
+      reported('2026-01-01T12:01:00Z', 'Skipped at 30%'),
+      reported('2026-01-01T12:03:00Z', 'Skipped at 60%'),
+      reported('2026-01-01T12:05:10Z', 'Kept at 65%'),
+      reported('2026-01-01T12:06:20Z', 'Kept at 70%'),
+      reported('2026-01-01T12:09:20Z', 'Kept at 90%'),
+    ]);
+    const analytics = createAnalytics(db);
+    const report = analytics.report(filters());
+    expect(report.summary.events).toBe(3);
+    expect(report.tracks.map((row) => row.name).sort()).toEqual([
+      'First',
+      'Kept at 65%',
+      'Kept at 90%',
+    ]);
+    const history = analytics.history(filters(), 0, 10);
+    expect(history.total).toBe(3);
+    expect(history.items.map((row) => row.title)).toEqual([
+      'Kept at 90%',
+      'Kept at 65%',
+      'First',
+    ]);
+    expect(getCoverage(db).effective).toBe(6);
+  });
+
   test('preserves zero and partial listening, raw fields, and actual duration', () => {
     const db = database();
     const result = importHistory(db, 'history.json', [
@@ -81,9 +117,9 @@ describe('lossless archive', () => {
     ]);
     expect(result.inserted).toBe(3);
     const report = createAnalytics(db).report(filters());
-    expect(report.summary.measured_ms).toBe(181500);
-    expect(report.summary.skipped).toBe(1);
-    expect(report.summary.known_skips).toBe(3);
+    expect(report.summary.measured_ms).toBe(180000);
+    expect(report.summary.events).toBe(2);
+    expect(createAnalytics(db).history(filters(), 0, 10).total).toBe(2);
     const backup = exportBackup(db);
     expect(JSON.stringify(backup)).toContain('custom_field');
     expect(
@@ -339,7 +375,6 @@ describe('statistics semantics', () => {
     expect(report.summary.measured_events).toBe(0);
     expect(report.summary.measured_ms).toBe(0);
     expect(report.summary.estimated_ms).toBe(200000);
-    expect(report.summary.known_skips).toBe(0);
     expect(
       createAnalytics(db).report(filters('minimum_ms=30000')).summary.events,
     ).toBe(0);
@@ -403,7 +438,7 @@ describe('statistics semantics', () => {
       ).summary.events,
     ).toBe(0);
   });
-  test('unknown skips are excluded from denominator; minimum-duration filter is reversible', () => {
+  test('skipped songs are excluded from statistics; minimum-duration filter is reversible', () => {
     const db = database();
     importHistory(db, 'a', [
       ext(),
@@ -411,11 +446,10 @@ describe('statistics semantics', () => {
     ]);
     importHistory(db, 'b', [std('2026-02-01 12:00')]);
     const analytics = createAnalytics(db);
-    expect(analytics.report(filters()).summary.known_skips).toBe(2);
     expect(analytics.report(filters('minimum_ms=30000')).summary.events).toBe(
       2,
     );
-    expect(analytics.report(filters()).summary.events).toBe(3);
+    expect(analytics.report(filters()).summary.events).toBe(2);
   });
   test('validates filters and detects malformed timestamps', () => {
     expect(() => filters('timezone=invalid')).toThrow();

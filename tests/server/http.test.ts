@@ -254,6 +254,48 @@ describe('optional Spotify collection', () => {
     expect(client.status().last_success).not.toBeNull();
     expect((await client.sync()).inserted).toBe(0);
   });
+  test('sync walks back from the newest page after a stale-watermark outage', async () => {
+    const db = database();
+    connected(db);
+    writeState(
+      db,
+      'spotify_latest',
+      String(Date.parse('2026-09-23T10:30:00Z')),
+    );
+    const newest = Array.from({ length: 50 }, (_, index) => ({
+      ...recent(
+        new Date(
+          Date.parse('2026-09-23T12:00:00Z') - index * 60000,
+        ).toISOString(),
+      ),
+      track: {
+        ...recent().track,
+        uri: `spotify:track:new-${index}`,
+      },
+    }));
+    const missed = recent('2026-09-23T10:30:00Z');
+    missed.track.uri = 'spotify:track:missed';
+    let calls = 0;
+    const client = createSpotify(db, {
+      redirectUri: base,
+      fetch: (async (url) => {
+        calls++;
+        if (calls === 1) {
+          expect(new URL(String(url)).searchParams.has('after')).toBe(false);
+          return response({
+            items: newest,
+            next: 'https://api.spotify.com/v1/me/player/recently-played?before=older',
+          });
+        }
+        return response({ items: [missed], next: null });
+      }) as typeof fetch,
+    });
+
+    expect((await client.sync()).inserted).toBe(51);
+    expect(calls).toBe(2);
+    expect(getCoverage(db).observations).toBe(51);
+    expect(client.status().possible_gap).toBeNull();
+  });
   test('a failed fetch never advances last-success or watermark', async () => {
     const db = database();
     connected(db);

@@ -14,7 +14,6 @@ import {
   Clock3,
   Disc3,
   CalendarDays,
-  SkipForward,
   Sparkles,
   Music2,
 } from 'lucide-react';
@@ -138,18 +137,6 @@ export function Overview({
           </div>
           <strong>{number(s.active_days)}</strong>
           <p>Longest observed streak: {s.longest_observed_streak} days</p>
-        </article>
-        <article className="metric">
-          <div className="metric-heading">
-            <span>Reported skip rate</span>
-            <SkipForward size={18} aria-hidden="true" />
-          </div>
-          <strong>
-            {s.known_skips
-              ? ((s.skipped / s.known_skips) * 100).toFixed(1) + '%'
-              : 'Unknown'}
-          </strong>
-          <p>{number(s.known_skips)} events carry a skip flag</p>
         </article>
       </div>
       {s.estimated_events > 0 && (

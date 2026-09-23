@@ -366,33 +366,11 @@ export function createApp(db: Database, options: Options) {
               activity_listen_ms = trackDuration;
               activity_time_source = 'track-duration';
             }
-            const completion_percent =
-              activity_time_source === 'measured' ||
-              activity_time_source === 'estimated'
-                ? trackDuration !== null && trackDuration > 0
-                  ? Math.min(100, (activity_listen_ms! / trackDuration) * 100)
-                  : null
-                : null;
-            const activity_skip_source =
-              row.skipped !== null
-                ? 'reported'
-                : completion_percent !== null
-                  ? activity_time_source
-                  : 'unknown';
-            const activity_skipped =
-              row.skipped !== null
-                ? row.skipped === 1
-                : completion_percent !== null
-                  ? completion_percent < 65
-                  : null;
             return {
               ...observation,
               catalog: trackCatalog,
               activity_listen_ms,
               activity_time_source,
-              completion_percent,
-              activity_skipped,
-              activity_skip_source,
             };
           }),
         });

@@ -88,9 +88,6 @@ export interface ActivityHistoryItem extends Observation {
   catalog: CatalogItem | null;
   activity_listen_ms: number | null;
   activity_time_source: 'measured' | 'estimated' | 'track-duration' | 'unknown';
-  completion_percent: number | null;
-  activity_skipped: boolean | null;
-  activity_skip_source: 'reported' | 'measured' | 'estimated' | 'unknown';
 }
 export interface EntityDetails {
   music_artist?: boolean;
@@ -148,8 +145,6 @@ export interface Report {
     measured_events: number;
     estimated_ms: number;
     estimated_events: number;
-    known_skips: number;
-    skipped: number;
     unique_tracks: number;
     unique_artists: number;
     active_days: number;

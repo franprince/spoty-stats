@@ -43,8 +43,6 @@ const summary = {
   measured_events: 0,
   estimated_ms: 0,
   estimated_events: 0,
-  known_skips: 0,
-  skipped: 0,
   unique_tracks: 0,
   unique_artists: 0,
   active_days: 0,

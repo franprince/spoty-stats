@@ -133,8 +133,6 @@ const report: Report = {
     measured_events: 0,
     estimated_ms: 0,
     estimated_events: 0,
-    known_skips: 0,
-    skipped: 0,
     unique_tracks: 4,
     unique_artists: 1,
     active_days: 2,

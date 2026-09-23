@@ -52,7 +52,6 @@ const cases: {
   displayed: string;
   length: string | null;
   fallback?: boolean;
-  skip: string;
 }[] = [
   {
     name: 'recent music with unknown listening time',
@@ -60,7 +59,6 @@ const cases: {
     displayed: '3.00 min',
     length: null,
     fallback: true,
-    skip: 'Skip unknown',
   },
   {
     name: 'recent music using saved catalog duration when the observation lacks it',
@@ -68,7 +66,6 @@ const cases: {
     displayed: '4.00 min',
     length: null,
     fallback: true,
-    skip: 'Skip unknown',
   },
   {
     name: 'recent music preferring its observed track duration over catalog duration',
@@ -76,42 +73,36 @@ const cases: {
     displayed: '3.00 min',
     length: null,
     fallback: true,
-    skip: 'Skip unknown',
   },
   {
     name: 'music with no saved track length',
     values: { track_duration_ms: null },
     displayed: 'Unknown',
     length: null,
-    skip: 'Skip unknown',
   },
   {
     name: 'a measured zero-duration extended event',
     values: { source: 'extended', ms_played: 0, skipped: 1 },
     displayed: '0.00 min',
     length: '3.00 min',
-    skip: 'Reported skipped',
   },
   {
     name: 'a measured partial standard event',
     values: { source: 'standard', ms_played: 45000, skipped: 0 },
     displayed: '0.75 min',
     length: '3.00 min',
-    skip: 'Not reported skipped',
   },
   {
     name: 'a saved zero track length distinct from measured listening',
     values: { track_duration_ms: 0, ms_played: 15000 },
     displayed: '0.25 min',
     length: '0.00 min',
-    skip: 'Skip unknown',
   },
   {
     name: 'recent music with a measured zero rather than a duration fallback',
     values: { ms_played: 0 },
     displayed: '0.00 min',
     length: '3.00 min',
-    skip: 'Skip unknown',
   },
   {
     name: 'recent music with a known zero track duration fallback',
@@ -119,27 +110,24 @@ const cases: {
     displayed: '0.00 min',
     length: null,
     fallback: true,
-    skip: 'Skip unknown',
   },
   ...(['extended', 'standard'] as const).map((source) => ({
     name: `${source} content without an unrequested listening-time fallback`,
     values: { source },
     displayed: 'Unknown',
     length: '3.00 min',
-    skip: 'Skip unknown',
   })),
   ...(['podcast', 'audiobook', 'unknown'] as const).map((content_type) => ({
     name: `${content_type} content without a music track-length label`,
     values: { content_type },
     displayed: 'Unknown',
     length: null,
-    skip: 'Skip unknown',
   })),
 ];
 
 it.each(cases)(
   'displays the requested recent-song fallback without changing measured evidence: $name',
-  async ({ values, displayed, length, fallback = false, skip }) => {
+  async ({ values, displayed, length, fallback = false }) => {
     const fetcher = vi.fn(async (input: string) => {
       if (input !== '/api/history?range=all&offset=0&limit=50&search=')
         throw new Error(`Unexpected request: ${input}`);
@@ -161,7 +149,7 @@ it.each(cases)(
     const metadata = cells[1];
     const time = cells[2];
     expect(within(time).getByText(displayed, { exact: true })).toBeVisible();
-    expect(within(time).getByText(skip, { exact: true })).toBeVisible();
+    expect(time).not.toHaveTextContent('% listened');
     expect(time).not.toHaveTextContent('Track length:');
     if (fallback) {
       expect(

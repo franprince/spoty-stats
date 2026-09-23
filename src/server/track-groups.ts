@@ -7,6 +7,7 @@ import type {
 } from '../shared/types';
 import { bumpRevision, readState } from './database';
 import { normalize } from './importer';
+import { statisticalEvents } from './activity-estimates';
 
 const validUri = (uri: unknown): uri is string =>
   typeof uri === 'string' && /^spotify:track:[a-zA-Z0-9]{22}$/.test(uri);
@@ -122,16 +123,37 @@ export function createTrackGroups(db: Database) {
       measured_events: number;
       first: number;
     };
-    const rows = db
-      .query<Row, []>(
-        `
-      SELECT uri,title,artist,album,COUNT(*) AS count,COALESCE(SUM(ms_played),0) AS measured_ms,
-        COUNT(ms_played) AS measured_events,MIN(occurred_at) AS first
-      FROM effective_events WHERE content_type='music' AND uri IS NOT NULL
-      GROUP BY uri,title,artist,album ORDER BY uri,title,artist,album
-    `,
-      )
-      .all();
+    const aggregates = new Map<string, Row>();
+    for (const event of statisticalEvents(db)) {
+      if (event.content_type !== 'music' || !event.uri) continue;
+      const key = JSON.stringify([
+        event.uri,
+        event.title,
+        event.artist,
+        event.album,
+      ]);
+      const row = aggregates.get(key) ?? {
+        uri: event.uri,
+        title: event.title,
+        artist: event.artist,
+        album: event.album,
+        count: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        first: event.occurred_at,
+      };
+      row.count++;
+      row.measured_ms += event.ms_played ?? 0;
+      row.measured_events += Number(event.ms_played !== null);
+      row.first = Math.min(row.first, event.occurred_at);
+      aggregates.set(key, row);
+    }
+    const rows = [...aggregates.values()].sort(
+      (a, b) =>
+        a.uri.localeCompare(b.uri) ||
+        a.title.localeCompare(b.title) ||
+        a.artist.localeCompare(b.artist),
+    );
     for (const row of rows) {
       if (!validUri(row.uri)) continue;
       const identity = [row.artist, row.title, row.album ?? ''].map(normalize);

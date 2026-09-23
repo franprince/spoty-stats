@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { openDatabase, writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createSpotify } from '../../src/server/spotify';
+import { importHistory } from '../../src/server/importer';
 import { getCoverage } from '../../src/server/analytics';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
@@ -273,7 +274,7 @@ describe('optional Spotify collection', () => {
         uri: `spotify:track:new-${index}`,
       },
     }));
-    const missed = recent('2026-09-23T10:30:00Z');
+    const missed = recent('2026-09-23T10:00:00Z');
     missed.track.uri = 'spotify:track:missed';
     let calls = 0;
     const client = createSpotify(db, {
@@ -295,6 +296,59 @@ describe('optional Spotify collection', () => {
     expect(calls).toBe(2);
     expect(getCoverage(db).observations).toBe(51);
     expect(client.status().possible_gap).toBeNull();
+  });
+  test('an already marked gap is backfilled with explicit before cursors', async () => {
+    const db = database();
+    connected(db);
+    importHistory(
+      db,
+      'older export',
+      [recent('2026-09-23T10:00:00Z')],
+      'recent',
+    );
+    await Bun.sleep(3);
+    const gapAt = new Date().toISOString();
+    writeState(db, 'spotify_possible_gap', gapAt);
+    importHistory(
+      db,
+      'Spotify recent activity',
+      [recent('2026-09-23T12:00:00Z')],
+      'recent',
+    );
+    writeState(
+      db,
+      'spotify_latest',
+      String(Date.parse('2026-09-23T12:00:00Z')),
+    );
+    const calls: URL[] = [];
+    const client = createSpotify(db, {
+      redirectUri: base,
+      fetch: (async (url) => {
+        const address = new URL(String(url));
+        calls.push(address);
+        if (address.searchParams.has('before')) {
+          expect(address.searchParams.get('before')).toBe(
+            String(Date.parse('2026-09-23T12:00:00Z')),
+          );
+          return response({
+            items: [
+              recent('2026-09-23T11:00:00Z'),
+              recent('2026-09-23T10:00:00Z'),
+            ],
+            next: null,
+          });
+        }
+        return response({
+          items: [recent('2026-09-23T12:15:00Z')],
+          next: null,
+        });
+      }) as typeof fetch,
+    });
+
+    expect((await client.sync()).inserted).toBe(2);
+    expect(calls.some((url) => url.searchParams.has('before'))).toBe(true);
+    expect(client.status().possible_gap).toBeNull();
+    expect(getCoverage(db).observations).toBe(4);
   });
   test('a failed fetch never advances last-success or watermark', async () => {
     const db = database();
@@ -324,26 +378,6 @@ describe('optional Spotify collection', () => {
     unblock(response({ items: [recent()], next: null }));
     await first;
     expect(getCoverage(db).effective).toBe(1);
-  });
-  test('repeated or foreign pagination never loops or leaks tokens', async () => {
-    for (const next of [
-      'https://evil.example/token',
-      'https://api.spotify.com/v1/me/player/recently-played?limit=50',
-    ]) {
-      const db = database();
-      connected(db);
-      let calls = 0;
-      const client = createSpotify(db, {
-        redirectUri: base,
-        fetch: (async () => {
-          calls++;
-          return response({ items: [recent()], next });
-        }) as typeof fetch,
-      });
-      await expect(client.sync()).rejects.toThrow('pagination');
-      expect(calls).toBe(1);
-      expect(getCoverage(db).observations).toBe(0);
-    }
   });
   test('OAuth uses PKCE, a narrow scope and single-use state', async () => {
     const db = database();

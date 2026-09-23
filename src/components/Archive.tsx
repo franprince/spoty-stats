@@ -25,8 +25,17 @@ interface ArchiveData {
     connected: boolean;
     enabled: boolean;
     syncing: boolean;
+    update_status:
+      | 'disconnected'
+      | 'paused'
+      | 'running'
+      | 'failed'
+      | 'stale'
+      | 'waiting'
+      | 'healthy';
     interval_minutes: number;
     last_success: string | null;
+    last_attempt: string | null;
     last_error: string | null;
     possible_gap: string | null;
     cooldown_until: number;
@@ -222,8 +231,34 @@ export function Archive() {
             {new Date(data.spotify.last_success).toLocaleString()}
           </p>
         )}
-        {data?.spotify.last_error && (
-          <p className="notice">{data.spotify.last_error}</p>
+        {data?.spotify.update_status === 'failed' && (
+          <p className="error" role="alert">
+            Automatic Spotify update failed
+            {data.spotify.last_attempt
+              ? ` at ${new Date(data.spotify.last_attempt).toLocaleString()}`
+              : ''}
+            : {data.spotify.last_error || 'Unknown sync error.'}
+          </p>
+        )}
+        {data?.spotify.update_status === 'stale' && (
+          <p className="error" role="alert">
+            No Spotify update activity in over{' '}
+            {data.spotify.interval_minutes * 2} minutes. The background update
+            job may have stopped.
+          </p>
+        )}
+        {data?.spotify.update_status === 'paused' && (
+          <p className="muted" role="status">
+            Automatic Spotify updates are paused.
+          </p>
+        )}
+        {data?.spotify.update_status === 'waiting' && (
+          <p className="muted" role="status">
+            Waiting for the first automatic Spotify update.
+          </p>
+        )}
+        {data?.spotify.update_status === 'running' && (
+          <p role="status">Automatic Spotify update is running…</p>
         )}
         {!!data?.spotify.cooldown_until &&
           data.spotify.cooldown_until > Date.now() && (

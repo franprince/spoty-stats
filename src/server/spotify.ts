@@ -35,20 +35,46 @@ export function createSpotify(
   const fetcher = options.fetch || fetch;
   let running = false;
   let generation = 0;
+  let staleWarningActive = false;
+  const createdAt = Date.now();
   let transport: Promise<unknown> = Promise.resolve();
   let refreshing: Promise<string> | null = null;
   const pending = new Map<string, { verifier: string; expires: number }>();
   const intervalMs = Math.max(5 * 60000, options.intervalMs || 15 * 60000);
   function status() {
+    const connected = !!readState(db, 'spotify_tokens');
+    const enabled = readState(db, 'spotify_enabled') === 'true';
+    const last_success = readState(db, 'spotify_last_success');
+    const last_attempt = readState(db, 'spotify_last_attempt');
+    const last_error = readState(db, 'spotify_last_error');
+    const lastSuccessAt = last_success ? Date.parse(last_success) : 0;
+    const lastAttemptAt = last_attempt ? Date.parse(last_attempt) : 0;
+    const lastActivityAt = Math.max(lastSuccessAt, lastAttemptAt) || createdAt;
+    let update_status:
+      | 'disconnected'
+      | 'paused'
+      | 'running'
+      | 'failed'
+      | 'stale'
+      | 'waiting'
+      | 'healthy' = 'healthy';
+    if (!connected) update_status = 'disconnected';
+    else if (!enabled) update_status = 'paused';
+    else if (running) update_status = 'running';
+    else if (last_error) update_status = 'failed';
+    else if (Date.now() - lastActivityAt > intervalMs * 2)
+      update_status = 'stale';
+    else if (!last_attempt && !last_success) update_status = 'waiting';
     return {
       configured: !!options.clientId,
-      connected: !!readState(db, 'spotify_tokens'),
-      enabled: readState(db, 'spotify_enabled') === 'true',
+      connected,
+      enabled,
       syncing: running,
+      update_status,
       interval_minutes: intervalMs / 60000,
-      last_success: readState(db, 'spotify_last_success'),
-      last_attempt: readState(db, 'spotify_last_attempt'),
-      last_error: readState(db, 'spotify_last_error'),
+      last_success,
+      last_attempt,
+      last_error,
       possible_gap: readState(db, 'spotify_possible_gap'),
       cooldown_until: Number(readState(db, 'spotify_cooldown') || 0),
       quota_paused: readState(db, 'spotify_quota_paused') === 'true',
@@ -376,6 +402,7 @@ export function createSpotify(
           String(Math.max(previous, ...timestamps)),
         );
       writeState(db, 'spotify_last_success', new Date().toISOString());
+      staleWarningActive = false;
       writeState(
         db,
         'spotify_last_error',
@@ -471,6 +498,14 @@ export function createSpotify(
       const tick = () => {
         if (options.paused?.()) return;
         const s = status();
+        if (s.update_status === 'stale' && !staleWarningActive) {
+          console.error(
+            `[spotify-sync] No scheduled update attempt in over ${(intervalMs * 2) / 60000} minutes; the background job may be stopped.`,
+          );
+          staleWarningActive = true;
+        } else if (s.update_status !== 'stale') {
+          staleWarningActive = false;
+        }
         if (
           s.enabled &&
           s.connected &&
@@ -480,7 +515,13 @@ export function createSpotify(
           (!s.last_attempt ||
             Date.now() - Date.parse(s.last_attempt) >= intervalMs)
         )
-          void sync().catch(() => {});
+          void sync().catch((error) => {
+            const detail =
+              error instanceof SpotifyError
+                ? `${error.message} (HTTP ${error.status})`
+                : 'Unexpected Spotify update failure.';
+            console.error(`[spotify-sync] Scheduled update failed: ${detail}`);
+          });
       };
       const timer = setInterval(tick, 30000);
       tick();

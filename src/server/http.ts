@@ -332,13 +332,69 @@ export function createApp(db: Database, options: Options) {
         );
         return json({
           ...history,
-          items: history.items.map((row) => ({
-            ...row,
-            catalog:
+          items: history.items.map((row) => {
+            const { neighbor_interval_ms, ...observation } = row;
+            const trackCatalog =
               row.content_type === 'music'
                 ? catalog.find('track', row.title, row.artist, row.uri)
-                : null,
-          })),
+                : null;
+            const trackDuration =
+              row.track_duration_ms ?? trackCatalog?.duration_ms ?? null;
+            let activity_listen_ms: number | null = null;
+            let activity_time_source:
+              'measured' | 'estimated' | 'track-duration' | 'unknown' =
+              'unknown';
+            if (row.ms_played !== null) {
+              activity_listen_ms = row.ms_played;
+              activity_time_source = 'measured';
+            } else if (
+              row.content_type === 'music' &&
+              trackDuration !== null &&
+              trackDuration > 0 &&
+              neighbor_interval_ms !== null
+            ) {
+              activity_listen_ms = Math.min(
+                neighbor_interval_ms,
+                trackDuration,
+              );
+              activity_time_source = 'estimated';
+            } else if (
+              row.source === 'recent' &&
+              row.content_type === 'music' &&
+              trackDuration !== null
+            ) {
+              activity_listen_ms = trackDuration;
+              activity_time_source = 'track-duration';
+            }
+            const completion_percent =
+              activity_time_source === 'measured' ||
+              activity_time_source === 'estimated'
+                ? trackDuration !== null && trackDuration > 0
+                  ? Math.min(100, (activity_listen_ms! / trackDuration) * 100)
+                  : null
+                : null;
+            const activity_skip_source =
+              row.skipped !== null
+                ? 'reported'
+                : completion_percent !== null
+                  ? activity_time_source
+                  : 'unknown';
+            const activity_skipped =
+              row.skipped !== null
+                ? row.skipped === 1
+                : completion_percent !== null
+                  ? completion_percent < 65
+                  : null;
+            return {
+              ...observation,
+              catalog: trackCatalog,
+              activity_listen_ms,
+              activity_time_source,
+              completion_percent,
+              activity_skipped,
+              activity_skip_source,
+            };
+          }),
         });
       }
       if (path === '/api/archive' && req.method === 'GET')

@@ -84,6 +84,14 @@ export interface CatalogItem {
   fields?: Record<string, CatalogField>;
   overrides?: { image?: string | null };
 }
+export interface ActivityHistoryItem extends Observation {
+  catalog: CatalogItem | null;
+  activity_listen_ms: number | null;
+  activity_time_source: 'measured' | 'estimated' | 'track-duration' | 'unknown';
+  completion_percent: number | null;
+  activity_skipped: boolean | null;
+  activity_skip_source: 'reported' | 'measured' | 'estimated' | 'unknown';
+}
 export interface EntityDetails {
   music_artist?: boolean;
   artist_config?: ArtistConfiguration | null;

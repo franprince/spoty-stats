@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Observation, CatalogItem, Ranking } from '../shared/types';
+import type { ActivityHistoryItem, Ranking } from '../shared/types';
 import { api, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
@@ -23,7 +23,7 @@ export function Activity({
     queryFn: () =>
       api<{
         total: number;
-        items: (Observation & { catalog?: CatalogItem | null })[];
+        items: ActivityHistoryItem[];
       }>(
         `/api/history?${query}&offset=${offset}&limit=50&search=${encodeURIComponent(search)}`,
       ),
@@ -82,14 +82,30 @@ export function Activity({
               {data?.items.map((row) => {
                 const trackDurationMs =
                   row.track_duration_ms ?? row.catalog?.duration_ms ?? null;
-                const useTrackDuration =
-                  row.ms_played === null &&
-                  row.source === 'recent' &&
-                  row.content_type === 'music' &&
-                  trackDurationMs !== null;
-                const displayedMs = useTrackDuration
-                  ? trackDurationMs
-                  : row.ms_played;
+                const timeSource =
+                  row.activity_time_source ??
+                  (row.ms_played !== null
+                    ? 'measured'
+                    : row.source === 'recent' &&
+                        row.content_type === 'music' &&
+                        trackDurationMs !== null
+                      ? 'track-duration'
+                      : 'unknown');
+                const displayedMs =
+                  row.activity_listen_ms ??
+                  (timeSource === 'track-duration'
+                    ? trackDurationMs
+                    : row.ms_played);
+                const displayedPercent =
+                  row.completion_percent == null
+                    ? null
+                    : Math.floor(row.completion_percent * 10) / 10;
+                const skipSource =
+                  row.activity_skip_source ??
+                  (row.skipped === null ? 'unknown' : 'reported');
+                const skipped =
+                  row.activity_skipped ??
+                  (row.skipped === null ? null : row.skipped === 1);
                 return (
                   <tr key={row.id}>
                     <td>
@@ -131,7 +147,7 @@ export function Activity({
                           </span>
                           {row.content_type === 'music' &&
                             trackDurationMs !== null &&
-                            !useTrackDuration && (
+                            timeSource !== 'track-duration' && (
                               <span className="subtext">
                                 Track length:{' '}
                                 {(trackDurationMs / 60000).toFixed(2)} min
@@ -145,15 +161,34 @@ export function Activity({
                       {displayedMs === null
                         ? 'Unknown'
                         : (displayedMs / 60000).toFixed(2) + ' min'}
-                      {useTrackDuration && (
+                      {timeSource === 'track-duration' && (
                         <span className="subtext">Track duration</span>
                       )}
+                      {timeSource === 'estimated' && (
+                        <span className="subtext">
+                          Estimated from activity times
+                        </span>
+                      )}
+                      {displayedPercent !== null && (
+                        <span className="subtext">
+                          {displayedPercent.toFixed(1)}% listened
+                          {timeSource === 'estimated' ? ' · estimated' : ''}
+                        </span>
+                      )}
                       <span className="subtext">
-                        {row.skipped === null
-                          ? 'Skip unknown'
-                          : row.skipped
+                        {skipSource === 'reported'
+                          ? skipped
                             ? 'Reported skipped'
-                            : 'Not reported skipped'}
+                            : 'Not reported skipped'
+                          : skipSource === 'unknown'
+                            ? 'Skip unknown'
+                            : skipped
+                              ? timeSource === 'estimated'
+                                ? 'Estimated skip (<65%)'
+                                : 'Inferred skip (<65%)'
+                              : timeSource === 'estimated'
+                                ? 'Estimated not skipped (≥65%)'
+                                : 'Inferred not skipped (≥65%)'}
                       </span>
                     </td>
                     <td>

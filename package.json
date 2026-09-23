@@ -28,7 +28,9 @@
     "history:update:uninstall-service": "bash scripts/systemd/uninstall-history-update-service.sh",
     "spotify:update:install-service": "bash scripts/systemd/install-spotify-sync-service.sh",
     "spotify:update:uninstall-service": "bash scripts/systemd/uninstall-spotify-sync-service.sh",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "hooks:install": "bash scripts/install-git-hooks.sh",
+    "ci": "bun run test && python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v && bun run lint && bun run build && python3 -B tests/deployment/persistence.py"
   },
   "dependencies": {
     "@fontsource/noto-sans": "5.3.0",

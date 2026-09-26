@@ -1507,22 +1507,25 @@ footer {
 .spotify-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 7px;
-  color: #fff;
-  background: #191414;
-  padding: 7px 10px;
-  border-radius: 5px;
-  font-size: 11px;
+  gap: 4px;
+  width: fit-content;
+  margin-top: 5px;
+  padding: 2px 0;
+  color: var(--accent);
+  background: transparent;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1.5;
   text-decoration: none;
 }
 .spotify-link:hover {
-  color: #fff;
+  color: var(--text);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.spotify-link img {
-  height: auto;
-  width: 65px;
+.spotify-link span {
+  font-size: 12px;
 }
 .entity-dialog {
   width: min(820px, calc(100% - 32px));

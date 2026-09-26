@@ -265,18 +265,44 @@ export function createSpotify(
     running = true;
     const startedGeneration = generation;
     writeState(db, 'spotify_last_attempt', new Date().toISOString());
+    const attempt = db.query(
+      "INSERT INTO spotify_sync_attempts(started_at,outcome) VALUES (?,'running')",
+    ).run(new Date().toISOString());
+    const attemptId = Number(attempt.lastInsertRowid);
+    db.query(
+      'DELETE FROM spotify_sync_attempts WHERE id NOT IN (SELECT id FROM spotify_sync_attempts ORDER BY id DESC LIMIT 100)',
+    ).run();
+    let received = 0;
     try {
       let token = await accessToken();
       const previous = Number(readState(db, 'spotify_latest') || 0);
-      const refreshedState = { value: false };
-      async function recentPage(url: string) {
-        let res = await request(url, {
+      const params = new URLSearchParams({ limit: '50' });
+      if (previous)
+        params.set('after', String(Math.max(0, previous - 10 * 60000)));
+      let next: string | null =
+        'https://api.spotify.com/v1/me/player/recently-played?' + params;
+      const visited = new Set<string>();
+      const records: unknown[] = [];
+      let refreshed = false;
+      for (let page = 0; next && page < 5; page++) {
+        const address = new URL(next);
+        if (
+          address.origin !== 'https://api.spotify.com' ||
+          address.pathname !== '/v1/me/player/recently-played' ||
+          visited.has(next)
+        )
+          throw new SpotifyError(
+            'Spotify returned an invalid or repeated pagination cursor.',
+            502,
+          );
+        visited.add(next);
+        let res = await request(next, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (res.status === 401 && !refreshedState.value) {
+        if (res.status === 401 && !refreshed) {
           token = await accessToken(true);
-          refreshedState.value = true;
-          res = await request(url, {
+          refreshed = true;
+          res = await request(next, {
             headers: { Authorization: `Bearer ${token}` },
           });
         }
@@ -285,123 +311,56 @@ export function createSpotify(
             `Spotify recent history failed (${res.status}).`,
             res.status,
           );
-        const data = (await res.json()) as { items?: unknown[] };
+        const data = (await res.json()) as {
+          items?: unknown[];
+          next?: string | null;
+        };
         if (!Array.isArray(data.items))
           throw new SpotifyError(
             'Spotify returned an invalid history response.',
             502,
           );
-        return data.items;
+        records.push(...data.items);
+        received = records.length;
+        next = data.items.length ? data.next || null : null;
       }
-      function oldestTimestamp(items: unknown[]) {
-        const timestamps = items
-          .map((item) =>
-            Date.parse((item as { played_at?: string }).played_at || ''),
-          )
-          .filter(Number.isFinite);
-        return timestamps.length ? Math.min(...timestamps) : 0;
-      }
-
-      // Always collect the newest page first. `next` can be absent even when
-      // older plays are available, so gap recovery uses Spotify's `before`
-      // timestamp cursor explicitly.
-      const newestParams = new URLSearchParams({ limit: '50' });
-      const newestUrl =
-        'https://api.spotify.com/v1/me/player/recently-played?' + newestParams;
-      const newest = await recentPage(newestUrl);
-      const records: unknown[] = [...newest];
-      const newestFloor = oldestTimestamp(newest);
-      let gapAt = readState(db, 'spotify_possible_gap');
-      let gapCursor = Number(readState(db, 'spotify_gap_cursor') || 0);
-      let gapTarget = Number(readState(db, 'spotify_gap_target') || 0);
-
-      if (!gapAt && previous && newest.length >= 50 && newestFloor > previous) {
-        gapAt = new Date().toISOString();
-        gapCursor = newestFloor;
-        gapTarget = Math.max(0, previous - 10 * 60000);
-      } else if (gapAt && (!gapCursor || !gapTarget)) {
-        // Recover a gap detected by an earlier version that advanced its
-        // watermark. The first import made when the warning was raised marks
-        // the far edge; the nearest older archived play is the backfill target.
-        const firstGapImport = db
-          .query<{ first_play: number | null }, [string]>(
-            `SELECT MIN(o.occurred_at) AS first_play
-             FROM imports i
-             JOIN import_observations io ON io.import_id=i.id
-             JOIN observations o ON o.id=io.observation_id
-             WHERE i.name='Spotify recent activity' AND i.imported_at >= ?`,
-          )
-          .get(gapAt)?.first_play;
-        if (firstGapImport != null) {
-          const priorPlay = db
-            .query<{ last_play: number | null }, [number]>(
-              'SELECT MAX(occurred_at) AS last_play FROM observations WHERE occurred_at < ?',
-            )
-            .get(firstGapImport)?.last_play;
-          if (priorPlay != null) {
-            gapCursor = firstGapImport;
-            gapTarget = priorPlay;
-          }
-        }
-      }
-
-      let gapRecovered = !gapAt;
-      if (gapAt && gapCursor > 0 && gapTarget > 0) {
-        for (let page = 0; gapCursor > gapTarget && page < 100; page++) {
-          const params = new URLSearchParams({
-            limit: '50',
-            before: String(gapCursor),
-          });
-          const url =
-            'https://api.spotify.com/v1/me/player/recently-played?' + params;
-          const address = new URL(url);
-          if (address.origin !== 'https://api.spotify.com')
-            throw new SpotifyError(
-              'Spotify returned an invalid history cursor.',
-              502,
-            );
-          const older = await recentPage(url);
-          if (!older.length) break;
-          const olderFloor = oldestTimestamp(older);
-          if (!olderFloor || olderFloor >= gapCursor)
-            throw new SpotifyError(
-              'Spotify history cursor did not move backwards.',
-              502,
-            );
-          records.push(...older);
-          gapCursor = olderFloor;
-          if (gapCursor <= gapTarget) {
-            gapRecovered = true;
-            break;
-          }
-        }
-      }
+      if (next)
+        throw new SpotifyError(
+          'History exceeded the bounded pagination window. Import an export to reconcile the gap.',
+          502,
+        );
       if (generation !== startedGeneration)
         throw new SpotifyError('Spotify was disconnected during sync.', 409);
       const timestamps = records
         .map((r) => Date.parse((r as { played_at: string }).played_at))
         .filter(Number.isFinite);
+      if (
+        previous &&
+        timestamps.length &&
+        Math.min(...timestamps) > previous &&
+        records.length >= 50
+      )
+        writeState(db, 'spotify_possible_gap', new Date().toISOString());
       const result = records.length
         ? importHistory(db, 'Spotify recent activity', records, 'recent')
         : null;
-      if (gapAt && gapRecovered) {
-        db.query(
-          "DELETE FROM state WHERE key IN ('spotify_possible_gap','spotify_gap_cursor','spotify_gap_target')",
-        ).run();
-      } else if (gapAt) {
-        writeState(db, 'spotify_possible_gap', gapAt);
-        if (gapCursor > 0)
-          writeState(db, 'spotify_gap_cursor', String(gapCursor));
-        if (gapTarget > 0)
-          writeState(db, 'spotify_gap_target', String(gapTarget));
-      }
       if (timestamps.length)
         writeState(
           db,
           'spotify_latest',
           String(Math.max(previous, ...timestamps)),
         );
-      writeState(db, 'spotify_last_success', new Date().toISOString());
+      const completedAt = new Date().toISOString();
+      writeState(db, 'spotify_last_success', completedAt);
+      db.query(
+        'UPDATE spotify_sync_attempts SET completed_at=?, outcome=?, received=?, inserted=? WHERE id=?',
+      ).run(
+        completedAt,
+        records.length ? 'success' : 'empty',
+        records.length,
+        result?.inserted || 0,
+        attemptId,
+      );
       staleWarningActive = false;
       writeState(
         db,
@@ -416,11 +375,11 @@ export function createSpotify(
         inserted: result?.inserted || 0,
       };
     } catch (error) {
-      writeState(
-        db,
-        'spotify_last_error',
-        error instanceof Error ? error.message : 'Sync failed.',
-      );
+      const message = error instanceof Error ? error.message : 'Sync failed.';
+      writeState(db, 'spotify_last_error', message);
+      db.query(
+        "UPDATE spotify_sync_attempts SET completed_at=?, outcome='failed', received=?, error=? WHERE id=?",
+      ).run(new Date().toISOString(), received, message.slice(0, 1000), attemptId);
       throw error;
     } finally {
       running = false;

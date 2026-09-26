@@ -29,6 +29,7 @@ const coverage = {
 const archive = {
   coverage,
   imports: [],
+  spotify_attempts: [],
   spotify: {
     configured: false,
     connected: false,
@@ -109,6 +110,26 @@ describe('offline app', () => {
         ),
       ).toBe(true),
     );
+  });
+  it('shows empty Spotify polls separately from import history', async () => {
+    const withAttempts = {
+      ...archive,
+      spotify_attempts: [
+        {
+          id: 1,
+          started_at: '2026-09-26T12:00:00Z',
+          completed_at: '2026-09-26T12:00:01Z',
+          outcome: 'empty',
+          received: 0,
+          inserted: 0,
+          error: null,
+        },
+      ],
+    };
+    mockApi((url) => url === '/api/archive' ? withAttempts : undefined);
+    mount(<Archive />);
+    expect(await screen.findByText('No new activity')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Import history' })).toBeInTheDocument();
   });
   it('opens without Spotify and guides an empty archive to imports', async () => {
     const fetcher = mockApi();

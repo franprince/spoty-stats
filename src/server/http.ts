@@ -381,6 +381,9 @@ export function createApp(db: Database, options: Options) {
           imports: db
             .query('SELECT * FROM imports ORDER BY imported_at DESC,id DESC')
             .all(),
+          spotify_attempts: db
+            .query('SELECT * FROM spotify_sync_attempts ORDER BY id DESC LIMIT 20')
+            .all(),
           spotify: spotify.status(),
           catalog: catalogStats(db),
         });

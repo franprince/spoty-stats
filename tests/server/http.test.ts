@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { openDatabase, writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createSpotify } from '../../src/server/spotify';
-import { importHistory } from '../../src/server/importer';
 import { getCoverage } from '../../src/server/analytics';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
@@ -255,100 +254,46 @@ describe('optional Spotify collection', () => {
     expect(client.status().last_success).not.toBeNull();
     expect((await client.sync()).inserted).toBe(0);
   });
-  test('sync walks back from the newest page after a stale-watermark outage', async () => {
+  test('routine sync uses the incremental after cursor and paginates returned records', async () => {
     const db = database();
     connected(db);
-    writeState(
-      db,
-      'spotify_latest',
-      String(Date.parse('2026-09-23T10:30:00Z')),
-    );
-    const newest = Array.from({ length: 50 }, (_, index) => ({
-      ...recent(
-        new Date(
-          Date.parse('2026-09-23T12:00:00Z') - index * 60000,
-        ).toISOString(),
-      ),
-      track: {
-        ...recent().track,
-        uri: `spotify:track:new-${index}`,
-      },
-    }));
-    const missed = recent('2026-09-23T10:00:00Z');
-    missed.track.uri = 'spotify:track:missed';
-    let calls = 0;
-    const client = createSpotify(db, {
-      redirectUri: base,
-      fetch: (async (url) => {
-        calls++;
-        if (calls === 1) {
-          expect(new URL(String(url)).searchParams.has('after')).toBe(false);
-          return response({
-            items: newest,
-            next: 'https://api.spotify.com/v1/me/player/recently-played?before=older',
-          });
-        }
-        return response({ items: [missed], next: null });
-      }) as typeof fetch,
-    });
-
-    expect((await client.sync()).inserted).toBe(51);
-    expect(calls).toBe(2);
-    expect(getCoverage(db).observations).toBe(51);
-    expect(client.status().possible_gap).toBeNull();
-  });
-  test('an already marked gap is backfilled with explicit before cursors', async () => {
-    const db = database();
-    connected(db);
-    importHistory(
-      db,
-      'older export',
-      [recent('2026-09-23T10:00:00Z')],
-      'recent',
-    );
-    await Bun.sleep(3);
-    const gapAt = new Date().toISOString();
-    writeState(db, 'spotify_possible_gap', gapAt);
-    importHistory(
-      db,
-      'Spotify recent activity',
-      [recent('2026-09-23T12:00:00Z')],
-      'recent',
-    );
-    writeState(
-      db,
-      'spotify_latest',
-      String(Date.parse('2026-09-23T12:00:00Z')),
-    );
+    const previous = Date.parse('2026-09-23T10:30:00Z');
+    writeState(db, 'spotify_latest', String(previous));
     const calls: URL[] = [];
     const client = createSpotify(db, {
       redirectUri: base,
       fetch: (async (url) => {
         const address = new URL(String(url));
         calls.push(address);
-        if (address.searchParams.has('before')) {
-          expect(address.searchParams.get('before')).toBe(
-            String(Date.parse('2026-09-23T12:00:00Z')),
-          );
-          return response({
-            items: [
-              recent('2026-09-23T11:00:00Z'),
-              recent('2026-09-23T10:00:00Z'),
-            ],
-            next: null,
-          });
-        }
-        return response({
-          items: [recent('2026-09-23T12:15:00Z')],
-          next: null,
-        });
+        return calls.length === 1
+          ? response({
+              items: [recent('2026-09-23T12:00:00Z')],
+              next: 'https://api.spotify.com/v1/me/player/recently-played?after=next-page',
+            })
+          : response({ items: [recent('2026-09-23T12:01:00Z')], next: null });
       }) as typeof fetch,
     });
 
     expect((await client.sync()).inserted).toBe(2);
-    expect(calls.some((url) => url.searchParams.has('before'))).toBe(true);
-    expect(client.status().possible_gap).toBeNull();
-    expect(getCoverage(db).observations).toBe(4);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].searchParams.get('after')).toBe(String(previous - 10 * 60000));
+    expect(calls[0].searchParams.get('limit')).toBe('50');
+    expect(db.query<{ outcome: string; received: number; inserted: number }, []>(
+      'SELECT outcome,received,inserted FROM spotify_sync_attempts',
+    ).get()).toEqual({ outcome: 'success', received: 2, inserted: 2 });
+  });
+  test('successful empty poll is visible without creating an import', async () => {
+    const db = database();
+    connected(db);
+    const client = createSpotify(db, {
+      redirectUri: base,
+      fetch: (async () => response({ items: [], next: null })) as typeof fetch,
+    });
+    await client.sync();
+    expect(db.query('SELECT * FROM imports').all()).toHaveLength(0);
+    expect(db.query<{ outcome: string; received: number; completed_at: string }, []>(
+      'SELECT outcome,received,completed_at FROM spotify_sync_attempts',
+    ).get()).toMatchObject({ outcome: 'empty', received: 0 });
   });
   test('a failed fetch never advances last-success or watermark', async () => {
     const db = database();
@@ -360,6 +305,9 @@ describe('optional Spotify collection', () => {
     await expect(client.sync()).rejects.toThrow('403');
     expect(client.status().last_success).toBeNull();
     expect(getCoverage(db).observations).toBe(0);
+    expect(db.query<{ outcome: string; error: string }, []>(
+      'SELECT outcome,error FROM spotify_sync_attempts',
+    ).get()).toMatchObject({ outcome: 'failed', error: expect.stringContaining('403') });
   });
   test('concurrent syncs share a single running job', async () => {
     const db = database();

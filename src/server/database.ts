@@ -72,6 +72,11 @@ export function openDatabase(
       id TEXT PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
       imported_at TEXT NOT NULL, records INTEGER NOT NULL, rejected INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS spotify_sync_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL,
+      completed_at TEXT, outcome TEXT NOT NULL CHECK(outcome IN ('running','empty','success','failed')),
+      received INTEGER NOT NULL DEFAULT 0, inserted INTEGER NOT NULL DEFAULT 0, error TEXT
+    );
     CREATE TABLE IF NOT EXISTS observations (
       id TEXT PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('extended','standard','recent')),
       content_type TEXT NOT NULL, occurred_at INTEGER NOT NULL,

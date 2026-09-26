@@ -12,6 +12,15 @@ import { PasskeyPanel } from './PasskeyPanel';
 interface ArchiveData {
   catalog?: { entities: { kind: string; count: number; images: number }[] };
   coverage: Coverage;
+  spotify_attempts: {
+    id: number;
+    started_at: string;
+    completed_at: string | null;
+    outcome: 'running' | 'empty' | 'success' | 'failed';
+    received: number;
+    inserted: number;
+    error: string | null;
+  }[];
   imports: {
     id: string;
     name: string;
@@ -325,6 +334,23 @@ export function Archive() {
           <p className="muted">
             Spotify connection has not been configured by this server’s owner.
           </p>
+        )}
+        {!!data?.spotify_attempts.length && (
+          <div className="table-scroll">
+            <h3>Recent polling attempts</h3>
+            <table>
+              <thead><tr><th>Started</th><th>Outcome</th><th>Activity</th></tr></thead>
+              <tbody>
+                {data.spotify_attempts.map((attempt) => (
+                  <tr key={attempt.id}>
+                    <td>{new Date(attempt.started_at).toLocaleString()}</td>
+                    <td>{attempt.outcome === 'empty' ? 'No new activity' : attempt.outcome}</td>
+                    <td>{attempt.outcome === 'failed' ? attempt.error : `${number(attempt.received)} returned · ${number(attempt.inserted)} new`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
       <MetadataPanel />

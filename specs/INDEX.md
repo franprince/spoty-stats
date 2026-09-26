@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-26 | [spotify-attempt-history-and-pagination](2026-09-26-spotify-attempt-history-and-pagination/spec.md) | Implemented | Record Spotify polling attempts separately from imports; improve duplicate-review pagination |
 | 2026-09-23 | [inferred-listens](2026-09-23-inferred-listens/spec.md)       | Done   | Estimate listening time, hide skips, and exclude them from statistics                                                                    |
 | 2026-09-12 | [soundtrack-video](2026-09-12-soundtrack-video/spec.md)       | Done   | Configurable period-based ranking videos, MP4 exports and artist statistics display fixes; implemented locally                           |
 | 2026-09-12 | [artist-profiles](2026-09-12-artist-profiles/spec.md)         | Done   | Resolve ambiguous artist metadata and support reversible grouping of artist entries                                                      |

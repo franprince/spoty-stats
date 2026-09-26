@@ -232,6 +232,28 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                   : 'No joined groups yet.'}
             </p>
           )}
+          {filtered.length > PAGE_SIZE && (
+            <div className="actions">
+              <button
+                disabled={currentPage === 0 || busy}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Previous groups
+              </button>
+              <span>
+                Page {currentPage + 1} of{' '}
+                {Math.ceil(filtered.length / PAGE_SIZE)}
+              </span>
+              <button
+                disabled={
+                  (currentPage + 1) * PAGE_SIZE >= filtered.length || busy
+                }
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next groups
+              </button>
+            </div>
+          )}
           <div className="group-cards">
             {shown.map((group) => (
               <article key={group.key} className="group-card">
@@ -316,28 +338,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </article>
             ))}
           </div>
-          {filtered.length > PAGE_SIZE && (
-            <div className="actions">
-              <button
-                disabled={currentPage === 0 || busy}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                Previous groups
-              </button>
-              <span>
-                Page {currentPage + 1} of{' '}
-                {Math.ceil(filtered.length / PAGE_SIZE)}
-              </span>
-              <button
-                disabled={
-                  (currentPage + 1) * PAGE_SIZE >= filtered.length || busy
-                }
-                onClick={() => setPage(currentPage + 1)}
-              >
-                Next groups
-              </button>
-            </div>
-          )}
+
         </>
       )}
     </section>

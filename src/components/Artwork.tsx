@@ -70,9 +70,9 @@ export function SpotifyLink({
       href={`https://open.spotify.com/${path}`}
       target="_blank"
       rel="noreferrer"
+      aria-label="Open Spotify"
     >
-      Open <img src="/spotify-logo.svg" alt="Spotify" width="70" />{' '}
-      <span aria-hidden="true">↗</span>
+      Open on Spotify <span aria-hidden="true">↗</span>
     </a>
   );
 }

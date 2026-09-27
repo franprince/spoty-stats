@@ -1,0 +1,51 @@
+import type { Database } from 'bun:sqlite';
+import { getCoverage } from '../analytics';
+import { catalogStats } from '../catalog';
+import { exportBackup, importHistory } from '../importer';
+import type { createSpotify } from '../spotify';
+import { json } from './response';
+
+export async function routeArchive(
+  req: Request,
+  url: URL,
+  db: Database,
+  spotify: ReturnType<typeof createSpotify>,
+): Promise<Response | null> {
+  const path = url.pathname;
+  if (path === '/api/archive' && req.method === 'GET')
+    return json({
+      coverage: getCoverage(db),
+      imports: db
+        .query('SELECT * FROM imports ORDER BY imported_at DESC,id DESC')
+        .all(),
+      spotify_attempts: db
+        .query('SELECT * FROM spotify_sync_attempts ORDER BY id DESC LIMIT 20')
+        .all(),
+      spotify: spotify.status(),
+      catalog: catalogStats(db),
+    });
+  if (path === '/api/import' && req.method === 'POST') {
+    const body = (await req.json()) as { name?: unknown; data?: unknown };
+    if (typeof body.name !== 'string')
+      throw new Error('A filename is required.');
+    return json(importHistory(db, body.name, body.data));
+  }
+  if (path === '/api/export' && req.method === 'GET')
+    return json(exportBackup(db), 200, {
+      'Content-Disposition': 'attachment; filename="spoty-stats-archive.json"',
+    });
+  if (path === '/api/review' && req.method === 'GET')
+    return json({
+      ambiguous: db
+        .query(
+          `SELECT o.title,o.artist,o.occurred_at,o.ms_played,r.reason FROM reconciliation r JOIN observations o ON r.observation_id=o.id WHERE r.status='review' ORDER BY o.occurred_at DESC LIMIT 100`,
+        )
+        .all(),
+      rejected: db
+        .query(
+          'SELECT i.name,r.row_number,r.reason FROM rejected_records r JOIN imports i ON i.id=r.import_id LIMIT 100',
+        )
+        .all(),
+    });
+  return null;
+}

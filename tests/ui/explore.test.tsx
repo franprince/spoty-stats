@@ -1,0 +1,178 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { Report } from '../../src/shared/types';
+import { Explore } from '../../src/components/Explore';
+
+const report = {
+  coverage: {
+    first: '2025-01-01T00:00:00.000Z',
+    last: '2026-06-01T00:00:00.000Z',
+    revision: 1,
+  },
+  filters: {
+    timezone: 'UTC',
+    range: 'all',
+    anchor: 'latest',
+    from: '',
+    to: '',
+    content: 'music',
+    minimum_ms: 0,
+  },
+  summary: { events: 1 },
+} as Report;
+
+function mount() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Explore
+        report={report}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      />
+    </QueryClientProvider>,
+  );
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('compares editable local date ranges and explains measured time', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      requests.push(input);
+      return new Response(
+        JSON.stringify({
+          earlier: {
+            from: '2025-01-01',
+            to: '2025-12-31',
+            events: 2,
+            measured_ms: 120000,
+            measured_events: 1,
+            active_days: 1,
+          },
+          later: {
+            from: '2026-01-01',
+            to: '2026-06-01',
+            events: 3,
+            measured_ms: 0,
+            measured_events: 0,
+            active_days: 2,
+          },
+          leaders: [
+            {
+              key: 'artist',
+              name: 'Artist',
+              earlier: 2,
+              later: 3,
+              change: 1,
+              earlier_rank: 1,
+              later_rank: 1,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }),
+  );
+  mount();
+  expect(
+    await screen.findByText('Artists that changed most'),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText(/measured hours/i).length).toBeGreaterThan(0);
+  fireEvent.change(screen.getAllByLabelText('From')[1], {
+    target: { value: '2026-03-01' },
+  });
+  await waitFor(() =>
+    expect(requests.some((url) => url.includes('later_from=2026-03-01'))).toBe(
+      true,
+    ),
+  );
+});
+
+it('opens chapters, saves a private note and shows the saved period', async () => {
+  const calls: { url: string; method: string }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      calls.push({ url: input, method: init?.method ?? 'GET' });
+      const value = input.startsWith('/api/explore/compare')
+        ? { earlier: {}, later: {}, leaders: [] }
+        : input === '/api/chapters' && init?.method === 'POST'
+          ? {
+              id: '00000000-0000-4000-8000-000000000001',
+              title: 'New city',
+              note: 'Private memory',
+              from_day: '2026-01-01',
+              to_day: '2026-02-01',
+              created_at: '2026-01-01T00:00:00.000Z',
+              updated_at: '2026-01-01T00:00:00.000Z',
+            }
+          : input === '/api/chapters'
+            ? {
+                chapters: calls.some((call) => call.method === 'POST')
+                  ? [
+                      {
+                        id: '00000000-0000-4000-8000-000000000001',
+                        title: 'New city',
+                        note: 'Private memory',
+                        from_day: '2026-01-01',
+                        to_day: '2026-02-01',
+                        created_at: '2026-01-01T00:00:00.000Z',
+                        updated_at: '2026-01-01T00:00:00.000Z',
+                      },
+                    ]
+                  : [],
+              }
+            : {
+                ...report,
+                summary: { events: 1, measured_ms: 120000 },
+                artists: [{ name: 'Artist' }],
+              };
+      return new Response(JSON.stringify(value), { status: 200 });
+    }),
+  );
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Life chapters' }));
+  expect(await screen.findByText(/No chapters yet/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Chapter name'), {
+    target: { value: 'New city' },
+  });
+  fireEvent.change(screen.getByLabelText('Private note'), {
+    target: { value: 'Private memory' },
+  });
+  fireEvent.change(screen.getByLabelText('From'), {
+    target: { value: '2026-01-01' },
+  });
+  fireEvent.change(screen.getByLabelText('Through'), {
+    target: { value: '2026-02-01' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+  expect(await screen.findByText('Private memory')).toBeInTheDocument();
+  expect(
+    calls.some(
+      (call) => call.url === '/api/chapters' && call.method === 'POST',
+    ),
+  ).toBe(true);
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes('from=2026-01-01') &&
+          call.url.includes('to=2026-02-01'),
+      ),
+    ).toBe(true),
+  );
+});

@@ -5,18 +5,23 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 ## Modules
 
 - `src/server/database.ts`: independent v2 schema, protected database paths, revision state.
-- `src/server/importer.ts`: source parsers, transactional ingestion, source preservation, cross-source reconciliation, folder import, portable backup/restore.
+- `src/server/importer.ts`: stable importer API assembled from `src/server/importer/` modules for source parsing, transactional ingestion, reconciliation, folder import and portable backup/restore.
 - `scripts/update_history.py`: Python standard-library wrapper around the Bun import CLI; optional sequential folder polling, file size/mtime change detection, explicit paths and failure reporting. Record parsing and database writes remain in the application importer.
 - `scripts/systemd/*`: optional host-level user service templates and Python renderer. Installation resolves checkout/Bun paths and preserves previous units as backups. The history wrapper retains `DB_PATH`/dotenv configuration unless explicitly overridden by `SPOTY_STATS_DB_PATH`.
 - `scripts/sync_spotify_history.ts`: authenticated HTTP client for the running server's sync endpoint. It signs in, requests sync and logs out; it never opens SQLite or creates another Spotify client. Host/Origin headers use `PUBLIC_URL`; transport defaults to loopback and rejects redirects.
-- `src/server/analytics.ts`: common filter validation, IANA calendar conversion, local reports/history, revision/timezone/filter/day cache.
-- `src/server/catalog.ts`: read-only legacy metadata recovery, URL validation, exact-ID/unique-name display matching, catalog backups and independent cache revision.
+- `src/server/analytics.ts`: stable analytics API assembled from `src/server/analytics/` modules for filter validation, IANA calendar conversion, reports, details, history and revision-aware caching.
+- `src/server/explore.ts`: stable exploration API assembled from focused calculations in `src/server/explore/` (era comparisons, rediscovery, coverage, journeys and context). `src/server/chapters.ts` stores owner-authored chapters.
+- `src/server/catalog.ts`: stable catalog API assembled from `src/server/catalog/` modules for read-only legacy recovery, validation, exact-ID/unique-name display matching, artwork overrides, associations and independent cache revision.
 - `src/server/metadata.ts`: exact-ID oEmbed/catalog completion, persistent deduplicated jobs, leases, budgets, backoff, negative caching and explicit quota/access pauses.
-- `src/server/spotify.ts`: optional PKCE connection and single-flight collection, refresh, bounded requests/pagination and persistent cooldown.
-- `src/server/http.ts`: password sessions, host/origin validation and protected archive API.
+- `src/server/spotify.ts`: stable optional Spotify API assembled from `src/server/spotify/` modules for PKCE, token refresh, serialized requests, catalog lookups, single-flight collection and persistent cooldown.
+- `src/server/auth.ts`: session and passkey API composed from `src/server/auth/` modules for password checks, cookies, origin policy and bounded WebAuthn ceremonies.
+- `src/server/http.ts`: host/origin validation, mutation coordination and protected API dispatch. Feature handlers in `src/server/routes/` serve reports, Explore, archive, metadata and Spotify after those shared checks.
 - `src/server/index.ts`: configuration, CLI entry point, static serving and scheduler lifecycle.
 - `src/shared/types.ts`: evidence-aware data contracts.
-- `src/components/`: overview, rankings, searchable activity and data management.
+- `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/FilterBar.tsx` owns report filter controls.
+- `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts`. `src/components/Explore.tsx` only selects the active section.
+- `src/components/insights/` and `src/components/pattern-lab/`: focused pattern panels selected by `Insights.tsx` and `PatternLab.tsx`.
+- `src/components/archive/`: archive data/actions hook and focused panels composed by `Archive.tsx`. Other components cover overview, rankings and searchable activity.
 
 ## Storage
 
@@ -24,11 +29,13 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 
 The default path is `data/listening.db`. Legacy databases are never migrated in place. The schema deliberately has no timestamp-only primary key or five-minute deduplication rule. No statistic depends on a successful metadata request.
 
-`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. New portable backups use version 4; v2/v3 imports remain supported. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
+`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. Complete portable backups now use version 7 and carry life chapters; versions 2 through 6 remain readable. Selective backups remain version 6 and omit chapter notes. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
 
 ## APIs
 
 GET `/api/session`, POST `/api/session`, DELETE `/api/session`; GET `/api/report`, `/api/history`, `/api/entity`, `/api/archive`, `/api/review`, `/api/export`; POST `/api/import`; POST `/api/spotify/connect`, `/api/spotify/sync`, `/api/spotify/disconnect`; GET `/api/spotify/callback`. `/api/health` is public. All other archive routes require a local session when APP_PASSWORD is configured. `/api/entity` takes the common report filters plus `kind` and `key`, and aggregates full matching history before limiting detail lists. No reset or harvesting routes exist.
+
+GET `/api/explore/compare`, `/api/explore/rediscovery`, `/api/explore/coverage`, `/api/explore/journeys`, `/api/explore/context` provide local exploration. GET/POST/DELETE `/api/chapters` manage owner-authored notes under the same session and origin protections as other archive mutations.
 
 ## Verification
 
@@ -37,4 +44,4 @@ Metadata routes: GET `/api/metadata`; POST `/api/metadata/resolve`, `/api/metada
 Active tests are under `tests/server` (Bun, SQLite and mocked HTTP) and `tests/ui` (Vitest/jsdom). Legacy source is excluded from lint, build and default test discovery. Database protections reject non-temporary persistent paths in test mode. See the feature's tasks for current verification results.
 
 
-`catalog_associations` stores owner-selected track IDs by normalized source title and artist, with selection time. `POST/DELETE /api/metadata/association` validates candidates and shares existing HTTP protection. Entity responses expose matching local candidates and the current association only for name-only music. Associations override ambiguous name lookups, never explicit Spotify URIs, and increment only catalog revision. V4 backups retain associations; restoration validates targets transactionally and keeps existing selections on conflict.
+`catalog_associations` stores owner-selected track IDs by normalized source title and artist, with selection time. `POST/DELETE /api/metadata/association` validates candidates and shares existing HTTP protection. Entity responses expose matching local candidates and the current association only for name-only music. Associations override ambiguous name lookups, never explicit Spotify URIs, and increment only catalog revision. Version 4 and later backups retain associations; restoration validates targets transactionally and keeps existing selections on conflict.

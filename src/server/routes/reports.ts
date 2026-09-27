@@ -1,0 +1,156 @@
+import type { CatalogKind, TrackGroupSet } from '../../shared/types';
+import { parseFilters, type createAnalytics } from '../analytics';
+import type { createCatalog } from '../catalog';
+import type { createArtists } from '../artists';
+import type { createTrackGroups } from '../track-groups';
+import { json } from './response';
+
+type Services = {
+  analytics: ReturnType<typeof createAnalytics>;
+  catalog: ReturnType<typeof createCatalog>;
+  artists: ReturnType<typeof createArtists>;
+  trackGroups: ReturnType<typeof createTrackGroups>;
+  decorateGroup: (group: TrackGroupSet) => TrackGroupSet;
+};
+
+export function routeReports(
+  req: Request,
+  url: URL,
+  services: Services,
+): Response | null {
+  const { analytics, catalog, artists, trackGroups, decorateGroup } = services;
+  const path = url.pathname;
+  if (path === '/api/report' && req.method === 'GET') {
+    const report = analytics.report(parseFilters(url.searchParams));
+    return json({
+      ...report,
+      tracks: catalog.decorate('track', report.tracks),
+      artists: report.artists.map((item) => ({
+        ...item,
+        artist_names:
+          item.music_artist && artists.has(item.key)
+            ? (() => {
+                const config = artists.configuration(item.key);
+                return config.group
+                  ? config.members.map((member) => member.name)
+                  : undefined;
+              })()
+            : undefined,
+        catalog:
+          item.music_artist && artists.has(item.key)
+            ? artists.find(item.key)
+            : catalog.find('artist', item.name, item.artist),
+      })),
+      albums: catalog.decorate('album', report.albums),
+    });
+  }
+  if (path === '/api/entity' && req.method === 'GET') {
+    const kind = url.searchParams.get('kind') || '';
+    if (!['track', 'artist', 'album'].includes(kind))
+      throw new Error('Invalid entity kind.');
+    const detail = analytics.details(
+      parseFilters(url.searchParams),
+      kind as CatalogKind,
+      url.searchParams.get('key') || '',
+    );
+    if (!detail)
+      return json(
+        { error: 'No events for this entity in the selected period.' },
+        404,
+      );
+    const artistConfig =
+      detail.kind === 'artist' && detail.music_artist && artists.has(detail.key)
+        ? artists.configuration(detail.key)
+        : null;
+    return json({
+      ...detail,
+      artist_config: artistConfig,
+      grouping:
+        detail.kind === 'track'
+          ? (() => {
+              const group = trackGroups
+                .review()
+                .groups.find((group) => group.key === detail.key);
+              return group ? decorateGroup(group) : null;
+            })()
+          : null,
+      catalog: artistConfig
+        ? artists.find(detail.key)
+        : catalog.find(
+            detail.kind,
+            detail.name,
+            detail.artist,
+            detail.kind === 'track' ? detail.key : null,
+          ),
+      candidates:
+        detail.kind === 'track' && detail.key.startsWith('local:music:')
+          ? catalog.candidates(detail.name, detail.artist)
+          : [],
+      association:
+        detail.kind === 'track' && detail.key.startsWith('local:music:')
+          ? catalog.association(detail.name, detail.artist)
+          : null,
+      tracks: catalog.decorate('track', detail.tracks),
+      albums: catalog.decorate('album', detail.albums),
+    });
+  }
+  if (path === '/api/history' && req.method === 'GET') {
+    const offset = Number(url.searchParams.get('offset') || 0);
+    const limit = Number(url.searchParams.get('limit') || 50);
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 200
+    )
+      throw new Error('Invalid pagination.');
+    const history = analytics.history(
+      parseFilters(url.searchParams),
+      offset,
+      limit,
+      url.searchParams.get('search') || '',
+    );
+    return json({
+      ...history,
+      items: history.items.map((row) => {
+        const { neighbor_interval_ms, ...observation } = row;
+        const trackCatalog =
+          row.content_type === 'music'
+            ? catalog.find('track', row.title, row.artist, row.uri)
+            : null;
+        const trackDuration =
+          row.track_duration_ms ?? trackCatalog?.duration_ms ?? null;
+        let activity_listen_ms: number | null = null;
+        let activity_time_source:
+          'measured' | 'estimated' | 'track-duration' | 'unknown' = 'unknown';
+        if (row.ms_played !== null) {
+          activity_listen_ms = row.ms_played;
+          activity_time_source = 'measured';
+        } else if (
+          row.content_type === 'music' &&
+          trackDuration !== null &&
+          trackDuration > 0 &&
+          neighbor_interval_ms !== null
+        ) {
+          activity_listen_ms = Math.min(neighbor_interval_ms, trackDuration);
+          activity_time_source = 'estimated';
+        } else if (
+          row.source === 'recent' &&
+          row.content_type === 'music' &&
+          trackDuration !== null
+        ) {
+          activity_listen_ms = trackDuration;
+          activity_time_source = 'track-duration';
+        }
+        return {
+          ...observation,
+          catalog: trackCatalog,
+          activity_listen_ms,
+          activity_time_source,
+        };
+      }),
+    });
+  }
+  return null;
+}

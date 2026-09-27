@@ -1,0 +1,194 @@
+import type { Database } from 'bun:sqlite';
+import type { ContentType, Observation, Source } from '../../shared/types';
+import { hash, normalize, object, str } from './values';
+
+function duration(value: unknown, required = true): number | null {
+  if (value == null && !required) return null;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new Error('Listening duration must be a non-negative integer.');
+  return value;
+}
+function parseTime(value: unknown, standard: boolean) {
+  if (typeof value !== 'string') throw new Error('Missing timestamp.');
+  const pattern = standard
+    ? /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
+    : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+  if (!pattern.test(value))
+    throw new Error('Timestamp must be UTC in the source export format.');
+  const iso = standard ? value.replace(' ', 'T') + ':00Z' : value;
+  const ms = Date.parse(iso);
+  if (
+    !Number.isFinite(ms) ||
+    new Date(ms).toISOString().slice(0, 16) !== iso.slice(0, 16)
+  )
+    throw new Error('Invalid timestamp.');
+  return ms;
+}
+
+/** Normalization adds fields without changing the raw source record. */
+export function parseObservation(
+  value: unknown,
+  source: Source,
+  occurrence = 0,
+): Observation {
+  if (!object(value)) throw new Error('Record must be an object.');
+  const row = value;
+  const standard = source === 'standard';
+  const recent = source === 'recent';
+  let content: ContentType = 'unknown';
+  let title: string | null = null;
+  let artist: string | null = null;
+  let album: string | null = null;
+  let uri: string | null = null;
+  let trackDuration: number | null = null;
+  if (recent) {
+    const track = row.track;
+    if (!object(track)) throw new Error('Missing recently played track.');
+    title = str(track.name);
+    const artists = Array.isArray(track.artists)
+      ? track.artists.filter(object)
+      : [];
+    artist = str(artists[0]?.name);
+    album = object(track.album) ? str(track.album.name) : null;
+    uri = str(track.uri);
+    trackDuration = duration(track.duration_ms, false);
+    content = 'music';
+  } else if (standard) {
+    content = str(row.trackName)
+      ? 'music'
+      : str(row.episodeName)
+        ? 'podcast'
+        : 'unknown';
+    title = str(row.trackName) || str(row.episodeName);
+    artist = str(row.artistName) || str(row.podcastName);
+  } else {
+    content = str(row.master_metadata_track_name)
+      ? 'music'
+      : str(row.episode_name)
+        ? 'podcast'
+        : str(row.audiobook_title)
+          ? 'audiobook'
+          : 'unknown';
+    title =
+      str(row.master_metadata_track_name) ||
+      str(row.episode_name) ||
+      str(row.audiobook_chapter_title) ||
+      str(row.audiobook_title);
+    artist =
+      str(row.master_metadata_album_artist_name) ||
+      str(row.episode_show_name) ||
+      str(row.audiobook_title);
+    album = str(row.master_metadata_album_album_name);
+    uri =
+      str(row.spotify_track_uri) ||
+      str(row.spotify_episode_uri) ||
+      str(row.audiobook_chapter_uri);
+  }
+  title ??= 'Unidentified item';
+  artist ??= 'Unidentified artist';
+  const occurred = parseTime(
+    recent ? row.played_at : standard ? row.endTime : row.ts,
+    standard,
+  );
+  const played = recent
+    ? null
+    : duration(standard ? row.msPlayed : row.ms_played);
+  const identityKey = hash(
+    JSON.stringify([
+      content,
+      normalize(artist),
+      normalize(title),
+      Math.floor(occurred / 60000),
+    ]),
+  );
+  const matchKey = hash(JSON.stringify([identityKey, played]));
+  const skipped =
+    !standard && !recent && typeof row.skipped === 'boolean'
+      ? Number(row.skipped)
+      : null;
+  const reason = !standard && !recent ? str(row.reason_end) : null;
+  const core = [
+    source,
+    occurred,
+    content,
+    title,
+    artist,
+    album,
+    uri,
+    played,
+    skipped,
+    reason,
+    occurrence,
+  ];
+  return {
+    id: hash(JSON.stringify(core)),
+    source,
+    content_type: content,
+    occurred_at: occurred,
+    timestamp_kind: recent ? 'reported' : 'end',
+    precision: standard ? 'minute' : recent ? 'millisecond' : 'second',
+    title,
+    artist,
+    album,
+    uri,
+    ms_played: played,
+    track_duration_ms: trackDuration,
+    skipped,
+    reason_end: reason,
+    match_key: matchKey,
+    identity_key: identityKey,
+    occurrence,
+    raw_json: JSON.stringify(row),
+  };
+}
+
+const columns = [
+  'id',
+  'source',
+  'content_type',
+  'occurred_at',
+  'timestamp_kind',
+  'precision',
+  'title',
+  'artist',
+  'album',
+  'uri',
+  'ms_played',
+  'track_duration_ms',
+  'skipped',
+  'reason_end',
+  'match_key',
+  'identity_key',
+  'occurrence',
+  'raw_json',
+] as const;
+export function insertObservation(db: Database, row: Observation): number {
+  const inserted = db
+    .query(
+      `INSERT OR IGNORE INTO observations (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')}) RETURNING id`,
+    )
+    .get(...columns.map((k) => row[k]));
+  // Bun's changes count includes trigger writes; only count the observation.
+  return inserted ? 1 : 0;
+}
+export function detectSource(rows: unknown[]): Source {
+  const first = rows.find(
+    (row) =>
+      object(row) &&
+      (('ts' in row && 'ms_played' in row) ||
+        ('endTime' in row && 'msPlayed' in row) ||
+        ('played_at' in row && 'track' in row)),
+  );
+  if (!first)
+    throw new Error(
+      'No history records found. Select a Spotify streaming-history JSON file.',
+    );
+  if (object(first) && 'ts' in first && 'ms_played' in first) return 'extended';
+  if (object(first) && 'endTime' in first && 'msPlayed' in first)
+    return 'standard';
+  if (object(first) && 'played_at' in first && 'track' in first)
+    return 'recent';
+  throw new Error(
+    'Unsupported history format. Account, payment, library and playlist files are not listening history.',
+  );
+}

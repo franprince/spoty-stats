@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Organize Explore, Insights, Pattern Lab and Archive into focused UI modules; move sign-in and report filters out of the application shell. Split analytics, catalog, importer, authentication, Spotify and protected HTTP routes by responsibility while preserving their public APIs and behavior.
+
+- Add Explore with era comparisons, private life chapters, a rediscovery queue, a coverage calendar, artist journeys and extended-export context. Preserve chapters in version 7 full backups while keeping selective exports focused on listening records.
+
 - Fix Paper video contrast: isolate the title from the dashboard theme, strengthen chart/accent colors and use an opaque intro background.
 
 - Add configurable listening-history race videos in Insights, with independent date bounds, rolling/yearly/cumulative rankings, preview and private background MP4 exports. Bundle the renderer, fonts and browser in the production image.

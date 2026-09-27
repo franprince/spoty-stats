@@ -1,0 +1,225 @@
+import type { Database } from 'bun:sqlite';
+import type { ImportProgress } from '../../shared/import-jobs';
+import type { ImportResult, Source } from '../../shared/types';
+import { exportTrackGroups, restoreTrackGroups } from '../track-groups';
+import { exportArtistSettings, restoreArtistSettings } from '../artists';
+import { listChapters, restoreChapters } from '../chapters';
+import {
+  exportCatalog,
+  restoreCatalog,
+  exportAssociations,
+  restoreAssociations,
+} from '../catalog';
+import { insertObservation, parseObservation } from './observations';
+import { reconcile } from './reconciliation';
+import { object, type Row } from './values';
+
+export function exportBackup(db: Database) {
+  // A background importer can commit between SELECTs; pin one read snapshot.
+  return db.transaction(() => ({
+    format: 'spoty-stats-archive',
+    version: 7,
+    ...exportArtistSettings(db),
+    chapters: listChapters(db),
+    track_groups: exportTrackGroups(db),
+    exported_at: new Date().toISOString(),
+    catalog: exportCatalog(db),
+    associations: exportAssociations(db),
+    imports: db.query('SELECT * FROM imports ORDER BY id').all(),
+    observations: db.query('SELECT * FROM observations ORDER BY id').all(),
+    import_observations: db
+      .query(
+        'SELECT * FROM import_observations ORDER BY import_id,observation_id',
+      )
+      .all(),
+    rejected_records: db
+      .query('SELECT * FROM rejected_records ORDER BY import_id,row_number')
+      .all(),
+    // Omit repeated raw JSON in backups; a null references the identical observation raw JSON.
+    source_records: db
+      .query(
+        `SELECT s.import_id,s.row_number,s.observation_id,
+      CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
+      FROM source_records s LEFT JOIN observations o ON s.observation_id=o.id
+      ORDER BY s.import_id,s.row_number`,
+      )
+      .all(),
+  }))();
+}
+
+export function restoreBackup(
+  db: Database,
+  name: string,
+  input: Row,
+  onProgress?: (progress: ImportProgress) => void,
+): ImportResult {
+  if (
+    ![2, 3, 4, 5, 6, 7].includes(Number(input.version)) ||
+    (Number(input.version) >= 5 && !Array.isArray(input.track_groups)) ||
+    (Number(input.version) >= 6 &&
+      (!Array.isArray(input.artist_groups) ||
+        !Array.isArray(input.artist_profiles))) ||
+    (Number(input.version) >= 7 && !Array.isArray(input.chapters)) ||
+    !Array.isArray(input.observations) ||
+    !Array.isArray(input.imports) ||
+    !Array.isArray(input.import_observations) ||
+    !Array.isArray(input.rejected_records) ||
+    !Array.isArray(input.source_records)
+  ) {
+    throw new Error('Unsupported or incomplete archive backup.');
+  }
+  const observations = input.observations;
+  const manifests = input.imports;
+  const links = input.import_observations;
+  const rejects = input.rejected_records;
+  const sourceRecords = input.source_records;
+  const total =
+    observations.length +
+    manifests.length +
+    links.length +
+    rejects.length +
+    sourceRecords.length;
+  let processed = 0;
+  const progress = () => {
+    if (processed++ % 250 === 0)
+      onProgress?.({ stage: 'importing', processed: processed - 1, total });
+  };
+  onProgress?.({ stage: 'validating', processed: 0, total });
+  return db.transaction(() => {
+    for (const row of manifests) {
+      progress();
+      if (
+        !object(row) ||
+        typeof row.id !== 'string' ||
+        typeof row.name !== 'string' ||
+        typeof row.source !== 'string' ||
+        typeof row.imported_at !== 'string' ||
+        !Number.isSafeInteger(row.records) ||
+        !Number.isSafeInteger(row.rejected)
+      )
+        throw new Error('Invalid import manifest.');
+      db.query('INSERT OR IGNORE INTO imports VALUES (?,?,?,?,?,?)').run(
+        row.id,
+        row.name,
+        row.source,
+        row.imported_at,
+        row.records as number,
+        row.rejected as number,
+      );
+    }
+    let inserted = 0;
+    for (const value of observations) {
+      progress();
+      if (
+        !object(value) ||
+        !['extended', 'standard', 'recent'].includes(String(value.source)) ||
+        typeof value.raw_json !== 'string' ||
+        !Number.isSafeInteger(value.occurrence) ||
+        Number(value.occurrence) < 0
+      )
+        throw new Error('Invalid backup observation.');
+      const parsed = parseObservation(
+        JSON.parse(value.raw_json),
+        value.source as Source,
+        value.occurrence as number,
+      );
+      if (parsed.id !== value.id)
+        throw new Error(
+          'Backup observation identity does not match its raw record.',
+        );
+      inserted += insertObservation(db, parsed);
+    }
+    for (const row of links) {
+      progress();
+      if (
+        !object(row) ||
+        typeof row.import_id !== 'string' ||
+        typeof row.observation_id !== 'string'
+      )
+        throw new Error('Invalid source link.');
+      db.query('INSERT OR IGNORE INTO import_observations VALUES (?,?)').run(
+        row.import_id,
+        row.observation_id,
+      );
+    }
+    for (const row of rejects) {
+      progress();
+      if (
+        !object(row) ||
+        typeof row.import_id !== 'string' ||
+        typeof row.raw_json !== 'string' ||
+        typeof row.reason !== 'string' ||
+        !Number.isSafeInteger(row.row_number)
+      )
+        throw new Error('Invalid rejected record.');
+      db.query('INSERT OR IGNORE INTO rejected_records VALUES (?,?,?,?)').run(
+        row.import_id,
+        row.row_number as number,
+        row.reason,
+        row.raw_json,
+      );
+    }
+    for (const row of sourceRecords) {
+      progress();
+      if (
+        !object(row) ||
+        typeof row.import_id !== 'string' ||
+        (row.raw_json !== null && typeof row.raw_json !== 'string') ||
+        !Number.isSafeInteger(row.row_number) ||
+        (row.observation_id !== null && typeof row.observation_id !== 'string')
+      )
+        throw new Error('Invalid raw source record.');
+      const raw =
+        row.raw_json ??
+        db
+          .query<{ raw_json: string }, [string]>(
+            'SELECT raw_json FROM observations WHERE id=?',
+          )
+          .get(String(row.observation_id))?.raw_json;
+      if (typeof raw !== 'string')
+        throw new Error('Missing raw source record reference.');
+      db.query('INSERT OR IGNORE INTO source_records VALUES (?,?,?,?)').run(
+        row.import_id,
+        row.row_number as number,
+        row.observation_id as string | null,
+        raw,
+      );
+    }
+    const catalogInserted =
+      input.catalog !== undefined ? restoreCatalog(db, input.catalog) : 0;
+    const associationsInserted =
+      input.associations !== undefined
+        ? restoreAssociations(db, input.associations)
+        : 0;
+    const groupsInserted =
+      input.track_groups !== undefined
+        ? restoreTrackGroups(db, input.track_groups)
+        : 0;
+    const artistSettingsInserted = restoreArtistSettings(
+      db,
+      input.artist_groups ?? [],
+      input.artist_profiles ?? [],
+    );
+    const chaptersInserted = restoreChapters(
+      db,
+      Number(input.version) >= 7 ? input.chapters : [],
+    );
+    onProgress?.({ stage: 'reconciling', processed: total, total });
+    reconcile(db);
+    return {
+      name,
+      source: 'backup' as const,
+      records: observations.length,
+      inserted,
+      catalog_inserted: catalogInserted,
+      rejected: rejects.length,
+      already_imported:
+        inserted === 0 &&
+        catalogInserted === 0 &&
+        associationsInserted === 0 &&
+        groupsInserted === 0 &&
+        artistSettingsInserted === 0 &&
+        chaptersInserted === 0,
+    };
+  })();
+}

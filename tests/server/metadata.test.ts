@@ -163,7 +163,7 @@ test('richer fields replace legacy gaps without erasing good values; manual artw
   ingestSpotifyCatalog(d, 'track', track);
   expect(displayCatalog(getCatalog(d, 'track', id)!).image).toBe(image2);
   const backup = exportBackup(d);
-  expect(backup.version).toBe(6);
+  expect(backup.version).toBe(7);
   const restored = db();
   importHistory(restored, 'backup.json', backup);
   expect(getCatalog(restored, 'track', id)).toEqual(getCatalog(d, 'track', id));

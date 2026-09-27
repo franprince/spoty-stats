@@ -216,7 +216,14 @@ export function createApp(db: Database, options: Options) {
         decorateGroup,
       });
       if (reportsResponse) return reportsResponse;
-      const exploreResponse = await routeExplore(req, url, db, explore);
+      const exploreResponse = await routeExplore(
+        req,
+        url,
+        db,
+        explore,
+        catalog,
+        artists,
+      );
       if (exploreResponse) return exploreResponse;
       if (path === '/api/track-groups' && req.method === 'GET') {
         const review = trackGroups.review();

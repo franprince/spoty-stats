@@ -9,6 +9,7 @@ import {
 } from '../../src/server/chapters';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
+import { mergeCatalog } from '../../src/server/catalog';
 
 const ext = (
   ts: string,
@@ -50,6 +51,14 @@ test('era comparisons, rediscovery, journeys and coverage follow effective event
     expect(comparison.later.events).toBe(2);
     expect(comparison.earlier.measured_ms).toBe(360000);
     expect(comparison.later.measured_ms).toBe(100000);
+    expect(comparison.relationship).toEqual({
+      earlier_artists: 1,
+      later_artists: 1,
+      shared_artists: 0,
+      new_artists: 1,
+      past_artists: 1,
+      overlap_percent: 0,
+    });
     expect(
       comparison.leaders.find((item) => item.name === 'Alpha')?.change,
     ).toBe(-3);
@@ -67,6 +76,77 @@ test('era comparisons, rediscovery, journeys and coverage follow effective event
     expect(
       coverage.days.find((item) => item.day === '2025-01-04')?.sources.extended,
     ).toBe(1);
+  } finally {
+    db.close();
+  }
+});
+
+test('Explore responses use saved artwork and link an artist across sections', async () => {
+  const db = openDatabase(':memory:');
+  const trackId = 'A'.repeat(22);
+  const artistId = 'B'.repeat(22);
+  try {
+    importHistory(db, 'history.json', [
+      ext('2025-01-01T10:00:00Z', 'Old song', 'Alpha', {
+        spotify_track_uri: `spotify:track:${trackId}`,
+      }),
+      ext('2025-01-02T10:00:00Z', 'Old song', 'Alpha', {
+        spotify_track_uri: `spotify:track:${trackId}`,
+      }),
+      ext('2025-01-03T10:00:00Z', 'Old song', 'Alpha', {
+        spotify_track_uri: `spotify:track:${trackId}`,
+      }),
+      ext('2025-06-01T10:00:00Z', 'New song', 'Beta'),
+    ]);
+    mergeCatalog(
+      db,
+      'track',
+      trackId,
+      {
+        name: 'Old song',
+        artist: 'Alpha',
+        image: 'https://i.scdn.co/image/cover',
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      artistId,
+      {
+        name: 'Alpha',
+        artist: 'Alpha',
+        image: 'https://i.scdn.co/image/portrait',
+      },
+      'spotify-api',
+    );
+    const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+    const base = 'http://127.0.0.1:3005/api/explore/';
+    const comparison = await (
+      await app.handle(
+        new Request(
+          base +
+            'compare?earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-06-01&later_to=2025-06-30',
+        ),
+      )
+    ).json();
+    expect(
+      comparison.leaders.find((item: { key: string }) => item.key === 'alpha')
+        .catalog.image,
+    ).toBe('https://i.scdn.co/image/portrait');
+    const rediscovery = await (
+      await app.handle(new Request(base + 'rediscovery'))
+    ).json();
+    expect(rediscovery.items[0]).toMatchObject({
+      artist_key: 'alpha',
+      catalog: { image: 'https://i.scdn.co/image/cover' },
+    });
+    const journeys = await (
+      await app.handle(new Request(base + 'journeys?key=alpha'))
+    ).json();
+    expect(journeys.journey.catalog.image).toBe(
+      'https://i.scdn.co/image/portrait',
+    );
   } finally {
     db.close();
   }

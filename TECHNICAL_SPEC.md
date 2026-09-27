@@ -19,7 +19,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 - `src/server/index.ts`: configuration, CLI entry point, static serving and scheduler lifecycle.
 - `src/shared/types.ts`: evidence-aware data contracts.
 - `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/FilterBar.tsx` owns report filter controls.
-- `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts`. `src/components/Explore.tsx` only selects the active section.
+- `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts` and explicit saved-artwork lookup in `ArtworkLookup.tsx`. `src/components/Explore.tsx` selects the active section and carries artist journey navigation between sections.
 - `src/components/insights/` and `src/components/pattern-lab/`: focused pattern panels selected by `Insights.tsx` and `PatternLab.tsx`.
 - `src/components/archive/`: archive data/actions hook and focused panels composed by `Archive.tsx`. Other components cover overview, rankings and searchable activity.
 
@@ -42,6 +42,5 @@ GET `/api/explore/compare`, `/api/explore/rediscovery`, `/api/explore/coverage`,
 Metadata routes: GET `/api/metadata`; POST `/api/metadata/resolve`, `/api/metadata/backlog`, `/api/metadata/settings`; POST/DELETE `/api/metadata/artwork`; POST `/api/spotify/polling`. They use the same local-session and mutation-origin protections as archive routes. Provider URLs are constructed from validated kinds and Spotify IDs. The UI constructs the player iframe URL and never injects returned HTML. Field refreshes are isolated from observations; provider ID mismatches become review jobs.
 
 Active tests are under `tests/server` (Bun, SQLite and mocked HTTP) and `tests/ui` (Vitest/jsdom). Legacy source is excluded from lint, build and default test discovery. Database protections reject non-temporary persistent paths in test mode. See the feature's tasks for current verification results.
-
 
 `catalog_associations` stores owner-selected track IDs by normalized source title and artist, with selection time. `POST/DELETE /api/metadata/association` validates candidates and shares existing HTTP protection. Entity responses expose matching local candidates and the current association only for name-only music. Associations override ambiguous name lookups, never explicit Spotify URIs, and increment only catalog revision. Version 4 and later backups retain associations; restoration validates targets transactionally and keeps existing selections on conflict.

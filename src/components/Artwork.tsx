@@ -7,11 +7,13 @@ export function Artwork({
   name,
   artist = false,
   large = false,
+  linked = true,
 }: {
   item?: CatalogItem | null;
   name: string;
   artist?: boolean;
   large?: boolean;
+  linked?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   const image = item?.image;
@@ -29,6 +31,18 @@ export function Artwork({
         ) : (
           <Disc3 aria-hidden="true" />
         )}
+      </span>
+    );
+  if (!linked)
+    return (
+      <span className={className}>
+        <img
+          src={image}
+          alt={artist ? `${name} artist image` : `${name} cover artwork`}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(attempt)}
+        />
       </span>
     );
   return (

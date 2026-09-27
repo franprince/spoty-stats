@@ -53,6 +53,31 @@ it('compares editable local date ranges and explains measured time', async () =>
     'fetch',
     vi.fn(async (input: string) => {
       requests.push(input);
+      if (input.startsWith('/api/explore/journeys'))
+        return new Response(
+          JSON.stringify({
+            choices: [
+              { key: 'artist', name: 'Artist', events: 5, music_artist: true },
+            ],
+            journey: {
+              key: 'artist',
+              name: 'Artist',
+              first_day: '2025-01-01',
+              last_day: '2026-01-01',
+              events: 5,
+              measured_ms: 120000,
+              months: [{ month: '2025-01', events: 5 }],
+              returns: [],
+              music_artist: true,
+              catalog: {
+                kind: 'artist',
+                id: 'A'.repeat(22),
+                image: 'https://i.scdn.co/image/portrait',
+              },
+            },
+          }),
+          { status: 200 },
+        );
       return new Response(
         JSON.stringify({
           earlier: {
@@ -71,6 +96,14 @@ it('compares editable local date ranges and explains measured time', async () =>
             measured_events: 0,
             active_days: 2,
           },
+          relationship: {
+            earlier_artists: 1,
+            later_artists: 1,
+            shared_artists: 1,
+            new_artists: 0,
+            past_artists: 0,
+            overlap_percent: 100,
+          },
           leaders: [
             {
               key: 'artist',
@@ -80,6 +113,12 @@ it('compares editable local date ranges and explains measured time', async () =>
               change: 1,
               earlier_rank: 1,
               later_rank: 1,
+              music_artist: true,
+              catalog: {
+                kind: 'artist',
+                id: 'A'.repeat(22),
+                image: 'https://i.scdn.co/image/portrait',
+              },
             },
           ],
         }),
@@ -92,6 +131,11 @@ it('compares editable local date ranges and explains measured time', async () =>
     await screen.findByText('Artists that changed most'),
   ).toBeInTheDocument();
   expect(screen.getAllByText(/measured hours/i).length).toBeGreaterThan(0);
+  expect(screen.getByText('100% artist overlap')).toBeInTheDocument();
+  expect(screen.getByAltText('Artist artist image')).toHaveAttribute(
+    'src',
+    'https://i.scdn.co/image/portrait',
+  );
   fireEvent.change(screen.getAllByLabelText('From')[1], {
     target: { value: '2026-03-01' },
   });
@@ -100,6 +144,14 @@ it('compares editable local date ranges and explains measured time', async () =>
       true,
     ),
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Artist' }));
+  expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
+  expect(
+    requests.some(
+      (url) =>
+        url.includes('/api/explore/journeys?') && url.includes('key=artist'),
+    ),
+  ).toBe(true);
 });
 
 it('opens chapters, saves a private note and shows the saved period', async () => {

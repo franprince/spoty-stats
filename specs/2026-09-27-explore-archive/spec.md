@@ -15,6 +15,8 @@ journeys, and inspect context supplied by extended exports.
 - Era comparison uses explicit inclusive date ranges. Show event counts and
   measured listening separately; do not infer missing listening time. Rank
   changes use the full selected populations, not the dashboard top-100 cap.
+  Show shared, newly appearing and earlier-only artists, with overlap measured
+  against the union of artists in the two ranges.
 - Life chapters are owner-authored labels, dates and private notes, stored
   separately from listening observations. Include them in full portable backups.
 - Rediscovery is anchored to the latest counted music day by default so an
@@ -29,6 +31,10 @@ journeys, and inspect context supplied by extended exports.
 - Context uses only documented fields in extended export raw rows. Report how
   many events supplied each field. Never expose IP addresses or raw JSON in
   context responses.
+- Show saved cover art and artist portraits throughout Explore, with local
+  placeholders for missing images. Metadata lookup requires an explicit owner
+  action and a saved Spotify ID. Artist cards in comparison and rediscovery
+  open the corresponding journey.
 
 ## Verification
 

@@ -15,6 +15,9 @@ export function SharedDays({
   const pairId = (p: ListeningPatterns['shared_days'][number]) =>
     JSON.stringify([entityKey(p.left), entityKey(p.right)]);
   const pair = shared_days.find((p) => pairId(p) === pairKey) ?? shared_days[0];
+  const leftOnly = pair ? Math.max(0, pair.left_days - pair.shared_days) : 0;
+  const rightOnly = pair ? Math.max(0, pair.right_days - pair.shared_days) : 0;
+  const unionDays = pair ? leftOnly + pair.shared_days + rightOnly : 0;
 
   return (
     <section className="panel pattern-panel">
@@ -39,101 +42,85 @@ export function SharedDays({
               ))}
             </select>
           </label>
-          <svg
-            className="attraction-graphic"
-            viewBox="0 0 420 245"
-            role="img"
-            aria-label={`${pair.left.name} and ${pair.right.name}: ${pair.shared_days} shared days, ${fixed(pair.expected_days)} expected, ${fixed(pair.lift)} times baseline.`}
-          >
-            <path
-              d="M 80 125 C 130 10, 290 10, 340 125"
-              className="attraction-orbit"
-            />
-            <path
-              d="M 80 125 C 130 235, 290 235, 340 125"
-              className="attraction-orbit secondary"
-            />
-            <line
-              x1="80"
-              y1="125"
-              x2="340"
-              y2="125"
-              className="pattern-guide"
-            />
-            <circle cx="80" cy="125" r="39" className="attraction-node" />
-            <circle
-              cx="340"
-              cy="125"
-              r="39"
-              className="attraction-node secondary"
-            />
-            <text
-              x="80"
-              y="125"
-              className="pattern-svg-value"
-              textAnchor="middle"
+          <div className="shared-days-story">
+            <div className="shared-days-artists">
+              <div className="shared-days-artist">
+                <span
+                  className="shared-days-artist-marker"
+                  aria-hidden="true"
+                />
+                <div>
+                  {name(pair.left)}
+                  <span>{number(pair.left_days)} active days</span>
+                </div>
+              </div>
+              <span className="shared-days-plus" aria-hidden="true">
+                +
+              </span>
+              <div className="shared-days-artist secondary">
+                <span
+                  className="shared-days-artist-marker"
+                  aria-hidden="true"
+                />
+                <div>
+                  {name(pair.right)}
+                  <span>{number(pair.right_days)} active days</span>
+                </div>
+              </div>
+            </div>
+            <div className="shared-days-result">
+              <div>
+                <span className="shared-days-kicker">THE DAYS THEY SHARE</span>
+                <strong>{number(pair.shared_days)}</strong>
+                <span>shared active days</span>
+              </div>
+              <div className="shared-days-lift">
+                <strong>{fixed(pair.lift)}×</strong>
+                <span>the expected overlap</span>
+              </div>
+            </div>
+            <div className="shared-days-meter-label">
+              <span>DAYS WITH EITHER ARTIST</span>
+              <strong>{number(unionDays)} days</strong>
+            </div>
+            <div
+              className="shared-days-meter"
+              role="img"
+              aria-label={`${pair.left.name} and ${pair.right.name}: ${pair.shared_days} shared days, ${fixed(pair.expected_days)} expected, ${fixed(pair.lift)} times baseline.`}
             >
-              {number(pair.left_days)}
-            </text>
-            <text x="80" y="142" textAnchor="middle">
-              days
-            </text>
-            <text
-              x="340"
-              y="125"
-              className="pattern-svg-value"
-              textAnchor="middle"
-            >
-              {number(pair.right_days)}
-            </text>
-            <text x="340" y="142" textAnchor="middle">
-              days
-            </text>
-            <rect
-              x="161"
-              y="101"
-              width="98"
-              height="48"
-              rx="24"
-              className="attraction-center"
-            />
-            <text
-              x="210"
-              y="132"
-              className="pattern-svg-value"
-              textAnchor="middle"
-            >
-              {fixed(pair.lift)}×
-            </text>
-            <text x="210" y="211" textAnchor="middle">
-              {number(pair.shared_days)} days in each other’s orbit
-            </text>
-          </svg>
-          <div className="attraction-names">
-            <div>
-              {name(pair.left)}
-              <span className="subtext">
-                {number(pair.left_days)} active days
+              <span
+                className="shared-days-only-left"
+                style={{ width: `${(leftOnly / unionDays) * 100}%` }}
+              />
+              <span
+                className="shared-days-together"
+                style={{ width: `${(pair.shared_days / unionDays) * 100}%` }}
+              />
+              <span
+                className="shared-days-only-right"
+                style={{ width: `${(rightOnly / unionDays) * 100}%` }}
+              />
+            </div>
+            <div className="shared-days-legend">
+              <span>
+                <i className="shared-days-only-left" /> {number(leftOnly)} only{' '}
+                {pair.left.name}
+              </span>
+              <span>
+                <i className="shared-days-together" />{' '}
+                {number(pair.shared_days)} together
+              </span>
+              <span>
+                <i className="shared-days-only-right" /> {number(rightOnly)}{' '}
+                only {pair.right.name}
               </span>
             </div>
-            <div>
-              {name(pair.right)}
-              <span className="subtext">
-                {number(pair.right_days)} active days
-              </span>
-            </div>
-          </div>
-          <div className="pattern-evidence">
-            <strong>
-              {number(pair.shared_days)} shared days{' '}
-              <span>vs. {fixed(pair.expected_days)} expected</span>
-            </strong>
-            <p>
-              Across {number(pair.total_days)} active {pair.left.content_type}{' '}
-              days. Baseline overlap = {number(pair.left_days)} ×{' '}
-              {number(pair.right_days)} ÷ {number(pair.total_days)}. A{' '}
-              {fixed(pair.lift)}× ratio describes day overlap, not statistical
-              significance.
+            <p className="shared-days-baseline">
+              {fixed(pair.expected_days)} days expected across{' '}
+              {number(pair.total_days)} active {pair.left.content_type} days.
+              Baseline = {number(pair.left_days)} × {number(pair.right_days)} ÷{' '}
+              {number(pair.total_days)}. This ratio describes day overlap, not
+              statistical significance.
             </p>
           </div>
         </>

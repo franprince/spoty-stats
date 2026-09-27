@@ -280,7 +280,7 @@ test('new matching IDs are suggested but never absorbed automatically; metadata 
   expect(exportTrackGroups(db)[0].members).toHaveLength(3);
 });
 
-test('version 6 backups preserve grouping and raw data; old backups work; conflicts/malformed groups roll back', () => {
+test('version 7 backups preserve grouping and raw data; old backups work; conflicts/malformed groups roll back', () => {
   const db = memory();
   importHistory(db, 'tracks.json', [
     event('a', 0),
@@ -290,7 +290,7 @@ test('version 6 backups preserve grouping and raw data; old backups work; confli
   const groups = createTrackGroups(db);
   groups.join(selection(groups));
   const backup = exportBackup(db);
-  expect(backup.version).toBe(6);
+  expect(backup.version).toBe(7);
   const restored = memory();
   importHistory(restored, 'backup.json', backup);
   expect(exportTrackGroups(restored)).toEqual(backup.track_groups);

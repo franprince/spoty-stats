@@ -1,0 +1,193 @@
+import type { Database } from 'bun:sqlite';
+import type { CatalogItem, CatalogKind, Ranking } from '../../shared/types';
+import { readState } from '../database';
+import { displayCatalog, exportCatalog } from './storage';
+import { candidateName, normalize, validId } from './validation';
+
+export function createCatalog(db: Database) {
+  let revision: string | null = null;
+  let byId = new Map<string, CatalogItem>();
+  let aliases = new Map<string, CatalogItem | null>();
+  let artistNames = new Map<string, Set<string>>();
+  function load() {
+    const current = readState(db, 'catalog_revision');
+    if (revision === current) return;
+    revision = current;
+    const items = exportCatalog(db).map(displayCatalog);
+    byId = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
+    aliases = new Map();
+    artistNames = new Map();
+    const artistName = (name: string, id: string) => {
+      const key = candidateName(name);
+      const ids = artistNames.get(key) ?? new Set<string>();
+      ids.add(id);
+      artistNames.set(key, ids);
+    };
+    const alias = (key: string, item: CatalogItem) => {
+      if (!aliases.has(key)) aliases.set(key, item);
+      else if (aliases.get(key)?.id !== item.id) aliases.set(key, null);
+    };
+    for (const item of items) {
+      if (item.kind === 'artist') {
+        artistName(item.name, item.id);
+        if (item.source !== 'owner-selection')
+          alias(`artist:${normalize(item.name)}`, item);
+      }
+      if (item.kind === 'track') {
+        alias(`track:${normalize(item.artist)}:${normalize(item.name)}`, item);
+        const album = item.album_id && byId.get(`album:${item.album_id}`);
+        if (album && item.album)
+          alias(
+            `album:${normalize(item.artist)}:${normalize(item.album)}`,
+            album,
+          );
+      }
+    }
+    // Track/album responses often include an exact artist ID without a full
+    // artist object. Keep that identity usable for explicit artwork lookups,
+    // without borrowing an album cover or inventing artist metadata.
+    for (const item of items) {
+      if (item.kind === 'artist') continue;
+      for (const artist of item.artists ?? []) {
+        if (!artist.name.trim()) continue;
+        const saved = byId.get(`artist:${artist.id}`);
+        const source = item.fields?.artists?.source ?? item.source;
+        const identity: CatalogItem = saved ?? {
+          kind: 'artist',
+          id: artist.id,
+          name: artist.name,
+          artist: artist.name,
+          album: null,
+          album_id: null,
+          image: null,
+          genres: [],
+          release_date: null,
+          source,
+          recovered_at: item.recovered_at,
+          fields: {
+            name: {
+              source,
+              status: 'supplied',
+              fetched_at:
+                item.fields?.artists?.fetched_at ?? item.fetched_at ?? null,
+            },
+          },
+        };
+        byId.set(`artist:${artist.id}`, identity);
+        artistName(artist.name, artist.id);
+        alias(`artist:${normalize(artist.name)}`, identity);
+      }
+    }
+  }
+  function artistCandidates(names: string[]) {
+    load();
+    const ids = new Set(
+      names.flatMap((name) => [
+        ...(artistNames.get(candidateName(name)) ?? []),
+      ]),
+    );
+    return [...ids]
+      .map((id) => byId.get(`artist:${id}`)!)
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+  function artistById(id: string) {
+    load();
+    return byId.get(`artist:${id}`) ?? null;
+  }
+  function association(name: string, artist: string) {
+    return db
+      .query(
+        'SELECT track_id,selected_at FROM catalog_associations WHERE name=? AND artist=?',
+      )
+      .get(normalize(name), normalize(artist)) as {
+      track_id: string;
+      selected_at: string;
+    } | null;
+  }
+  function candidates(name: string, artist: string) {
+    load();
+    return [...byId.values()]
+      .filter(
+        (item) =>
+          item.kind === 'track' &&
+          candidateName(item.name) === candidateName(name) &&
+          candidateName(item.artist) === candidateName(artist),
+      )
+      .sort(
+        (a, b) =>
+          (a.album || '').localeCompare(b.album || '') ||
+          a.id.localeCompare(b.id),
+      );
+  }
+  function select(name: unknown, artist: unknown, id: unknown, remove = false) {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      typeof artist !== 'string' ||
+      !artist.trim()
+    )
+      throw new Error('Track and artist names are required.');
+    if (
+      !remove &&
+      (!validId(id) || !candidates(name, artist).some((c) => c.id === id))
+    )
+      throw new Error('Choose a saved edition matching this track and artist.');
+    if (remove)
+      db.query(
+        'DELETE FROM catalog_associations WHERE name=? AND artist=?',
+      ).run(normalize(name), normalize(artist));
+    else
+      db.query(
+        'INSERT INTO catalog_associations VALUES (?,?,?,?) ON CONFLICT(name,artist) DO UPDATE SET track_id=excluded.track_id,selected_at=excluded.selected_at',
+      ).run(
+        normalize(name),
+        normalize(artist),
+        id as string,
+        new Date().toISOString(),
+      );
+    db.run(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+    );
+  }
+  function find(
+    kind: CatalogKind,
+    name: string,
+    artist: string,
+    uri: string | null = null,
+  ) {
+    load();
+    if (kind === 'track' && uri && !uri.startsWith('local:music:')) {
+      const match = uri.match(/^spotify:track:([a-zA-Z0-9]{22})$/);
+      // A known URI must never fall back to an unrelated namesake.
+      return match ? (byId.get(`track:${match[1]}`) ?? null) : null;
+    }
+    if (kind === 'track') {
+      const selected = association(name, artist);
+      if (selected) return byId.get('track:' + selected.track_id) ?? null;
+    }
+    return (
+      aliases.get(
+        `${kind}:${kind === 'artist' ? normalize(name) : normalize(artist) + ':' + normalize(name)}`,
+      ) ?? null
+    );
+  }
+  const decorate = (kind: CatalogKind, items: Ranking[]) =>
+    items.map((item) => ({
+      ...item,
+      catalog: find(
+        kind,
+        item.name,
+        item.artist,
+        kind === 'track' ? item.uri || item.key : null,
+      ),
+    }));
+  return {
+    find,
+    decorate,
+    candidates,
+    association,
+    select,
+    artistCandidates,
+    artistById,
+  };
+}

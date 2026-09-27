@@ -1,0 +1,220 @@
+.explore-layout {
+  display: grid;
+  gap: 20px;
+}
+.explore-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.explore-tabs button {
+  border-radius: 999px;
+}
+.explore-tabs button.selected {
+  background: var(--accent);
+  color: var(--surface);
+  border-color: var(--accent);
+}
+.explore-panel {
+  display: grid;
+  gap: 17px;
+}
+.explore-panel h2,
+.explore-panel h3,
+.explore-panel p {
+  margin: 0;
+}
+.explore-panel > p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.explore-panel label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.explore-panel input,
+.explore-panel select,
+.explore-panel textarea {
+  width: 100%;
+  min-width: 0;
+}
+.explore-periods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.explore-periods fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+.explore-periods legend {
+  font-weight: 700;
+  padding: 0 6px;
+}
+.explore-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.explore-summary article {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.explore-summary span,
+.explore-summary small {
+  color: var(--muted);
+}
+.chapter-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.chapter-editor .chapter-note,
+.chapter-editor .actions {
+  grid-column: 1 / -1;
+}
+.chapter-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.chapter-list article {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 15px;
+  display: grid;
+  gap: 8px;
+}
+.chapter-list article > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.chapter-list article > p {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.chapter-detail {
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  display: grid;
+  gap: 8px;
+}
+.coverage-months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+}
+.coverage-month {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 13px;
+}
+.coverage-month h3 {
+  font-size: 14px;
+  margin-bottom: 9px;
+}
+.coverage-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.coverage-days button {
+  min-width: 0;
+  padding: 5px 0;
+  font-size: 11px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+}
+.coverage-days button.recorded {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.coverage-days button[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+}
+.coverage-selection {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.journey-months {
+  display: grid;
+  gap: 7px;
+  max-height: 380px;
+  overflow-y: auto;
+}
+.journey-months > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr) 50px;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.journey-months meter {
+  width: 100%;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.context-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+.context-grid article {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.context-grid h3 {
+  text-transform: capitalize;
+}
+.context-grid p {
+  margin: 7px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.context-grid ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 7px;
+}
+.context-grid li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+@media (max-width: 850px) {
+  .coverage-months {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 580px) {
+  .explore-periods,
+  .chapter-editor,
+  .context-grid,
+  .coverage-months {
+    grid-template-columns: 1fr;
+  }
+  .explore-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .explore-tabs button {
+    white-space: normal;
+  }
+}

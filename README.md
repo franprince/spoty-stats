@@ -30,7 +30,7 @@ To run the full CI checks before each push, enable the repository pre-push hook 
 
 ## Import your history
 
-Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and v2/v3/v4/v5 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
+Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and version 2 through 7 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
 
 You can also import local files or folders from the command line:
 
@@ -114,6 +114,35 @@ The interface opens in a light theme with soft sage, lavender, peach and blue ac
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
 
 ## Explore your listening patterns
+
+### Explore your archive
+
+Open **Explore** to compare two inclusive date ranges, name private life
+chapters, find former favorites, inspect recorded days, follow an artist's
+recorded journey, and examine listening context from extended exports. Era
+comparison counts every eligible artist in each range, including artists
+outside the dashboard's top 100. It keeps event counts and measured listening
+separate. Chapters have a title, dates and an optional private note; choosing a
+chapter shows its filtered events and leading artists.
+
+The rediscovery queue finds tracks with at least three counted plays and no
+counted play for 90 days before the latest recorded music day. It can download
+valid Spotify track URIs as a text file; it does not modify playlists or call
+Spotify. The coverage calendar distinguishes extended, standard and recent
+records by local day. Empty days mean **no record**, not proof of no listening.
+Journeys use first and last counted appearances and show returns after 30
+days without a counted event. Context shows platform, shuffle, offline mode,
+start/end reasons and country only where an extended export supplies them; it
+does not display IP addresses or raw source JSON. Comparison and context use
+the dashboard's filters. Rediscovery and journeys use full counted history so
+a filtered-out recent play cannot create a false absence. Coverage shows all
+retained effective records for its selected year and timezone.
+
+Full version 7 backups include life chapters. Selective exports remain version
+6 subsets of listening history and do not carry chapter notes. See the
+[Explore specification](specs/2026-09-27-explore-archive/spec.md).
+
+### Insights
 
 Open **Insights** for relationships and habits calculated locally from the same date, content, duration and timezone filters:
 
@@ -279,7 +308,8 @@ confirmation cannot move them backward. Newly changed metadata for previously
 exported observations is not an incremental history export.
 
 Selective files preserve original selected observations and their available
-provenance/related metadata, but are **not complete archive backups**. Rejected
+provenance/related metadata, but are **not complete archive backups**. Chapter
+notes are omitted. Rejected
 rows are omitted because their play dates may be invalid; original import
 manifests may describe larger files. Groups crossing the selection boundary are
 omitted rather than truncated. Reconciliation is recomputed when importing a
@@ -320,7 +350,7 @@ a second direct database writer alongside the server.
 
 ### Complete archive backup
 
-**Download archive backup** exports observations, import manifests, source-row provenance, rejected records and saved catalog metadata. It excludes Spotify credentials, passkeys and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 6 to preserve artist profile selections, artist groups and owner-approved track groups alongside catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2/v3/v4/v5 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical artist selections and groups are idempotent; conflicting profile choices or group memberships reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records, saved catalog metadata and life chapters. It excludes Spotify credentials, passkeys and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 7 to preserve chapters alongside artist profile selections, artist groups and owner-approved track groups, catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2 through v6 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical artist selections, groups and chapters are idempotent; conflicting choices or chapters reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
 
 ### Correct artist profiles and combine artist entries
 

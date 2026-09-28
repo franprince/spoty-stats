@@ -258,9 +258,19 @@ test('last disconnected waiter does not cancel a cache fill', async () => {
   expect(executionSignal?.aborted).toBe(false);
   release.resolve();
   await written.promise;
+  // The store write precedes single-flight cleanup. A request arriving before
+  // cleanup legitimately joins the original miss instead of reading the store.
+  for (
+    let attempt = 0;
+    cache.diagnostics().in_flight && attempt < 100;
+    attempt++
+  )
+    await Bun.sleep(1);
+  expect(cache.diagnostics().in_flight).toBe(0);
   const retry = await get(cache);
   expect(retry.headers.get('X-Analytics-Cache')).toBe('hit');
   expect((await retry.json()).summary.events).toBe(0);
+  expect(cache.stats.computations).toBe(1);
 });
 
 test('distinct work and same-key waiters are bounded, then recover after completion', async () => {

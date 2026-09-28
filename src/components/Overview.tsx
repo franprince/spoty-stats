@@ -43,8 +43,11 @@ export function Overview({
   const covers = [
     ...new Map(
       [...report.albums, ...report.tracks]
-        .filter((item) => item.catalog?.image)
-        .map((item) => [item.catalog!.image, item]),
+        .filter((item) => item.catalog?.image || item.album_artwork?.image)
+        .map((item) => [
+          item.catalog?.image || item.album_artwork?.image,
+          item,
+        ]),
     ).values(),
   ].slice(0, 6);
   const featureArtist =
@@ -111,7 +114,11 @@ export function Overview({
               .slice(0, 4)
               .map((item, i) => (
                 <div className={'collection-cover cover-' + i} key={item.key}>
-                  <Artwork item={item.catalog} name={item.name} />
+                  <Artwork
+                    item={item.catalog}
+                    fallbackImage={item.album_artwork?.image}
+                    name={item.name}
+                  />
                 </div>
               ))}
           </div>
@@ -207,7 +214,11 @@ export function Overview({
             {albums.slice(0, 6).map((album) => (
               <article className="sleeve-card" key={album.key}>
                 <div className="sleeve-cover">
-                  <Artwork item={album.catalog} name={album.name} />
+                  <Artwork
+                    item={album.catalog}
+                    fallbackImage={album.album_artwork?.image}
+                    name={album.name}
+                  />
                   <span>
                     {String(
                       1 +

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { QueryFeedback } from './QueryFeedback';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type {
@@ -37,14 +38,17 @@ export function ListeningStories({
     enabled: active,
   });
   if (!active) return null;
-  if (result.error) return <p role="alert">{result.error.message}</p>;
-  if (!result.data) return <p role="status">Reading your listening stories…</p>;
   return (
-    <StoryWorkspace
-      key={`${query}:${result.data.revision}`}
-      data={result.data}
-      query={query}
-    />
+    <>
+      <QueryFeedback
+        query={result}
+        label="Reading your listening stories…"
+        layout="story"
+      />
+      {result.data && (
+        <StoryWorkspace key={query} data={result.data} query={query} />
+      )}
+    </>
   );
 }
 
@@ -53,12 +57,26 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
   const [selectedArtist, setSelectedArtist] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
   const [turnId, setTurnId] = useState('');
-  const [from, setFrom] = useState(0);
-  const [to, setTo] = useState(Math.max(0, data.months.length - 1));
+  const [fromMonth, setFromMonth] = useState('');
+  const [throughMonth, setThroughMonth] = useState('');
+  const from = Math.max(
+    0,
+    data.months.findIndex((month) => month.month === fromMonth),
+  );
+  const to = Math.max(
+    from,
+    throughMonth
+      ? Math.max(
+          0,
+          data.months.findIndex((month) => month.month === throughMonth),
+        )
+      : data.months.length - 1,
+  );
   const months = data.months.slice(from, to + 1);
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
-    datasetKey: `${data.revision}:${from}:${to}:${metric}`,
+    datasetKey: `${query}:${fromMonth}:${throughMonth}:${months[0]?.month}:${metric}`,
+    preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
   const month = months[playback.index];
@@ -147,8 +165,8 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
                 value={from}
                 onChange={(event) => {
                   const value = Number(event.target.value);
-                  setFrom(value);
-                  setTo(Math.max(value, to));
+                  setFromMonth(data.months[value].month);
+                  if (value > to) setThroughMonth(data.months[value].month);
                   setTurnId('');
                 }}
               >
@@ -165,8 +183,8 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
                 value={to}
                 onChange={(event) => {
                   const value = Number(event.target.value);
-                  setTo(value);
-                  setFrom(Math.min(value, from));
+                  setThroughMonth(data.months[value].month);
+                  if (value < from) setFromMonth(data.months[value].month);
                   setTurnId('');
                 }}
               >

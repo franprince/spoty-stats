@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { QueryFeedback } from './QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
 import type { ActivityHistoryItem, Ranking } from '../shared/types';
 import { api, number } from '../api';
@@ -18,7 +19,7 @@ export function Activity({
     new URLSearchParams(window.location.search).get('search') || '',
   );
   const [selected, setSelected] = useState<Ranking | null>(null);
-  const { data, error, isPending } = useQuery({
+  const history = useQuery({
     queryKey: ['activity', query, offset, search],
     queryFn: () =>
       api<{
@@ -28,6 +29,7 @@ export function Activity({
         `/api/history?${query}&offset=${offset}&limit=50&search=${encodeURIComponent(search)}`,
       ),
   });
+  const { data } = history;
   const format = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
     dateStyle: 'medium',
@@ -60,14 +62,8 @@ export function Activity({
           />
         </span>
       </label>
-      {error && (
-        <p role="alert" className="error">
-          {error.message}
-        </p>
-      )}
-      {isPending ? (
-        <p className="empty">Loading history…</p>
-      ) : (
+      <QueryFeedback query={history} label="Loading history…" layout="table" />
+      {data && (
         <div className="table-scroll">
           <table>
             <thead>

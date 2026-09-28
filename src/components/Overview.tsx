@@ -360,7 +360,8 @@ export function Overview({
 function RhythmStage({ report }: { report: Report }) {
   const { attachRef, ...playback } = useStoryPlayback({
     count: 24,
-    datasetKey: report.coverage.revision + ':' + JSON.stringify(report.filters),
+    datasetKey: JSON.stringify(report.filters),
+    preservePositionOnResize: true,
     durationMs: 12000,
   });
   const rows = Array.from({ length: 24 }, (_, hour) => ({

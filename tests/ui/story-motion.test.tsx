@@ -307,3 +307,26 @@ it('preserves fractional elapsed time through pause and resets it on manual seek
   act(() => vi.advanceTimersByTime(240));
   expect(result.current.index).toBe(0);
 });
+
+it('preserves a valid playback position when a refreshed timeline grows and clamps when it shrinks', () => {
+  timers();
+  const { result, rerender } = renderHook(
+    ({ count, key }) =>
+      useStoryPlayback({
+        count,
+        datasetKey: key,
+        preservePositionOnResize: true,
+      }),
+    { initialProps: { count: 3, key: 'same-filter' } },
+  );
+  act(() => result.current.seek(1));
+  rerender({ count: 4, key: 'same-filter' });
+  expect(result.current.index).toBe(1);
+  act(() => result.current.play());
+  expect(result.current.index).toBe(1);
+  rerender({ count: 1, key: 'same-filter' });
+  expect(result.current.index).toBe(0);
+  expect(result.current.playing).toBe(false);
+  rerender({ count: 4, key: 'other-filter' });
+  expect(result.current.index).toBe(0);
+});

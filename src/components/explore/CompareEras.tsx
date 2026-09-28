@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../api';
@@ -39,14 +40,12 @@ export function CompareEras({
   if (!active) return null;
   return (
     <>
-      {comparison.error && (
-        <p className="error" role="alert">
-          {comparison.error.message}
-        </p>
-      )}
-      {comparison.isPending && validPeriods && (
-        <p role="status">Reading your archive…</p>
-      )}
+      <QueryFeedback
+        query={comparison}
+        label="Reading your archive…"
+        layout="table"
+        enabled={validPeriods}
+      />
       <section className="panel explore-panel">
         <h2>Compare two eras</h2>
         <p>

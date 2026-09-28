@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { RediscoveryItem } from '../../shared/explore';
@@ -42,12 +43,11 @@ export function RediscoveryQueue({
   if (!active) return null;
   return (
     <>
-      {rediscovery.error && (
-        <p className="error" role="alert">
-          {rediscovery.error.message}
-        </p>
-      )}
-      {rediscovery.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={rediscovery}
+        label="Reading your archive…"
+        layout="table"
+      />
       <section className="panel explore-panel">
         <h2>Rediscovery queue</h2>
         <p>

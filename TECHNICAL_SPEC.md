@@ -45,3 +45,11 @@ Active tests are under `tests/server` (Bun, SQLite and mocked HTTP) and `tests/u
 
 
 `catalog_associations` stores owner-selected track IDs by normalized source title and artist, with selection time. `POST/DELETE /api/metadata/association` validates candidates and shares existing HTTP protection. Entity responses expose matching local candidates and the current association only for name-only music. Associations override ambiguous name lookups, never explicit Spotify URIs, and increment only catalog revision. Version 4 and later backups retain associations; restoration validates targets transactionally and keeps existing selections on conflict.
+
+## Analytical loading states
+
+`QueryFeedback` and `AnalyticsSkeleton` render query loading, refresh, offline and
+retry states without replacing retained same-query data. `analytics-queries.ts`
+centralizes dependent query invalidation for completed imports and report revision
+changes. Coverage keys follow timezone/year rather than archive revision, and
+Stories retain workspace state while preserving valid positions on timeline resize.

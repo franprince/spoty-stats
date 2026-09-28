@@ -1,4 +1,6 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
+import { refreshDependentAnalytics } from './analytics-queries';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AudioLines,
@@ -88,6 +90,14 @@ export default function App() {
     enabled: !!session.data?.authenticated && customValid,
     refetchInterval: 60000,
   });
+  const lastRevision = useRef<number | undefined>(undefined);
+  const revision = report.data?.coverage.revision;
+  useEffect(() => {
+    if (revision === undefined) return;
+    if (lastRevision.current !== undefined && lastRevision.current !== revision)
+      void refreshDependentAnalytics(client);
+    lastRevision.current = revision;
+  }, [client, revision]);
   function navigate(next: string) {
     setTab(next);
     history.replaceState(null, '', '?tab=' + next);
@@ -316,28 +326,33 @@ export default function App() {
                 Choose a valid start and end date.
               </p>
             )}
-            {report.error && (
-              <p role="alert" className="error">
-                {report.error.message}{' '}
-                <button onClick={() => void report.refetch()}>Try again</button>
-              </p>
-            )}
-            {report.isPending && customValid && (
-              <div className="empty">Calculating your local statistics…</div>
-            )}
+            <QueryFeedback
+              query={report}
+              enabled={customValid}
+              layout={
+                tab === 'stories'
+                  ? 'story'
+                  : tab === 'activity' || tab === 'rankings'
+                    ? 'table'
+                    : 'dashboard'
+              }
+            />
             {report.data &&
               customValid &&
               (tab === 'stories' ? (
                 <Suspense
                   fallback={
-                    <p className="empty">Loading your music stories…</p>
+                    <AnalyticsSkeleton
+                      label="Loading your music stories…"
+                      layout="story"
+                    />
                   }
                 >
                   <ListeningStories active query={query} />
                 </Suspense>
               ) : tab === 'explore' ? (
                 <Suspense
-                  fallback={<p className="empty">Loading exploration…</p>}
+                  fallback={<AnalyticsSkeleton label="Loading exploration…" />}
                 >
                   <Explore
                     report={report.data}
@@ -357,7 +372,14 @@ export default function App() {
                   </button>
                 </section>
               ) : tab === 'overview' ? (
-                <Suspense fallback={<p className="empty">Loading charts…</p>}>
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton
+                      label="Loading charts…"
+                      layout="dashboard"
+                    />
+                  }
+                >
                   <Overview
                     key={query}
                     report={report.data}
@@ -365,7 +387,14 @@ export default function App() {
                   />
                 </Suspense>
               ) : tab === 'insights' ? (
-                <Suspense fallback={<p className="empty">Loading insights…</p>}>
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton
+                      label="Loading insights…"
+                      layout="dashboard"
+                    />
+                  }
+                >
                   <Insights key={query} report={report.data} query={query} />
                 </Suspense>
               ) : tab === 'rankings' ? (

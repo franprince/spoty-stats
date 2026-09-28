@@ -149,7 +149,7 @@ function mount(
 }
 it('shares one selected calendar month across genres and countries and keeps gap months inspectable', async () => {
   mount();
-  await screen.findByRole('heading', { name: 'Your listening eras' });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
   const genre = screen
     .getByRole('heading', { name: 'Genre landscape' })
     .closest('section')!;
@@ -223,7 +223,7 @@ it('looks up artist geography only on demand and saves only after explicit submi
         ),
       ),
   );
-  await screen.findByRole('heading', { name: 'Your listening eras' });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
   fireEvent.click(screen.getByText('Add or correct sourced artist geography'));
   fireEvent.change(screen.getByLabelText('Recorded artist'), {
     target: { value: 'A' },
@@ -266,7 +266,7 @@ it('discards a late origin lookup candidate when the selected artist has changed
       ? pending
       : new Response(JSON.stringify(data)),
   );
-  await screen.findByRole('heading', { name: 'Your listening eras' });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
   fireEvent.click(screen.getByText('Add or correct sourced artist geography'));
   fireEvent.change(screen.getByLabelText('Recorded artist'), {
     target: { value: 'A' },
@@ -321,4 +321,87 @@ it('discards a late origin lookup candidate when the selected artist has changed
     'https://example.org/artist-b',
   );
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
+});
+
+it('keeps stories and selections through a failed refresh and extends the default range when new months arrive', async () => {
+  const query = 'timezone=UTC&content=music';
+  let resolve!: (value: Response) => void;
+  const pending = () =>
+    new Promise<Response>((done) => {
+      resolve = done;
+    });
+  let response = Promise.resolve(new Response(JSON.stringify(data)));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => response),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ListeningStories active query={query} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  fireEvent.click(screen.getByText('Date range, measures & recording details'));
+  fireEvent.change(screen.getByLabelText('Landscape measure'), {
+    target: { value: 'hours' },
+  });
+  fireEvent.change(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+    { target: { value: '1' } },
+  );
+  response = pending();
+  act(() => {
+    void client.invalidateQueries({ queryKey: ['listening-stories'] });
+  });
+  await screen.findByText('Updating your listening data…');
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
+  await act(async () => {
+    resolve(
+      new Response(JSON.stringify({ error: 'Not ready' }), { status: 503 }),
+    );
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't update");
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('1');
+  response = pending();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await act(async () => {
+    resolve(
+      new Response(
+        JSON.stringify({
+          ...data,
+          revision: 'next',
+          months: [...data.months, month('2025-04', 100, [], [])],
+        }),
+      ),
+    );
+  });
+  await waitFor(() =>
+    expect(screen.getByLabelText('Through month')).toHaveValue('3'),
+  );
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('1');
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveAttribute('max', '3');
+  response = pending();
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <ListeningStories active query={query + '&range=28d'} />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.getByText('Reading your listening stories…'),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: /Your soundtrack/ }),
+  ).not.toBeInTheDocument();
+  view.unmount();
+  client.clear();
 });

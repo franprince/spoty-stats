@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
@@ -79,12 +80,11 @@ export function LifeChapters({
   if (!active) return null;
   return (
     <>
-      {chapters.error && (
-        <p className="error" role="alert">
-          {chapters.error.message}
-        </p>
-      )}
-      {chapters.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={chapters}
+        label="Reading your archive…"
+        layout="cards"
+      />
       <section className="panel explore-panel">
         <h2>Life chapters</h2>
         <p>
@@ -200,9 +200,12 @@ export function LifeChapters({
         {activeChapter && (
           <div className="chapter-detail">
             <h3>{activeChapter.title} in your archive</h3>
-            {chapterReport.isPending ? (
-              <p>Calculating chapter…</p>
-            ) : chapterReport.data ? (
+            <QueryFeedback
+              query={chapterReport}
+              label="Calculating chapter…"
+              layout="cards"
+            />
+            {chapterReport.data && (
               <>
                 <p>
                   {sentence(chapterReport.data.summary.events, 'event')} ·{' '}
@@ -216,8 +219,6 @@ export function LifeChapters({
                     .join(', ') || 'None recorded'}
                 </p>
               </>
-            ) : (
-              <p role="alert">{chapterReport.error?.message}</p>
             )}
           </div>
         )}

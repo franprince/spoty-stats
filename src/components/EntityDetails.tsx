@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
+import { QueryFeedback } from './QueryFeedback';
 import { api, hours, number } from '../api';
 import type {
   CatalogKind,
@@ -38,13 +39,14 @@ export function EntityDetails({
     node?.showModal();
     return () => node?.close();
   }, []);
-  const { data, error, isPending } = useQuery({
+  const detail = useQuery({
     queryKey: ['entity', kind, targetKey, query],
     queryFn: () =>
       api<Detail>(
         `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(targetKey)}`,
       ),
   });
+  const { data } = detail;
   const catalog = data ? data.catalog : item.catalog;
   const spotifyId =
     catalog?.id ??
@@ -91,12 +93,11 @@ export function EntityDetails({
           />
         </div>
       </div>
-      {isPending && <p role="status">Loading listening details…</p>}
-      {error && (
-        <p role="alert" className="error">
-          {error.message}
-        </p>
-      )}
+      <QueryFeedback
+        query={detail}
+        label="Loading listening details…"
+        layout="cards"
+      />
       {data && (
         <>
           <p>Listening statistics for your current filters.</p>

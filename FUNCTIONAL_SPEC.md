@@ -25,3 +25,9 @@ Its curiosity cabinet adds selectable artist body clocks against same-content ho
 The interface defaults to a white theme with restrained pastel accents and provides a persistent dark-mode switch on both the app and sign-in screen. Overview and rankings highlight real report data and saved artwork; mobile navigation stays at the bottom of the screen. Forms, charts, Insights, archive tools and dialogs share the same themes. See the [UI refresh specification](specs/2026-09-09-ui-refresh/spec.md).
 
 The owner can review and join duplicate Spotify track IDs in bulk when their recorded artist, title and album names match. Groups are reversible, survive backups and consistently combine track statistics across rankings, details and Insights. Original listening events, IDs, measurements and recorded albums remain intact. Different version names, missing albums and conflicting identities are excluded from suggestions; no automatic joins or metadata lookups occur. See the [track grouping specification](specs/2026-09-09-track-grouping/spec.md).
+
+Analytical views retain same-filter results while updating and show skeletons when
+no matching result is available. Failed updates keep previous results with a retry
+action. Stories retain their controls and valid timeline selections across
+refreshes; new imports and observed archive revisions refresh dependent views.
+See the [loading-state follow-up](specs/2026-09-27-analytics-cache/loading-states.md).

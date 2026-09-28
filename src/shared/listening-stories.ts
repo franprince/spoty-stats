@@ -1,3 +1,19 @@
+/** Artwork comes only from the current saved catalog. Null means unavailable. */
+export interface StoryMedia {
+  image: string | null;
+  kind: 'artist' | 'track' | 'album';
+  name: string;
+  artist?: string;
+  artwork_kind: 'artist' | 'album' | null;
+}
+export interface StoryAlbum {
+  key: string;
+  name: string;
+  artist: string;
+  image: string | null;
+  events: number;
+  measured_ms: number;
+}
 /** All values describe counted archive observations, never inferred preferences. */
 export interface StoryValue {
   key: string;
@@ -8,6 +24,8 @@ export interface StoryValue {
   time_share: number;
 }
 export interface StoryMonth {
+  albums?: StoryAlbum[];
+  leaders?: StoryValue[];
   month: string;
   events: number;
   measured_ms: number;
@@ -113,6 +131,8 @@ export interface EraName {
   updated_at: string;
 }
 export interface ListeningStories {
+  /** Keys are artist:${canonicalKey}, track:${canonicalKey}, album:${albumDetailKey}. */
+  media?: Record<string, StoryMedia>;
   era_names: EraName[];
   revision: string;
   mapping_revision: string;

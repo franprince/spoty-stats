@@ -28,8 +28,16 @@ const sections: { id: Section; label: string }[] = [
   { id: 'context', label: 'Listening context' },
 ];
 
-export function Explore({ report, query }: { report: Report; query: string }) {
-  const [section, setSection] = useState<Section>('compare');
+export function Explore({
+  report,
+  query,
+  initialSection = 'compare',
+}: {
+  report: Report;
+  query: string;
+  initialSection?: Section;
+}) {
+  const [section, setSection] = useState<Section>(initialSection);
   return (
     <div className="explore-layout">
       <div className="explore-tabs" role="group" aria-label="Explore sections">

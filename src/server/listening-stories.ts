@@ -1,13 +1,16 @@
 import type { Database } from 'bun:sqlite';
-import type { Filters } from '../shared/types';
+import type { CatalogItem, Filters, Observation } from '../shared/types';
 import type {
   ListeningStories,
+  StoryAlbum,
+  StoryMedia,
   StoryMonth,
   StoryValue,
   TurningPoint,
 } from '../shared/listening-stories';
 import type { Analytics } from './explore/shared';
-import { createCatalog } from './catalog';
+import { createCatalog, safeImage } from './catalog';
+import { normalize } from './importer';
 import { exportArtistSettings } from './artists';
 import { readState } from './database';
 import { listEraNames } from './listening-stories-eras';
@@ -294,6 +297,19 @@ export function createListeningStories(db: Database, analytics: Analytics) {
       ])
         if (!firstRecorded.has(key)) firstRecorded.set(key, day);
     }
+    const artwork = new Map<string, StoryMedia>();
+    const hiddenArt = new Set<string>();
+    const monthlyAlbums = new Map<string, Map<string, StoryAlbum>>();
+    const trackCatalog = new Map<string, CatalogItem | null>();
+    const cachedTrack = (row: Observation, uri = row.uri) => {
+      const key = uri || `${normalize(row.artist)}:${normalize(row.title)}`;
+      if (!trackCatalog.has(key))
+        trackCatalog.set(
+          key,
+          catalog.find('track', row.title, row.artist, uri),
+        );
+      return trackCatalog.get(key) ?? null;
+    };
     const genreArtists = new Map<string, Map<string, Values>>();
     const tagCache = new Map<string, Map<string, number>>();
     for (const row of rows) {
@@ -302,6 +318,134 @@ export function createListeningStories(db: Database, analytics: Analytics) {
       if (start && month < start) continue;
       const artist = data.resolveArtist(row),
         ms = row.ms_played ?? 0;
+      const trackKey = data.keyForTrack(row);
+      if (row.content_type === 'music') {
+        const sourceTrack = cachedTrack(row);
+        const representative = trackKey.startsWith('spotify:track:')
+          ? cachedTrack(row, trackKey)
+          : sourceTrack;
+        const track = representative ?? sourceTrack;
+        const trackMediaKey = 'track:' + trackKey;
+        if (
+          !artwork.has(trackMediaKey) ||
+          (!artwork.get(trackMediaKey)?.image && !hiddenArt.has(trackMediaKey))
+        ) {
+          const representativeHidden =
+            track?.overrides &&
+            'image' in track.overrides &&
+            track.overrides.image === null;
+          const image = representativeHidden
+            ? null
+            : (safeImage(track?.image) ?? safeImage(sourceTrack?.image));
+          artwork.set(trackMediaKey, {
+            kind: 'track',
+            name: row.title,
+            artist: row.artist,
+            image,
+            artwork_kind: image ? 'album' : null,
+          });
+          if (
+            track?.overrides &&
+            'image' in track.overrides &&
+            track.overrides.image === null
+          )
+            hiddenArt.add(trackMediaKey);
+        }
+        const artistMediaKey = 'artist:' + artist.key;
+        if (!artwork.has(artistMediaKey)) {
+          const profileId = profiles.get(artist.key);
+          const profile = profileId
+            ? catalog.artistById(profileId)
+            : catalog.find('artist', artist.name, artist.name);
+          const image = safeImage(profile?.image);
+          artwork.set(artistMediaKey, {
+            kind: 'artist',
+            name: artist.name,
+            image,
+            artwork_kind: image ? 'artist' : null,
+          });
+          if (
+            profile?.overrides &&
+            'image' in profile.overrides &&
+            profile.overrides.image === null
+          )
+            hiddenArt.add(artistMediaKey);
+        }
+        // A source track's saved cover can represent recorded listening by this
+        // grouped artist. Its kind stays album so the UI never calls it a portrait.
+        const artistMedia = artwork.get(artistMediaKey)!;
+        if (!artistMedia.image && !hiddenArt.has(artistMediaKey)) {
+          const image = safeImage(sourceTrack?.image);
+          if (image)
+            artwork.set(artistMediaKey, {
+              ...artistMedia,
+              image,
+              artwork_kind: 'album',
+            });
+        }
+        if (row.album) {
+          const albumKey = `${normalize(row.artist)}:${normalize(row.album)}`;
+          const albums =
+            monthlyAlbums.get(month) ?? new Map<string, StoryAlbum>();
+          monthlyAlbums.set(month, albums);
+          let album = albums.get(albumKey);
+          if (!album) {
+            const savedAlbum = catalog.find('album', row.album, row.artist);
+            const hidden =
+              savedAlbum?.overrides &&
+              'image' in savedAlbum.overrides &&
+              savedAlbum.overrides.image === null;
+            const matchedCover =
+              sourceTrack?.album &&
+              normalize(sourceTrack.album) === normalize(row.album)
+                ? sourceTrack.image
+                : null;
+            if (hidden) hiddenArt.add('album:' + albumKey);
+            const image = hidden
+              ? null
+              : (safeImage(savedAlbum?.image) ??
+                safeImage(matchedCover) ??
+                artwork.get('album:' + albumKey)?.image ??
+                null);
+            album = {
+              key: albumKey,
+              name: row.album,
+              artist: row.artist,
+              image,
+              events: 0,
+              measured_ms: 0,
+            };
+            albums.set(albumKey, album);
+            artwork.set('album:' + albumKey, {
+              kind: 'album',
+              name: row.album,
+              artist: row.artist,
+              image,
+              artwork_kind: image ? 'album' : null,
+            });
+          }
+          if (
+            !album.image &&
+            !hiddenArt.has('album:' + albumKey) &&
+            sourceTrack?.album &&
+            normalize(sourceTrack.album) === normalize(row.album)
+          ) {
+            const image = safeImage(sourceTrack.image);
+            if (image) {
+              album.image = image;
+              artwork.set('album:' + albumKey, {
+                kind: 'album',
+                name: album.name,
+                artist: album.artist,
+                image,
+                artwork_kind: 'album',
+              });
+            }
+          }
+          album.events++;
+          album.measured_ms += ms;
+        }
+      }
       let bucket = monthData.get(month);
       if (!bucket) {
         bucket = {
@@ -429,6 +573,16 @@ export function createListeningStories(db: Database, analytics: Analytics) {
           artists: values(b.artists, b.events, b.ms),
           genres: values(b.genres, b.events, b.ms),
           countries: values(b.countries, b.events, b.ms),
+          albums: [...(monthlyAlbums.get(month)?.values() ?? [])]
+            .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
+            .slice(0, 6)
+            .map((album) => ({
+              ...album,
+              image: hiddenArt.has('album:' + album.key)
+                ? null
+                : (artwork.get('album:' + album.key)?.image ?? album.image),
+            })),
+          leaders: values(b.artists, b.events, b.ms).slice(0, 6),
           genre_artists: Object.fromEntries(
             [...(genreArtists.get(month) ?? [])].map(([key, artists]) => [
               key,
@@ -476,7 +630,88 @@ export function createListeningStories(db: Database, analytics: Analytics) {
         },
       ];
     };
+    const displayedMonths: StoryMonth[] = months.map((m) => ({
+      ...m,
+      artists: fold(m.artists, artistCategories),
+      genres: fold(m.genres, genreCategories, true),
+      genre_artists: (() => {
+        const visibleKeys = new Set(genreCategories.map((genre) => genre.key));
+        const otherArtists: Values = new Map();
+        // Fold the full contributor maps before limiting display to twelve;
+        // the same artist can contribute through several omitted tags.
+        for (const [key, artists] of genreArtists.get(m.month) ?? []) {
+          if (key === 'unknown' || visibleKeys.has(key)) continue;
+          for (const artist of artists.values())
+            add(
+              otherArtists,
+              artist.key,
+              artist.name,
+              artist.events,
+              artist.measured_ms,
+            );
+        }
+        return {
+          ...Object.fromEntries(
+            Object.entries(m.genre_artists).filter(
+              ([key]) => key === 'unknown' || visibleKeys.has(key),
+            ),
+          ),
+          other: values(otherArtists, m.events, m.measured_ms)
+            .slice(0, 12)
+            .map((artist) => ({
+              key: artist.key,
+              name: artist.name,
+              events: artist.events,
+            })),
+        };
+      })(),
+    }));
+    const favorites = favoriteTimelines(events, firstRecorded);
+    const mediaKeys = new Set<string>();
+    const includeArtist = (key: string) => mediaKeys.add('artist:' + key);
+    for (const artist of artistCategories) includeArtist(artist.key);
+    for (const month of displayedMonths) {
+      for (const artist of month.leaders ?? []) includeArtist(artist.key);
+      for (const album of month.albums ?? [])
+        mediaKeys.add('album:' + album.key);
+      // Prioritize the three visible genre collages before the gallery cap.
+      for (const genre of [...month.genres]
+        .filter((item) => item.key !== 'unknown' && item.key !== 'other')
+        .sort((a, b) => b.share - a.share)
+        .slice(0, 3))
+        for (const artist of (month.genre_artists[genre.key] ?? []).slice(0, 3))
+          includeArtist(artist.key);
+    }
+    for (const favorite of favorites)
+      for (const window of favorite.windows)
+        for (const rank of window.ranks)
+          mediaKeys.add(favorite.kind + ':' + rank.key);
+    for (const point of points)
+      for (const artist of point.contributors) includeArtist(artist.key);
+    for (const month of displayedMonths)
+      for (const artists of Object.values(month.genre_artists))
+        for (const artist of artists) includeArtist(artist.key);
+    for (const artist of values(totalArtists, total, totalMs).slice(0, 500))
+      includeArtist(artist.key);
+    // The aggregate references a bounded gallery rather than shipping the saved
+    // catalog. Unknown/missing images remain null and cause no provider lookups.
+    const media = Object.fromEntries(
+      [...mediaKeys].slice(0, 4096).map((key) => [
+        key,
+        artwork.get(key) ?? {
+          kind: key.startsWith('artist:')
+            ? 'artist'
+            : key.startsWith('album:')
+              ? 'album'
+              : 'track',
+          name: key.slice(key.indexOf(':') + 1),
+          image: null,
+          artwork_kind: null,
+        },
+      ]),
+    ) as Record<string, StoryMedia>;
     cached = {
+      media,
       era_names: listEraNames(db),
       revision,
       mapping_revision: 'source-tags-v1',
@@ -492,44 +727,7 @@ export function createListeningStories(db: Database, analytics: Analytics) {
         'Favorites rank the full population over rolling 28-day windows at weekly checkpoints; ties remain co-leaders. Supported windows require 20 events over 5 days and a full observed date span. First recorded is within eligible archive history, never first ever.',
         'Favorite persistence claims use non-overlapping 28-day periods and require adequate evidence at every intervening weekly checkpoint. At most 240 calendar months, 12 ranks per window and 60 moments per timeline are returned. Archive completeness is unknown even in supported periods.',
       ],
-      months: months.map((m) => ({
-        ...m,
-        artists: fold(m.artists, artistCategories),
-        genres: fold(m.genres, genreCategories, true),
-        genre_artists: (() => {
-          const visibleKeys = new Set(
-            genreCategories.map((genre) => genre.key),
-          );
-          const otherArtists: Values = new Map();
-          // Fold the full contributor maps before limiting display to twelve;
-          // the same artist can contribute through several omitted tags.
-          for (const [key, artists] of genreArtists.get(m.month) ?? []) {
-            if (key === 'unknown' || visibleKeys.has(key)) continue;
-            for (const artist of artists.values())
-              add(
-                otherArtists,
-                artist.key,
-                artist.name,
-                artist.events,
-                artist.measured_ms,
-              );
-          }
-          return {
-            ...Object.fromEntries(
-              Object.entries(m.genre_artists).filter(
-                ([key]) => key === 'unknown' || visibleKeys.has(key),
-              ),
-            ),
-            other: values(otherArtists, m.events, m.measured_ms)
-              .slice(0, 12)
-              .map((artist) => ({
-                key: artist.key,
-                name: artist.name,
-                events: artist.events,
-              })),
-          };
-        })(),
-      })),
+      months: displayedMonths,
       artist_categories: [...artistCategories, blank('other', 'Other')],
       genre_categories: [
         ...genreCategories,
@@ -537,7 +735,7 @@ export function createListeningStories(db: Database, analytics: Analytics) {
         blank('unknown', 'Unknown'),
       ],
       turning_points: points,
-      favorites: favoriteTimelines(events, firstRecorded),
+      favorites,
       origins: {
         entries,
         artists: values(totalArtists, total, totalMs)

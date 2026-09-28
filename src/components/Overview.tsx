@@ -12,6 +12,7 @@ import { ArrowUpRight, Play, Disc3, Clock3, ArrowRight } from 'lucide-react';
 import type { CatalogKind, Ranking, Report } from '../shared/types';
 import { hours, number } from '../api';
 import { Artwork } from './Artwork';
+import { WeeklyFavorites } from './WeeklyFavorites';
 import { EntityDetails } from './EntityDetails';
 import {
   useMotionPreference,
@@ -339,21 +340,10 @@ export function Overview({
             </ResponsiveContainer>
           )}
         </div>
-        <h3>Weekly favorites</h3>
-        <p>
-          Most recorded events in each Monday-based week. Boundary weeks may be
-          partial.
-        </p>
-        <div className="week-grid">
-          {report.weekly.map((w) => (
-            <article key={w.week} className="week">
-              <small>Week of {w.week}</small>
-              <h3>{w.title}</h3>
-              <p>{w.artist}</p>
-              <strong>{number(w.count)} events</strong>
-            </article>
-          ))}
-        </div>
+        <WeeklyFavorites
+          weeks={report.weekly}
+          timezone={report.filters.timezone}
+        />
       </details>
       {detail && (
         <EntityDetails

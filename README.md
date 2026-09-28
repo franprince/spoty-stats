@@ -113,6 +113,8 @@ The interface opens in a light theme with soft sage, lavender, peach and blue ac
 
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
 
+Weekly favorites in **Overview → More listening details** include saved album or artist artwork, a daily chart for the featured track, and **Save card** to download a 1080 × 1350 PNG for social posts. Cards preserve tied ranks and partial-week labels; missing artwork gets a record-sleeve fallback. Export includes the artwork when the image host permits downloading it.
+
 ## Explore your listening patterns
 
 ### Explore your archive

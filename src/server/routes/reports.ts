@@ -42,6 +42,41 @@ export function routeReports(
             : catalog.find('artist', item.name, item.artist),
       })),
       albums: catalog.decorate('album', report.albums),
+      weekly: report.weekly.map((week) => {
+        if (!week.music) return week;
+        const track = catalog.find('track', week.title, week.artist, week.key);
+        const album = week.album
+          ? catalog.find('album', week.album, week.artist)
+          : null;
+        const artist = artists.has(week.artist_key)
+          ? artists.find(week.artist_key)
+          : catalog.find('artist', week.artist, week.artist);
+        const hidden = track?.overrides?.image === null;
+        const albumImage =
+          album?.overrides?.image === null
+            ? null
+            : album?.image ||
+              (week.album
+                ? catalog.albumArtwork(week.album, week.artist)?.image
+                : null);
+        const image = hidden
+          ? null
+          : track?.image || albumImage || artist?.image || null;
+        return {
+          ...week,
+          image,
+          image_kind: image
+            ? track?.image || albumImage
+              ? 'album'
+              : 'artist'
+            : null,
+          spotify_url: track
+            ? `https://open.spotify.com/track/${track.id}`
+            : /^spotify:track:[a-zA-Z0-9]{22}$/.test(week.key)
+              ? `https://open.spotify.com/track/${week.key.slice(14)}`
+              : null,
+        };
+      }),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {

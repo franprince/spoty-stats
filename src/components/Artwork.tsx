@@ -8,12 +8,14 @@ export function Artwork({
   name,
   artist = false,
   large = false,
+  linked = true,
 }: {
   item?: CatalogItem | null;
   fallbackImage?: string | null;
   name: string;
   artist?: boolean;
   large?: boolean;
+  linked?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   const image =
@@ -48,7 +50,7 @@ export function Artwork({
       onError={() => setFailed(attempt)}
     />
   );
-  if (!item) return <span className={className}>{content}</span>;
+  if (!item || !linked) return <span className={className}>{content}</span>;
   return (
     <a
       className={className}

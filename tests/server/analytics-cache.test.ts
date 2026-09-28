@@ -8,6 +8,7 @@ import {
   writeState,
 } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
+import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
@@ -444,3 +445,84 @@ test('a commit while a shared hit settles cannot escape the final waiter check',
   await expect(get(cache)).rejects.toThrow('archive changed');
   expect((await get(cache)).headers.get('X-Analytics-Revision')).toBe('1');
 });
+
+for (const file of [false, true]) {
+  test(`Explore artwork refreshes after catalog writes (${file ? 'worker' : 'inline'})`, async () => {
+    const { db, path } = database(file);
+    const trackId = 'A'.repeat(22);
+    const artistId = 'B'.repeat(22);
+    importHistory(db, 'artwork.json', [
+      ...[1, 2, 3].map((day) => ({
+        ...row(day),
+        ts: `2025-01-0${day}T10:00:00Z`,
+        master_metadata_track_name: 'Old song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: `spotify:track:${trackId}`,
+      })),
+      { ...row(4), ts: '2025-06-01T10:00:00Z' },
+    ]);
+    const cache = service(db, file ? { databasePath: path } : {});
+    const paths = [
+      '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-06-01&later_to=2025-06-30',
+      '/api/explore/rediscovery',
+      '/api/explore/journeys?key=alpha',
+    ];
+    for (const url of paths) {
+      await get(cache, url);
+      expect((await get(cache, url)).headers.get('X-Analytics-Cache')).toBe(
+        'hit',
+      );
+    }
+    for (const suffix of ['first', 'updated']) {
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        {
+          name: 'Old song',
+          artist: 'Alpha',
+          image: `https://i.scdn.co/image/cover${suffix}`,
+        },
+        'spotify-api',
+      );
+      mergeCatalog(
+        db,
+        'artist',
+        artistId,
+        {
+          name: 'Alpha',
+          artist: 'Alpha',
+          image: `https://i.scdn.co/image/portrait${suffix}`,
+        },
+        'spotify-api',
+      );
+      const responses = await Promise.all(paths.map((url) => get(cache, url)));
+      for (const response of responses) {
+        expect(response.headers.get('X-Analytics-Cache')).toBe('miss');
+        expect(
+          response.headers.get('X-Analytics-Catalog-Revision'),
+        ).not.toBeNull();
+      }
+      const [comparison, rediscovery, journeys] = await Promise.all(
+        responses.map((response) => response.json()),
+      );
+      expect(
+        comparison.leaders.find((item: { key: string }) => item.key === 'alpha')
+          .catalog.image,
+      ).toBe(`https://i.scdn.co/image/portrait${suffix}`);
+      expect(rediscovery.items[0].catalog.image).toBe(
+        `https://i.scdn.co/image/cover${suffix}`,
+      );
+      expect(journeys.journey.catalog.image).toBe(
+        `https://i.scdn.co/image/portrait${suffix}`,
+      );
+      expect(journeys.choices[0].catalog.image).toBe(
+        `https://i.scdn.co/image/portrait${suffix}`,
+      );
+      for (const url of paths)
+        expect((await get(cache, url)).headers.get('X-Analytics-Cache')).toBe(
+          'hit',
+        );
+    }
+  });
+}

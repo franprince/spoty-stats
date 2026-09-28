@@ -1,7 +1,9 @@
 import { QueryFeedback } from '../QueryFeedback';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, BookmarkPlus, Music2 } from 'lucide-react';
 import { api } from '../../api';
+import { Artwork } from '../Artwork';
 import type { Report } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
 import { measured, sentence } from './format';
@@ -85,13 +87,21 @@ export function LifeChapters({
         label="Reading your archive…"
         layout="cards"
       />
-      <section className="panel explore-panel">
-        <h2>Life chapters</h2>
-        <p>
-          Name a period of your life. Notes are private and included in a full
-          archive backup.
-        </p>
+      <section className="panel explore-panel explore-chapters">
+        <header className="explore-panel-heading">
+          <span className="explore-kicker">02 / PERSONAL TIMELINE</span>
+          <h2>Give an era a name.</h2>
+          <p>
+            Name a period of your life and revisit the artists that soundtracked
+            it. Notes are private and included in a full archive backup.
+          </p>
+        </header>
         <div className="chapter-editor">
+          <div className="chapter-editor-title">
+            <BookmarkPlus size={19} aria-hidden="true" />
+            <strong>{draft.id ? 'Edit this chapter' : 'Add a chapter'}</strong>
+            <span>Your story, in your words</span>
+          </div>
           <label>
             Chapter name{' '}
             <input
@@ -162,15 +172,20 @@ export function LifeChapters({
         )}
         <div className="chapter-list">
           {chapters.data?.chapters.map((item) => (
-            <article key={item.id}>
+            <article
+              key={item.id}
+              className={selectedChapter === item.id ? 'selected' : ''}
+            >
+              <span className="chapter-year">{item.from_day.slice(0, 4)}</span>
               <button
                 className="name-button"
                 onClick={() => setSelectedChapter(item.id)}
               >
                 {item.title}
               </button>
-              <span>
-                {item.from_day} to {item.to_day}
+              <span className="chapter-dates">
+                {item.from_day} <ArrowRight size={13} aria-hidden="true" />{' '}
+                {item.to_day}
               </span>
               {item.note && <p>{item.note}</p>}
               <div className="actions">
@@ -199,6 +214,7 @@ export function LifeChapters({
         </div>
         {activeChapter && (
           <div className="chapter-detail">
+            <span className="explore-kicker">A CHAPTER IN SOUND</span>
             <h3>{activeChapter.title} in your archive</h3>
             <QueryFeedback
               query={chapterReport}
@@ -218,9 +234,32 @@ export function LifeChapters({
                     .map((artist) => artist.name)
                     .join(', ') || 'None recorded'}
                 </p>
+                {!!chapterReport.data.artists.length && (
+                  <div
+                    className="chapter-artists"
+                    aria-label="Leading artists in this chapter"
+                  >
+                    {chapterReport.data.artists.slice(0, 5).map((artist) => (
+                      <div key={artist.key ?? artist.name}>
+                        <Artwork
+                          item={artist.catalog}
+                          name={artist.name}
+                          artist
+                        />
+                        <span>{artist.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </div>
+        )}
+        {!activeChapter && !!chapters.data?.chapters.length && (
+          <p className="chapter-prompt">
+            <Music2 size={17} aria-hidden="true" /> Choose a chapter to see its
+            music.
+          </p>
         )}
       </section>
     </>

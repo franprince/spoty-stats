@@ -1,3 +1,5 @@
+import type { CatalogItem } from './types';
+
 export interface LifeChapter {
   id: string;
   title: string;
@@ -15,6 +17,14 @@ export interface EraSummary {
   measured_ms: number;
   measured_events: number;
   active_days: number;
+  relationship: {
+    earlier_artists: number;
+    later_artists: number;
+    shared_artists: number;
+    new_artists: number;
+    past_artists: number;
+    overlap_percent: number;
+  };
   earlier: {
     from: string;
     to: string;
@@ -39,6 +49,8 @@ export interface EraSummary {
     change: number;
     earlier_rank: number | null;
     later_rank: number | null;
+    music_artist: boolean;
+    catalog?: CatalogItem | null;
   }[];
 }
 
@@ -46,10 +58,20 @@ export interface RediscoveryItem {
   key: string;
   title: string;
   artist: string;
+  artist_key: string;
   uri: string | null;
   plays: number;
   last_day: string;
   days_away: number;
+  catalog?: CatalogItem | null;
+}
+
+export interface JourneyChoice {
+  key: string;
+  name: string;
+  events: number;
+  music_artist: boolean;
+  catalog?: CatalogItem | null;
 }
 
 export interface Journey {
@@ -59,6 +81,8 @@ export interface Journey {
   last_day: string;
   events: number;
   measured_ms: number;
+  music_artist: boolean;
+  catalog?: CatalogItem | null;
   months: { month: string; events: number }[];
   returns: { day: string; days_away: number }[];
 }

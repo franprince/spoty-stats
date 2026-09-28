@@ -23,10 +23,12 @@ export function rediscovery(
   for (const row of rows) {
     const key = data.keyForTrack(row);
     const day = data.local(row.occurred_at).day;
+    const artist = data.resolveArtist(row);
     const entry = tracks.get(key) ?? {
       key,
       title: row.title,
-      artist: data.resolveArtist(row).name,
+      artist: artist.name,
+      artist_key: artist.key,
       uri: key.startsWith('spotify:track:') ? key : row.uri,
       plays: 0,
       last_day: day,

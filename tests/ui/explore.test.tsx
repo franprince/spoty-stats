@@ -10,6 +10,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
+import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 
 const report = {
   coverage: {
@@ -53,6 +54,34 @@ it('compares editable local date ranges and explains measured time', async () =>
     'fetch',
     vi.fn(async (input: string) => {
       requests.push(input);
+      if (input.startsWith('/api/explore/journeys'))
+        return new Response(
+          JSON.stringify({
+            choices: [
+              { key: 'artist', name: 'Artist', events: 5, music_artist: true },
+            ],
+            journey: {
+              key: 'artist',
+              name: 'Artist',
+              first_day: '2025-01-01',
+              last_day: '2026-01-01',
+              events: 5,
+              measured_ms: 120000,
+              months: [
+                { month: '2025-01', events: 3 },
+                { month: '2025-03', events: 2 },
+              ],
+              returns: [],
+              music_artist: true,
+              catalog: {
+                kind: 'artist',
+                id: 'A'.repeat(22),
+                image: 'https://i.scdn.co/image/portrait',
+              },
+            },
+          }),
+          { status: 200 },
+        );
       return new Response(
         JSON.stringify({
           earlier: {
@@ -71,6 +100,14 @@ it('compares editable local date ranges and explains measured time', async () =>
             measured_events: 0,
             active_days: 2,
           },
+          relationship: {
+            earlier_artists: 1,
+            later_artists: 1,
+            shared_artists: 1,
+            new_artists: 0,
+            past_artists: 0,
+            overlap_percent: 100,
+          },
           leaders: [
             {
               key: 'artist',
@@ -80,6 +117,12 @@ it('compares editable local date ranges and explains measured time', async () =>
               change: 1,
               earlier_rank: 1,
               later_rank: 1,
+              music_artist: true,
+              catalog: {
+                kind: 'artist',
+                id: 'A'.repeat(22),
+                image: 'https://i.scdn.co/image/portrait',
+              },
             },
           ],
         }),
@@ -92,6 +135,11 @@ it('compares editable local date ranges and explains measured time', async () =>
     await screen.findByText('Artists that changed most'),
   ).toBeInTheDocument();
   expect(screen.getAllByText(/measured hours/i).length).toBeGreaterThan(0);
+  expect(screen.getByText('100% artist overlap')).toBeInTheDocument();
+  expect(screen.getByAltText('Artist artist image')).toHaveAttribute(
+    'src',
+    'https://i.scdn.co/image/portrait',
+  );
   fireEvent.change(screen.getAllByLabelText('From')[1], {
     target: { value: '2026-03-01' },
   });
@@ -100,6 +148,30 @@ it('compares editable local date ranges and explains measured time', async () =>
       true,
     ),
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Artist' }));
+  expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Listening stories' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Month')).toHaveAttribute('max', '2');
+  fireEvent.change(screen.getByLabelText('Month'), { target: { value: '1' } });
+  expect(
+    screen.getByText(/No artist events recorded; archive completeness unknown/),
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Find an artist'), {
+    target: { value: 'previous search' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Compare eras' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Artist' }));
+  await screen.findByText('A LISTENING HISTORY');
+  expect(screen.getByLabelText('Find an artist')).toHaveValue('');
+  expect(
+    requests.some(
+      (url) =>
+        url.includes('/api/explore/journeys?') && url.includes('key=artist'),
+    ),
+  ).toBe(true);
 });
 
 it('opens chapters, saves a private note and shows the saved period', async () => {
@@ -175,4 +247,44 @@ it('opens chapters, saves a private note and shows the saved period', async () =
       ),
     ).toBe(true),
   );
+});
+
+it('looks up artwork only after an explicit click and refreshes saved results', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(['explore-rediscovery'], { items: [] });
+  const fetch = vi.fn(
+    async () =>
+      new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const id = 'A'.repeat(22);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ArtworkLookup kind="track" id={id} />
+    </QueryClientProvider>,
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByText('Artwork updated.')).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/metadata/resolve',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ kind: 'track', id, provider: 'spotify-oembed' }),
+    }),
+  );
+  expect(client.getQueryState(['explore-rediscovery'])?.isInvalidated).toBe(
+    true,
+  );
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <ArtworkLookup kind="track" id="unknown" />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Find cover' }),
+  ).not.toBeInTheDocument();
+  client.clear();
 });

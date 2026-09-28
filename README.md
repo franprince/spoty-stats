@@ -124,6 +124,11 @@ comparison counts every eligible artist in each range, including artists
 outside the dashboard's top 100. It keeps event counts and measured listening
 separate. Chapters have a title, dates and an optional private note; choosing a
 chapter shows its filtered events and leading artists.
+Explore uses saved cover art and artist portraits throughout its cards. Era
+comparison shows how many artists appear in both ranges, and artist names in
+the comparison and rediscovery queue open their recorded journeys. Missing
+images remain placeholders until the owner chooses **Find cover** or **Find
+portrait** for a saved Spotify ID; opening Explore does not fetch metadata.
 
 The rediscovery queue finds tracks with at least three counted plays and no
 counted play for 90 days before the latest recorded music day. It can download

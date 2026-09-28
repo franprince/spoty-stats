@@ -73,13 +73,22 @@ test('catalog changes invalidate decorated queries; local midnight invalidates r
   const historic = ['report', 'range=all&timezone=UTC'];
   const relative = ['report', 'range=28d&timezone=UTC'];
   const coverage = ['explore-coverage', 'timezone=UTC&year=2026'];
-  for (const key of [historic, relative, coverage])
+  const exploreArtwork = [
+    'explore-compare',
+    'explore-rediscovery',
+    'explore-journeys',
+  ].map((name) => [name, 'timezone=UTC']);
+  const context = ['explore-context', 'timezone=UTC'];
+  for (const key of [historic, relative, coverage, context, ...exploreArtwork])
     client.setQueryData(key, { events: 1 });
   stamp = revision(1, 1);
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
   expect(client.getQueryState(historic)?.isInvalidated).toBe(true);
   expect(client.getQueryState(coverage)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(context)?.isInvalidated).toBe(false);
+  for (const key of exploreArtwork)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   for (const key of [historic, relative])
     client.setQueryData(key, { events: 1 });
   stamp = revision(1, 1, '2026-09-29');

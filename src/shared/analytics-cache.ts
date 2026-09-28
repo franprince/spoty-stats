@@ -1,4 +1,4 @@
-export const ANALYTICS_VERSION = 'redis-v1';
+export const ANALYTICS_VERSION = 'explore-artwork-v2';
 export interface AnalyticsRevision {
   revision: number;
   catalog_revision: number;

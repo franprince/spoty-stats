@@ -13,3 +13,7 @@
 ## Production loading follow-up
 
 - [x] Complete the [end-to-end loading fixes](load-performance.md) and validation.
+
+## Deployment warm-up follow-up
+
+- [x] Implement and validate [startup warming](startup-warmup.md).

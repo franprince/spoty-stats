@@ -12,6 +12,7 @@ import { Artwork, SpotifyLink } from './Artwork';
 import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
 import { TrackGrouping } from './TrackGrouping';
+import { ExcludeButton } from './ExcludeButton';
 import { ArtistOptions } from './ArtistOptions';
 
 export function EntityDetails({
@@ -137,6 +138,16 @@ export function EntityDetails({
           )}
         </>
       )}
+      {data &&
+        ((kind === 'track' && data.music_track) ||
+          (kind === 'artist' && data.music_artist)) && (
+          <ExcludeButton
+            kind={kind as 'track' | 'artist'}
+            identity={data.key}
+            name={data.name}
+            excluded={dismiss}
+          />
+        )}
       <section className="catalog-note">
         <h3>Saved catalog data</h3>
         {albumArtwork && !catalog?.image && (

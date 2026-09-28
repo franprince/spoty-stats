@@ -1,3 +1,4 @@
+import { exportExclusions, restoreExclusions } from '../exclusions';
 import { listEraNames, restoreEraNames } from '../listening-stories-eras';
 import type { Database } from 'bun:sqlite';
 import type { ImportProgress } from '../../shared/import-jobs';
@@ -23,7 +24,8 @@ export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
   return db.transaction(() => ({
     format: 'spoty-stats-archive',
-    version: 8,
+    version: 9,
+    exclusions: exportExclusions(db),
     ...exportArtistSettings(db),
     chapters: listChapters(db),
     artist_origins: listArtistOrigins(db),
@@ -61,7 +63,8 @@ export function restoreBackup(
   onProgress?: (progress: ImportProgress) => void,
 ): ImportResult {
   if (
-    ![2, 3, 4, 5, 6, 7, 8].includes(Number(input.version)) ||
+    ![2, 3, 4, 5, 6, 7, 8, 9].includes(Number(input.version)) ||
+    (Number(input.version) >= 9 && !Array.isArray(input.exclusions)) ||
     (Number(input.version) >= 5 && !Array.isArray(input.track_groups)) ||
     (Number(input.version) >= 6 &&
       (!Array.isArray(input.artist_groups) ||
@@ -219,6 +222,7 @@ export function restoreBackup(
       db,
       Number(input.version) >= 7 ? input.chapters : [],
     );
+    const exclusionsInserted = restoreExclusions(db, input.exclusions ?? []);
     onProgress?.({ stage: 'reconciling', processed: total, total });
     reconcile(db);
     return {
@@ -236,7 +240,8 @@ export function restoreBackup(
         artistSettingsInserted === 0 &&
         chaptersInserted === 0 &&
         originsInserted === 0 &&
-        eraNamesInserted === 0,
+        eraNamesInserted === 0 &&
+        exclusionsInserted === 0,
     };
   })();
 }

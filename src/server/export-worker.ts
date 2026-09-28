@@ -1,3 +1,4 @@
+import { exportExclusions } from './exclusions';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
 import { artistResolver } from './artists';
@@ -142,7 +143,8 @@ function snapshot(
   );
   const backup = {
     format: 'spoty-stats-archive',
-    version: 8,
+    version: 9,
+    exclusions: exportExclusions(db, observations),
     chapters: [],
     era_names: listEraNames(db).filter((era) =>
       observations.some(

@@ -1,3 +1,4 @@
+import { addExclusion, listExclusions } from '../../src/server/exclusions';
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import {
   mkdtempSync,
@@ -151,7 +152,7 @@ test('selective backups retain complete relevant artist decisions and artwork wi
     to: '2026-01-01',
   });
   const { backup } = await contents(f.exports, prepared);
-  expect(backup.version).toBe(8);
+  expect(backup.version).toBe(9);
   expect(backup.observations).toHaveLength(1);
   expect(backup.observations[0].artist).toBe('Artist');
   expect(backup.artist_groups[0].members).toEqual(['alias', 'artist']);
@@ -709,4 +710,37 @@ test('release frees a completed slot without confirming or deleting arbitrary fi
   await f.exports.release(second.id);
   expect(checkpoints(f.db)).toEqual(confirmed);
   expect(await Bun.file(saved).exists()).toBe(true);
+});
+
+test('selective exports retain excluded raw records and only relevant complete exclusion rules', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'history.json', [
+    extended('2026-01-01T12:00:00Z'),
+    extended('2026-01-02T12:00:00Z', 1500, 'b'),
+    extended('2026-02-01T12:00:00Z', 1500, 'c', {
+      master_metadata_album_artist_name: 'Other',
+    }),
+  ]);
+  restoreTrackGroups(f.db, [
+    {
+      key: uri('a'),
+      members: [uri('a'), uri('b')],
+      joined_at: new Date().toISOString(),
+    },
+  ]);
+  const relevant = addExclusion(f.db, { kind: 'track', key: uri('a') });
+  addExclusion(f.db, { kind: 'artist', key: 'other' });
+  const prepared = await f.exports.prepare({
+    source: 'all',
+    from: '2026-01-01',
+    to: '2026-01-01',
+  });
+  const { backup } = await contents(f.exports, prepared);
+  expect(backup.version).toBe(9);
+  expect(backup.observations).toHaveLength(1);
+  expect(backup.exclusions).toEqual([relevant]);
+  expect(backup.exclusions[0].members).toEqual([uri('a'), uri('b')]);
+  const restored = memory();
+  importHistory(restored, 'partial.json', backup);
+  expect(listExclusions(restored)).toEqual([relevant]);
 });

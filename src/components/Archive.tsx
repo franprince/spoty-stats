@@ -1,3 +1,4 @@
+import { ExclusionsPanel } from './archive/ExclusionsPanel';
 import { MetadataPanel } from './MetadataPanel';
 import { TrackGrouping } from './TrackGrouping';
 import { PasskeyPanel } from './PasskeyPanel';
@@ -41,6 +42,7 @@ export function Archive() {
         spotifyAction={spotifyAction}
         togglePolling={togglePolling}
       />
+      <ExclusionsPanel />
       <MetadataPanel />
       <TrackGrouping />
       <CatalogSummary catalog={data?.catalog} />

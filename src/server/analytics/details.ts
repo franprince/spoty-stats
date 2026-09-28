@@ -77,6 +77,9 @@ export function buildEntityDetails(
   return {
     kind,
     key,
+    ...(kind === 'track'
+      ? { music_track: rows.every((row) => row.content_type === 'music') }
+      : {}),
     ...(kind === 'artist'
       ? { music_artist: rows.every((r) => r.content_type === 'music') }
       : {}),

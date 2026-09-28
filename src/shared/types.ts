@@ -95,6 +95,7 @@ export interface ActivityHistoryItem extends Observation {
   activity_time_source: 'measured' | 'estimated' | 'track-duration' | 'unknown';
 }
 export interface EntityDetails {
+  music_track?: boolean;
   album_artwork?: AlbumArtwork | null;
   music_artist?: boolean;
   artist_config?: ArtistConfiguration | null;

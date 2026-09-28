@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-28 | [listening-exclusions](2026-09-28-listening-exclusions/spec.md) | Implemented | Reversible track and artist exclusions across calculations, with review and portable rules |
 | 2026-09-28 | [analytics-loading-states](2026-09-27-analytics-cache/loading-states.md) | Implemented | Skeletons for uncached filters, retained results with refresh/retry status, and preserved Stories controls |
 | 2026-09-27 | [analytics-cache](2026-09-27-analytics-cache/spec.md) | Draft | Revision-aware analytical result reuse, shared selections, bounded worker execution and coordinated browser freshness |
 | 2026-09-27 | [visual listening follow-up](2026-09-27-animated-listening-graphs/visual-follow-up.md) | Implemented | Prominent album/artist imagery, direct Stories navigation and animated monthly/weekly rankings; detailed data moves into disclosures |

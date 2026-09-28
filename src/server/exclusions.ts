@@ -1,0 +1,223 @@
+import { createHash } from 'node:crypto';
+import type { Database } from 'bun:sqlite';
+import type { ListeningExclusion, ExclusionKind } from '../shared/exclusions';
+import type { Observation } from '../shared/types';
+import { bumpRevision } from './database';
+import { normalize } from './catalog/validation';
+
+type Identity = Pick<Observation, 'content_type' | 'uri' | 'title' | 'artist'>;
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const text = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  !!value.trim() &&
+  value.length <= 2000 &&
+  !value.includes('\0');
+const trackIdentity = (row: Identity) =>
+  row.uri || `local:music:${normalize(row.artist)}:${normalize(row.title)}`;
+const ruleId = (kind: ExclusionKind, members: string[]) =>
+  createHash('sha256')
+    .update(JSON.stringify([kind, members]))
+    .digest('hex');
+
+function validate(value: unknown): ListeningExclusion {
+  if (
+    !object(value) ||
+    !(value.kind === 'track' || value.kind === 'artist') ||
+    !text(value.name) ||
+    typeof value.artist !== 'string' ||
+    value.artist.length > 2000 ||
+    !Array.isArray(value.members) ||
+    !value.members.length ||
+    value.members.length > 1000 ||
+    typeof value.created_at !== 'string' ||
+    !Number.isFinite(Date.parse(value.created_at))
+  )
+    throw new Error('Invalid listening exclusion.');
+  const kind = value.kind as ExclusionKind;
+  const members = value.members
+    .map((member) => {
+      if (
+        !text(member) ||
+        (kind === 'artist'
+          ? member !== normalize(member)
+          : !member.startsWith('spotify:track:') &&
+            !member.startsWith('local:music:'))
+      )
+        throw new Error('Invalid exclusion member.');
+      return member;
+    })
+    .sort();
+  if (
+    new Set(members).size !== members.length ||
+    value.id !== ruleId(kind, members)
+  )
+    throw new Error('Invalid exclusion identity.');
+  return {
+    id: value.id as string,
+    kind,
+    name: value.name,
+    artist: value.artist,
+    members,
+    created_at: value.created_at,
+  };
+}
+
+export function listExclusions(db: Database): ListeningExclusion[] {
+  return db
+    .query<{ data_json: string }, []>(
+      'SELECT data_json FROM listening_exclusions ORDER BY id',
+    )
+    .all()
+    .map((row) => validate(JSON.parse(row.data_json)));
+}
+
+export function exclusionMatcher(rules: ListeningExclusion[]) {
+  const tracks = new Set(
+    rules.filter((r) => r.kind === 'track').flatMap((r) => r.members),
+  );
+  const artists = new Set(
+    rules.filter((r) => r.kind === 'artist').flatMap((r) => r.members),
+  );
+  const names = new Map<string, string>();
+  return (row: Identity): boolean => {
+    if (row.content_type !== 'music' || (!tracks.size && !artists.size))
+      return false;
+    let artist = names.get(row.artist);
+    if (artist === undefined) {
+      artist = normalize(row.artist);
+      names.set(row.artist, artist);
+    }
+    return artists.has(artist) || tracks.has(trackIdentity(row));
+  };
+}
+
+export function exportExclusions(db: Database, observations?: Identity[]) {
+  const rules = listExclusions(db);
+  if (!observations) return rules;
+  const music = observations.filter((row) => row.content_type === 'music');
+  const tracks = new Set(music.map(trackIdentity));
+  const artists = new Set(music.map((row) => normalize(row.artist)));
+  return rules.filter((rule) =>
+    rule.members.some((member) =>
+      (rule.kind === 'track' ? tracks : artists).has(member),
+    ),
+  );
+}
+
+export function restoreExclusions(db: Database, input: unknown): number {
+  if (!Array.isArray(input) || input.length > 10000)
+    throw new Error('Invalid listening exclusions.');
+  const rules = input.map(validate);
+  if (new Set(rules.map((rule) => rule.id)).size !== rules.length)
+    throw new Error('Duplicate listening exclusions.');
+  return db.transaction(() => {
+    let added = 0;
+    const insert = db.query(
+      'INSERT OR IGNORE INTO listening_exclusions VALUES (?,?)',
+    );
+    for (const rule of rules)
+      added += insert.run(rule.id, JSON.stringify(rule)).changes;
+    if (
+      added &&
+      db
+        .query<{ count: number }, []>(
+          'SELECT COUNT(*) AS count FROM listening_exclusions',
+        )
+        .get()!.count > 10000
+    )
+      throw new Error(
+        'The archive supports up to 10,000 exclusions. Remove an existing exclusion first.',
+      );
+    if (added) bumpRevision(db);
+    return added;
+  })();
+}
+
+export function addExclusion(db: Database, input: unknown): ListeningExclusion {
+  if (
+    !object(input) ||
+    !(input.kind === 'track' || input.kind === 'artist') ||
+    !text(input.key) ||
+    Object.keys(input).some((key) => !['kind', 'key'].includes(key))
+  )
+    throw new Error('Choose a music track or artist to exclude.');
+  const kind = input.kind as ExclusionKind,
+    key = input.key;
+  return db.transaction(() => {
+    let members = [key],
+      groupName: string | undefined;
+    if (kind === 'track') {
+      const group = db
+        .query<{ group_key: string }, [string]>(
+          'SELECT group_key FROM track_group_members WHERE uri=?',
+        )
+        .get(key);
+      if (group)
+        members = db
+          .query<{ uri: string }, [string]>(
+            'SELECT uri FROM track_group_members WHERE group_key=? ORDER BY uri',
+          )
+          .all(group.group_key)
+          .map((row) => row.uri);
+    } else {
+      const group = db
+        .query<{ key: string; name: string }, [string, string]>(
+          'SELECT g.key,g.name FROM artist_groups g LEFT JOIN artist_group_members m ON m.group_key=g.key WHERE g.key=? OR m.artist_key=? LIMIT 1',
+        )
+        .get(key, key);
+      if (group) {
+        groupName = group.name;
+        members = db
+          .query<{ artist_key: string }, [string]>(
+            'SELECT artist_key FROM artist_group_members WHERE group_key=? ORDER BY artist_key',
+          )
+          .all(group.key)
+          .map((row) => row.artist_key);
+      }
+    }
+    const selected = new Set(members);
+    const rows = db
+      .query<Identity, []>(
+        "SELECT DISTINCT content_type,uri,title,artist FROM observations WHERE content_type='music' ORDER BY artist,title,uri",
+      )
+      .all();
+    const first = rows.find((row) =>
+      selected.has(
+        kind === 'track' ? trackIdentity(row) : normalize(row.artist),
+      ),
+    );
+    if (!first)
+      throw new Error(
+        'This music entry is no longer available. Refresh and try again.',
+      );
+    members.sort();
+    const rule = validate({
+      id: ruleId(kind, members),
+      kind,
+      members,
+      name: kind === 'artist' ? groupName || first.artist : first.title,
+      artist: first.artist,
+      created_at: new Date().toISOString(),
+    });
+    restoreExclusions(db, [rule]);
+    return listExclusions(db).find((saved) => saved.id === rule.id)!;
+  })();
+}
+
+export function removeExclusion(db: Database, input: unknown) {
+  if (
+    !object(input) ||
+    typeof input.id !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(input.id) ||
+    Object.keys(input).some((key) => key !== 'id')
+  )
+    throw new Error('Choose an exclusion to remove.');
+  return db.transaction(() => {
+    const removed = db
+      .query('DELETE FROM listening_exclusions WHERE id=?')
+      .run(input.id as string).changes;
+    if (removed) bumpRevision(db);
+    return { removed: !!removed };
+  })();
+}

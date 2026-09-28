@@ -1,0 +1,268 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { refreshAfterExclusion } from '../../src/analytics-queries';
+import { EntityDetails } from '../../src/components/EntityDetails';
+import { ExclusionsPanel } from '../../src/components/archive/ExclusionsPanel';
+import type { ListeningExclusion } from '../../src/shared/exclusions';
+import type { Ranking } from '../../src/shared/types';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  for (const name of ['showModal', 'close'])
+    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+});
+const item: Ranking = {
+  key: 'spotify:track:' + 'a'.repeat(22),
+  name: 'Accidental song',
+  artist: 'Artist',
+  uri: 'spotify:track:' + 'a'.repeat(22),
+  count: 1,
+  measured_ms: 180000,
+  measured_events: 1,
+  first_observed: '2026-01-01',
+};
+const rule: ListeningExclusion = {
+  id: 'a'.repeat(64),
+  kind: 'track',
+  name: item.name,
+  artist: item.artist,
+  members: [item.key],
+  created_at: '2026-09-28T12:00:00Z',
+};
+const detail = {
+  kind: 'track',
+  music_track: true,
+  key: item.key,
+  name: item.name,
+  artist: item.artist,
+  catalog: null,
+  events: 1,
+  measured_ms: 180000,
+  measured_events: 1,
+  first: '2026-01-01T12:00:00Z',
+  last: '2026-01-01T12:00:00Z',
+  tracks: [],
+  albums: [],
+};
+function mount(element: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  return client;
+}
+function dialogs() {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    },
+  });
+}
+const response = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), { status });
+
+it('excludes a song from details, keeps failed actions retryable and closes before refreshing', async () => {
+  dialogs();
+  const close = vi.fn();
+  let fail = true;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST')
+      return fail
+        ? response({ error: 'Import is running. Try again.' }, 409)
+        : response(rule);
+    if (url.startsWith('/api/entity')) return response(detail);
+    throw new Error('Unexpected request');
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const client = mount(
+    <EntityDetails
+      kind="track"
+      item={item}
+      query="timezone=UTC"
+      timezone="UTC"
+      close={close}
+    />,
+  );
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Import is running',
+  );
+  expect(close).not.toHaveBeenCalled();
+  expect(invalidate).not.toHaveBeenCalled();
+  fail = false;
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(invalidate).toHaveBeenCalledOnce();
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
+  expect(post[0]).toBe('/api/exclusions');
+  expect(JSON.parse(post[1]!.body as string)).toEqual({
+    kind: 'track',
+    key: item.key,
+  });
+  expect(close.mock.invocationCallOrder[0]).toBeLessThan(
+    invalidate.mock.invocationCallOrder[0],
+  );
+});
+
+it('offers artist exclusion for music and no song control for podcasts', async () => {
+  dialogs();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      response({
+        ...detail,
+        kind: 'artist',
+        key: 'artist',
+        music_track: undefined,
+        music_artist: true,
+        name: 'Artist',
+      }),
+    ),
+  );
+  const mounted = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <EntityDetails
+        kind="artist"
+        item={{ ...item, key: 'artist', name: 'Artist' }}
+        query="content=music"
+        timezone="UTC"
+        close={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Exclude artist Artist' }),
+  ).toBeEnabled();
+  mounted.unmount();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response({ ...detail, music_track: false })),
+  );
+  mount(
+    <EntityDetails
+      kind="track"
+      item={item}
+      query="content=podcast"
+      timezone="UTC"
+      close={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText(/First recorded/)).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /Exclude song/ }),
+  ).not.toBeInTheDocument();
+});
+
+it('reviews searchable exclusions and retries failed removal without losing the rule', async () => {
+  let entries = [
+    rule,
+    {
+      ...rule,
+      id: 'b'.repeat(64),
+      kind: 'artist' as const,
+      name: 'Unwanted artist',
+      members: ['unwanted artist'],
+    },
+  ];
+  let fail = true;
+  const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      if (fail) return response({ error: 'Could not save. Retry.' }, 503);
+      const { id } = JSON.parse(init.body as string);
+      entries = entries.filter((entry) => entry.id !== id);
+      return response({ removed: true });
+    }
+    return response({ exclusions: entries });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const client = mount(<ExclusionsPanel />);
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  expect(await screen.findByText('2 excluded entries')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search exclusions' }), {
+    target: { value: 'unwanted' },
+  });
+  expect(screen.queryByText('Accidental song')).not.toBeInTheDocument();
+  const button = screen.getByRole('button', {
+    name: 'Remove exclusion for Unwanted artist',
+  });
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+  expect(screen.getByText('Unwanted artist')).toBeInTheDocument();
+  expect(invalidate).not.toHaveBeenCalled();
+  fail = false;
+  fireEvent.click(button);
+  expect(await screen.findByText('1 excluded entries')).toBeInTheDocument();
+  expect(
+    screen.getByText('No exclusions match your search.'),
+  ).toBeInTheDocument();
+  expect(invalidate).toHaveBeenCalledOnce();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Other matching exclusions still apply',
+  );
+});
+
+it('shows empty and retry states for the exclusion list', async () => {
+  let fail = true;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      fail
+        ? response({ error: 'Unavailable' }, 503)
+        : response({ exclusions: [] }),
+    ),
+  );
+  mount(<ExclusionsPanel />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(
+    await screen.findByText('No songs or artists excluded.'),
+  ).toBeInTheDocument();
+});
+
+it('discards a late calculation started before an exclusion change', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  let resolveOld!: (value: { events: number }) => void;
+  const pending = client
+    .fetchQuery({
+      queryKey: ['report', 'all'],
+      queryFn: () =>
+        new Promise<{ events: number }>((resolve) => {
+          resolveOld = resolve;
+        }),
+    })
+    .catch(() => undefined);
+  await refreshAfterExclusion(client);
+  await client.fetchQuery({
+    queryKey: ['report', 'all'],
+    queryFn: async () => ({ events: 2 }),
+  });
+  resolveOld({ events: 3 });
+  await pending;
+  expect(client.getQueryData(['report', 'all'])).toEqual({ events: 2 });
+  client.clear();
+});

@@ -34,7 +34,11 @@ export function createAnalytics(db: Database, clock = Date.now) {
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
     if (!local) {
-      local = calendar(timezone, 16000);
+      // Report calculations revisit every archive row across selection, report,
+      // and insight passes. Keep enough 15-minute buckets for a large archive
+      // so those passes reuse timezone conversions instead of repeatedly
+      // invoking Intl.DateTimeFormat after the cache has churned.
+      local = calendar(timezone, 200000);
       calendars.set(timezone, local, 1);
     }
     return local;

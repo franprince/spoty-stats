@@ -1,3 +1,4 @@
+import { createWarmup } from './warmup';
 import { acceptsGzip, createGzipCache } from '../compression';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
@@ -25,6 +26,7 @@ type Answer = CalculatedResult & {
   day: string;
   catalog: boolean;
   cache: string;
+  retained: boolean;
 };
 type Flight = {
   promise: Promise<Answer>;
@@ -36,6 +38,7 @@ export function createAnalyticsService(
   options: {
     databasePath?: string;
     redisUrl?: string;
+    warmTimezone?: string;
     store?: ResultStore;
     execute?: Executor;
     deadlineMs?: number;
@@ -144,6 +147,7 @@ export function createAnalyticsService(
           clock: !!day,
           catalog: request.catalog,
           cache: 'hit',
+          retained: true,
         };
       }
       stats.misses++;
@@ -167,8 +171,10 @@ export function createAnalyticsService(
       const resultDay = result.clock
         ? localDay(request.timezone, timestamp)
         : '';
-      if (result.status === 200)
-        await store.set(key(request, result.stamp, resultDay), result.bytes);
+      const retained =
+        result.status === 200
+          ? await store.set(key(request, result.stamp, resultDay), result.bytes)
+          : false;
       signal.throwIfAborted();
       // A write can also race the awaited Redis SET.
       if (!sameStamp(result.stamp, readStamp(db), request.catalog)) {
@@ -181,6 +187,7 @@ export function createAnalyticsService(
         day: resultDay,
         catalog: request.catalog,
         cache: 'miss',
+        retained,
       };
     }
     throw new AnalyticsError(
@@ -256,14 +263,31 @@ export function createAnalyticsService(
       );
     });
   }
+  const warmup = createWarmup({
+    timezone: options.warmTimezone,
+    async run(request, signal) {
+      const result = await join(request, signal);
+      if (!result.retained) return false;
+      await compressed.get(
+        key(request, result.stamp, result.day),
+        result.bytes,
+      );
+      signal.throwIfAborted();
+      return sameStamp(result.stamp, readStamp(db), request.catalog);
+    },
+  });
   return {
     stats,
+    startWarmup(isBusy: () => boolean = () => false) {
+      return warmup.start(() => flights.size > 0 || isBusy());
+    },
     diagnostics() {
       const storage = store.diagnostics?.();
       return {
         backend: options.redisUrl ? 'redis' : 'memory',
         counters: { ...stats },
         storage,
+        warmup: warmup.status(),
         calculations: byKind,
         in_flight: flights.size,
       };
@@ -327,6 +351,7 @@ export function createAnalyticsService(
     },
     close() {
       closed = true;
+      warmup.close();
       compressed.close();
       for (const flight of flights.values()) flight.controller.abort();
       worker?.close();

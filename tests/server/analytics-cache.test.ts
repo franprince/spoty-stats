@@ -655,3 +655,213 @@ test('dashboard results omit insights, match the full report and cache each view
     'Invalid report insights option',
   );
 });
+
+test('startup warms default views, preserves gzip parity and still invalidates on archive changes', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  const { db } = database();
+  importHistory(
+    db,
+    'warmup.json',
+    Array.from({ length: 30 }, (_, i) => row(i)),
+  );
+  const cache = service(db, { warmTimezone: 'America/Buenos_Aires' });
+  await cache.startWarmup();
+  expect(cache.diagnostics().warmup).toEqual({
+    state: 'complete',
+    total: 3,
+    completed: 3,
+    failed: 0,
+  });
+  expect(cache.stats.computations).toBe(3);
+  for (const path of [
+    '/api/report?insights=0',
+    '/api/listening-stories',
+    '/api/report',
+  ]) {
+    const url = new URL(path, base);
+    url.searchParams.set('timezone', 'America/Argentina/Buenos_Aires');
+    const response = await cache.handle(
+      new Request(url, { headers: { 'Accept-Encoding': 'gzip' } }),
+      url,
+    );
+    expect(response!.headers.get('X-Analytics-Cache')).toBe('hit');
+    expect(response!.headers.get('Content-Encoding')).toBe('gzip');
+    const actual = JSON.parse(gunzipSync(await response!.bytes()).toString());
+    expect(actual).toEqual(
+      await (await get(cache, url.pathname + url.search)).json(),
+    );
+  }
+  expect(cache.stats.computations).toBe(3);
+  importHistory(db, 'warmup-new.json', [row(31)]);
+  const fresh = await get(
+    cache,
+    '/api/report?insights=0&timezone=America/Buenos_Aires',
+  );
+  expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await fresh.json()).summary.events).toBe(31);
+});
+
+test('a visitor joins an active warm calculation and foreground work precedes the next warm view', async () => {
+  const { db } = database();
+  const started = deferred<void>(),
+    release = deferred<void>();
+  const calls: string[] = [];
+  const calculate = createCalculator(db);
+  const cache = service(db, {
+    warmTimezone: 'UTC',
+    execute: async (request, now) => {
+      calls.push(request.kind);
+      if (calls.length === 1) {
+        started.resolve();
+        await release.promise;
+      }
+      return calculate(request, now);
+    },
+  });
+  const warming = cache.startWarmup();
+  await started.promise;
+  const visitor = get(cache, '/api/report?insights=0');
+  const foreground = get(cache, '/api/history');
+  release.resolve();
+  expect((await visitor).status).toBe(200);
+  expect((await foreground).status).toBe(200);
+  await warming;
+  expect(calls).toEqual([
+    '/api/report',
+    '/api/history',
+    '/api/listening-stories',
+    '/api/report',
+  ]);
+  expect(cache.stats.joined).toBe(1);
+  expect(cache.stats.computations).toBe(4);
+});
+
+test('file-backed startup warming leaves HTTP health and authentication available', async () => {
+  const { db, path } = database(true);
+  importHistory(
+    db,
+    'startup-health.json',
+    Array.from({ length: 1500 }, (_, i) => row(i)),
+  );
+  const cache = service(db, { databasePath: path, warmTimezone: 'UTC' });
+  const app = createApp(db, {
+    analyticsService: cache,
+    password: 'fixture-only-password',
+    publicUrl: base,
+  });
+  const warming = cache.startWarmup();
+  const deadline = Date.now() + 3000;
+  while (
+    cache.diagnostics().warmup.state !== 'running' &&
+    Date.now() < deadline
+  )
+    await Bun.sleep(5);
+  expect(cache.diagnostics().warmup.state).toBe('running');
+  const started = performance.now();
+  const health = await app.handle(new Request(base + '/api/health'));
+  expect(health.status).toBe(200);
+  expect(performance.now() - started).toBeLessThan(1000);
+  await warming;
+  const unauthorized = await app.handle(
+    new Request(base + '/api/report?insights=0'),
+  );
+  expect(unauthorized.status).toBe(401);
+  expect(cache.diagnostics().warmup.state).toBe('complete');
+  expect(
+    (await get(cache, '/api/report?insights=0')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+});
+
+test('the real server startup honors the warm timezone without an owner visit', async () => {
+  const { db, path } = database(true);
+  importHistory(
+    db,
+    'startup-runtime.json',
+    Array.from({ length: 30 }, (_, i) => row(i)),
+  );
+  const reserve = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('fixture'),
+  });
+  const port = reserve.port;
+  reserve.stop(true);
+  const address = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(
+    [process.execPath, '--no-env-file', 'src/server/index.ts'],
+    {
+      cwd: process.cwd(),
+      stdout: 'ignore',
+      stderr: 'pipe',
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: 'test',
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        DB_PATH: path,
+        PUBLIC_URL: address,
+        APP_PASSWORD: 'startup-fixture-password',
+        ANALYTICS_WARM_TIMEZONE: 'America/Buenos_Aires',
+      },
+    },
+  );
+  try {
+    const deadline = Date.now() + 12000;
+    let healthy = false;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null)
+        throw new Error(
+          'Fixture server exited: ' + (await new Response(child.stderr).text()),
+        );
+      try {
+        healthy = (await fetch(address + '/api/health')).ok;
+      } catch {
+        /* Wait for listening. */
+      }
+      if (healthy) break;
+      await Bun.sleep(20);
+    }
+    expect(healthy).toBe(true);
+    const login = await fetch(address + '/api/session', {
+      method: 'POST',
+      headers: { Origin: address, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'startup-fixture-password' }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('spoty_session='))!
+      .split(';')[0];
+    let state = '';
+    while (Date.now() < deadline) {
+      const response = await fetch(address + '/api/analytics/cache-status', {
+        headers: { Cookie: cookie },
+      });
+      const data = await response.json();
+      state = data.warmup.state;
+      if (['complete', 'partial', 'cancelled'].includes(state)) break;
+      await Bun.sleep(20);
+    }
+    expect(state).toBe('complete');
+    for (const endpoint of [
+      '/api/report?insights=0',
+      '/api/listening-stories',
+      '/api/report',
+    ]) {
+      const url = new URL(endpoint, address);
+      url.searchParams.set('timezone', 'America/Argentina/Buenos_Aires');
+      const response = await fetch(url, {
+        headers: { Cookie: cookie, 'Accept-Encoding': 'gzip' },
+      });
+      expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
+      expect(response.headers.get('Content-Encoding')).toBe('gzip');
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      await response.arrayBuffer();
+    }
+  } finally {
+    child.kill('SIGTERM');
+    await child.exited;
+  }
+}, 20000);

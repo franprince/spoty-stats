@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-28 | [analytics-startup-warmup](2026-09-27-analytics-cache/startup-warmup.md) | Implemented | Warm default views after startup using the normal revision-checked cache |
 | 2026-09-28 | [analytics-load-performance](2026-09-27-analytics-cache/load-performance.md) | Implemented | Independent page loading, on-demand Insights, compressed responses, seven-day retention and Buenos Aires alias reuse; production rollout pending |
 | 2026-09-28 | [listening-exclusions](2026-09-28-listening-exclusions/spec.md) | Implemented | Reversible track and artist exclusions across calculations, with review and portable rules |
 | 2026-09-28 | [analytics-loading-states](2026-09-27-analytics-cache/loading-states.md) | Implemented | Skeletons for uncached filters, retained results with refresh/retry status, and preserved Stories controls |

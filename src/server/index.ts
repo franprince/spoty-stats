@@ -71,11 +71,13 @@ if (args[0] === '--import-catalog') {
   );
   // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
   db.exec('PRAGMA busy_timeout=0');
+  const analyticsService = createAnalyticsService(db, {
+    databasePath: process.env.DB_PATH || 'data/listening.db',
+    redisUrl: process.env.REDIS_URL || undefined,
+    warmTimezone: process.env.ANALYTICS_WARM_TIMEZONE?.trim() || undefined,
+  });
   const app: ReturnType<typeof createApp> = createApp(db, {
-    analyticsService: createAnalyticsService(db, {
-      databasePath: process.env.DB_PATH || 'data/listening.db',
-      redisUrl: process.env.REDIS_URL || undefined,
-    }),
+    analyticsService,
     password,
     publicUrl,
     clientId:
@@ -97,6 +99,9 @@ if (args[0] === '--import-catalog') {
     },
   });
   const stop = app.spotify.start();
+  void analyticsService.startWarmup(
+    () => app.backgroundBusy() || importJobs.busy(),
+  );
   const metadataTimer = setInterval(() => {
     if (!importJobs.busy()) void app.metadata.tick().catch(() => {});
   }, 15000);

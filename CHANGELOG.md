@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add optional startup cache warming for the default dashboard, Stories and Insights, with a configured timezone, bounded background scheduling, gzip preparation and authenticated progress diagnostics.
+
 - Speed up page loading: let Stories and Activity load directly, calculate Insights only when opened, gzip large responses and static assets, retain unchanged cache results for seven days, and reuse the Buenos Aires timezone aliases.
 
 - Redesign weekly favorites as shareable music posters with saved cover art or artist portraits, daily event charts, bold ranking accents and 1080 × 1350 PNG downloads. Preserve ties, partial weeks, timezone boundaries and artwork overrides, including favorites outside the overall top 100.

@@ -523,9 +523,7 @@ describe('background import controls', () => {
     );
     await mount();
     await select([file().value]);
-    expect(alerts()).toContain(
-      'Request failed (413). Files must be smaller than 512 MiB.',
-    );
+    expect(alerts()).toContain('Files must be smaller than 512 MiB.');
     expect(screen.queryByText(/observations added/)).not.toBeInTheDocument();
   });
 

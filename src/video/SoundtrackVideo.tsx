@@ -228,6 +228,13 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
             {current.step.partial ? 'Partial window' : 'Monthly checkpoints'}
           </span>
         </div>
+        {current.milestone && (
+          <div
+            style={{ fontSize: 22, color: ink, marginTop: 16, lineHeight: 1.4 }}
+          >
+            {current.milestone.date} · {current.milestone.text}
+          </div>
+        )}
         {data.options.metric === 'hours' && data.unknown_events > 0 && (
           <div style={{ fontSize: 18, marginTop: 12, color: muted }}>
             {data.unknown_events.toLocaleString('en')} events without measured

@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { identityColor } from '../motion/identityColor';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { Journey } from '../../shared/explore';
 import { measured } from './format';
+
+import { useStoryPlayback } from '../motion/useStoryPlayback';
+import { StoryControls } from '../motion/StoryControls';
+import { calendarJourney } from '../motion/journey';
 
 type Journeys = {
   choices: { key: string; name: string; events: number }[];
@@ -26,6 +31,18 @@ export function DiscoveryJourneys({
     queryFn: () => api<Journeys>('/api/explore/journeys?' + journeyQuery),
     enabled: active,
   });
+  const journey = journeys.data?.journey;
+  const months = useMemo(
+    () => calendarJourney(journey?.months ?? []),
+    [journey],
+  );
+  const maximum = Math.max(1, ...months.map((month) => month.events));
+  const { attachRef, ...playback } = useStoryPlayback({
+    count: months.length,
+    datasetKey: journeyQuery.toString() + JSON.stringify(journey),
+    active,
+  });
+  const selected = months[playback.index];
   if (!active) return null;
   return (
     <>
@@ -35,7 +52,7 @@ export function DiscoveryJourneys({
         </p>
       )}
       {journeys.isPending && <p role="status">Reading your archive…</p>}
-      <section className="panel explore-panel">
+      <section ref={attachRef} className="panel explore-panel">
         <h2>Discovery journeys</h2>
         <p>
           Follow an artist from first counted appearance through active months
@@ -90,24 +107,91 @@ export function DiscoveryJourneys({
                 </span>
               </article>
             </div>
+            <h3>{journey?.name} · recorded monthly events</h3>
+            <svg
+              className="journey-story"
+              viewBox="0 0 720 180"
+              role="img"
+              aria-label="Monthly recorded events, including months with no recorded artist events"
+            >
+              {months.map((month, index) => (
+                <rect
+                  key={month.month}
+                  style={{ fill: identityColor(journey?.key ?? '') }}
+                  x={(index * 720) / months.length}
+                  y={150 - (month.events / maximum) * 140}
+                  width={Math.max(0.5, 720 / months.length - 1)}
+                  height={(month.events / maximum) * 140}
+                >
+                  <title>
+                    {month.month}: {month.events} events
+                  </title>
+                </rect>
+              ))}
+              <line
+                x1={
+                  ((playback.progress * Math.max(0, months.length - 1) + 0.5) *
+                    720) /
+                  Math.max(1, months.length)
+                }
+                x2={
+                  ((playback.progress * Math.max(0, months.length - 1) + 0.5) *
+                    720) /
+                  Math.max(1, months.length)
+                }
+                y1="0"
+                y2="155"
+              />
+              <text x="0" y="177">
+                {months[0]?.month}
+              </text>
+              <text x="720" y="177" textAnchor="end">
+                {months.at(-1)?.month}
+              </text>
+            </svg>
+            <StoryControls
+              playback={playback}
+              label="Month"
+              valueLabel={selected?.month}
+            />
+            <p>
+              {selected?.month}: {number(selected?.events ?? 0)} recorded
+              events.
+              {selected?.events === 0 &&
+                ' No artist events recorded; archive completeness unknown.'}
+              {selected?.month === journey?.first_day.slice(0, 7) &&
+                ` First recorded event: ${journey.first_day}.`}
+              {selected?.events === maximum &&
+                ` Strongest recorded month (${maximum} events; ties possible).`}
+              {journey?.returns
+                .filter((item) => item.day.startsWith(selected?.month ?? '!'))
+                .map(
+                  (item) =>
+                    ` Return on ${item.day}, ${item.days_away} days since the previous recorded event.`,
+                )
+                .join('')}
+            </p>
             <h3>Recorded months</h3>
             <div className="journey-months">
-              {journeys.data.journey.months.map((item) => (
-                <div key={item.month}>
+              {months.map((item) => (
+                <div
+                  key={item.month}
+                  className={
+                    selected?.month === item.month
+                      ? 'story-selected'
+                      : undefined
+                  }
+                >
                   <span>{item.month}</span>
-                  <meter
-                    min={0}
-                    max={Math.max(
-                      1,
-                      ...journeys.data!.journey!.months.map(
-                        (month) => month.events,
-                      ),
-                    )}
-                    value={item.events}
-                  >
+                  <meter min={0} max={maximum} value={item.events}>
                     {item.events}
                   </meter>
                   <strong>{number(item.events)}</strong>
+                  {item.events === 0 && (
+                    <small>
+                      No artist events recorded; archive completeness unknown
+                    </small>
+                  )}
                 </div>
               ))}
             </div>

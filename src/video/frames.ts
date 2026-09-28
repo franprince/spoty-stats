@@ -1,3 +1,4 @@
+import { identityColor } from '../components/motion/identityColor';
 import { soundtrackFps, type SoundtrackData } from '../shared/soundtrack';
 
 export function soundtrackFrame(data: SoundtrackData, frame: number) {
@@ -39,6 +40,12 @@ export function soundtrackFrame(data: SoundtrackData, frame: number) {
     .filter((a) => a.rank < data.options.top && a.value > 0);
   return {
     artists,
+    milestone:
+      soundtrackMilestones(data).find(
+        (moment) =>
+          moment.index ===
+          (t < 0.5 ? index : Math.min(index + 1, data.steps.length - 1)),
+      ) ?? null,
     step: t < 0.5 ? a : b,
     progress,
     intro: frame < intro,
@@ -50,30 +57,62 @@ export function soundtrackFrame(data: SoundtrackData, frame: number) {
     ),
   };
 }
-const palette = [
-  '#71ccb0',
-  '#e4b56f',
-  '#a6a6ef',
-  '#82badb',
-  '#e79eaa',
-  '#adc77e',
-  '#d2a9db',
-  '#91c6b8',
-];
-const paperPalette = [
-  '#39846c',
-  '#986323',
-  '#6d67ad',
-  '#417a9b',
-  '#a45a6e',
-  '#687b39',
-  '#865c91',
-  '#477d70',
-];
 export function artistColor(key: string, theme: 'light' | 'dark' = 'dark') {
-  let hash = 0;
-  for (const c of key) hash = (Math.imul(hash, 31) + c.codePointAt(0)!) | 0;
-  return (theme === 'light' ? paperPalette : palette)[
-    (hash >>> 0) % palette.length
-  ];
+  // Keep the public theme argument for existing preview/export callers.
+  void theme;
+  return identityColor(key);
+}
+
+export interface SoundtrackMilestone {
+  index: number;
+  date: string;
+  text: string;
+}
+const milestoneCache = new WeakMap<SoundtrackData, SoundtrackMilestone[]>();
+/** Uses only the frozen ranking checkpoints shared by preview and export. */
+export function soundtrackMilestones(
+  data: SoundtrackData,
+): SoundtrackMilestone[] {
+  const cached = milestoneCache.get(data);
+  if (cached) return cached;
+  const moments: SoundtrackMilestone[] = [];
+  let lastIndex = -Infinity;
+  const spacing = Math.max(1, Math.ceil(data.steps.length / 8));
+  for (let index = 1; index < data.steps.length; index++) {
+    const step = data.steps[index];
+    const prior = data.steps[index - 1];
+    const maximum = Math.max(0, ...step.artists.map((artist) => artist.value));
+    const priorMaximum = Math.max(
+      0,
+      ...prior.artists.map((artist) => artist.value),
+    );
+    const leaders = step.artists.filter(
+      (artist) => artist.value === maximum && maximum > 0,
+    );
+    const oldLeaders = new Set(
+      prior.artists
+        .filter((artist) => artist.value === priorMaximum && priorMaximum > 0)
+        .map((artist) => artist.key),
+    );
+    const changed = leaders.some((artist) => !oldLeaders.has(artist.key));
+    const oldDisplayed = new Set(
+      prior.artists
+        .filter((artist) => artist.rank < data.options.top && artist.value > 0)
+        .map((artist) => artist.key),
+    );
+    const entries = step.artists.filter(
+      (artist) =>
+        artist.rank < data.options.top &&
+        artist.value > 0 &&
+        !oldDisplayed.has(artist.key),
+    );
+    if (index - lastIndex < spacing || (!changed && !entries.length)) continue;
+    const text = changed
+      ? `${leaders.map((artist) => artist.name).join(' & ')} ${leaders.length > 1 ? 'share the lead' : 'takes the lead'} in this ranking window`
+      : `${entries.map((artist) => artist.name).join(' & ')} ${entries.length > 1 ? 'enter' : 'enters'} the displayed top ${data.options.top}`;
+    moments.push({ index, date: step.date, text });
+    lastIndex = index;
+  }
+  milestoneCache.set(data, moments);
+  return moments;
 }

@@ -118,7 +118,7 @@ test('chapters edit, delete and round trip in full backups without changing list
       chapter.created_at,
     );
     const backup = exportBackup(db);
-    expect(backup.version).toBe(7);
+    expect(backup.version).toBe(8);
     expect(backup.chapters).toHaveLength(1);
     importHistory(target, 'backup.json', backup);
     expect(listChapters(target)[0].title).toBe('Changed');

@@ -1,8 +1,13 @@
+import { listEraNames, restoreEraNames } from '../listening-stories-eras';
 import type { Database } from 'bun:sqlite';
 import type { ImportProgress } from '../../shared/import-jobs';
 import type { ImportResult, Source } from '../../shared/types';
 import { exportTrackGroups, restoreTrackGroups } from '../track-groups';
 import { exportArtistSettings, restoreArtistSettings } from '../artists';
+import {
+  listArtistOrigins,
+  restoreArtistOrigins,
+} from '../listening-stories-origins';
 import { listChapters, restoreChapters } from '../chapters';
 import {
   exportCatalog,
@@ -18,9 +23,11 @@ export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
   return db.transaction(() => ({
     format: 'spoty-stats-archive',
-    version: 7,
+    version: 8,
     ...exportArtistSettings(db),
     chapters: listChapters(db),
+    artist_origins: listArtistOrigins(db),
+    era_names: listEraNames(db),
     track_groups: exportTrackGroups(db),
     exported_at: new Date().toISOString(),
     catalog: exportCatalog(db),
@@ -54,12 +61,15 @@ export function restoreBackup(
   onProgress?: (progress: ImportProgress) => void,
 ): ImportResult {
   if (
-    ![2, 3, 4, 5, 6, 7].includes(Number(input.version)) ||
+    ![2, 3, 4, 5, 6, 7, 8].includes(Number(input.version)) ||
     (Number(input.version) >= 5 && !Array.isArray(input.track_groups)) ||
     (Number(input.version) >= 6 &&
       (!Array.isArray(input.artist_groups) ||
         !Array.isArray(input.artist_profiles))) ||
     (Number(input.version) >= 7 && !Array.isArray(input.chapters)) ||
+    (Number(input.version) >= 8 &&
+      (!Array.isArray(input.artist_origins) ||
+        !Array.isArray(input.era_names))) ||
     !Array.isArray(input.observations) ||
     !Array.isArray(input.imports) ||
     !Array.isArray(input.import_observations) ||
@@ -200,6 +210,11 @@ export function restoreBackup(
       input.artist_groups ?? [],
       input.artist_profiles ?? [],
     );
+    const eraNamesInserted = restoreEraNames(db, input.era_names ?? []);
+    const originsInserted = restoreArtistOrigins(
+      db,
+      input.artist_origins ?? [],
+    );
     const chaptersInserted = restoreChapters(
       db,
       Number(input.version) >= 7 ? input.chapters : [],
@@ -219,7 +234,9 @@ export function restoreBackup(
         associationsInserted === 0 &&
         groupsInserted === 0 &&
         artistSettingsInserted === 0 &&
-        chaptersInserted === 0,
+        chaptersInserted === 0 &&
+        originsInserted === 0 &&
+        eraNamesInserted === 0,
     };
   })();
 }

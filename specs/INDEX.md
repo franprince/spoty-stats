@@ -4,7 +4,7 @@
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-09-28 | [listening-exclusions](2026-09-28-listening-exclusions/spec.md) | Implemented | Reversible track and artist exclusions across calculations, with review and portable rules |
 | 2026-09-28 | [analytics-loading-states](2026-09-27-analytics-cache/loading-states.md) | Implemented | Skeletons for uncached filters, retained results with refresh/retry status, and preserved Stories controls |
-| 2026-09-27 | [analytics-cache](2026-09-27-analytics-cache/spec.md) | Draft | Revision-aware analytical result reuse, shared selections, bounded worker execution and coordinated browser freshness |
+| 2026-09-27 | [analytics-cache](2026-09-27-analytics-cache/spec.md) | Implemented | Optional private Redis, bounded worker and memory fallback, revision-driven browser freshness; full CI passed, VPS deployment pending |
 | 2026-09-27 | [visual listening follow-up](2026-09-27-animated-listening-graphs/visual-follow-up.md) | Implemented | Prominent album/artist imagery, direct Stories navigation and animated monthly/weekly rankings; detailed data moves into disclosures |
 | 2026-09-27 | [animated-listening-graphs](2026-09-27-animated-listening-graphs/spec.md) | Done | Artist journeys, clocks and animated stories, plus genres, origins, taste changes and new favorites |
 | 2026-09-27 | [explore-archive](2026-09-27-explore-archive/spec.md)         | Implemented | Compare eras, name chapters, revisit favorites, inspect coverage, follow journeys and explore export context |

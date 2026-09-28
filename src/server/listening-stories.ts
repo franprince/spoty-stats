@@ -229,7 +229,12 @@ function turningPoints(months: StoryMonth[]): TurningPoint[] {
   }
   return selected.sort((a, b) => a.month.localeCompare(b.month)).slice(-30);
 }
-export function createListeningStories(db: Database, analytics: Analytics) {
+export function createListeningStories(
+  db: Database,
+  analytics: Analytics,
+  now = Date.now,
+  cacheResult = true,
+) {
   const catalog = createCatalog(db);
   let cacheKey = '';
   let cached: ListeningStories | null = null;
@@ -241,7 +246,12 @@ export function createListeningStories(db: Database, analytics: Analytics) {
     const ck = JSON.stringify([
       revision,
       filters,
-      new Date().toISOString().slice(0, 10),
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: filters.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(now()),
     ]);
     if (cached && cacheKey === ck) return cached;
     const data = analytics.exploreData(filters),
@@ -754,6 +764,8 @@ export function createListeningStories(db: Database, analytics: Analytics) {
       },
     };
     cacheKey = ck;
-    return cached;
+    const result = cached;
+    if (!cacheResult) cached = null;
+    return result;
   };
 }

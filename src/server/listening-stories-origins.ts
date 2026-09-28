@@ -69,19 +69,23 @@ function validate(input: unknown, restoring = false): ArtistOrigin {
 }
 export function saveArtistOrigin(db: Database, input: unknown) {
   const origin = validate(input);
-  db.query(
-    'INSERT INTO artist_origins VALUES (?,?) ON CONFLICT(artist_key) DO UPDATE SET data=excluded.data',
-  ).run(origin.artist_key, JSON.stringify(origin));
-  bumpRevision(db);
-  return origin;
+  return db.transaction(() => {
+    db.query(
+      'INSERT INTO artist_origins VALUES (?,?) ON CONFLICT(artist_key) DO UPDATE SET data=excluded.data',
+    ).run(origin.artist_key, JSON.stringify(origin));
+    bumpRevision(db);
+    return origin;
+  })();
 }
 export function deleteArtistOrigin(db: Database, key: unknown) {
   if (typeof key !== 'string') throw new Error('Invalid artist identity.');
-  const deleted =
-    db.query('DELETE FROM artist_origins WHERE artist_key=?').run(key).changes >
-    0;
-  if (deleted) bumpRevision(db);
-  return deleted;
+  return db.transaction(() => {
+    const deleted =
+      db.query('DELETE FROM artist_origins WHERE artist_key=?').run(key)
+        .changes > 0;
+    if (deleted) bumpRevision(db);
+    return deleted;
+  })();
 }
 export function restoreArtistOrigins(db: Database, input: unknown) {
   if (!Array.isArray(input)) throw new Error('Invalid origins backup.');

@@ -74,7 +74,17 @@ function mount(fetchReport: (url: string) => Promise<Response>) {
         ? Promise.resolve(
             json({ authenticated: true, password_required: false }),
           )
-        : fetchReport(url),
+        : url.startsWith('/api/analytics/revision')
+          ? Promise.resolve(
+              json({
+                revision: 1,
+                catalog_revision: 0,
+                version: 'redis-v1',
+                instance: 'test',
+                day: '2026-09-28',
+              }),
+            )
+          : fetchReport(url),
     ),
   );
   const cache = client();

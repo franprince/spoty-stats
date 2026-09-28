@@ -21,3 +21,16 @@ On 2026-09-27, the owner authorized all additive animated-graph tasks in
 parallel, with Astra coordinating. See
 [`animated-listening-graphs`](2026-09-27-animated-listening-graphs/spec.md).
 This scope covers local implementation and verification, not deployment.
+
+## Redis analytics cache
+
+Authorized on 2026-09-28. Execute in dependency order on the Redis feature branch.
+
+| Milestone | Dependency | Status |
+| --- | --- | --- |
+| Bounded Redis/memory result stores | Existing cache specification | Implemented |
+| Selection reuse and coherent analytics worker | Result contract and SQLite revisions | Implemented |
+| Authenticated route caching and atomic mutations | Worker and result stores | Implemented |
+| Browser revision coordination and private cache bounds | Source headers and revision endpoint | Implemented |
+| Private VPS packaging and rollback guide | Redis client contract | Implemented |
+| Full tests, image persistence and real Redis verification | All preceding milestones | Done — [verification](2026-09-27-analytics-cache/validation.md) |

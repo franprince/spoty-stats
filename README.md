@@ -260,7 +260,9 @@ Spotify's [Developer Policy](https://developer.spotify.com/policy) contains a br
 
 ## Hosting and privacy
 
-For a VPS, follow the [Dokploy deployment guide](deploy/DOKPLOY.md). An existing
+For a VPS, follow the [Dokploy deployment guide](deploy/DOKPLOY.md). Optional
+[private Redis caching](deploy/REDIS.md) reuses analytical results; a bounded
+memory fallback keeps the app working when Redis is unavailable. An existing
 Dokploy Application must explicitly select the **Dockerfile** build type;
 the default Nixpacks builder does not use this repository's Dockerfile.
 

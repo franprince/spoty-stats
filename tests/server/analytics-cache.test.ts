@@ -1,0 +1,446 @@
+import { afterEach, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  openDatabase,
+  bumpRevision,
+  writeState,
+} from '../../src/server/database';
+import { importHistory } from '../../src/server/importer';
+import { createApp } from '../../src/server/http';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import { calculationFor } from '../../src/server/analytics-cache/request';
+import {
+  createResultStore,
+  MAX_RESULT_BYTES,
+} from '../../src/server/analytics-cache/store';
+import { createWorkerExecutor } from '../../src/server/analytics-cache/worker';
+import { MemoryCache } from '../../src/server/analytics-cache/memory';
+import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
+import { saveEraName } from '../../src/server/listening-stories-eras';
+
+const base = 'http://127.0.0.1:3005';
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const close of cleanups.splice(0).reverse()) close();
+});
+function database(file = false) {
+  const dir = file ? mkdtempSync(join(tmpdir(), 'analytics-cache-')) : null;
+  const path = dir ? join(dir, 'archive.db') : ':memory:';
+  const db = openDatabase(path);
+  cleanups.push(() => {
+    db.close();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+  return { db, path };
+}
+const row = (i: number) => ({
+  ts: new Date(Date.UTC(2026, 0, 1) + i * 180000).toISOString(),
+  ms_played: 120000,
+  master_metadata_track_name: 'Track ' + (i % 5),
+  master_metadata_album_artist_name: 'Artist ' + (i % 3),
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: 'spotify:track:' + String(i % 5).padStart(22, '0'),
+  platform: 'desktop',
+  ip_addr: 'must-never-appear',
+});
+function service(
+  db: ReturnType<typeof openDatabase>,
+  options: Parameters<typeof createAnalyticsService>[1] = {},
+) {
+  const result = createAnalyticsService(db, options);
+  cleanups.push(() => result.close());
+  return result;
+}
+function get(
+  cache: ReturnType<typeof createAnalyticsService>,
+  path = '/api/report',
+  signal?: AbortSignal,
+) {
+  const url = new URL(path, base);
+  return cache
+    .handle(new Request(url, { signal }), url)
+    .then((response) => response!);
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test('all analytical routes have identical cold/warm bodies and canonical defaults hit', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'synthetic.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  const cache = service(db);
+  const calculate = createCalculator(db);
+  const paths = [
+    '/api/report',
+    '/api/history?search=Track&offset=1&limit=3',
+    '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
+    '/api/listening-stories',
+    '/api/explore/rediscovery',
+    '/api/explore/coverage?year=2026',
+    '/api/explore/journeys?search=artist',
+    '/api/explore/context',
+    '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31',
+  ];
+  for (const path of paths) {
+    const expected = await calculate(
+      calculationFor(new URL(path, base))!,
+      Date.now(),
+    );
+    const cold = await get(cache, path);
+    const warm = await get(cache, path);
+    expect(cold.status).toBe(expected.status);
+    expect(await cold.text()).toBe(new TextDecoder().decode(expected.bytes));
+    expect(await warm.text()).toBe(new TextDecoder().decode(expected.bytes));
+    expect(warm.headers.get('X-Analytics-Cache')).toBe('hit');
+    expect(warm.headers.get('Cache-Control')).toBe('no-store');
+  }
+  const before = cache.stats.computations;
+  expect(
+    (
+      await get(cache, '/api/report?timezone=UTC&content=music&range=all')
+    ).headers.get('X-Analytics-Cache'),
+  ).toBe('hit');
+  expect(cache.stats.computations).toBe(before);
+});
+
+test('separate connection commits invalidate, rollback does not, namespaces isolate equal revisions', async () => {
+  const { db, path } = database(true);
+  const writer = openDatabase(path);
+  cleanups.push(() => writer.close());
+  const cache = service(db, { databasePath: path });
+  expect((await (await get(cache)).json()).summary.events).toBe(0);
+  importHistory(writer, 'new.json', [row(1)]);
+  expect((await (await get(cache)).json()).summary.events).toBe(1);
+  expect(() =>
+    writer.transaction(() => {
+      bumpRevision(writer);
+      throw new Error('rollback');
+    })(),
+  ).toThrow();
+  expect((await get(cache)).headers.get('X-Analytics-Cache')).toBe('hit');
+  const other = service(db);
+  expect(other.revision('UTC').instance).not.toBe(
+    cache.revision('UTC').instance,
+  );
+});
+
+test('catalog changes invalidate decorated results while numeric Explore hits remain reusable', async () => {
+  const { db } = database();
+  const cache = service(db);
+  await get(cache);
+  await get(cache, '/api/explore/coverage?year=2026');
+  writeState(db, 'catalog_revision', '1');
+  expect((await get(cache)).headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(
+    (await get(cache, '/api/explore/coverage?year=2026')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+});
+
+test('a commit during Redis GET discards the old bytes and shares a fresh retry', async () => {
+  const { db } = database();
+  let reads = 0;
+  const cache = service(db, {
+    store: {
+      async get() {
+        if (++reads === 1) {
+          bumpRevision(db);
+          return new TextEncoder().encode('{"old":true}');
+        }
+        return null;
+      },
+      async set() {
+        return true;
+      },
+      close() {},
+    },
+  });
+  const [a, b] = await Promise.all([get(cache), get(cache)]);
+  expect((await a.json()).old).toBeUndefined();
+  expect(b.headers.get('X-Analytics-Revision')).toBe('1');
+  expect(cache.stats.discarded).toBe(1);
+  expect(cache.stats.computations).toBe(1);
+  expect(cache.stats.joined).toBe(1);
+});
+
+test('continued revision churn stops after one retry', async () => {
+  const { db } = database();
+  const cache = service(db, {
+    store: {
+      async get() {
+        bumpRevision(db);
+        return null;
+      },
+      async set() {
+        return true;
+      },
+      close() {},
+    },
+  });
+  await expect(get(cache)).rejects.toThrow('archive changed');
+  expect(cache.stats.discarded).toBe(2);
+});
+
+test('concurrent misses serialize once, one aborted waiter does not cancel others', async () => {
+  const { db } = database();
+  const release = deferred<void>();
+  const started = deferred<void>();
+  const calculate = createCalculator(db);
+  let executions = 0;
+  const cache = service(db, {
+    execute: async (request, now) => {
+      executions++;
+      started.resolve();
+      await release.promise;
+      return calculate(request, now);
+    },
+  });
+  const controller = new AbortController();
+  const aborted = get(cache, '/api/report', controller.signal).catch(
+    (error) => error,
+  );
+  const waiting = Array.from({ length: 5 }, () => get(cache));
+  await started.promise;
+  controller.abort();
+  release.resolve();
+  expect(await aborted).toBeInstanceOf(Error);
+  expect(
+    (await Promise.all(waiting)).every((response) => response.status === 200),
+  ).toBe(true);
+  expect(executions).toBe(1);
+});
+
+test('distinct work and same-key waiters are bounded, then recover after completion', async () => {
+  const { db } = database();
+  const release = deferred<void>();
+  const calculate = createCalculator(db);
+  const cache = service(db, {
+    execute: async (request, now) => {
+      await release.promise;
+      return calculate(request, now);
+    },
+  });
+  const waiting = Array.from({ length: 32 }, () => get(cache));
+  await expect(get(cache)).rejects.toThrow('Too many requests');
+  const distinct = Array.from({ length: 8 }, (_, i) =>
+    get(cache, '/api/history?offset=' + i),
+  );
+  await expect(get(cache, '/api/history?offset=99')).rejects.toThrow('busy');
+  release.resolve();
+  await Promise.all([...waiting, ...distinct]);
+  expect((await get(cache)).status).toBe(200);
+});
+
+test('deadline clears in-flight state and a later request succeeds', async () => {
+  const { db } = database();
+  const calculate = createCalculator(db);
+  let calls = 0;
+  const cache = service(db, {
+    deadlineMs: 15,
+    execute: async (request, now, signal) => {
+      if (++calls === 1)
+        await new Promise<void>((_, reject) =>
+          signal.addEventListener('abort', () => reject(new Error('stopped')), {
+            once: true,
+          }),
+        );
+      return calculate(request, now);
+    },
+  });
+  await expect(get(cache)).rejects.toThrow('deadline');
+  expect((await get(cache)).status).toBe(200);
+});
+
+test('authentication and validation happen before cache lookup', async () => {
+  const { db } = database();
+  const cache = service(db);
+  const app = createApp(db, {
+    publicUrl: base,
+    password: 'test-only',
+    analyticsService: cache,
+  });
+  expect((await app.handle(new Request(base + '/api/report'))).status).toBe(
+    401,
+  );
+  expect(
+    (await app.handle(new Request(base + '/api/analytics/revision'))).status,
+  ).toBe(401);
+  expect(cache.stats.misses).toBe(0);
+  const login = await app.handle(
+    new Request(base + '/api/session', {
+      method: 'POST',
+      body: JSON.stringify({ password: 'test-only' }),
+    }),
+  );
+  const cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+  expect(
+    (
+      await app.handle(
+        new Request(base + '/api/history?limit=500', {
+          headers: { Cookie: cookie },
+        }),
+      )
+    ).status,
+  ).toBe(400);
+  expect(cache.stats.misses).toBe(0);
+});
+
+test('requested local midnight refreshes relative filters, historical filters remain hits', async () => {
+  const { db } = database();
+  let now = Date.parse('2026-09-28T02:59:59Z');
+  const cache = service(db, { now: () => now });
+  const relative =
+    '/api/report?timezone=America%2FArgentina%2FBuenos_Aires&range=28d&anchor=today';
+  const historical =
+    '/api/report?timezone=America%2FArgentina%2FBuenos_Aires&range=all';
+  const before = await (await get(cache, relative)).json();
+  await get(cache, historical);
+  now += 2000;
+  const after = await (await get(cache, relative)).json();
+  expect(before.period.to).toBe('2026-09-27');
+  expect(after.period.to).toBe('2026-09-28');
+  expect((await get(cache, historical)).headers.get('X-Analytics-Cache')).toBe(
+    'hit',
+  );
+});
+
+test('LRU byte/entry limits, expiry, and oversized bypass are enforced', async () => {
+  let now = 0;
+  const memory = new MemoryCache<string>(6, 2, () => now);
+  memory.set('a', 'a', 3, 10);
+  memory.set('b', 'b', 3, 10);
+  memory.get('a');
+  memory.set('c', 'c', 3, 10);
+  expect(memory.get('b')).toBeUndefined();
+  expect(memory.bytes).toBe(6);
+  expect(memory.set('huge', 'huge', 7)).toBe(false);
+  now = 11;
+  expect(memory.get('a')).toBeUndefined();
+  const store = createResultStore();
+  cleanups.push(() => store.close());
+  expect(await store.set('huge', new Uint8Array(MAX_RESULT_BYTES + 1))).toBe(
+    false,
+  );
+  expect(store.memory.bytes).toBe(0);
+});
+
+test('origin and era writes roll back when revision publication fails', () => {
+  const { db } = database();
+  db.exec(
+    "CREATE TRIGGER fail_revision BEFORE UPDATE ON state WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+  );
+  expect(() =>
+    saveArtistOrigin(db, {
+      artist_key: 'artist',
+      countries: ['AR'],
+      meaning: 'origin',
+      source_url: 'https://example.com/source',
+      note: '',
+    }),
+  ).toThrow();
+  expect(() => saveEraName(db, { month: '2026-01', name: 'My era' })).toThrow();
+  expect(db.query('SELECT * FROM artist_origins').all()).toHaveLength(0);
+  expect(db.query('SELECT * FROM listening_era_names').all()).toHaveLength(0);
+});
+
+test('file-backed worker leaves health responsive during a cold Stories calculation', async () => {
+  const { db, path } = database(true);
+  importHistory(
+    db,
+    'many.json',
+    Array.from({ length: 4000 }, (_, i) => row(i)),
+  );
+  const cache = service(db, { databasePath: path });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  const stories = app.handle(new Request(base + '/api/listening-stories'));
+  await Bun.sleep(1);
+  const health = await Promise.race([
+    app.handle(new Request(base + '/api/health')),
+    Bun.sleep(1000).then(() => {
+      throw new Error('HTTP blocked by analytics');
+    }),
+  ]);
+  expect(health.status).toBe(200);
+  const response = await stories;
+  expect(response.status).toBe(200);
+  expect((await response.text()).includes('must-never-appear')).toBe(false);
+});
+
+test('a stuck worker is terminated and replaced for the next calculation', async () => {
+  const { path } = database(true);
+  const workerPath = join(path, '..', 'stuck.ts');
+  writeFileSync(workerPath, 'self.onmessage = () => { while (true) {} };');
+  let workers = 0;
+  const executor = createWorkerExecutor(
+    path,
+    () =>
+      new Worker(
+        ++workers === 1
+          ? new URL('file://' + workerPath).href
+          : new URL('../../src/server/analytics-worker.ts', import.meta.url)
+              .href,
+      ),
+  );
+  cleanups.push(() => executor.close());
+  const controller = new AbortController();
+  const request = calculationFor(new URL('/api/report', base))!;
+  const stuck = executor
+    .execute(request, Date.now(), controller.signal)
+    .catch((error) => error);
+  await Bun.sleep(30);
+  controller.abort();
+  expect(await stuck).toBeInstanceOf(Error);
+  const recovered = await executor.execute(
+    request,
+    Date.now(),
+    new AbortController().signal,
+  );
+  expect(recovered.status).toBe(200);
+  expect(workers).toBe(2);
+});
+
+test('latest-anchored nonempty history stays reusable across local midnight', async () => {
+  const { db } = database();
+  importHistory(db, 'history.json', [row(0)]);
+  let now = Date.parse('2026-09-28T02:59:59Z');
+  const cache = service(db, { now: () => now });
+  const path =
+    '/api/report?range=28d&anchor=latest&timezone=America%2FArgentina%2FBuenos_Aires';
+  await get(cache, path);
+  now += 2000;
+  expect((await get(cache, path)).headers.get('X-Analytics-Cache')).toBe('hit');
+  expect((await get(cache, path)).headers.get('X-Analytics-Day')).toBe('');
+});
+
+test('a commit while a shared hit settles cannot escape the final waiter check', async () => {
+  const { db } = database();
+  let first = true;
+  const cache = service(db, {
+    store: {
+      async get() {
+        if (!first) return null;
+        first = false;
+        queueMicrotask(() => queueMicrotask(() => bumpRevision(db)));
+        return new TextEncoder().encode('{"old":true}');
+      },
+      async set() {
+        return true;
+      },
+      close() {},
+    },
+  });
+  await expect(get(cache)).rejects.toThrow('archive changed');
+  expect((await get(cache)).headers.get('X-Analytics-Revision')).toBe('1');
+});

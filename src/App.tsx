@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
+import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AudioLines,
@@ -77,6 +78,10 @@ export default function App() {
     new URLSearchParams(window.location.search).get('tab') || 'overview',
   );
   const [filters, setFilters] = useState<Filters>(initialFilters);
+  const freshness = useAnalyticsFreshness(
+    !!session.data?.authenticated,
+    filters.timezone,
+  );
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const query = new URLSearchParams(
     Object.entries(filters).map(([key, value]) => [key, String(value)]),
@@ -88,7 +93,6 @@ export default function App() {
     queryKey: ['report', query],
     queryFn: () => api<Report>('/api/report?' + query),
     enabled: !!session.data?.authenticated && customValid,
-    refetchInterval: 60000,
   });
   const lastRevision = useRef<number | undefined>(undefined);
   const revision = report.data?.coverage.revision;
@@ -407,6 +411,14 @@ export default function App() {
                 />
               ))}
           </>
+        )}
+        {freshness.isError && (
+          <p className="query-error" role="alert">
+            Could not verify whether your listening data is up to date.{' '}
+            <button onClick={() => void freshness.refetch()}>
+              Check for updates
+            </button>
+          </p>
         )}
         {tab === 'data' && <Archive />}
         <footer>

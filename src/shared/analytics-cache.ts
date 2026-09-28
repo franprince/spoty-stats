@@ -1,4 +1,4 @@
-export const ANALYTICS_VERSION = 'explore-artwork-v2';
+export const ANALYTICS_VERSION = 'weekly-favorites-v3';
 export interface AnalyticsRevision {
   revision: number;
   catalog_revision: number;

@@ -121,7 +121,8 @@ it('uses a skeleton for a cold report and retains mounted results through refres
   expect(heading).toBeInTheDocument();
   expect(document.querySelector('.analytics-skeleton')).not.toBeInTheDocument();
   await act(async () => {
-    request.resolve(json({ error: 'Calculation unavailable' }, 503));
+    // Gateway failures now retry automatically; use a terminal error here.
+    request.resolve(json({ error: 'Invalid selection' }, 400));
   });
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't update. Showing previous results.",
@@ -187,7 +188,8 @@ it('retries an initial error without presenting missing data as an empty archive
   let request = deferred();
   mount(() => request.promise);
   await act(async () => {
-    request.resolve(json({ error: 'Unavailable' }, 503));
+    // Exercise manual recovery after a non-retryable failure.
+    request.resolve(json({ error: 'Invalid selection' }, 400));
   });
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't load these results.",

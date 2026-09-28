@@ -4,6 +4,7 @@ import type {
   Observation,
   Ranking,
   Report,
+  WeeklyFavorite,
 } from '../../shared/types';
 import { normalize } from '../importer';
 import { buildInsights } from '../insights';
@@ -52,7 +53,12 @@ export function buildReport({
   >();
   const weeks = new Map<
     string,
-    Map<string, { title: string; artist: string; count: number }>
+    Map<
+      string,
+      Omit<WeeklyFavorite, 'week' | 'daily' | 'tied_tracks'> & {
+        days: Map<string, number>;
+      }
+    >
   >();
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   const summary: Report['summary'] = {
@@ -128,11 +134,17 @@ export function buildReport({
     const week = shiftDay(day, -((weekday + 6) % 7));
     const items = weeks.get(week) || new Map();
     const item = items.get(keyForTrack(row)) || {
+      key: keyForTrack(row),
       title: row.title,
       artist: row.artist,
+      artist_key: artist.key,
+      album: row.album,
+      music: row.content_type === 'music',
       count: 0,
+      days: new Map<string, number>(),
     };
     item.count++;
+    item.days.set(day, (item.days.get(day) || 0) + 1);
     items.set(keyForTrack(row), item);
     weeks.set(week, items);
   }
@@ -191,14 +203,33 @@ export function buildReport({
     daily,
     hours,
     weekly: [...weeks.entries()]
-      .map(([week, items]) => ({
-        week,
-        ...[...items.values()].sort(
-          (a, b) => b.count - a.count || a.title.localeCompare(b.title),
-        )[0],
-      }))
-      .reverse()
-      .slice(0, 12),
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 12)
+      .map(([week, items]) => {
+        const ordered = [...items.values()].sort(
+          (a, b) =>
+            b.count - a.count ||
+            a.title.localeCompare(b.title) ||
+            a.key.localeCompare(b.key),
+        );
+        const { days: trackDays, ...winner } = ordered[0];
+        return {
+          week,
+          ...winner,
+          tied_tracks: ordered.filter((item) => item.count === winner.count)
+            .length,
+          daily: Array.from({ length: 7 }, (_, i) => {
+            const date = shiftDay(week, i);
+            return {
+              date,
+              count: trackDays.get(date) || 0,
+              in_period:
+                date >= (from || observedDays[0]) &&
+                date <= (to || observedDays.at(-1)!),
+            };
+          }),
+        };
+      }),
   };
   return report;
 }

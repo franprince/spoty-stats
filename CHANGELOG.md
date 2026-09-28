@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Redesign weekly favorites as shareable music posters with saved cover art or artist portraits, daily event charts, bold ranking accents and 1080 × 1350 PNG downloads. Preserve ties, partial weeks, timezone boundaries and artwork overrides, including favorites outside the overall top 100.
+
 - Restore visual Explore pages with saved artwork, artist overlap, and links into discovery journeys. Preserve Stories playback and loading feedback, refresh artwork through catalog-aware caches, and support artist links beyond the first 100 journey choices.
 
 - Add optional private Redis caching for analytical responses, bounded worker execution and memory fallback, and revision-driven browser freshness. Include Docker/Dokploy deployment and rollback instructions plus real Redis outage/recovery tests.

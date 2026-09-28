@@ -141,6 +141,21 @@ export interface Coverage {
   rejected: number;
   revision: number;
 }
+export interface WeeklyFavorite {
+  week: string;
+  key: string;
+  title: string;
+  artist: string;
+  artist_key: string;
+  album: string | null;
+  music: boolean;
+  count: number;
+  tied_tracks: number;
+  daily: { date: string; count: number; in_period: boolean }[];
+  image?: string | null;
+  image_kind?: 'album' | 'artist' | null;
+  spotify_url?: string | null;
+}
 export interface Report {
   insights: import('./insights').ListeningInsights;
   filters: Filters;
@@ -163,5 +178,5 @@ export interface Report {
   albums: Ranking[];
   daily: { date: string; count: number; measured_ms: number }[];
   hours: { hour: number; count: number }[];
-  weekly: { week: string; title: string; artist: string; count: number }[];
+  weekly: WeeklyFavorite[];
 }

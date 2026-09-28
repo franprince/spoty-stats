@@ -39,6 +39,7 @@ export function QueryFeedback({
   query,
   label,
   layout,
+  recoveryLabel,
   enabled = true,
 }: {
   query: {
@@ -50,6 +51,7 @@ export function QueryFeedback({
   };
   label?: string;
   layout?: SkeletonLayout;
+  recoveryLabel?: string;
   enabled?: boolean;
 }) {
   if (!enabled) return null;
@@ -76,6 +78,14 @@ export function QueryFeedback({
         </div>
         <button onClick={() => void query.refetch()}>Try again</button>
       </div>
+    );
+  if (recoveryLabel && query.isFetching)
+    return hasData ? (
+      <p className="query-update" role="status">
+        {recoveryLabel} Showing previous results for this selection.
+      </p>
+    ) : (
+      <AnalyticsSkeleton label={recoveryLabel} layout={layout} />
     );
   if (!hasData) return <AnalyticsSkeleton label={label} layout={layout} />;
   if (query.isFetching)

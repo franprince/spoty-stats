@@ -17,7 +17,7 @@ import {
   Compass,
   Clapperboard,
 } from 'lucide-react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import type { Filters, Report } from './shared/types';
 import { Rankings } from './components/Rankings';
 import { Activity } from './components/Activity';
@@ -78,7 +78,6 @@ export default function App() {
     new URLSearchParams(window.location.search).get('tab') || 'overview',
   );
   const [filters, setFilters] = useState<Filters>(initialFilters);
-  const [fullHistoryFallback, setFullHistoryFallback] = useState(false);
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
@@ -92,22 +91,21 @@ export default function App() {
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const report = useQuery({
     queryKey: ['report', query],
-    queryFn: () => api<Report>('/api/report?' + query),
+    queryFn: ({ signal }) => api<Report>('/api/report?' + query, { signal }),
     enabled: !!session.data?.authenticated && customValid,
-    retry: filters.range === 'all' ? false : undefined,
+    retry: (failures, error) => {
+      if (error instanceof ApiError) {
+        if ([502, 503, 504].includes(error.status)) return failures < 5;
+        if (error.status >= 400 && error.status < 500) return false;
+      }
+      return failures < 1;
+    },
+    retryDelay: 5000,
   });
-  useEffect(() => {
-    if (
-      !session.data?.authenticated ||
-      !report.isError ||
-      filters.range !== 'all'
-    )
-      return;
-    setFullHistoryFallback(true);
-    setFilters((current) =>
-      current.range === 'all' ? { ...current, range: '28d' } : current,
-    );
-  }, [filters.range, report.isError, session.data?.authenticated]);
+  const recoveringReport =
+    report.isFetching &&
+    report.failureReason instanceof ApiError &&
+    [502, 503, 504].includes(report.failureReason.status);
   const lastRevision = useRef<number | undefined>(undefined);
   const revision = report.data?.coverage.revision;
   useEffect(() => {
@@ -121,7 +119,6 @@ export default function App() {
     history.replaceState(null, '', '?tab=' + next);
   }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
-    setFullHistoryFallback(false);
     setFilters((old) => ({ ...old, [key]: value }));
     if (key === 'timezone')
       localStorage.setItem(
@@ -340,23 +337,6 @@ export default function App() {
                 </button>
               </div>
             )}
-            {fullHistoryFallback && filters.range === '28d' && (
-              <div className="notice report-fallback" role="status">
-                <span>
-                  Full-history statistics did not finish. Showing the latest 28
-                  days instead.
-                </span>{' '}
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    setFullHistoryFallback(false);
-                    setFilters((current) => ({ ...current, range: 'all' }));
-                  }}
-                >
-                  Retry all history
-                </button>
-              </div>
-            )}
             {!customValid && (
               <p role="alert" className="notice">
                 Choose a valid start and end date.
@@ -364,6 +344,11 @@ export default function App() {
             )}
             <QueryFeedback
               query={report}
+              recoveryLabel={
+                recoveringReport
+                  ? 'The report is taking longer than expected. Retrying the same selection…'
+                  : undefined
+              }
               enabled={customValid}
               layout={
                 tab === 'stories'

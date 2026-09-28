@@ -12,6 +12,7 @@ import {
   Headphones,
   ArrowUpRight,
   Compass,
+  Clapperboard,
 } from 'lucide-react';
 import { api } from './api';
 import type { Filters, Report } from './shared/types';
@@ -23,6 +24,7 @@ import { FilterBar } from './components/FilterBar';
 import { SignIn } from './components/SignIn';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
+import './components/visual-shell.css';
 
 const defaults: Filters = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -48,6 +50,11 @@ const Explore = lazy(() =>
     default: module.Explore,
   })),
 );
+const ListeningStories = lazy(() =>
+  import('./components/ListeningStories').then((module) => ({
+    default: module.ListeningStories,
+  })),
+);
 function initialFilters(): Filters {
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -68,6 +75,7 @@ export default function App() {
     new URLSearchParams(window.location.search).get('tab') || 'overview',
   );
   const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const query = new URLSearchParams(
     Object.entries(filters).map(([key, value]) => [key, String(value)]),
   ).toString();
@@ -119,6 +127,7 @@ export default function App() {
     );
   const navigation = [
     { id: 'overview', label: 'Overview', icon: ChartNoAxesCombined },
+    { id: 'stories', label: 'Listening stories', icon: Clapperboard },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'explore', label: 'Explore', icon: Compass },
     { id: 'rankings', label: 'Rankings', icon: Library },
@@ -126,8 +135,9 @@ export default function App() {
     { id: 'data', label: 'Your data', icon: Database },
   ];
   const c = report.data?.coverage;
+  const visualPage = tab === 'overview' || tab === 'stories';
   return (
-    <div className="app-shell">
+    <div className={'app-shell' + (visualPage ? ' visual-page' : '')}>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -159,11 +169,8 @@ export default function App() {
             <Headphones size={22} aria-hidden="true" />
             <h3>Every era of you.</h3>
             <p>Your old favorites and next obsessions, all in one place.</p>
-            <button
-              className="text-button"
-              onClick={() => navigate('insights')}
-            >
-              Find your patterns <ArrowUpRight size={14} />
+            <button className="text-button" onClick={() => navigate('stories')}>
+              Watch your story <ArrowUpRight size={14} />
             </button>
           </div>
           <div className="local-status">
@@ -211,44 +218,66 @@ export default function App() {
                 ? 'Your listening archive'
                 : tab === 'activity'
                   ? 'Every recorded moment'
-                  : tab === 'insights'
-                    ? 'The patterns that make it yours'
-                    : tab === 'explore'
-                      ? 'Explore your listening history'
-                      : tab === 'rankings'
-                        ? 'The music you return to'
-                        : 'Your listening, in perspective'}
+                  : tab === 'stories'
+                    ? 'Your music in motion'
+                    : tab === 'insights'
+                      ? 'The patterns that make it yours'
+                      : tab === 'explore'
+                        ? 'Explore your listening history'
+                        : tab === 'rankings'
+                          ? 'The music you return to'
+                          : 'Your listening, in perspective'}
             </h1>
             <p>
               {tab === 'data'
                 ? 'A little housekeeping for the music you keep.'
-                : tab === 'insights'
-                  ? 'The little habits that tell your bigger listening story.'
-                  : tab === 'explore'
-                    ? 'Compare eras, revisit favorites, and give your history a name.'
-                    : tab === 'rankings'
-                      ? 'Old favorites, new obsessions, and everything in between.'
-                      : tab === 'activity'
-                        ? 'Follow the trail, one recorded moment at a time.'
-                        : 'A space for your favorites, your phases, and everything you discover.'}
+                : tab === 'stories'
+                  ? 'The artists, albums and turning points that shaped your soundtrack.'
+                  : tab === 'insights'
+                    ? 'The little habits that tell your bigger listening story.'
+                    : tab === 'explore'
+                      ? 'Compare eras, revisit favorites, and give your history a name.'
+                      : tab === 'rankings'
+                        ? 'Old favorites, new obsessions, and everything in between.'
+                        : tab === 'activity'
+                          ? 'Follow the trail, one recorded moment at a time.'
+                          : 'A space for your favorites, your phases, and everything you discover.'}
             </p>
           </div>
           {tab === 'overview' && (
             <button
               className="heading-action"
-              onClick={() => navigate('insights')}
+              onClick={() => navigate('stories')}
             >
-              <Sparkles size={16} /> Explore insights <ArrowUpRight size={16} />
+              <Clapperboard size={16} /> Watch your story{' '}
+              <ArrowUpRight size={16} />
             </button>
           )}
         </header>
         {tab !== 'data' && (
           <>
-            <FilterBar
-              filters={filters}
-              defaultTimezone={defaults.timezone}
-              update={update}
-            />
+            {visualPage && (
+              <button
+                className="visual-filter-toggle"
+                aria-expanded={filtersExpanded}
+                aria-controls="listening-filters"
+                onClick={() => setFiltersExpanded((value) => !value)}
+              >
+                <span>Period & filters</span>
+                <span>{filtersExpanded ? '−' : '+'}</span>
+              </button>
+            )}
+            <div
+              id="listening-filters"
+              className={visualPage ? 'visual-filters' : undefined}
+              data-expanded={filtersExpanded}
+            >
+              <FilterBar
+                filters={filters}
+                defaultTimezone={defaults.timezone}
+                update={update}
+              />
+            </div>
             {c && (
               <div className="coverage-banner">
                 <span className="status-dot" />
@@ -298,11 +327,23 @@ export default function App() {
             )}
             {report.data &&
               customValid &&
-              (tab === 'explore' ? (
+              (tab === 'stories' ? (
+                <Suspense
+                  fallback={
+                    <p className="empty">Loading your music stories…</p>
+                  }
+                >
+                  <ListeningStories active query={query} />
+                </Suspense>
+              ) : tab === 'explore' ? (
                 <Suspense
                   fallback={<p className="empty">Loading exploration…</p>}
                 >
-                  <Explore report={report.data} query={query} />
+                  <Explore
+                    report={report.data}
+                    query={query}
+                    initialSection="stories"
+                  />
                 </Suspense>
               ) : report.data.summary.events === 0 ? (
                 <section className="panel empty">
@@ -317,7 +358,11 @@ export default function App() {
                 </section>
               ) : tab === 'overview' ? (
                 <Suspense fallback={<p className="empty">Loading charts…</p>}>
-                  <Overview report={report.data} navigate={navigate} />
+                  <Overview
+                    key={query}
+                    report={report.data}
+                    navigate={navigate}
+                  />
                 </Suspense>
               ) : tab === 'insights' ? (
                 <Suspense fallback={<p className="empty">Loading insights…</p>}>

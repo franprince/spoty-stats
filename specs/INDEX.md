@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-27 | [visual listening follow-up](2026-09-27-animated-listening-graphs/visual-follow-up.md) | Implemented | Prominent album/artist imagery, direct Stories navigation and animated monthly/weekly rankings; detailed data moves into disclosures |
 | 2026-09-27 | [animated-listening-graphs](2026-09-27-animated-listening-graphs/spec.md) | Done | Artist journeys, clocks and animated stories, plus genres, origins, taste changes and new favorites |
 | 2026-09-27 | [explore-archive](2026-09-27-explore-archive/spec.md)         | Implemented | Compare eras, name chapters, revisit favorites, inspect coverage, follow journeys and explore export context |
 | 2026-09-26 | [spotify-attempt-history-and-pagination](2026-09-26-spotify-attempt-history-and-pagination/spec.md) | Implemented | Record Spotify polling attempts separately from imports; improve duplicate-review pagination |

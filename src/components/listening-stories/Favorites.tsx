@@ -1,17 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import type {
   FavoriteTimeline,
   FavoriteRank,
+  StoryMedia,
 } from '../../shared/listening-stories';
 import { identityColor } from '../motion/identityColor';
 import { useStoryPlayback } from '../motion/useStoryPlayback';
 import { StoryControls } from '../motion/StoryControls';
 import { EntityDetails } from '../EntityDetails';
+import './favorites-stage.css';
 
 export function Favorites({
   timelines,
   query,
+  media = {},
 }: {
+  media?: Record<string, StoryMedia>;
   timelines: FavoriteTimeline[];
   query: string;
 }) {
@@ -21,13 +25,15 @@ export function Favorites({
     (item) => item.kind === kind && item.metric === metric,
   );
   return (
-    <section className="panel story-panel">
-      <h2>New favorites & changing loyalties</h2>
-      <p>
-        “Favorite” means a leading recorded listening value. Weekly checkpoints
-        compare rolling 28-day windows; overlapping windows are not independent
-        evidence of persistence.
-      </p>
+    <section className="panel story-panel favorites-panel">
+      <div className="favorites-heading">
+        <div>
+          <span className="favorites-kicker">THE ROTATION</span>
+          <h2>New favorites & changing loyalties</h2>
+          <p>Press play. Watch your favorites trade places.</p>
+        </div>
+        <span className="favorites-window-badge">28-day rankings</span>
+      </div>
       <div className="story-fields">
         <label>
           Follow{' '}
@@ -55,6 +61,7 @@ export function Favorites({
           key={`${query}:${kind}:${metric}`}
           timeline={timeline}
           query={query}
+          media={media}
         />
       )}
     </section>
@@ -64,14 +71,16 @@ export function Favorites({
 function FavoriteStory({
   timeline,
   query,
+  media,
 }: {
   timeline: FavoriteTimeline;
   query: string;
+  media: Record<string, StoryMedia>;
 }) {
   const { attachRef, ...playback } = useStoryPlayback({
     count: timeline.windows.length,
     datasetKey: `${query}:${timeline.kind}:${timeline.metric}`,
-    durationMs: 18000,
+    durationMs: Math.max(18000, (timeline.windows.length - 1) * 650),
   });
   const [detail, setDetail] = useState<FavoriteRank | null>(null);
   const [momentId, setMomentId] = useState('');
@@ -113,6 +122,38 @@ function FavoriteStory({
       .slice(0, 12)
       .map((value) => value.item);
   }, [timeline]);
+  const currentRows = window?.ranks.slice(0, 6) ?? [];
+  const stageRows = [
+    ...new Map(
+      timeline.windows
+        .slice(Math.max(0, playback.index - 1), playback.index + 2)
+        .flatMap((period) => period.ranks.slice(0, 6))
+        .map((item) => [item.key, item]),
+    ).values(),
+  ];
+  const stageMaximum = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...timeline.windows.flatMap((period) =>
+          period.ranks
+            .slice(0, 6)
+            .map((item) =>
+              timeline.metric === 'events'
+                ? item.events
+                : item.measured_ms / 3600000,
+            ),
+        ),
+      ),
+    [timeline],
+  );
+  const unit = timeline.metric === 'events' ? 'events' : 'hours';
+  const stageValue = (item: FavoriteRank) =>
+    timeline.metric === 'events' ? item.events : item.measured_ms / 3600000;
+  const displayValue = (item: FavoriteRank) =>
+    stageValue(item).toLocaleString(undefined, {
+      maximumFractionDigits: timeline.metric === 'events' ? 0 : 1,
+    });
   const shownWindows = timeline.windows;
   const width = 720,
     height = 180;
@@ -153,188 +194,318 @@ function FavoriteStory({
         <p>No ranking windows in this selection.</p>
       ) : (
         <>
-          <StoryControls
-            playback={playback}
-            label="Favorite timeline"
-            valueLabel={`${window.from} → ${window.to}`}
-          />
-          <p>
-            {window.events.toLocaleString()} events over {window.active_days}{' '}
-            recorded days.{' '}
-            {window.supported
-              ? 'Adequately observed ranking window.'
-              : 'Sparse window: milestone conclusions withheld.'}{' '}
-            Tied values retain shared ranks.{' '}
-            {window.events
-              ? ((100 * window.measured_events) / window.events).toFixed(1)
-              : '0'}
-            % of events have measured duration; unknown duration is excluded
-            from hours. The chart follows up to 12 identities most often in the
-            top three; the table shows this checkpoint’s full displayed ranks.
-          </p>
           <div
-            className="story-chart"
-            tabIndex={0}
-            role="img"
-            aria-label="Favorite rank histories, rank 1 at top through rank 10. Current values follow in the table."
+            className="favorites-stage"
+            data-reduced-motion={playback.reducedMotion}
           >
-            <svg viewBox="-28 -14 765 228">
-              {[1, 3, 5, 10].map((rank) => (
-                <g key={rank}>
-                  <line
-                    x1={0}
-                    x2={width}
-                    y1={y(rank)}
-                    y2={y(rank)}
-                    className="story-grid"
-                  />
-                  <text
-                    x={-8}
-                    y={y(rank) + 4}
-                    textAnchor="end"
-                    className="story-axis"
-                  >
-                    {rank}
-                  </text>
-                </g>
-              ))}
-              {featured.map((item) => {
+            <div className="favorites-stage-heading">
+              <div>
+                <span className="favorites-kicker">
+                  {timeline.kind === 'artist' ? 'ARTIST' : 'TRACK'} CHART
+                </span>
+                <strong>
+                  {new Date(`${window.to}T12:00:00Z`).toLocaleDateString(
+                    undefined,
+                    {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      timeZone: 'UTC',
+                    },
+                  )}
+                </strong>
+              </div>
+              <span>
+                {playback.playing
+                  ? 'Playing your archive'
+                  : 'Your recorded rotation'}
+                <small>
+                  {window.from} → {window.to}
+                </small>
+              </span>
+            </div>
+            <div
+              className="favorites-race"
+              style={{ height: Math.max(1, currentRows.length) * 82 }}
+              aria-label={`Top ${currentRows.length} ${timeline.kind === 'artist' ? 'artists' : 'tracks'}, ranked by recorded ${unit}`}
+            >
+              {stageRows.map((item) => {
+                const place = currentRows.findIndex(
+                  (current) => current.key === item.key,
+                );
+                const current = currentRows[place] ?? item;
+                const artwork = media[`${timeline.kind}:${item.key}`];
                 return (
-                  <path
+                  <button
                     key={item.key}
-                    d={paths.get(item.key)}
-                    fill="none"
-                    stroke={identityColor(item.key)}
-                    strokeWidth={2}
+                    className={`favorites-racer${current.rank === 1 ? ' is-leading' : ''}`}
+                    aria-hidden={place < 0}
+                    tabIndex={place < 0 ? -1 : 0}
+                    aria-label={`${current.name}, rank ${current.rank}, ${displayValue(current)} ${unit}. Open details`}
+                    onClick={() => setDetail(current)}
+                    style={
+                      {
+                        '--favorite-color': identityColor(item.key),
+                        transform: `translate3d(0, ${Math.max(0, place < 0 ? 6 : place) * 82}px, 0)`,
+                        opacity: place < 0 ? 0 : 1,
+                        pointerEvents: place < 0 ? 'none' : undefined,
+                      } as CSSProperties
+                    }
                   >
-                    <title>{item.name}</title>
-                  </path>
+                    <span className="favorites-rank">
+                      {String(current.rank).padStart(2, '0')}
+                    </span>
+                    <FavoriteCover media={artwork} name={current.name} />
+                    <span className="favorites-racer-content">
+                      <span className="favorites-racer-title">
+                        <strong>{current.name}</strong>
+                        <span className="favorites-racer-value">
+                          {displayValue(current)}
+                          <small>{unit}</small>
+                        </span>
+                      </span>
+                      <span className="favorites-racer-subtitle">
+                        {artwork?.artist ||
+                          (current.rank === 1
+                            ? window.leaders.length > 1
+                              ? 'Sharing the lead'
+                              : 'Leading this window'
+                            : `${((timeline.metric === 'events' ? current.share : current.time_share) * 100).toFixed(1)}% of ${timeline.metric === 'events' ? 'recorded events' : 'measured hours'}`)}
+                      </span>
+                      <span className="favorites-bar-track">
+                        <span
+                          className="favorites-bar"
+                          style={{
+                            transform: `scaleX(${stageValue(current) / stageMaximum})`,
+                          }}
+                        />
+                      </span>
+                    </span>
+                  </button>
                 );
               })}
-              <line
-                x1={x(playback.index)}
-                x2={x(playback.index)}
-                y1={0}
-                y2={height}
-                className="story-cursor"
-              />
-              <text x={0} y={height + 26} className="story-axis">
-                {shownWindows[0]?.to}
-              </text>
-              <text
-                x={width}
-                y={height + 26}
-                textAnchor="end"
-                className="story-axis"
-              >
-                {shownWindows.at(-1)?.to}
-              </text>
-            </svg>
-          </div>
-          <p className="story-scroll-hint">
-            Scroll the rank chart sideways. Names and current values are also
-            listed below.
-          </p>
-          <div className="story-legend">
-            {featured.map((item) => (
-              <span key={item.key}>
-                <i style={{ background: identityColor(item.key) }} />
-                {item.name}
+              {!currentRows.length && (
+                <p className="favorites-no-ranks">
+                  No recorded ranks in this window.
+                </p>
+              )}
+            </div>
+            <div className="favorites-stage-footer">
+              <span>
+                {window.supported ? 'Recorded favorites' : 'Limited evidence'} ·{' '}
+                {window.active_days} listening days
               </span>
-            ))}
+              <span>Equal values share a rank</span>
+            </div>
           </div>
-          {currentMoments.map((moment) => (
-            <p className="story-callout" key={moment.id}>
-              <strong>
-                {momentNames(moment.keys)} · {moment.type}
-              </strong>{' '}
-              · {moment.evidence}
+          <div className="favorites-playback">
+            <StoryControls
+              playback={playback}
+              label="Favorite timeline"
+              valueLabel={`${window.from} → ${window.to}`}
+            />
+          </div>
+          {currentMoments.slice(0, 1).map((moment) => (
+            <p className="favorites-spotlight" key={moment.id}>
+              <span>IN THIS WINDOW</span>
+              <strong>{momentNames(moment.keys)}</strong> · {moment.type}
             </p>
           ))}
-          <div className="story-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>{timeline.kind}</th>
-                  <th>
-                    {timeline.metric === 'events' ? 'Events' : 'Measured hours'}
-                  </th>
-                  <th>Share</th>
-                  <th>First recorded</th>
-                </tr>
-              </thead>
-              <tbody>
-                {window.ranks.slice(0, 12).map((item) => (
-                  <tr key={item.key}>
-                    <td>{item.rank}</td>
-                    <th>
-                      <button onClick={() => setDetail(item)}>
-                        {item.name}
-                      </button>
-                    </th>
-                    <td>
-                      {(timeline.metric === 'events'
-                        ? item.events
-                        : item.measured_ms / 3600000
-                      ).toLocaleString(undefined, { maximumFractionDigits: 1 })}
-                    </td>
-                    <td>
-                      {(
-                        (timeline.metric === 'events'
-                          ? item.share
-                          : item.time_share) * 100
-                      ).toFixed(1)}
-                      %
-                    </td>
-                    <td>{item.first_recorded}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <details>
+          <details className="favorites-analysis">
             <summary>
-              Supported favorite moments ({timeline.moments.length})
+              Explore rank history, numbers & listening evidence
             </summary>
-            <div className="story-moments">
-              {timeline.moments.map((moment) => (
-                <button
-                  key={moment.id}
-                  aria-pressed={moment.id === momentId}
-                  onClick={() => {
-                    setMomentId(moment.id);
-                    const index = timeline.windows.findIndex(
-                      (item) => item.to === moment.day,
-                    );
-                    if (index >= 0) playback.seek(index);
-                  }}
+            <p>
+              “Favorite” means a leading recorded listening value. Weekly
+              checkpoints compare rolling 28-day windows; overlapping windows
+              are not independent evidence of persistence. The stage shows up to
+              six entries and preserves shared rank labels for ties; full
+              displayed ranks follow below. Bars share one scale across the
+              timeline.
+            </p>
+            <p>
+              {window.events.toLocaleString()} events over {window.active_days}{' '}
+              recorded days.{' '}
+              {window.supported
+                ? 'Adequately observed ranking window.'
+                : 'Sparse window: milestone conclusions withheld.'}{' '}
+              Tied values retain shared ranks.{' '}
+              {window.events
+                ? ((100 * window.measured_events) / window.events).toFixed(1)
+                : '0'}
+              % of events have measured duration; unknown duration is excluded
+              from hours. The chart follows up to 12 identities most often in
+              the top three; the table shows this checkpoint’s full displayed
+              ranks.
+            </p>
+            <div
+              className="story-chart"
+              tabIndex={0}
+              role="img"
+              aria-label="Favorite rank histories, rank 1 at top through rank 10. Current values follow in the table."
+            >
+              <svg viewBox="-28 -14 765 228">
+                {[1, 3, 5, 10].map((rank) => (
+                  <g key={rank}>
+                    <line
+                      x1={0}
+                      x2={width}
+                      y1={y(rank)}
+                      y2={y(rank)}
+                      className="story-grid"
+                    />
+                    <text
+                      x={-8}
+                      y={y(rank) + 4}
+                      textAnchor="end"
+                      className="story-axis"
+                    >
+                      {rank}
+                    </text>
+                  </g>
+                ))}
+                {featured.map((item) => {
+                  return (
+                    <path
+                      key={item.key}
+                      d={paths.get(item.key)}
+                      fill="none"
+                      stroke={identityColor(item.key)}
+                      strokeWidth={2}
+                    >
+                      <title>{item.name}</title>
+                    </path>
+                  );
+                })}
+                <line
+                  x1={x(playback.index)}
+                  x2={x(playback.index)}
+                  y1={0}
+                  y2={height}
+                  className="story-cursor"
+                />
+                <text x={0} y={height + 26} className="story-axis">
+                  {shownWindows[0]?.to}
+                </text>
+                <text
+                  x={width}
+                  y={height + 26}
+                  textAnchor="end"
+                  className="story-axis"
                 >
-                  {moment.day} · {moment.type}
-                </button>
+                  {shownWindows.at(-1)?.to}
+                </text>
+              </svg>
+            </div>
+            <p className="story-scroll-hint">
+              Scroll the rank chart sideways. Names and current values are also
+              listed below.
+            </p>
+            <div className="story-legend">
+              {featured.map((item) => (
+                <span key={item.key}>
+                  <i style={{ background: identityColor(item.key) }} />
+                  {item.name}
+                </span>
               ))}
             </div>
-            {selectedMoment && (
-              <div className="story-callout">
+            {currentMoments.map((moment) => (
+              <p className="story-callout" key={moment.id}>
                 <strong>
-                  {momentNames(selectedMoment.keys)} · {selectedMoment.type}
-                </strong>
-                <p>{selectedMoment.evidence}</p>
-                <p>{selectedMoment.follow_up}</p>
-                <p>
-                  Previous leaders:{' '}
-                  {selectedMoment.previous_leaders
-                    .map(
-                      (key) =>
-                        timeline.windows
-                          .flatMap((item) => item.ranks)
-                          .find((item) => item.key === key)?.name || key,
-                    )
-                    .join(', ') || 'None supported'}
-                  .
-                </p>
+                  {momentNames(moment.keys)} · {moment.type}
+                </strong>{' '}
+                · {moment.evidence}
+              </p>
+            ))}
+            <div className="story-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>{timeline.kind}</th>
+                    <th>
+                      {timeline.metric === 'events'
+                        ? 'Events'
+                        : 'Measured hours'}
+                    </th>
+                    <th>Share</th>
+                    <th>First recorded</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {window.ranks.slice(0, 12).map((item) => (
+                    <tr key={item.key}>
+                      <td>{item.rank}</td>
+                      <th>
+                        <button onClick={() => setDetail(item)}>
+                          {item.name}
+                        </button>
+                      </th>
+                      <td>
+                        {(timeline.metric === 'events'
+                          ? item.events
+                          : item.measured_ms / 3600000
+                        ).toLocaleString(undefined, {
+                          maximumFractionDigits: 1,
+                        })}
+                      </td>
+                      <td>
+                        {(
+                          (timeline.metric === 'events'
+                            ? item.share
+                            : item.time_share) * 100
+                        ).toFixed(1)}
+                        %
+                      </td>
+                      <td>{item.first_recorded}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <details>
+              <summary>
+                Supported favorite moments ({timeline.moments.length})
+              </summary>
+              <div className="story-moments">
+                {timeline.moments.map((moment) => (
+                  <button
+                    key={moment.id}
+                    aria-pressed={moment.id === momentId}
+                    onClick={() => {
+                      setMomentId(moment.id);
+                      const index = timeline.windows.findIndex(
+                        (item) => item.to === moment.day,
+                      );
+                      if (index >= 0) playback.seek(index);
+                    }}
+                  >
+                    {moment.day} · {moment.type}
+                  </button>
+                ))}
               </div>
-            )}
+              {selectedMoment && (
+                <div className="story-callout">
+                  <strong>
+                    {momentNames(selectedMoment.keys)} · {selectedMoment.type}
+                  </strong>
+                  <p>{selectedMoment.evidence}</p>
+                  <p>{selectedMoment.follow_up}</p>
+                  <p>
+                    Previous leaders:{' '}
+                    {selectedMoment.previous_leaders
+                      .map(
+                        (key) =>
+                          timeline.windows
+                            .flatMap((item) => item.ranks)
+                            .find((item) => item.key === key)?.name || key,
+                      )
+                      .join(', ') || 'None supported'}
+                    .
+                  </p>
+                </div>
+              )}
+            </details>
           </details>
         </>
       )}
@@ -357,5 +528,37 @@ function FavoriteStory({
         />
       )}
     </article>
+  );
+}
+
+function FavoriteCover({ media, name }: { media?: StoryMedia; name: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const image = media?.image;
+  return (
+    <span
+      className={`favorites-cover${media?.artwork_kind === 'artist' ? ' is-portrait' : ''}`}
+    >
+      {image && failed !== image ? (
+        <img
+          src={image}
+          alt={
+            media?.artwork_kind === 'album'
+              ? `${name} album cover`
+              : `${name} artist image`
+          }
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(image)}
+        />
+      ) : (
+        <span
+          className="favorites-cover-placeholder"
+          aria-label={`No cached artwork for ${name}`}
+        >
+          {name.slice(0, 1).toUpperCase()}
+          <small>♪</small>
+        </span>
+      )}
+    </span>
   );
 }

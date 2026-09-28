@@ -11,6 +11,8 @@ import { StoryControls, MotionPreference } from './motion/StoryControls';
 import { Landscape } from './listening-stories/Landscape';
 import { Favorites } from './listening-stories/Favorites';
 import { Origins } from './listening-stories/Origins';
+import { MonthStage } from './listening-stories/MonthStage';
+import { StoryArtwork } from './listening-stories/StoryArtwork';
 import './listening-stories.css';
 
 type Metric = 'events' | 'share' | 'hours';
@@ -57,7 +59,7 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
     datasetKey: `${data.revision}:${from}:${to}:${metric}`,
-    durationMs: 18000,
+    durationMs: Math.max(18000, months.length * 650),
   });
   const month = months[playback.index];
   const turn =
@@ -84,164 +86,304 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
   }
   function selectTurn(item: TurningPoint) {
     setTurnId(item.id);
-    const index = months.findIndex((month) => month.month === item.month);
+    const index = months.findIndex((value) => value.month === item.month);
     if (index >= 0) playback.seek(index);
   }
+  const visibleTurns = data.turning_points.filter((item) =>
+    months.some((value) => value.month === item.month),
+  );
+  const selectedGenreArtists = month?.genre_artists[selectedGenre] || [];
   return (
-    <div ref={attachRef} className="listening-stories">
-      <section className="panel story-panel story-timeline">
-        <div className="section-heading">
+    <div
+      ref={attachRef}
+      className={`listening-stories visual-stories${playback.reducedMotion ? ' motion-off' : ''}`}
+    >
+      <section className="panel story-panel story-premiere">
+        <div className="story-premiere-heading">
           <div>
-            <h2>Your listening eras</h2>
-            <p>
-              One calendar connects artist shares, genre tags, sourced countries
-              and the evidence behind changes.
-            </p>
+            <span className="story-eyebrow">YOUR MUSIC, MONTH BY MONTH</span>
+            <h2>
+              Your soundtrack.
+              <br />
+              <em>Always changing.</em>
+            </h2>
           </div>
-          <MotionPreference />
+          <div className="story-premiere-date">
+            <strong>
+              {month
+                ? new Date(`${month.month}-15T12:00:00Z`).toLocaleDateString(
+                    undefined,
+                    { month: 'long', year: 'numeric', timeZone: 'UTC' },
+                  )
+                : 'Your archive'}
+            </strong>
+            <span>
+              {month
+                ? `${month.events.toLocaleString()} recorded events`
+                : 'Add listening history to begin'}
+            </span>
+          </div>
         </div>
-        <div className="story-fields">
-          <label>
-            From month
-            <select
-              value={from}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setFrom(value);
-                setTurnId('');
-                setTo(Math.max(value, to));
-              }}
-            >
-              {data.months.map((item, i) => (
-                <option value={i} key={item.month}>
-                  {item.month}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Through month
-            <select
-              value={to}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setTo(value);
-                setTurnId('');
-                setFrom(Math.min(value, from));
-              }}
-            >
-              {data.months.map((item, i) => (
-                <option value={i} key={item.month}>
-                  {item.month}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Landscape measure
-            <select
-              value={metric}
-              onChange={(event) => setMetric(event.target.value as Metric)}
-            >
-              <option value="share">Recorded event share</option>
-              <option value="events">Recorded events</option>
-              <option value="hours">Measured listening hours</option>
-            </select>
-          </label>
+        <div className="story-premiere-player">
+          <StoryControls
+            playback={{ ...playback, seek: seekMonth }}
+            label="Shared era timeline"
+            valueLabel={month?.month || 'No recorded months'}
+          />
         </div>
-        <StoryControls
-          playback={{ ...playback, seek: seekMonth }}
-          label="Shared era timeline"
-          valueLabel={month?.month || 'No recorded months'}
+        <MonthStage
+          month={month}
+          months={months}
+          media={data.media}
+          reducedMotion={playback.reducedMotion}
+          query={query}
         />
-        {month && (
-          <div className="story-stats">
-            <span>
-              <strong>{month.month}</strong> Selected calendar month
+        <details className="story-fine-print">
+          <summary>Date range, measures & recording details</summary>
+          <div className="story-fields">
+            <label>
+              From month
+              <select
+                value={from}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  setFrom(value);
+                  setTo(Math.max(value, to));
+                  setTurnId('');
+                }}
+              >
+                {data.months.map((item, index) => (
+                  <option key={item.month} value={index}>
+                    {item.month}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Through month
+              <select
+                value={to}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  setTo(value);
+                  setFrom(Math.min(value, from));
+                  setTurnId('');
+                }}
+              >
+                {data.months.map((item, index) => (
+                  <option key={item.month} value={index}>
+                    {item.month}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Landscape measure
+              <select
+                value={metric}
+                onChange={(event) => setMetric(event.target.value as Metric)}
+              >
+                <option value="share">Recorded event share</option>
+                <option value="events">Recorded events</option>
+                <option value="hours">Measured listening hours</option>
+              </select>
+            </label>
+            <MotionPreference />
+          </div>
+          <p>
+            {month
+              ? `${month.active_days} recorded days · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
+              : 'No counted listening events match these filters.'}{' '}
+            The artwork stage uses event share. Missing months remain gaps.
+          </p>
+          {data.truncated && (
+            <p>The report shows the most recent 240 calendar months.</p>
+          )}
+          <details>
+            <summary>How these stories are calculated</summary>
+            <p>
+              Metadata snapshot {data.revision}; genre mapping{' '}
+              {data.mapping_revision}. Saved tags classify the whole archive
+              consistently; they do not reconstruct historical provider labels.
+            </p>
+            <ul>
+              {data.rules.map((rule) => (
+                <li key={rule}>{rule}</li>
+              ))}
+            </ul>
+            <p>
+              Unknown durations are excluded from measured hours. First recorded
+              means first in the eligible archive, never first ever.
+            </p>
+          </details>
+        </details>
+      </section>
+      <Favorites timelines={data.favorites} media={data.media} query={query} />
+      <section className="panel story-panel story-genre-room">
+        <div className="story-section-title">
+          <div>
+            <span className="story-eyebrow">
+              THE COLOURS OF YOUR SOUNDTRACK
             </span>
-            <span>
-              <strong>{month.events.toLocaleString()}</strong> Recorded events ·{' '}
-              {month.active_days} days
-            </span>
-            <span>
-              <strong>
-                {month.events
-                  ? percent(month.measured_events / month.events)
-                  : 'Unknown'}
-              </strong>{' '}
-              Events with measured duration
-            </span>
-            <span>
-              <strong>
-                {month.supported ? 'Supported sample' : 'Limited evidence'}
-              </strong>
-              {month.partial
-                ? 'Boundary month may be partial'
-                : 'Archive completeness unknown'}
-            </span>
+            <h2>Genre landscape</h2>
+          </div>
+          <span>
+            {month?.month || 'No selected month'} ·{' '}
+            {percent(month?.genre_coverage || 0)} tagged
+          </span>
+        </div>
+        <div className="genre-art-cards">
+          {[...(month?.genres || [])]
+            .filter((item) => !['other', 'unknown'].includes(item.key))
+            .sort((a, b) => b.share - a.share)
+            .slice(0, 3)
+            .map((genre) => {
+              const contributors = month?.genre_artists[genre.key] || [];
+              return (
+                <button
+                  key={genre.key}
+                  aria-pressed={selectedGenre === genre.key}
+                  onClick={() =>
+                    setSelectedGenre(
+                      selectedGenre === genre.key ? '' : genre.key,
+                    )
+                  }
+                >
+                  <div className="genre-art-collage">
+                    {contributors.slice(0, 3).map((artist) => (
+                      <StoryArtwork
+                        key={artist.key}
+                        media={data.media?.[`artist:${artist.key}`]}
+                        name={artist.name}
+                        identity={artist.key}
+                      />
+                    ))}
+                  </div>
+                  <span className="genre-art-caption">
+                    <strong>{genre.name}</strong>
+                    <span>{percent(genre.share)}</span>
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+        <Landscape
+          series={data.genre_categories}
+          points={points('genres')}
+          index={playback.index}
+          selected={selectedGenre}
+          onSelect={setSelectedGenre}
+          onSeek={seekMonth}
+          unit={unit}
+        />
+        {selectedGenre && (
+          <div className="genre-contributor-chips">
+            {selectedGenreArtists.map((item) => (
+              <span key={item.key}>
+                <StoryArtwork
+                  media={data.media?.[`artist:${item.key}`]}
+                  name={item.name}
+                  identity={item.key}
+                />
+                <span>
+                  <strong>{item.name}</strong>
+                  <small>
+                    {item.events.toLocaleString(undefined, {
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    allocated events
+                  </small>
+                </span>
+              </span>
+            ))}
           </div>
         )}
-        <div className="story-era-markers" aria-label="Observed turning points">
-          {data.turning_points
-            .filter((item) =>
-              months.some((month) => month.month === item.month),
-            )
-            .map((item) => (
+        <details>
+          <summary>Genre ranks & attribution</summary>
+          <p>
+            Artist tags describe this view, not every individual song.
+            Contributions divide across supported identities and distinct tags;
+            Unknown stays visible.
+          </p>
+          <PeriodRanking
+            values={month?.genres || []}
+            metric={metric}
+            title={`${month?.month || 'Selected month'} · genres`}
+            onSelect={setSelectedGenre}
+          />
+        </details>
+      </section>
+      <section className="panel story-panel story-turning-room">
+        <div className="story-section-title">
+          <div>
+            <span className="story-eyebrow">WHEN THE SOUNDTRACK CHANGED</span>
+            <h2>A different kind of repeat.</h2>
+          </div>
+          <span>Turning points & what followed</span>
+        </div>
+        <div className="turning-art-cards">
+          {visibleTurns.map((item) => {
+            const rising = [...item.contributors]
+              .sort((a, b) => b.change - a.change)
+              .find((value) => value.change > 0 && value.key !== 'other');
+            return (
               <button
                 key={item.id}
                 aria-pressed={turn?.id === item.id}
                 onClick={() => selectTurn(item)}
               >
-                {item.month} ·{' '}
-                {data.era_names.find((name) => name.month === item.month)
-                  ?.name ||
-                  [...item.after]
-                    .filter((value) => value.key !== 'other')
-                    .sort((a, b) => b.share - a.share)[0]?.name ||
-                  'Listening change'}{' '}
-                ·{' '}
-                {item.persistence === 'sustained shift'
-                  ? 'Sustained shift'
-                  : 'Tentative transition'}
+                <StoryArtwork
+                  media={
+                    rising ? data.media?.[`artist:${rising.key}`] : undefined
+                  }
+                  name={rising?.name || 'Listening change'}
+                  identity={rising?.key}
+                />
+                <span>
+                  <small>{item.month}</small>
+                  <strong>
+                    {data.era_names.find((name) => name.month === item.month)
+                      ?.name ||
+                      rising?.name ||
+                      'A new direction'}
+                  </strong>
+                  <em>{item.persistence}</em>
+                </span>
               </button>
-            ))}
+            );
+          })}
         </div>
-        {data.truncated && (
-          <p className="story-callout">
-            This response is bounded. The most recent supported timeline is
-            shown.
-          </p>
+        {!visibleTurns.length && (
+          <p>No supported turning points in this date range yet.</p>
         )}
-        {!data.months.length && (
-          <p>No counted listening events match these filters.</p>
+        {turn && (
+          <>
+            <div className="turning-moment">
+              <span>
+                {turn.kind} observed change · {turn.month}
+              </span>
+              <strong>{turn.persistence}</strong>
+            </div>
+            <TurningEvidence key={turn.id} turn={turn} media={data.media} />
+            <details>
+              <summary>Name this era</summary>
+              <EraName
+                key={`name:${turn.id}`}
+                month={turn.month}
+                initial={
+                  data.era_names.find((name) => name.month === turn.month)
+                    ?.name || ''
+                }
+              />
+            </details>
+          </>
         )}
-        <details>
-          <summary>Evidence, classification and coverage rules</summary>
-          <p>
-            Metadata snapshot {data.revision}; genre mapping{' '}
-            {data.mapping_revision}. Historical listening is classified using
-            today’s fixed catalog snapshot. Updated tags are not historical
-            changes in provider labels.
-          </p>
-          <ul>
-            {data.rules.map((rule) => (
-              <li key={rule}>{rule}</li>
-            ))}
-          </ul>
-          <p>
-            Unknown duration is excluded from measured hours, never treated as
-            measured zero. Empty months are gaps; archive completeness is
-            unknown.
-          </p>
-        </details>
       </section>
-      <section className="panel story-panel">
-        <h2>Musical eras · artist landscape</h2>
-        <p>
-          What share of your recorded listening did each artist occupy? The same
-          leading identities remain visible across the selected archive, with an
-          explicit Other band.
-        </p>
+      <details className="panel story-panel story-secondary">
+        <summary>
+          <span>Musical eras</span>
+          <small>Artist-share landscape & monthly values</small>
+        </summary>
         <Landscape
           series={data.artist_categories}
           points={points('artists')}
@@ -257,126 +399,14 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
           title={`${month?.month || 'Selected month'} · artists`}
           onSelect={setSelectedArtist}
         />
-      </section>
-      <section className="panel story-panel">
-        <h2>Genre landscape</h2>
-        <p>
-          Artist tags describe this view, not the genre of every song. Each
-          artist contribution is divided across distinct tags; unresolved
-          contributions remain Unknown.
-        </p>
-        <p>
-          {month?.month || 'No selected month'}:{' '}
-          {percent(month?.genre_coverage || 0)} classified event contributions.
-          Ranked tags use the same metadata snapshot as every month.
-        </p>
-        <Landscape
-          series={data.genre_categories}
-          points={points('genres')}
-          index={playback.index}
-          selected={selectedGenre}
-          onSelect={setSelectedGenre}
-          onSeek={seekMonth}
-          unit={unit}
-        />
-        <PeriodRanking
-          values={month?.genres || []}
-          metric={metric}
-          title={`${month?.month || 'Selected month'} · genres`}
-          onSelect={setSelectedGenre}
-        />
-        {selectedGenre && (
-          <div className="story-callout">
-            <h3>
-              Artists contributing to{' '}
-              {data.genre_categories.find((item) => item.key === selectedGenre)
-                ?.name || selectedGenre}
-            </h3>
-            <p>
-              Fractional event allocations in {month?.month}; each event’s
-              supported artist tags share its weight.
-            </p>
-            <ul>
-              {(month?.genre_artists[selectedGenre] || []).map((item) => (
-                <li key={item.key}>
-                  {item.name} ·{' '}
-                  {item.events.toLocaleString(undefined, {
-                    maximumFractionDigits: 1,
-                  })}{' '}
-                  allocated events
-                </li>
-              ))}
-            </ul>
-            {!month?.genre_artists[selectedGenre]?.length && (
-              <p>
-                No classified artist contribution for this band in the selected
-                month.
-              </p>
-            )}
-          </div>
-        )}
-      </section>
-      <section className="panel story-panel">
-        <h2>Turning points · did it stick?</h2>
-        <p>
-          Estimated onset windows compare observed distributions with a previous
-          three-month baseline. Distances describe differences in recorded
-          listening; they are not probabilities or explanations of why tastes
-          changed.
-        </p>
-        {data.turning_points.length ? (
-          <>
-            <label>
-              Inspect a transition
-              <select
-                value={turn?.id || ''}
-                onChange={(event) => {
-                  const item = data.turning_points.find(
-                    (item) => item.id === event.target.value,
-                  );
-                  if (item) selectTurn(item);
-                }}
-              >
-                <option value="">Select an observed turning point</option>
-                {data.turning_points
-                  .filter((item) =>
-                    months.some((month) => month.month === item.month),
-                  )
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.month} · {item.persistence}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            {turn ? (
-              <>
-                <EraName
-                  key={`name:${turn.id}`}
-                  month={turn.month}
-                  initial={
-                    data.era_names.find((name) => name.month === turn.month)
-                      ?.name || ''
-                  }
-                />
-                <TurningEvidence key={turn.id} turn={turn} />
-              </>
-            ) : (
-              <p>
-                Select a marker on the era timeline to inspect its before/after
-                evidence.
-              </p>
-            )}
-          </>
-        ) : (
-          <p>
-            No supported turning points in this selection. More observed months
-            and distinct listening days may be needed.
-          </p>
-        )}
-      </section>
-      <Origins data={data} month={month} query={query} />
-      <Favorites timelines={data.favorites} query={query} />
+      </details>
+      <details className="story-secondary story-world-details">
+        <summary>
+          <span>Your music around the world</span>
+          <small>Sourced artist geography, country ranks & corrections</small>
+        </summary>
+        <Origins data={data} month={month} query={query} />
+      </details>
     </div>
   );
 }
@@ -450,7 +480,13 @@ function EraName({ month, initial }: { month: string; initial: string }) {
   );
 }
 
-function TurningEvidence({ turn }: { turn: TurningPoint }) {
+function TurningEvidence({
+  turn,
+  media,
+}: {
+  turn: TurningPoint;
+  media?: StoryData['media'];
+}) {
   const { attachRef, ...playback } = useStoryPlayback({
     count: turn.checkpoints.length,
     datasetKey: turn.id,
@@ -459,136 +495,163 @@ function TurningEvidence({ turn }: { turn: TurningPoint }) {
   const shown = turn.checkpoints[playback.index];
   return (
     <article ref={attachRef} className="story-evidence">
-      <div className="story-callout">
-        <strong>{turn.persistence}</strong>
-        <p>
-          Estimated {turn.kind} onset: {turn.onset_from} → {turn.onset_to}.
-          First supporting observed period: {turn.month}.
-        </p>
-        <p>{turn.interpretation}</p>
-        <p>
-          Artist distribution distance: {percent(turn.distance)}. Genre
-          distance:{' '}
-          {turn.genre_distance === null
-            ? 'Insufficient comparable tagging coverage'
-            : percent(turn.genre_distance)}
-          .
-        </p>
-        {turn.sustained_through && (
+      <div className="turning-share-cards">
+        {turn.contributors
+          .filter((item) => item.key !== 'other')
+          .slice(0, 4)
+          .map((item) => (
+            <article key={item.key}>
+              <StoryArtwork
+                media={media?.[`artist:${item.key}`]}
+                name={item.name}
+                identity={item.key}
+              />
+              <div>
+                <strong>{item.name}</strong>
+                <span>
+                  {percent(item.before)} → {percent(item.after)}
+                </span>
+                <div className="turning-share-track">
+                  <i style={{ width: `${item.before * 100}%` }} />
+                  <b style={{ width: `${item.after * 100}%` }} />
+                </div>
+              </div>
+            </article>
+          ))}
+      </div>
+      <details>
+        <summary>Before / after evidence & persistence checkpoints</summary>
+        <div className="story-callout">
+          <strong>{turn.persistence}</strong>
           <p>
-            Supported through {turn.sustained_through}; future persistence is
-            unknown.
+            Estimated {turn.kind} onset: {turn.onset_from} → {turn.onset_to}.
+            First supporting observed period: {turn.month}.
           </p>
-        )}
-      </div>
-      <h3>What replaced what?</h3>
-      <div className="story-table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Artist</th>
-              <th>Before share</th>
-              <th>After share</th>
-              <th>Change (points)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {turn.contributors.map((item) => (
-              <tr key={item.key}>
-                <th>{item.name}</th>
-                <td>{percent(item.before)}</td>
-                <td>{percent(item.after)}</td>
-                <td>
-                  {item.change > 0 ? '+' : ''}
-                  {(item.change * 100).toFixed(1)}
-                </td>
+          <p>{turn.interpretation}</p>
+          <p>
+            Artist distribution distance: {percent(turn.distance)}. Genre
+            distance:{' '}
+            {turn.genre_distance === null
+              ? 'Insufficient comparable tagging coverage'
+              : percent(turn.genre_distance)}
+            .
+          </p>
+          {turn.sustained_through && (
+            <p>
+              Supported through {turn.sustained_through}; future persistence is
+              unknown.
+            </p>
+          )}
+        </div>
+        <h3>What replaced what?</h3>
+        <div className="story-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Artist</th>
+                <th>Before share</th>
+                <th>After share</th>
+                <th>Change (points)</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!!turn.genre_before.length && (
-        <>
-          <h3>Genre shares before and after</h3>
-          <div className="story-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Genre</th>
-                  <th>Before</th>
-                  <th>After</th>
+            </thead>
+            <tbody>
+              {turn.contributors.map((item) => (
+                <tr key={item.key}>
+                  <th>{item.name}</th>
+                  <td>{percent(item.before)}</td>
+                  <td>{percent(item.after)}</td>
+                  <td>
+                    {item.change > 0 ? '+' : ''}
+                    {(item.change * 100).toFixed(1)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {[
-                  ...new Set(
-                    [...turn.genre_before, ...turn.genre_after].map(
-                      (item) => item.key,
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!!turn.genre_before.length && (
+          <>
+            <h3>Genre shares before and after</h3>
+            <div className="story-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Genre</th>
+                    <th>Before</th>
+                    <th>After</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ...new Set(
+                      [...turn.genre_before, ...turn.genre_after].map(
+                        (item) => item.key,
+                      ),
                     ),
-                  ),
-                ].map((key) => {
-                  const before = turn.genre_before.find(
-                    (item) => item.key === key,
-                  );
-                  const after = turn.genre_after.find(
-                    (item) => item.key === key,
-                  );
-                  return (
-                    <tr key={key}>
-                      <th>{before?.name || after?.name}</th>
-                      <td>{percent(before?.share || 0)}</td>
-                      <td>{percent(after?.share || 0)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-      <h3>Following the change</h3>
-      <StoryControls
-        playback={playback}
-        label="Persistence checkpoints"
-        valueLabel={
-          shown
-            ? `${shown.month} · ${shown.months_after} months after`
-            : 'No later checkpoint'
-        }
-      />
-      <p>
-        Fixed 0–100% distance scale. Lower distance means more similar
-        distributions. Missing or sparse periods break the evidence.
-      </p>
-      <div className="story-checkpoints">
-        {turn.checkpoints.map((point, index) => (
-          <button
-            key={point.months_after}
-            aria-pressed={index === playback.index}
-            onClick={() => playback.seek(index)}
-          >
-            <strong>
-              +{point.months_after} months · {point.month}
-            </strong>
-            {point.supported &&
-            point.distance_from_before !== null &&
-            point.distance_from_after !== null ? (
-              <>
-                <span>
-                  From old baseline: {percent(point.distance_from_before)}
-                </span>
-                <meter min={0} max={1} value={point.distance_from_before} />
-                <span>
-                  From initial change: {percent(point.distance_from_after)}
-                </span>
-                <meter min={0} max={1} value={point.distance_from_after} />
-              </>
-            ) : (
-              <span>Not enough comparable observations</span>
-            )}
-          </button>
-        ))}
-      </div>
+                  ].map((key) => {
+                    const before = turn.genre_before.find(
+                      (item) => item.key === key,
+                    );
+                    const after = turn.genre_after.find(
+                      (item) => item.key === key,
+                    );
+                    return (
+                      <tr key={key}>
+                        <th>{before?.name || after?.name}</th>
+                        <td>{percent(before?.share || 0)}</td>
+                        <td>{percent(after?.share || 0)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+        <h3>Following the change</h3>
+        <StoryControls
+          playback={playback}
+          label="Persistence checkpoints"
+          valueLabel={
+            shown
+              ? `${shown.month} · ${shown.months_after} months after`
+              : 'No later checkpoint'
+          }
+        />
+        <p>
+          Fixed 0–100% distance scale. Lower distance means more similar
+          distributions. Missing or sparse periods break the evidence.
+        </p>
+        <div className="story-checkpoints">
+          {turn.checkpoints.map((point, index) => (
+            <button
+              key={point.months_after}
+              aria-pressed={index === playback.index}
+              onClick={() => playback.seek(index)}
+            >
+              <strong>
+                +{point.months_after} months · {point.month}
+              </strong>
+              {point.supported &&
+              point.distance_from_before !== null &&
+              point.distance_from_after !== null ? (
+                <>
+                  <span>
+                    From old baseline: {percent(point.distance_from_before)}
+                  </span>
+                  <meter min={0} max={1} value={point.distance_from_before} />
+                  <span>
+                    From initial change: {percent(point.distance_from_after)}
+                  </span>
+                  <meter min={0} max={1} value={point.distance_from_after} />
+                </>
+              ) : (
+                <span>Not enough comparable observations</span>
+              )}
+            </button>
+          ))}
+        </div>
+      </details>
     </article>
   );
 }

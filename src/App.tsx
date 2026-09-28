@@ -78,6 +78,7 @@ export default function App() {
     new URLSearchParams(window.location.search).get('tab') || 'overview',
   );
   const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [fullHistoryFallback, setFullHistoryFallback] = useState(false);
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
@@ -93,7 +94,20 @@ export default function App() {
     queryKey: ['report', query],
     queryFn: () => api<Report>('/api/report?' + query),
     enabled: !!session.data?.authenticated && customValid,
+    retry: filters.range === 'all' ? false : undefined,
   });
+  useEffect(() => {
+    if (
+      !session.data?.authenticated ||
+      !report.isError ||
+      filters.range !== 'all'
+    )
+      return;
+    setFullHistoryFallback(true);
+    setFilters((current) =>
+      current.range === 'all' ? { ...current, range: '28d' } : current,
+    );
+  }, [filters.range, report.isError, session.data?.authenticated]);
   const lastRevision = useRef<number | undefined>(undefined);
   const revision = report.data?.coverage.revision;
   useEffect(() => {
@@ -107,6 +121,7 @@ export default function App() {
     history.replaceState(null, '', '?tab=' + next);
   }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
+    setFullHistoryFallback(false);
     setFilters((old) => ({ ...old, [key]: value }));
     if (key === 'timezone')
       localStorage.setItem(
@@ -322,6 +337,23 @@ export default function App() {
                 </div>
                 <button onClick={() => navigate('data')}>
                   {c.last ? 'Manage data' : 'Import history'}
+                </button>
+              </div>
+            )}
+            {fullHistoryFallback && filters.range === '28d' && (
+              <div className="notice report-fallback" role="status">
+                <span>
+                  Full-history statistics did not finish. Showing the latest 28
+                  days instead.
+                </span>{' '}
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setFullHistoryFallback(false);
+                    setFilters((current) => ({ ...current, range: 'all' }));
+                  }}
+                >
+                  Retry all history
                 </button>
               </div>
             )}

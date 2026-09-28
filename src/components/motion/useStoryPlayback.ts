@@ -55,11 +55,13 @@ export function useStoryPlayback({
   datasetKey,
   durationMs = 16000,
   active = true,
+  preservePositionOnResize = false,
 }: {
   count: number;
   datasetKey: string;
   durationMs?: number;
   active?: boolean;
+  preservePositionOnResize?: boolean;
 }) {
   const { reducedMotion } = useMotionPreference();
   const storyId = useId();
@@ -80,7 +82,15 @@ export function useStoryPlayback({
     playing: false,
   });
   if (state.key !== datasetKey || state.count !== count) {
-    setState({ key: datasetKey, count, position: 0, playing: false });
+    setState({
+      key: datasetKey,
+      count,
+      position:
+        preservePositionOnResize && state.key === datasetKey
+          ? Math.min(Math.max(0, count - 1), state.position)
+          : 0,
+      playing: false,
+    });
   }
   const position =
     state.key === datasetKey
@@ -172,13 +182,13 @@ export function useStoryPlayback({
       !visible.current
     )
       return;
-    if (
-      restart ||
-      position >= count - 1 ||
+    if (restart || position >= count - 1) {
+      cursor.current = { key: datasetKey, count, position: 0 };
+    } else if (
       cursor.current.key !== datasetKey ||
       cursor.current.count !== count
     ) {
-      cursor.current = { key: datasetKey, count, position: 0 };
+      cursor.current = { key: datasetKey, count, position };
     }
     window.dispatchEvent(
       new CustomEvent('spotystats-story-start', { detail: storyId }),

@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { ContextField } from '../../shared/explore';
@@ -21,12 +22,11 @@ export function ListeningContext({
   if (!active) return null;
   return (
     <>
-      {context.error && (
-        <p className="error" role="alert">
-          {context.error.message}
-        </p>
-      )}
-      {context.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={context}
+        label="Reading your archive…"
+        layout="cards"
+      />
       <section className="panel explore-panel">
         <h2>Listening context</h2>
         <p>

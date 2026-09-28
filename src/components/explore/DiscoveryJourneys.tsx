@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { identityColor } from '../motion/identityColor';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -39,19 +40,20 @@ export function DiscoveryJourneys({
   const maximum = Math.max(1, ...months.map((month) => month.events));
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
-    datasetKey: journeyQuery.toString() + JSON.stringify(journey),
+    datasetKey:
+      journeyQuery.toString() + ':' + journey?.key + ':' + months[0]?.month,
+    preservePositionOnResize: true,
     active,
   });
   const selected = months[playback.index];
   if (!active) return null;
   return (
     <>
-      {journeys.error && (
-        <p className="error" role="alert">
-          {journeys.error.message}
-        </p>
-      )}
-      {journeys.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={journeys}
+        label="Reading your archive…"
+        layout="chart"
+      />
       <section ref={attachRef} className="panel explore-panel">
         <h2>Discovery journeys</h2>
         <p>

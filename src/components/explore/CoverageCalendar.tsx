@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
@@ -26,11 +27,7 @@ export function CoverageCalendar({
     year: String(year),
   });
   const coverage = useQuery({
-    queryKey: [
-      'explore-coverage',
-      coverageQuery.toString(),
-      report.coverage.revision,
-    ],
+    queryKey: ['explore-coverage', coverageQuery.toString()],
     queryFn: () => api<Coverage>('/api/explore/coverage?' + coverageQuery),
     enabled: active,
   });
@@ -41,12 +38,11 @@ export function CoverageCalendar({
   if (!active) return null;
   return (
     <>
-      {coverage.error && (
-        <p className="error" role="alert">
-          {coverage.error.message}
-        </p>
-      )}
-      {coverage.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={coverage}
+        label="Reading your archive…"
+        layout="chart"
+      />
       <section className="panel explore-panel">
         <h2>Coverage calendar</h2>
         <p>
@@ -75,40 +71,42 @@ export function CoverageCalendar({
             ))}
           </select>
         </label>
-        <div className="coverage-months">
-          {Array.from({ length: 12 }, (_, month) => {
-            const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-            const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
-            return (
-              <div className="coverage-month" key={month}>
-                <h3>
-                  {new Intl.DateTimeFormat(undefined, {
-                    month: 'long',
-                    timeZone: 'UTC',
-                  }).format(new Date(Date.UTC(year, month, 1)))}
-                </h3>
-                <div className="coverage-days">
-                  {Array.from({ length: days }, (_, index) => {
-                    const day = `${prefix}-${String(index + 1).padStart(2, '0')}`;
-                    const count = coverageDays.get(day)?.total ?? 0;
-                    return (
-                      <button
-                        key={day}
-                        className={count ? 'recorded' : ''}
-                        aria-pressed={selectedDay === day}
-                        title={`${day}: ${sentence(count, 'record')}`}
-                        onClick={() => setSelectedDay(day)}
-                      >
-                        {index + 1}
-                      </button>
-                    );
-                  })}
+        {coverage.data && (
+          <div className="coverage-months">
+            {Array.from({ length: 12 }, (_, month) => {
+              const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+              const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+              return (
+                <div className="coverage-month" key={month}>
+                  <h3>
+                    {new Intl.DateTimeFormat(undefined, {
+                      month: 'long',
+                      timeZone: 'UTC',
+                    }).format(new Date(Date.UTC(year, month, 1)))}
+                  </h3>
+                  <div className="coverage-days">
+                    {Array.from({ length: days }, (_, index) => {
+                      const day = `${prefix}-${String(index + 1).padStart(2, '0')}`;
+                      const count = coverageDays.get(day)?.total ?? 0;
+                      return (
+                        <button
+                          key={day}
+                          className={count ? 'recorded' : ''}
+                          aria-pressed={selectedDay === day}
+                          title={`${day}: ${sentence(count, 'record')}`}
+                          onClick={() => setSelectedDay(day)}
+                        >
+                          {index + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-        {selectedDay && (
+              );
+            })}
+          </div>
+        )}
+        {coverage.data && selectedDay && (
           <p className="coverage-selection">
             <strong>{selectedDay}</strong>:{' '}
             {dayDetails

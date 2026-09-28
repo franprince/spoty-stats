@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Keep same-filter listening results visible during refresh, show accessible skeletons for uncached selections, and retain results with retry after update failures. Preserve Stories controls and refresh Explore/Stories after imports or archive revision changes.
+
 - Organize Explore, Insights, Pattern Lab and Archive into focused UI modules; move sign-in and report filters out of the application shell. Split analytics, catalog, importer, authentication, Spotify and protected HTTP routes by responsibility while preserving their public APIs and behavior.
 
 - Add Explore with era comparisons, private life chapters, a rediscovery queue, a coverage calendar, artist journeys and extended-export context. Preserve chapters in version 7 full backups while keeping selective exports focused on listening records.

@@ -223,6 +223,46 @@ test('concurrent misses serialize once, one aborted waiter does not cancel other
   expect(executions).toBe(1);
 });
 
+test('last disconnected waiter does not cancel a cache fill', async () => {
+  const { db } = database();
+  const started = deferred<void>();
+  const release = deferred<void>();
+  const written = deferred<void>();
+  const values = new Map<string, Uint8Array>();
+  const calculate = createCalculator(db);
+  let executionSignal: AbortSignal | undefined;
+  const cache = service(db, {
+    store: {
+      async get(key) {
+        return values.get(key) ?? null;
+      },
+      async set(key, bytes) {
+        values.set(key, new Uint8Array(bytes));
+        written.resolve();
+        return true;
+      },
+      close() {},
+    },
+    execute: async (request, now, signal) => {
+      executionSignal = signal;
+      started.resolve();
+      await release.promise;
+      return calculate(request, now);
+    },
+  });
+  const controller = new AbortController();
+  const abandoned = get(cache, '/api/report', controller.signal);
+  await started.promise;
+  controller.abort();
+  await expect(abandoned).rejects.toThrow('cancelled');
+  expect(executionSignal?.aborted).toBe(false);
+  release.resolve();
+  await written.promise;
+  const retry = await get(cache);
+  expect(retry.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect((await retry.json()).summary.events).toBe(0);
+});
+
 test('distinct work and same-key waiters are bounded, then recover after completion', async () => {
   const { db } = database();
   const release = deferred<void>();

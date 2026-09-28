@@ -121,6 +121,7 @@ export function ImportControls() {
     if (changed) {
       for (const key of [
         'archive',
+        'analytics-revision',
         'report',
         ...dependentAnalyticsKeys,
         'review',

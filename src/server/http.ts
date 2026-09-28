@@ -1,5 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import { createAnalytics } from './analytics';
+import { createAnalytics, parseFilters } from './analytics';
+import { createAnalyticsService } from './analytics-cache/service';
+import { AnalyticsError } from './analytics-cache/worker';
 
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog } from './catalog';
@@ -24,6 +26,7 @@ import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
 
 interface Options {
+  analyticsService?: ReturnType<typeof createAnalyticsService>;
   password?: string;
   publicUrl: string;
   clientId?: string;
@@ -35,6 +38,8 @@ interface Options {
   videos?: Awaited<ReturnType<typeof createVideos>>;
 }
 export function createApp(db: Database, options: Options) {
+  const analyticsService =
+    options.analyticsService ?? createAnalyticsService(db);
   const analytics = createAnalytics(db);
   const explore = createExplore(db, analytics);
   const listeningStories = createListeningStories(db, analytics);
@@ -94,6 +99,14 @@ export function createApp(db: Database, options: Options) {
       if (authResponse) return authResponse;
       if (!auth.authorized(req))
         return json({ error: 'Sign in to your archive.' }, 401);
+      if (path === '/api/analytics/cache-status' && req.method === 'GET')
+        return json(analyticsService.diagnostics());
+      if (path === '/api/analytics/revision' && req.method === 'GET') {
+        const { timezone } = parseFilters(url.searchParams);
+        return json(analyticsService.revision(timezone));
+      }
+      const cachedResponse = await analyticsService.handle(req, url);
+      if (cachedResponse) return cachedResponse;
       if (path === '/api/soundtrack' && req.method === 'GET')
         return json(
           soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC'),
@@ -280,12 +293,14 @@ export function createApp(db: Database, options: Options) {
         error instanceof Error ? error.message : 'Request failed.';
       return json(
         { error: message },
-        error instanceof SpotifyError ||
+        error instanceof AnalyticsError ||
+          error instanceof SpotifyError ||
           error instanceof ImportJobError ||
           error instanceof VideoError ||
           error instanceof AuthError
           ? error.status
           : 400,
+        error instanceof AnalyticsError ? { 'Retry-After': '1' } : {},
       );
     } finally {
       if (writing) mutations--;
@@ -293,6 +308,7 @@ export function createApp(db: Database, options: Options) {
   }
   return {
     handle,
+    close: () => analyticsService.close(),
     spotify,
     metadata,
     backgroundBusy: () =>

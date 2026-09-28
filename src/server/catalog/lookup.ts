@@ -149,22 +149,24 @@ export function createCatalog(db: Database) {
       (!validId(id) || !candidates(name, artist).some((c) => c.id === id))
     )
       throw new Error('Choose a saved edition matching this track and artist.');
-    if (remove)
-      db.query(
-        'DELETE FROM catalog_associations WHERE name=? AND artist=?',
-      ).run(normalize(name), normalize(artist));
-    else
-      db.query(
-        'INSERT INTO catalog_associations VALUES (?,?,?,?) ON CONFLICT(name,artist) DO UPDATE SET track_id=excluded.track_id,selected_at=excluded.selected_at',
-      ).run(
-        normalize(name),
-        normalize(artist),
-        id as string,
-        new Date().toISOString(),
+    return db.transaction(() => {
+      if (remove)
+        db.query(
+          'DELETE FROM catalog_associations WHERE name=? AND artist=?',
+        ).run(normalize(name), normalize(artist));
+      else
+        db.query(
+          'INSERT INTO catalog_associations VALUES (?,?,?,?) ON CONFLICT(name,artist) DO UPDATE SET track_id=excluded.track_id,selected_at=excluded.selected_at',
+        ).run(
+          normalize(name),
+          normalize(artist),
+          id as string,
+          new Date().toISOString(),
+        );
+      db.run(
+        "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
       );
-    db.run(
-      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-    );
+    })();
   }
   function find(
     kind: CatalogKind,

@@ -40,3 +40,10 @@ its current members. **Your data → Exclusions** lists and searches saved rules
 allows each to be removed. Overlapping rules remain effective until removed.
 Full and selective backups retain applicable exclusions. See the
 [exclusions specification](specs/2026-09-28-listening-exclusions/spec.md).
+
+Analytical responses can reuse an optional private Redis cache while SQLite remains
+the authoritative archive. Cold calculations run in a bounded worker; Redis
+outages fall back to bounded local caching. Visible clients check archive
+revisions every 30 seconds and on focus/reconnect, refresh after owner changes,
+and clear private cached data when the session ends. See the
+[analytics cache specification](specs/2026-09-27-analytics-cache/spec.md).

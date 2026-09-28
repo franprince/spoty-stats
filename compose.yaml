@@ -11,6 +11,7 @@ services:
       DB_PATH: /app/data/listening.db
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3005}
       APP_PASSWORD: ${APP_PASSWORD:-}
+      REDIS_URL: ${REDIS_URL:-}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
       SPOTIFY_POLL_MINUTES: ${SPOTIFY_POLL_MINUTES:-15}
     expose:

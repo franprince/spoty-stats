@@ -1,0 +1,23 @@
+# For an existing Dokploy Application: deploy this as a separate Compose service.
+services:
+  redis:
+    build:
+      context: .
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 100
+    read_only: true
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a 64-character hex password in deployment secrets}
+    tmpfs:
+      - /run/redis
+      - /data
+    networks:
+      application:
+        aliases:
+          - spoty-stats-redis
+
+networks:
+  application:
+    external: true
+    name: ${DOKPLOY_NETWORK:?Set the existing application network name}

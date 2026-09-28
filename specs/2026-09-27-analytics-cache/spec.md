@@ -1,8 +1,8 @@
 # Analytics cache
 
-Status: Draft — design only; implementation is not authorized by this document.
+Status: Implemented locally on 2026-09-28; full CI passed and live VPS deployment is pending. See [verification](validation.md), [implementation plan](implementation_plan.md), [tasks](tasks.md), and [Redis deployment design](redis-design.md).
 
-## Problem and evidence
+## Problem and evidence before implementation
 
 Repeated calculations slow navigation and filtering as the archive grows.
 The current application is a single-owner Bun server with SQLite, separate
@@ -55,15 +55,18 @@ mutations refresh affected views immediately; background/other-browser changes
 may take up to 30 seconds to be detected while the page is visible. These are
 design defaults, not confirmed user preferences.
 
-Use application memory for the initial release. An external cache service,
-persistent result storage and incremental historical rollups are deferred.
+The original design used application memory for the initial release. On
+2026-09-28, the user requested Redis implementation planning. The
+[Redis design amendment](redis-design.md) implements optional private Redis result
+storage with a bounded memory fallback and records unconfirmed VPS assumptions.
+Cross-restart result reuse and incremental historical rollups remain deferred.
 
 ## Architecture
 
 ~~~mermaid
 flowchart TD
   UI[React Query: previously fetched views] --> HTTP[Authenticated read request]
-  HTTP --> LRU[Bounded serialized result cache]
+  HTTP --> LRU[Bounded Redis or memory result cache]
   LRU -->|valid hit| Response[Response with source revision]
   LRU -->|miss: join or enqueue| Worker[One analytics worker]
   Worker --> Snapshot[Shared snapshot and bounded selections]
@@ -73,7 +76,8 @@ flowchart TD
   Version --> DB
 ~~~
 
-The HTTP process owns final serialized results and the in-flight request map.
+The HTTP process owns cache coordination and the in-flight request map. Optional
+Redis owns serialized results; a bounded memory store serves disabled/outage mode.
 One worker owns analytical reads, snapshots and derived indexes. Send calculation
 descriptors into it and transfer encoded result bytes out; never copy the archive
 between processes. Cache instances belong to one app/database instance, including
@@ -141,11 +145,10 @@ counter must commit together:
 | Chapter save/delete | Chapters query; chapter reports use explicit dates |
 | Auth, job progress, empty polling attempt | None unless source/catalog data changes |
 
-Origin/era edits and artwork overrides currently update data and revision in
-separate statements without an enclosing transaction. Make those atomic before
-worker caching. Audit mutation helpers, restore paths, import workers and CLI
-sync, not just HTTP handlers. Rollbacks publish no revisions. Conservative
-invalidation on supported no-op writes remains acceptable.
+Origin/era edits, artwork overrides, and display-association selection now commit
+data and their revision inside one transaction. Imports/restores and existing
+group/exclusion helpers retain their transaction contracts. Rollbacks publish no
+revisions. Conservative invalidation on supported no-op writes remains acceptable.
 
 The worker reads the stamp and all database-dependent inputs in one explicit
 read transaction. Initially keep the calculation inside it to cover lazy catalog
@@ -169,9 +172,10 @@ the supported mutation contract.
 
 Proposed initial budgets, subject to retained-heap measurements:
 
-- Final result LRU: 64 MiB encoded bytes, at most 128 entries, 16 MiB per entry.
-  Hits refresh recency. Oversized successful results are delivered without
-  admission; errors are never cached.
+- Redis result storage: 128 MiB dataset with approximate LRU eviction and one-hour
+  expiry. Local fallback: 16 MiB encoded bytes, at most 32 entries. Maximum admitted
+  response: 16 MiB. Oversized successful results are delivered without admission;
+  errors are never cached. Memory hits refresh recency.
 - Worker selections/indexes: 32 MiB estimated retained data, at most eight
   selections and two timezone indexes. Release obsolete snapshot references.
   The single source snapshot is additional and grows with archive size; cache
@@ -188,9 +192,9 @@ Bun's SQLite API is synchronous, so actual worker execution is required
 ([Bun SQLite documentation](https://bun.sh/docs/runtime/sqlite)).
 
 Cache successful JSON bytes and construct a new Response for each request.
-Never retain consumable Response objects. Record bounded aggregate hit/miss,
-eviction, oversized-bypass, revision-discard, joined-request, queue-wait,
-calculation, serialization and byte-size metrics by calculation kind. Do not
+Never retain consumable Response objects. Record bounded aggregate hit/miss, eviction, oversized-bypass, revision-discard,
+joined-request and overload metrics. Calculation-kind counters include lookup
+duration, combined queue/calculation/serialization duration, and response sizes. Do not
 log history, raw keys, searches or credentials.
 
 ### Browser reuse and freshness
@@ -267,11 +271,14 @@ disk bounds and backup exclusion; they are deferred.
 
 ## Spec refinement
 
-Not started. This request covers system design. Implementation planning and its
-optional spec-refinement choice have not begun.
+Declined (2026-09-28): after the refinement offer, the user requested “implement”.
+That authorizes the plan and local implementation without another approval pause.
+The target is confirmed as a VPS. Live server access/configuration remains
+unverified; deployment instructions and reversible configuration are prepared.
 
 ## Implemented UI follow-up
 
 The [loading and refresh behavior](loading-states.md) was implemented on
-2026-09-28 using the existing client cache. The server cache and worker
-architecture described above remain at the design stage.
+2026-09-28 using the existing client cache. The Redis implementation preserves
+this UI while adding server caching, worker execution and revision polling.
+See [verification](validation.md) for implementation evidence.

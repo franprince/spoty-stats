@@ -1,6 +1,6 @@
 # Technical specification — Spoty Stats 2
 
-React 19 and TanStack Query render local reports. Recharts is lazy-loaded for the overview. Vite builds the frontend; Bun serves it and the API. SQLite is the sole data store. No queue service, browser scraper, external metadata service, or client secret is required.
+React 19 and TanStack Query render local reports. Recharts is lazy-loaded for the overview. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
 
 ## Modules
 
@@ -80,3 +80,25 @@ The detail Exclude action closes the removed entity, cancels pre-change queries
 and invalidates analytical data so late responses cannot restore excluded results.
 The searchable Exclusions panel under Your data supports removal, retry, loading
 and empty states; overlapping rules are explicit.
+
+## Optional Redis analytics cache
+
+The production entry point injects an analytics service backed by one read-only
+SQLite worker. Validated report, entity, Activity, Stories and Explore requests
+share versioned serialized results in private Redis when REDIS_URL is set, or in
+a 16 MiB memory fallback. Revisions are checked after asynchronous cache reads,
+worker calculations, writes and shared-result delivery. Origin/era, artwork and
+display-association changes commit their counters atomically.
+
+The worker separates observation selection from report building and retains
+bounded selections, timezone calendars, artist journey indexes and allowlisted
+context fields. A new application namespace on every startup prevents restored
+archives or different instances from colliding. Auth runs before lookup.
+
+The browser checks /api/analytics/revision every 30 seconds while visible and on
+focus/reconnect. Source headers reject superseded in-flight results; mutations
+invalidate affected analytics and session loss clears private queries. Inactive
+analytical data expires after five minutes and is limited to 32 MiB.
+
+See [Redis deployment](deploy/REDIS.md) for optional Compose files, a pinned
+unprivileged Redis image, ACLs, metrics, outage behavior and rollback.

@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add optional private Redis caching for analytical responses, bounded worker execution and memory fallback, and revision-driven browser freshness. Include Docker/Dokploy deployment and rollback instructions plus real Redis outage/recovery tests.
+
 - Add reversible song and artist exclusions across listening calculations, with Exclude actions in music details and a searchable review/removal section in Your data. Preserve source history, exact identities, grouped members, timing evidence and portable exclusion rules in version 9 backups.
 
 - Restore representative album covers from saved tracks when multiple Spotify editions leave the album unmatched. Reuse covers in details, rankings and the overview while preserving edition ambiguity, manual artwork overrides and listening statistics.

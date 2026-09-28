@@ -35,19 +35,23 @@ function validate(input: unknown, restore = false): EraName {
 }
 export function saveEraName(db: Database, input: unknown) {
   const v = validate(input);
-  db.query(
-    'INSERT INTO listening_era_names VALUES (?,?,?) ON CONFLICT(month) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at',
-  ).run(v.month, v.name, v.updated_at);
-  bumpRevision(db);
-  return v;
+  return db.transaction(() => {
+    db.query(
+      'INSERT INTO listening_era_names VALUES (?,?,?) ON CONFLICT(month) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at',
+    ).run(v.month, v.name, v.updated_at);
+    bumpRevision(db);
+    return v;
+  })();
 }
 export function deleteEraName(db: Database, month: unknown) {
   if (!validMonth(month)) throw new Error('Invalid era month.');
-  const deleted =
-    db.query('DELETE FROM listening_era_names WHERE month=?').run(month)
-      .changes > 0;
-  if (deleted) bumpRevision(db);
-  return deleted;
+  return db.transaction(() => {
+    const deleted =
+      db.query('DELETE FROM listening_era_names WHERE month=?').run(month)
+        .changes > 0;
+    if (deleted) bumpRevision(db);
+    return deleted;
+  })();
 }
 export function restoreEraNames(db: Database, input: unknown) {
   if (!Array.isArray(input)) throw new Error('Invalid era names backup.');

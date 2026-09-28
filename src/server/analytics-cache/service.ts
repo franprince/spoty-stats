@@ -205,7 +205,7 @@ export function createAnalyticsService(
       const controller = new AbortController();
       const timer = setTimeout(
         () => controller.abort(),
-        options.deadlineMs ?? 30000,
+        options.deadlineMs ?? 120000,
       );
       const work = calculate(request, controller.signal);
       const promise = new Promise<Answer>((resolve, reject) => {
@@ -239,7 +239,9 @@ export function createAnalyticsService(
         done = true;
         signal.removeEventListener('abort', abort);
         current.waiters--;
-        if (!current.waiters) current.controller.abort();
+        // The HTTP proxy may disconnect before a cold archive calculation ends.
+        // Keep the bounded single-flight alive so its result can populate Redis
+        // for the retry (or next visit), even after the last waiter is gone.
         if (error) reject(error);
         else resolve(result!);
       }

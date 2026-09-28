@@ -11,6 +11,7 @@ import {
   safeImage,
   exportCatalog,
   mergeCatalog,
+  setImageOverride,
 } from '../../src/server/catalog';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
@@ -436,4 +437,72 @@ test('Unicode compatibility variants are candidates only; source identities and 
   expect(catalog.association('サファイア!', '植田真梨恵')).toBeNull();
   catalog.select('サファイア！', '植田真梨恵', undefined, true);
   expect(catalog.find('track', 'サファイア！', '植田真梨恵')).toBeNull();
+});
+
+test('album covers remain available across editions without selecting a catalog identity or changing history', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [event(), event('2026-01-02')]);
+  const otherAlbum = 'e'.repeat(22);
+  const otherImage = 'https://i.scdn.co/image/other';
+  restoreCatalog(db, [
+    cached(),
+    cached('track', { id: 'd'.repeat(22), name: 'Second song' }),
+    cached('album'),
+    cached('track', {
+      id: 'f'.repeat(22),
+      album_id: otherAlbum,
+      image: otherImage,
+    }),
+    cached('album', { id: otherAlbum, image: otherImage }),
+  ]);
+  const resolver = createCatalog(db);
+  const before = exportBackup(db);
+  const coverage = getCoverage(db);
+  expect(resolver.find('album', 'Album', 'Artist')).toBeNull();
+  const base = 'http://127.0.0.1:3005';
+  const app = createApp(db, { publicUrl: base });
+  const request = async (path: string) =>
+    (await app.handle(new Request(base + path))).json();
+  const report = await request('/api/report');
+  const detail = await request('/api/entity?kind=album&key=artist:album');
+  const artist = await request('/api/entity?kind=artist&key=artist');
+  for (const album of [report.albums[0], detail, artist.albums[0]]) {
+    expect(album.catalog).toBeNull();
+    expect(album.album_artwork).toEqual({ image, source_track_id: id });
+  }
+  expect(detail.events).toBe(2);
+  expect(detail.measured_ms).toBe(120000);
+  expect(getCoverage(db)).toEqual(coverage);
+  expect({ ...exportBackup(db), exported_at: before.exported_at }).toEqual(
+    before,
+  );
+});
+
+test('album artwork fallback respects exact names, overrides and catalog revisions', () => {
+  const db = memory();
+  restoreCatalog(db, [cached('track', { album_id: null })]);
+  const resolver = createCatalog(db);
+  expect(resolver.albumArtwork(' ALBUM ', ' ARTIST ')).toEqual({
+    image,
+    source_track_id: id,
+  });
+  expect(resolver.albumArtwork('Album', 'Other artist')).toBeNull();
+  expect(resolver.albumArtwork('Album (Live)', 'Artist')).toBeNull();
+  expect(resolver.find('album', 'Album', 'Artist')).toBeNull();
+  setImageOverride(db, 'track', id, null);
+  expect(resolver.albumArtwork('Album', 'Artist')).toBeNull();
+  setImageOverride(db, 'track', id, 'https://i.scdn.co/image/custom');
+  expect(resolver.albumArtwork('Album', 'Artist')).toBeNull();
+  setImageOverride(db, 'track', id, undefined, true);
+  expect(resolver.albumArtwork('Album', 'Artist')?.image).toBe(image);
+  mergeCatalog(db, 'track', id, { album_id: albumId }, 'spotify-api');
+  restoreCatalog(db, [cached('album', { image: null })]);
+  expect(resolver.albumArtwork('Album', 'Artist')?.image).toBe(image);
+  setImageOverride(db, 'album', albumId, null);
+  expect(resolver.albumArtwork('Album', 'Artist')).toBeNull();
+  setImageOverride(db, 'album', albumId, 'https://i.scdn.co/image/manual');
+  expect(resolver.find('album', 'Album', 'Artist')?.image).toBe(
+    'https://i.scdn.co/image/manual',
+  );
+  expect(resolver.albumArtwork('Album', 'Artist')).toBeNull();
 });

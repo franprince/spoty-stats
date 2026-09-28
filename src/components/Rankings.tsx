@@ -53,6 +53,7 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
               </span>
               <Artwork
                 item={item.catalog}
+                fallbackImage={item.album_artwork?.image}
                 name={item.name}
                 artist={kind === 'artists'}
                 large
@@ -114,6 +115,7 @@ export function Rankings({ report, query }: { report: Report; query: string }) {
                   <div className="catalog-cell">
                     <Artwork
                       item={item.catalog}
+                      fallbackImage={item.album_artwork?.image}
                       name={item.name}
                       artist={kind === 'artists'}
                     />

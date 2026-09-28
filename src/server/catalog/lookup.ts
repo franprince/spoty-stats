@@ -1,5 +1,10 @@
 import type { Database } from 'bun:sqlite';
-import type { CatalogItem, CatalogKind, Ranking } from '../../shared/types';
+import type {
+  AlbumArtwork,
+  CatalogItem,
+  CatalogKind,
+  Ranking,
+} from '../../shared/types';
 import { readState } from '../database';
 import { displayCatalog, exportCatalog } from './storage';
 import { candidateName, normalize, validId } from './validation';
@@ -9,6 +14,10 @@ export function createCatalog(db: Database) {
   let byId = new Map<string, CatalogItem>();
   let aliases = new Map<string, CatalogItem | null>();
   let artistNames = new Map<string, Set<string>>();
+  let albumTracks = new Map<string, CatalogItem[]>();
+  let albumArtworkCache = new Map<string, AlbumArtwork | null>();
+  const albumKey = (name: string, artist: string) =>
+    JSON.stringify([normalize(artist), normalize(name)]);
   function load() {
     const current = readState(db, 'catalog_revision');
     if (revision === current) return;
@@ -17,6 +26,8 @@ export function createCatalog(db: Database) {
     byId = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
     aliases = new Map();
     artistNames = new Map();
+    albumTracks = new Map();
+    albumArtworkCache = new Map();
     const artistName = (name: string, id: string) => {
       const key = candidateName(name);
       const ids = artistNames.get(key) ?? new Set<string>();
@@ -34,6 +45,12 @@ export function createCatalog(db: Database) {
           alias(`artist:${normalize(item.name)}`, item);
       }
       if (item.kind === 'track') {
+        if (item.album?.trim() && item.artist.trim()) {
+          const key = albumKey(item.album, item.artist);
+          const tracks = albumTracks.get(key) ?? [];
+          tracks.push(item);
+          albumTracks.set(key, tracks);
+        }
         alias(`track:${normalize(item.artist)}:${normalize(item.name)}`, item);
         const album = item.album_id && byId.get(`album:${item.album_id}`);
         if (album && item.album)
@@ -171,9 +188,46 @@ export function createCatalog(db: Database) {
       ) ?? null
     );
   }
+  // Artwork is presentation evidence, not an edition selection. Keep ambiguous
+  // catalog identities unresolved while reusing covers from exact album credits.
+  function albumArtwork(name: string, artist: string): AlbumArtwork | null {
+    load();
+    const key = albumKey(name, artist);
+    if (albumArtworkCache.has(key)) return albumArtworkCache.get(key)!;
+    const album = find('album', name, artist);
+    const covers = new Map<string, { count: number; track: string }>();
+    if (!album?.image && album?.overrides?.image !== null) {
+      for (const track of albumTracks.get(key) ?? []) {
+        if (album && track.album_id !== album.id) continue;
+        // A track-specific manual image must not become an album-wide override.
+        if (track.overrides?.image !== undefined) continue;
+        const saved = track.album_id
+          ? byId.get('album:' + track.album_id)
+          : null;
+        if (saved?.overrides?.image === null) continue;
+        const image = saved?.image ?? track.image;
+        if (!image) continue;
+        const cover = covers.get(image) ?? { count: 0, track: track.id };
+        cover.count++;
+        covers.set(image, cover);
+      }
+    }
+    // Favor the cover supported by the most saved tracks; break ties stably.
+    const best = [...covers].sort(
+      ([a, x], [b, y]) => y.count - x.count || a.localeCompare(b),
+    )[0];
+    const artwork = best
+      ? { image: best[0], source_track_id: best[1].track }
+      : null;
+    albumArtworkCache.set(key, artwork);
+    return artwork;
+  }
   const decorate = (kind: CatalogKind, items: Ranking[]) =>
     items.map((item) => ({
       ...item,
+      ...(kind === 'album'
+        ? { album_artwork: albumArtwork(item.name, item.artist) }
+        : {}),
       catalog: find(
         kind,
         item.name,
@@ -183,6 +237,7 @@ export function createCatalog(db: Database) {
     }));
   return {
     find,
+    albumArtwork,
     decorate,
     candidates,
     association,

@@ -39,7 +39,12 @@ export interface Filters {
   content: 'all' | ContentType;
   minimum_ms: number;
 }
+export interface AlbumArtwork {
+  image: string;
+  source_track_id: string;
+}
 export interface Ranking {
+  album_artwork?: AlbumArtwork | null;
   artist_names?: string[];
   music_artist?: boolean;
   key: string;
@@ -90,6 +95,7 @@ export interface ActivityHistoryItem extends Observation {
   activity_time_source: 'measured' | 'estimated' | 'track-duration' | 'unknown';
 }
 export interface EntityDetails {
+  album_artwork?: AlbumArtwork | null;
   music_artist?: boolean;
   artist_config?: ArtistConfiguration | null;
   grouping?: TrackGroupSet | null;

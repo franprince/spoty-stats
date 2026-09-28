@@ -144,3 +144,30 @@ The user approved a reversible display association for ambiguous tracks with “
 Follow-up verified: 51 server tests and 12 UI tests pass; lint, formatting, TypeScript and production build pass. Browser selection/removal passes against a temporary archive, including reopening the selected entry before removal (no stale catalog fallback). Real WHAT’s details expose both saved editions. No edition was selected in the user archive. New backups are v4, retaining v2/v3 import support.
 
 Unicode follow-up: サファイア！ versus サファイア! exposed overly strict candidate matching. Candidate comparison now uses NFKC compatibility normalization, while automatic aliases, source names and association keys retain NFC semantics. Selection stays explicit. Empty candidate lists show an explanation instead of hiding the chooser.
+
+
+## Album artwork follow-up — 2026-09-28
+
+The reported Lost Dogs album has covers on its tracks but no album cover. Local
+catalog inspection found two distinct album IDs, so the identity matcher correctly
+refuses to select an edition. Display artwork must not depend on that selection.
+
+- Keep catalog matching unchanged and return representative album artwork separately.
+- Match saved tracks by exact NFC-normalized album and artist names. Prefer the
+  cover supported by the most saved tracks, with an image-URL tie break.
+- Prefer a matched album's own image. When its image is missing, restrict fallback
+  tracks to its ID. Honor album hide overrides and exclude track-specific overrides.
+- Show the fallback in album details, rankings, overview and artist album lists.
+  Identify it as representative artwork and render no Spotify link for an unresolved
+  album identity. Do not enable exact-ID metadata actions without a catalog match.
+- Use the existing catalog revision to invalidate the derived artwork lookup.
+  Do not write catalog associations, alter history or issue provider requests.
+
+Verification covers two-edition ambiguity, missing album records, exact-name
+isolation, artwork overrides, catalog updates, unchanged backups/statistics and
+the unmatched album detail UI.
+
+Verified against the real local Lost Dogs catalog in read-only mode: the album
+identity remains null and the representative cover is returned from the dominant
+saved edition. The complete server/UI/script test suite, lint, TypeScript and
+production build pass. Browser visual verification was not available.

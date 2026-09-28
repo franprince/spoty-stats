@@ -48,6 +48,7 @@ export function EntityDetails({
   });
   const { data } = detail;
   const catalog = data ? data.catalog : item.catalog;
+  const albumArtwork = data ? data.album_artwork : item.album_artwork;
   const spotifyId =
     catalog?.id ??
     (kind === 'track'
@@ -78,6 +79,7 @@ export function EntityDetails({
       <div className="entity-hero">
         <Artwork
           item={catalog}
+          fallbackImage={albumArtwork?.image}
           name={data?.name ?? item.name}
           artist={kind === 'artist'}
           large
@@ -137,6 +139,11 @@ export function EntityDetails({
       )}
       <section className="catalog-note">
         <h3>Saved catalog data</h3>
+        {albumArtwork && !catalog?.image && (
+          <p className="muted">
+            Representative cover from a saved track on this album.
+          </p>
+        )}
         {catalog ? (
           <>
             {catalog.genres.length > 0 && (
@@ -154,7 +161,7 @@ export function EntityDetails({
             {kind !== 'artist' && (
               <p>Release date: {catalog.release_date || 'Not saved'}</p>
             )}
-            {!catalog.image && <p>No artwork URL saved.</p>}
+            {!catalog.image && !albumArtwork && <p>No artwork URL saved.</p>}
             {catalog.source === 'owner-selection' ? (
               <p className="muted">
                 Profile selected by you. Spotify metadata has not been fetched
@@ -264,7 +271,11 @@ function DetailList({ items }: { items: Ranking[] }) {
     <ul className="entity-list">
       {items.map((item) => (
         <li key={item.key}>
-          <Artwork item={item.catalog} name={item.name} />
+          <Artwork
+            item={item.catalog}
+            fallbackImage={item.album_artwork?.image}
+            name={item.name}
+          />
           <div className="entity-list-name">
             <strong>{item.name}</strong>
             <span className="subtext">{item.artist}</span>

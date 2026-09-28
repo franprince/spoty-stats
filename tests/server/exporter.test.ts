@@ -151,7 +151,7 @@ test('selective backups retain complete relevant artist decisions and artwork wi
     to: '2026-01-01',
   });
   const { backup } = await contents(f.exports, prepared);
-  expect(backup.version).toBe(6);
+  expect(backup.version).toBe(8);
   expect(backup.observations).toHaveLength(1);
   expect(backup.observations[0].artist).toBe('Artist');
   expect(backup.artist_groups[0].members).toEqual(['alias', 'artist']);

@@ -12,6 +12,8 @@ import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
 import { soundtrackBounds } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
+import { createListeningStories } from './listening-stories';
+import { routeListeningStories } from './routes/listening-stories';
 import { createExplore } from './explore';
 import { json } from './routes/response';
 import { routeReports } from './routes/reports';
@@ -34,6 +36,7 @@ interface Options {
 export function createApp(db: Database, options: Options) {
   const analytics = createAnalytics(db);
   const explore = createExplore(db, analytics);
+  const listeningStories = createListeningStories(db, analytics);
   const catalog = createCatalog(db);
   const trackGroups = createTrackGroups(db);
   const artists = createArtists(db);
@@ -216,6 +219,13 @@ export function createApp(db: Database, options: Options) {
         decorateGroup,
       });
       if (reportsResponse) return reportsResponse;
+      const storyResponse = await routeListeningStories(
+        req,
+        url,
+        db,
+        listeningStories,
+      );
+      if (storyResponse) return storyResponse;
       const exploreResponse = await routeExplore(req, url, db, explore);
       if (exploreResponse) return exploreResponse;
       if (path === '/api/track-groups' && req.method === 'GET') {

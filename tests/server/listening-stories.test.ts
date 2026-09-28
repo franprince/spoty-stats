@@ -1,0 +1,345 @@
+import { expect, test } from 'bun:test';
+import { openDatabase } from '../../src/server/database';
+import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createListeningStories } from '../../src/server/listening-stories';
+import { importHistory, exportBackup } from '../../src/server/importer';
+import {
+  saveArtistOrigin,
+  listArtistOrigins,
+} from '../../src/server/listening-stories-origins';
+import { mergeCatalog } from '../../src/server/catalog';
+import { createApp } from '../../src/server/http';
+const event = (day: string, artist = 'Alpha', minute = 0) => ({
+  ts: day + `T10:${String(minute).padStart(2, '0')}:00Z`,
+  ms_played: 120000,
+  master_metadata_track_name: artist + ' song',
+  master_metadata_album_artist_name: artist,
+  spotify_track_uri: 'spotify:track:' + artist,
+  skipped: false,
+  conn_country: 'JP',
+});
+const filter = () =>
+  parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+test('landscapes expand missing calendar months and conserve events; origins never use listener country', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'a.json', [
+      event('2025-01-01'),
+      event('2025-03-31', 'Beta'),
+    ]);
+    const stories = createListeningStories(db, createAnalytics(db))(filter());
+    expect(stories.months.map((m) => m.month)).toEqual([
+      '2025-01',
+      '2025-02',
+      '2025-03',
+    ]);
+    expect(stories.months[1].supported).toBe(false);
+    expect(stories.origins.unknown_events).toBe(2);
+    expect(stories.origins.countries.map((c) => c.key)).toEqual(['unknown']);
+    expect(stories.turning_points).toEqual([]);
+    for (const m of stories.months.filter((m) => m.events)) {
+      expect(m.artists.reduce((n, v) => n + v.share, 0)).toBeCloseTo(1);
+      expect(m.genres.reduce((n, v) => n + v.share, 0)).toBeCloseTo(1);
+    }
+  } finally {
+    db.close();
+  }
+});
+test('sourced origins validate ISO codes and URL, survive backup, and split country allocations', () => {
+  const db = openDatabase(':memory:'),
+    restored = openDatabase(':memory:');
+  try {
+    importHistory(db, 'a.json', [event('2025-01-01')]);
+    const origin = {
+      artist_key: 'alpha',
+      countries: ['AR', 'GB'],
+      meaning: 'formation',
+      source_url: 'https://example.org/artist',
+      note: 'Formed across two countries.',
+    };
+    saveArtistOrigin(db, origin);
+    expect(() =>
+      saveArtistOrigin(db, { ...origin, countries: ['ZZ'] }),
+    ).toThrow();
+    expect(() =>
+      saveArtistOrigin(db, { ...origin, source_url: 'javascript:alert(1)' }),
+    ).toThrow();
+    const stories = createListeningStories(db, createAnalytics(db))(filter());
+    expect(stories.origins.countries.map((c) => c.events)).toEqual([0.5, 0.5]);
+    expect(stories.origins.countries.every((c) => c.artist_count === 1)).toBe(
+      true,
+    );
+    importHistory(restored, 'archive.json', exportBackup(db));
+    expect(listArtistOrigins(restored)).toEqual(listArtistOrigins(db));
+    const bad = exportBackup(db);
+    bad.artist_origins.push({ ...bad.artist_origins[0] });
+    expect(() => importHistory(restored, 'bad.json', bad)).toThrow();
+  } finally {
+    db.close();
+    restored.close();
+  }
+});
+test('genre tags split events while unclassified history stays Unknown', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'a.json', [
+      event('2025-01-01'),
+      event('2025-01-02', 'Beta'),
+    ]);
+    mergeCatalog(
+      db,
+      'artist',
+      'A'.repeat(22),
+      {
+        name: 'Alpha',
+        artist: 'Alpha',
+        album: null,
+        album_id: null,
+        image: null,
+        genres: ['rock', 'pop'],
+        release_date: null,
+        recovered_at: new Date().toISOString(),
+      },
+      'spotify-api',
+    );
+    const result = createListeningStories(db, createAnalytics(db))(filter());
+    const m = result.months[0];
+    expect(m.genre_coverage).toBe(0.5);
+    expect(m.genres.find((v) => v.key === 'genre:rock')?.share).toBe(0.25);
+    expect(m.genres.find((v) => v.key === 'unknown')?.share).toBe(0.5);
+  } finally {
+    db.close();
+  }
+});
+test('turning evidence requires three preceding months, later gaps withhold persistence', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    for (let month = 1; month <= 7; month++) {
+      if (month === 6) continue;
+      const end = new Date(Date.UTC(2025, month, 0)).getUTCDate();
+      for (let day = 1; day <= end; day++)
+        for (let n = 0; n < 2; n++)
+          rows.push(
+            event(
+              `2025-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+              month < 4 ? 'Alpha' : 'Beta',
+              n,
+            ),
+          );
+    }
+    importHistory(db, 'a.json', rows);
+    const result = createListeningStories(db, createAnalytics(db))(filter());
+    const point = result.turning_points.find((p) => p.month === '2025-04');
+    expect(point?.distance).toBe(1);
+    expect(point?.persistence).toBe('not enough later history');
+    expect(
+      point?.checkpoints.find((c) => c.months_after === 3)?.supported,
+    ).toBe(false);
+    expect(point?.genre_distance).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+test('favorite ties remain co-leaders and first recorded comes from eligible archive history', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    for (let day = 1; day <= 31; day++)
+      for (const artist of ['Alpha', 'Beta'])
+        rows.push(
+          event(
+            `2025-01-${String(day).padStart(2, '0')}`,
+            artist,
+            artist === 'Alpha' ? 0 : 1,
+          ),
+        );
+    importHistory(db, 'a.json', rows);
+    const result = createListeningStories(db, createAnalytics(db))(filter());
+    const timeline = result.favorites.find(
+      (t) => t.kind === 'artist' && t.metric === 'events',
+    )!;
+    const last = timeline.windows.at(-1)!;
+    expect(last.supported).toBe(true);
+    expect(last.leaders).toEqual(['alpha', 'beta']);
+    expect(last.ranks.map((r) => r.rank)).toEqual([1, 1]);
+    expect(last.ranks.every((r) => r.first_recorded === '2025-01-01')).toBe(
+      true,
+    );
+    expect(timeline.moments.some((m) => m.type === 'long reign')).toBe(false);
+  } finally {
+    db.close();
+  }
+});
+test('story routes inherit authenticated owner and cross-origin mutation protection', async () => {
+  const db = openDatabase(':memory:');
+  try {
+    const app = createApp(db, { publicUrl: 'http://localhost:3001' });
+    const get = await app.handle(
+      new Request('http://localhost:3001/api/listening-stories?range=all'),
+    );
+    expect(get.status).toBe(200);
+    const post = await app.handle(
+      new Request('http://localhost:3001/api/artist-origins', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://evil.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(post.status).toBe(403);
+  } finally {
+    db.close();
+  }
+});
+
+test('multi-credit genres retain unresolved fractions and expose contributing archive artists', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const trackId = 'T'.repeat(22),
+      artistId = 'A'.repeat(22),
+      otherId = 'B'.repeat(22);
+    importHistory(db, 'credits.json', [
+      { ...event('2025-01-01'), spotify_track_uri: 'spotify:track:' + trackId },
+    ]);
+    mergeCatalog(
+      db,
+      'track',
+      trackId,
+      {
+        name: 'Alpha song',
+        artist: 'Alpha',
+        artists: [
+          { id: artistId, name: 'Alpha' },
+          { id: otherId, name: 'Other' },
+        ],
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      artistId,
+      { name: 'Alpha', artist: 'Alpha', genres: ['rock', 'pop'] },
+      'spotify-api',
+    );
+    const month = createListeningStories(db, createAnalytics(db))(filter())
+      .months[0];
+    expect(month.genres.find((g) => g.key === 'unknown')?.events).toBe(0.5);
+    expect(month.genres.find((g) => g.key === 'genre:rock')?.events).toBe(0.25);
+    expect(month.genre_artists['genre:rock']).toEqual([
+      { key: 'alpha', name: 'Alpha', events: 0.25 },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('supported sustained artist shift remains bounded by latest evidence', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    for (let month = 1; month <= 7; month++) {
+      const end = new Date(Date.UTC(2025, month, 0)).getUTCDate();
+      for (let day = 1; day <= end; day++)
+        for (let n = 0; n < 2; n++)
+          rows.push(
+            event(
+              `2025-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+              month < 4 ? 'Alpha' : 'Beta',
+              n,
+            ),
+          );
+    }
+    importHistory(db, 'sustained.json', rows);
+    const result = createListeningStories(db, createAnalytics(db))(filter());
+    const point = result.turning_points.find((p) => p.month === '2025-04');
+    expect(point?.persistence).toBe('sustained shift');
+    expect(point?.sustained_through).toBe('2025-07');
+    expect(
+      point?.checkpoints.find((c) => c.months_after === 6)?.supported,
+    ).toBe(false);
+  } finally {
+    db.close();
+  }
+});
+
+test('owner era names persist through backup and invalidate aggregate cache', async () => {
+  const db = openDatabase(':memory:'),
+    restored = openDatabase(':memory:');
+  try {
+    const { saveEraName, deleteEraName } =
+      await import('../../src/server/listening-stories-eras');
+    const stories = createListeningStories(db, createAnalytics(db));
+    expect(stories(filter()).era_names).toEqual([]);
+    saveEraName(db, { month: '2025-04', name: 'Spring discoveries' });
+    expect(stories(filter()).era_names[0]?.name).toBe('Spring discoveries');
+    importHistory(restored, 'eras.json', exportBackup(db));
+    expect(
+      createListeningStories(restored, createAnalytics(restored))(filter())
+        .era_names[0]?.name,
+    ).toBe('Spring discoveries');
+    expect(() => saveEraName(db, { month: '2025-13', name: 'bad' })).toThrow();
+    deleteEraName(db, '2025-04');
+    expect(stories(filter()).era_names).toEqual([]);
+  } finally {
+    db.close();
+    restored.close();
+  }
+});
+
+test('Other genre contributors combine an artist’s fractional allocations across omitted tags', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'many-tags.json', [event('2025-01-01')]);
+    mergeCatalog(
+      db,
+      'artist',
+      'A'.repeat(22),
+      {
+        name: 'Alpha',
+        artist: 'Alpha',
+        genres: Array.from({ length: 10 }, (_, i) => 'tag ' + i),
+      },
+      'spotify-api',
+    );
+    const month = createListeningStories(db, createAnalytics(db))(filter())
+      .months[0];
+    const other = month.genres.find((genre) => genre.key === 'other')!;
+    expect(other.events).toBeCloseTo(0.2);
+    expect(month.genre_artists.other).toHaveLength(1);
+    expect(month.genre_artists.other[0]).toMatchObject({
+      key: 'alpha',
+      name: 'Alpha',
+    });
+    expect(month.genre_artists.other[0].events).toBeCloseTo(other.events);
+  } finally {
+    db.close();
+  }
+});
+
+test('v8 backups missing era names fail before importing any records', () => {
+  const source = openDatabase(':memory:'),
+    destination = openDatabase(':memory:');
+  try {
+    importHistory(source, 'source.json', [event('2025-01-01')]);
+    importHistory(destination, 'existing.json', [
+      event('2025-02-01', 'Existing'),
+    ]);
+    const before = exportBackup(destination);
+    const invalid: Record<string, unknown> = { ...exportBackup(source) };
+    delete invalid.era_names;
+    expect(() =>
+      importHistory(destination, 'incomplete-v8.json', invalid),
+    ).toThrow('Unsupported or incomplete archive backup.');
+    const after = exportBackup(destination);
+    expect(after.observations).toEqual(before.observations);
+    expect(after.imports).toEqual(before.imports);
+    expect(after.era_names).toEqual(before.era_names);
+  } finally {
+    source.close();
+    destination.close();
+  }
+});

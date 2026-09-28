@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-27 | [animated-listening-graphs](2026-09-27-animated-listening-graphs/spec.md) | Done | Artist journeys, clocks and animated stories, plus genres, origins, taste changes and new favorites |
 | 2026-09-27 | [explore-archive](2026-09-27-explore-archive/spec.md)         | Implemented | Compare eras, name chapters, revisit favorites, inspect coverage, follow journeys and explore export context |
 | 2026-09-26 | [spotify-attempt-history-and-pagination](2026-09-26-spotify-attempt-history-and-pagination/spec.md) | Implemented | Record Spotify polling attempts separately from imports; improve duplicate-review pagination |
 | 2026-09-23 | [inferred-listens](2026-09-23-inferred-listens/spec.md)       | Done   | Estimate listening time, hide skips, and exclude them from statistics                                                                    |

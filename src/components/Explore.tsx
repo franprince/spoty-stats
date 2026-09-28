@@ -6,12 +6,20 @@ import { RediscoveryQueue } from './explore/RediscoveryQueue';
 import { CoverageCalendar } from './explore/CoverageCalendar';
 import { DiscoveryJourneys } from './explore/DiscoveryJourneys';
 import { ListeningContext } from './explore/ListeningContext';
+import { ListeningStories } from './ListeningStories';
 import './explore.css';
 
 type Section =
-  'compare' | 'chapters' | 'rediscovery' | 'coverage' | 'journeys' | 'context';
+  | 'compare'
+  | 'chapters'
+  | 'rediscovery'
+  | 'coverage'
+  | 'journeys'
+  | 'context'
+  | 'stories';
 
 const sections: { id: Section; label: string }[] = [
+  { id: 'stories', label: 'Listening stories' },
   { id: 'compare', label: 'Compare eras' },
   { id: 'chapters', label: 'Life chapters' },
   { id: 'rediscovery', label: 'Rediscovery queue' },
@@ -41,6 +49,7 @@ export function Explore({ report, query }: { report: Report; query: string }) {
         report={report}
         query={query}
       />
+      <ListeningStories active={section === 'stories'} query={query} />
       <LifeChapters active={section === 'chapters'} query={query} />
       <RediscoveryQueue active={section === 'rediscovery'} query={query} />
       <CoverageCalendar active={section === 'coverage'} report={report} />

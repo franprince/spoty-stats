@@ -1,3 +1,13 @@
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export type ApiEvent =
   | {
       type: 'response';
@@ -49,12 +59,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.json().catch(() => {
       parseFailed = true;
       return {
-        error: `Request failed (${res.status}). Files must be smaller than 512 MiB.`,
+        error:
+          res.status === 413
+            ? 'Files must be smaller than 512 MiB.'
+            : `Request failed (${res.status}).`,
       };
     });
     if (res.status === 401) sessionLost();
     if (!res.ok || parseFailed)
-      throw new Error(body.error || `Request failed (${res.status}).`);
+      throw new ApiError(
+        body.error || `Request failed (${res.status}).`,
+        res.status,
+      );
     if (started !== generation)
       throw new Error('Your session changed. Sign in again.');
     if (path === '/api/session' && init?.method === 'DELETE') sessionLost();

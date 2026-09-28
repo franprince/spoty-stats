@@ -17,7 +17,7 @@ import {
   Compass,
   Clapperboard,
 } from 'lucide-react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import type { Filters, Report } from './shared/types';
 import { Rankings } from './components/Rankings';
 import { Activity } from './components/Activity';
@@ -91,9 +91,21 @@ export default function App() {
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const report = useQuery({
     queryKey: ['report', query],
-    queryFn: () => api<Report>('/api/report?' + query),
+    queryFn: ({ signal }) => api<Report>('/api/report?' + query, { signal }),
     enabled: !!session.data?.authenticated && customValid,
+    retry: (failures, error) => {
+      if (error instanceof ApiError) {
+        if ([502, 503, 504].includes(error.status)) return failures < 5;
+        if (error.status >= 400 && error.status < 500) return false;
+      }
+      return failures < 1;
+    },
+    retryDelay: 5000,
   });
+  const recoveringReport =
+    report.isFetching &&
+    report.failureReason instanceof ApiError &&
+    [502, 503, 504].includes(report.failureReason.status);
   const lastRevision = useRef<number | undefined>(undefined);
   const revision = report.data?.coverage.revision;
   useEffect(() => {
@@ -332,6 +344,11 @@ export default function App() {
             )}
             <QueryFeedback
               query={report}
+              recoveryLabel={
+                recoveringReport
+                  ? 'The report is taking longer than expected. Retrying the same selection…'
+                  : undefined
+              }
               enabled={customValid}
               layout={
                 tab === 'stories'

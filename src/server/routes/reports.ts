@@ -64,6 +64,9 @@ export function routeReports(
         : null;
     return json({
       ...detail,
+      ...(detail.kind === 'album'
+        ? { album_artwork: catalog.albumArtwork(detail.name, detail.artist) }
+        : {}),
       artist_config: artistConfig,
       grouping:
         detail.kind === 'track'

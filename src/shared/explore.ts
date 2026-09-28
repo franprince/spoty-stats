@@ -1,3 +1,5 @@
+import type { CatalogItem } from './types';
+
 export interface LifeChapter {
   id: string;
   title: string;
@@ -93,4 +95,3 @@ export interface ContextField {
   supplied: number;
   values: ContextBucket[];
 }
-import type { CatalogItem } from './types';

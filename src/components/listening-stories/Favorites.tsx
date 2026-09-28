@@ -1,0 +1,564 @@
+import { useMemo, useState, type CSSProperties } from 'react';
+import type {
+  FavoriteTimeline,
+  FavoriteRank,
+  StoryMedia,
+} from '../../shared/listening-stories';
+import { identityColor } from '../motion/identityColor';
+import { useStoryPlayback } from '../motion/useStoryPlayback';
+import { StoryControls } from '../motion/StoryControls';
+import { EntityDetails } from '../EntityDetails';
+import './favorites-stage.css';
+
+export function Favorites({
+  timelines,
+  query,
+  media = {},
+}: {
+  media?: Record<string, StoryMedia>;
+  timelines: FavoriteTimeline[];
+  query: string;
+}) {
+  const [kind, setKind] = useState<'artist' | 'track'>('artist');
+  const [metric, setMetric] = useState<'events' | 'hours'>('events');
+  const timeline = timelines.find(
+    (item) => item.kind === kind && item.metric === metric,
+  );
+  return (
+    <section className="panel story-panel favorites-panel">
+      <div className="favorites-heading">
+        <div>
+          <span className="favorites-kicker">THE ROTATION</span>
+          <h2>New favorites & changing loyalties</h2>
+          <p>Press play. Watch your favorites trade places.</p>
+        </div>
+        <span className="favorites-window-badge">28-day rankings</span>
+      </div>
+      <div className="story-fields">
+        <label>
+          Follow{' '}
+          <select
+            value={kind}
+            onChange={(event) => setKind(event.target.value as typeof kind)}
+          >
+            <option value="artist">Artists</option>
+            <option value="track">Tracks</option>
+          </select>
+        </label>
+        <label>
+          Ranking measure{' '}
+          <select
+            value={metric}
+            onChange={(event) => setMetric(event.target.value as typeof metric)}
+          >
+            <option value="events">Recorded events</option>
+            <option value="hours">Measured hours</option>
+          </select>
+        </label>
+      </div>
+      {timeline && (
+        <FavoriteStory
+          key={`${query}:${kind}:${metric}`}
+          timeline={timeline}
+          query={query}
+          media={media}
+        />
+      )}
+    </section>
+  );
+}
+
+function FavoriteStory({
+  timeline,
+  query,
+  media,
+}: {
+  timeline: FavoriteTimeline;
+  query: string;
+  media: Record<string, StoryMedia>;
+}) {
+  const { attachRef, ...playback } = useStoryPlayback({
+    count: timeline.windows.length,
+    datasetKey: `${query}:${timeline.kind}:${timeline.metric}`,
+    durationMs: Math.max(18000, (timeline.windows.length - 1) * 650),
+  });
+  const [detail, setDetail] = useState<FavoriteRank | null>(null);
+  const [momentId, setMomentId] = useState('');
+  const window = timeline.windows[playback.index];
+  const selectedMoment = timeline.moments.find((item) => item.id === momentId);
+  const currentMoments = timeline.moments.filter(
+    (item) => item.day === window?.to,
+  );
+  const names = useMemo(
+    () =>
+      new Map(
+        timeline.windows.flatMap((item) =>
+          item.ranks.map((rank) => [rank.key, rank.name] as const),
+        ),
+      ),
+    [timeline],
+  );
+  const momentNames = (keys: string[]) =>
+    keys.map((key) => names.get(key) || 'Additional co-leader').join(' & ');
+  const featured = useMemo(() => {
+    const candidates = new Map<
+      string,
+      { item: FavoriteRank; appearances: number }
+    >();
+    for (const period of timeline.windows)
+      for (const rank of period.ranks) {
+        if (!period.supported || rank.rank > 3) continue;
+        const prior = candidates.get(rank.key);
+        candidates.set(rank.key, {
+          item: rank,
+          appearances: (prior?.appearances || 0) + 1,
+        });
+      }
+    return [...candidates.values()]
+      .sort(
+        (a, b) =>
+          b.appearances - a.appearances || a.item.key.localeCompare(b.item.key),
+      )
+      .slice(0, 12)
+      .map((value) => value.item);
+  }, [timeline]);
+  const currentRows = window?.ranks.slice(0, 6) ?? [];
+  const stageRows = [
+    ...new Map(
+      timeline.windows
+        .slice(Math.max(0, playback.index - 1), playback.index + 2)
+        .flatMap((period) => period.ranks.slice(0, 6))
+        .map((item) => [item.key, item]),
+    ).values(),
+  ];
+  const stageMaximum = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...timeline.windows.flatMap((period) =>
+          period.ranks
+            .slice(0, 6)
+            .map((item) =>
+              timeline.metric === 'events'
+                ? item.events
+                : item.measured_ms / 3600000,
+            ),
+        ),
+      ),
+    [timeline],
+  );
+  const unit = timeline.metric === 'events' ? 'events' : 'hours';
+  const stageValue = (item: FavoriteRank) =>
+    timeline.metric === 'events' ? item.events : item.measured_ms / 3600000;
+  const displayValue = (item: FavoriteRank) =>
+    stageValue(item).toLocaleString(undefined, {
+      maximumFractionDigits: timeline.metric === 'events' ? 0 : 1,
+    });
+  const shownWindows = timeline.windows;
+  const width = 720,
+    height = 180;
+  const firstDay = Date.parse(shownWindows[0]?.to || '1970-01-01');
+  const lastDay = Date.parse(shownWindows.at(-1)?.to || '1970-01-01');
+  const x = (index: number) =>
+    lastDay === firstDay
+      ? width / 2
+      : ((Date.parse(shownWindows[index].to) - firstDay) * width) /
+        (lastDay - firstDay);
+  const y = (rank: number) => ((rank - 1) * height) / 9;
+  const paths = useMemo(() => {
+    const first = Date.parse(timeline.windows[0]?.to || '1970-01-01');
+    const last = Date.parse(timeline.windows.at(-1)?.to || '1970-01-01');
+    return new Map(
+      featured.map((item) => {
+        let connected = false;
+        const path = timeline.windows
+          .map((period) => {
+            const rank = period.ranks.find((value) => value.key === item.key);
+            if (!period.supported || !rank || rank.rank > 10) {
+              connected = false;
+              return '';
+            }
+            const command = connected ? 'L' : 'M';
+            connected = true;
+            return `${command}${last === first ? 360 : ((Date.parse(period.to) - first) * 720) / (last - first)},${(rank.rank - 1) * 20}`;
+          })
+          .join(' ');
+        return [item.key, path];
+      }),
+    );
+  }, [timeline, featured]);
+
+  return (
+    <article ref={attachRef}>
+      {!window ? (
+        <p>No ranking windows in this selection.</p>
+      ) : (
+        <>
+          <div
+            className="favorites-stage"
+            data-reduced-motion={playback.reducedMotion}
+          >
+            <div className="favorites-stage-heading">
+              <div>
+                <span className="favorites-kicker">
+                  {timeline.kind === 'artist' ? 'ARTIST' : 'TRACK'} CHART
+                </span>
+                <strong>
+                  {new Date(`${window.to}T12:00:00Z`).toLocaleDateString(
+                    undefined,
+                    {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      timeZone: 'UTC',
+                    },
+                  )}
+                </strong>
+              </div>
+              <span>
+                {playback.playing
+                  ? 'Playing your archive'
+                  : 'Your recorded rotation'}
+                <small>
+                  {window.from} → {window.to}
+                </small>
+              </span>
+            </div>
+            <div
+              className="favorites-race"
+              style={{ height: Math.max(1, currentRows.length) * 82 }}
+              aria-label={`Top ${currentRows.length} ${timeline.kind === 'artist' ? 'artists' : 'tracks'}, ranked by recorded ${unit}`}
+            >
+              {stageRows.map((item) => {
+                const place = currentRows.findIndex(
+                  (current) => current.key === item.key,
+                );
+                const current = currentRows[place] ?? item;
+                const artwork = media[`${timeline.kind}:${item.key}`];
+                return (
+                  <button
+                    key={item.key}
+                    className={`favorites-racer${current.rank === 1 ? ' is-leading' : ''}`}
+                    aria-hidden={place < 0}
+                    tabIndex={place < 0 ? -1 : 0}
+                    aria-label={`${current.name}, rank ${current.rank}, ${displayValue(current)} ${unit}. Open details`}
+                    onClick={() => setDetail(current)}
+                    style={
+                      {
+                        '--favorite-color': identityColor(item.key),
+                        transform: `translate3d(0, ${Math.max(0, place < 0 ? 6 : place) * 82}px, 0)`,
+                        opacity: place < 0 ? 0 : 1,
+                        pointerEvents: place < 0 ? 'none' : undefined,
+                      } as CSSProperties
+                    }
+                  >
+                    <span className="favorites-rank">
+                      {String(current.rank).padStart(2, '0')}
+                    </span>
+                    <FavoriteCover media={artwork} name={current.name} />
+                    <span className="favorites-racer-content">
+                      <span className="favorites-racer-title">
+                        <strong>{current.name}</strong>
+                        <span className="favorites-racer-value">
+                          {displayValue(current)}
+                          <small>{unit}</small>
+                        </span>
+                      </span>
+                      <span className="favorites-racer-subtitle">
+                        {artwork?.artist ||
+                          (current.rank === 1
+                            ? window.leaders.length > 1
+                              ? 'Sharing the lead'
+                              : 'Leading this window'
+                            : `${((timeline.metric === 'events' ? current.share : current.time_share) * 100).toFixed(1)}% of ${timeline.metric === 'events' ? 'recorded events' : 'measured hours'}`)}
+                      </span>
+                      <span className="favorites-bar-track">
+                        <span
+                          className="favorites-bar"
+                          style={{
+                            transform: `scaleX(${stageValue(current) / stageMaximum})`,
+                          }}
+                        />
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+              {!currentRows.length && (
+                <p className="favorites-no-ranks">
+                  No recorded ranks in this window.
+                </p>
+              )}
+            </div>
+            <div className="favorites-stage-footer">
+              <span>
+                {window.supported ? 'Recorded favorites' : 'Limited evidence'} ·{' '}
+                {window.active_days} listening days
+              </span>
+              <span>Equal values share a rank</span>
+            </div>
+          </div>
+          <div className="favorites-playback">
+            <StoryControls
+              playback={playback}
+              label="Favorite timeline"
+              valueLabel={`${window.from} → ${window.to}`}
+            />
+          </div>
+          {currentMoments.slice(0, 1).map((moment) => (
+            <p className="favorites-spotlight" key={moment.id}>
+              <span>IN THIS WINDOW</span>
+              <strong>{momentNames(moment.keys)}</strong> · {moment.type}
+            </p>
+          ))}
+          <details className="favorites-analysis">
+            <summary>
+              Explore rank history, numbers & listening evidence
+            </summary>
+            <p>
+              “Favorite” means a leading recorded listening value. Weekly
+              checkpoints compare rolling 28-day windows; overlapping windows
+              are not independent evidence of persistence. The stage shows up to
+              six entries and preserves shared rank labels for ties; full
+              displayed ranks follow below. Bars share one scale across the
+              timeline.
+            </p>
+            <p>
+              {window.events.toLocaleString()} events over {window.active_days}{' '}
+              recorded days.{' '}
+              {window.supported
+                ? 'Adequately observed ranking window.'
+                : 'Sparse window: milestone conclusions withheld.'}{' '}
+              Tied values retain shared ranks.{' '}
+              {window.events
+                ? ((100 * window.measured_events) / window.events).toFixed(1)
+                : '0'}
+              % of events have measured duration; unknown duration is excluded
+              from hours. The chart follows up to 12 identities most often in
+              the top three; the table shows this checkpoint’s full displayed
+              ranks.
+            </p>
+            <div
+              className="story-chart"
+              tabIndex={0}
+              role="img"
+              aria-label="Favorite rank histories, rank 1 at top through rank 10. Current values follow in the table."
+            >
+              <svg viewBox="-28 -14 765 228">
+                {[1, 3, 5, 10].map((rank) => (
+                  <g key={rank}>
+                    <line
+                      x1={0}
+                      x2={width}
+                      y1={y(rank)}
+                      y2={y(rank)}
+                      className="story-grid"
+                    />
+                    <text
+                      x={-8}
+                      y={y(rank) + 4}
+                      textAnchor="end"
+                      className="story-axis"
+                    >
+                      {rank}
+                    </text>
+                  </g>
+                ))}
+                {featured.map((item) => {
+                  return (
+                    <path
+                      key={item.key}
+                      d={paths.get(item.key)}
+                      fill="none"
+                      stroke={identityColor(item.key)}
+                      strokeWidth={2}
+                    >
+                      <title>{item.name}</title>
+                    </path>
+                  );
+                })}
+                <line
+                  x1={x(playback.index)}
+                  x2={x(playback.index)}
+                  y1={0}
+                  y2={height}
+                  className="story-cursor"
+                />
+                <text x={0} y={height + 26} className="story-axis">
+                  {shownWindows[0]?.to}
+                </text>
+                <text
+                  x={width}
+                  y={height + 26}
+                  textAnchor="end"
+                  className="story-axis"
+                >
+                  {shownWindows.at(-1)?.to}
+                </text>
+              </svg>
+            </div>
+            <p className="story-scroll-hint">
+              Scroll the rank chart sideways. Names and current values are also
+              listed below.
+            </p>
+            <div className="story-legend">
+              {featured.map((item) => (
+                <span key={item.key}>
+                  <i style={{ background: identityColor(item.key) }} />
+                  {item.name}
+                </span>
+              ))}
+            </div>
+            {currentMoments.map((moment) => (
+              <p className="story-callout" key={moment.id}>
+                <strong>
+                  {momentNames(moment.keys)} · {moment.type}
+                </strong>{' '}
+                · {moment.evidence}
+              </p>
+            ))}
+            <div className="story-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>{timeline.kind}</th>
+                    <th>
+                      {timeline.metric === 'events'
+                        ? 'Events'
+                        : 'Measured hours'}
+                    </th>
+                    <th>Share</th>
+                    <th>First recorded</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {window.ranks.slice(0, 12).map((item) => (
+                    <tr key={item.key}>
+                      <td>{item.rank}</td>
+                      <th>
+                        <button onClick={() => setDetail(item)}>
+                          {item.name}
+                        </button>
+                      </th>
+                      <td>
+                        {(timeline.metric === 'events'
+                          ? item.events
+                          : item.measured_ms / 3600000
+                        ).toLocaleString(undefined, {
+                          maximumFractionDigits: 1,
+                        })}
+                      </td>
+                      <td>
+                        {(
+                          (timeline.metric === 'events'
+                            ? item.share
+                            : item.time_share) * 100
+                        ).toFixed(1)}
+                        %
+                      </td>
+                      <td>{item.first_recorded}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <details>
+              <summary>
+                Supported favorite moments ({timeline.moments.length})
+              </summary>
+              <div className="story-moments">
+                {timeline.moments.map((moment) => (
+                  <button
+                    key={moment.id}
+                    aria-pressed={moment.id === momentId}
+                    onClick={() => {
+                      setMomentId(moment.id);
+                      const index = timeline.windows.findIndex(
+                        (item) => item.to === moment.day,
+                      );
+                      if (index >= 0) playback.seek(index);
+                    }}
+                  >
+                    {moment.day} · {moment.type}
+                  </button>
+                ))}
+              </div>
+              {selectedMoment && (
+                <div className="story-callout">
+                  <strong>
+                    {momentNames(selectedMoment.keys)} · {selectedMoment.type}
+                  </strong>
+                  <p>{selectedMoment.evidence}</p>
+                  <p>{selectedMoment.follow_up}</p>
+                  <p>
+                    Previous leaders:{' '}
+                    {selectedMoment.previous_leaders
+                      .map(
+                        (key) =>
+                          timeline.windows
+                            .flatMap((item) => item.ranks)
+                            .find((item) => item.key === key)?.name || key,
+                      )
+                      .join(', ') || 'None supported'}
+                    .
+                  </p>
+                </div>
+              )}
+            </details>
+          </details>
+        </>
+      )}
+      {detail && (
+        <EntityDetails
+          kind={timeline.kind}
+          item={{
+            key: detail.key,
+            name: detail.name,
+            artist: timeline.kind === 'artist' ? detail.name : '',
+            uri: null,
+            count: detail.events,
+            measured_ms: detail.measured_ms,
+            measured_events: 0,
+            first_observed: detail.first_recorded,
+          }}
+          query={query}
+          timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+          close={() => setDetail(null)}
+        />
+      )}
+    </article>
+  );
+}
+
+function FavoriteCover({ media, name }: { media?: StoryMedia; name: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const image = media?.image;
+  return (
+    <span
+      className={`favorites-cover${media?.artwork_kind === 'artist' ? ' is-portrait' : ''}`}
+    >
+      {image && failed !== image ? (
+        <img
+          src={image}
+          alt={
+            media?.artwork_kind === 'album'
+              ? `${name} album cover`
+              : `${name} artist image`
+          }
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(image)}
+        />
+      ) : (
+        <span
+          className="favorites-cover-placeholder"
+          aria-label={`No cached artwork for ${name}`}
+        >
+          {name.slice(0, 1).toUpperCase()}
+          <small>♪</small>
+        </span>
+      )}
+    </span>
+  );
+}

@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
@@ -49,14 +50,12 @@ export function CompareEras({
   if (!active) return null;
   return (
     <>
-      {comparison.error && (
-        <p className="error" role="alert">
-          {comparison.error.message}
-        </p>
-      )}
-      {comparison.isPending && validPeriods && (
-        <p role="status">Reading your archive…</p>
-      )}
+      <QueryFeedback
+        query={comparison}
+        label="Reading your archive…"
+        layout="table"
+        enabled={validPeriods}
+      />
       <section className="panel explore-panel explore-compare">
         <header className="explore-panel-heading">
           <span className="explore-kicker">01 / THEN & NOW</span>
@@ -211,13 +210,13 @@ export function CompareEras({
                         <span
                           className="explore-bar-earlier"
                           style={{
-                            width: `${Math.max(2, (item.earlier / maxCount) * 100)}%`,
+                            width: `${(item.earlier / maxCount) * 100}%`,
                           }}
                         />
                         <span
                           className="explore-bar-later"
                           style={{
-                            width: `${Math.max(2, (item.later / maxCount) * 100)}%`,
+                            width: `${(item.later / maxCount) * 100}%`,
                           }}
                         />
                       </div>

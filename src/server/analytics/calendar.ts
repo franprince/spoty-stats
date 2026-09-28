@@ -1,4 +1,4 @@
-export function calendar(timezone: string) {
+export function calendar(timezone: string, maxEntries = 32000) {
   const format = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
@@ -20,6 +20,7 @@ export function calendar(timezone: string) {
         day: `${parts.year}-${parts.month}-${parts.day}`,
         hour: Number(parts.hour),
       };
+      if (cache.size >= maxEntries) cache.delete(cache.keys().next().value!);
       cache.set(bucket, result);
     }
     return result;

@@ -29,6 +29,7 @@ export function buildInsights(
   local: (timestamp: number) => { day: string; hour: number },
   resolveTrack?: (row: Observation) => string,
   resolveArtist?: (row: Observation) => { key: string; name: string },
+  excludedIds?: ReadonlySet<string>,
 ): ListeningInsights {
   // Credited names repeat heavily in a personal archive. Normalize each distinct
   // string once per calculation, keeping the exact existing identity semantics.
@@ -181,6 +182,11 @@ export function buildInsights(
   };
   for (let i = 0; i < archive.length; i++) {
     const row = archive[i];
+    if (excludedIds?.has(row.id)) {
+      flushRun();
+      patterns.edge(null, null, '');
+      continue;
+    }
     const key = trackIdentity(row);
     const artistKey = artistIdentity(row);
     const previousTrack = lastTrack.get(key);

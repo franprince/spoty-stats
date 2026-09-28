@@ -2,6 +2,7 @@ import { resolve, sep } from 'node:path';
 import { chmodSync } from 'node:fs';
 import { openDatabase } from './database';
 import { createApp } from './http';
+import { createAnalyticsService } from './analytics-cache/service';
 import { importPath } from './importer';
 import { importLegacyCatalog } from './catalog';
 import { createImportJobs } from './import-jobs';
@@ -71,6 +72,10 @@ if (args[0] === '--import-catalog') {
   // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
   db.exec('PRAGMA busy_timeout=0');
   const app: ReturnType<typeof createApp> = createApp(db, {
+    analyticsService: createAnalyticsService(db, {
+      databasePath: process.env.DB_PATH || 'data/listening.db',
+      redisUrl: process.env.REDIS_URL || undefined,
+    }),
     password,
     publicUrl,
     clientId:
@@ -123,6 +128,7 @@ if (args[0] === '--import-catalog') {
       stop();
       clearInterval(metadataTimer);
       server.stop(true);
+      app.close();
       await importJobs.close();
       await exports.close();
       await videos.close();

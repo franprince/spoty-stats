@@ -1,0 +1,5 @@
+*
+!Dockerfile
+!redis.conf
+!entrypoint.sh
+!healthcheck.sh

@@ -4,11 +4,13 @@ import type { Analytics } from './explore/shared';
 import { compare } from './explore/compare';
 import { rediscovery } from './explore/rediscovery';
 import { coverage } from './explore/coverage';
-import { journeys } from './explore/journeys';
-import { context } from './explore/context';
+import { createJourneys } from './explore/journeys';
+import { createContext } from './explore/context';
 
 export function createExplore(db: Database, analytics: Analytics) {
   return {
+    journeys: createJourneys(analytics),
+    context: createContext(db, analytics),
     compare: (
       filters: Filters,
       earlierFrom: string,
@@ -20,8 +22,5 @@ export function createExplore(db: Database, analytics: Analytics) {
     rediscovery: (filters: Filters) => rediscovery(analytics, filters),
     coverage: (timezone: string, year: number) =>
       coverage(analytics, timezone, year),
-    journeys: (filters: Filters, key?: string, search = '') =>
-      journeys(analytics, filters, key, search),
-    context: (filters: Filters) => context(db, analytics, filters),
   };
 }

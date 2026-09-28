@@ -18,12 +18,25 @@ import { RediscoveryQueue } from './explore/RediscoveryQueue';
 import { CoverageCalendar } from './explore/CoverageCalendar';
 import { DiscoveryJourneys } from './explore/DiscoveryJourneys';
 import { ListeningContext } from './explore/ListeningContext';
+import { ListeningStories } from './ListeningStories';
 import './explore.css';
 
 type Section =
-  'compare' | 'chapters' | 'rediscovery' | 'coverage' | 'journeys' | 'context';
+  | 'compare'
+  | 'chapters'
+  | 'rediscovery'
+  | 'coverage'
+  | 'journeys'
+  | 'context'
+  | 'stories';
 
 const sections = [
+  {
+    id: 'stories',
+    label: 'Listening stories',
+    hint: 'Watch your listening evolve',
+    icon: Sparkles,
+  },
   {
     id: 'compare',
     label: 'Compare eras',
@@ -67,12 +80,26 @@ const sections = [
   icon: typeof Layers3;
 }[];
 
-export function Explore({ report, query }: { report: Report; query: string }) {
-  const [section, setSection] = useState<Section>('compare');
+export function Explore({
+  report,
+  query,
+  initialSection = 'compare',
+}: {
+  report: Report;
+  query: string;
+  initialSection?: Section;
+}) {
+  const [section, setSection] = useState<Section>(initialSection);
   const [journeyKey, setJourneyKey] = useState('');
+  const [journeyRequest, setJourneyRequest] = useState(0);
+  const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
+  const journeyQuery = new URLSearchParams(query);
+  if (journeyContent) journeyQuery.set('content', journeyContent);
   const covers = (report.tracks ?? []).slice(0, 3);
-  function openJourney(key: string) {
+  function openJourney(key: string, content?: 'music') {
+    setJourneyContent(content);
     setJourneyKey(key);
+    setJourneyRequest((value) => value + 1);
     setSection('journeys');
   }
 
@@ -139,7 +166,10 @@ export function Explore({ report, query }: { report: Report; query: string }) {
             aria-label={item.label}
             aria-current={section === item.id ? 'page' : undefined}
             className={section === item.id ? 'selected' : ''}
-            onClick={() => setSection(item.id)}
+            onClick={() => {
+              setSection(item.id);
+              if (item.id === 'journeys') setJourneyContent(undefined);
+            }}
           >
             <span className="explore-tab-icon">
               <item.icon size={19} aria-hidden="true" />
@@ -148,7 +178,9 @@ export function Explore({ report, query }: { report: Report; query: string }) {
               <strong>{item.label}</strong>
               <small>{item.hint}</small>
             </span>
-            <span className="explore-tab-number">0{index + 1}</span>
+            <span className="explore-tab-number">
+              {item.id === 'stories' ? '▶' : `0${index}`}
+            </span>
             <ArrowUpRight
               size={15}
               className="explore-tab-arrow"
@@ -164,16 +196,18 @@ export function Explore({ report, query }: { report: Report; query: string }) {
         query={query}
         onArtistJourney={openJourney}
       />
+      <ListeningStories active={section === 'stories'} query={query} />
       <LifeChapters active={section === 'chapters'} query={query} />
       <RediscoveryQueue
         active={section === 'rediscovery'}
         query={query}
-        onArtistJourney={openJourney}
+        onArtistJourney={(key) => openJourney(key, 'music')}
       />
       <CoverageCalendar active={section === 'coverage'} report={report} />
       <DiscoveryJourneys
         active={section === 'journeys'}
-        query={query}
+        query={journeyQuery.toString()}
+        key={journeyRequest}
         selectedKey={journeyKey}
         onSelectKey={setJourneyKey}
       />

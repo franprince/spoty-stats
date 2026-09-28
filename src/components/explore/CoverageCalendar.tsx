@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays } from 'lucide-react';
@@ -27,11 +28,7 @@ export function CoverageCalendar({
     year: String(year),
   });
   const coverage = useQuery({
-    queryKey: [
-      'explore-coverage',
-      coverageQuery.toString(),
-      report.coverage.revision,
-    ],
+    queryKey: ['explore-coverage', coverageQuery.toString()],
     queryFn: () => api<Coverage>('/api/explore/coverage?' + coverageQuery),
     enabled: active,
   });
@@ -45,12 +42,11 @@ export function CoverageCalendar({
   if (!active) return null;
   return (
     <>
-      {coverage.error && (
-        <p className="error" role="alert">
-          {coverage.error.message}
-        </p>
-      )}
-      {coverage.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={coverage}
+        label="Reading your archive…"
+        layout="chart"
+      />
       <section className="panel explore-panel explore-coverage">
         <header className="explore-panel-heading explore-heading-action">
           <div>
@@ -85,69 +81,75 @@ export function CoverageCalendar({
             ))}
           </select>
         </label>
-        <div className="explore-coverage-summary">
-          <span>
-            <strong>{sentence(activeDays, 'active day')}</strong> in {year}
-          </span>
-          <span>
-            <strong>{sentence(retainedRecords, 'record')}</strong> retained
-          </span>
-          <div
-            className="explore-coverage-legend"
-            aria-label="Daily record intensity"
-          >
-            <span>Fewer</span>
-            {[1, 2, 3, 4].map((level) => (
-              <i key={level} className={`level-${level}`} />
-            ))}
-            <span>More</span>
-          </div>
-        </div>
-        <div className="coverage-months">
-          {Array.from({ length: 12 }, (_, month) => {
-            const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-            const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
-            return (
-              <div className="coverage-month" key={month}>
-                <h3>
-                  {new Intl.DateTimeFormat(undefined, {
-                    month: 'long',
-                    timeZone: 'UTC',
-                  }).format(new Date(Date.UTC(year, month, 1)))}
-                </h3>
-                <div className="coverage-days">
-                  {Array.from({ length: days }, (_, index) => {
-                    const day = `${prefix}-${String(index + 1).padStart(2, '0')}`;
-                    const count = coverageDays.get(day)?.total ?? 0;
-                    const level =
-                      count === 0
-                        ? 0
-                        : count === 1
-                          ? 1
-                          : count < 4
-                            ? 2
-                            : count < 8
-                              ? 3
-                              : 4;
-                    return (
-                      <button
-                        key={day}
-                        className={count ? `recorded level-${level}` : ''}
-                        aria-pressed={selectedDay === day}
-                        aria-label={`${day}: ${sentence(count, 'record')}`}
-                        title={`${day}: ${sentence(count, 'record')}`}
-                        onClick={() => setSelectedDay(day)}
-                      >
-                        {index + 1}
-                      </button>
-                    );
-                  })}
-                </div>
+        {coverage.data && (
+          <>
+            <div className="explore-coverage-summary">
+              <span>
+                <strong>{sentence(activeDays, 'active day')}</strong> in {year}
+              </span>
+              <span>
+                <strong>{sentence(retainedRecords, 'record')}</strong> retained
+              </span>
+              <div
+                className="explore-coverage-legend"
+                aria-label="Daily record intensity"
+              >
+                <span>Fewer</span>
+                {[1, 2, 3, 4].map((level) => (
+                  <i key={level} className={`level-${level}`} />
+                ))}
+                <span>More</span>
               </div>
-            );
-          })}
-        </div>
-        {selectedDay && (
+            </div>
+            <div className="coverage-months">
+              {Array.from({ length: 12 }, (_, month) => {
+                const days = new Date(
+                  Date.UTC(year, month + 1, 0),
+                ).getUTCDate();
+                const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+                return (
+                  <div className="coverage-month" key={month}>
+                    <h3>
+                      {new Intl.DateTimeFormat(undefined, {
+                        month: 'long',
+                        timeZone: 'UTC',
+                      }).format(new Date(Date.UTC(year, month, 1)))}
+                    </h3>
+                    <div className="coverage-days">
+                      {Array.from({ length: days }, (_, index) => {
+                        const day = `${prefix}-${String(index + 1).padStart(2, '0')}`;
+                        const count = coverageDays.get(day)?.total ?? 0;
+                        const level =
+                          count === 0
+                            ? 0
+                            : count === 1
+                              ? 1
+                              : count < 4
+                                ? 2
+                                : count < 8
+                                  ? 3
+                                  : 4;
+                        return (
+                          <button
+                            key={day}
+                            className={count ? `recorded level-${level}` : ''}
+                            aria-pressed={selectedDay === day}
+                            aria-label={`${day}: ${sentence(count, 'record')}`}
+                            title={`${day}: ${sentence(count, 'record')}`}
+                            onClick={() => setSelectedDay(day)}
+                          >
+                            {index + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+        {coverage.data && selectedDay && (
           <p className="coverage-selection">
             <span className="explore-card-label">SELECTED DAY</span>
             <strong>{selectedDay}</strong>:{' '}

@@ -61,7 +61,8 @@ test('insight denominators keep zeros and unknown durations separate; empty data
     first_observed_tracks: 2,
     first_observed_artists: 2,
   });
-  expect(analytics.report(filters()).insights).toBe(insight);
+  // Reuse now happens at the serialized HTTP boundary; calculator values remain equal.
+  expect(analytics.report(filters()).insights).toEqual(insight);
 });
 
 test('connections count both directions and repeats stop at excluded events and 30-minute gaps', () => {

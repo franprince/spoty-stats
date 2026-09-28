@@ -6,14 +6,13 @@ import type { createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
 import { json } from './response';
 
-export async function routeExplore(
+export function routeExploreReports(
   req: Request,
   url: URL,
-  db: Database,
   explore: ReturnType<typeof createExplore>,
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,
-): Promise<Response | null> {
+): Response | null {
   const path = url.pathname;
   const artistArtwork = (key: string, name: string, musicArtist: boolean) =>
     musicArtist
@@ -78,6 +77,20 @@ export async function routeExplore(
   }
   if (path === '/api/explore/context' && req.method === 'GET')
     return json(explore.context(parseFilters(url.searchParams)));
+  return null;
+}
+
+export async function routeExplore(
+  req: Request,
+  url: URL,
+  db: Database,
+  explore: ReturnType<typeof createExplore>,
+  catalog: ReturnType<typeof createCatalog>,
+  artists: ReturnType<typeof createArtists>,
+): Promise<Response | null> {
+  const response = routeExploreReports(req, url, explore, catalog, artists);
+  if (response) return response;
+  const path = url.pathname;
   if (path === '/api/chapters' && req.method === 'GET')
     return json({ chapters: listChapters(db) });
   if (path === '/api/chapters' && req.method === 'POST')

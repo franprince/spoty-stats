@@ -1,0 +1,37 @@
+import type { Database } from 'bun:sqlite';
+import { parseFilters } from '../analytics';
+import type { createListeningStories } from '../listening-stories';
+import {
+  listArtistOrigins,
+  saveArtistOrigin,
+  deleteArtistOrigin,
+} from '../listening-stories-origins';
+import { lookupArtistOrigins } from '../artist-origin-lookup';
+import { saveEraName, deleteEraName } from '../listening-stories-eras';
+import { json } from './response';
+export async function routeListeningStories(
+  req: Request,
+  url: URL,
+  db: Database,
+  stories: ReturnType<typeof createListeningStories>,
+): Promise<Response | null> {
+  if (url.pathname === '/api/artist-origins/search' && req.method === 'GET')
+    return json({
+      candidates: await lookupArtistOrigins(url.searchParams.get('q') || ''),
+    });
+  if (url.pathname === '/api/listening-era-names' && req.method === 'POST')
+    return json(saveEraName(db, await req.json()));
+  if (url.pathname === '/api/listening-era-names' && req.method === 'DELETE')
+    return json({ deleted: deleteEraName(db, (await req.json()).month) });
+  if (url.pathname === '/api/listening-stories' && req.method === 'GET')
+    return json(stories(parseFilters(url.searchParams)));
+  if (url.pathname === '/api/artist-origins' && req.method === 'GET')
+    return json({ entries: listArtistOrigins(db) });
+  if (url.pathname === '/api/artist-origins' && req.method === 'POST')
+    return json(saveArtistOrigin(db, await req.json()));
+  if (url.pathname === '/api/artist-origins' && req.method === 'DELETE')
+    return json({
+      deleted: deleteArtistOrigin(db, (await req.json()).artist_key),
+    });
+  return null;
+}

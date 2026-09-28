@@ -15,26 +15,28 @@ export function setImageOverride(
     throw new Error('Invalid Spotify identity.');
   if (!remove && image !== null && !safeImage(image))
     throw new Error('Use a supported HTTPS Spotify image URL.');
-  let item = getCatalog(db, kind, id);
-  if (!item && kind === 'artist') {
-    const identity = createCatalog(db).artistById(id);
-    if (identity) {
-      mergeCatalog(db, kind, id, { name: identity.name }, 'owner-selection');
-      item = getCatalog(db, kind, id);
+  return db.transaction(() => {
+    let item = getCatalog(db, kind, id);
+    if (!item && kind === 'artist') {
+      const identity = createCatalog(db).artistById(id);
+      if (identity) {
+        mergeCatalog(db, kind, id, { name: identity.name }, 'owner-selection');
+        item = getCatalog(db, kind, id);
+      }
     }
-  }
-  if (!item)
-    throw new Error(
-      'Choose a metadata profile or load metadata before overriding artwork.',
+    if (!item)
+      throw new Error(
+        'Choose a metadata profile or load metadata before overriding artwork.',
+      );
+    if (remove) delete item.overrides;
+    else item.overrides = { image: safeImage(image) };
+    db.query('UPDATE catalog SET data_json=? WHERE kind=? AND id=?').run(
+      JSON.stringify(item),
+      kind,
+      id,
     );
-  if (remove) delete item.overrides;
-  else item.overrides = { image: safeImage(image) };
-  db.query('UPDATE catalog SET data_json=? WHERE kind=? AND id=?').run(
-    JSON.stringify(item),
-    kind,
-    id,
-  );
-  db.exec(
-    "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-  );
+    db.exec(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+    );
+  })();
 }

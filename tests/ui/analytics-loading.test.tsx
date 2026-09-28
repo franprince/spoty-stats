@@ -1,0 +1,282 @@
+import { useState } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../src/App';
+import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
+import type { Report } from '../../src/shared/types';
+
+vi.mock('../../src/components/Overview', () => ({
+  Overview: ({ report }: { report: Report }) => {
+    const [selection, setSelection] = useState('events');
+    return (
+      <section>
+        <h2>{report.summary.events} recorded events</h2>
+        <label>
+          Chart measure
+          <select
+            value={selection}
+            onChange={(e) => setSelection(e.target.value)}
+          >
+            <option value="events">Events</option>
+            <option value="time">Time</option>
+          </select>
+        </label>
+      </section>
+    );
+  },
+}));
+
+const clients: QueryClient[] = [];
+afterEach(() => {
+  cleanup();
+  clients.splice(0).forEach((client) => client.clear());
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  history.replaceState(null, '', '/');
+});
+function deferred() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+const json = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), { status });
+const report = (events = 10, revision = 1) =>
+  ({
+    coverage: { first: '2025-01-01', last: '2026-06-01', review: 0, revision },
+    period: { from: null, to: null },
+    summary: { events },
+    filters: { timezone: 'UTC' },
+  }) as Report;
+function client() {
+  const result = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(result);
+  return result;
+}
+function mount(fetchReport: (url: string) => Promise<Response>) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      url === '/api/session'
+        ? Promise.resolve(
+            json({ authenticated: true, password_required: false }),
+          )
+        : url.startsWith('/api/analytics/revision')
+          ? Promise.resolve(
+              json({
+                revision: 1,
+                catalog_revision: 0,
+                version: 'redis-v1',
+                instance: 'test',
+                day: '2026-09-28',
+              }),
+            )
+          : fetchReport(url),
+    ),
+  );
+  const cache = client();
+  render(
+    <QueryClientProvider client={cache}>
+      <App />
+    </QueryClientProvider>,
+  );
+  return cache;
+}
+
+it('uses a skeleton for a cold report and retains mounted results through refresh, failure and retry', async () => {
+  let request = deferred();
+  const cache = mount(() => request.promise);
+  await screen.findByText('Calculating your listening statistics…');
+  expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument();
+  await act(async () => {
+    request.resolve(json(report()));
+  });
+  // The first render also loads the lazy Overview module during parallel suites.
+  const heading = await screen.findByRole(
+    'heading',
+    { name: '10 recorded events' },
+    { timeout: 3000 },
+  );
+  fireEvent.change(screen.getByLabelText('Chart measure'), {
+    target: { value: 'time' },
+  });
+  request = deferred();
+  act(() => {
+    void cache.invalidateQueries({ queryKey: ['report'] });
+  });
+  await screen.findByText('Updating your listening data…');
+  expect(heading).toBeInTheDocument();
+  expect(document.querySelector('.analytics-skeleton')).not.toBeInTheDocument();
+  await act(async () => {
+    request.resolve(json({ error: 'Calculation unavailable' }, 503));
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't update. Showing previous results.",
+  );
+  expect(heading).toBeInTheDocument();
+  expect(screen.getByLabelText('Chart measure')).toHaveValue('time');
+  request = deferred();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('Updating your listening data…');
+  await act(async () => {
+    request.resolve(json(report(12, 2)));
+  });
+  expect(
+    await screen.findByRole('heading', { name: '12 recorded events' }),
+  ).toBe(heading);
+  expect(screen.getByLabelText('Chart measure')).toHaveValue('time');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('Updating your listening data…'),
+  ).not.toBeInTheDocument();
+});
+
+it('never shows another filter result or a late old-filter response as the current selection', async () => {
+  const initial = deferred();
+  const oldRefresh = deferred();
+  const newFilter = deferred();
+  let allCalls = 0;
+  const cache = mount((url) =>
+    url.includes('range=28d')
+      ? newFilter.promise
+      : ++allCalls === 1
+        ? initial.promise
+        : oldRefresh.promise,
+  );
+  await act(async () => {
+    initial.resolve(json(report()));
+  });
+  await screen.findByRole('heading', { name: '10 recorded events' });
+  act(() => {
+    void cache.invalidateQueries({ queryKey: ['report'] });
+  });
+  await screen.findByText('Updating your listening data…');
+  fireEvent.change(screen.getByLabelText('Period'), {
+    target: { value: '28d' },
+  });
+  await screen.findByText('Calculating your listening statistics…');
+  expect(
+    screen.queryByRole('heading', { name: '10 recorded events' }),
+  ).not.toBeInTheDocument();
+  await act(async () => {
+    oldRefresh.resolve(json(report(11, 2)));
+  });
+  expect(
+    screen.queryByRole('heading', { name: '11 recorded events' }),
+  ).not.toBeInTheDocument();
+  await act(async () => {
+    newFilter.resolve(json(report(3, 2)));
+  });
+  await screen.findByRole('heading', { name: '3 recorded events' });
+});
+
+it('retries an initial error without presenting missing data as an empty archive', async () => {
+  let request = deferred();
+  mount(() => request.promise);
+  await act(async () => {
+    request.resolve(json({ error: 'Unavailable' }, 503));
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't load these results.",
+  );
+  expect(
+    screen.queryByText('No listening events in this selection'),
+  ).not.toBeInTheDocument();
+  request = deferred();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('Calculating your listening statistics…');
+  await act(async () => {
+    request.resolve(json(report()));
+  });
+  await screen.findByRole('heading', { name: '10 recorded events' });
+});
+
+it('invalidates cached Stories and Explore when a report discovers an archive revision', async () => {
+  let current = report();
+  const cache = mount(async () => json(current));
+  await screen.findByRole('heading', { name: '10 recorded events' });
+  for (const key of [
+    'listening-stories',
+    'explore-context',
+    'explore-coverage',
+    'chapter-report',
+  ])
+    cache.setQueryData([key, 'same-filter'], { cached: true });
+  current = report(15, 2);
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: ['report'] });
+  });
+  await screen.findByRole('heading', { name: '15 recorded events' });
+  for (const key of [
+    'listening-stories',
+    'explore-context',
+    'explore-coverage',
+    'chapter-report',
+  ])
+    expect(cache.getQueryState([key, 'same-filter'])?.isInvalidated).toBe(true);
+});
+
+it('keeps the selected coverage day during refresh and does not show an unloaded year as empty', async () => {
+  let request = deferred();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => request.promise),
+  );
+  const cache = client();
+  render(
+    <QueryClientProvider client={cache}>
+      <CoverageCalendar active report={report()} />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.queryByRole('button', { name: '1', exact: true }),
+  ).not.toBeInTheDocument();
+  const coverage = {
+    year: 2026,
+    days: [{ day: '2026-01-01', total: 2, sources: { extended: 2 } }],
+  };
+  await act(async () => {
+    request.resolve(json(coverage));
+  });
+  fireEvent.click(await screen.findByTitle('2026-01-01: 2 records'));
+  request = deferred();
+  act(() => {
+    void cache.invalidateQueries({ queryKey: ['explore-coverage'] });
+  });
+  await screen.findByText('Updating your listening data…');
+  expect(screen.getByTitle('2026-01-01: 2 records')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await act(async () => {
+    request.resolve(
+      json({ ...coverage, days: [{ ...coverage.days[0], total: 3 }] }),
+    );
+  });
+  expect(await screen.findByTitle('2026-01-01: 3 records')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  request = deferred();
+  fireEvent.change(screen.getByLabelText('Year'), {
+    target: { value: '2025' },
+  });
+  await waitFor(() =>
+    expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument(),
+  );
+  expect(screen.queryByTitle('2026-01-01: 3 records')).not.toBeInTheDocument();
+  expect(screen.queryByTitle('2025-01-01: 0 records')).not.toBeInTheDocument();
+});

@@ -1,5 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import { createAnalytics } from './analytics';
+import { createAnalytics, parseFilters } from './analytics';
+import { createAnalyticsService } from './analytics-cache/service';
+import { AnalyticsError } from './analytics-cache/worker';
 
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog } from './catalog';
@@ -12,8 +14,11 @@ import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
 import { soundtrackBounds } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
+import { createListeningStories } from './listening-stories';
+import { routeListeningStories } from './routes/listening-stories';
 import { createExplore } from './explore';
 import { json } from './routes/response';
+import { routeExclusions } from './routes/exclusions';
 import { routeReports } from './routes/reports';
 import { routeExplore } from './routes/explore';
 import { routeArchive } from './routes/archive';
@@ -21,6 +26,7 @@ import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
 
 interface Options {
+  analyticsService?: ReturnType<typeof createAnalyticsService>;
   password?: string;
   publicUrl: string;
   clientId?: string;
@@ -32,8 +38,11 @@ interface Options {
   videos?: Awaited<ReturnType<typeof createVideos>>;
 }
 export function createApp(db: Database, options: Options) {
+  const analyticsService =
+    options.analyticsService ?? createAnalyticsService(db);
   const analytics = createAnalytics(db);
   const explore = createExplore(db, analytics);
+  const listeningStories = createListeningStories(db, analytics);
   const catalog = createCatalog(db);
   const trackGroups = createTrackGroups(db);
   const artists = createArtists(db);
@@ -90,6 +99,14 @@ export function createApp(db: Database, options: Options) {
       if (authResponse) return authResponse;
       if (!auth.authorized(req))
         return json({ error: 'Sign in to your archive.' }, 401);
+      if (path === '/api/analytics/cache-status' && req.method === 'GET')
+        return json(analyticsService.diagnostics());
+      if (path === '/api/analytics/revision' && req.method === 'GET') {
+        const { timezone } = parseFilters(url.searchParams);
+        return json(analyticsService.revision(timezone));
+      }
+      const cachedResponse = await analyticsService.handle(req, url);
+      if (cachedResponse) return cachedResponse;
       if (path === '/api/soundtrack' && req.method === 'GET')
         return json(
           soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC'),
@@ -208,6 +225,8 @@ export function createApp(db: Database, options: Options) {
           return json(await exports.confirm(match[1]));
         return json({ error: 'Prepared export not found.' }, 404);
       }
+      const exclusionResponse = await routeExclusions(req, url, db);
+      if (exclusionResponse) return exclusionResponse;
       const reportsResponse = routeReports(req, url, {
         analytics,
         catalog,
@@ -216,6 +235,13 @@ export function createApp(db: Database, options: Options) {
         decorateGroup,
       });
       if (reportsResponse) return reportsResponse;
+      const storyResponse = await routeListeningStories(
+        req,
+        url,
+        db,
+        listeningStories,
+      );
+      if (storyResponse) return storyResponse;
       const exploreResponse = await routeExplore(
         req,
         url,
@@ -274,12 +300,14 @@ export function createApp(db: Database, options: Options) {
         error instanceof Error ? error.message : 'Request failed.';
       return json(
         { error: message },
-        error instanceof SpotifyError ||
+        error instanceof AnalyticsError ||
+          error instanceof SpotifyError ||
           error instanceof ImportJobError ||
           error instanceof VideoError ||
           error instanceof AuthError
           ? error.status
           : 400,
+        error instanceof AnalyticsError ? { 'Retry-After': '1' } : {},
       );
     } finally {
       if (writing) mutations--;
@@ -287,6 +315,7 @@ export function createApp(db: Database, options: Options) {
   }
   return {
     handle,
+    close: () => analyticsService.close(),
     spotify,
     metadata,
     backgroundBusy: () =>

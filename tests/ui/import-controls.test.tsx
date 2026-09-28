@@ -186,6 +186,13 @@ describe('background import controls', () => {
         ).toBeInTheDocument();
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['archive'] });
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['report'] });
+        for (const key of [
+          'listening-stories',
+          'explore-context',
+          'explore-coverage',
+          'chapter-report',
+        ])
+          expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
       } else {
         expect(alerts()).toContain('The uploaded file is not valid JSON.');
         expect(

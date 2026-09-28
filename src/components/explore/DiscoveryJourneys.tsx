@@ -1,4 +1,9 @@
-import { useState } from 'react';
+import { identityColor } from '../motion/identityColor';
+import { useStoryPlayback } from '../motion/useStoryPlayback';
+import { StoryControls } from '../motion/StoryControls';
+import { calendarJourney } from '../motion/journey';
+import { QueryFeedback } from '../QueryFeedback';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, CalendarHeart, Search } from 'lucide-react';
 import { api, number } from '../../api';
@@ -30,20 +35,28 @@ export function DiscoveryJourneys({
     enabled: active,
   });
   const journey = journeys.data?.journey;
-  const maxMonth = Math.max(
-    1,
-    ...(journey?.months ?? []).map((month) => month.events),
+  const months = useMemo(
+    () => calendarJourney(journey?.months ?? []),
+    [journey],
   );
+  const maximum = Math.max(1, ...months.map((month) => month.events));
+  const { attachRef, ...playback } = useStoryPlayback({
+    count: months.length,
+    datasetKey:
+      journeyQuery.toString() + ':' + journey?.key + ':' + months[0]?.month,
+    preservePositionOnResize: true,
+    active,
+  });
+  const selected = months[playback.index];
   if (!active) return null;
   return (
     <>
-      {journeys.error && (
-        <p className="error" role="alert">
-          {journeys.error.message}
-        </p>
-      )}
-      {journeys.isPending && <p role="status">Reading your archive…</p>}
-      <section className="panel explore-panel explore-journeys">
+      <QueryFeedback
+        query={journeys}
+        label="Reading your archive…"
+        layout="chart"
+      />
+      <section ref={attachRef} className="panel explore-panel explore-journeys">
         <header className="explore-panel-heading">
           <span className="explore-kicker">05 / ARTIST STORIES</span>
           <h2>Discovery journeys</h2>
@@ -137,35 +150,70 @@ export function DiscoveryJourneys({
                 </span>
               </div>
             </div>
-            <div className="explore-list-heading">
-              <div>
-                <span className="explore-kicker">THE RHYTHM OF AN ARTIST</span>
-                <h3>Recorded months</h3>
-              </div>
-              <span>{journey.months.length} active months</span>
-            </div>
-            <div
-              className="explore-journey-chart"
-              aria-label="Recorded events by month"
+            <h3>{journey?.name} · recorded monthly events</h3>
+            <svg
+              className="journey-story"
+              viewBox="0 0 720 180"
+              role="img"
+              aria-label="Monthly recorded events, including months with no recorded artist events"
             >
-              {journey.months.map((item) => (
-                <div
-                  className="explore-journey-month"
-                  key={item.month}
-                  aria-label={`${item.month}: ${number(item.events)} events`}
+              {months.map((month, index) => (
+                <rect
+                  key={month.month}
+                  style={{ fill: identityColor(journey?.key ?? '') }}
+                  x={(index * 720) / months.length}
+                  y={150 - (month.events / maximum) * 140}
+                  width={Math.max(0.5, 720 / months.length - 1)}
+                  height={(month.events / maximum) * 140}
                 >
-                  <strong>{number(item.events)}</strong>
-                  <div className="explore-journey-bar-track">
-                    <span
-                      style={{
-                        height: `${Math.max(8, (item.events / maxMonth) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <small>{item.month}</small>
-                </div>
+                  <title>
+                    {month.month}: {month.events} events
+                  </title>
+                </rect>
               ))}
-            </div>
+              <line
+                x1={
+                  ((playback.progress * Math.max(0, months.length - 1) + 0.5) *
+                    720) /
+                  Math.max(1, months.length)
+                }
+                x2={
+                  ((playback.progress * Math.max(0, months.length - 1) + 0.5) *
+                    720) /
+                  Math.max(1, months.length)
+                }
+                y1="0"
+                y2="155"
+              />
+              <text x="0" y="177">
+                {months[0]?.month}
+              </text>
+              <text x="720" y="177" textAnchor="end">
+                {months.at(-1)?.month}
+              </text>
+            </svg>
+            <StoryControls
+              playback={playback}
+              label="Month"
+              valueLabel={selected?.month}
+            />
+            <p>
+              {selected?.month}: {number(selected?.events ?? 0)} recorded
+              events.
+              {selected?.events === 0 &&
+                ' No artist events recorded; archive completeness unknown.'}
+              {selected?.month === journey?.first_day.slice(0, 7) &&
+                ` First recorded event: ${journey.first_day}.`}
+              {selected?.events === maximum &&
+                ` Strongest recorded month (${maximum} events; ties possible).`}
+              {journey?.returns
+                .filter((item) => item.day.startsWith(selected?.month ?? '!'))
+                .map(
+                  (item) =>
+                    ` Return on ${item.day}, ${item.days_away} days since the previous recorded event.`,
+                )
+                .join('')}
+            </p>
             <div className="explore-list-heading">
               <div>
                 <span className="explore-kicker">THE COMEBACKS</span>
@@ -191,8 +239,9 @@ export function DiscoveryJourneys({
               </p>
             )}
             <p className="explore-footnote">
-              Months without records are omitted. A gap in the archive may also
-              create a longer apparent pause.
+              Months without artist events remain visible; archive completeness
+              is unknown. A gap in the archive may create a longer apparent
+              pause.
             </p>
           </>
         )}

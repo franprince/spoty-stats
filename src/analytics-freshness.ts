@@ -1,0 +1,242 @@
+import { useEffect } from 'react';
+import {
+  useQuery,
+  useQueryClient,
+  type Query,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { api, listenToApi } from './api';
+import {
+  analyticsQueryNames,
+  type AnalyticsRevision,
+} from './shared/analytics-cache';
+
+const analytical = (query: Query) =>
+  analyticsQueryNames.some((name) => query.queryKey[0] === name);
+const decorated = (query: Query) =>
+  !['explore-coverage', 'explore-context'].includes(String(query.queryKey[0]));
+function clockDependent(query: Query, timezone: string) {
+  return query.queryKey.some(
+    (part) =>
+      typeof part === 'string' &&
+      (() => {
+        const params = new URLSearchParams(part);
+        return (
+          params.get('timezone') === timezone &&
+          ['28d', '6m'].includes(params.get('range') || '')
+        );
+      })(),
+  );
+}
+function isRevision(value: unknown): value is AnalyticsRevision {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as AnalyticsRevision;
+  return (
+    Number.isSafeInteger(v.revision) &&
+    Number.isSafeInteger(v.catalog_revision) &&
+    typeof v.instance === 'string' &&
+    typeof v.version === 'string' &&
+    typeof v.day === 'string'
+  );
+}
+
+/** Check late HTTP responses before they enter React Query. */
+export function installAnalyticsFreshness(
+  client: QueryClient,
+  inactiveBytes = 32 * 1024 * 1024,
+) {
+  for (const name of analyticsQueryNames)
+    client.setQueryDefaults([name], {
+      staleTime: Infinity,
+      gcTime: 300000,
+      structuralSharing: false,
+    });
+  let known: AnalyticsRevision | undefined;
+  let lastRevisionRequest = 0;
+  const days = new Map<string, string>();
+  const sizes = new WeakMap<object, number>();
+  const clocks = new WeakMap<object, string>();
+  function usesClock(query: Query, timezone: string) {
+    const data = query.state.data;
+    return data && typeof data === 'object' && clocks.has(data)
+      ? clocks.get(data) === timezone
+      : clockDependent(query, timezone);
+  }
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  function later(action: () => void) {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      action();
+    }, 0);
+    timers.add(timer);
+  }
+  function invalidate(predicate = analytical) {
+    later(() => {
+      void client.invalidateQueries({ predicate }, { cancelRefetch: false });
+    });
+  }
+  function stale() {
+    void client.invalidateQueries(
+      { queryKey: ['analytics-revision'] },
+      { cancelRefetch: false },
+    );
+    throw new Error('Your archive changed. Retrying this view.');
+  }
+  const stopApi = listenToApi((event) => {
+    if (event.type === 'session-lost') {
+      known = undefined;
+      days.clear();
+      void client
+        .cancelQueries({
+          predicate: (query) => query.queryKey[0] !== 'session',
+        })
+        .then(() => {
+          client.removeQueries({
+            predicate: (query) => query.queryKey[0] !== 'session',
+          });
+          client.setQueryData(['session'], (previous: object | undefined) => ({
+            ...previous,
+            ...event.session,
+            authenticated: false,
+          }));
+        });
+      return;
+    }
+    if (event.type === 'mutation') {
+      invalidate();
+      void client.invalidateQueries(
+        { queryKey: ['analytics-revision'] },
+        { cancelRefetch: false },
+      );
+      return;
+    }
+    const url = new URL(event.path, 'http://local');
+    const timezone = url.searchParams.get('timezone') || 'UTC';
+    if (url.pathname === '/api/analytics/revision' && isRevision(event.body)) {
+      if (event.requestId < lastRevisionRequest) return;
+      lastRevisionRequest = event.requestId;
+      const next = event.body;
+      if (
+        known &&
+        next.instance === known.instance &&
+        (next.revision < known.revision ||
+          next.catalog_revision < known.catalog_revision)
+      )
+        return;
+      const archiveChanged =
+        known &&
+        (next.instance !== known.instance ||
+          next.version !== known.version ||
+          next.revision !== known.revision);
+      const catalogChanged =
+        known && next.catalog_revision !== known.catalog_revision;
+      const dayChanged = days.has(timezone) && days.get(timezone) !== next.day;
+      known = next;
+      days.set(timezone, next.day);
+      if (archiveChanged) invalidate();
+      else if (catalogChanged || dayChanged)
+        invalidate(
+          (query) =>
+            analytical(query) &&
+            ((!!catalogChanged && decorated(query)) ||
+              (!!dayChanged && usesClock(query, timezone))),
+        );
+      return;
+    }
+    const instance = event.headers.get('X-Analytics-Instance');
+    if (!instance) return;
+    const revision = Number(event.headers.get('X-Analytics-Revision'));
+    const catalogHeader = event.headers.get('X-Analytics-Catalog-Revision');
+    const catalog = catalogHeader === null ? null : Number(catalogHeader);
+    const version = event.headers.get('X-Analytics-Version') || '';
+    const day = event.headers.get('X-Analytics-Day') || '';
+    if (
+      known &&
+      (known.instance !== instance ||
+        known.version !== version ||
+        revision < known.revision ||
+        (catalog !== null && catalog < known.catalog_revision) ||
+        (day && days.has(timezone) && day < days.get(timezone)!))
+    )
+      stale();
+    if (known) {
+      if (revision > known.revision) invalidate();
+      else if (catalog !== null && catalog > known.catalog_revision)
+        invalidate((query) => analytical(query) && decorated(query));
+    }
+    known = {
+      revision,
+      catalog_revision: catalog ?? known?.catalog_revision ?? 0,
+      instance,
+      version,
+      day,
+    };
+    if (day) days.set(timezone, day);
+    if (event.body && typeof event.body === 'object') {
+      sizes.set(
+        event.body,
+        Number(event.headers.get('X-Analytics-Bytes')) || 0,
+      );
+      clocks.set(event.body, day ? timezone : '');
+    }
+  });
+  let pruning = false;
+  const stopCache = client.getQueryCache().subscribe((event) => {
+    if (pruning || !analytical(event.query)) return;
+    pruning = true;
+    later(() => {
+      const inactive = client
+        .getQueryCache()
+        .findAll({
+          predicate: (query) =>
+            analytical(query) && query.getObserversCount() === 0,
+        })
+        .sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt);
+      const size = (query: Query) =>
+        query.state.data && typeof query.state.data === 'object'
+          ? (sizes.get(query.state.data) ?? 0)
+          : 0;
+      let bytes = inactive.reduce((sum, query) => sum + size(query), 0);
+      for (const query of inactive) {
+        if (bytes <= inactiveBytes) break;
+        bytes -= size(query);
+        client.removeQueries({ queryKey: query.queryKey, exact: true });
+      }
+      pruning = false;
+    });
+  });
+  return () => {
+    stopApi();
+    stopCache();
+    for (const timer of timers) clearTimeout(timer);
+  };
+}
+
+export function useAnalyticsFreshness(
+  authenticated: boolean,
+  timezone: string,
+) {
+  const client = useQueryClient();
+  useEffect(() => installAnalyticsFreshness(client), [client]);
+  const revision = useQuery({
+    queryKey: ['analytics-revision', timezone],
+    queryFn: () =>
+      api<AnalyticsRevision>(
+        '/api/analytics/revision?' + new URLSearchParams({ timezone }),
+      ),
+    enabled: authenticated,
+    staleTime: 0,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  });
+  useEffect(() => {
+    if (revision.isError)
+      void client.invalidateQueries({
+        predicate: analytical,
+        refetchType: 'none',
+      });
+  }, [client, revision.isError]);
+  return revision;
+}

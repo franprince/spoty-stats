@@ -3,10 +3,10 @@ import type {
   Coverage,
   Filters,
   Observation,
-  Report,
   CatalogKind,
   EntityDetails,
 } from '../../shared/types';
+import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
 import { normalize } from '../importer';
 import { trackKey } from '../insights';
@@ -18,14 +18,33 @@ import {
 } from '../activity-estimates';
 import { calendar, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
+import { MemoryCache } from '../analytics-cache/memory';
 import { buildReport } from './report';
 import { buildEntityDetails } from './details';
 
-export function createAnalytics(db: Database) {
-  const cache = new Map<string, { report: Report; rows: Observation[] }>();
+export function createAnalytics(db: Database, clock = Date.now) {
+  type Selection = {
+    rows: Observation[];
+    contentRows: Observation[];
+    from: string | null;
+    to: string | null;
+  };
+  const cache = new MemoryCache<Selection>(8 * 1024 * 1024, 8);
+  const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
+  function localCalendar(timezone: string) {
+    let local = calendars.get(timezone);
+    if (!local) {
+      local = calendar(timezone, 16000);
+      calendars.set(timezone, local, 1);
+    }
+    return local;
+  }
   let lastRevision = -1;
   let all: Observation[] = [];
   let statisticalAll: Observation[] = [];
+  let insightArchive: Observation[] = [];
+  let includedAll: Observation[] = [];
+  let excludedIds = new Set<string>();
   let neighborIntervals = new Map<string, number>();
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
@@ -33,11 +52,10 @@ export function createAnalytics(db: Database) {
   const keyForTrack = (row: Observation) =>
     (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
     trackKey(row);
-  function select(filters: Filters, now = Date.now()) {
+  function select(filters: Filters, now = clock()) {
     const revision = Number(readState(db, 'revision'));
     if (lastRevision !== revision) {
       cache.clear();
-      lastRevision = revision;
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
       // Share one observation snapshot across filter caches, rather than duplicating
@@ -49,15 +67,21 @@ export function createAnalytics(db: Database) {
         .all();
       neighborIntervals = buildNeighborIntervals(all);
       const skipped = skippedMusicEventIds(all, neighborIntervals);
-      statisticalAll = all.filter((row) => !skipped.has(row.id));
+      const excluded = exclusionMatcher(listExclusions(db));
+      excludedIds = new Set(all.filter(excluded).map((row) => row.id));
+      includedAll = all.filter((row) => !excludedIds.has(row.id));
+      insightArchive = all.filter(
+        (row) => !skipped.has(row.id) || excludedIds.has(row.id),
+      );
+      statisticalAll = insightArchive.filter((row) => !excludedIds.has(row.id));
       archiveCoverage = getCoverage(db);
+      lastRevision = revision;
     }
-    const local = calendar(filters.timezone);
+    const local = localCalendar(filters.timezone);
     const today = local(now).day;
     const key = JSON.stringify([revision, filters, today]);
     const cached = cache.get(key);
-    if (cached) return cached;
-    const coverage = archiveCoverage;
+    if (cached) return { ...cached, local };
     const contentRows = statisticalAll.filter(
       (r) => filters.content === 'all' || r.content_type === filters.content,
     );
@@ -89,34 +113,36 @@ export function createAnalytics(db: Database) {
           (row.ms_played !== null && row.ms_played >= filters.minimum_ms))
       );
     });
-    const report = buildReport({
-      filters,
-      coverage,
-      statisticalAll,
-      contentRows,
-      rows,
-      local,
-      from,
-      to,
-      keyForTrack,
-      resolveArtist,
-    });
-    const result = { report, rows };
-    if (cache.size >= 6) cache.delete(cache.keys().next().value!);
-    cache.set(key, result);
-    return result;
+    const result = { rows, contentRows, from, to };
+    cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);
+    return { ...result, local };
   }
   return {
-    report: (filters: Filters, now?: number) => select(filters, now).report,
+    dependsOnClock: (filters: Filters) =>
+      ['28d', '6m'].includes(filters.range) &&
+      (filters.anchor === 'today' || select(filters).contentRows.length === 0),
+    report: (filters: Filters, now?: number) => {
+      const selected = select(filters, now);
+      return buildReport({
+        filters,
+        coverage: archiveCoverage,
+        statisticalAll,
+        insightArchive,
+        excludedIds,
+        ...selected,
+        keyForTrack,
+        resolveArtist,
+      });
+    },
     exploreData: (filters: Filters) => {
       const selected = select(filters);
       return {
         rows: selected.rows,
         statisticalAll,
-        all,
+        all: includedAll,
         keyForTrack,
         resolveArtist,
-        local: calendar(filters.timezone),
+        local: localCalendar(filters.timezone),
       };
     },
     details: (

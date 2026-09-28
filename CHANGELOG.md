@@ -2,6 +2,16 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Restore visual Explore pages with saved artwork, artist overlap, and links into discovery journeys. Preserve Stories playback and loading feedback, refresh artwork through catalog-aware caches, and support artist links beyond the first 100 journey choices.
+
+- Add optional private Redis caching for analytical responses, bounded worker execution and memory fallback, and revision-driven browser freshness. Include Docker/Dokploy deployment and rollback instructions plus real Redis outage/recovery tests.
+
+- Add reversible song and artist exclusions across listening calculations, with Exclude actions in music details and a searchable review/removal section in Your data. Preserve source history, exact identities, grouped members, timing evidence and portable exclusion rules in version 9 backups.
+
+- Restore representative album covers from saved tracks when multiple Spotify editions leave the album unmatched. Reuse covers in details, rankings and the overview while preserving edition ambiguity, manual artwork overrides and listening statistics.
+
+- Keep same-filter listening results visible during refresh, show accessible skeletons for uncached selections, and retain results with retry after update failures. Preserve Stories controls and refresh Explore/Stories after imports or archive revision changes.
+
 - Organize Explore, Insights, Pattern Lab and Archive into focused UI modules; move sign-in and report filters out of the application shell. Split analytics, catalog, importer, authentication, Spotify and protected HTTP routes by responsibility while preserving their public APIs and behavior.
 
 - Add Explore with era comparisons, private life chapters, a rediscovery queue, a coverage calendar, artist journeys and extended-export context. Preserve chapters in version 7 full backups while keeping selective exports focused on listening records.

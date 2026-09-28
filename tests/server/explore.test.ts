@@ -9,6 +9,7 @@ import {
 } from '../../src/server/chapters';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
+import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
 
 const ext = (
@@ -198,7 +199,7 @@ test('chapters edit, delete and round trip in full backups without changing list
       chapter.created_at,
     );
     const backup = exportBackup(db);
-    expect(backup.version).toBe(7);
+    expect(backup.version).toBe(9);
     expect(backup.chapters).toHaveLength(1);
     importHistory(target, 'backup.json', backup);
     expect(listChapters(target)[0].title).toBe('Changed');
@@ -264,6 +265,122 @@ test('explore and chapter routes use the existing archive authentication and mut
       ).status,
     ).toBe(403);
   } finally {
+    db.close();
+  }
+});
+
+test('journey links select artists beyond the first 100 choices and overlap uses the full population', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(
+      db,
+      'many-artists.json',
+      Array.from({ length: 105 }, (_, i) =>
+        ext(
+          '2025-01-01T10:00:00Z',
+          `Song ${i}`,
+          `Artist ${String(i).padStart(3, '0')}`,
+        ),
+      ),
+    );
+    const explore = createExplore(db, createAnalytics(db));
+    const result = explore.journeys(filters(), 'artist 104');
+    expect(result.choices).toHaveLength(100);
+    expect(result.choices.some((item) => item.key === 'artist 104')).toBe(true);
+    expect(result.journey?.key).toBe('artist 104');
+    expect(
+      explore.journeys(filters(), 'artist 104', 'Artist 000').journey?.key,
+    ).toBe('artist 104');
+    const comparison = explore.compare(
+      filters(),
+      '2025-01-01',
+      '2025-01-31',
+      '2025-01-01',
+      '2025-01-31',
+    );
+    expect(comparison.leaders).toHaveLength(30);
+    expect(comparison.relationship.shared_artists).toBe(105);
+    expect(comparison.relationship.overlap_percent).toBe(100);
+    expect(
+      explore.compare(
+        filters(),
+        '2024-01-01',
+        '2024-01-31',
+        '2024-02-01',
+        '2024-02-28',
+      ).relationship.overlap_percent,
+    ).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test('Explore artwork follows chosen artist groups and never decorates a podcast with a music portrait', async () => {
+  const db = openDatabase(':memory:');
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+  try {
+    importHistory(db, 'identities.json', [
+      ext('2025-01-01T10:00:00Z', 'Song', 'Alpha'),
+      ext('2025-01-02T10:00:00Z', 'Other', 'Alias'),
+      {
+        ts: '2025-01-03T10:00:00Z',
+        ms_played: 120000,
+        episode_name: 'Episode',
+        episode_show_name: 'Alpha',
+        spotify_episode_uri: 'spotify:episode:' + 'P'.repeat(22),
+      },
+    ]);
+    const artists = createArtists(db);
+    const grouped = artists.group({
+      key: 'alpha',
+      revision: artists.configuration('alpha').revision,
+      name: 'Combined',
+      members: ['alpha', 'alias'],
+    });
+    const id = 'A'.repeat(22);
+    artists.profile({
+      key: grouped.key,
+      revision: artists.configuration(grouped.key).revision,
+      id,
+    });
+    mergeCatalog(
+      db,
+      'artist',
+      id,
+      {
+        name: 'Alpha',
+        artist: 'Alpha',
+        image: 'https://i.scdn.co/image/portrait',
+      },
+      'spotify-api',
+    );
+    const get = async (path: string) =>
+      (
+        await app.handle(
+          new Request('http://127.0.0.1:3005/api/explore/' + path),
+        )
+      ).json();
+    const music = await get('journeys?key=' + grouped.key);
+    expect(music.journey).toMatchObject({
+      key: grouped.key,
+      name: 'Combined',
+      events: 2,
+      catalog: { id },
+    });
+    const podcast = await get('journeys?content=podcast&key=alpha');
+    expect(podcast.journey).toMatchObject({
+      music_artist: false,
+      catalog: null,
+    });
+    const comparison = await get(
+      'compare?content=podcast&earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-02-01&later_to=2025-02-28',
+    );
+    expect(comparison.leaders[0]).toMatchObject({
+      music_artist: false,
+      catalog: null,
+    });
+  } finally {
+    app.close();
     db.close();
   }
 });

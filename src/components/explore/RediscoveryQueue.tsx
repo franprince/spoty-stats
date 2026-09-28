@@ -1,3 +1,4 @@
+import { QueryFeedback } from '../QueryFeedback';
 import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Download, RotateCcw } from 'lucide-react';
@@ -48,21 +49,20 @@ export function RediscoveryQueue({
   if (!active) return null;
   return (
     <>
-      {rediscovery.error && (
-        <p className="error" role="alert">
-          {rediscovery.error.message}
-        </p>
-      )}
-      {rediscovery.isPending && <p role="status">Reading your archive…</p>}
+      <QueryFeedback
+        query={rediscovery}
+        label="Reading your archive…"
+        layout="table"
+      />
       <section className="panel explore-panel explore-rediscovery">
         <header className="explore-panel-heading explore-heading-action">
           <div>
             <span className="explore-kicker">03 / THE ONES YOU MISS</span>
             <h2>Rediscovery queue</h2>
             <p>
-              Former favorites with at least three counted plays, waiting 90
-              days or more since your latest recorded music day. This uses your
-              full music archive.
+              Former favorites with at least three counted plays and no counted
+              play in the 90 days before your latest recorded music day. This
+              uses your full music archive.
             </p>
           </div>
           {!!rediscovery.data?.items.length && (

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
+import { QueryFeedback } from './QueryFeedback';
 import { api, hours, number } from '../api';
 import type {
   CatalogKind,
@@ -11,6 +12,7 @@ import { Artwork, SpotifyLink } from './Artwork';
 import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
 import { TrackGrouping } from './TrackGrouping';
+import { ExcludeButton } from './ExcludeButton';
 import { ArtistOptions } from './ArtistOptions';
 
 export function EntityDetails({
@@ -38,14 +40,16 @@ export function EntityDetails({
     node?.showModal();
     return () => node?.close();
   }, []);
-  const { data, error, isPending } = useQuery({
+  const detail = useQuery({
     queryKey: ['entity', kind, targetKey, query],
     queryFn: () =>
       api<Detail>(
         `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(targetKey)}`,
       ),
   });
+  const { data } = detail;
   const catalog = data ? data.catalog : item.catalog;
+  const albumArtwork = data ? data.album_artwork : item.album_artwork;
   const spotifyId =
     catalog?.id ??
     (kind === 'track'
@@ -76,6 +80,7 @@ export function EntityDetails({
       <div className="entity-hero">
         <Artwork
           item={catalog}
+          fallbackImage={albumArtwork?.image}
           name={data?.name ?? item.name}
           artist={kind === 'artist'}
           large
@@ -91,12 +96,11 @@ export function EntityDetails({
           />
         </div>
       </div>
-      {isPending && <p role="status">Loading listening details…</p>}
-      {error && (
-        <p role="alert" className="error">
-          {error.message}
-        </p>
-      )}
+      <QueryFeedback
+        query={detail}
+        label="Loading listening details…"
+        layout="cards"
+      />
       {data && (
         <>
           <p>Listening statistics for your current filters.</p>
@@ -134,8 +138,23 @@ export function EntityDetails({
           )}
         </>
       )}
+      {data &&
+        ((kind === 'track' && data.music_track) ||
+          (kind === 'artist' && data.music_artist)) && (
+          <ExcludeButton
+            kind={kind as 'track' | 'artist'}
+            identity={data.key}
+            name={data.name}
+            excluded={dismiss}
+          />
+        )}
       <section className="catalog-note">
         <h3>Saved catalog data</h3>
+        {albumArtwork && !catalog?.image && (
+          <p className="muted">
+            Representative cover from a saved track on this album.
+          </p>
+        )}
         {catalog ? (
           <>
             {catalog.genres.length > 0 && (
@@ -153,7 +172,7 @@ export function EntityDetails({
             {kind !== 'artist' && (
               <p>Release date: {catalog.release_date || 'Not saved'}</p>
             )}
-            {!catalog.image && <p>No artwork URL saved.</p>}
+            {!catalog.image && !albumArtwork && <p>No artwork URL saved.</p>}
             {catalog.source === 'owner-selection' ? (
               <p className="muted">
                 Profile selected by you. Spotify metadata has not been fetched
@@ -263,7 +282,11 @@ function DetailList({ items }: { items: Ranking[] }) {
     <ul className="entity-list">
       {items.map((item) => (
         <li key={item.key}>
-          <Artwork item={item.catalog} name={item.name} />
+          <Artwork
+            item={item.catalog}
+            fallbackImage={item.album_artwork?.image}
+            name={item.name}
+          />
           <div className="entity-list-name">
             <strong>{item.name}</strong>
             <span className="subtext">{item.artist}</span>

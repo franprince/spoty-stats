@@ -1,0 +1,33 @@
+# Optional overlay: docker compose -f compose.yaml -f compose.redis.yaml up -d --build
+services:
+  spoty-stats:
+    environment:
+      REDIS_URL: redis://spotystats:${REDIS_PASSWORD:?Set a 64-character hex REDIS_PASSWORD in deployment secrets}@redis:6379
+    networks:
+      - default
+      - analytics-cache
+
+  redis:
+    build:
+      context: ./deploy/redis
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 100
+    read_only: true
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a 64-character hex REDIS_PASSWORD in deployment secrets}
+    tmpfs:
+      - /run/redis
+      - /data
+    networks:
+      - analytics-cache
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/cache-healthcheck.sh"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+networks:
+  analytics-cache:
+    internal: true

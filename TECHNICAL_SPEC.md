@@ -1,6 +1,6 @@
 # Technical specification — Spoty Stats 2
 
-React 19 and TanStack Query render local reports. Recharts is lazy-loaded for the overview. Vite builds the frontend; Bun serves it and the API. SQLite is the sole data store. No queue service, browser scraper, external metadata service, or client secret is required.
+React 19 and TanStack Query render local reports. Recharts is lazy-loaded for the overview. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
 
 ## Modules
 
@@ -29,7 +29,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 
 The default path is `data/listening.db`. Legacy databases are never migrated in place. The schema deliberately has no timestamp-only primary key or five-minute deduplication rule. No statistic depends on a successful metadata request.
 
-`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. Complete portable backups now use version 7 and carry life chapters; versions 2 through 6 remain readable. Selective backups remain version 6 and omit chapter notes. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
+`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Album responses also expose optional `album_artwork` with an image and source track ID, separate from catalog identity. The catalog-revision-scoped lookup chooses the cover supported by the most saved tracks with exact normalized album/artist names, breaking ties by image URL. Unique album matches restrict candidates to that album ID; saved album images take precedence, hidden album artwork is excluded, and track-specific overrides never propagate to the album. Unmatched fallback images render without an edition link. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. Complete and selective portable backups use version 9 and retain applicable listening exclusions; versions 2 through 8 remain readable. Complete backups include life chapters; selective backups omit chapter notes. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
 
 ## APIs
 
@@ -43,4 +43,68 @@ Metadata routes: GET `/api/metadata`; POST `/api/metadata/resolve`, `/api/metada
 
 Active tests are under `tests/server` (Bun, SQLite and mocked HTTP) and `tests/ui` (Vitest/jsdom). Legacy source is excluded from lint, build and default test discovery. Database protections reject non-temporary persistent paths in test mode. See the feature's tasks for current verification results.
 
+
 `catalog_associations` stores owner-selected track IDs by normalized source title and artist, with selection time. `POST/DELETE /api/metadata/association` validates candidates and shares existing HTTP protection. Entity responses expose matching local candidates and the current association only for name-only music. Associations override ambiguous name lookups, never explicit Spotify URIs, and increment only catalog revision. Version 4 and later backups retain associations; restoration validates targets transactionally and keeps existing selections on conflict.
+
+## Analytical loading states
+
+`QueryFeedback` and `AnalyticsSkeleton` render query loading, refresh, offline and
+retry states without replacing retained same-query data. `analytics-queries.ts`
+centralizes dependent query invalidation for completed imports and report revision
+changes. Coverage keys follow timezone/year rather than archive revision, and
+Stories retain workspace state while preserving valid positions on timeline resize.
+
+
+## Listening exclusions
+
+`listening_exclusions` stores validated rule JSON keyed by a deterministic digest of
+kind and sorted captured member identities, with at most 10,000 rules and 1,000
+members per rule. Music matching uses exact source track
+identities or normalized recorded artist names, never catalog guesses or substrings.
+Group members are captured at exclusion time and survive regrouping independently.
+
+GET/POST/DELETE `/api/exclusions` share archive authentication, origin protection and
+import mutation coordination. Actual rule changes bump the analytical revision in
+the same transaction. All analytical event selectors apply the shared matcher.
+Neighbor intervals retain raw timing anchors; Insights keeps excluded positions as
+barriers without using them for first-listen or rediscovery baselines. Raw archive
+coverage and exported observations remain unchanged.
+
+Full version 9 backups contain all rules; selective backups contain complete rules
+intersecting selected raw music observations. Restore validates and merges rules
+transactionally; older backups default to no imported exclusions. A new video
+export rejects a preview whose exclusions have changed since it was prepared;
+already generated artifacts remain frozen snapshots.
+
+The detail Exclude action closes the removed entity, cancels pre-change queries
+and invalidates analytical data so late responses cannot restore excluded results.
+The searchable Exclusions panel under Your data supports removal, retry, loading
+and empty states; overlapping rules are explicit.
+
+## Optional Redis analytics cache
+
+The production entry point injects an analytics service backed by one read-only
+SQLite worker. Validated report, entity, Activity, Stories and Explore requests
+share versioned serialized results in private Redis when REDIS_URL is set, or in
+a 16 MiB memory fallback. Revisions are checked after asynchronous cache reads,
+worker calculations, writes and shared-result delivery. Origin/era, artwork and
+display-association changes commit their counters atomically.
+
+The worker separates observation selection from report building and retains
+bounded selections, timezone calendars, artist journey indexes and allowlisted
+context fields. A new application namespace on every startup prevents restored
+archives or different instances from colliding. Auth runs before lookup.
+
+The browser checks /api/analytics/revision every 30 seconds while visible and on
+focus/reconnect. Source headers reject superseded in-flight results; mutations
+invalidate affected analytics and session loss clears private queries. Inactive
+analytical data expires after five minutes and is limited to 32 MiB.
+
+See [Redis deployment](deploy/REDIS.md) for optional Compose files, a pinned
+unprivileged Redis image, ACLs, metrics, outage behavior and rollback.
+
+Explore's synchronous `routeExploreReports` is shared by the HTTP routes and the
+analytics calculator, so saved artwork is resolved inside the same read snapshot
+as the counts. Compare, rediscovery and journey responses include catalog revision
+in their cache identity; coverage and context do not. Browser freshness applies
+the same distinction when catalog revision changes.

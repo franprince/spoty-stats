@@ -1,4 +1,7 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
+import { refreshDependentAnalytics } from './analytics-queries';
+import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AudioLines,
@@ -12,6 +15,7 @@ import {
   Headphones,
   ArrowUpRight,
   Compass,
+  Clapperboard,
 } from 'lucide-react';
 import { api } from './api';
 import type { Filters, Report } from './shared/types';
@@ -23,6 +27,7 @@ import { FilterBar } from './components/FilterBar';
 import { SignIn } from './components/SignIn';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
+import './components/visual-shell.css';
 
 const defaults: Filters = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -48,6 +53,11 @@ const Explore = lazy(() =>
     default: module.Explore,
   })),
 );
+const ListeningStories = lazy(() =>
+  import('./components/ListeningStories').then((module) => ({
+    default: module.ListeningStories,
+  })),
+);
 function initialFilters(): Filters {
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -68,6 +78,11 @@ export default function App() {
     new URLSearchParams(window.location.search).get('tab') || 'overview',
   );
   const [filters, setFilters] = useState<Filters>(initialFilters);
+  const freshness = useAnalyticsFreshness(
+    !!session.data?.authenticated,
+    filters.timezone,
+  );
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const query = new URLSearchParams(
     Object.entries(filters).map(([key, value]) => [key, String(value)]),
   ).toString();
@@ -78,8 +93,15 @@ export default function App() {
     queryKey: ['report', query],
     queryFn: () => api<Report>('/api/report?' + query),
     enabled: !!session.data?.authenticated && customValid,
-    refetchInterval: 60000,
   });
+  const lastRevision = useRef<number | undefined>(undefined);
+  const revision = report.data?.coverage.revision;
+  useEffect(() => {
+    if (revision === undefined) return;
+    if (lastRevision.current !== undefined && lastRevision.current !== revision)
+      void refreshDependentAnalytics(client);
+    lastRevision.current = revision;
+  }, [client, revision]);
   function navigate(next: string) {
     setTab(next);
     history.replaceState(null, '', '?tab=' + next);
@@ -119,6 +141,7 @@ export default function App() {
     );
   const navigation = [
     { id: 'overview', label: 'Overview', icon: ChartNoAxesCombined },
+    { id: 'stories', label: 'Listening stories', icon: Clapperboard },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'explore', label: 'Explore', icon: Compass },
     { id: 'rankings', label: 'Rankings', icon: Library },
@@ -126,8 +149,9 @@ export default function App() {
     { id: 'data', label: 'Your data', icon: Database },
   ];
   const c = report.data?.coverage;
+  const visualPage = tab === 'overview' || tab === 'stories';
   return (
-    <div className="app-shell">
+    <div className={'app-shell' + (visualPage ? ' visual-page' : '')}>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -159,11 +183,8 @@ export default function App() {
             <Headphones size={22} aria-hidden="true" />
             <h3>Every era of you.</h3>
             <p>Your old favorites and next obsessions, all in one place.</p>
-            <button
-              className="text-button"
-              onClick={() => navigate('insights')}
-            >
-              Find your patterns <ArrowUpRight size={14} />
+            <button className="text-button" onClick={() => navigate('stories')}>
+              Watch your story <ArrowUpRight size={14} />
             </button>
           </div>
           <div className="local-status">
@@ -211,44 +232,66 @@ export default function App() {
                 ? 'Your listening archive'
                 : tab === 'activity'
                   ? 'Every recorded moment'
-                  : tab === 'insights'
-                    ? 'The patterns that make it yours'
-                    : tab === 'explore'
-                      ? 'Explore your listening history'
-                      : tab === 'rankings'
-                        ? 'The music you return to'
-                        : 'Your listening, in perspective'}
+                  : tab === 'stories'
+                    ? 'Your music in motion'
+                    : tab === 'insights'
+                      ? 'The patterns that make it yours'
+                      : tab === 'explore'
+                        ? 'Explore your listening history'
+                        : tab === 'rankings'
+                          ? 'The music you return to'
+                          : 'Your listening, in perspective'}
             </h1>
             <p>
               {tab === 'data'
                 ? 'A little housekeeping for the music you keep.'
-                : tab === 'insights'
-                  ? 'The little habits that tell your bigger listening story.'
-                  : tab === 'explore'
-                    ? 'Compare eras, revisit favorites, and give your history a name.'
-                    : tab === 'rankings'
-                      ? 'Old favorites, new obsessions, and everything in between.'
-                      : tab === 'activity'
-                        ? 'Follow the trail, one recorded moment at a time.'
-                        : 'A space for your favorites, your phases, and everything you discover.'}
+                : tab === 'stories'
+                  ? 'The artists, albums and turning points that shaped your soundtrack.'
+                  : tab === 'insights'
+                    ? 'The little habits that tell your bigger listening story.'
+                    : tab === 'explore'
+                      ? 'Compare eras, revisit favorites, and give your history a name.'
+                      : tab === 'rankings'
+                        ? 'Old favorites, new obsessions, and everything in between.'
+                        : tab === 'activity'
+                          ? 'Follow the trail, one recorded moment at a time.'
+                          : 'A space for your favorites, your phases, and everything you discover.'}
             </p>
           </div>
           {tab === 'overview' && (
             <button
               className="heading-action"
-              onClick={() => navigate('insights')}
+              onClick={() => navigate('stories')}
             >
-              <Sparkles size={16} /> Explore insights <ArrowUpRight size={16} />
+              <Clapperboard size={16} /> Watch your story{' '}
+              <ArrowUpRight size={16} />
             </button>
           )}
         </header>
         {tab !== 'data' && (
           <>
-            <FilterBar
-              filters={filters}
-              defaultTimezone={defaults.timezone}
-              update={update}
-            />
+            {visualPage && (
+              <button
+                className="visual-filter-toggle"
+                aria-expanded={filtersExpanded}
+                aria-controls="listening-filters"
+                onClick={() => setFiltersExpanded((value) => !value)}
+              >
+                <span>Period & filters</span>
+                <span>{filtersExpanded ? '−' : '+'}</span>
+              </button>
+            )}
+            <div
+              id="listening-filters"
+              className={visualPage ? 'visual-filters' : undefined}
+              data-expanded={filtersExpanded}
+            >
+              <FilterBar
+                filters={filters}
+                defaultTimezone={defaults.timezone}
+                update={update}
+              />
+            </div>
             {c && (
               <div className="coverage-banner">
                 <span className="status-dot" />
@@ -287,22 +330,39 @@ export default function App() {
                 Choose a valid start and end date.
               </p>
             )}
-            {report.error && (
-              <p role="alert" className="error">
-                {report.error.message}{' '}
-                <button onClick={() => void report.refetch()}>Try again</button>
-              </p>
-            )}
-            {report.isPending && customValid && (
-              <div className="empty">Calculating your local statistics…</div>
-            )}
+            <QueryFeedback
+              query={report}
+              enabled={customValid}
+              layout={
+                tab === 'stories'
+                  ? 'story'
+                  : tab === 'activity' || tab === 'rankings'
+                    ? 'table'
+                    : 'dashboard'
+              }
+            />
             {report.data &&
               customValid &&
-              (tab === 'explore' ? (
+              (tab === 'stories' ? (
                 <Suspense
-                  fallback={<p className="empty">Loading exploration…</p>}
+                  fallback={
+                    <AnalyticsSkeleton
+                      label="Loading your music stories…"
+                      layout="story"
+                    />
+                  }
                 >
-                  <Explore report={report.data} query={query} />
+                  <ListeningStories active query={query} />
+                </Suspense>
+              ) : tab === 'explore' ? (
+                <Suspense
+                  fallback={<AnalyticsSkeleton label="Loading exploration…" />}
+                >
+                  <Explore
+                    report={report.data}
+                    query={query}
+                    initialSection="stories"
+                  />
                 </Suspense>
               ) : report.data.summary.events === 0 ? (
                 <section className="panel empty">
@@ -316,11 +376,29 @@ export default function App() {
                   </button>
                 </section>
               ) : tab === 'overview' ? (
-                <Suspense fallback={<p className="empty">Loading charts…</p>}>
-                  <Overview report={report.data} navigate={navigate} />
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton
+                      label="Loading charts…"
+                      layout="dashboard"
+                    />
+                  }
+                >
+                  <Overview
+                    key={query}
+                    report={report.data}
+                    navigate={navigate}
+                  />
                 </Suspense>
               ) : tab === 'insights' ? (
-                <Suspense fallback={<p className="empty">Loading insights…</p>}>
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton
+                      label="Loading insights…"
+                      layout="dashboard"
+                    />
+                  }
+                >
                   <Insights key={query} report={report.data} query={query} />
                 </Suspense>
               ) : tab === 'rankings' ? (
@@ -333,6 +411,14 @@ export default function App() {
                 />
               ))}
           </>
+        )}
+        {freshness.isError && (
+          <p className="query-error" role="alert">
+            Could not verify whether your listening data is up to date.{' '}
+            <button onClick={() => void freshness.refetch()}>
+              Check for updates
+            </button>
+          </p>
         )}
         {tab === 'data' && <Archive />}
         <footer>

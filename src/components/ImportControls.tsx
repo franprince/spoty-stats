@@ -1,3 +1,4 @@
+import { dependentAnalyticsKeys } from '../analytics-queries';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload } from 'lucide-react';
@@ -120,9 +121,9 @@ export function ImportControls() {
     if (changed) {
       for (const key of [
         'archive',
+        'analytics-revision',
         'report',
-        'activity',
-        'entity',
+        ...dependentAnalyticsKeys,
         'review',
         'track-groups',
         'metadata-status',

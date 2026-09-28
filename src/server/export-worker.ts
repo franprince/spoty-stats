@@ -1,3 +1,7 @@
+import { exportExclusions } from './exclusions';
+import { listEraNames } from './listening-stories-eras';
+import { listArtistOrigins } from './listening-stories-origins';
+import { artistResolver } from './artists';
 import { Database } from 'bun:sqlite';
 import { closeSync, openSync, writeFileSync } from 'node:fs';
 import {
@@ -133,9 +137,24 @@ function snapshot(
     .all(...parameters);
   const related = (sql: string) =>
     db.query(`WITH selected AS (${selected}) ${sql}`).all(...parameters);
+  const resolveOriginArtist = artistResolver(db);
+  const originArtistKeys = new Set(
+    observations.map((row) => resolveOriginArtist(row).key),
+  );
   const backup = {
     format: 'spoty-stats-archive',
-    version: 6,
+    version: 9,
+    exclusions: exportExclusions(db, observations),
+    chapters: [],
+    era_names: listEraNames(db).filter((era) =>
+      observations.some(
+        (row) =>
+          new Date(row.occurred_at).toISOString().slice(0, 7) === era.month,
+      ),
+    ),
+    artist_origins: listArtistOrigins(db).filter((origin) =>
+      originArtistKeys.has(origin.artist_key),
+    ),
     partial: true,
     notice: partialExportNotice,
     exported_at: new Date().toISOString(),

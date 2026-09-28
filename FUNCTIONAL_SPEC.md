@@ -12,7 +12,7 @@ Recent-play collection can also be triggered by a one-shot Spotify sync command 
 
 Local password sessions protect network deployments. Optional server-side Spotify OAuth/polling provides provisional recent activity, with bounded retries, persistent cooldowns and explicit export precedence. It does not guarantee complete history.
 
-Rankings and activity display saved artwork. Track, artist and album names in rankings open a detail view with statistics for the current filters, recorded tracks/albums and saved catalog data. The owner can recover the legacy catalog read-only. Catalog matches and image availability never change listening facts; ambiguous matches and unknown metadata remain unknown. Saved metadata includes provenance and is preserved in portable backups. Image URLs require connectivity to Spotify's image CDN.
+Rankings and activity display saved artwork. Track, artist and album names in rankings open a detail view with statistics for the current filters, recorded tracks/albums and saved catalog data. The owner can recover the legacy catalog read-only. Catalog matches and image availability never change listening facts; ambiguous matches and unknown metadata remain unknown. Saved metadata includes provenance and is preserved in portable backups. Image URLs require connectivity to Spotify's image CDN. Albums without a unique catalog match may show a representative saved cover from tracks with the same recorded album and artist. This display fallback does not select a Spotify edition or change listening statistics.
 
 Previous requirements for completion-only ingestion, playlist harvesting, fuzzy destructive enrichment, popularity statistics and browser-held Spotify credentials are retired. Their implementation remains in `legacy/` for reference and is not part of the active app.
 
@@ -25,3 +25,25 @@ Its curiosity cabinet adds selectable artist body clocks against same-content ho
 The interface defaults to a white theme with restrained pastel accents and provides a persistent dark-mode switch on both the app and sign-in screen. Overview and rankings highlight real report data and saved artwork; mobile navigation stays at the bottom of the screen. Forms, charts, Insights, archive tools and dialogs share the same themes. See the [UI refresh specification](specs/2026-09-09-ui-refresh/spec.md).
 
 The owner can review and join duplicate Spotify track IDs in bulk when their recorded artist, title and album names match. Groups are reversible, survive backups and consistently combine track statistics across rankings, details and Insights. Original listening events, IDs, measurements and recorded albums remain intact. Different version names, missing albums and conflicting identities are excluded from suggestions; no automatic joins or metadata lookups occur. See the [track grouping specification](specs/2026-09-09-track-grouping/spec.md).
+
+Analytical views retain same-filter results while updating and show skeletons when
+no matching result is available. Failed updates keep previous results with a retry
+action. Stories retain their controls and valid timeline selections across
+refreshes; new imports and observed archive revisions refresh dependent views.
+See the [loading-state follow-up](specs/2026-09-27-analytics-cache/loading-states.md).
+
+
+Music track and artist details offer **Exclude**. Exclusions apply to past and
+future matching listens across analytical views, Activity and new soundtrack
+videos, while preserving the original archive. Excluding a grouped entry captures
+its current members. **Your data → Exclusions** lists and searches saved rules and
+allows each to be removed. Overlapping rules remain effective until removed.
+Full and selective backups retain applicable exclusions. See the
+[exclusions specification](specs/2026-09-28-listening-exclusions/spec.md).
+
+Analytical responses can reuse an optional private Redis cache while SQLite remains
+the authoritative archive. Cold calculations run in a bounded worker; Redis
+outages fall back to bounded local caching. Visible clients check archive
+revisions every 30 seconds and on focus/reconnect, refresh after owner changes,
+and clear private cached data when the session ends. See the
+[analytics cache specification](specs/2026-09-27-analytics-cache/spec.md).

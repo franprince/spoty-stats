@@ -14,6 +14,8 @@ export function buildReport({
   filters,
   coverage,
   statisticalAll,
+  insightArchive,
+  excludedIds,
   contentRows,
   rows,
   local,
@@ -25,6 +27,8 @@ export function buildReport({
   filters: Filters;
   coverage: Coverage;
   statisticalAll: Observation[];
+  insightArchive?: Observation[];
+  excludedIds?: ReadonlySet<string>;
   contentRows: Observation[];
   rows: Observation[];
   local: ReturnType<typeof calendar>;
@@ -170,11 +174,12 @@ export function buildReport({
   }
   const report: Report = {
     insights: buildInsights(
-      statisticalAll,
+      insightArchive ?? statisticalAll,
       rows,
       local,
       keyForTrack,
       resolveArtist,
+      excludedIds,
     ),
     filters,
     period: { from, to },

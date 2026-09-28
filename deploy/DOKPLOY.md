@@ -126,6 +126,12 @@ images probed localhost without the configured public host and got HTTP 403
 when `PUBLIC_URL` was a public domain. Deploy the corrected image and remove
 any old custom health-check override. Keep API host validation enabled.
 
+## Optional Redis analytics cache
+
+See the [Redis deployment guide](REDIS.md) for a private, authenticated cache
+service, resource budgets, verification and rollback. Existing Applications need
+a separate Redis service; they do not consume the root Compose overlay.
+
 ## Persistent data and backups
 
 The volume mounted at `/app/data` contains the SQLite database and its WAL files.

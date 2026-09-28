@@ -149,10 +149,15 @@ export function openDatabase(
     CREATE TABLE IF NOT EXISTS artist_profiles (
       artist_key TEXT PRIMARY KEY, artist_id TEXT NOT NULL, selected_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS listening_era_names (month TEXT PRIMARY KEY,name TEXT NOT NULL,updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS artist_origins (artist_key TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS life_chapters (
       id TEXT PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL,
       from_day TEXT NOT NULL, to_day TEXT NOT NULL,
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS listening_exclusions (
+      id TEXT PRIMARY KEY, data_json TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS metadata_jobs (
       job_key TEXT PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL,

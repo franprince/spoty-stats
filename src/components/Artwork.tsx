@@ -4,19 +4,23 @@ import type { CatalogItem } from '../shared/types';
 
 export function Artwork({
   item,
+  fallbackImage,
   name,
   artist = false,
   large = false,
   linked = true,
 }: {
   item?: CatalogItem | null;
+  fallbackImage?: string | null;
   name: string;
   artist?: boolean;
   large?: boolean;
   linked?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const image = item?.image;
+  const image =
+    item?.overrides?.image === null ? null : item?.image || fallbackImage;
+  const representative = !item?.image && !!fallbackImage;
   const attempt = `${image}:${item?.fetched_at || item?.recovered_at || ''}`;
   const className = `artwork${artist ? ' artwork-artist' : ''}${large ? ' artwork-large' : ''}`;
   if (!image || failed === attempt)
@@ -33,18 +37,20 @@ export function Artwork({
         )}
       </span>
     );
-  if (!linked)
-    return (
-      <span className={className}>
-        <img
-          src={image}
-          alt={artist ? `${name} artist image` : `${name} cover artwork`}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(attempt)}
-        />
-      </span>
-    );
+  const content = (
+    <img
+      src={image}
+      alt={
+        artist
+          ? `${name} artist image`
+          : `${name}${representative ? ' representative' : ''} cover artwork`
+      }
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(attempt)}
+    />
+  );
+  if (!item || !linked) return <span className={className}>{content}</span>;
   return (
     <a
       className={className}
@@ -53,13 +59,7 @@ export function Artwork({
       rel="noreferrer"
       aria-label={`Open ${name} on Spotify`}
     >
-      <img
-        src={image}
-        alt={artist ? `${name} artist image` : `${name} cover artwork`}
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(attempt)}
-      />
+      {content}
     </a>
   );
 }

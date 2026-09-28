@@ -1,3 +1,4 @@
+import { addExclusion } from '../../src/server/exclusions';
 import { afterEach, expect, test } from 'bun:test';
 import {
   mkdtempSync,
@@ -377,4 +378,22 @@ test('stats expose merged names with combined totals and canonical drilldowns af
     events: 2,
     artist_config: { group: { key: group.key } },
   });
+});
+
+test('new video exports reject previews frozen before an exclusion change', async () => {
+  const { db, videos } = await manager({
+    render: async () => {
+      throw new Error('Must not render stale data');
+    },
+  });
+  const preview = await videos.preview(options);
+  addExclusion(db, { kind: 'artist', key: 'alpha' });
+  await expect(videos.start(preview.id)).rejects.toThrow('Exclusions changed');
+  const fresh = await videos.preview(options);
+  expect(fresh.data.events).toBeLessThan(preview.data.events);
+  expect(
+    fresh.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'alpha'),
+  ).toBe(false);
 });

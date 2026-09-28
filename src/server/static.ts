@@ -1,0 +1,64 @@
+import { resolve, sep } from 'node:path';
+import { acceptsGzip, createGzipCache } from './compression';
+
+export function createStaticHandler(root: string) {
+  const staticRoot = resolve(root);
+  const compressed = createGzipCache();
+  return {
+    async handle(req: Request) {
+      if (req.method !== 'GET' && req.method !== 'HEAD')
+        return new Response('Method not allowed', { status: 405 });
+      let path: string;
+      try {
+        path = resolve(
+          staticRoot,
+          '.' + decodeURIComponent(new URL(req.url).pathname),
+        );
+      } catch {
+        return new Response('Bad path', { status: 400 });
+      }
+      if (path !== staticRoot && !path.startsWith(staticRoot + sep))
+        return new Response('Not found', { status: 404 });
+      let file = Bun.file(path);
+      if (path === staticRoot || !(await file.exists())) {
+        path = resolve(staticRoot, 'index.html');
+        file = Bun.file(path);
+      }
+      if (!(await file.exists()))
+        return new Response(
+          'Start Vite on port 5173 for development, or run bun run build.',
+          { status: 503 },
+        );
+      const versioned =
+        path.startsWith(resolve(staticRoot, 'assets') + sep) &&
+        /-[\w-]{8,}\.[\w]+$/.test(path);
+      const headers = new Headers({
+        'Content-Type': file.type,
+        'Cache-Control': versioned
+          ? 'public, max-age=31536000, immutable'
+          : 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        Vary: 'Accept-Encoding',
+      });
+      const gzip =
+        acceptsGzip(req.headers.get('Accept-Encoding')) &&
+        /^(text\/|application\/(javascript|json)|image\/svg\+xml)/.test(
+          file.type,
+        )
+          ? await compressed.get(
+              `${path}:${file.lastModified}:${file.size}`,
+              new Uint8Array(await file.arrayBuffer()),
+            )
+          : undefined;
+      if (gzip) headers.set('Content-Encoding', 'gzip');
+      headers.set('Content-Length', String(gzip?.byteLength ?? file.size));
+      return new Response(
+        req.method === 'HEAD'
+          ? null
+          : ((gzip as Uint8Array<ArrayBuffer> | undefined) ?? file),
+        { headers },
+      );
+    },
+    close: () => compressed.close(),
+  };
+}

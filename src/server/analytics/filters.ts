@@ -1,12 +1,18 @@
 import type { Filters } from '../../shared/types';
 
 export function parseFilters(params: URLSearchParams): Filters {
-  const timezone = params.get('timezone') || 'UTC';
+  let timezone = params.get('timezone') || 'UTC';
   try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    timezone = new Intl.DateTimeFormat('en', {
+      timeZone: timezone,
+    }).resolvedOptions().timeZone;
   } catch {
     throw new Error('Invalid timezone.');
   }
+  // Bun preserves supplied IANA aliases in resolvedOptions(). This pair is
+  // used by browsers for the same zone: https://data.iana.org/time-zones/tzdb/backward
+  if (/^America\/(?:Argentina\/)?Buenos_Aires$/i.test(timezone))
+    timezone = 'America/Argentina/Buenos_Aires';
   const range = params.get('range') || 'all';
   const anchor = params.get('anchor') || 'latest';
   const content = params.get('content') || 'music';
@@ -41,4 +47,11 @@ export function parseFilters(params: URLSearchParams): Filters {
     from,
     to,
   };
+}
+
+export function includeReportInsights(params: URLSearchParams) {
+  const value = params.get('insights') ?? '1';
+  if (value !== '0' && value !== '1')
+    throw new Error('Invalid report insights option.');
+  return value === '1';
 }

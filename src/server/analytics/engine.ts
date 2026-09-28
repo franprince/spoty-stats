@@ -9,7 +9,7 @@ import type {
 import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
 import { normalize } from '../importer';
-import { trackKey } from '../insights';
+import { trackKey, buildInsights } from '../insights';
 import { trackGroupAliases } from '../track-groups';
 import { artistResolver } from '../artists';
 import {
@@ -122,22 +122,35 @@ export function createAnalytics(db: Database, clock = Date.now) {
     cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);
     return { ...result, local };
   }
+  function dashboard(filters: Filters, now?: number) {
+    const selected = select(filters, now);
+    return buildReport({
+      filters,
+      coverage: archiveCoverage,
+      ...selected,
+      keyForTrack,
+      resolveArtist,
+    });
+  }
   return {
     dependsOnClock: (filters: Filters) =>
       ['28d', '6m'].includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
+    dashboard,
     report: (filters: Filters, now?: number) => {
+      const report = dashboard(filters, now);
       const selected = select(filters, now);
-      return buildReport({
-        filters,
-        coverage: archiveCoverage,
-        statisticalAll,
-        insightArchive,
-        excludedIds,
-        ...selected,
-        keyForTrack,
-        resolveArtist,
-      });
+      return {
+        ...report,
+        insights: buildInsights(
+          insightArchive,
+          selected.rows,
+          selected.local,
+          keyForTrack,
+          resolveArtist,
+          excludedIds,
+        ),
+      };
     },
     exploreData: (filters: Filters) => {
       const selected = select(filters);

@@ -21,7 +21,7 @@ export function createResultStore(
 ) {
   const timeoutMs = options.timeoutMs ?? 200;
   const cooldownMs = options.cooldownMs ?? 5000;
-  const ttl = options.ttlSeconds ?? 3600;
+  const ttl = options.ttlSeconds ?? 7 * 24 * 60 * 60;
   const memory = new MemoryCache<Uint8Array>(
     options.memoryBytes ?? MAX_RESULT_BYTES,
     32,

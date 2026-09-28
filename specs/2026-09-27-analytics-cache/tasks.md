@@ -9,3 +9,7 @@
 - [x] Configure private Redis deployment and document activation/rollback.
 - [x] Add and run behavior, race, worker, and real Redis integration tests.
 - [x] Run full applicable quality gates and record [outcomes/limitations](validation.md).
+
+## Production loading follow-up
+
+- [x] Complete the [end-to-end loading fixes](load-performance.md) and validation.

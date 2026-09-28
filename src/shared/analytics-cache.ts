@@ -1,4 +1,4 @@
-export const ANALYTICS_VERSION = 'weekly-favorites-v3';
+export const ANALYTICS_VERSION = 'analytics-load-v4';
 export interface AnalyticsRevision {
   revision: number;
   catalog_revision: number;

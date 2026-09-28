@@ -3,20 +3,16 @@ import type {
   Filters,
   Observation,
   Ranking,
-  Report,
+  DashboardReport,
   WeeklyFavorite,
 } from '../../shared/types';
 import { normalize } from '../importer';
-import { buildInsights } from '../insights';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
 
 export function buildReport({
   filters,
   coverage,
-  statisticalAll,
-  insightArchive,
-  excludedIds,
   contentRows,
   rows,
   local,
@@ -27,9 +23,6 @@ export function buildReport({
 }: {
   filters: Filters;
   coverage: Coverage;
-  statisticalAll: Observation[];
-  insightArchive?: Observation[];
-  excludedIds?: ReadonlySet<string>;
   contentRows: Observation[];
   rows: Observation[];
   local: ReturnType<typeof calendar>;
@@ -37,7 +30,7 @@ export function buildReport({
   to: string | null;
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
-}): Report {
+}): DashboardReport {
   const tracks = new Map<string, Ranking>();
   const artists = new Map<string, Ranking>();
   const albums = new Map<string, Ranking>();
@@ -61,7 +54,7 @@ export function buildReport({
     >
   >();
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
-  const summary: Report['summary'] = {
+  const summary: DashboardReport['summary'] = {
     events: rows.length,
     measured_ms: 0,
     measured_events: 0,
@@ -184,15 +177,7 @@ export function buildReport({
     )
       daily.push(days.get(day) || { date: day, count: 0, measured_ms: 0 });
   }
-  const report: Report = {
-    insights: buildInsights(
-      insightArchive ?? statisticalAll,
-      rows,
-      local,
-      keyForTrack,
-      resolveArtist,
-      excludedIds,
-    ),
+  const report: DashboardReport = {
     filters,
     period: { from, to },
     coverage,

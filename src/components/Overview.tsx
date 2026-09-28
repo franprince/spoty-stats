@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ArrowUpRight, Play, Disc3, Clock3, ArrowRight } from 'lucide-react';
-import type { CatalogKind, Ranking, Report } from '../shared/types';
+import type { CatalogKind, Ranking, DashboardReport } from '../shared/types';
 import { hours, number } from '../api';
 import { Artwork } from './Artwork';
 import { WeeklyFavorites } from './WeeklyFavorites';
@@ -26,7 +26,7 @@ export function Overview({
   report,
   navigate,
 }: {
-  report: Report;
+  report: DashboardReport;
   navigate?: (tab: string) => void;
 }) {
   const { reducedMotion } = useMotionPreference();
@@ -358,7 +358,7 @@ export function Overview({
   );
 }
 
-function RhythmStage({ report }: { report: Report }) {
+function RhythmStage({ report }: { report: DashboardReport }) {
   const { attachRef, ...playback } = useStoryPlayback({
     count: 24,
     datasetKey: JSON.stringify(report.filters),

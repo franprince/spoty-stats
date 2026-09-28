@@ -156,8 +156,10 @@ export interface WeeklyFavorite {
   image_kind?: 'album' | 'artist' | null;
   spotify_url?: string | null;
 }
-export interface Report {
+export interface Report extends DashboardReport {
   insights: import('./insights').ListeningInsights;
+}
+export interface DashboardReport {
   filters: Filters;
   period: { from: string | null; to: string | null };
   coverage: Coverage;

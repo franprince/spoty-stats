@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
 import { Artwork } from '../Artwork';
-import type { Report } from '../../shared/types';
+import type { DashboardReport } from '../../shared/types';
 import type { EraSummary } from '../../shared/explore';
 import { date, measured, sentence, yearOf } from './format';
 
@@ -15,7 +15,7 @@ export function CompareEras({
   onArtistJourney,
 }: {
   active: boolean;
-  report: Report;
+  report: DashboardReport;
   query: string;
   onArtistJourney: (key: string) => void;
 }) {

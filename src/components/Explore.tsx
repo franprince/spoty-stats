@@ -10,7 +10,7 @@ import {
   StickyNote,
 } from 'lucide-react';
 import { number } from '../api';
-import type { Report } from '../shared/types';
+import type { DashboardReport } from '../shared/types';
 import { Artwork } from './Artwork';
 import { CompareEras } from './explore/CompareEras';
 import { LifeChapters } from './explore/LifeChapters';
@@ -85,7 +85,7 @@ export function Explore({
   query,
   initialSection = 'compare',
 }: {
-  report: Report;
+  report: DashboardReport;
   query: string;
   initialSection?: Section;
 }) {

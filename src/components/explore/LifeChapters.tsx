@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, BookmarkPlus, Music2 } from 'lucide-react';
 import { api } from '../../api';
 import { Artwork } from '../Artwork';
-import type { Report } from '../../shared/types';
+import type { DashboardReport } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
 import { measured, sentence } from './format';
 
@@ -38,7 +38,8 @@ export function LifeChapters({
   }
   const chapterReport = useQuery({
     queryKey: ['chapter-report', chapterQuery.toString()],
-    queryFn: () => api<Report>('/api/report?' + chapterQuery),
+    queryFn: () =>
+      api<DashboardReport>('/api/report?' + chapterQuery + '&insights=0'),
     enabled: active && !!activeChapter,
   });
   async function saveChapter() {

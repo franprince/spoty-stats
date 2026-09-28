@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays } from 'lucide-react';
 import { api } from '../../api';
-import type { Report } from '../../shared/types';
+import type { DashboardReport } from '../../shared/types';
 import { sentence, yearOf } from './format';
 
 type Coverage = {
@@ -18,7 +18,7 @@ export function CoverageCalendar({
   report,
 }: {
   active: boolean;
-  report: Report;
+  report: DashboardReport;
 }) {
   const archiveYear = yearOf(report.coverage.last);
   const [year, setYear] = useState(archiveYear);

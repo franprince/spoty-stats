@@ -1,11 +1,17 @@
 import { useState } from 'react';
-import type { Report, Ranking, CatalogKind } from '../shared/types';
+import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
 import { ArrowUpRight, Search, Trophy } from 'lucide-react';
 
-export function Rankings({ report, query }: { report: Report; query: string }) {
+export function Rankings({
+  report,
+  query,
+}: {
+  report: DashboardReport;
+  query: string;
+}) {
   const [kind, setKind] = useState<'tracks' | 'artists' | 'albums'>('tracks');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<{

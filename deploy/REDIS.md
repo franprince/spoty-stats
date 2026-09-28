@@ -6,11 +6,19 @@ is optional: without REDIS_URL, or during an outage, results use a bounded local
 cache. Cold calculations run in an analytics worker in either mode.
 
 The implementation uses a 128 MiB Redis dataset, approximate LRU eviction,
-one-hour retention, a 16 MiB entry limit, and a 16 MiB local fallback. Redis has
+seven-day retention, a 16 MiB entry limit, and a 16 MiB local fallback. Redis has
 a provisional 256 MiB container memory limit. These are cache budgets, not total
 application memory guarantees. Check VPS headroom with analytics, imports and
 video rendering before deploying. Keep one app replica and the existing SQLite
-volume. App restarts intentionally start a new cache namespace.
+volume. App restarts intentionally start a new cache namespace. Revisions are
+checked on every read, so extended retention cannot serve obsolete calculations.
+
+Large analytical responses use gzip when accepted, with up to 8 MiB of locally
+cached compressed representations and two concurrent compression jobs (32 MiB
+of input). Private JSON remains `Cache-Control: no-store`. Hashed public assets
+are compressed and browser-cacheable; HTML revalidates. No proxy change is needed.
+Overview, Rankings and Explore skip Insights aggregation; Stories and Activity
+start their own requests without first loading the dashboard.
 
 ## Existing Dokploy Application
 

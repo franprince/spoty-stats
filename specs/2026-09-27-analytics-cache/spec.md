@@ -172,7 +172,7 @@ the supported mutation contract.
 
 Proposed initial budgets, subject to retained-heap measurements:
 
-- Redis result storage: 128 MiB dataset with approximate LRU eviction and one-hour
+- Redis result storage: 128 MiB dataset with approximate LRU eviction and seven-day
   expiry. Local fallback: 16 MiB encoded bytes, at most 32 entries. Maximum admitted
   response: 16 MiB. Oversized successful results are delivered without admission;
   errors are never cached. Memory hits refresh recency.
@@ -282,3 +282,10 @@ The [loading and refresh behavior](loading-states.md) was implemented on
 2026-09-28 using the existing client cache. The Redis implementation preserves
 this UI while adding server caching, worker execution and revision polling.
 See [verification](validation.md) for implementation evidence.
+
+## End-to-end loading follow-up
+
+The [production loading amendment](load-performance.md) removes unnecessary
+report dependencies, splits optional Insights aggregation, compresses responses
+and extends revision-checked retention. The full report API remains the default;
+`insights=0` requests the same dashboard fields without Insights.

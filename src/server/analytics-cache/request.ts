@@ -1,3 +1,4 @@
+import { includeReportInsights } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { normalize } from '../importer';
@@ -51,6 +52,8 @@ export function calculationFor(url: URL): Calculation | null {
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),
   );
+  if (kind === '/api/report' && !includeReportInsights(url.searchParams))
+    params.set('insights', '0');
   if (kind === '/api/entity') {
     const entity = url.searchParams.get('kind') || '';
     if (!['track', 'artist', 'album'].includes(entity))

@@ -1,4 +1,4 @@
-import { resolve, sep } from 'node:path';
+import { createStaticHandler } from './static';
 import { chmodSync } from 'node:fs';
 import { openDatabase } from './database';
 import { createApp } from './http';
@@ -85,7 +85,7 @@ if (args[0] === '--import-catalog') {
     exports,
     videos,
   });
-  const staticRoot = resolve('dist');
+  const staticFiles = createStaticHandler('dist');
   const server = Bun.serve({
     port,
     hostname,
@@ -93,27 +93,7 @@ if (args[0] === '--import-catalog') {
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname.startsWith('/api/')) return app.handle(req);
-      if (req.method !== 'GET' && req.method !== 'HEAD')
-        return new Response('Method not allowed', { status: 405 });
-      let path: string;
-      try {
-        path = resolve(staticRoot, '.' + decodeURIComponent(url.pathname));
-      } catch {
-        return new Response('Bad path', { status: 400 });
-      }
-      if (path !== staticRoot && !path.startsWith(staticRoot + sep))
-        return new Response('Not found', { status: 404 });
-      if (path !== staticRoot && (await Bun.file(path).exists()))
-        return new Response(Bun.file(path), {
-          headers: { 'X-Content-Type-Options': 'nosniff' },
-        });
-      const index = Bun.file(resolve(staticRoot, 'index.html'));
-      return (await index.exists())
-        ? new Response(index)
-        : new Response(
-            'Start Vite on port 5173 for development, or run bun run build.',
-            { status: 503 },
-          );
+      return staticFiles.handle(req);
     },
   });
   const stop = app.spotify.start();
@@ -129,6 +109,7 @@ if (args[0] === '--import-catalog') {
       clearInterval(metadataTimer);
       server.stop(true);
       app.close();
+      staticFiles.close();
       await importJobs.close();
       await exports.close();
       await videos.close();

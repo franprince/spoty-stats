@@ -1,3 +1,4 @@
+import { acceptsGzip, createGzipCache } from '../compression';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
@@ -42,6 +43,7 @@ export function createAnalyticsService(
   } = {},
 ) {
   const instance = randomUUID();
+  const compressed = createGzipCache();
   const now = options.now ?? Date.now;
   const store = options.store ?? createResultStore({ url: options.redisUrl });
   const worker =
@@ -281,6 +283,14 @@ export function createAnalyticsService(
       const metrics = byKind[request.kind];
       metrics.requests++;
       const result = await join(request, req.signal);
+      const gzip =
+        result.status === 200 && acceptsGzip(req.headers.get('Accept-Encoding'))
+          ? await compressed.get(
+              key(request, result.stamp, result.day),
+              result.bytes,
+            )
+          : undefined;
+      // Compression can also overlap a mutation; check after every awaited step.
       // Each waiter has its own final linearization point, including late joiners.
       if (!sameStamp(result.stamp, readStamp(db), request.catalog))
         throw new AnalyticsError(
@@ -291,10 +301,12 @@ export function createAnalyticsService(
         metrics.max_response_bytes,
         result.bytes.byteLength,
       );
-      return new Response(result.bytes as Uint8Array<ArrayBuffer>, {
+      return new Response((gzip ?? result.bytes) as Uint8Array<ArrayBuffer>, {
         status: result.status,
         headers: {
           'Content-Type': 'application/json',
+          Vary: 'Accept-Encoding',
+          ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'X-Analytics-Revision': String(result.stamp.revision),
@@ -315,6 +327,7 @@ export function createAnalyticsService(
     },
     close() {
       closed = true;
+      compressed.close();
       for (const flight of flights.values()) flight.controller.abort();
       worker?.close();
       store.close();

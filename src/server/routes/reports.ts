@@ -1,3 +1,4 @@
+import { includeReportInsights } from '../analytics/filters';
 import type { CatalogKind, TrackGroupSet } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import type { createCatalog } from '../catalog';
@@ -21,7 +22,10 @@ export function routeReports(
   const { analytics, catalog, artists, trackGroups, decorateGroup } = services;
   const path = url.pathname;
   if (path === '/api/report' && req.method === 'GET') {
-    const report = analytics.report(parseFilters(url.searchParams));
+    const filters = parseFilters(url.searchParams);
+    const report = includeReportInsights(url.searchParams)
+      ? analytics.report(filters)
+      : analytics.dashboard(filters);
     return json({
       ...report,
       tracks: catalog.decorate('track', report.tracks),

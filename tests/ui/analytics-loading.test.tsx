@@ -35,6 +35,10 @@ vi.mock('../../src/components/Overview', () => ({
   },
 }));
 
+vi.mock('../../src/components/Insights', () => ({
+  Insights: () => <h2>Insights loaded</h2>,
+}));
+
 const clients: QueryClient[] = [];
 afterEach(() => {
   cleanup();
@@ -281,4 +285,73 @@ it('keeps the selected coverage day during refresh and does not show an unloaded
   );
   expect(screen.queryByTitle('2026-01-01: 3 records')).not.toBeInTheDocument();
   expect(screen.queryByTitle('2025-01-01: 0 records')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['stories', '/api/listening-stories'],
+  ['activity', '/api/history'],
+])(
+  'starts %s without requesting or waiting for the dashboard',
+  async (tab, endpoint) => {
+    history.replaceState(null, '', '/?tab=' + tab);
+    const calls: string[] = [];
+    const pending = deferred();
+    mount((url) => {
+      calls.push(url);
+      return pending.promise;
+    });
+    await waitFor(
+      () => expect(calls.some((url) => url.startsWith(endpoint))).toBe(true),
+      { timeout: 3000 },
+    );
+    expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+    expect(
+      screen.queryByText('Calculating your listening statistics…'),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Overview', exact: true }),
+    );
+    await waitFor(() =>
+      expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
+    );
+  },
+);
+
+it('does not calculate a dashboard while managing data', async () => {
+  history.replaceState(null, '', '/?tab=data');
+  const calls: string[] = [];
+  const pending = deferred();
+  mount((url) => {
+    calls.push(url);
+    return pending.promise;
+  });
+  await screen.findByRole('heading', { name: 'Your listening archive' });
+  await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+});
+
+it('calculates insights only when opened and reuses the overview on return', async () => {
+  const calls: string[] = [];
+  mount(async (url) => {
+    calls.push(url);
+    return json({ ...report(), insights: {} });
+  });
+  await screen.findByRole('heading', { name: '10 recorded events' });
+  expect(new URL(calls[0], 'http://local').searchParams.get('insights')).toBe(
+    '0',
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Insights', exact: true }),
+  );
+  await screen.findByRole('heading', { name: 'Insights loaded' });
+  const reports = calls.filter((url) => url.startsWith('/api/report'));
+  expect(reports).toHaveLength(2);
+  expect(
+    new URL(reports[1], 'http://local').searchParams.get('insights'),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Overview', exact: true }),
+  );
+  await screen.findByRole('heading', { name: '10 recorded events' });
+  expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(2);
 });

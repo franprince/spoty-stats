@@ -576,3 +576,82 @@ for (const file of [false, true]) {
     }
   });
 }
+
+test('timezone aliases share one calculation and response', async () => {
+  const { db } = database();
+  importHistory(db, 'alias.json', [row(0)]);
+  const cache = service(db);
+  const long = await get(
+    cache,
+    '/api/report?timezone=America/Argentina/Buenos_Aires',
+  );
+  const short = await get(cache, '/api/report?timezone=America/Buenos_Aires');
+  expect(short.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await short.text()).toBe(await long.text());
+  expect(cache.stats.computations).toBe(1);
+});
+
+test('compressed analytics retain private headers, raw byte accounting and revision invalidation', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  const { db } = database();
+  importHistory(
+    db,
+    'compression.json',
+    Array.from({ length: 30 }, (_, i) => row(i)),
+  );
+  const cache = service(db);
+  const plain = await get(cache);
+  const raw = await plain.text();
+  const url = new URL('/api/report', base);
+  const compressed = () =>
+    cache
+      .handle(new Request(url, { headers: { 'Accept-Encoding': 'gzip' } }), url)
+      .then((r) => r!);
+  const response = await compressed();
+  expect(response.headers.get('Content-Encoding')).toBe('gzip');
+  expect(response.headers.get('Vary')).toBe('Accept-Encoding');
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(response.headers.get('X-Analytics-Bytes')).toBe(
+    String(new TextEncoder().encode(raw).length),
+  );
+  expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(gunzipSync(await response.bytes()).toString()).toBe(raw);
+  importHistory(db, 'new-compression.json', [row(31)]);
+  const changed = await compressed();
+  expect(changed.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(
+    JSON.parse(gunzipSync(await changed.bytes()).toString()).summary.events,
+  ).toBe(31);
+  expect((await get(cache)).headers.get('Content-Encoding')).toBeNull();
+});
+
+test('dashboard results omit insights, match the full report and cache each view separately', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'dashboard.json',
+    Array.from({ length: 30 }, (_, i) => row(i)),
+  );
+  const cache = service(db);
+  const dashboard = await (await get(cache, '/api/report?insights=0')).json();
+  expect(dashboard.insights).toBeUndefined();
+  const full = await (await get(cache)).json();
+  expect(full.insights.totals.events).toBe(30);
+  const expected = { ...full };
+  delete expected.insights;
+  expect(dashboard).toEqual(expected);
+  expect(
+    (await get(cache, '/api/report?insights=1')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+  expect(
+    (await get(cache, '/api/report?insights=0')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+  expect(cache.stats.computations).toBe(2);
+  await expect(get(cache, '/api/report?insights=maybe')).rejects.toThrow(
+    'Invalid report insights option',
+  );
+});

@@ -18,7 +18,7 @@ import {
   Clapperboard,
 } from 'lucide-react';
 import { api, ApiError } from './api';
-import type { Filters, Report } from './shared/types';
+import type { DashboardReport, Filters, Report } from './shared/types';
 import { Rankings } from './components/Rankings';
 import { Activity } from './components/Activity';
 import { Archive } from './components/Archive';
@@ -89,10 +89,15 @@ export default function App() {
   const customValid =
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
+  const needsReport = ['overview', 'insights', 'explore', 'rankings'].includes(
+    tab,
+  );
+  const reportQuery = tab === 'insights' ? query : query + '&insights=0';
   const report = useQuery({
-    queryKey: ['report', query],
-    queryFn: ({ signal }) => api<Report>('/api/report?' + query, { signal }),
-    enabled: !!session.data?.authenticated && customValid,
+    queryKey: ['report', reportQuery],
+    queryFn: ({ signal }) =>
+      api<DashboardReport | Report>('/api/report?' + reportQuery, { signal }),
+    enabled: !!session.data?.authenticated && customValid && needsReport,
     retry: (failures, error) => {
       if (error instanceof ApiError) {
         if ([502, 503, 504].includes(error.status)) return failures < 5;
@@ -160,7 +165,7 @@ export default function App() {
     { id: 'activity', label: 'Activity', icon: History },
     { id: 'data', label: 'Your data', icon: Database },
   ];
-  const c = report.data?.coverage;
+  const c = needsReport ? report.data?.coverage : undefined;
   const visualPage = tab === 'overview' || tab === 'stories';
   return (
     <div className={'app-shell' + (visualPage ? ' visual-page' : '')}>
@@ -349,7 +354,7 @@ export default function App() {
                   ? 'The report is taking longer than expected. Retrying the same selection…'
                   : undefined
               }
-              enabled={customValid}
+              enabled={customValid && needsReport}
               layout={
                 tab === 'stories'
                   ? 'story'
@@ -358,20 +363,25 @@ export default function App() {
                     : 'dashboard'
               }
             />
-            {report.data &&
+            {customValid && tab === 'stories' && (
+              <Suspense
+                fallback={
+                  <AnalyticsSkeleton
+                    label="Loading your music stories…"
+                    layout="story"
+                  />
+                }
+              >
+                <ListeningStories active query={query} />
+              </Suspense>
+            )}
+            {customValid && tab === 'activity' && (
+              <Activity key={query} query={query} timezone={filters.timezone} />
+            )}
+            {needsReport &&
+              report.data &&
               customValid &&
-              (tab === 'stories' ? (
-                <Suspense
-                  fallback={
-                    <AnalyticsSkeleton
-                      label="Loading your music stories…"
-                      layout="story"
-                    />
-                  }
-                >
-                  <ListeningStories active query={query} />
-                </Suspense>
-              ) : tab === 'explore' ? (
+              (tab === 'explore' ? (
                 <Suspense
                   fallback={<AnalyticsSkeleton label="Loading exploration…" />}
                 >
@@ -407,7 +417,7 @@ export default function App() {
                     navigate={navigate}
                   />
                 </Suspense>
-              ) : tab === 'insights' ? (
+              ) : tab === 'insights' && 'insights' in report.data ? (
                 <Suspense
                   fallback={
                     <AnalyticsSkeleton
@@ -420,13 +430,7 @@ export default function App() {
                 </Suspense>
               ) : tab === 'rankings' ? (
                 <Rankings report={report.data} query={query} />
-              ) : (
-                <Activity
-                  key={query}
-                  query={query}
-                  timezone={filters.timezone}
-                />
-              ))}
+              ) : null)}
           </>
         )}
         {freshness.isError && (

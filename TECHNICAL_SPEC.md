@@ -29,7 +29,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 
 The default path is `data/listening.db`. Legacy databases are never migrated in place. The schema deliberately has no timestamp-only primary key or five-minute deduplication rule. No statistic depends on a successful metadata request.
 
-`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Album responses also expose optional `album_artwork` with an image and source track ID, separate from catalog identity. The catalog-revision-scoped lookup chooses the cover supported by the most saved tracks with exact normalized album/artist names, breaking ties by image URL. Unique album matches restrict candidates to that album ID; saved album images take precedence, hidden album artwork is excluded, and track-specific overrides never propagate to the album. Unmatched fallback images render without an edition link. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. Complete portable backups now use version 7 and carry life chapters; versions 2 through 6 remain readable. Selective backups remain version 6 and omit chapter notes. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
+`catalog` stores selected display metadata by kind and Spotify ID, with field provenance, artist references and separate manual artwork overrides. Its independent `catalog_revision` refreshes display lookups without invalidating or changing listening reports. HTTP responses attach catalog data after analytics. Album responses also expose optional `album_artwork` with an image and source track ID, separate from catalog identity. The catalog-revision-scoped lookup chooses the cover supported by the most saved tracks with exact normalized album/artist names, breaking ties by image URL. Unique album matches restrict candidates to that album ID; saved album images take precedence, hidden album artwork is excluded, and track-specific overrides never propagate to the album. Unmatched fallback images render without an edition link. Catalog recovery only selects track/artist fields from the legacy source and never copies authentication or account data. Complete and selective portable backups use version 9 and retain applicable listening exclusions; versions 2 through 8 remain readable. Complete backups include life chapters; selective backups omit chapter notes. `metadata_jobs` and operational state persist queue progress and budgets locally but are excluded from portable backups.
 
 ## APIs
 
@@ -53,3 +53,30 @@ retry states without replacing retained same-query data. `analytics-queries.ts`
 centralizes dependent query invalidation for completed imports and report revision
 changes. Coverage keys follow timezone/year rather than archive revision, and
 Stories retain workspace state while preserving valid positions on timeline resize.
+
+
+## Listening exclusions
+
+`listening_exclusions` stores validated rule JSON keyed by a deterministic digest of
+kind and sorted captured member identities, with at most 10,000 rules and 1,000
+members per rule. Music matching uses exact source track
+identities or normalized recorded artist names, never catalog guesses or substrings.
+Group members are captured at exclusion time and survive regrouping independently.
+
+GET/POST/DELETE `/api/exclusions` share archive authentication, origin protection and
+import mutation coordination. Actual rule changes bump the analytical revision in
+the same transaction. All analytical event selectors apply the shared matcher.
+Neighbor intervals retain raw timing anchors; Insights keeps excluded positions as
+barriers without using them for first-listen or rediscovery baselines. Raw archive
+coverage and exported observations remain unchanged.
+
+Full version 9 backups contain all rules; selective backups contain complete rules
+intersecting selected raw music observations. Restore validates and merges rules
+transactionally; older backups default to no imported exclusions. A new video
+export rejects a preview whose exclusions have changed since it was prepared;
+already generated artifacts remain frozen snapshots.
+
+The detail Exclude action closes the removed entity, cancels pre-change queries
+and invalidates analytical data so late responses cannot restore excluded results.
+The searchable Exclusions panel under Your data supports removal, retry, loading
+and empty states; overlapping rules are explicit.

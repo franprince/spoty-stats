@@ -19,3 +19,9 @@ export function refreshDependentAnalytics(client: QueryClient) {
       dependentAnalyticsKeys.some((key) => query.queryKey[0] === key),
   });
 }
+
+/** Ignore late responses computed before a global exclusion preference changed. */
+export async function refreshAfterExclusion(client: QueryClient) {
+  await client.cancelQueries();
+  await client.invalidateQueries();
+}

@@ -290,7 +290,7 @@ test('version 7 backups preserve grouping and raw data; old backups work; confli
   const groups = createTrackGroups(db);
   groups.join(selection(groups));
   const backup = exportBackup(db);
-  expect(backup.version).toBe(8);
+  expect(backup.version).toBe(9);
   const restored = memory();
   importHistory(restored, 'backup.json', backup);
   expect(exportTrackGroups(restored)).toEqual(backup.track_groups);

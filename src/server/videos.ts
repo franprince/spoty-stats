@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { SoundtrackPreview, SoundtrackJob } from '../shared/soundtrack';
+import { listExclusions } from './exclusions';
 import { buildSoundtrack } from './soundtrack';
 
 const lifetime = 60 * 60 * 1000;
@@ -131,7 +132,10 @@ export async function createVideos(
   await chmod(directory, 0o700);
   for (const file of await readdir(directory))
     if (owned.test(file)) await remove(join(directory, file));
-  const previews = new Map<string, SoundtrackPreview>();
+  const previews = new Map<
+    string,
+    { preview: SoundtrackPreview; exclusions: string }
+  >();
   const jobs = new Map<
     string,
     {
@@ -152,7 +156,8 @@ export async function createVideos(
   }
   async function sweep() {
     for (const [id, preview] of previews)
-      if (Date.parse(preview.expires_at) <= Date.now()) previews.delete(id);
+      if (Date.parse(preview.preview.expires_at) <= Date.now())
+        previews.delete(id);
     for (const [id, job] of jobs)
       if (
         job.public.status !== 'rendering' &&
@@ -191,7 +196,10 @@ export async function createVideos(
         );
       while (previews.size >= 3) previews.delete(previews.keys().next().value!);
       const result = { id: randomUUID(), expires_at: expires(), data };
-      previews.set(result.id, result);
+      previews.set(result.id, {
+        preview: result,
+        exclusions: JSON.stringify(listExclusions(db)),
+      });
       return result;
     },
     async start(id: unknown): Promise<SoundtrackJob> {
@@ -202,11 +210,17 @@ export async function createVideos(
           'A video is already rendering. Wait or cancel it first.',
           409,
         );
-      const preview = typeof id === 'string' ? previews.get(id) : undefined;
+      const saved = typeof id === 'string' ? previews.get(id) : undefined;
+      const preview = saved?.preview;
       if (!preview || Date.parse(preview.expires_at) <= Date.now())
         throw new VideoError(
           'Preview expired. Update the preview before exporting.',
           410,
+        );
+      if (saved!.exclusions !== JSON.stringify(listExclusions(db)))
+        throw new VideoError(
+          'Exclusions changed. Update the preview before exporting.',
+          409,
         );
       const job = {
         public: {

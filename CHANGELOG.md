@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add reversible song and artist exclusions across listening calculations, with Exclude actions in music details and a searchable review/removal section in Your data. Preserve source history, exact identities, grouped members, timing evidence and portable exclusion rules in version 9 backups.
+
 - Restore representative album covers from saved tracks when multiple Spotify editions leave the album unmatched. Reuse covers in details, rankings and the overview while preserving edition ambiguity, manual artwork overrides and listening statistics.
 
 - Keep same-filter listening results visible during refresh, show accessible skeletons for uncached selections, and retain results with retry after update failures. Preserve Stories controls and refresh Explore/Stories after imports or archive revision changes.

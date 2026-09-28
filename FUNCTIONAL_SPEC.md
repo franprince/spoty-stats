@@ -31,3 +31,12 @@ no matching result is available. Failed updates keep previous results with a ret
 action. Stories retain their controls and valid timeline selections across
 refreshes; new imports and observed archive revisions refresh dependent views.
 See the [loading-state follow-up](specs/2026-09-27-analytics-cache/loading-states.md).
+
+
+Music track and artist details offer **Exclude**. Exclusions apply to past and
+future matching listens across analytical views, Activity and new soundtrack
+videos, while preserving the original archive. Excluding a grouped entry captures
+its current members. **Your data → Exclusions** lists and searches saved rules and
+allows each to be removed. Overlapping rules remain effective until removed.
+Full and selective backups retain applicable exclusions. See the
+[exclusions specification](specs/2026-09-28-listening-exclusions/spec.md).

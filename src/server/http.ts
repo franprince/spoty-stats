@@ -16,6 +16,7 @@ import { createListeningStories } from './listening-stories';
 import { routeListeningStories } from './routes/listening-stories';
 import { createExplore } from './explore';
 import { json } from './routes/response';
+import { routeExclusions } from './routes/exclusions';
 import { routeReports } from './routes/reports';
 import { routeExplore } from './routes/explore';
 import { routeArchive } from './routes/archive';
@@ -211,6 +212,8 @@ export function createApp(db: Database, options: Options) {
           return json(await exports.confirm(match[1]));
         return json({ error: 'Prepared export not found.' }, 404);
       }
+      const exclusionResponse = await routeExclusions(req, url, db);
+      if (exclusionResponse) return exclusionResponse;
       const reportsResponse = routeReports(req, url, {
         analytics,
         catalog,

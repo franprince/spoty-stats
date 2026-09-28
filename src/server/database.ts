@@ -156,6 +156,9 @@ export function openDatabase(
       from_day TEXT NOT NULL, to_day TEXT NOT NULL,
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS listening_exclusions (
+      id TEXT PRIMARY KEY, data_json TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS metadata_jobs (
       job_key TEXT PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL,
       provider TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,

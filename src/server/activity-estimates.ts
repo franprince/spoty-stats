@@ -1,6 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import type { Observation } from '../shared/types';
 
+import { exclusionMatcher, listExclusions } from './exclusions';
+
 type IntervalEvent = Pick<Observation, 'id' | 'timestamp_kind' | 'occurred_at'>;
 type StatisticalEvent = Pick<
   Observation,
@@ -71,7 +73,7 @@ export function skippedMusicEventIds(
   return skipped;
 }
 
-/** Full effective events minus music skips, preserving raw source records unchanged. */
+/** Full effective events minus music skips and owner exclusions; timing anchors stay intact. */
 export function statisticalEvents(db: Database) {
   const events = db
     .query<StatisticalEvent, []>(
@@ -79,5 +81,6 @@ export function statisticalEvents(db: Database) {
     )
     .all();
   const skipped = skippedMusicEventIds(events, buildNeighborIntervals(events));
-  return events.filter((row) => !skipped.has(row.id));
+  const excluded = exclusionMatcher(listExclusions(db));
+  return events.filter((row) => !skipped.has(row.id) && !excluded(row));
 }

@@ -1,0 +1,382 @@
+import { afterEach, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase, readState } from '../../src/server/database';
+import {
+  addExclusion,
+  listExclusions,
+  removeExclusion,
+} from '../../src/server/exclusions';
+import { exportBackup, importHistory } from '../../src/server/importer';
+import {
+  createAnalytics,
+  parseFilters,
+  getCoverage,
+} from '../../src/server/analytics';
+import { createExplore } from '../../src/server/explore';
+import { createListeningStories } from '../../src/server/listening-stories';
+import { createArtists } from '../../src/server/artists';
+import {
+  restoreTrackGroups,
+  createTrackGroups,
+} from '../../src/server/track-groups';
+import { buildSoundtrack, soundtrackBounds } from '../../src/server/soundtrack';
+import { createApp } from '../../src/server/http';
+
+const databases: ReturnType<typeof openDatabase>[] = [];
+const directories: string[] = [];
+const memory = () => {
+  const db = openDatabase(':memory:');
+  databases.push(db);
+  return db;
+};
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+  for (const dir of directories.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+const uri = (letter: string) => 'spotify:track:' + letter.repeat(22);
+const event = (day: string, letter = 'a', artist = 'Alpha', extra = {}) => ({
+  ts: day.includes('T') ? day : day + 'T12:00:00Z',
+  ms_played: 180000,
+  skipped: false,
+  master_metadata_track_name: 'Song ' + letter,
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: uri(letter),
+  ...extra,
+});
+const filters = parseFilters(new URLSearchParams('timezone=UTC&content=music'));
+const video = {
+  period: 'full',
+  timezone: 'UTC',
+  mode: 'cumulative',
+  metric: 'events',
+  top: 5,
+  seconds: 15,
+  theme: 'light',
+  title: 'Music',
+  from: '',
+  to: '',
+};
+
+test('artist exclusions invalidate every analytical surface and removal restores raw-preserved history', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2025-01-01'),
+    event('2025-01-02'),
+    event('2025-01-03'),
+    event('2025-06-01', 'b', 'Beta'),
+    event('2025-06-02', 'b', 'Beta'),
+  ]);
+  const analytics = createAnalytics(db),
+    explore = createExplore(db, analytics);
+  const stories = createListeningStories(db, analytics);
+  const before = exportBackup(db);
+  expect(analytics.report(filters).summary.events).toBe(5);
+  expect(
+    stories(filters).months.reduce((n, month) => n + month.events, 0),
+  ).toBe(5);
+  const rule = addExclusion(db, { kind: 'artist', key: 'alpha' });
+  const report = analytics.report(filters);
+  expect(report.summary).toMatchObject({
+    events: 2,
+    measured_ms: 360000,
+    unique_artists: 1,
+  });
+  expect(report.tracks.map((r) => r.key)).toEqual([uri('b')]);
+  expect(report.artists.map((r) => r.name)).toEqual(['Beta']);
+  expect(report.albums[0].count).toBe(2);
+  expect(report.insights.totals.events).toBe(2);
+  expect(report.insights.heatmap.reduce((n, cell) => n + cell.count, 0)).toBe(
+    2,
+  );
+  expect(analytics.history(filters, 0, 50).total).toBe(2);
+  expect(analytics.details(filters, 'artist', 'alpha')).toBeNull();
+  expect(
+    explore.compare(
+      filters,
+      '2025-01-01',
+      '2025-01-31',
+      '2025-06-01',
+      '2025-06-30',
+    ).earlier.events,
+  ).toBe(0);
+  expect(explore.rediscovery(filters).items).toEqual([]);
+  expect(
+    explore.journeys(filters, 'alpha').choices.map((choice) => choice.key),
+  ).toEqual(['beta']);
+  expect(
+    explore.coverage('UTC', 2025).days.reduce((n, day) => n + day.total, 0),
+  ).toBe(2);
+  expect(explore.context(filters).eligible).toBe(2);
+  expect(
+    stories(filters).months.reduce((n, month) => n + month.events, 0),
+  ).toBe(2);
+  expect(stories(filters).origins.artists.map((a) => a.name)).toEqual(['Beta']);
+  expect(buildSoundtrack(db, video).events).toBe(2);
+  expect(soundtrackBounds(db, 'UTC').from).toBe('2025-06-01');
+  expect(getCoverage(db).observations).toBe(5);
+  const after = exportBackup(db);
+  for (const key of [
+    'observations',
+    'source_records',
+    'imports',
+    'catalog',
+  ] as const)
+    expect(after[key]).toEqual(before[key]);
+  removeExclusion(db, { id: rule.id });
+  expect(analytics.report(filters).summary.events).toBe(5);
+  expect(
+    stories(filters).months.reduce((n, month) => n + month.events, 0),
+  ).toBe(5);
+});
+
+test('track exclusions retain other songs, exact name-only identities and non-music isolation', () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [
+    event('2026-01-01'),
+    event('2026-01-02', 'b'),
+  ]);
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-02-01 12:00',
+      trackName: 'Song a',
+      artistName: 'Alpha',
+      msPlayed: 180000,
+    },
+  ]);
+  importHistory(db, 'podcast.json', [
+    {
+      ts: '2026-02-02T12:00:00Z',
+      ms_played: 180000,
+      episode_name: 'Song a',
+      episode_show_name: 'Alpha',
+      spotify_episode_uri: 'spotify:episode:' + 'p'.repeat(22),
+    },
+  ]);
+  const analytics = createAnalytics(db);
+  addExclusion(db, { kind: 'track', key: uri('a') });
+  expect(analytics.report(filters).summary.events).toBe(2);
+  expect(
+    analytics
+      .report(filters)
+      .tracks.some((r) => r.key === 'local:music:alpha:song a'),
+  ).toBe(true);
+  addExclusion(db, { kind: 'track', key: 'local:music:alpha:song a' });
+  expect(analytics.report(filters).tracks.map((r) => r.key)).toEqual([
+    uri('b'),
+  ]);
+  addExclusion(db, { kind: 'artist', key: 'alpha' });
+  expect(analytics.report({ ...filters, content: 'all' }).summary.events).toBe(
+    1,
+  );
+  expect(analytics.report({ ...filters, content: 'all' }).tracks[0].name).toBe(
+    'Song a',
+  );
+});
+
+test('overlapping rules, exact artist names, future imports and no-op mutations are stable', () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [
+    event('2026-01-01'),
+    event('2026-01-02', 'b', 'Alpha & Beta'),
+  ]);
+  const track = addExclusion(db, { kind: 'track', key: uri('a') });
+  const revision = readState(db, 'revision');
+  expect(addExclusion(db, { kind: 'track', key: uri('a') })).toEqual(track);
+  expect(readState(db, 'revision')).toBe(revision);
+  const artist = addExclusion(db, { kind: 'artist', key: 'alpha' });
+  removeExclusion(db, { id: track.id });
+  const afterRemove = readState(db, 'revision');
+  removeExclusion(db, { id: track.id });
+  expect(readState(db, 'revision')).toBe(afterRemove);
+  importHistory(db, 'later.json', [event('2026-02-01', 'c', ' ALPHA ')]);
+  const analytics = createAnalytics(db);
+  expect(analytics.report(filters).artists.map((r) => r.name)).toEqual([
+    'Alpha & Beta',
+  ]);
+  removeExclusion(db, { id: artist.id });
+  expect(analytics.report(filters).summary.events).toBe(3);
+});
+
+test('excluded timing anchors do not inflate intervals or fabricate adjacent/repeated plays', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2026-01-01T12:00:00Z'),
+    event('2026-01-01T12:03:00Z', 'b', 'Beta'),
+    event('2026-01-01T12:06:00Z'),
+    event('2026-01-01T12:09:00Z', 'c', 'Gamma'),
+  ]);
+  const analytics = createAnalytics(db);
+  addExclusion(db, { kind: 'track', key: uri('b') });
+  const report = analytics.report(filters);
+  expect(report.insights.repeat_runs).toEqual([]);
+  expect(report.insights.connected_transitions).toBe(1);
+  expect(report.insights.patterns.boomerangs).toEqual([]);
+  const items = analytics.history(filters, 0, 50).items;
+  expect(
+    items.find((row) => row.occurred_at === Date.parse('2026-01-01T12:06:00Z'))
+      ?.neighbor_interval_ms,
+  ).toBe(180000);
+});
+
+test('excluded tracks do not establish an artist first-listen baseline', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2025-01-01'),
+    event('2026-01-01', 'b'),
+  ]);
+  addExclusion(db, { kind: 'track', key: uri('a') });
+  const report = createAnalytics(db).report({
+    ...filters,
+    range: 'custom',
+    from: '2026-01-01',
+    to: '2026-01-31',
+  });
+  expect(report.summary.first_observed_artists).toBe(1);
+  expect(report.insights.months[0].first_observed_artists).toBe(1);
+});
+
+test('group exclusions capture current members and remain reversible after ungrouping', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2026-01-01'),
+    event('2026-01-02', 'b'),
+    event('2026-01-03', 'c', 'Alias'),
+  ]);
+  restoreTrackGroups(db, [
+    {
+      key: uri('a'),
+      members: [uri('a'), uri('b')],
+      joined_at: new Date().toISOString(),
+    },
+  ]);
+  const track = addExclusion(db, { kind: 'track', key: uri('b') });
+  expect(track.members).toEqual([uri('a'), uri('b')]);
+  const groups = createTrackGroups(db);
+  groups.undo({ key: uri('a'), revision: groups.review().revision });
+  expect(createAnalytics(db).report(filters).summary.events).toBe(1);
+  removeExclusion(db, { id: track.id });
+  const artists = createArtists(db);
+  const group = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'Combined',
+    members: ['alpha', 'alias'],
+  });
+  const artist = addExclusion(db, { kind: 'artist', key: group.key });
+  expect(artist.members).toEqual(['alias', 'alpha']);
+  artists.undo({
+    key: group.key,
+    revision: artists.configuration(group.key).revision,
+  });
+  expect(createAnalytics(db).report(filters).summary.events).toBe(0);
+  removeExclusion(db, { id: artist.id });
+  expect(createAnalytics(db).report(filters).summary.events).toBe(3);
+});
+
+test('backups round-trip exclusions, accept older versions and roll back malformed rules', () => {
+  const source = memory();
+  importHistory(source, 'history.json', [event('2026-01-01')]);
+  addExclusion(source, { kind: 'track', key: uri('a') });
+  const backup = exportBackup(source);
+  expect(backup.version).toBe(9);
+  const target = memory();
+  expect(importHistory(target, 'backup.json', backup).already_imported).toBe(
+    false,
+  );
+  expect(listExclusions(target)).toEqual(backup.exclusions);
+  expect(createAnalytics(target).report(filters).summary.events).toBe(0);
+  expect(exportBackup(target).observations).toEqual(backup.observations);
+  expect(importHistory(target, 'again.json', backup).already_imported).toBe(
+    true,
+  );
+  const older = memory();
+  const { exclusions: _rules, ...old } = backup;
+  void _rules;
+  importHistory(older, 'v8.json', { ...old, version: 8 });
+  expect(listExclusions(older)).toEqual([]);
+  expect(createAnalytics(older).report(filters).summary.events).toBe(1);
+  const broken = memory();
+  expect(() =>
+    importHistory(broken, 'broken.json', {
+      ...backup,
+      exclusions: [
+        { ...backup.exclusions[0], members: ['spotify:episode:wrong'] },
+      ],
+    }),
+  ).toThrow();
+  expect(getCoverage(broken).observations).toBe(0);
+  expect(listExclusions(broken)).toEqual([]);
+  expect(() =>
+    importHistory(broken, 'missing.json', { ...old, version: 9 }),
+  ).toThrow();
+});
+
+test('exclusions survive a database reopen', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spoty-exclusions-'));
+  directories.push(dir);
+  const path = join(dir, 'archive.db');
+  const db = openDatabase(path);
+  try {
+    importHistory(db, 'history.json', [event('2026-01-01')]);
+    addExclusion(db, { kind: 'artist', key: 'alpha' });
+  } finally {
+    db.close();
+  }
+  const reopened = openDatabase(path);
+  databases.push(reopened);
+  expect(listExclusions(reopened)).toHaveLength(1);
+  expect(createAnalytics(reopened).report(filters).summary.events).toBe(0);
+});
+
+test('exclusion routes enforce authentication, origin and input validation', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [event('2026-01-01')]);
+  const base = 'http://127.0.0.1:3005';
+  const app = createApp(db, { publicUrl: base });
+  const locked = createApp(db, { publicUrl: base, password: 'secret' });
+  const request = (method: string, body?: unknown, origin = base) =>
+    new Request(base + '/api/exclusions', {
+      method,
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  expect((await locked.handle(request('GET'))).status).toBe(401);
+  expect(
+    (await locked.handle(request('POST', { kind: 'artist', key: 'alpha' })))
+      .status,
+  ).toBe(401);
+  expect(
+    (
+      await app.handle(
+        request('POST', { kind: 'artist', key: 'alpha' }, 'https://evil.test'),
+      )
+    ).status,
+  ).toBe(403);
+  for (const input of [
+    null,
+    {},
+    { kind: ['artist'], key: 'alpha' },
+    { kind: 'album', key: 'alpha:album' },
+    { kind: 'artist', key: 'missing' },
+  ])
+    expect((await app.handle(request('POST', input))).status).toBe(400);
+  const response = await app.handle(
+    request('POST', { kind: 'track', key: uri('a') }),
+  );
+  expect(response.status).toBe(200);
+  const rule = await response.json();
+  expect(
+    (await (await app.handle(request('GET'))).json()).exclusions,
+  ).toHaveLength(1);
+  expect((await app.handle(request('DELETE', { id: 'bad' }))).status).toBe(400);
+  expect((await app.handle(request('DELETE', { id: rule.id }))).status).toBe(
+    200,
+  );
+  expect((await (await app.handle(request('GET'))).json()).exclusions).toEqual(
+    [],
+  );
+});

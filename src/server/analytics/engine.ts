@@ -7,6 +7,7 @@ import type {
   CatalogKind,
   EntityDetails,
 } from '../../shared/types';
+import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
 import { normalize } from '../importer';
 import { trackKey } from '../insights';
@@ -26,6 +27,9 @@ export function createAnalytics(db: Database) {
   let lastRevision = -1;
   let all: Observation[] = [];
   let statisticalAll: Observation[] = [];
+  let insightArchive: Observation[] = [];
+  let includedAll: Observation[] = [];
+  let excludedIds = new Set<string>();
   let neighborIntervals = new Map<string, number>();
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
@@ -49,7 +53,13 @@ export function createAnalytics(db: Database) {
         .all();
       neighborIntervals = buildNeighborIntervals(all);
       const skipped = skippedMusicEventIds(all, neighborIntervals);
-      statisticalAll = all.filter((row) => !skipped.has(row.id));
+      const excluded = exclusionMatcher(listExclusions(db));
+      excludedIds = new Set(all.filter(excluded).map((row) => row.id));
+      includedAll = all.filter((row) => !excludedIds.has(row.id));
+      insightArchive = all.filter(
+        (row) => !skipped.has(row.id) || excludedIds.has(row.id),
+      );
+      statisticalAll = insightArchive.filter((row) => !excludedIds.has(row.id));
       archiveCoverage = getCoverage(db);
     }
     const local = calendar(filters.timezone);
@@ -93,6 +103,8 @@ export function createAnalytics(db: Database) {
       filters,
       coverage,
       statisticalAll,
+      insightArchive,
+      excludedIds,
       contentRows,
       rows,
       local,
@@ -113,7 +125,7 @@ export function createAnalytics(db: Database) {
       return {
         rows: selected.rows,
         statisticalAll,
-        all,
+        all: includedAll,
         keyForTrack,
         resolveArtist,
         local: calendar(filters.timezone),

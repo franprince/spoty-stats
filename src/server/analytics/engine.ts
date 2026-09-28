@@ -34,11 +34,11 @@ export function createAnalytics(db: Database, clock = Date.now) {
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
     if (!local) {
-      // Report calculations revisit every archive row across selection, report,
-      // and insight passes. Keep enough 15-minute buckets for a large archive
-      // so those passes reuse timezone conversions instead of repeatedly
-      // invoking Intl.DateTimeFormat after the cache has churned.
-      local = calendar(timezone, 200000);
+      // Report calculations revisit archive rows across selection, report,
+      // and insight passes. A bucket per archive row is a safe upper bound on
+      // distinct conversions, so retain the full snapshot's dates and avoid
+      // re-running Intl.DateTimeFormat after the cache churns on older rows.
+      local = calendar(timezone, Math.max(32000, all.length));
       calendars.set(timezone, local, 1);
     }
     return local;
@@ -60,6 +60,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const revision = Number(readState(db, 'revision'));
     if (lastRevision !== revision) {
       cache.clear();
+      calendars.clear();
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
       // Share one observation snapshot across filter caches, rather than duplicating

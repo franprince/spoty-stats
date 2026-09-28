@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Restore visual Explore pages with saved artwork, artist overlap, and links into discovery journeys. Preserve Stories playback and loading feedback, refresh artwork through catalog-aware caches, and support artist links beyond the first 100 journey choices.
+
 - Add optional private Redis caching for analytical responses, bounded worker execution and memory fallback, and revision-driven browser freshness. Include Docker/Dokploy deployment and rollback instructions plus real Redis outage/recovery tests.
 
 - Add reversible song and artist exclusions across listening calculations, with Exclude actions in music details and a searchable review/removal section in Your data. Preserve source history, exact identities, grouped members, timing evidence and portable exclusion rules in version 9 backups.

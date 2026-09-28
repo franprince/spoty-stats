@@ -7,6 +7,7 @@ import { createTrackGroups } from '../track-groups';
 import { createExplore } from '../explore';
 import { createListeningStories } from '../listening-stories';
 import { routeReports } from '../routes/reports';
+import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
 import { readStamp, type Calculation, type Stamp } from './request';
 
@@ -63,37 +64,18 @@ export function createCalculator(db: Database) {
     const clock = request.clock && current.analytics.dependsOnClock(filters);
     const response = routeReports(new Request(url), url, current);
     if (response) return { response, stamp, clock };
-    const get = (name: string) => url.searchParams.get(name) || '';
-    const explore = current.explore;
+    const exploreResponse = routeExploreReports(
+      new Request(url),
+      url,
+      current.explore,
+      current.catalog,
+      current.artists,
+    );
+    if (exploreResponse) return { response: exploreResponse, stamp, clock };
     let body: unknown;
     switch (request.kind) {
       case '/api/listening-stories':
         body = current.stories(filters);
-        break;
-      case '/api/explore/compare':
-        body = explore.compare(
-          filters,
-          get('earlier_from'),
-          get('earlier_to'),
-          get('later_from'),
-          get('later_to'),
-        );
-        break;
-      case '/api/explore/rediscovery':
-        body = explore.rediscovery(filters);
-        break;
-      case '/api/explore/coverage':
-        body = explore.coverage(filters.timezone, Number(get('year')));
-        break;
-      case '/api/explore/journeys':
-        body = explore.journeys(
-          filters,
-          get('key') || undefined,
-          get('search'),
-        );
-        break;
-      case '/api/explore/context':
-        body = explore.context(filters);
         break;
       default:
         throw new Error('Unknown analytical calculation.');

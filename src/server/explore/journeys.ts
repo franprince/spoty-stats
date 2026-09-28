@@ -1,13 +1,19 @@
 import type { Filters, Observation } from '../../shared/types';
-import type { Journey } from '../../shared/explore';
+import type { Journey, JourneyChoice } from '../../shared/explore';
 import { daysBetween, type Analytics } from './shared';
+
+type ArtistEvents = {
+  name: string;
+  rows: Observation[];
+  music_artist: boolean;
+};
 
 export function createJourneys(analytics: Analytics) {
   let cached:
     | {
         source: Observation[];
         content: string;
-        groups: Map<string, { name: string; rows: Observation[] }>;
+        groups: Map<string, ArtistEvents>;
       }
     | undefined;
   return (
@@ -15,7 +21,7 @@ export function createJourneys(analytics: Analytics) {
     key?: string,
     search = '',
   ): {
-    choices: { key: string; name: string; events: number }[];
+    choices: JourneyChoice[];
     journey: Journey | null;
   } => {
     if (search.length > 100) throw new Error('Artist search is too long.');
@@ -27,13 +33,16 @@ export function createJourneys(analytics: Analytics) {
     const reuse =
       cached?.source === data.statisticalAll &&
       cached.content === filters.content;
-    const groups = reuse
-      ? cached!.groups
-      : new Map<string, { name: string; rows: Observation[] }>();
+    const groups = reuse ? cached!.groups : new Map<string, ArtistEvents>();
     for (const row of reuse ? [] : rows) {
       const artist = data.resolveArtist(row);
-      const entry = groups.get(artist.key) ?? { name: artist.name, rows: [] };
+      const entry = groups.get(artist.key) ?? {
+        name: artist.name,
+        rows: [],
+        music_artist: row.content_type === 'music',
+      };
       entry.rows.push(row);
+      entry.music_artist &&= row.content_type === 'music';
       groups.set(artist.key, entry);
     }
     if (!reuse)
@@ -56,11 +65,20 @@ export function createJourneys(analytics: Analytics) {
         key: id,
         name: item.name,
         events: item.rows.length,
+        music_artist: item.music_artist,
       }));
-    const selectedKey =
-      key && choices.some((item) => item.key === key) ? key : choices[0]?.key;
+    const selectedKey = key && groups.has(key) ? key : choices[0]?.key;
     const selected = selectedKey ? groups.get(selectedKey) : null;
     if (!selected) return { choices, journey: null };
+    if (!choices.some((item) => item.key === selectedKey)) {
+      choices.unshift({
+        key: selectedKey!,
+        name: selected.name,
+        events: selected.rows.length,
+        music_artist: selected.music_artist,
+      });
+      choices.splice(100);
+    }
     const months = new Map<string, number>();
     const returns: Journey['returns'] = [];
     let previousDay = '';
@@ -78,6 +96,7 @@ export function createJourneys(analytics: Analytics) {
       journey: {
         key: selectedKey!,
         name: selected.name,
+        music_artist: selected.music_artist,
         first_day: first,
         last_day: previousDay,
         events: selected.rows.length,

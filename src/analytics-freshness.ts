@@ -14,7 +14,7 @@ import {
 const analytical = (query: Query) =>
   analyticsQueryNames.some((name) => query.queryKey[0] === name);
 const decorated = (query: Query) =>
-  !String(query.queryKey[0]).startsWith('explore-');
+  !['explore-coverage', 'explore-context'].includes(String(query.queryKey[0]));
 function clockDependent(query: Query, timezone: string) {
   return query.queryKey.some(
     (part) =>

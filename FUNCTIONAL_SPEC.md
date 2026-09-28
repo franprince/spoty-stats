@@ -4,7 +4,7 @@ Spoty Stats is a single-owner local listening archive. The active specification 
 
 The app works without Spotify. Users import original extended or standard streaming-history JSON, inspect coverage and excluded ambiguities, and browse an overview, rankings and activity. Every source row is retained, even when invalid for statistics. Filters never delete records. Measured time, estimated track length and unknown data are distinct.
 
-Explore adds side-by-side era comparisons, private life chapters, a local rediscovery queue with URI export, per-day source coverage, artist journeys and extended-export context. Empty calendar days are unknown rather than proven silence. Chapter notes are stored separately from observations and included only in complete portable backups.
+Explore adds side-by-side era comparisons with artist overlap, private life chapters, a local rediscovery queue with URI export, per-day source coverage, artist journeys and extended-export context. Saved catalog covers and artist portraits appear across Explore; missing artwork is loaded only by an explicit owner action for a known Spotify ID. Comparison and rediscovery artists link to their journeys. Empty calendar days are unknown rather than proven silence. Chapter notes are stored separately from observations and included only in complete portable backups.
 
 The local Python updater can import export files once or watch a folder for changes. It calls the same application importer, preserves source files and duplicate handling, and retries failed updates on later checks. It does not download exports; recent-play collection remains the optional Spotify connection. A periodic systemd one-shot service is available for Linux users via `scripts/systemd` and package scripts.
 

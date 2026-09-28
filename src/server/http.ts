@@ -242,7 +242,14 @@ export function createApp(db: Database, options: Options) {
         listeningStories,
       );
       if (storyResponse) return storyResponse;
-      const exploreResponse = await routeExplore(req, url, db, explore);
+      const exploreResponse = await routeExplore(
+        req,
+        url,
+        db,
+        explore,
+        catalog,
+        artists,
+      );
       if (exploreResponse) return exploreResponse;
       if (path === '/api/track-groups' && req.method === 'GET') {
         const review = trackGroups.review();

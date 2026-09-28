@@ -113,7 +113,7 @@ export function calculationFor(url: URL): Calculation | null {
     kind,
     query: params.toString(),
     timezone: filters.timezone,
-    catalog: !kind.startsWith('/api/explore/'),
+    catalog: !['/api/explore/coverage', '/api/explore/context'].includes(kind),
     clock: params.has('range') && ['28d', '6m'].includes(filters.range),
   };
 }

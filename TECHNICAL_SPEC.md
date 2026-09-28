@@ -19,7 +19,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded for th
 - `src/server/index.ts`: configuration, CLI entry point, static serving and scheduler lifecycle.
 - `src/shared/types.ts`: evidence-aware data contracts.
 - `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/FilterBar.tsx` owns report filter controls.
-- `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts`. `src/components/Explore.tsx` only selects the active section.
+- `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts` and explicit saved-artwork lookup in `ArtworkLookup.tsx`. `src/components/Explore.tsx` selects the active section and carries artist journey navigation between sections.
 - `src/components/insights/` and `src/components/pattern-lab/`: focused pattern panels selected by `Insights.tsx` and `PatternLab.tsx`.
 - `src/components/archive/`: archive data/actions hook and focused panels composed by `Archive.tsx`. Other components cover overview, rankings and searchable activity.
 
@@ -102,3 +102,9 @@ analytical data expires after five minutes and is limited to 32 MiB.
 
 See [Redis deployment](deploy/REDIS.md) for optional Compose files, a pinned
 unprivileged Redis image, ACLs, metrics, outage behavior and rollback.
+
+Explore's synchronous `routeExploreReports` is shared by the HTTP routes and the
+analytics calculator, so saved artwork is resolved inside the same read snapshot
+as the counts. Compare, rediscovery and journey responses include catalog revision
+in their cache identity; coverage and context do not. Browser freshness applies
+the same distinction when catalog revision changes.

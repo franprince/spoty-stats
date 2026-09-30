@@ -12,7 +12,6 @@ import { ArrowUpRight, Play, Disc3, Clock3, ArrowRight } from 'lucide-react';
 import type { CatalogKind, Ranking, DashboardReport } from '../shared/types';
 import { hours, number } from '../api';
 import { Artwork } from './Artwork';
-import { WeeklyFavorites } from './WeeklyFavorites';
 import { EntityDetails } from './EntityDetails';
 import {
   useMotionPreference,
@@ -254,7 +253,7 @@ export function Overview({
       >
         <summary>
           <span>More listening details</span>
-          <small>Hours over time · weekly favorites · archive counts</small>
+          <small>Hours over time · archive counts</small>
         </summary>
         <div className="overview-detail-stats">
           <span>
@@ -340,10 +339,6 @@ export function Overview({
             </ResponsiveContainer>
           )}
         </div>
-        <WeeklyFavorites
-          weeks={report.weekly}
-          timezone={report.filters.timezone}
-        />
       </details>
       {detail && (
         <EntityDetails

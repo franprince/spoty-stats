@@ -24,6 +24,8 @@ Its curiosity cabinet adds selectable artist body clocks against same-content ho
 
 The interface defaults to a white theme with restrained pastel accents and provides a persistent dark-mode switch on both the app and sign-in screen. Overview and rankings highlight real report data and saved artwork; mobile navigation stays at the bottom of the screen. Forms, charts, Insights, archive tools and dialogs share the same themes. See the [UI refresh specification](specs/2026-09-09-ui-refresh/spec.md).
 
+The **On repeat** section collects filtered artist, song and album rankings as separate cards or a combined trio. Each export uses saved artwork, recorded event counts and lavender, lime, peach or sky-blue accents. Missing album data remains explicit. Weekly favorites live here rather than in Overview and retain their daily charts, tied ranks and partial-week labels. PNG downloads are 1080 × 1350 for individual cards and 1080 × 840 for the trio. Narrow screens provide readable trio summaries and horizontally scrollable bottom navigation. See the [On repeat specification](specs/2026-09-29-on-repeat/spec.md).
+
 The owner can review and join duplicate Spotify track IDs in bulk when their recorded artist, title and album names match. Groups are reversible, survive backups and consistently combine track statistics across rankings, details and Insights. Original listening events, IDs, measurements and recorded albums remain intact. Different version names, missing albums and conflicting identities are excluded from suggestions; no automatic joins or metadata lookups occur. See the [track grouping specification](specs/2026-09-09-track-grouping/spec.md).
 
 Analytical views retain same-filter results while updating and show skeletons when

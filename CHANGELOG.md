@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add an On repeat section with separate artist, song and album recap cards, a combined trio, four accent palettes and PNG exports. Move weekly favorites out of Overview, retain current filters and preserve weekly charts, ties and partial-week labels.
+
 - Add optional startup cache warming for the default dashboard, Stories and Insights, with a configured timezone, bounded background scheduling, gzip preparation and authenticated progress diagnostics.
 
 - Speed up page loading: let Stories and Activity load directly, calculate Insights only when opened, gzip large responses and static assets, retain unchanged cache results for seven days, and reuse the Buenos Aires timezone aliases.

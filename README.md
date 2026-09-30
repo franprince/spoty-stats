@@ -99,7 +99,7 @@ This script imports export files you place in the folder; it does not download n
 
 ## What the statistics mean
 
-The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the five main views live in the bottom navigation. Overview highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
+The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the main views live in a horizontally scrollable bottom navigation. Overview highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
 
 - **Listening events** count every retained record, including partial and zero-duration events. A reversible filter limits reports to known listens of at least 30 seconds.
 - **Measured listening** sums actual `ms_played`/`msPlayed`, preserving measured zero and partial plays. In Activity's time column, recent songs with unknown listening time fall back to their recorded track duration, or saved catalog duration when needed, labeled **Track duration**. If neither duration is known, the cell shows **Unknown**. This is a display-only fallback: stored listening measurements, detail statistics and measured totals remain unchanged. Other sources and nonmusic content do not use this fallback.
@@ -113,7 +113,9 @@ The interface opens in a light theme with soft sage, lavender, peach and blue ac
 
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
 
-Weekly favorites in **Overview → More listening details** include saved album or artist artwork, a daily chart for the featured track, and **Save card** to download a 1080 × 1350 PNG for social posts. Cards preserve tied ranks and partial-week labels; missing artwork gets a record-sleeve fallback. Export includes the artwork when the image host permits downloading it.
+**On repeat** collects your top artists, songs and albums as separate recap cards or a combined trio. Rankings follow the current filters and use recorded events, then measured listening time. Choose lavender, lime, peach or sky blue and save a PNG. Missing album metadata is shown explicitly.
+
+Weekly favorites also live in **On repeat** and include saved album or artist artwork, a daily chart for the featured track, and **Save card** to download a 1080 × 1350 PNG for social posts. Cards preserve tied ranks and partial-week labels; missing artwork gets a record-sleeve fallback. Export includes the artwork when the image host permits downloading it.
 
 ## Explore your listening patterns
 

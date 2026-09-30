@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
   Compass,
   Clapperboard,
+  PanelsTopLeft,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
@@ -58,6 +59,11 @@ const ListeningStories = lazy(() =>
     default: module.ListeningStories,
   })),
 );
+const OnRepeat = lazy(() =>
+  import('./components/OnRepeat').then((module) => ({
+    default: module.OnRepeat,
+  })),
+);
 function initialFilters(): Filters {
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -89,9 +95,13 @@ export default function App() {
   const customValid =
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const needsReport = ['overview', 'insights', 'explore', 'rankings'].includes(
-    tab,
-  );
+  const needsReport = [
+    'overview',
+    'insights',
+    'explore',
+    'rankings',
+    'on-repeat',
+  ].includes(tab);
   const reportQuery = tab === 'insights' ? query : query + '&insights=0';
   const report = useQuery({
     queryKey: ['report', reportQuery],
@@ -158,6 +168,7 @@ export default function App() {
     );
   const navigation = [
     { id: 'overview', label: 'Overview', icon: ChartNoAxesCombined },
+    { id: 'on-repeat', label: 'On repeat', icon: PanelsTopLeft },
     { id: 'stories', label: 'Listening stories', icon: Clapperboard },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'explore', label: 'Explore', icon: Compass },
@@ -166,7 +177,8 @@ export default function App() {
     { id: 'data', label: 'Your data', icon: Database },
   ];
   const c = needsReport ? report.data?.coverage : undefined;
-  const visualPage = tab === 'overview' || tab === 'stories';
+  const visualPage =
+    tab === 'overview' || tab === 'stories' || tab === 'on-repeat';
   return (
     <div className={'app-shell' + (visualPage ? ' visual-page' : '')}>
       <a className="skip-link" href="#main-content">
@@ -251,28 +263,32 @@ export default function App() {
                   ? 'Every recorded moment'
                   : tab === 'stories'
                     ? 'Your music in motion'
-                    : tab === 'insights'
-                      ? 'The patterns that make it yours'
-                      : tab === 'explore'
-                        ? 'Explore your listening history'
-                        : tab === 'rankings'
-                          ? 'The music you return to'
-                          : 'Your listening, in perspective'}
+                    : tab === 'on-repeat'
+                      ? 'Your music, collected'
+                      : tab === 'insights'
+                        ? 'The patterns that make it yours'
+                        : tab === 'explore'
+                          ? 'Explore your listening history'
+                          : tab === 'rankings'
+                            ? 'The music you return to'
+                            : 'Your listening, in perspective'}
             </h1>
             <p>
               {tab === 'data'
                 ? 'A little housekeeping for the music you keep.'
                 : tab === 'stories'
                   ? 'The artists, albums and turning points that shaped your soundtrack.'
-                  : tab === 'insights'
-                    ? 'The little habits that tell your bigger listening story.'
-                    : tab === 'explore'
-                      ? 'Compare eras, revisit favorites, and give your history a name.'
-                      : tab === 'rankings'
-                        ? 'Old favorites, new obsessions, and everything in between.'
-                        : tab === 'activity'
-                          ? 'Follow the trail, one recorded moment at a time.'
-                          : 'A space for your favorites, your phases, and everything you discover.'}
+                  : tab === 'on-repeat'
+                    ? 'Your top artists, songs and albums, plus the favorites from each week.'
+                    : tab === 'insights'
+                      ? 'The little habits that tell your bigger listening story.'
+                      : tab === 'explore'
+                        ? 'Compare eras, revisit favorites, and give your history a name.'
+                        : tab === 'rankings'
+                          ? 'Old favorites, new obsessions, and everything in between.'
+                          : tab === 'activity'
+                            ? 'Follow the trail, one recorded moment at a time.'
+                            : 'A space for your favorites, your phases, and everything you discover.'}
             </p>
           </div>
           {tab === 'overview' && (
@@ -416,6 +432,14 @@ export default function App() {
                     report={report.data}
                     navigate={navigate}
                   />
+                </Suspense>
+              ) : tab === 'on-repeat' ? (
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton label="Loading your recap cards…" />
+                  }
+                >
+                  <OnRepeat key={query} report={report.data} />
                 </Suspense>
               ) : tab === 'insights' && 'insights' in report.data ? (
                 <Suspense

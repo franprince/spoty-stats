@@ -58,11 +58,14 @@ function readDataUrl(blob: Blob): Promise<string> {
 }
 
 /** Rasterize the same SVG shown on screen, embedding artwork before export. */
-export async function favoritePng(svg: SVGSVGElement): Promise<Blob> {
+export async function favoritePng(
+  svg: SVGSVGElement,
+  dimensions = { width: 1080, height: 1350 },
+): Promise<Blob> {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  clone.setAttribute('width', '1080');
-  clone.setAttribute('height', '1350');
+  clone.setAttribute('width', String(dimensions.width));
+  clone.setAttribute('height', String(dimensions.height));
   for (const image of clone.querySelectorAll('image')) {
     const href = image.getAttribute('href');
     if (!href || href.startsWith('data:')) continue;
@@ -90,8 +93,8 @@ export async function favoritePng(svg: SVGSVGElement): Promise<Blob> {
       image.src = url;
     });
     const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1350;
+    canvas.width = dimensions.width;
+    canvas.height = dimensions.height;
     const context = canvas.getContext('2d');
     if (!context)
       throw new Error('Image export is unavailable in this browser.');

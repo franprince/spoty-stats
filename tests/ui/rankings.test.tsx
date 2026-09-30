@@ -26,7 +26,7 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(cleanup);
-it('finds merged artist rankings by either original name and keeps the group explanation separate from Spotify attribution', () => {
+it('finds merged artist rankings by either original name and keeps the group explanation separate from Spotify attribution', async () => {
   const artist = {
     key: 'artist-group:test',
     name: '植田真梨恵',
@@ -62,7 +62,7 @@ it('finds merged artist rankings by either original name and keeps the group exp
   );
   fireEvent.click(within(row).getByRole('button', { name: '植田真梨恵' }));
   expect(
-    screen.getByRole('dialog', { name: '植田真梨恵' }),
+    await screen.findByRole('dialog', { name: '植田真梨恵' }),
   ).toBeInTheDocument();
 });
 const track: Ranking = {
@@ -83,17 +83,17 @@ const report = {
   filters: { timezone: 'UTC' },
 } as Report;
 
-it('opens highlighted entities with the selected kind and current filters', () => {
+it('opens highlighted entities with the selected kind and current filters', async () => {
   render(<Rankings report={report} query="range=28d&timezone=UTC" />);
   fireEvent.click(
     screen.getAllByRole('button', { name: 'Favorite song', exact: true })[0],
   );
   expect(
-    screen.getByRole('dialog', { name: 'Favorite song' }),
+    await screen.findByRole('dialog', { name: 'Favorite song' }),
   ).toHaveTextContent('track · range=28d&timezone=UTC');
 });
 
-it('filters the list, explains no matches, and updates highlights when changing ranking kind', () => {
+it('filters the list, explains no matches, and updates highlights when changing ranking kind', async () => {
   render(<Rankings report={report} query="timezone=UTC" />);
   const input = screen.getByLabelText('Filter these rankings');
   fireEvent.change(input, { target: { value: 'missing' } });
@@ -116,7 +116,7 @@ it('filters the list, explains no matches, and updates highlights when changing 
   fireEvent.click(
     screen.getAllByRole('button', { name: 'Artist A', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Artist A' })).toHaveTextContent(
-    'artist · timezone=UTC',
-  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Artist A' }),
+  ).toHaveTextContent('artist · timezone=UTC');
 });

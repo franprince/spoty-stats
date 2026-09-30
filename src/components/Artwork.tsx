@@ -46,6 +46,7 @@ export function Artwork({
           : `${name}${representative ? ' representative' : ''} cover artwork`
       }
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailed(attempt)}
     />

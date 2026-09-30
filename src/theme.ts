@@ -15,7 +15,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#171b24' : '#f7f8fa');
+      ?.setAttribute('content', theme === 'dark' ? '#19191f' : '#f6f5f2');
   }, [theme]);
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';

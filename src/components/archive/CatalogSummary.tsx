@@ -26,7 +26,7 @@ export function CatalogSummary({
       ) : (
         <p>
           No catalog cache imported yet. The server owner can recover a previous
-          Spoty Stats cache using the command documented in the README.
+          Music Stats cache using the command documented in the README.
         </p>
       )}
       <p className="muted">

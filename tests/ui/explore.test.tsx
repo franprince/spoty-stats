@@ -151,9 +151,11 @@ it('compares editable local date ranges and explains measured time', async () =>
   fireEvent.click(await screen.findByRole('button', { name: 'Artist' }));
   expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
   expect(
-    screen.getByRole('button', { name: 'Listening stories' }),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    screen.queryByRole('button', { name: 'Listening stories' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Play' }),
+  ).not.toBeInTheDocument();
   expect(screen.getByLabelText('Month')).toHaveAttribute('max', '2');
   fireEvent.change(screen.getByLabelText('Month'), { target: { value: '1' } });
   expect(

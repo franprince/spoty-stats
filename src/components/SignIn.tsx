@@ -55,7 +55,7 @@ export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
       <span className="brand-mark">
         <AudioLines size={28} />
       </span>
-      <span className="eyebrow">SPOTY STATS</span>
+      <span className="eyebrow">MUSIC STATS</span>
       <h1>
         Your listening,
         <br />

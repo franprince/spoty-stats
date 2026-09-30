@@ -95,7 +95,7 @@ function FavoriteCard({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `spoty-stats-week-${week.week}.png`;
+      anchor.download = `music-stats-week-${week.week}.png`;
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -345,7 +345,7 @@ function FavoriteCard({
           fontWeight="700"
           letterSpacing="1"
         >
-          SPOTY STATS
+          MUSIC STATS
         </text>
         <text x="676" y="880" fill="#393242" fontSize="12" textAnchor="end">
           {[

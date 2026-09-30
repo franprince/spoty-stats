@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="theme-color" content="#f7f8fa" />
+    <meta name="theme-color" content="#f6f5f2" />
     <script>
       // Apply the saved choice before styles and React load, including on sign-in.
       try {
@@ -13,7 +13,7 @@
             : 'light';
         document.documentElement.dataset.theme = theme;
         document.querySelector('meta[name="theme-color"]').content =
-          theme === 'dark' ? '#171b24' : '#f7f8fa';
+          theme === 'dark' ? '#19191f' : '#f6f5f2';
       } catch {
         document.documentElement.dataset.theme = 'light';
       }
@@ -23,7 +23,7 @@
       name="description"
       content="Your personal listening archive: measured history, familiar favorites, and room for discovery."
     />
-    <title>Spoty Stats — Your listening archive</title>
+    <title>Music Stats — Your listening archive</title>
   </head>
   <body>
     <div id="root"></div>

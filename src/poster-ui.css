@@ -1,0 +1,777 @@
+/* The same charcoal and four inks used by the recap posters. */
+:root {
+  --poster-ink: #24232d;
+  --poster-paper: #faf8f2;
+  --poster-lavender: #d3bef8;
+  --poster-lime: #ddf57a;
+  --poster-peach: #ffc19b;
+  --poster-blue: #a9dce8;
+}
+html .app-shell .sidebar {
+  background: var(--poster-ink);
+  border-color: #403e49;
+  color: var(--poster-paper);
+}
+html .sidebar .brand,
+html .sidebar .brand .accent {
+  color: var(--poster-paper);
+}
+html .sidebar .brand-mark {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border-radius: 5px;
+}
+html .sidebar .brand {
+  font-weight: 850;
+  letter-spacing: -1px;
+}
+html .sidebar .brand .accent {
+  font-weight: 500;
+}
+html .sidebar-caption,
+html .nav-group-label,
+html .sidebar .local-status {
+  color: #bdb6ca;
+}
+html .app-shell .sidebar nav button {
+  color: #c9c2d4;
+  border-radius: 5px;
+  font-size: 13px;
+}
+html .app-shell .sidebar nav button:hover {
+  background: #36333f;
+}
+html .app-shell .sidebar nav button.active {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  font-weight: 750;
+}
+html .nav-group:nth-child(2) button.active {
+  background: var(--poster-lime) !important;
+}
+html .nav-group:nth-child(3) button.active {
+  background: var(--poster-blue) !important;
+}
+html .sidebar .sidebar-note {
+  background: var(--poster-lime);
+  color: var(--poster-ink);
+  border: 0;
+  border-radius: 5px;
+  position: relative;
+  padding: 22px 18px;
+}
+html .sidebar-note .eyebrow,
+html .sidebar-note p,
+html .sidebar-note .text-button {
+  color: var(--poster-ink);
+}
+html .sidebar-note h3 {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -1px;
+}
+html .sidebar-note p {
+  font-size: 11px;
+  margin: 12px 0 15px;
+}
+html .topbar {
+  min-height: 69px;
+  border-bottom: 2px solid var(--text);
+  margin-bottom: 27px;
+}
+html .page-heading {
+  position: relative;
+  align-items: flex-end;
+  gap: 25px;
+  padding-top: 10px;
+}
+html .page-heading .eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  margin-bottom: 10px;
+}
+html .page-heading h1 {
+  font-size: clamp(42px, 5.2vw, 76px);
+  line-height: 0.98;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: -3.5px;
+  margin: 0 0 17px;
+}
+html .page-heading p {
+  max-width: 60ch;
+  font-size: 13px;
+}
+html .page-edition {
+  position: absolute;
+  right: 0;
+  top: 3px;
+  font-size: 9px;
+  letter-spacing: 1px;
+  font-weight: 700;
+  color: var(--muted);
+}
+html .heading-action {
+  border: 1px solid var(--text);
+  border-radius: 5px;
+  box-shadow: none;
+  margin: 0 0 4px;
+}
+html .filters {
+  border-radius: 5px;
+  border-color: var(--line);
+}
+html .filters select,
+html .filters input {
+  border-radius: 4px;
+}
+html .panel {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+html .section-heading h2 {
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -1px;
+}
+html .section-heading .eyebrow {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  font-weight: 750;
+}
+html .visual-overview {
+  gap: 28px;
+}
+html .overview-focus {
+  grid-template-columns: minmax(0, 1fr) 270px 115px;
+  gap: 25px;
+  padding: 40px;
+  min-height: 360px;
+  border-radius: 8px 8px 0 0;
+  border: 1px solid var(--poster-ink);
+  background: var(--poster-ink);
+}
+html .focus-copy .eyebrow {
+  color: var(--poster-lavender);
+  letter-spacing: 2px;
+}
+html .focus-copy h2 {
+  font-size: clamp(42px, 6.1vw, 94px);
+  font-weight: 850;
+  letter-spacing: -4px;
+  line-height: 0.94;
+  max-width: 11ch;
+  overflow-wrap: anywhere;
+  margin: 20px 0;
+}
+html .focus-copy p {
+  font-size: 12px;
+  max-width: 36ch;
+  color: #c9c2d4;
+}
+html .focus-copy button {
+  color: var(--poster-ink);
+  background: var(--poster-lavender);
+  border-radius: 3px;
+  font-weight: 750;
+  font-size: 12px;
+}
+html .focus-art {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  align-self: center;
+  position: relative;
+}
+html .focus-art::before,
+html .focus-art::after {
+  content: '';
+  position: absolute;
+  inset: -24px;
+  border: 1px solid #d3bef833;
+  border-radius: 50%;
+  pointer-events: none;
+}
+html .focus-art::after {
+  inset: -48px;
+}
+html .focus-art .artwork {
+  border-radius: 0;
+  width: 100%;
+  height: 100%;
+  border: 6px solid var(--poster-paper);
+  background: #383341;
+}
+html .focus-ranking {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  align-self: stretch;
+  border-left: 1px solid #ffffff23;
+  padding-left: 22px;
+  z-index: 1;
+  color: var(--poster-lavender);
+}
+html .focus-ranking b {
+  font-size: 76px;
+  font-weight: 800;
+  letter-spacing: -6px;
+  line-height: 1;
+}
+html .focus-ranking span {
+  font-size: 8px;
+  letter-spacing: 1px;
+  margin: 12px 0 34px;
+  line-height: 1.5;
+}
+html .focus-ranking i {
+  font-size: 76px;
+  font-style: normal;
+  line-height: 1;
+}
+html .overview-metrics {
+  gap: 0;
+  margin-top: -28px;
+  border: 1px solid var(--poster-ink);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  overflow: hidden;
+}
+html .overview-metric {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border: 0;
+  border-right: 1px solid #24232d20;
+  border-radius: 0;
+  padding: 23px;
+}
+html .overview-metric:nth-child(2) {
+  background: var(--poster-lime);
+}
+html .overview-metric:nth-child(3) {
+  background: var(--poster-peach);
+}
+html .overview-metric:nth-child(4) {
+  background: var(--poster-blue);
+  border: 0;
+}
+html .overview-metric > span,
+html .overview-metric small {
+  color: #3e354b;
+}
+html .overview-metric > span {
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-size: 9px;
+  font-weight: 800;
+}
+html .overview-metric strong {
+  font-size: clamp(27px, 3.7vw, 50px);
+  font-weight: 850;
+  letter-spacing: -2px;
+  margin: 15px 0 5px;
+}
+html .portrait-grid {
+  gap: 13px;
+}
+html .portrait-card {
+  background: var(--poster-ink);
+  color: var(--poster-paper);
+  border-radius: 6px;
+  overflow: hidden;
+  padding: 6px;
+}
+html .portrait-image {
+  border-radius: 2px;
+}
+html .portrait-number {
+  border-radius: 0;
+  color: var(--poster-ink);
+  background: var(--poster-lavender);
+  font-size: 20px;
+  font-weight: 850;
+  padding: 4px 7px;
+  left: 0;
+  bottom: 0;
+}
+html .portrait-name {
+  color: var(--poster-paper);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 12px 6px 10px;
+}
+html .portrait-name:hover {
+  background: transparent;
+  color: var(--poster-lavender);
+}
+html .portrait-card > span {
+  display: block;
+  color: var(--poster-ink);
+  background: var(--poster-lavender);
+  padding: 9px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  margin: 0 -6px -6px;
+}
+html .portrait-card:nth-child(4n + 2) > span,
+html .portrait-card:nth-child(4n + 2) .portrait-number {
+  background: var(--poster-lime);
+}
+html .portrait-card:nth-child(4n + 3) > span,
+html .portrait-card:nth-child(4n + 3) .portrait-number {
+  background: var(--poster-peach);
+}
+html .portrait-card:nth-child(4n + 4) > span,
+html .portrait-card:nth-child(4n + 4) .portrait-number {
+  background: var(--poster-blue);
+}
+html .overview-songs {
+  --text: var(--poster-paper);
+  --muted: #c6bfce;
+  --line: #46414f;
+  background: var(--poster-ink);
+  color: var(--poster-paper);
+  border-color: var(--poster-ink);
+}
+html .overview-songs .section-heading .eyebrow,
+html .overview-songs .text-button {
+  color: var(--poster-lime);
+}
+html .overview-songs .section-heading h2 {
+  color: var(--poster-paper);
+  font-size: 32px;
+}
+html .overview-track-list .artwork {
+  width: 55px;
+  height: 55px;
+  border-radius: 2px;
+}
+html .track-position {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--poster-lavender);
+}
+html .track-count {
+  color: var(--poster-lime);
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+html .track-count small {
+  color: #c6bfce;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+html .overview-track-list .name-button {
+  color: var(--poster-paper);
+  font-weight: 650;
+}
+html .overview-albums {
+  background: var(--poster-peach);
+  color: var(--poster-ink);
+  --text: var(--poster-ink);
+  --muted: #524034;
+  --line: #24232d25;
+  --accent: #48355a;
+}
+html .sleeve-cover {
+  border-radius: 0;
+  border: 4px solid var(--poster-paper);
+}
+html .sleeve-card .name-button {
+  font-weight: 750;
+  font-size: 13px;
+}
+html .overview-albums > .muted {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+html .rhythm-stage {
+  --text: var(--poster-ink);
+  --muted: #453956;
+  --line: #24232d24;
+  --accent: #24232d;
+  --chart-purple: #80699f;
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border: 0;
+}
+html .rhythm-stage .badge {
+  background: var(--poster-ink);
+  color: var(--poster-lavender);
+  border-radius: 3px;
+  text-transform: uppercase;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+html .rhythm-highlight > strong {
+  font-size: 58px;
+  font-weight: 850;
+  letter-spacing: -4px;
+}
+html .rhythm-highlight > strong span {
+  color: #5b476f;
+}
+html .rhythm-bars button > span {
+  border-radius: 0;
+}
+html .overview-next {
+  --text: var(--poster-ink);
+  --muted: #453d27;
+  --accent: #24232d;
+  background: var(--poster-lime);
+  border: 0;
+  border-radius: 6px;
+  color: var(--poster-ink);
+}
+html .overview-next h2 {
+  font-size: 36px;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -1.5px;
+}
+html .overview-next button {
+  border-radius: 3px;
+  background: var(--poster-ink);
+  color: var(--poster-lime);
+  border: 0;
+  font-weight: 650;
+}
+html .overview-next .text-button {
+  color: var(--poster-ink);
+}
+html .overview-details {
+  border-radius: 5px;
+  border-top: 3px solid var(--text);
+}
+html .section-index a {
+  border-radius: 3px;
+  font-weight: 700;
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border-color: transparent;
+}
+html .section-index a:nth-child(4n + 2) {
+  background: var(--poster-lime);
+}
+html .section-index a:nth-child(4n + 3) {
+  background: var(--poster-peach);
+}
+html .section-index a:nth-child(4n + 4) {
+  background: var(--poster-blue);
+}
+html .explore-layout .explore-tabs > button {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border: 0;
+  border-radius: 5px;
+  min-height: 89px;
+}
+html .explore-layout .explore-tabs > button:nth-child(4n + 2) {
+  background: var(--poster-lime);
+}
+html .explore-layout .explore-tabs > button:nth-child(4n + 3) {
+  background: var(--poster-peach);
+}
+html .explore-layout .explore-tabs > button:nth-child(4n + 4) {
+  background: var(--poster-blue);
+}
+html .explore-tab-copy strong {
+  color: var(--poster-ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+html .explore-tab-copy small {
+  color: #4f405c;
+}
+html .explore-tab-icon {
+  color: var(--poster-ink);
+  background: #ffffff50;
+  border-radius: 3px;
+}
+html .explore-layout .explore-tabs > button.selected {
+  background: var(--poster-ink);
+  outline: 2px solid var(--poster-lavender);
+  outline-offset: 2px;
+}
+html .explore-tabs > button.selected .explore-tab-copy strong,
+html .explore-tabs > button.selected .explore-tab-copy small {
+  color: var(--poster-paper);
+}
+html .explore-tabs > button.selected .explore-tab-icon {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+}
+html .explore-panel-heading h2 {
+  font-weight: 800;
+  letter-spacing: -1.5px;
+}
+html .ranking-highlight {
+  background: var(--poster-lavender);
+  --text: var(--poster-ink);
+  --muted: #4f405c;
+  border: 0;
+  border-radius: 5px;
+}
+html .ranking-highlight:nth-child(2) {
+  background: var(--poster-lime);
+}
+html .ranking-highlight:nth-child(3) {
+  background: var(--poster-peach);
+}
+html .podium-rank {
+  font-size: 13px;
+  font-weight: 800;
+}
+html .ranking-highlight .artwork {
+  border-radius: 0;
+  border: 4px solid var(--poster-paper);
+}
+html .ranking-highlight .name-button {
+  font-weight: 800;
+}
+html .insight-section > .panel,
+html .archive-group > .panel {
+  border-top: 3px solid var(--accent);
+}
+html .archive-group > h2 {
+  font-size: 28px;
+  font-weight: 800;
+}
+@media (max-width: 1200px) and (min-width: 751px) {
+  html .overview-focus {
+    grid-template-columns: minmax(0, 1fr) 220px 90px;
+    padding: 30px;
+    gap: 20px;
+  }
+  html .focus-ranking {
+    padding-left: 15px;
+  }
+  html .focus-ranking b,
+  html .focus-ranking i {
+    font-size: 61px;
+  }
+  html .focus-copy h2 {
+    font-size: 60px;
+    letter-spacing: -3px;
+  }
+  html .overview-metric {
+    padding: 20px 16px;
+  }
+}
+@media (max-width: 1000px) and (min-width: 751px) {
+  html .overview-focus {
+    grid-template-columns: minmax(0, 1fr) 180px;
+  }
+  html .focus-ranking {
+    display: none;
+  }
+  html .focus-copy h2 {
+    font-size: 55px;
+  }
+}
+@media (max-width: 750px) {
+  html .app-shell .sidebar {
+    border-bottom: 0;
+  }
+  html .topbar {
+    min-height: 60px;
+  }
+  html .page-heading h1 {
+    font-size: clamp(36px, 10vw, 56px);
+    letter-spacing: -2px;
+    margin-bottom: 13px;
+  }
+  html .page-heading {
+    padding-top: 12px;
+  }
+  html .page-edition {
+    top: 0;
+    font-size: 8px;
+  }
+  html .app-shell .sidebar nav {
+    background: var(--poster-ink);
+    border-color: #45404f;
+    padding-top: 9px;
+  }
+  html .app-shell .sidebar nav button {
+    font-size: 9px;
+    color: #c9c2d4;
+  }
+  html .app-shell .sidebar nav .mobile-more.active {
+    background: var(--poster-blue);
+    color: var(--poster-ink);
+  }
+  html .sidebar nav[data-menu-open='true']::before {
+    background: var(--poster-ink);
+    color: #c9c2d4;
+    border-color: #49434f;
+    border-radius: 6px;
+  }
+  html .visual-filter-toggle {
+    border-radius: 3px;
+  }
+  html .overview-focus {
+    grid-template-columns: minmax(0, 1fr) 115px;
+    padding: 25px 21px;
+    gap: 17px;
+    min-height: 300px;
+  }
+  html .focus-copy h2 {
+    font-size: 42px;
+    letter-spacing: -2px;
+  }
+  html .focus-copy .eyebrow {
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+  html .focus-copy p {
+    font-size: 11px;
+  }
+  html .focus-art {
+    width: 115px;
+    height: 115px;
+  }
+  html .focus-art .artwork {
+    border-width: 3px;
+  }
+  html .focus-art::before {
+    inset: -12px;
+  }
+  html .focus-art::after {
+    inset: -24px;
+  }
+  html .focus-ranking {
+    position: absolute;
+    bottom: 18px;
+    right: 24px;
+    border: 0;
+    padding: 0;
+    align-items: center;
+  }
+  html .focus-ranking b {
+    font-size: 43px;
+    letter-spacing: -3px;
+  }
+  html .focus-ranking span {
+    font-size: 6px;
+    margin: 6px 0 0;
+  }
+  html .focus-ranking i {
+    display: none;
+  }
+  html .overview-metrics {
+    margin-top: -26px;
+  }
+  html .overview-metric {
+    padding: 18px;
+  }
+  html .overview-metric strong {
+    font-size: 32px;
+    letter-spacing: -1.4px;
+  }
+  html .overview-metric > span {
+    font-size: 8px;
+    letter-spacing: 0.7px;
+  }
+  html .overview-metric small {
+    font-size: 10px;
+  }
+  html .section-heading h2 {
+    font-size: 25px;
+  }
+  html .portrait-grid {
+    gap: 10px;
+  }
+  html .portrait-card {
+    padding: 4px;
+  }
+  html .portrait-card > span {
+    margin: 0 -4px -4px;
+    font-size: 9px;
+    padding: 8px 6px;
+  }
+  html .portrait-name {
+    font-size: 11px;
+    padding: 10px 4px;
+  }
+  html .portrait-number {
+    font-size: 17px;
+  }
+  html .overview-track-list .artwork {
+    width: 44px;
+    height: 44px;
+  }
+  html .track-count {
+    font-size: 22px;
+  }
+  html .overview-songs .section-heading h2 {
+    font-size: 27px;
+  }
+  html .rhythm-highlight > strong {
+    font-size: 50px;
+  }
+  html .overview-next h2 {
+    font-size: 36px;
+  }
+  html .explore-layout .explore-tabs > button {
+    min-height: 74px;
+  }
+  html .explore-tab-copy strong {
+    font-size: 12px;
+  }
+  html .archive-group > h2 {
+    font-size: 24px;
+  }
+}
+@media (max-width: 370px) {
+  html .overview-focus {
+    grid-template-columns: minmax(0, 1fr) 93px;
+    padding: 23px 18px;
+    gap: 12px;
+  }
+  html .focus-copy h2 {
+    font-size: 36px;
+    padding-right: 0;
+  }
+  html .focus-art {
+    position: relative;
+    right: auto;
+    top: auto;
+    width: 93px;
+    height: 93px;
+    opacity: 1;
+  }
+  html .focus-ranking {
+    right: 22px;
+    bottom: 20px;
+  }
+  html .overview-metric {
+    padding: 15px;
+  }
+  html .overview-metric strong {
+    font-size: 29px;
+  }
+}
+html .visual-overview[data-featured='false'] .overview-metrics {
+  margin-top: 0;
+  border-top: 1px solid var(--poster-ink);
+  border-radius: 6px;
+}
+html .portrait-card {
+  display: flex;
+  flex-direction: column;
+}
+html .portrait-image {
+  flex-shrink: 0;
+}
+html .portrait-name {
+  min-height: 48px;
+  flex: 1;
+  align-items: flex-start;
+}

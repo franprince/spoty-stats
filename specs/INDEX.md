@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-29 | [music-stats-redesign](2026-09-29-music-stats-redesign/spec.md) | Implemented | Music Stats rebrand with bold poster-inspired layouts, clearer sections and 60.9% less initial Overview JavaScript; verified locally |
 | 2026-09-29 | [on-repeat](2026-09-29-on-repeat/spec.md) | Implemented | Dedicated artist/song/album recap cards and trio, with weekly favorites moved from Overview; verified locally |
 | 2026-09-28 | [analytics-startup-warmup](2026-09-27-analytics-cache/startup-warmup.md) | Implemented | Warm default views after startup using the normal revision-checked cache |
 | 2026-09-28 | [analytics-load-performance](2026-09-27-analytics-cache/load-performance.md) | Implemented | Independent page loading, on-demand Insights, compressed responses, seven-day retention and Buenos Aires alias reuse; production rollout pending |

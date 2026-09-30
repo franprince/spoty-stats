@@ -143,7 +143,7 @@ function ExportCard({
       try {
         const link = document.createElement('a');
         link.href = url;
-        link.download = `spoty-stats-${label.toLowerCase().replaceAll(' ', '-')}.png`;
+        link.download = `music-stats-${label.toLowerCase().replaceAll(' ', '-')}.png`;
         link.click();
         setMessage('Saved. Ready to share.');
       } finally {
@@ -407,7 +407,7 @@ function RankingCard({
             fontWeight="700"
             letterSpacing="2"
           >
-            SPOTY STATS
+            MUSIC STATS
           </text>
           <text x="676" y="869" textAnchor="end" fill="#25212d" fontSize="15">
             RANKED BY RECORDED EVENTS
@@ -475,7 +475,7 @@ function TrioCard({
       {(accent) => (
         <>
           <text x="44" y="50" fill={accent} fontSize="20" letterSpacing="3">
-            SPOTY STATS / ON REPEAT
+            MUSIC STATS / ON REPEAT
           </text>
           <path d="M0 76H1080" stroke="#393640" />
           <text x="44" y="140" fill="#f6f2ff" fontSize="56" letterSpacing="-2">

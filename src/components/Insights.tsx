@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import type { Report, CatalogKind } from '../shared/types';
 import type { InsightEntity } from '../shared/insights';
-import { number } from '../api';
 import { EntityDetails } from './EntityDetails';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';
@@ -19,7 +17,6 @@ export function Insights({ report, query }: { report: Report; query: string }) {
     entity: InsightEntity;
     kind: CatalogKind;
   } | null>(null);
-  const totals = data.totals;
   const detailQuery = new URLSearchParams(query);
   if (selected) detailQuery.set('content', selected.entity.content_type);
   const name = (entity: InsightEntity, kind: CatalogKind = 'artist') => (
@@ -33,52 +30,57 @@ export function Insights({ report, query }: { report: Report; query: string }) {
 
   return (
     <>
-      <section className="panel insights-intro">
-        <div>
-          <span className="eyebrow">MORE THAN YOUR TOP TEN</span>
-          <h2>The patterns behind your plays</h2>
-          <p>
-            The familiar loops, unexpected returns, and artists that travel
-            together. Explore the connections in {number(totals.events)}{' '}
-            recorded events.
-          </p>
-        </div>
-        <Sparkles size={38} aria-hidden="true" />
-      </section>
+      <nav className="section-index" aria-label="Insights sections">
+        <a href="#insights-patterns">Patterns</a>
+        <a href="#insights-rhythm">Rhythms</a>
+        <a href="#insights-connections">Connections</a>
+        <a href="#insights-returns">Returns</a>
+        <a href="#insights-evolution">Evolution</a>
+      </nav>
       <InsightMetrics totals={data.totals} />
 
-      <PatternLab data={data.patterns} name={name} />
+      <section id="insights-patterns" className="insight-section">
+        <PatternLab data={data.patterns} name={name} />
+      </section>
 
-      <WeeklyPulse
-        heatmap={data.heatmap}
-        events={data.totals.events}
-        timezone={report.filters.timezone}
-        name={name}
-      />
+      <section id="insights-rhythm" className="insight-section">
+        <WeeklyPulse
+          heatmap={data.heatmap}
+          events={data.totals.events}
+          timezone={report.filters.timezone}
+          name={name}
+        />
 
-      <Dayparts dayparts={data.dayparts} totals={data.totals} name={name} />
+        <Dayparts dayparts={data.dayparts} totals={data.totals} name={name} />
+      </section>
 
-      <ArtistConnections
-        connections={data.connections}
-        connected_transitions={data.connected_transitions}
-        name={name}
-      />
+      <section id="insights-connections" className="insight-section">
+        <ArtistConnections
+          connections={data.connections}
+          connected_transitions={data.connected_transitions}
+          name={name}
+        />
+      </section>
 
-      <TrackReturns
-        repeat_runs={data.repeat_runs}
-        rediscoveries={data.rediscoveries}
-        timezone={report.filters.timezone}
-        name={name}
-      />
+      <section id="insights-returns" className="insight-section">
+        <TrackReturns
+          repeat_runs={data.repeat_runs}
+          rediscoveries={data.rediscoveries}
+          timezone={report.filters.timezone}
+          name={name}
+        />
+      </section>
 
-      <MonthlySoundtrack
-        recordedMonths={data.months}
-        timezone={report.filters.timezone}
-        revision={report.coverage.revision}
-        name={name}
-      />
+      <section id="insights-evolution" className="insight-section">
+        <MonthlySoundtrack
+          recordedMonths={data.months}
+          timezone={report.filters.timezone}
+          revision={report.coverage.revision}
+          name={name}
+        />
 
-      <ArtistDepth artist_depth={data.artist_depth} name={name} />
+        <ArtistDepth artist_depth={data.artist_depth} name={name} />
+      </section>
       <details className="panel insights-methods">
         <summary>How to read these patterns</summary>
         <p>

@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Rebrand the interface and recap exports as Music Stats with bold poster-inspired typography, charcoal artwork frames and lavender/lime/peach/blue stat bands. Redesign Overview around static summaries and leaders, group desktop sections, add a mobile More menu and browser history, remove duplicated Stories from Explore, add Insights/archive indexes and preserve all four recap palettes. Defer page tools, entity details and trend charts to reduce initial Overview JavaScript; replace artist-clock/boomerang playback with direct inspection.
+
 - Add an On repeat section with separate artist, song and album recap cards, a combined trio, four accent palettes and PNG exports. Move weekly favorites out of Overview, retain current filters and preserve weekly charts, ties and partial-week labels.
 
 - Add optional startup cache warming for the default dashboard, Stories and Insights, with a configured timezone, bounded background scheduling, gzip preparation and authenticated progress diagnostics.

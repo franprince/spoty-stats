@@ -1,0 +1,230 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../src/App';
+import { OnRepeat } from '../../src/components/OnRepeat';
+import { Overview } from '../../src/components/Overview';
+import * as exports from '../../src/components/weekly-favorites';
+import type { DashboardReport, Ranking } from '../../src/shared/types';
+
+const item: Ranking = {
+  key: 'song',
+  name: 'A song',
+  artist: 'An artist',
+  uri: null,
+  count: 20,
+  measured_ms: 120000,
+  measured_events: 1,
+  first_observed: '2026-09-01',
+};
+const report: DashboardReport = {
+  filters: {
+    timezone: 'UTC',
+    range: 'all',
+    anchor: 'latest',
+    from: '',
+    to: '',
+    content: 'music',
+    minimum_ms: 0,
+  },
+  period: { from: null, to: null },
+  coverage: {
+    first: '2026-09-01',
+    last: '2026-09-28',
+    revision: 1,
+  } as DashboardReport['coverage'],
+  summary: {
+    events: 20,
+    measured_ms: 120000,
+    measured_events: 1,
+    estimated_ms: 0,
+    estimated_events: 0,
+    unique_tracks: 1,
+    unique_artists: 1,
+    active_days: 1,
+    longest_observed_streak: 1,
+    first_observed_artists: 1,
+  },
+  tracks: [item],
+  artists: [{ ...item, key: 'artist', name: 'An artist' }],
+  albums: [],
+  daily: [],
+  hours: [],
+  weekly: [
+    {
+      week: '2026-09-21',
+      key: 'weekly',
+      title: 'Weekly favorite',
+      artist: 'An artist',
+      artist_key: 'artist',
+      album: null,
+      music: true,
+      count: 2,
+      tied_tracks: 1,
+      daily: Array.from({ length: 7 }, (_, i) => ({
+        date: `2026-09-${21 + i}`,
+        count: i === 0 ? 2 : 0,
+        in_period: i < 5,
+      })),
+    },
+  ],
+};
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  history.replaceState(null, '', '/');
+});
+
+it('keeps period totals distinct from weekly favorites and shows missing albums honestly', () => {
+  render(<OnRepeat report={report} />);
+  expect(screen.getAllByText('All recorded history').length).toBeGreaterThan(0);
+  const albums = screen.getByRole('article', { name: 'Albums recap' });
+  expect(within(albums).getByText('No albums recorded')).toBeInTheDocument();
+  expect(within(albums).queryByText('A song')).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('img', { name: /Weekly favorite.*weekly favorite/ }),
+  ).toHaveAccessibleDescription(/Partial week/);
+  expect(
+    screen.queryByRole('button', { name: 'Play' }),
+  ).not.toBeInTheDocument();
+});
+
+it('uses all four palette choices and shows the same filtered rankings in the trio', () => {
+  const { rerender } = render(<OnRepeat report={report} />);
+  const select = screen.getByLabelText('Songs palette');
+  expect(within(select).getAllByRole('option')).toHaveLength(4);
+  fireEvent.change(select, { target: { value: 'Sky blue' } });
+  const songCard = screen.getByRole('article', { name: 'Songs recap' });
+  expect(within(songCard).getByText('ON REPEAT')).toHaveAttribute(
+    'fill',
+    '#a9dce9',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Trio', exact: true }));
+  expect(
+    screen.getByRole('article', { name: 'Trio recap' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('article', { name: 'Songs recap' }),
+  ).not.toBeInTheDocument();
+  rerender(
+    <OnRepeat
+      report={{
+        ...report,
+        period: { from: '2026-09-01', to: '2026-09-28' },
+        tracks: [{ ...item, name: 'New filtered song' }],
+      }}
+    />,
+  );
+  expect(screen.getAllByText('New filtered song')).toHaveLength(2);
+  expect(screen.queryByText('A song')).not.toBeInTheDocument();
+});
+
+it('recovers from export failures and passes the trio aspect ratio to the exporter', async () => {
+  const save = vi
+    .spyOn(exports, 'favoritePng')
+    .mockRejectedValue(new Error('Artwork unavailable'));
+  render(<OnRepeat report={report} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Save songs' }));
+  expect(await screen.findByText('Artwork unavailable')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save songs' })).toBeEnabled();
+  expect(save).toHaveBeenLastCalledWith(expect.any(SVGSVGElement), {
+    width: 1080,
+    height: 1350,
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Trio', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save trio' }));
+  await screen.findByText('Artwork unavailable');
+  expect(save).toHaveBeenLastCalledWith(expect.any(SVGSVGElement), {
+    width: 1080,
+    height: 840,
+  });
+});
+
+it('falls back after broken artwork and honors removed artwork overrides', () => {
+  const catalog = { image: 'https://example.invalid/cover.jpg' } as NonNullable<
+    Ranking['catalog']
+  >;
+  const { container, rerender } = render(
+    <OnRepeat report={{ ...report, tracks: [{ ...item, catalog }] }} />,
+  );
+  const image = container.querySelector('image')!;
+  fireEvent.error(image);
+  expect(container.querySelector('image')).toBeNull();
+  rerender(
+    <OnRepeat
+      report={{
+        ...report,
+        tracks: [
+          {
+            ...item,
+            catalog: { ...catalog, overrides: { image: null } },
+            album_artwork: { image: 'fallback.jpg', source_track_id: 'id' },
+          },
+        ],
+      }}
+    />,
+  );
+  expect(container.querySelector('image')).toBeNull();
+});
+
+it('removes weekly cards from Overview', () => {
+  render(<Overview report={report} />);
+  expect(
+    screen.queryByText('Your week. Their soundtrack.'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Save card' }),
+  ).not.toBeInTheDocument();
+});
+
+it('opens the direct route, loads the report and respects changed filters', async () => {
+  history.replaceState(null, '', '/?tab=on-repeat');
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(
+        JSON.stringify(
+          url === '/api/session'
+            ? { authenticated: true }
+            : url.startsWith('/api/analytics/revision')
+              ? { revision: 1 }
+              : url.includes('range=28d')
+                ? { ...report, tracks: [{ ...item, name: 'Recent song' }] }
+                : report,
+        ),
+      );
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByRole('article', { name: 'Songs recap' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'On repeat', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+  expect(calls.some((url) => url.startsWith('/api/report?'))).toBe(true);
+  fireEvent.change(screen.getByLabelText('Period'), {
+    target: { value: '28d' },
+  });
+  await screen.findAllByText('Recent song');
+  expect(screen.queryByText('A song')).not.toBeInTheDocument();
+  client.clear();
+});

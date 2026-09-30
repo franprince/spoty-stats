@@ -282,7 +282,7 @@ export default function App() {
           </div>
         </div>
       </aside>
-      <main className="main" id="main-content" tabIndex={-1}>
+      <main className="main" id="main-content" data-section={tab} tabIndex={-1}>
         <div className="topbar">
           <div className="breadcrumb">
             <span>Music Stats</span>

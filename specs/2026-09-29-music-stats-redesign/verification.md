@@ -30,3 +30,13 @@ Overview's initial resources exclude Recharts/ListeningTrend, archive management
 ## Delivery
 
 Implementation is on `codex/music-stats-redesign`. On repeat PR #47 was merged separately into main while this redesign was in progress. This redesign has not been published or deployed.
+
+## Theme consistency follow-up (2026-09-30)
+
+Applied shared poster color/shape/control tokens to all eight sections, every Explore tool, entity dialogs and sign-in. Stories uses the charcoal feature surface; other tools share flat cards, metric bands, framed artwork and table headers. Chart identities retain their hash index and use theme-aware inks with explicit color fallbacks. Fixed narrow Rediscovery heading overflow and the sidebar callout heading contrast in dark mode. No dependencies or analytical changes.
+
+- Server suite: 247 tests pass; Python script suite: 10 tests pass.
+- Final UI run: `bun run test:ui --maxWorkers=1`, all 22 files / 157 tests pass. The default highly parallel run and two-worker retry hit test timeouts in this environment; reducing workers preserves assertions and the original timeouts.
+- Lint and full TypeScript/frontend/video build pass. After the final CSS-only contrast fix, rebuilt the Vite frontend and checked formatting and diff whitespace.
+- Production Chromium with synthetic fixtures checked 62 route/tool/theme/viewport states and four entity dialogs: every route, all six Explore tools, 1440px/320px, light/dark, sign-in and lazy-style revisits. Shared heading weights, panel radii/shadows, control radii and table surfaces agree; no runtime errors or horizontal document overflow. Initial Overview still excludes deferred trend, archive, passkey, entity and video chunks.
+- Inspected Stories, Explore, archive tools, dark mode and mobile screenshots visually; sample data only. Preview: `/tmp/music-stats-uniform-stories-light.png`, `/tmp/music-stats-uniform-stories-dark.png`.

@@ -25,3 +25,7 @@ Declined: owner selected “Continue to planning”. The implementation request 
 ## Visual direction refinement
 
 The owner reviewed the first local preview and requested a bolder direction like the approved posters. Apply expressive editorial typography, charcoal framing, oversized ranks and lavender/lime/peach/blue color blocks across the interface. Retain the verified navigation, static analytical controls and load boundaries. This is an authorized refinement of the same redesign.
+
+## Theme consistency follow-up
+
+The owner approved the bolder design and requested a uniform theme across all sections. Use the same poster palette, flat surfaces, framed artwork, heading weights, compact corner radii and control states in every route, Explore tool, Stories, archive tools, entity dialogs and sign-in. Keep chart identities distinguishable, warnings semantic and recap/video output designs intact. Verify light/dark desktop/mobile and lazy stylesheet arrival order without changing analytical behavior or adding dependencies.

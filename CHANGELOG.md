@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Apply the approved poster theme consistently across Stories, every Explore tool, Insights, Activity, archive management, entity dialogs and sign-in. Share compact controls, flat cards, framed artwork, metric bands and table headers; keep chart identities stable with theme-aware contrast and fix the narrow Rediscovery header.
+
 - Rebrand the interface and recap exports as Music Stats with bold poster-inspired typography, charcoal artwork frames and lavender/lime/peach/blue stat bands. Redesign Overview around static summaries and leaders, group desktop sections, add a mobile More menu and browser history, remove duplicated Stories from Explore, add Insights/archive indexes and preserve all four recap palettes. Defer page tools, entity details and trend charts to reduce initial Overview JavaScript; replace artist-clock/boomerang playback with direct inspection.
 
 - Add an On repeat section with separate artist, song and album recap cards, a combined trio, four accent palettes and PNG exports. Move weekly favorites out of Overview, retain current filters and preserve weekly charts, ties and partial-week labels.

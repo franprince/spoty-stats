@@ -11,3 +11,5 @@ Status: Implemented
 No server API, source archive, deployment, authentication contract or provider integration changes.
 
 Refine the visual layer toward the approved poster language, retaining the verified functional architecture. Reinspect contrast, wrapping and mobile layouts before delivery.
+
+Theme follow-up: complete shared color/control tokens and extend the poster layer to older component surfaces. Inspect every route and all six Explore tools in both themes at desktop/mobile widths, including entity dialogs and sign-in. Run the existing required checks and confirm lazy route styles cannot replace shared controls.

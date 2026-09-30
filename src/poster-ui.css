@@ -66,6 +66,7 @@ html .sidebar-note .text-button {
   color: var(--poster-ink);
 }
 html .sidebar-note h3 {
+  color: var(--poster-ink);
   font-size: 24px;
   font-weight: 800;
   line-height: 1.05;
@@ -774,4 +775,369 @@ html .portrait-name {
   min-height: 48px;
   flex: 1;
   align-items: flex-start;
+}
+
+/* Shared poster grammar. The html prefix also wins over lazy page styles. */
+:root {
+  --poster-radius-control: 4px;
+  --poster-radius-card: 6px;
+  --poster-radius-panel: 8px;
+  --section-ink: var(--poster-lavender);
+}
+/* The identity index stays stable; lighter inks remain visible on charcoal. */
+:root[data-theme='dark'],
+html .story-premiere,
+html .explore-journey-hero {
+  --identity-1: #ddf57a;
+  --identity-2: #d3bef8;
+  --identity-3: #ffc19b;
+  --identity-4: #a9dce8;
+  --identity-5: #df966e;
+  --identity-6: #ad8dcc;
+  --identity-7: #6fb3c5;
+  --identity-8: #9bb650;
+}
+html[data-theme='dark'] .story-artwork-empty,
+html .story-premiere .story-artwork-empty {
+  color: var(--poster-ink);
+}
+html .main[data-section='explore'],
+html .main[data-section='stories'],
+html .main[data-section='on-repeat'] {
+  --section-ink: var(--poster-lime);
+}
+html .main[data-section='activity'],
+html .main[data-section='data'] {
+  --section-ink: var(--poster-blue);
+}
+html #root :is(.main, .entity-dialog, .login) :is(input, select, textarea) {
+  border-radius: var(--poster-radius-control);
+  accent-color: var(--accent);
+}
+html
+  :is(.main, .entity-dialog, .login)
+  :is(input, select):not([type='range']):not([type='checkbox']) {
+  min-height: 40px;
+}
+html #root :is(.main, .entity-dialog, .login) input[type='range'] {
+  accent-color: var(--accent);
+}
+html
+  :is(.main, .entity-dialog, .login)
+  :is(button, .button):not(.name-button):not(.text-button) {
+  border-radius: var(--poster-radius-control);
+}
+html :is(.main, .entity-dialog, .login) .primary,
+html .story-premiere-player .story-controls > button:first-child,
+html .favorites-playback .story-controls > button:first-child {
+  background: var(--poster-ink);
+  color: var(--poster-paper);
+  border-color: var(--poster-ink);
+}
+html[data-theme='dark'] :is(.main, .entity-dialog, .login) .primary {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border-color: var(--poster-lavender);
+}
+html .segmented {
+  border-radius: var(--poster-radius-control);
+}
+html .segmented button.selected,
+html .story-panel button[aria-pressed='true'] {
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  border-color: var(--poster-lavender);
+}
+html .badge,
+html .favorites-window-badge {
+  border-radius: var(--poster-radius-control);
+  background: var(--poster-lavender);
+  color: var(--poster-ink);
+  font-weight: 750;
+}
+html .main > .panel,
+html .explore-panel,
+html .story-panel,
+html .insight-section .panel,
+html .pattern-panel,
+html .archive-group > .panel {
+  border-top: 3px solid var(--section-ink);
+  border-radius: var(--poster-radius-panel);
+  box-shadow: none;
+}
+html :is(.story-section-title, .favorites-heading, .pattern-heading) h2,
+html .panel > h2 {
+  font-size: clamp(24px, 2.3vw, 32px);
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.12;
+}
+html
+  :is(.story-eyebrow, .favorites-kicker, .explore-kicker, .explore-card-label) {
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+html :is(.metric, .coverage-grid > div, .story-stats > div) {
+  border-radius: var(--poster-radius-card);
+  box-shadow: none;
+}
+html .metric,
+html .coverage-grid > div,
+html .story-stats > div {
+  --text: var(--poster-ink);
+  --muted: #4f405c;
+  --metric-color: var(--poster-ink);
+  color: var(--poster-ink);
+  background: var(--poster-lavender);
+  border: 0;
+}
+html :is(.metric, .coverage-grid > div, .story-stats > div):nth-child(4n + 2) {
+  background: var(--poster-lime);
+}
+html :is(.metric, .coverage-grid > div, .story-stats > div):nth-child(4n + 3) {
+  background: var(--poster-peach);
+}
+html :is(.metric, .coverage-grid > div, .story-stats > div):nth-child(4n + 4) {
+  background: var(--poster-blue);
+}
+html .metric > span,
+html .metric strong,
+html .coverage-grid strong,
+html .story-stats strong {
+  color: var(--poster-ink);
+}
+html .metric > span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+html .metric strong,
+html .coverage-grid strong,
+html .story-stats strong {
+  font-weight: 800;
+}
+html .main th,
+html .entity-dialog th {
+  background: var(--poster-ink);
+  color: var(--poster-paper);
+  font-weight: 750;
+}
+html .main th:first-child,
+html .entity-dialog th:first-child {
+  border-radius: var(--poster-radius-control) 0 0 var(--poster-radius-control);
+}
+html .main th:last-child,
+html .entity-dialog th:last-child {
+  border-radius: 0 var(--poster-radius-control) var(--poster-radius-control) 0;
+}
+html .main .artwork,
+html .entity-dialog .artwork,
+html .story-artwork,
+html .favorites-cover,
+html .favorites-cover.is-portrait {
+  border-radius: var(--poster-radius-control);
+}
+html
+  :is(
+    .explore-period,
+    .explore-summary article,
+    .explore-relationship,
+    .explore-leader,
+    .chapter-editor,
+    .chapter-list article,
+    .explore-track-card,
+    .coverage-month,
+    .coverage-selection,
+    .explore-journey-hero,
+    .explore-journey-chart,
+    .explore-return-grid > div,
+    .context-grid > article,
+    .pattern-evidence,
+    .shared-days-story,
+    .shared-days-artist,
+    .story-callout,
+    .story-checkpoints button,
+    .story-candidates li,
+    .genre-art-cards > button,
+    .turning-art-cards > button,
+    .favorites-stage,
+    .favorites-racer,
+    .group-card,
+    .soundtrack-studio,
+    .soundtrack-placeholder,
+    .export-controls
+  ) {
+  border-radius: var(--poster-radius-card);
+  box-shadow: none;
+}
+html .explore-era-summary article,
+html .explore-era-summary article.era-later {
+  --text: var(--poster-ink);
+  --muted: #4f405c;
+  --accent: #5e467f;
+  --purple: #5e467f;
+  color: var(--text);
+  background: var(--poster-lavender);
+  border: 0;
+}
+html .explore-era-summary article.era-later {
+  background: var(--poster-lime);
+}
+html .explore-era-summary article > strong {
+  font-weight: 800;
+}
+html .explore-relationship,
+html .chapter-detail,
+html .chapter-list article,
+html .chapter-list article:nth-child(n),
+html .context-grid article,
+html .shared-days-story,
+html .favorites-stage {
+  background: var(--surface-soft);
+}
+html .chapter-detail {
+  border-radius: var(--poster-radius-card);
+}
+html .explore-bar-later {
+  background: var(--blue);
+}
+html .explore-relationship-art span + span {
+  background: color-mix(in srgb, var(--blue) 56%, transparent);
+}
+html .explore-period-later {
+  border-top-color: var(--blue);
+}
+html .explore-relationship {
+  border-left: 4px solid var(--accent);
+}
+html .explore-journey-hero {
+  --text: var(--poster-paper);
+  --muted: #c9c2d4;
+  --accent: var(--poster-lavender);
+  color: var(--text);
+  background: var(--poster-ink);
+}
+html .explore-journey-portrait > .artwork {
+  border-color: var(--poster-paper);
+  box-shadow: none;
+}
+html .explore-journey-hero h3 {
+  font-weight: 800;
+}
+html .explore-journey-bar-track > span {
+  background: var(--accent);
+}
+html .explore-track-art {
+  background: var(--poster-ink);
+}
+html .story-premiere {
+  --surface: #302d3b;
+  --surface-soft: #3b3747;
+  --text: var(--poster-paper);
+  --muted: #c9c2d4;
+  --line: #524a61;
+  --accent: var(--poster-lavender);
+  --accent-soft: #443b55;
+  --hover: #443b55;
+  color: var(--text);
+  background: var(--poster-ink);
+}
+html .story-premiere-heading h2 {
+  font-weight: 850;
+  letter-spacing: -2px;
+}
+html .story-premiere-heading h2 em {
+  color: var(--poster-lavender);
+}
+html .story-premiere-player .story-controls {
+  border-radius: var(--poster-radius-control);
+  background: var(--surface);
+}
+html .story-premiere-player .story-controls > button:first-child {
+  background: var(--poster-lime);
+  color: var(--poster-ink);
+  border-color: var(--poster-lime);
+}
+html .story-premiere .story-artwork,
+html .month-cover-layer .story-artwork,
+html .month-portrait .story-artwork {
+  border-radius: var(--poster-radius-control);
+  border-color: var(--poster-paper);
+}
+html .favorites-stage {
+  border-top: 3px solid var(--poster-lavender);
+}
+html .favorites-stage-heading strong {
+  font-weight: 800;
+}
+html .genre-art-cards > button {
+  border-top: 3px solid var(--poster-lime);
+}
+html .genre-art-cards > button:nth-child(3n + 2) {
+  border-top-color: var(--poster-peach);
+}
+html .genre-art-cards > button:nth-child(3n + 3) {
+  border-top-color: var(--poster-blue);
+}
+html .pattern-evidence {
+  border-left: 4px solid var(--accent);
+}
+html .pattern-evidence > strong {
+  font-weight: 800;
+}
+html .import-panel {
+  background: var(--surface);
+}
+html .entity-dialog {
+  border-radius: var(--poster-radius-panel);
+  border-top: 4px solid var(--poster-lavender);
+}
+html .entity-hero {
+  border-radius: var(--poster-radius-card);
+  border-top: 3px solid var(--poster-lavender);
+  background: var(--surface-soft);
+}
+html .entity-hero h2 {
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+html .login {
+  max-width: 470px;
+  border-radius: var(--poster-radius-panel);
+  border-top: 5px solid var(--poster-lavender);
+  box-shadow: none;
+}
+html .login h1 {
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -2.5px;
+}
+html .login > .brand-mark {
+  border-radius: var(--poster-radius-control);
+  background: var(--poster-ink);
+  color: var(--poster-lavender);
+}
+@media (max-width: 750px) {
+  html .metric strong {
+    font-size: 30px;
+    letter-spacing: -1px;
+  }
+  html .story-premiere-heading h2 {
+    letter-spacing: -1px;
+  }
+}
+@media (max-width: 600px) {
+  html .explore-heading-action {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  html .explore-heading-action > div {
+    min-width: 0;
+  }
+  html .explore-download {
+    align-self: flex-start;
+    max-width: 100%;
+    white-space: normal;
+  }
 }

@@ -10,3 +10,6 @@ Status: Implemented
 - [x] Update functional/technical docs, changelog and spec index.
 
 - [x] Apply the owner-requested bolder poster-inspired visual direction and inspect the revised preview.
+
+- [x] Complete uniform poster tokens, controls, headings, cards, artwork and tables across all sections.
+- [x] Inspect all routes/Explore tools, sign-in and entity dialogs in both themes at desktop/mobile widths; run required checks.

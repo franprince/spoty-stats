@@ -4,9 +4,6 @@ import { number } from '../../api';
 import type { ArtistName } from './types';
 import { entityKey } from './format';
 
-import { useStoryPlayback } from '../motion/useStoryPlayback';
-import { StoryControls } from '../motion/StoryControls';
-
 export function Boomerangs({
   boomerangs,
   name,
@@ -19,19 +16,8 @@ export function Boomerangs({
     JSON.stringify([entityKey(l.home), entityKey(l.away)]);
   const loop = boomerangs.find((l) => loopId(l) === loopKey) ?? boomerangs[0];
 
-  const { attachRef, ...playback } = useStoryPlayback({
-    count: loop ? 3 : 0,
-    datasetKey: JSON.stringify(boomerangs) + loopKey,
-    durationMs: 5000,
-  });
-  const t = playback.progress;
-  const x = t <= 0.5 ? 80 + t * 520 : 340 - (t - 0.5) * 520;
-  const y =
-    125 +
-    (t <= 0.5 ? -70 : 70) * Math.sin(t * Math.PI * 2) * (t <= 0.5 ? 1 : -1);
-
   return (
-    <section ref={attachRef} className="panel pattern-panel">
+    <section className="panel pattern-panel">
       <span className="eyebrow">04 / THE BOOMERANG EFFECT</span>
       <h2>You always come right back</h2>
       <p>
@@ -107,19 +93,11 @@ export function Boomerangs({
             <text x="210" y="145" textAnchor="middle">
               round trips
             </text>
-            <circle cx={x} cy={y} r="8" fill="currentColor" />
           </svg>
-          <StoryControls
-            playback={playback}
-            label="Pattern step"
-            valueLabel={
-              ['A · home', 'B · detour', 'A · return'][playback.index]
-            }
-          />
           <p>
             Aggregate A → B → A pattern across {number(loop.days)} recorded
-            return days. Animation illustrates the pattern; it does not replay
-            an individual event.
+            return days. Arrows show the aggregate pattern, rather than an
+            individual event.
           </p>
           <div className="attraction-names">
             <div>

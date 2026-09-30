@@ -15,7 +15,7 @@ export function ArchiveImportPanel({
       <h2>Add your listening history</h2>
       <p>
         Select the streaming-history JSON files from your Spotify export, or a
-        Spoty Stats archive backup. Extended and standard exports are supported.
+        Music Stats archive backup. Extended and standard exports are supported.
         Reimporting files is safe.
       </p>
       <ImportControls />

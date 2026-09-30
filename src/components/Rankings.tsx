@@ -1,18 +1,28 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
-import { EntityDetails } from './EntityDetails';
+const EntityDetails = lazy(() =>
+  import('./EntityDetails').then((module) => ({
+    default: module.EntityDetails,
+  })),
+);
 import { ArrowUpRight, Search, Trophy } from 'lucide-react';
 
 export function Rankings({
   report,
   query,
+  initialKind = 'tracks',
+  onKindChange,
 }: {
   report: DashboardReport;
   query: string;
+  initialKind?: 'tracks' | 'artists' | 'albums';
+  onKindChange?: (kind: 'tracks' | 'artists' | 'albums') => void;
 }) {
-  const [kind, setKind] = useState<'tracks' | 'artists' | 'albums'>('tracks');
+  const [kind, setKind] = useState<'tracks' | 'artists' | 'albums'>(
+    initialKind,
+  );
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
@@ -41,7 +51,10 @@ export function Rankings({
             <button
               aria-pressed={kind === k}
               className={kind === k ? 'selected' : ''}
-              onClick={() => setKind(k)}
+              onClick={() => {
+                setKind(k);
+                onKindChange?.(k);
+              }}
               key={k}
             >
               {k}
@@ -188,16 +201,18 @@ export function Rankings({
       )}
       <p className="muted">
         Open a name for listening details. Artwork and catalog data come from
-        your saved Spotify cache; missing images do not affect statistics.
+        your saved catalog; missing images do not affect statistics.
       </p>
       {selected && (
-        <EntityDetails
-          kind={selected.kind}
-          item={selected.item}
-          query={query}
-          timezone={report.filters.timezone}
-          close={() => setSelected(null)}
-        />
+        <Suspense fallback={<p role="status">Loading listening details…</p>}>
+          <EntityDetails
+            kind={selected.kind}
+            item={selected.item}
+            query={query}
+            timezone={report.filters.timezone}
+            close={() => setSelected(null)}
+          />
+        </Suspense>
       )}
     </section>
   );

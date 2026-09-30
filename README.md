@@ -1,6 +1,10 @@
-# Spoty Stats
+# Music Stats
 
-A personal, self-hosted listening archive. Import Spotify history, keep every source record, and calculate statistics locally with React, Bun and SQLite. Spotify authentication and catalog enrichment are not required.
+A personal, self-hosted music library and listening archive. Keep every source record and calculate statistics locally with React, Bun and SQLite. Spotify exports are supported as a data source; authentication and catalog enrichment are optional.
+
+Overview offers a static summary, artist/song/album leaders and hourly listening. Rankings provides searchable detail; On repeat collects recap cards and weekly favorites. Explore contains comparisons, chapters, rediscovery and archive exploration. Listening stories is the dedicated playback space. Insights explains patterns, while Activity and Your data cover individual records and archive management. Desktop navigation groups these sections by purpose; mobile offers four primary destinations and a More menu.
+
+Pages and exploration tools load on demand. Overview loads its trend chart only when expanded, and entity details load when opened. The poster-inspired interface uses bold system typography, charcoal framing and four accent inks, with light/dark appearance across every section. Existing URLs and saved preferences remain compatible. See the [redesign specification](specs/2026-09-29-music-stats-redesign/spec.md).
 
 ### Share your changing soundtrack
 

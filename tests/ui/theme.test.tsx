@@ -70,7 +70,7 @@ it('applies a saved dark preference before React renders and keeps it across rem
   localStorage.setItem('spotystats-theme', 'dark');
   document.head.insertAdjacentHTML(
     'beforeend',
-    '<meta name="theme-color" content="#f7f8fa">',
+    '<meta name="theme-color" content="#f6f5f2">',
   );
   const html = readFileSync('index.html', 'utf8');
   const bootstrap = html.match(/<script>([\s\S]*?)<\/script>/)![1];
@@ -78,7 +78,7 @@ it('applies a saved dark preference before React renders and keeps it across rem
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
   expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute(
     'content',
-    '#171b24',
+    '#19191f',
   );
   const first = mount();
   await screen.findByRole('heading', {
@@ -92,7 +92,7 @@ it('applies a saved dark preference before React renders and keeps it across rem
   expect(localStorage.getItem('spotystats-theme')).toBe('light');
   expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute(
     'content',
-    '#f7f8fa',
+    '#f6f5f2',
   );
   first.unmount();
   mount();

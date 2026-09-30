@@ -325,7 +325,7 @@ it('does not calculate a dashboard while managing data', async () => {
     calls.push(url);
     return pending.promise;
   });
-  await screen.findByRole('heading', { name: 'Your listening archive' });
+  await screen.findByRole('heading', { name: 'Your data' });
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });

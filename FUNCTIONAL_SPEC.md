@@ -1,6 +1,6 @@
-# Functional specification — Spoty Stats 2
+# Functional specification — Music Stats
 
-Spoty Stats is a single-owner local listening archive. The active specification is [lossless history](specs/2026-09-08-lossless-history/spec.md); operational behavior is documented in [README](README.md).
+Music Stats is a single-owner local listening archive. The active specification is [lossless history](specs/2026-09-08-lossless-history/spec.md); operational behavior is documented in [README](README.md).
 
 The app works without Spotify. Users import original extended or standard streaming-history JSON, inspect coverage and excluded ambiguities, and browse an overview, rankings and activity. Every source row is retained, even when invalid for statistics. Filters never delete records. Measured time, estimated track length and unknown data are distinct.
 
@@ -22,9 +22,9 @@ The Insights view explores listening variety, artist concentration, local weekly
 
 Its curiosity cabinet adds selectable artist body clocks against same-content hourly baselines, shared-day attraction against expected day overlap, monthly artist-mix shifts on a fixed 0–100% scale, and artist A → B → A boomerangs. Graphics include textual evidence, sample requirements, accessible controls and theme support. Artist associations remain descriptive; gaps, unknown credits and ambiguous ordering are handled explicitly.
 
-The interface defaults to a white theme with restrained pastel accents and provides a persistent dark-mode switch on both the app and sign-in screen. Overview and rankings highlight real report data and saved artwork; mobile navigation stays at the bottom of the screen. Forms, charts, Insights, archive tools and dialogs share the same themes. See the [UI refresh specification](specs/2026-09-09-ui-refresh/spec.md).
+The interface defaults to paper tones with bold charcoal framing and lavender, lime, peach and blue accents and provides a persistent dark-mode switch on both the app and sign-in screen. Overview and rankings highlight real report data and saved artwork; mobile navigation stays at the bottom of the screen. Forms, charts, Insights, archive tools and dialogs share the same themes. See the [UI refresh specification](specs/2026-09-09-ui-refresh/spec.md).
 
-The **On repeat** section collects filtered artist, song and album rankings as separate cards or a combined trio. Each export uses saved artwork, recorded event counts and lavender, lime, peach or sky-blue accents. Missing album data remains explicit. Weekly favorites live here rather than in Overview and retain their daily charts, tied ranks and partial-week labels. PNG downloads are 1080 × 1350 for individual cards and 1080 × 840 for the trio. Narrow screens provide readable trio summaries and horizontally scrollable bottom navigation. See the [On repeat specification](specs/2026-09-29-on-repeat/spec.md).
+The **On repeat** section collects filtered artist, song and album rankings as separate cards or a combined trio. Each export uses saved artwork, recorded event counts and lavender, lime, peach or sky-blue accents. Missing album data remains explicit. Weekly favorites live here rather than in Overview and retain their daily charts, tied ranks and partial-week labels. PNG downloads are 1080 × 1350 for individual cards and 1080 × 840 for the trio. Narrow screens provide readable trio summaries; mobile navigation uses four primary destinations and a More menu. See the [On repeat specification](specs/2026-09-29-on-repeat/spec.md).
 
 The owner can review and join duplicate Spotify track IDs in bulk when their recorded artist, title and album names match. Groups are reversible, survive backups and consistently combine track statistics across rankings, details and Insights. Original listening events, IDs, measurements and recorded albums remain intact. Different version names, missing albums and conflicting identities are excluded from suggestions; no automatic joins or metadata lookups occur. See the [track grouping specification](specs/2026-09-09-track-grouping/spec.md).
 
@@ -49,3 +49,10 @@ outages fall back to bounded local caching. Visible clients check archive
 revisions every 30 seconds and on focus/reconnect, refresh after owner changes,
 and clear private cached data when the session ends. See the
 [analytics cache specification](specs/2026-09-27-analytics-cache/spec.md).
+
+
+The [Music Stats redesign](specs/2026-09-29-music-stats-redesign/spec.md) gives each section a distinct role. Overview provides static summaries, leaders and manual hourly inspection. Rankings contains searchable entity detail; On repeat retains recap cards and weekly favorites. Stories is the dedicated playback page; Explore starts with comparisons and no longer duplicates Stories. Insights and Your data include section indexes; archive tools are grouped into import/backup, library management, connections and access. Browser Back/Forward restores sections and ranking-kind deep links. The generic brand appears in sign-in, metadata and exported cards; provider names identify source formats, integrations and external destinations accurately. Unknown measured time and missing albums remain explicit. Existing storage keys, exports, source records and analytics are unchanged.
+
+The poster-inspired visual direction uses oversized headings and ranks, framed artist artwork and colored metric bands. These decorative accents do not alter the statistics or encode analytical significance. Responsive layouts retain readable titles, keyboard access and manual inspection.
+
+The approved poster theme applies across all sections, every Explore tool, entity dialogs and sign-in: shared heading weights, compact controls, flat card surfaces, framed artwork and colored metrics. Chart identities keep a stable palette index, with lighter inks on charcoal; coverage intensity and warnings retain their meaning. Explore headers wrap on narrow screens, including the rediscovery export action.

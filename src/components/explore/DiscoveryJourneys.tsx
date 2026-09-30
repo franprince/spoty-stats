@@ -1,6 +1,4 @@
 import { identityColor } from '../motion/identityColor';
-import { useStoryPlayback } from '../motion/useStoryPlayback';
-import { StoryControls } from '../motion/StoryControls';
 import { calendarJourney } from '../motion/journey';
 import { QueryFeedback } from '../QueryFeedback';
 import { useMemo, useState } from 'react';
@@ -40,14 +38,18 @@ export function DiscoveryJourneys({
     [journey],
   );
   const maximum = Math.max(1, ...months.map((month) => month.events));
-  const { attachRef, ...playback } = useStoryPlayback({
-    count: months.length,
-    datasetKey:
-      journeyQuery.toString() + ':' + journey?.key + ':' + months[0]?.month,
-    preservePositionOnResize: true,
-    active,
-  });
-  const selected = months[playback.index];
+  const [selectedMonth, setSelectedMonth] = useState<{
+    key: string;
+    month: string;
+  } | null>(null);
+  const selectedIndex =
+    selectedMonth?.key === journey?.key
+      ? Math.max(
+          0,
+          months.findIndex((month) => month.month === selectedMonth?.month),
+        )
+      : 0;
+  const selected = months[selectedIndex];
   if (!active) return null;
   return (
     <>
@@ -56,7 +58,7 @@ export function DiscoveryJourneys({
         label="Reading your archive…"
         layout="chart"
       />
-      <section ref={attachRef} className="panel explore-panel explore-journeys">
+      <section className="panel explore-panel explore-journeys">
         <header className="explore-panel-heading">
           <span className="explore-kicker">05 / ARTIST STORIES</span>
           <h2>Discovery journeys</h2>
@@ -172,16 +174,8 @@ export function DiscoveryJourneys({
                 </rect>
               ))}
               <line
-                x1={
-                  ((playback.progress * Math.max(0, months.length - 1) + 0.5) *
-                    720) /
-                  Math.max(1, months.length)
-                }
-                x2={
-                  ((playback.progress * Math.max(0, months.length - 1) + 0.5) *
-                    720) /
-                  Math.max(1, months.length)
-                }
+                x1={((selectedIndex + 0.5) * 720) / Math.max(1, months.length)}
+                x2={((selectedIndex + 0.5) * 720) / Math.max(1, months.length)}
                 y1="0"
                 y2="155"
               />
@@ -192,11 +186,25 @@ export function DiscoveryJourneys({
                 {months.at(-1)?.month}
               </text>
             </svg>
-            <StoryControls
-              playback={playback}
-              label="Month"
-              valueLabel={selected?.month}
-            />
+            <label className="journey-scrubber">
+              Month
+              <input
+                type="range"
+                aria-label="Month"
+                min={0}
+                max={Math.max(0, months.length - 1)}
+                step={1}
+                value={selectedIndex}
+                disabled={months.length < 2}
+                aria-valuetext={selected?.month}
+                onChange={(event) => {
+                  const month = months[Number(event.target.value)];
+                  if (month && journey)
+                    setSelectedMonth({ key: journey.key, month: month.month });
+                }}
+              />
+              <span>{selected?.month}</span>
+            </label>
             <p>
               {selected?.month}: {number(selected?.events ?? 0)} recorded
               events.

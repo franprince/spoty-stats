@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { AnalyticsSkeleton } from './QueryFeedback';
 import {
   ArrowUpRight,
   CalendarDays,
@@ -6,37 +7,45 @@ import {
   Layers3,
   Route,
   RotateCcw,
-  Sparkles,
   StickyNote,
 } from 'lucide-react';
-import { number } from '../api';
 import type { DashboardReport } from '../shared/types';
-import { Artwork } from './Artwork';
-import { CompareEras } from './explore/CompareEras';
-import { LifeChapters } from './explore/LifeChapters';
-import { RediscoveryQueue } from './explore/RediscoveryQueue';
-import { CoverageCalendar } from './explore/CoverageCalendar';
-import { DiscoveryJourneys } from './explore/DiscoveryJourneys';
-import { ListeningContext } from './explore/ListeningContext';
-import { ListeningStories } from './ListeningStories';
+const CompareEras = lazy(() =>
+  import('./explore/CompareEras').then((module) => ({
+    default: module.CompareEras,
+  })),
+);
+const LifeChapters = lazy(() =>
+  import('./explore/LifeChapters').then((module) => ({
+    default: module.LifeChapters,
+  })),
+);
+const RediscoveryQueue = lazy(() =>
+  import('./explore/RediscoveryQueue').then((module) => ({
+    default: module.RediscoveryQueue,
+  })),
+);
+const CoverageCalendar = lazy(() =>
+  import('./explore/CoverageCalendar').then((module) => ({
+    default: module.CoverageCalendar,
+  })),
+);
+const DiscoveryJourneys = lazy(() =>
+  import('./explore/DiscoveryJourneys').then((module) => ({
+    default: module.DiscoveryJourneys,
+  })),
+);
+const ListeningContext = lazy(() =>
+  import('./explore/ListeningContext').then((module) => ({
+    default: module.ListeningContext,
+  })),
+);
 import './explore.css';
 
 type Section =
-  | 'compare'
-  | 'chapters'
-  | 'rediscovery'
-  | 'coverage'
-  | 'journeys'
-  | 'context'
-  | 'stories';
+  'compare' | 'chapters' | 'rediscovery' | 'coverage' | 'journeys' | 'context';
 
 const sections = [
-  {
-    id: 'stories',
-    label: 'Listening stories',
-    hint: 'Watch your listening evolve',
-    icon: Sparkles,
-  },
   {
     id: 'compare',
     label: 'Compare eras',
@@ -90,76 +99,36 @@ export function Explore({
   initialSection?: Section;
 }) {
   const [section, setSection] = useState<Section>(initialSection);
+  const [visited, setVisited] = useState<Set<Section>>(
+    () => new Set([initialSection]),
+  );
+  function select(next: Section) {
+    setVisited((current) => new Set([...current, next]));
+    setSection(next);
+  }
   const [journeyKey, setJourneyKey] = useState('');
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
   const journeyQuery = new URLSearchParams(query);
   if (journeyContent) journeyQuery.set('content', journeyContent);
-  const covers = (report.tracks ?? []).slice(0, 3);
   function openJourney(key: string, content?: 'music') {
     setJourneyContent(content);
     setJourneyKey(key);
     setJourneyRequest((value) => value + 1);
-    setSection('journeys');
+    select('journeys');
   }
 
   return (
     <div className="explore-layout">
-      <section className="explore-hero" aria-label="Explore your archive">
-        <div className="explore-hero-copy">
-          <span className="eyebrow">
-            <Sparkles size={13} aria-hidden="true" /> YOUR LISTENING ATLAS
-          </span>
-          <h2>
-            Every favorite has <em>a story.</em>
-          </h2>
-          <p>
-            Travel between eras, rediscover the songs you left behind, and see
-            how artists became part of your life.
-          </p>
-          <div
-            className="explore-hero-stats"
-            aria-label="Selected view statistics"
-          >
-            <span>
-              <strong>{number(report.summary.events ?? 0)}</strong> recorded
-              events
-            </span>
-            <span>
-              <strong>{number(report.summary.unique_artists ?? 0)}</strong>{' '}
-              artists
-            </span>
-            <span>
-              <strong>{number(report.summary.active_days ?? 0)}</strong> active
-              days
-            </span>
-          </div>
-        </div>
-        <div
-          className="explore-hero-art"
-          aria-label="Saved artwork from your selected view"
-        >
-          {Array.from({ length: 3 }, (_, index) => {
-            const item = covers[index];
-            return (
-              <div
-                className={`explore-cover explore-cover-${index + 1}`}
-                key={item?.key ?? index}
-              >
-                <Artwork
-                  item={item?.catalog}
-                  name={item?.name ?? 'your archive'}
-                />
-                <span>{item?.name ?? 'Your sound'}</span>
-              </div>
-            );
-          })}
-          <div className="explore-orbit" aria-hidden="true" />
-        </div>
-      </section>
+      <div className="explore-intro">
+        <Compass size={22} aria-hidden="true" />
+        <p>
+          Choose a question to explore. Every tool uses your recorded history.
+        </p>
+      </div>
 
       <nav className="explore-tabs" aria-label="Explore sections">
-        {sections.map((item, index) => (
+        {sections.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -167,7 +136,7 @@ export function Explore({
             aria-current={section === item.id ? 'page' : undefined}
             className={section === item.id ? 'selected' : ''}
             onClick={() => {
-              setSection(item.id);
+              select(item.id);
               if (item.id === 'journeys') setJourneyContent(undefined);
             }}
           >
@@ -178,9 +147,6 @@ export function Explore({
               <strong>{item.label}</strong>
               <small>{item.hint}</small>
             </span>
-            <span className="explore-tab-number">
-              {item.id === 'stories' ? '▶' : `0${index}`}
-            </span>
             <ArrowUpRight
               size={15}
               className="explore-tab-arrow"
@@ -190,28 +156,43 @@ export function Explore({
         ))}
       </nav>
 
-      <CompareEras
-        active={section === 'compare'}
-        report={report}
-        query={query}
-        onArtistJourney={openJourney}
-      />
-      <ListeningStories active={section === 'stories'} query={query} />
-      <LifeChapters active={section === 'chapters'} query={query} />
-      <RediscoveryQueue
-        active={section === 'rediscovery'}
-        query={query}
-        onArtistJourney={(key) => openJourney(key, 'music')}
-      />
-      <CoverageCalendar active={section === 'coverage'} report={report} />
-      <DiscoveryJourneys
-        active={section === 'journeys'}
-        query={journeyQuery.toString()}
-        key={journeyRequest}
-        selectedKey={journeyKey}
-        onSelectKey={setJourneyKey}
-      />
-      <ListeningContext active={section === 'context'} query={query} />
+      <Suspense
+        fallback={<AnalyticsSkeleton label="Loading exploration tool…" />}
+      >
+        {visited.has('compare') && (
+          <CompareEras
+            active={section === 'compare'}
+            report={report}
+            query={query}
+            onArtistJourney={openJourney}
+          />
+        )}
+        {visited.has('chapters') && (
+          <LifeChapters active={section === 'chapters'} query={query} />
+        )}
+        {visited.has('rediscovery') && (
+          <RediscoveryQueue
+            active={section === 'rediscovery'}
+            query={query}
+            onArtistJourney={(key) => openJourney(key, 'music')}
+          />
+        )}
+        {visited.has('coverage') && (
+          <CoverageCalendar active={section === 'coverage'} report={report} />
+        )}
+        {visited.has('journeys') && (
+          <DiscoveryJourneys
+            active={section === 'journeys'}
+            query={journeyQuery.toString()}
+            key={journeyRequest}
+            selectedKey={journeyKey}
+            onSelectKey={setJourneyKey}
+          />
+        )}
+        {visited.has('context') && (
+          <ListeningContext active={section === 'context'} query={query} />
+        )}
+      </Suspense>
     </div>
   );
 }

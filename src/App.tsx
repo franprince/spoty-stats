@@ -5,30 +5,37 @@ import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AudioLines,
-  ChartNoAxesCombined,
-  History,
-  Library,
-  Database,
   LogOut,
-  Sparkles,
   ChevronRight,
-  Headphones,
-  ArrowUpRight,
-  Compass,
   Clapperboard,
-  PanelsTopLeft,
+  Ellipsis,
 } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
-import { Rankings } from './components/Rankings';
-import { Activity } from './components/Activity';
-import { Archive } from './components/Archive';
 import { ThemeToggle } from './components/ThemeToggle';
 import { FilterBar } from './components/FilterBar';
-import { SignIn } from './components/SignIn';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
-import './components/visual-shell.css';
+import { navigation, readLocation } from './navigation';
+
+const Rankings = lazy(() =>
+  import('./components/Rankings').then((module) => ({
+    default: module.Rankings,
+  })),
+);
+const Activity = lazy(() =>
+  import('./components/Activity').then((module) => ({
+    default: module.Activity,
+  })),
+);
+const Archive = lazy(() =>
+  import('./components/Archive').then((module) => ({
+    default: module.Archive,
+  })),
+);
+const SignIn = lazy(() =>
+  import('./components/SignIn').then((module) => ({ default: module.SignIn })),
+);
 
 const defaults: Filters = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -80,9 +87,43 @@ export default function App() {
     queryFn: () => api<SessionStatus>('/api/session'),
     retry: false,
   });
-  const [tab, setTab] = useState(
-    new URLSearchParams(window.location.search).get('tab') || 'overview',
-  );
+  const [location, setLocation] = useState(readLocation);
+  const { tab, rankingKind } = location;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const restore = () => {
+      setLocation(readLocation());
+      setMenuOpen(false);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        moreButton.current?.focus();
+      }
+    };
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Element &&
+        !event.target.closest('nav[aria-label="Main navigation"]')
+      )
+        setMenuOpen(false);
+    };
+    window.addEventListener('keydown', dismiss);
+    window.addEventListener('pointerdown', outside);
+    return () => {
+      window.removeEventListener('keydown', dismiss);
+      window.removeEventListener('pointerdown', outside);
+    };
+  }, [menuOpen]);
+  useEffect(() => {
+    document.title = `Music Stats — ${navigation.find((item) => item.id === tab)?.label || 'Overview'}`;
+  }, [tab]);
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
@@ -129,9 +170,15 @@ export default function App() {
       void refreshDependentAnalytics(client);
     lastRevision.current = revision;
   }, [client, revision]);
-  function navigate(next: string) {
-    setTab(next);
-    history.replaceState(null, '', '?tab=' + next);
+  function navigate(next: string, kind?: 'tracks' | 'artists' | 'albums') {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    if (next === 'rankings' && kind) url.searchParams.set('kind', kind);
+    else url.searchParams.delete('kind');
+    if (url.href !== window.location.href) history.pushState(null, '', url);
+    setLocation(readLocation());
+    setMenuOpen(false);
+    document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
   }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
@@ -160,27 +207,24 @@ export default function App() {
     );
   if (!session.data?.authenticated)
     return (
-      <SignIn
-        session={session.data}
-        appearance={appearance}
-        onAuthenticated={() => session.refetch()}
-      />
+      <Suspense
+        fallback={
+          <main className="login" role="status">
+            Opening Music Stats…
+          </main>
+        }
+      >
+        <SignIn
+          session={session.data}
+          appearance={appearance}
+          onAuthenticated={() => session.refetch()}
+        />
+      </Suspense>
     );
-  const navigation = [
-    { id: 'overview', label: 'Overview', icon: ChartNoAxesCombined },
-    { id: 'on-repeat', label: 'On repeat', icon: PanelsTopLeft },
-    { id: 'stories', label: 'Listening stories', icon: Clapperboard },
-    { id: 'insights', label: 'Insights', icon: Sparkles },
-    { id: 'explore', label: 'Explore', icon: Compass },
-    { id: 'rankings', label: 'Rankings', icon: Library },
-    { id: 'activity', label: 'Activity', icon: History },
-    { id: 'data', label: 'Your data', icon: Database },
-  ];
   const c = needsReport ? report.data?.coverage : undefined;
-  const visualPage =
-    tab === 'overview' || tab === 'stories' || tab === 'on-repeat';
+  const current = navigation.find((item) => item.id === tab) || navigation[0];
   return (
-    <div className={'app-shell' + (visualPage ? ' visual-page' : '')}>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -190,53 +234,58 @@ export default function App() {
             <AudioLines size={24} />
           </span>
           <span>
-            spoty<span className="accent">stats</span>
+            Music <span className="accent">Stats</span>
           </span>
         </a>
-        <div className="sidebar-caption">YOUR LISTENING SPACE</div>
-        <nav aria-label="Main navigation">
-          {navigation.map((n) => (
-            <button
-              className={tab === n.id ? 'active' : ''}
-              aria-current={tab === n.id ? 'page' : undefined}
-              key={n.id}
-              onClick={() => navigate(n.id)}
-            >
-              <n.icon size={19} />
-              {n.label}
-            </button>
+        <div className="sidebar-caption">YOUR LISTENING LIBRARY</div>
+        <nav aria-label="Main navigation" data-menu-open={menuOpen}>
+          {['Library', 'Discover', 'Archive'].map((group) => (
+            <div className="nav-group" key={group}>
+              <span className="nav-group-label">{group}</span>
+              {navigation
+                .filter((item) => item.group === group)
+                .map((n) => (
+                  <button
+                    className={`${tab === n.id ? 'active ' : ''}${n.mobile ? 'nav-primary' : 'nav-secondary'}`}
+                    aria-current={tab === n.id ? 'page' : undefined}
+                    key={n.id}
+                    onClick={() => navigate(n.id)}
+                  >
+                    <n.icon size={19} aria-hidden="true" />
+                    <span>{n.label}</span>
+                  </button>
+                ))}
+            </div>
           ))}
+          <button
+            ref={moreButton}
+            className={`mobile-more ${!current.mobile ? 'active' : ''}`}
+            aria-expanded={menuOpen}
+            aria-label="More sections"
+            onClick={() => setMenuOpen((value) => !value)}
+          >
+            <Ellipsis size={20} aria-hidden="true" />
+            <span>{menuOpen ? 'Close' : 'More'}</span>
+          </button>
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-note">
-            <Headphones size={22} aria-hidden="true" />
-            <h3>Every era of you.</h3>
-            <p>Your old favorites and next obsessions, all in one place.</p>
+            <span className="eyebrow">MADE FROM YOUR HISTORY</span>
+            <h3>A little perspective.</h3>
+            <p>See what stays with you and what changes along the way.</p>
             <button className="text-button" onClick={() => navigate('stories')}>
-              Watch your story <ArrowUpRight size={14} />
+              Open listening stories <ChevronRight size={14} />
             </button>
           </div>
           <div className="local-status">
             <span className="status-dot" /> Your archive, on your server
           </div>
-          {session.data.password_required && (
-            <button
-              onClick={() => {
-                void api('/api/session', { method: 'DELETE' }).then(() => {
-                  client.clear();
-                  void session.refetch();
-                });
-              }}
-            >
-              <LogOut size={16} /> Sign out
-            </button>
-          )}
         </div>
       </aside>
-      <main className="main" id="main-content" tabIndex={-1}>
+      <main className="main" id="main-content" data-section={tab} tabIndex={-1}>
         <div className="topbar">
           <div className="breadcrumb">
-            <span>Your library</span>
+            <span>Music Stats</span>
             <ChevronRight size={14} aria-hidden="true" />
             <strong>
               {navigation.find((item) => item.id === tab)?.label || 'Overview'}
@@ -247,76 +296,65 @@ export default function App() {
               <span className="status-dot" /> Personal archive
             </span>
             <ThemeToggle {...appearance} />
+            {session.data.password_required && (
+              <button
+                className="sign-out-button"
+                aria-label="Sign out"
+                onClick={() => {
+                  void api('/api/session', { method: 'DELETE' }).then(() => {
+                    client.clear();
+                    void session.refetch();
+                  });
+                }}
+              >
+                <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+              </button>
+            )}
           </div>
         </div>
         <header className="page-heading">
+          <span className="page-edition" aria-hidden="true">
+            {String(navigation.indexOf(current) + 1).padStart(2, '0')} / 08
+          </span>
           <div>
-            <span className="eyebrow">
-              {tab === 'overview'
-                ? 'A LITTLE NOSTALGIA. A LITTLE DISCOVERY.'
-                : 'YOUR MUSIC, A LITTLE CLOSER'}
-            </span>
-            <h1>
-              {tab === 'data'
-                ? 'Your listening archive'
-                : tab === 'activity'
-                  ? 'Every recorded moment'
-                  : tab === 'stories'
-                    ? 'Your music in motion'
-                    : tab === 'on-repeat'
-                      ? 'Your music, collected'
-                      : tab === 'insights'
-                        ? 'The patterns that make it yours'
-                        : tab === 'explore'
-                          ? 'Explore your listening history'
-                          : tab === 'rankings'
-                            ? 'The music you return to'
-                            : 'Your listening, in perspective'}
-            </h1>
-            <p>
-              {tab === 'data'
-                ? 'A little housekeeping for the music you keep.'
-                : tab === 'stories'
-                  ? 'The artists, albums and turning points that shaped your soundtrack.'
-                  : tab === 'on-repeat'
-                    ? 'Your top artists, songs and albums, plus the favorites from each week.'
-                    : tab === 'insights'
-                      ? 'The little habits that tell your bigger listening story.'
-                      : tab === 'explore'
-                        ? 'Compare eras, revisit favorites, and give your history a name.'
-                        : tab === 'rankings'
-                          ? 'Old favorites, new obsessions, and everything in between.'
-                          : tab === 'activity'
-                            ? 'Follow the trail, one recorded moment at a time.'
-                            : 'A space for your favorites, your phases, and everything you discover.'}
-            </p>
+            <span className="eyebrow">{current.group.toUpperCase()}</span>
+            <h1>{current.label}</h1>
+            <p>{current.description}</p>
           </div>
           {tab === 'overview' && (
             <button
               className="heading-action"
               onClick={() => navigate('stories')}
             >
-              <Clapperboard size={16} /> Watch your story{' '}
-              <ArrowUpRight size={16} />
+              <Clapperboard size={16} /> Open stories <ChevronRight size={16} />
             </button>
           )}
         </header>
         {tab !== 'data' && (
           <>
-            {visualPage && (
-              <button
-                className="visual-filter-toggle"
-                aria-expanded={filtersExpanded}
-                aria-controls="listening-filters"
-                onClick={() => setFiltersExpanded((value) => !value)}
-              >
-                <span>Period & filters</span>
-                <span>{filtersExpanded ? '−' : '+'}</span>
-              </button>
-            )}
+            <button
+              className="visual-filter-toggle"
+              aria-expanded={filtersExpanded}
+              aria-controls="listening-filters"
+              onClick={() => setFiltersExpanded((value) => !value)}
+            >
+              <span>
+                Period & filters{' '}
+                <b>
+                  {filters.range === 'all'
+                    ? 'All history'
+                    : filters.range === '28d'
+                      ? '28 days'
+                      : filters.range === '6m'
+                        ? '6 months'
+                        : 'Custom dates'}
+                </b>
+              </span>
+              <span>{filtersExpanded ? '−' : '+'}</span>
+            </button>
             <div
               id="listening-filters"
-              className={visualPage ? 'visual-filters' : undefined}
+              className="visual-filters"
               data-expanded={filtersExpanded}
             >
               <FilterBar
@@ -392,7 +430,17 @@ export default function App() {
               </Suspense>
             )}
             {customValid && tab === 'activity' && (
-              <Activity key={query} query={query} timezone={filters.timezone} />
+              <Suspense
+                fallback={
+                  <AnalyticsSkeleton layout="table" label="Loading activity…" />
+                }
+              >
+                <Activity
+                  key={query}
+                  query={query}
+                  timezone={filters.timezone}
+                />
+              </Suspense>
             )}
             {needsReport &&
               report.data &&
@@ -401,11 +449,7 @@ export default function App() {
                 <Suspense
                   fallback={<AnalyticsSkeleton label="Loading exploration…" />}
                 >
-                  <Explore
-                    report={report.data}
-                    query={query}
-                    initialSection="stories"
-                  />
+                  <Explore report={report.data} query={query} />
                 </Suspense>
               ) : report.data.summary.events === 0 ? (
                 <section className="panel empty">
@@ -453,7 +497,26 @@ export default function App() {
                   <Insights key={query} report={report.data} query={query} />
                 </Suspense>
               ) : tab === 'rankings' ? (
-                <Rankings report={report.data} query={query} />
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton
+                      layout="table"
+                      label="Loading rankings…"
+                    />
+                  }
+                >
+                  <Rankings
+                    key={rankingKind}
+                    report={report.data}
+                    query={query}
+                    initialKind={rankingKind}
+                    onKindChange={(kind) => {
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('kind', kind);
+                      history.replaceState(null, '', url);
+                    }}
+                  />
+                </Suspense>
               ) : null)}
           </>
         )}
@@ -465,10 +528,16 @@ export default function App() {
             </button>
           </p>
         )}
-        {tab === 'data' && <Archive />}
+        {tab === 'data' && (
+          <Suspense
+            fallback={<AnalyticsSkeleton label="Loading archive tools…" />}
+          >
+            <Archive />
+          </Suspense>
+        )}
         <footer>
           Listening time uses measured source durations. Unknown values stay
-          unknown. <span>Spoty Stats · self-hosted</span>
+          unknown. <span>Music Stats · Your personal listening library</span>
         </footer>
       </main>
     </div>

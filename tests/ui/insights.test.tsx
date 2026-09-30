@@ -253,7 +253,7 @@ it('opens Insights through app navigation and refreshes when the main filters ch
   );
   expect(
     await screen.findByRole('heading', {
-      name: 'The patterns behind your plays',
+      name: 'Your changing soundtrack',
     }),
   ).toBeInTheDocument();
   expect(window.location.search).toBe('?tab=insights');
@@ -262,7 +262,7 @@ it('opens Insights through app navigation and refreshes when the main filters ch
     { target: { value: '28d' } },
   );
   await screen.findByRole('heading', {
-    name: 'The patterns behind your plays',
+    name: 'Your changing soundtrack',
   });
   expect(
     fetcher.mock.calls.some(

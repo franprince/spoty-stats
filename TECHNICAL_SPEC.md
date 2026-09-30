@@ -1,6 +1,6 @@
-# Technical specification — Spoty Stats 2
+# Technical specification — Music Stats
 
-React 19 and TanStack Query render local reports. Recharts is lazy-loaded for the overview. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
+React 19 and TanStack Query render local reports. Recharts is lazy-loaded only when the Overview trend disclosure opens. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
 
 ## Modules
 
@@ -109,3 +109,14 @@ analytics calculator, so saved artwork is resolved inside the same read snapshot
 as the counts. Compare, rediscovery and journey responses include catalog revision
 in their cache identity; coverage and context do not. Browser freshness applies
 the same distinction when catalog revision changes.
+
+
+## Music Stats interface and load boundaries
+
+`navigation.ts` defines section roles and validates existing tab/ranking-kind URLs. App uses browser history with popstate restoration, groups desktop navigation by Library/Discover/Archive, and exposes mobile secondary destinations through a dismissible More menu. Page-level dynamic imports cover Overview, Rankings, Insights, Explore, Stories, On repeat, Activity, Archive and SignIn.
+
+Overview consumes the existing dashboard report with static hourly selection, source-honest summary cards and artist/track/album leaders. `ListeningTrend.tsx` owns Recharts and loads only after disclosure. EntityDetails is deferred in Overview/Rankings. Explore dynamically imports each tool on first visit and retains mounted visited tools so drafts survive section changes; inactive queries remain disabled. Its duplicated Stories page is removed, and artist journeys use manual month selection with valid selections retained through refresh. Insights uses a section index; artist clocks use a manual hour slider and boomerangs use a static diagram rather than playback loops. Video previews and temporal Stories retain their dedicated controls.
+
+`music-stats.css` provides the shared responsive foundation; `poster-ui.css` adds bold editorial typography, charcoal framing and the four approved poster inks with explicit contrast in both themes; system fonts avoid new font downloads. Artwork uses asynchronous decoding and existing lazy loading/fallback rules. Existing preference keys, provider identifiers, schemas and API contracts remain unchanged. See the redesign verification for production asset-size measurements.
+
+Shared theme tokens live in `music-stats.css`; `poster-ui.css` owns the visual grammar for route panels, cards, controls, tables and dialogs. The main element exposes `data-section` for navigation-group accent colors. Shared control selectors retain precedence after lazy page styles arrive. `identityColor` hashes to a stable index and returns a theme-aware CSS color variable with a literal fallback, used consistently by story/journey graphics and legends. No extra queries, dependencies or timers are introduced.

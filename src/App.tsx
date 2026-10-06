@@ -389,17 +389,16 @@ export default function App() {
                 }
               />
             )}
-            {tab === 'explore' &&
-              customValid &&
-              (reportReady || section === 'stories') && (
-                <Explore
-                  report={reportReady}
-                  query={query}
-                  section={section}
-                  month={month}
-                  onSection={(id) => navigate({ tab: 'explore', section: id })}
-                />
-              )}
+            {/* Tools that need the report wait inside Explore; the rest stay usable. */}
+            {tab === 'explore' && customValid && (
+              <Explore
+                report={reportReady}
+                query={query}
+                section={section}
+                month={month}
+                onSection={(id) => navigate({ tab: 'explore', section: id })}
+              />
+            )}
             {tab === 'data' && (
               <YourData
                 section={section}

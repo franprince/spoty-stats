@@ -167,3 +167,29 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
   expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
   expect(screen.getByLabelText('Private note')).toHaveValue('Keep this draft');
 });
+
+it('keeps Explore tools usable while the dashboard report is still loading', async () => {
+  history.replaceState(null, '', '/?tab=explore&section=stories');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      url === '/api/session'
+        ? Promise.resolve(new Response(JSON.stringify({ authenticated: true })))
+        : url.includes('/analytics/revision')
+          ? Promise.resolve(new Response(JSON.stringify({ revision: 1 })))
+          : url === '/api/chapters'
+            ? Promise.resolve(new Response(JSON.stringify({ chapters: [] })))
+            : new Promise<Response>(() => {}),
+    ),
+  );
+  mount();
+  fireEvent.click(
+    await screen.findByRole('button', { name: /^Life chapters/ }),
+  );
+  fireEvent.change(await screen.findByLabelText('Chapter name'), {
+    target: { value: 'A new city' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Stories/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Life chapters/ }));
+  expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
+});

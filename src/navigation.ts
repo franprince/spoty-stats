@@ -1,100 +1,220 @@
 import {
-  ChartNoAxesCombined,
-  Library,
-  Sparkles,
-  PanelsTopLeft,
+  CalendarDays,
   Clapperboard,
   Compass,
-  History,
   Database,
+  Disc3,
+  FolderInput,
+  History,
+  House,
+  KeyRound,
+  Layers3,
+  Library,
+  ListMusic,
+  PanelsTopLeft,
+  Plug,
+  Route,
+  RotateCcw,
+  Sparkles,
+  StickyNote,
+  Trophy,
+  type LucideIcon,
 } from 'lucide-react';
 
-export const navigation = [
+export type Destination = 'home' | 'favorites' | 'explore' | 'data';
+export type RankingKind = 'tracks' | 'artists' | 'albums';
+export interface Location {
+  tab: Destination;
+  section: string;
+  rankingKind: RankingKind;
+  month: string;
+}
+type Section = { id: string; label: string; hint: string; icon: LucideIcon };
+
+export const navigation: {
+  id: Destination;
+  label: string;
+  icon: LucideIcon;
+  description: string;
+  sections: Section[];
+}[] = [
   {
-    id: 'overview',
-    label: 'Overview',
-    group: 'Library',
-    mobile: true,
-    icon: ChartNoAxesCombined,
-    description:
-      'A clear view of your listening, from the big numbers to the familiar favorites.',
+    id: 'home',
+    label: 'Home',
+    icon: House,
+    description: 'How your artists change from month to month.',
+    sections: [],
   },
   {
-    id: 'rankings',
-    label: 'Rankings',
-    group: 'Library',
-    mobile: true,
-    icon: Library,
-    description:
-      'Your top tracks, artists and albums. Search the rankings or open a name for details.',
-  },
-  {
-    id: 'insights',
-    label: 'Insights',
-    group: 'Library',
-    mobile: false,
-    icon: Sparkles,
-    description:
-      'Understand your habits, listening rhythms and connections between artists.',
-  },
-  {
-    id: 'on-repeat',
-    label: 'On repeat',
-    group: 'Discover',
-    mobile: true,
-    icon: PanelsTopLeft,
-    description:
-      'Collect your top artists, songs and albums, and the favorites from every week.',
+    id: 'favorites',
+    label: 'Favorites',
+    icon: Trophy,
+    description: 'Your top artists, songs and albums, ready to share.',
+    sections: [
+      {
+        id: 'top',
+        label: 'Top lists',
+        hint: 'Search every ranking',
+        icon: Library,
+      },
+      {
+        id: 'on-repeat',
+        label: 'On repeat',
+        hint: 'Cards and videos',
+        icon: PanelsTopLeft,
+      },
+      {
+        id: 'weekly',
+        label: 'Weekly favorites',
+        hint: 'One card per week',
+        icon: ListMusic,
+      },
+    ],
   },
   {
     id: 'explore',
     label: 'Explore',
-    group: 'Discover',
-    mobile: true,
     icon: Compass,
-    description:
-      'Compare periods, rediscover old favorites and follow an artist through your history.',
-  },
-  {
-    id: 'stories',
-    label: 'Listening stories',
-    group: 'Discover',
-    mobile: false,
-    icon: Clapperboard,
-    description:
-      'Watch your artists, genres and favorites change over time, at your own pace.',
-  },
-  {
-    id: 'activity',
-    label: 'Activity',
-    group: 'Archive',
-    mobile: false,
-    icon: History,
-    description:
-      'Browse and search individual recorded events in your listening history.',
+    description: 'Deeper questions about your listening history.',
+    sections: [
+      {
+        id: 'habits',
+        label: 'Habits',
+        hint: 'Rhythms and patterns',
+        icon: Sparkles,
+      },
+      {
+        id: 'compare',
+        label: 'Compare eras',
+        hint: 'See what changed',
+        icon: Layers3,
+      },
+      {
+        id: 'chapters',
+        label: 'Life chapters',
+        hint: 'Name your moments',
+        icon: StickyNote,
+      },
+      {
+        id: 'rediscovery',
+        label: 'Rediscovery',
+        hint: 'Return to old favorites',
+        icon: RotateCcw,
+      },
+      {
+        id: 'journeys',
+        label: 'Discovery journeys',
+        hint: 'Follow an artist',
+        icon: Route,
+      },
+      {
+        id: 'context',
+        label: 'Listening context',
+        hint: 'Read the details',
+        icon: Compass,
+      },
+      {
+        id: 'stories',
+        label: 'Stories',
+        hint: 'Watch it unfold',
+        icon: Clapperboard,
+      },
+    ],
   },
   {
     id: 'data',
     label: 'Your data',
-    group: 'Archive',
-    mobile: false,
     icon: Database,
-    description:
-      'Import history, manage your library and keep a portable copy of your records.',
+    description: 'Your recorded history and the tools that manage it.',
+    sections: [
+      {
+        id: 'activity',
+        label: 'Activity',
+        hint: 'Every recorded event',
+        icon: History,
+      },
+      {
+        id: 'import',
+        label: 'Import & backup',
+        hint: 'Bring in and export',
+        icon: FolderInput,
+      },
+      {
+        id: 'library',
+        label: 'Library',
+        hint: 'Exclusions and grouping',
+        icon: Disc3,
+      },
+      {
+        id: 'connections',
+        label: 'Connections & artwork',
+        hint: 'Spotify and metadata',
+        icon: Plug,
+      },
+      {
+        id: 'access',
+        label: 'Access & security',
+        hint: 'Passkeys and password',
+        icon: KeyRound,
+      },
+      {
+        id: 'coverage',
+        label: 'Coverage calendar',
+        hint: 'Recorded days',
+        icon: CalendarDays,
+      },
+    ],
   },
 ];
 
-export function readLocation() {
-  const params = new URLSearchParams(window.location.search);
-  const requested = params.get('tab');
+export const defaultSection: Record<Destination, string> = {
+  home: '',
+  favorites: 'top',
+  explore: 'compare',
+  data: 'activity',
+};
+const legacy: Record<string, [Destination, string]> = {
+  overview: ['home', ''],
+  rankings: ['favorites', 'top'],
+  'on-repeat': ['favorites', 'on-repeat'],
+  insights: ['explore', 'habits'],
+  stories: ['explore', 'stories'],
+  activity: ['data', 'activity'],
+};
+
+export function parseLocation(search: string): Location {
+  const params = new URLSearchParams(search);
+  const requested = params.get('tab') || '';
   const kind = params.get('kind');
+  const month = params.get('month') || '';
+  let tab: Destination = 'home',
+    section = '';
+  const destination = navigation.find((item) => item.id === requested);
+  if (requested === 'data' && !params.has('section'))
+    [tab, section] = ['data', 'import'];
+  else if (destination) {
+    tab = destination.id;
+    const wanted = params.get('section');
+    section = destination.sections.some((s) => s.id === wanted)
+      ? wanted!
+      : defaultSection[tab];
+  } else if (legacy[requested]) [tab, section] = legacy[requested];
   return {
-    tab: navigation.some((item) => item.id === requested)
-      ? requested!
-      : 'overview',
-    rankingKind:
-      kind === 'artists' || kind === 'albums'
-        ? kind
-        : ('tracks' as 'tracks' | 'artists' | 'albums'),
+    tab,
+    section,
+    rankingKind: kind === 'artists' || kind === 'albums' ? kind : 'tracks',
+    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
   };
+}
+export const readLocation = () => parseLocation(window.location.search);
+
+export function locationSearch(
+  next: Partial<Location> & { tab: Destination },
+): string {
+  const params = new URLSearchParams({ tab: next.tab });
+  if (next.section) params.set('section', next.section);
+  if (next.tab === 'favorites' && next.section === 'top' && next.rankingKind)
+    params.set('kind', next.rankingKind);
+  if (next.month) params.set('month', next.month);
+  return '?' + params.toString();
 }

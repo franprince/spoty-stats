@@ -126,10 +126,17 @@ describe('offline app', () => {
         },
       ],
     };
-    mockApi((url) => url === '/api/archive' ? withAttempts : undefined);
-    mount(<Archive />);
+    mockApi((url) => (url === '/api/archive' ? withAttempts : undefined));
+    mount(
+      <>
+        <Archive section="connections" />
+        <Archive section="import" />
+      </>,
+    );
     expect(await screen.findByText('No new activity')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Import history' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Import history' }),
+    ).toBeInTheDocument();
   });
   it('opens without Spotify and guides an empty archive to imports', async () => {
     const fetcher = mockApi();
@@ -177,7 +184,7 @@ describe('offline app', () => {
       if (url === '/api/import-jobs') return { jobs: uploaded ? [job] : [] };
       if (url === '/api/import-jobs/' + job.id) return job;
     });
-    const client = mount(<Archive />);
+    const client = mount(<Archive section="import" />);
     await screen.findByText('Archive coverage');
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     await waitFor(() =>
@@ -227,7 +234,7 @@ describe('offline app', () => {
       if (url === '/api/import-jobs') return { jobs: uploaded ? [job] : [] };
       if (url === '/api/import-jobs/' + job.id) return job;
     });
-    mount(<Archive />);
+    mount(<Archive section="import" />);
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Import JSON files' }),

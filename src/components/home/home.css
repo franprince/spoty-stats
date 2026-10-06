@@ -4,6 +4,12 @@
   gap: 28px;
   min-width: 0;
 }
+.home-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
 .home-empty,
 .home-notice {
   margin: 0;

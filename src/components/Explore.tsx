@@ -50,7 +50,8 @@ export function Explore({
   month,
   onSection,
 }: {
-  report: DashboardReport | Report;
+  // Absent only while Stories opens without the dashboard report.
+  report?: DashboardReport | Report;
   query: string;
   section: string;
   month: string;
@@ -60,6 +61,9 @@ export function Explore({
   const [visited, setVisited] = useState<Set<string>>(() => new Set([section]));
   // Adjusting state during render avoids an empty frame before the tool mounts.
   if (!visited.has(section)) setVisited(new Set([...visited, section]));
+  // A new month from Home re-seeds Stories; switching tabs keeps playback.
+  const [storyMonth, setStoryMonth] = useState(month);
+  if (month && month !== storyMonth) setStoryMonth(month);
   const [journeyKey, setJourneyKey] = useState('');
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
@@ -95,12 +99,12 @@ export function Explore({
         fallback={<AnalyticsSkeleton label="Loading exploration tool…" />}
       >
         {section === 'habits' &&
-          ('insights' in report ? (
+          (report && 'insights' in report ? (
             <Habits report={report} query={query} />
           ) : (
             <AnalyticsSkeleton label="Loading habits…" />
           ))}
-        {visited.has('compare') && (
+        {visited.has('compare') && report && (
           <CompareEras
             active={section === 'compare'}
             report={report}
@@ -132,9 +136,10 @@ export function Explore({
         )}
         {visited.has('stories') && (
           <ListeningStories
+            key={storyMonth}
             active={section === 'stories'}
             query={query}
-            initialMonth={month}
+            initialMonth={storyMonth}
           />
         )}
       </Suspense>

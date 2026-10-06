@@ -11,6 +11,7 @@ type Props = {
   query: string;
   timezone: string;
   onPlayStory: (month: string) => void;
+  onOpenData?: () => void;
 };
 
 export function Home(props: Props) {
@@ -18,7 +19,7 @@ export function Home(props: Props) {
   return <HomeView key={props.query} {...props} />;
 }
 
-function HomeView({ query, timezone, onPlayStory }: Props) {
+function HomeView({ query, timezone, onPlayStory, onOpenData }: Props) {
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
     queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
@@ -36,7 +37,14 @@ function HomeView({ query, timezone, onPlayStory }: Props) {
         layout="cards"
       />
       {data && !listened.length && (
-        <p className="home-empty">No listening in this selection.</p>
+        <div className="home-empty">
+          <p>No listening in this selection.</p>
+          {onOpenData && (
+            <button type="button" onClick={onOpenData}>
+              Open your data
+            </button>
+          )}
+        </div>
       )}
       {data && selected && (
         <>

@@ -220,13 +220,13 @@ it('opens the direct route, loads the report and respects changed filters', asyn
   expect(
     await screen.findByRole('article', { name: 'Songs recap' }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: 'On repeat', exact: true }),
-  ).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('button', { name: /^On repeat/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(window.location.search).toBe('?tab=favorites&section=on-repeat');
   expect(calls.some((url) => url.startsWith('/api/report?'))).toBe(true);
-  fireEvent.change(screen.getByLabelText('Period'), {
-    target: { value: '28d' },
-  });
+  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findAllByText('Recent song');
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
   client.clear();

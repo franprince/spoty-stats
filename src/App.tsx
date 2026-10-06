@@ -3,34 +3,41 @@ import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AudioLines,
-  LogOut,
-  ChevronRight,
-  Clapperboard,
-  Ellipsis,
-} from 'lucide-react';
+import { AudioLines, LogOut, ChevronRight } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
-import { FilterBar } from './components/FilterBar';
+import { PeriodPicker } from './components/filters/PeriodPicker';
+import { MoreFilters } from './components/filters/MoreFilters';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
-import { navigation, readLocation } from './navigation';
+import {
+  defaultSection,
+  locationSearch,
+  navigation,
+  readLocation,
+  type Destination,
+  type Location,
+} from './navigation';
 
-const Rankings = lazy(() =>
-  import('./components/Rankings').then((module) => ({
-    default: module.Rankings,
+const Home = lazy(() =>
+  import('./components/home/Home').then((module) => ({
+    default: module.Home,
   })),
 );
-const Activity = lazy(() =>
-  import('./components/Activity').then((module) => ({
-    default: module.Activity,
+const Favorites = lazy(() =>
+  import('./components/favorites/Favorites').then((module) => ({
+    default: module.Favorites,
   })),
 );
-const Archive = lazy(() =>
-  import('./components/Archive').then((module) => ({
-    default: module.Archive,
+const Explore = lazy(() =>
+  import('./components/Explore').then((module) => ({
+    default: module.Explore,
+  })),
+);
+const YourData = lazy(() =>
+  import('./components/YourData').then((module) => ({
+    default: module.YourData,
   })),
 );
 const SignIn = lazy(() =>
@@ -46,31 +53,6 @@ const defaults: Filters = {
   content: 'music',
   minimum_ms: 0,
 };
-const Overview = lazy(() =>
-  import('./components/Overview').then((module) => ({
-    default: module.Overview,
-  })),
-);
-const Insights = lazy(() =>
-  import('./components/Insights').then((module) => ({
-    default: module.Insights,
-  })),
-);
-const Explore = lazy(() =>
-  import('./components/Explore').then((module) => ({
-    default: module.Explore,
-  })),
-);
-const ListeningStories = lazy(() =>
-  import('./components/ListeningStories').then((module) => ({
-    default: module.ListeningStories,
-  })),
-);
-const OnRepeat = lazy(() =>
-  import('./components/OnRepeat').then((module) => ({
-    default: module.OnRepeat,
-  })),
-);
 function initialFilters(): Filters {
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -88,62 +70,43 @@ export default function App() {
     retry: false,
   });
   const [location, setLocation] = useState(readLocation);
-  const { tab, rankingKind } = location;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const moreButton = useRef<HTMLButtonElement>(null);
+  const { tab, section, rankingKind, month } = location;
   useEffect(() => {
-    const restore = () => {
-      setLocation(readLocation());
-      setMenuOpen(false);
-    };
+    // Old links land on their canonical URL without a new history entry.
+    const canonical = locationSearch(readLocation());
+    if (window.location.search && canonical !== window.location.search)
+      history.replaceState(null, '', canonical);
+    const restore = () => setLocation(readLocation());
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
+  const current = navigation.find((item) => item.id === tab) || navigation[0];
+  const currentSection = current.sections.find((item) => item.id === section);
   useEffect(() => {
-    if (!menuOpen) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        moreButton.current?.focus();
-      }
-    };
-    const outside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Element &&
-        !event.target.closest('nav[aria-label="Main navigation"]')
-      )
-        setMenuOpen(false);
-    };
-    window.addEventListener('keydown', dismiss);
-    window.addEventListener('pointerdown', outside);
-    return () => {
-      window.removeEventListener('keydown', dismiss);
-      window.removeEventListener('pointerdown', outside);
-    };
-  }, [menuOpen]);
-  useEffect(() => {
-    document.title = `Music Stats — ${navigation.find((item) => item.id === tab)?.label || 'Overview'}`;
-  }, [tab]);
+    document.title =
+      `Music Stats — ${current.label}` +
+      (currentSection ? ` · ${currentSection.label}` : '');
+  }, [current, currentSection]);
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
   );
-  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const query = new URLSearchParams(
     Object.entries(filters).map(([key, value]) => [key, String(value)]),
   ).toString();
   const customValid =
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const needsReport = [
-    'overview',
-    'insights',
-    'explore',
-    'rankings',
-    'on-repeat',
-  ].includes(tab);
-  const reportQuery = tab === 'insights' ? query : query + '&insights=0';
+  const needsReport =
+    tab === 'favorites' ||
+    (tab === 'explore' && section !== 'stories') ||
+    // Activity pages its own history and never waits for the dashboard.
+    (tab === 'data' && section === 'coverage');
+  const showFilters =
+    tab !== 'data' || section === 'activity' || section === 'coverage';
+  const reportQuery =
+    tab === 'explore' && section === 'habits' ? query : query + '&insights=0';
   const report = useQuery({
     queryKey: ['report', reportQuery],
     queryFn: ({ signal }) =>
@@ -170,16 +133,14 @@ export default function App() {
       void refreshDependentAnalytics(client);
     lastRevision.current = revision;
   }, [client, revision]);
-  function navigate(next: string, kind?: 'tracks' | 'artists' | 'albums') {
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', next);
-    if (next === 'rankings' && kind) url.searchParams.set('kind', kind);
-    else url.searchParams.delete('kind');
-    if (url.href !== window.location.href) history.pushState(null, '', url);
+  function navigate(next: Partial<Location> & { tab: Destination }) {
+    const search = locationSearch(next);
+    if (search !== window.location.search) history.pushState(null, '', search);
     setLocation(readLocation());
-    setMenuOpen(false);
     document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
   }
+  const openDestination = (id: Destination) =>
+    navigate({ tab: id, section: defaultSection[id] });
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
     if (key === 'timezone')
@@ -222,7 +183,10 @@ export default function App() {
       </Suspense>
     );
   const c = needsReport ? report.data?.coverage : undefined;
-  const current = navigation.find((item) => item.id === tab) || navigation[0];
+  const reportReady = needsReport && customValid ? report.data : undefined;
+  const emptySelection =
+    !!reportReady && tab !== 'data' && reportReady.summary.events === 0;
+  const openImport = () => navigate({ tab: 'data', section: 'import' });
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -238,58 +202,39 @@ export default function App() {
           </span>
         </a>
         <div className="sidebar-caption">YOUR LISTENING LIBRARY</div>
-        <nav aria-label="Main navigation" data-menu-open={menuOpen}>
-          {['Library', 'Discover', 'Archive'].map((group) => (
-            <div className="nav-group" key={group}>
-              <span className="nav-group-label">{group}</span>
-              {navigation
-                .filter((item) => item.group === group)
-                .map((n) => (
-                  <button
-                    className={`${tab === n.id ? 'active ' : ''}${n.mobile ? 'nav-primary' : 'nav-secondary'}`}
-                    aria-current={tab === n.id ? 'page' : undefined}
-                    key={n.id}
-                    onClick={() => navigate(n.id)}
-                  >
-                    <n.icon size={19} aria-hidden="true" />
-                    <span>{n.label}</span>
-                  </button>
-                ))}
-            </div>
-          ))}
-          <button
-            ref={moreButton}
-            className={`mobile-more ${!current.mobile ? 'active' : ''}`}
-            aria-expanded={menuOpen}
-            aria-label="More sections"
-            onClick={() => setMenuOpen((value) => !value)}
-          >
-            <Ellipsis size={20} aria-hidden="true" />
-            <span>{menuOpen ? 'Close' : 'More'}</span>
-          </button>
+        <nav aria-label="Main navigation">
+          <div className="nav-group">
+            {navigation.map((n) => (
+              <button
+                className={`${tab === n.id ? 'active ' : ''}nav-primary`}
+                aria-current={tab === n.id ? 'page' : undefined}
+                key={n.id}
+                onClick={() => openDestination(n.id)}
+              >
+                <n.icon size={19} aria-hidden="true" />
+                <span>{n.label}</span>
+              </button>
+            ))}
+          </div>
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <span className="eyebrow">MADE FROM YOUR HISTORY</span>
-            <h3>A little perspective.</h3>
-            <p>See what stays with you and what changes along the way.</p>
-            <button className="text-button" onClick={() => navigate('stories')}>
-              Open listening stories <ChevronRight size={14} />
-            </button>
-          </div>
           <div className="local-status">
             <span className="status-dot" /> Your archive, on your server
           </div>
         </div>
       </aside>
-      <main className="main" id="main-content" data-section={tab} tabIndex={-1}>
+      <main
+        className="main"
+        id="main-content"
+        data-section={tab}
+        data-subsection={section || undefined}
+        tabIndex={-1}
+      >
         <div className="topbar">
           <div className="breadcrumb">
             <span>Music Stats</span>
             <ChevronRight size={14} aria-hidden="true" />
-            <strong>
-              {navigation.find((item) => item.id === tab)?.label || 'Overview'}
-            </strong>
+            <strong>{current.label}</strong>
           </div>
           <div className="topbar-actions">
             <span className="personal-badge">
@@ -314,211 +259,157 @@ export default function App() {
         </div>
         <header className="page-heading">
           <span className="page-edition" aria-hidden="true">
-            {String(navigation.indexOf(current) + 1).padStart(2, '0')} / 08
+            {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
+            {String(navigation.length).padStart(2, '0')}
           </span>
           <div>
-            <span className="eyebrow">{current.group.toUpperCase()}</span>
+            {currentSection && (
+              <span className="eyebrow">
+                {currentSection.label.toUpperCase()}
+              </span>
+            )}
             <h1>{current.label}</h1>
             <p>{current.description}</p>
           </div>
-          {tab === 'overview' && (
-            <button
-              className="heading-action"
-              onClick={() => navigate('stories')}
-            >
-              <Clapperboard size={16} /> Open stories <ChevronRight size={16} />
-            </button>
-          )}
         </header>
-        {tab !== 'data' && (
-          <>
-            <button
-              className="visual-filter-toggle"
-              aria-expanded={filtersExpanded}
-              aria-controls="listening-filters"
-              onClick={() => setFiltersExpanded((value) => !value)}
-            >
-              <span>
-                Period & filters{' '}
-                <b>
-                  {filters.range === 'all'
-                    ? 'All history'
-                    : filters.range === '28d'
-                      ? '28 days'
-                      : filters.range === '6m'
-                        ? '6 months'
-                        : 'Custom dates'}
-                </b>
-              </span>
-              <span>{filtersExpanded ? '−' : '+'}</span>
-            </button>
-            <div
-              id="listening-filters"
-              className="visual-filters"
-              data-expanded={filtersExpanded}
-            >
-              <FilterBar
-                filters={filters}
-                defaultTimezone={defaults.timezone}
-                update={update}
-              />
-            </div>
-            {c && (
-              <div className="coverage-banner">
-                <span className="status-dot" />
-                <div>
-                  {c.last ? (
-                    <>
-                      Archive records span{' '}
-                      <strong>{c.first?.slice(0, 10)}</strong> to{' '}
-                      <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
-                      {report.data?.period.from && (
-                        <>
-                          Selected window: {report.data.period.from} through{' '}
-                          {report.data.period.to}.{' '}
-                        </>
-                      )}
-                      Coverage may contain gaps.
-                    </>
-                  ) : (
-                    'Your archive is empty. Import history to get started.'
-                  )}
-                  {c.review > 0 && (
-                    <>
-                      {' '}
-                      {c.review} ambiguous records are excluded pending
-                      reconciliation.
-                    </>
-                  )}
-                </div>
-                <button onClick={() => navigate('data')}>
-                  {c.last ? 'Manage data' : 'Import history'}
-                </button>
-              </div>
-            )}
-            {!customValid && (
-              <p role="alert" className="notice">
-                Choose a valid start and end date.
-              </p>
-            )}
-            <QueryFeedback
-              query={report}
-              recoveryLabel={
-                recoveringReport
-                  ? 'The report is taking longer than expected. Retrying the same selection…'
-                  : undefined
-              }
-              enabled={customValid && needsReport}
-              layout={
-                tab === 'stories'
-                  ? 'story'
-                  : tab === 'activity' || tab === 'rankings'
-                    ? 'table'
-                    : 'dashboard'
-              }
+        {showFilters && (
+          <div className="view-filters" id="listening-filters">
+            <PeriodPicker filters={filters} update={update} />
+            <MoreFilters
+              filters={filters}
+              defaultTimezone={defaults.timezone}
+              update={update}
             />
-            {customValid && tab === 'stories' && (
-              <Suspense
-                fallback={
-                  <AnalyticsSkeleton
-                    label="Loading your music stories…"
-                    layout="story"
-                  />
+          </div>
+        )}
+        {c && (
+          <div className="coverage-banner">
+            <span className="status-dot" />
+            <div>
+              {c.last ? (
+                <>
+                  Archive records span <strong>{c.first?.slice(0, 10)}</strong>{' '}
+                  to <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+                  {report.data?.period.from && (
+                    <>
+                      Selected window: {report.data.period.from} through{' '}
+                      {report.data.period.to}.{' '}
+                    </>
+                  )}
+                  Coverage may contain gaps.
+                </>
+              ) : (
+                'Your archive is empty. Import history to get started.'
+              )}
+              {c.review > 0 && (
+                <>
+                  {' '}
+                  {c.review} ambiguous records are excluded pending
+                  reconciliation.
+                </>
+              )}
+            </div>
+            <button onClick={openImport}>
+              {c.last ? 'Manage data' : 'Import history'}
+            </button>
+          </div>
+        )}
+        {showFilters && !customValid && (
+          <p role="alert" className="notice">
+            Choose a valid start and end date.
+          </p>
+        )}
+        {needsReport && (
+          <QueryFeedback
+            query={report}
+            recoveryLabel={
+              recoveringReport
+                ? 'The report is taking longer than expected. Retrying the same selection…'
+                : undefined
+            }
+            enabled={customValid}
+            layout={
+              tab === 'data' || (tab === 'favorites' && section === 'top')
+                ? 'table'
+                : 'dashboard'
+            }
+          />
+        )}
+        {emptySelection ? (
+          <section className="panel empty">
+            <h2>No listening events in this selection</h2>
+            <p>
+              Choose all recorded history, end the window on your latest
+              recorded day, or import a newer export.
+            </p>
+            <button onClick={openImport}>Open your data</button>
+          </section>
+        ) : (
+          <Suspense
+            fallback={
+              <AnalyticsSkeleton
+                label={`Loading ${current.label.toLowerCase()}…`}
+                layout={
+                  tab === 'explore' && section === 'stories'
+                    ? 'story'
+                    : 'dashboard'
                 }
-              >
-                <ListeningStories active query={query} />
-              </Suspense>
-            )}
-            {customValid && tab === 'activity' && (
-              <Suspense
-                fallback={
-                  <AnalyticsSkeleton layout="table" label="Loading activity…" />
+              />
+            }
+          >
+            {tab === 'home' && customValid && (
+              <Home
+                query={query}
+                timezone={filters.timezone}
+                onOpenData={openImport}
+                onPlayStory={(storyMonth) =>
+                  navigate({
+                    tab: 'explore',
+                    section: 'stories',
+                    month: storyMonth,
+                  })
                 }
-              >
-                <Activity
-                  key={query}
-                  query={query}
-                  timezone={filters.timezone}
-                />
-              </Suspense>
+              />
             )}
-            {needsReport &&
-              report.data &&
+            {tab === 'favorites' && reportReady && (
+              <Favorites
+                key={query}
+                report={reportReady}
+                query={query}
+                section={section}
+                rankingKind={rankingKind}
+                onSection={(id) => navigate({ tab: 'favorites', section: id })}
+                onKindChange={(kind) =>
+                  // Replace only: re-rendering would reset the ranking search.
+                  history.replaceState(
+                    null,
+                    '',
+                    locationSearch({ ...location, rankingKind: kind }),
+                  )
+                }
+              />
+            )}
+            {tab === 'explore' &&
               customValid &&
-              (tab === 'explore' ? (
-                <Suspense
-                  fallback={<AnalyticsSkeleton label="Loading exploration…" />}
-                >
-                  <Explore report={report.data} query={query} />
-                </Suspense>
-              ) : report.data.summary.events === 0 ? (
-                <section className="panel empty">
-                  <h2>No listening events in this selection</h2>
-                  <p>
-                    Choose all recorded history, end the window on your latest
-                    recorded day, or import a newer export.
-                  </p>
-                  <button onClick={() => navigate('data')}>
-                    Open your data
-                  </button>
-                </section>
-              ) : tab === 'overview' ? (
-                <Suspense
-                  fallback={
-                    <AnalyticsSkeleton
-                      label="Loading charts…"
-                      layout="dashboard"
-                    />
-                  }
-                >
-                  <Overview
-                    key={query}
-                    report={report.data}
-                    navigate={navigate}
-                  />
-                </Suspense>
-              ) : tab === 'on-repeat' ? (
-                <Suspense
-                  fallback={
-                    <AnalyticsSkeleton label="Loading your recap cards…" />
-                  }
-                >
-                  <OnRepeat key={query} report={report.data} />
-                </Suspense>
-              ) : tab === 'insights' && 'insights' in report.data ? (
-                <Suspense
-                  fallback={
-                    <AnalyticsSkeleton
-                      label="Loading insights…"
-                      layout="dashboard"
-                    />
-                  }
-                >
-                  <Insights key={query} report={report.data} query={query} />
-                </Suspense>
-              ) : tab === 'rankings' ? (
-                <Suspense
-                  fallback={
-                    <AnalyticsSkeleton
-                      layout="table"
-                      label="Loading rankings…"
-                    />
-                  }
-                >
-                  <Rankings
-                    key={rankingKind}
-                    report={report.data}
-                    query={query}
-                    initialKind={rankingKind}
-                    onKindChange={(kind) => {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('kind', kind);
-                      history.replaceState(null, '', url);
-                    }}
-                  />
-                </Suspense>
-              ) : null)}
-          </>
+              (reportReady || section === 'stories') && (
+                <Explore
+                  report={reportReady}
+                  query={query}
+                  section={section}
+                  month={month}
+                  onSection={(id) => navigate({ tab: 'explore', section: id })}
+                />
+              )}
+            {tab === 'data' && (
+              <YourData
+                section={section}
+                query={query}
+                timezone={filters.timezone}
+                report={reportReady}
+                onSection={(id) => navigate({ tab: 'data', section: id })}
+              />
+            )}
+          </Suspense>
         )}
         {freshness.isError && (
           <p className="query-error" role="alert">
@@ -527,13 +418,6 @@ export default function App() {
               Check for updates
             </button>
           </p>
-        )}
-        {tab === 'data' && (
-          <Suspense
-            fallback={<AnalyticsSkeleton label="Loading archive tools…" />}
-          >
-            <Archive />
-          </Suspense>
         )}
         <footer>
           Listening time uses measured source durations. Unknown values stay

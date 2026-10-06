@@ -12,9 +12,9 @@ import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
-import { Overview } from '../../src/components/Overview';
 import { Explore } from '../../src/components/Explore';
 import { report } from './fixtures/report';
+import { emptyTimeline } from './fixtures/home-timeline';
 
 const clients: QueryClient[] = [];
 function mount(element = <App />) {
@@ -27,20 +27,25 @@ function mount(element = <App />) {
   );
 }
 function mockArchive() {
-  const fetcher = vi.fn(
-    async (url: string) =>
-      new Response(
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(
         JSON.stringify(
           url === '/api/session'
             ? { authenticated: true }
             : url.includes('/analytics/revision')
               ? { revision: 1 }
-              : report,
+              : url.startsWith('/api/home-timeline')
+                ? emptyTimeline
+                : report,
         ),
-      ),
+      );
+    }),
   );
-  vi.stubGlobal('fetch', fetcher);
-  return fetcher;
+  return calls;
 }
 afterEach(() => {
   cleanup();
@@ -51,82 +56,63 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('shows unknown duration honestly and lets hourly inspection work without playback', () => {
-  mount(<Overview report={report} />);
-  const metrics = screen.getByLabelText('Selected listening summary');
-  expect(within(metrics).getByText('Unknown')).toBeInTheDocument();
-  expect(screen.getByText(/Album names aren’t available/)).toBeInTheDocument();
-  expect(
-    screen.queryByRole('button', { name: 'Play', exact: true }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole('button', { name: 'Replay', exact: true }),
-  ).not.toBeInTheDocument();
-  const peak = screen.getByRole('button', {
-    name: '21:00 · 9 recorded events',
-  });
-  expect(peak).toHaveAttribute('aria-pressed', 'true');
-  const morning = screen.getByRole('button', {
-    name: '08:00 · 3 recorded events',
-  });
-  fireEvent.click(morning);
-  expect(morning).toHaveAttribute('aria-pressed', 'true');
-  expect(peak).toHaveAttribute('aria-pressed', 'false');
-});
-
-// re-enabled in Task 10
-it.skip('opens the artist rankings from Overview and restores sections through browser history', async () => {
-  mockArchive();
+it('opens on Home with four destinations and no report request', async () => {
+  const calls = mockArchive();
   mount();
-  fireEvent.click(
-    await screen.findByRole(
-      'button',
-      { name: 'All artists' },
-      { timeout: 4000 },
-    ),
-  );
   expect(
-    await screen.findByRole('heading', { name: 'Your most recorded artists' }),
+    await screen.findByRole('heading', { level: 1, name: 'Home' }),
   ).toBeInTheDocument();
-  expect(window.location.search).toBe('?tab=rankings&kind=artists');
-  await act(async () => {
-    history.back();
-  });
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+  expect(
+    within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent),
+  ).toEqual(['Home', 'Favorites', 'Explore', 'Your data']);
+  expect(
+    screen.queryByRole('button', { name: 'More sections' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('01 / 04')).toBeInTheDocument();
   await waitFor(() =>
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Overview',
-    ),
+    expect(calls.some((u) => u.startsWith('/api/home-timeline'))).toBe(true),
   );
-  await act(async () => {
-    history.forward();
-  });
-  await screen.findByRole('heading', { name: 'Your most recorded artists' });
-  expect(
-    screen.getByRole('button', { name: 'artists', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
+  expect(calls.some((u) => u.startsWith('/api/listening-stories'))).toBe(false);
 });
 
-// re-enabled in Task 10
-it.skip('falls back from an unknown old tab and keeps the More menu dismissible', async () => {
-  history.replaceState(null, '', '/?tab=missing');
+it('canonicalizes legacy links and restores sections through history', async () => {
+  history.replaceState(null, '', '/?tab=rankings&kind=artists');
   mockArchive();
   mount();
-  expect(
-    await screen.findByRole('heading', { name: 'Overview', level: 1 }),
-  ).toBeInTheDocument();
-  expect(document.title).toBe('Music Stats — Overview');
-  const more = screen.getByRole('button', { name: 'More sections' });
-  fireEvent.click(more);
-  expect(more).toHaveAttribute('aria-expanded', 'true');
-  fireEvent.keyDown(window, { key: 'Escape' });
-  expect(more).toHaveAttribute('aria-expanded', 'false');
-  expect(more).toHaveFocus();
-  fireEvent.click(more);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'On repeat', exact: true }),
+  await screen.findByRole('heading', { level: 1, name: 'Favorites' });
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=artists',
   );
-  await screen.findByRole('heading', { level: 1, name: 'On repeat' });
-  expect(more).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Weekly favorites/ }),
+  );
+  expect(window.location.search).toBe('?tab=favorites&section=weekly');
+  await act(async () => history.back());
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /Top lists/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    ),
+  );
+  expect(document.title).toBe('Music Stats — Favorites · Top lists');
+});
+
+it('requests insights only on Explore Habits', async () => {
+  history.replaceState(null, '', '/?tab=insights');
+  const calls = mockArchive();
+  mount();
+  await screen.findByRole('heading', { level: 1, name: 'Explore' });
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (u) => u.startsWith('/api/report?') && !u.includes('insights=0'),
+      ),
+    ).toBe(true),
+  );
 });
 
 it('loads Explore tools only when selected and preserves a chapter draft across switches', async () => {

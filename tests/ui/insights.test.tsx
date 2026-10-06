@@ -182,7 +182,9 @@ it('shows Habits in Explore only once the insights report is available', async (
   expect(
     await screen.findByRole('heading', { name: 'Your daily rhythm' }),
   ).toBeInTheDocument();
-  expect(screen.getByText('Listening over time')).toBeInTheDocument();
+  expect(
+    screen.getByText('Listening over time & data notes'),
+  ).toBeInTheDocument();
   expect(screen.getByText('60.0%')).toBeInTheDocument();
 });
 
@@ -242,9 +244,8 @@ it('switches monthly years and preserves filters in entity drilldowns', () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-// re-enabled in Task 10
-it.skip('opens Insights through app navigation and refreshes when the main filters change', async () => {
-  history.replaceState(null, '', '/?tab=rankings');
+it('opens Habits through app navigation and refreshes when the main filters change', async () => {
+  history.replaceState(null, '', '/?tab=favorites');
   const fetcher = vi.fn(
     async (input: string) =>
       new Response(
@@ -267,18 +268,16 @@ it.skip('opens Insights through app navigation and refreshes when the main filte
     </QueryClientProvider>,
   );
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Insights', exact: true }),
+    await screen.findByRole('button', { name: 'Explore', exact: true }),
   );
+  fireEvent.click(await screen.findByRole('button', { name: /^Habits/ }));
   expect(
     await screen.findByRole('heading', {
       name: 'Your changing soundtrack',
     }),
   ).toBeInTheDocument();
-  expect(window.location.search).toBe('?tab=insights');
-  fireEvent.change(
-    screen.getByRole('combobox', { name: 'Period', exact: true }),
-    { target: { value: '28d' } },
-  );
+  expect(window.location.search).toBe('?tab=explore&section=habits');
+  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByRole('heading', {
     name: 'Your changing soundtrack',
   });

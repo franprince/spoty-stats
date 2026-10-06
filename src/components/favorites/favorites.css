@@ -1,4 +1,4 @@
-/* Top lists styles, carried over from overview-visual.css (Overview is removed in a later step). */
+/* Top lists: artist portraits, song list and album sleeves. */
 .top-lists {
   display: grid;
   gap: 32px;

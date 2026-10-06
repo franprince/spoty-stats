@@ -17,8 +17,8 @@ export function Habits({ report, query }: { report: Report; query: string }) {
         onToggle={(e) => setTrendOpen(e.currentTarget.open)}
       >
         <summary>
-          <span>Listening over time</span>
-          <small>Daily measured hours</small>
+          <span>Listening over time &amp; data notes</span>
+          <small>Measured hours · archive context</small>
         </summary>
         {trendOpen && (
           <>

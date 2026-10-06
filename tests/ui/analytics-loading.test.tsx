@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -13,9 +13,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import type { Report } from '../../src/shared/types';
+import { emptyTimeline } from './fixtures/home-timeline';
 
-vi.mock('../../src/components/Overview', () => ({
-  Overview: ({ report }: { report: Report }) => {
+vi.mock('../../src/components/favorites/Favorites', () => ({
+  Favorites: ({ report }: { report: Report }) => {
     const [selection, setSelection] = useState('events');
     return (
       <section>
@@ -35,8 +36,11 @@ vi.mock('../../src/components/Overview', () => ({
   },
 }));
 
-vi.mock('../../src/components/Insights', () => ({
-  Insights: () => <h2>Insights loaded</h2>,
+vi.mock('../../src/components/explore/Habits', () => ({
+  Habits: () => <h2>Insights loaded</h2>,
+}));
+vi.mock('../../src/components/explore/CompareEras', () => ({
+  CompareEras: () => null,
 }));
 
 const clients: QueryClient[] = [];
@@ -47,6 +51,7 @@ afterEach(() => {
   localStorage.clear();
   history.replaceState(null, '', '/');
 });
+beforeEach(() => history.replaceState(null, '', '/?tab=favorites'));
 function deferred() {
   let resolve!: (response: Response) => void;
   const promise = new Promise<Response>((done) => {
@@ -78,17 +83,19 @@ function mount(fetchReport: (url: string) => Promise<Response>) {
         ? Promise.resolve(
             json({ authenticated: true, password_required: false }),
           )
-        : url.startsWith('/api/analytics/revision')
-          ? Promise.resolve(
-              json({
-                revision: 1,
-                catalog_revision: 0,
-                version: 'redis-v1',
-                instance: 'test',
-                day: '2026-09-28',
-              }),
-            )
-          : fetchReport(url),
+        : url.startsWith('/api/home-timeline')
+          ? Promise.resolve(json(emptyTimeline))
+          : url.startsWith('/api/analytics/revision')
+            ? Promise.resolve(
+                json({
+                  revision: 1,
+                  catalog_revision: 0,
+                  version: 'redis-v1',
+                  instance: 'test',
+                  day: '2026-09-28',
+                }),
+              )
+            : fetchReport(url),
     ),
   );
   const cache = client();
@@ -108,7 +115,7 @@ it('uses a skeleton for a cold report and retains mounted results through refres
   await act(async () => {
     request.resolve(json(report()));
   });
-  // The first render also loads the lazy Overview module during parallel suites.
+  // The first render also loads the lazy Favorites module during parallel suites.
   const heading = await screen.findByRole(
     'heading',
     { name: '10 recorded events' },
@@ -169,9 +176,7 @@ it('never shows another filter result or a late old-filter response as the curre
     void cache.invalidateQueries({ queryKey: ['report'] });
   });
   await screen.findByText('Updating your listening data…');
-  fireEvent.change(screen.getByLabelText('Period'), {
-    target: { value: '28d' },
-  });
+  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByText('Calculating your listening statistics…');
   expect(
     screen.queryByRole('heading', { name: '10 recorded events' }),
@@ -309,7 +314,7 @@ it.each([
       screen.queryByText('Calculating your listening statistics…'),
     ).not.toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole('button', { name: 'Overview', exact: true }),
+      screen.getByRole('button', { name: 'Favorites', exact: true }),
     );
     await waitFor(() =>
       expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
@@ -318,7 +323,7 @@ it.each([
 );
 
 it('does not calculate a dashboard while managing data', async () => {
-  history.replaceState(null, '', '/?tab=data');
+  history.replaceState(null, '', '/?tab=data&section=import');
   const calls: string[] = [];
   const pending = deferred();
   mount((url) => {
@@ -330,7 +335,7 @@ it('does not calculate a dashboard while managing data', async () => {
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });
 
-it('calculates insights only when opened and reuses the overview on return', async () => {
+it('calculates insights only on Habits and reuses Favorites on return', async () => {
   const calls: string[] = [];
   mount(async (url) => {
     calls.push(url);
@@ -340,17 +345,17 @@ it('calculates insights only when opened and reuses the overview on return', asy
   expect(new URL(calls[0], 'http://local').searchParams.get('insights')).toBe(
     '0',
   );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Insights', exact: true }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Explore', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
   const reports = calls.filter((url) => url.startsWith('/api/report'));
+  // Explore's default section shares the Favorites report; only Habits adds one.
   expect(reports).toHaveLength(2);
   expect(
     new URL(reports[1], 'http://local').searchParams.get('insights'),
   ).toBeNull();
   fireEvent.click(
-    screen.getByRole('button', { name: 'Overview', exact: true }),
+    screen.getByRole('button', { name: 'Favorites', exact: true }),
   );
   await screen.findByRole('heading', { name: '10 recorded events' });
   expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(2);

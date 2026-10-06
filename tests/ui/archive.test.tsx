@@ -10,6 +10,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Archive } from '../../src/components/Archive';
+import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
   cleanup();
@@ -78,7 +79,9 @@ function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
           ? { jobs: [] }
           : input.startsWith('/api/report')
             ? report
-            : archive);
+            : input.startsWith('/api/home-timeline')
+              ? emptyTimeline
+              : archive);
     return new Response(JSON.stringify(value), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -91,14 +94,11 @@ describe('offline app', () => {
   it('exposes concise filter labels and supports latest versus current windows', async () => {
     const fetcher = mockApi();
     mount(<App />);
-    const period = await screen.findByRole('combobox', {
-      name: 'Period',
-      exact: true,
-    });
+    fireEvent.click(await screen.findByRole('button', { name: '28 days' }));
+    fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
     expect(
       screen.getByRole('combobox', { name: 'Timezone', exact: true }),
     ).toBeInTheDocument();
-    fireEvent.change(period, { target: { value: '28d' } });
     fireEvent.change(
       await screen.findByRole('combobox', { name: 'Window ends', exact: true }),
       { target: { value: 'today' } },
@@ -142,16 +142,19 @@ describe('offline app', () => {
     const fetcher = mockApi();
     mount(<App />);
     expect(
-      await screen.findByText('No listening events in this selection'),
+      await screen.findByText('No listening in this selection.'),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Open your data'));
+    fireEvent.click(screen.getByRole('button', { name: 'Open your data' }));
     expect(
       await screen.findByRole('heading', {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Connections & artwork/ }),
+    );
     expect(
-      screen.getByRole('button', { name: 'Connect Spotify' }),
+      await screen.findByRole('button', { name: 'Connect Spotify' }),
     ).toBeDisabled();
     expect(fetcher.mock.calls.every(([url]) => url.startsWith('/api/'))).toBe(
       true,

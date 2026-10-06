@@ -2,13 +2,13 @@
 
 A personal, self-hosted music library and listening archive. Keep every source record and calculate statistics locally with React, Bun and SQLite. Spotify exports are supported as a data source; authentication and catalog enrichment are optional.
 
-Overview offers a static summary, artist/song/album leaders and hourly listening. Rankings provides searchable detail; On repeat collects recap cards and weekly favorites. Explore contains comparisons, chapters, rediscovery and archive exploration. Listening stories is the dedicated playback space. Insights explains patterns, while Activity and Your data cover individual records and archive management. Desktop navigation groups these sections by purpose; mobile offers four primary destinations and a More menu.
+The app has four destinations. **Home** opens on a monthly artist timeline. Every month in the selection appears as a tile, grouped by year, showing its leading artist and that artist's share of the month's counted listens. Selecting a month shows its leaders, top songs and albums, plus **Play as story**. **Favorites** holds Top lists (leaders and searchable rankings), On repeat (recap cards and the soundtrack video) and Weekly favorites. **Explore** holds Habits (daily rhythm, listening over time and insights), Compare eras, Life chapters, Rediscovery, Discovery journeys, Listening context and Stories playback. **Your data** holds Activity, Import & backup, Library, Connections & artwork, Access & security and the Coverage calendar. Desktop shows the four destinations in the sidebar, and phones show them in a four-tab bottom bar. Old links such as `?tab=rankings` or `?tab=insights` open their new location.
 
-Pages and exploration tools load on demand. Overview loads its trend chart only when expanded, and entity details load when opened. The poster-inspired interface uses bold system typography, charcoal framing and four accent inks, with light/dark appearance across every section. Existing URLs and saved preferences remain compatible. See the [redesign specification](specs/2026-09-29-music-stats-redesign/spec.md).
+Pages and exploration tools load on demand. Home loads only its monthly timeline, Habits loads its trend chart only when expanded, and entity details load when opened. A visible Period picker (All history, Last 12 months, 6 months, 28 days, Custom dates) sits above each view. **More filters** holds window end, content, minimum duration and timezone, and its badge counts the changed filters. The poster-inspired interface uses bold system typography, charcoal framing and four accent inks, with light/dark appearance across every section. Existing URLs and saved preferences remain compatible. See the [redesign specification](specs/2026-09-29-music-stats-redesign/spec.md).
 
 ### Share your changing soundtrack
 
-In **Insights → Your changing soundtrack → Create a shareable video**, select full music history or your own start and end dates. The available period follows the first and latest recorded songs in the selected timezone, independently of dashboard filters.
+In **Favorites → On repeat → Create a shareable video**, select full music history or your own start and end dates. The available period follows the first and latest recorded songs in the selected timezone, independently of dashboard filters.
 
 Choose a moving 12-month window, calendar years or cumulative totals; listening hours or events; 5, 7 or 10 artists; 15–90 seconds; a theme and title. Update the playable preview, then export a silent vertical H.264 MP4 (1080 × 1920, 30 fps). Add music in Instagram when sharing. Merged artists use their chosen group name and combined listening; unknown durations do not become listening hours.
 
@@ -103,7 +103,7 @@ This script imports export files you place in the folder; it does not download n
 
 ## What the statistics mean
 
-The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the main views live in a horizontally scrollable bottom navigation. Overview highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
+The interface opens in a light theme with soft sage, lavender, peach and blue accents. Use the sun/moon switch in the top bar (also available on sign-in) for dark mode. Your choice is saved in this browser and applied before the page renders; the switch still works if browser storage is unavailable. On phones, the four destinations live in a bottom navigation bar. Top lists highlights come from the active report, and ranking highlights open the same filtered entity details as table rows.
 
 - **Listening events** count every retained record, including partial and zero-duration events. A reversible filter limits reports to known listens of at least 30 seconds.
 - **Measured listening** sums actual `ms_played`/`msPlayed`, preserving measured zero and partial plays. In Activity's time column, recent songs with unknown listening time fall back to their recorded track duration, or saved catalog duration when needed, labeled **Track duration**. If neither duration is known, the cell shows **Unknown**. This is a display-only fallback: stored listening measurements, detail statistics and measured totals remain unchanged. Other sources and nonmusic content do not use this fallback.
@@ -117,9 +117,9 @@ The interface opens in a light theme with soft sage, lavender, peach and blue ac
 
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
 
-**On repeat** collects your top artists, songs and albums as separate recap cards or a combined trio. Rankings follow the current filters and use recorded events, then measured listening time. Choose lavender, lime, peach or sky blue and save a PNG. Missing album metadata is shown explicitly.
+**Favorites → On repeat** collects your top artists, songs and albums as separate recap cards or a combined trio. Rankings follow the current filters and use recorded events, then measured listening time. Choose lavender, lime, peach or sky blue and save a PNG. Missing album metadata is shown explicitly.
 
-Weekly favorites also live in **On repeat** and include saved album or artist artwork, a daily chart for the featured track, and **Save card** to download a 1080 × 1350 PNG for social posts. Cards preserve tied ranks and partial-week labels; missing artwork gets a record-sleeve fallback. Export includes the artwork when the image host permits downloading it.
+**Favorites → Weekly favorites** includes saved album or artist artwork, a daily chart for the featured track, and **Save card** to download a 1080 × 1350 PNG for social posts. Cards preserve tied ranks and partial-week labels; missing artwork gets a record-sleeve fallback. Export includes the artwork when the image host permits downloading it.
 
 ## Explore your listening patterns
 
@@ -155,9 +155,9 @@ Full version 7 backups include life chapters. Selective exports remain version
 6 subsets of listening history and do not carry chapter notes. See the
 [Explore specification](specs/2026-09-27-explore-archive/spec.md).
 
-### Insights
+### Habits and insights
 
-Open **Insights** for relationships and habits calculated locally from the same date, content, duration and timezone filters:
+Open **Explore → Habits** for relationships and habits calculated locally from the same date, content, duration and timezone filters:
 
 - **On repeat, inner circle and one-time encounters:** events beyond the first per track identity in the selection, the top five artists’ share of events with identified credits, and track identities appearing exactly once.
 - **First appearances, daily pace and night listening:** first archive events for track identities, events per active recorded day, the share timestamped between midnight and 06:00, and the busiest recorded day. The average event duration includes measured zeros and excludes unknown durations.
@@ -177,7 +177,7 @@ Filtered-out events break adjacency instead of creating new pairings or runs. Co
 
 ## Artist and album artwork and details
 
-Open a track name in **Activity**, or a track, artist or album name in **Rankings** to see its listening statistics for the current filters, recorded tracks and albums, and saved catalog data. Detail lists rank up to 50 items within the selected entity, independently of the global top 100. Artist albums describe your recorded history, not a complete discography. Rankings and activity display saved artwork where available.
+Open a track name in **Activity**, or a track, artist or album name in **Favorites → Top lists** or a Home month to see its listening statistics for the current filters, recorded tracks and albums, and saved catalog data. Detail lists rank up to 50 items within the selected entity, independently of the global top 100. Artist albums describe your recorded history, not a complete discography. Rankings and activity display saved artwork where available.
 
 Recover the catalog from an earlier Spoty Stats database with:
 
@@ -369,7 +369,7 @@ a second direct database writer alongside the server.
 
 ### Correct artist profiles and combine artist entries
 
-Open an artist in **Rankings → artists → Artist options**. Under **Choose metadata profile**, select a saved candidate or paste an exact Spotify artist link, URI or ID. Candidates include artist identities found in saved track and album credits, even when multiple profiles share the same name. The choice controls artwork and catalog details; it does not change listening counts. **Use automatic matching** removes the preference.
+Open an artist in **Favorites → Top lists → artists → Artist options**. Under **Choose metadata profile**, select a saved candidate or paste an exact Spotify artist link, URI or ID. Candidates include artist identities found in saved track and album credits, even when multiple profiles share the same name. The choice controls artwork and catalog details; it does not change listening counts. **Use automatic matching** removes the preference.
 
 Once a profile is selected, use **Load artwork / Spotify player**, **Fetch missing details**, or **Refresh or correct artwork**. You can save a supported Spotify artwork URL before a provider lookup succeeds. The selection is labeled as owner supplied until metadata is fetched, and manual artwork overrides survive refreshes. No lookup runs just because you opened the artist.
 

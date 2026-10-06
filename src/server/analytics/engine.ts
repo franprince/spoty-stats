@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import type {
-  Coverage,
+import {
+  rollingRanges,
+  type Coverage,
   Filters,
   Observation,
   CatalogKind,
@@ -16,7 +17,7 @@ import {
   buildNeighborIntervals,
   skippedMusicEventIds,
 } from '../activity-estimates';
-import { calendar, shiftDay, sixMonthsBefore } from './calendar';
+import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import { buildReport } from './report';
@@ -102,7 +103,9 @@ export function createAnalytics(db: Database, clock = Date.now) {
           ? shiftDay(end, -27)
           : filters.range === '6m'
             ? sixMonthsBefore(end)
-            : null;
+            : filters.range === '12m'
+              ? monthsBefore(end, 12)
+              : null;
     const to =
       filters.range === 'custom'
         ? filters.to
@@ -134,7 +137,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   }
   return {
     dependsOnClock: (filters: Filters) =>
-      ['28d', '6m'].includes(filters.range) &&
+      (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
     report: (filters: Filters, now?: number) => {

@@ -2,6 +2,7 @@ import { includeReportInsights } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { normalize } from '../importer';
+import { rollingRanges } from '../../shared/types';
 
 export const analyticalPaths = [
   '/api/report',
@@ -117,6 +118,8 @@ export function calculationFor(url: URL): Calculation | null {
     query: params.toString(),
     timezone: filters.timezone,
     catalog: !['/api/explore/coverage', '/api/explore/context'].includes(kind),
-    clock: params.has('range') && ['28d', '6m'].includes(filters.range),
+    clock:
+      params.has('range') &&
+      (rollingRanges as readonly string[]).includes(filters.range),
   };
 }

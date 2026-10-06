@@ -31,14 +31,15 @@ export function shiftDay(day: string, amount: number) {
   date.setUTCDate(date.getUTCDate() + amount);
   return date.toISOString().slice(0, 10);
 }
-export function sixMonthsBefore(day: string) {
+export function monthsBefore(day: string, months: number) {
   const date = new Date(day + 'T12:00:00Z');
   const originalDay = date.getUTCDate();
   date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() - 6);
+  date.setUTCMonth(date.getUTCMonth() - months);
   const last = new Date(
     Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
   ).getUTCDate();
   date.setUTCDate(Math.min(originalDay, last));
   return date.toISOString().slice(0, 10);
 }
+export const sixMonthsBefore = (day: string) => monthsBefore(day, 6);

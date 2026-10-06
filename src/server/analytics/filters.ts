@@ -1,4 +1,4 @@
-import type { Filters } from '../../shared/types';
+import { rollingRanges, type Filters } from '../../shared/types';
 
 export function parseFilters(params: URLSearchParams): Filters {
   let timezone = params.get('timezone') || 'UTC';
@@ -17,7 +17,7 @@ export function parseFilters(params: URLSearchParams): Filters {
   const anchor = params.get('anchor') || 'latest';
   const content = params.get('content') || 'music';
   if (
-    !['all', '28d', '6m', 'custom'].includes(range) ||
+    !['all', 'custom', ...rollingRanges].includes(range) ||
     !['latest', 'today'].includes(anchor) ||
     !['all', 'music', 'podcast', 'audiobook', 'unknown'].includes(content)
   )

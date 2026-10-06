@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import {
-  rollingRanges,
-  type Coverage,
+import { rollingRanges } from '../../shared/types';
+import type {
+  Coverage,
   Filters,
   Observation,
   CatalogKind,

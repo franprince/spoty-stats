@@ -10,6 +10,7 @@ export const dependentAnalyticsKeys = [
   'explore-journeys',
   'explore-context',
   'listening-stories',
+  'home-timeline',
 ] as const;
 
 /** Revalidate existing keys so matching results stay visible during refresh. */

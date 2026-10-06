@@ -9,6 +9,7 @@ export const analyticalPaths = [
   '/api/entity',
   '/api/history',
   '/api/listening-stories',
+  '/api/home-timeline',
   '/api/explore/compare',
   '/api/explore/rediscovery',
   '/api/explore/coverage',

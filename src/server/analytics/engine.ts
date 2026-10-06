@@ -159,6 +159,8 @@ export function createAnalytics(db: Database, clock = Date.now) {
       const selected = select(filters);
       return {
         rows: selected.rows,
+        from: selected.from,
+        to: selected.to,
         statisticalAll,
         all: includedAll,
         keyForTrack,

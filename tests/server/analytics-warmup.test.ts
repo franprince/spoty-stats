@@ -29,7 +29,7 @@ test('warming is opt-in and rejects an invalid timezone before work starts', asy
   );
 });
 
-test('one startup pass waits for busy work and runs only the three default views in order', async () => {
+test('one startup pass waits for busy work and runs only the four default views in order', async () => {
   const checked = deferred(),
     started = deferred(),
     release = deferred();
@@ -65,20 +65,21 @@ test('one startup pass waits for busy work and runs only the three default views
   release.resolve();
   await pass;
   expect(calls.map((path) => path.split('?')[0])).toEqual([
+    '/api/home-timeline',
     '/api/report',
     '/api/listening-stories',
     '/api/report',
   ]);
-  expect(calls[0]).toContain('insights=0');
-  expect(calls[2]).not.toContain('insights=0');
+  expect(calls[1]).toContain('insights=0');
+  expect(calls[3]).not.toContain('insights=0');
   expect(warmup.status()).toEqual({
     state: 'complete',
-    total: 3,
-    completed: 3,
+    total: 4,
+    completed: 4,
     failed: 0,
   });
   await warmup.start();
-  expect(calls).toHaveLength(3);
+  expect(calls).toHaveLength(4);
 });
 
 test('failed or unretained views do not stop later warming', async () => {
@@ -94,9 +95,9 @@ test('failed or unretained views do not stop later warming', async () => {
   await warmup.start();
   expect(warmup.status()).toEqual({
     state: 'partial',
-    total: 3,
+    total: 4,
     completed: 1,
-    failed: 2,
+    failed: 3,
   });
 });
 

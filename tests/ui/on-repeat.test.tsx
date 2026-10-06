@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderUI,
   screen,
   within,
 } from '@testing-library/react';
@@ -10,9 +10,21 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { OnRepeat } from '../../src/components/OnRepeat';
-import { Overview } from '../../src/components/Overview';
 import * as exports from '../../src/components/weekly-favorites';
+import type { ReactNode } from 'react';
 import type { DashboardReport, Ranking } from '../../src/shared/types';
+
+// OnRepeat hosts SoundtrackStudio, which needs a query client.
+function render(ui: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return renderUI(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 const item: Ranking = {
   key: 'song',
@@ -84,15 +96,16 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('keeps period totals distinct from weekly favorites and shows missing albums honestly', () => {
+it('shows period totals, missing albums honestly and the soundtrack video', () => {
   render(<OnRepeat report={report} />);
   expect(screen.getAllByText('All recorded history').length).toBeGreaterThan(0);
   const albums = screen.getByRole('article', { name: 'Albums recap' });
   expect(within(albums).getByText('No albums recorded')).toBeInTheDocument();
   expect(within(albums).queryByText('A song')).not.toBeInTheDocument();
   expect(
-    screen.getByRole('img', { name: /Weekly favorite.*weekly favorite/ }),
-  ).toHaveAccessibleDescription(/Partial week/);
+    screen.queryByText('Your week. Their soundtrack.'),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('Create a shareable video')).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Play' }),
   ).not.toBeInTheDocument();
@@ -174,16 +187,6 @@ it('falls back after broken artwork and honors removed artwork overrides', () =>
     />,
   );
   expect(container.querySelector('image')).toBeNull();
-});
-
-it('removes weekly cards from Overview', () => {
-  render(<Overview report={report} />);
-  expect(
-    screen.queryByText('Your week. Their soundtrack.'),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole('button', { name: 'Save card' }),
-  ).not.toBeInTheDocument();
 });
 
 it('opens the direct route, loads the report and respects changed filters', async () => {

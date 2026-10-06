@@ -72,12 +72,7 @@ export function Insights({ report, query }: { report: Report; query: string }) {
       </section>
 
       <section id="insights-evolution" className="insight-section">
-        <MonthlySoundtrack
-          recordedMonths={data.months}
-          timezone={report.filters.timezone}
-          revision={report.coverage.revision}
-          name={name}
-        />
+        <MonthlySoundtrack recordedMonths={data.months} name={name} />
 
         <ArtistDepth artist_depth={data.artist_depth} name={name} />
       </section>

@@ -3,17 +3,12 @@ import { number } from '../../api';
 import type { EntityName } from './types';
 import { useState } from 'react';
 import { percent } from './format';
-import { SoundtrackStudio } from '../SoundtrackStudio';
 
 export function MonthlySoundtrack({
   recordedMonths,
-  timezone,
-  revision,
   name,
 }: {
   recordedMonths: ListeningInsights['months'];
-  timezone: string;
-  revision: number;
   name: EntityName;
 }) {
   const [selectedYear, setSelectedYear] = useState('');
@@ -47,7 +42,6 @@ export function MonthlySoundtrack({
           </select>
         </label>
       </div>
-      <SoundtrackStudio timezone={timezone} revision={revision} />
       <div className="insight-legend">
         <span>
           <i className="discovery-swatch" />

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
@@ -28,9 +28,11 @@ const valueOf = (item: StoryValue, metric: Metric) =>
 export function ListeningStories({
   query,
   active,
+  initialMonth,
 }: {
   query: string;
   active: boolean;
+  initialMonth?: string;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -46,13 +48,26 @@ export function ListeningStories({
         layout="story"
       />
       {result.data && (
-        <StoryWorkspace key={query} data={result.data} query={query} />
+        <StoryWorkspace
+          key={query}
+          data={result.data}
+          query={query}
+          initialMonth={initialMonth}
+        />
       )}
     </>
   );
 }
 
-function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
+function StoryWorkspace({
+  data,
+  query,
+  initialMonth,
+}: {
+  data: StoryData;
+  query: string;
+  initialMonth?: string;
+}) {
   const [metric, setMetric] = useState<Metric>('share');
   const [selectedArtist, setSelectedArtist] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
@@ -79,6 +94,13 @@ function StoryWorkspace({ data, query }: { data: StoryData; query: string }) {
     preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !initialMonth) return;
+    seeded.current = true;
+    const index = months.findIndex((m) => m.month === initialMonth);
+    if (index >= 0) playback.seek(index);
+  }, [initialMonth, months, playback]);
   const month = months[playback.index];
   const turn =
     data.turning_points.find(

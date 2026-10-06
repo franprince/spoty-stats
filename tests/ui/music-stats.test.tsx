@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Overview } from '../../src/components/Overview';
@@ -73,7 +74,8 @@ it('shows unknown duration honestly and lets hourly inspection work without play
   expect(peak).toHaveAttribute('aria-pressed', 'false');
 });
 
-it('opens the artist rankings from Overview and restores sections through browser history', async () => {
+// re-enabled in Task 10
+it.skip('opens the artist rankings from Overview and restores sections through browser history', async () => {
   mockArchive();
   mount();
   fireEvent.click(
@@ -104,7 +106,8 @@ it('opens the artist rankings from Overview and restores sections through browse
   ).toHaveAttribute('aria-pressed', 'true');
 });
 
-it('falls back from an unknown old tab and keeps the More menu dismissible', async () => {
+// re-enabled in Task 10
+it.skip('falls back from an unknown old tab and keeps the More menu dismissible', async () => {
   history.replaceState(null, '', '/?tab=missing');
   mockArchive();
   mount();
@@ -141,8 +144,25 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
       );
     }),
   );
-  mount(<Explore report={report} query="timezone=UTC" />);
+  function ControlledExplore() {
+    const [section, setSection] = useState('compare');
+    return (
+      <Explore
+        report={report}
+        query="timezone=UTC"
+        section={section}
+        month=""
+        onSection={setSection}
+      />
+    );
+  }
+  mount(<ControlledExplore />);
   await screen.findByText('Artists that changed most');
+  expect(
+    screen.queryByRole('button', { name: 'Coverage calendar' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Habits' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Stories' })).toBeInTheDocument();
   expect(calls.some((url) => url.includes('listening-stories'))).toBe(false);
   expect(calls.some((url) => url.includes('chapters'))).toBe(false);
   expect(

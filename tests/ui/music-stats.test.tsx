@@ -9,60 +9,13 @@ import {
   within,
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
-import { Overview } from '../../src/components/Overview';
 import { Explore } from '../../src/components/Explore';
-import type { DashboardReport, Ranking } from '../../src/shared/types';
+import { report } from './fixtures/report';
+import { emptyTimeline } from './fixtures/home-timeline';
 
-const artist: Ranking = {
-  key: 'artist',
-  name: 'A familiar artist',
-  count: 12,
-  measured_ms: 0,
-  measured_events: 0,
-  first_observed: '2026-09-01',
-};
-const report: DashboardReport = {
-  filters: {
-    timezone: 'UTC',
-    range: 'all',
-    anchor: 'latest',
-    from: '',
-    to: '',
-    content: 'music',
-    minimum_ms: 0,
-  },
-  coverage: {
-    first: '2026-09-01',
-    last: '2026-09-28',
-    revision: 1,
-  } as DashboardReport['coverage'],
-  period: { from: null, to: null },
-  summary: {
-    events: 12,
-    measured_ms: 0,
-    measured_events: 0,
-    estimated_ms: 100000,
-    estimated_events: 12,
-    unique_artists: 1,
-    unique_tracks: 1,
-    active_days: 2,
-    longest_observed_streak: 2,
-    first_observed_artists: 1,
-  },
-  artists: [artist],
-  tracks: [
-    { ...artist, key: 'song', name: 'A favorite song', artist: artist.name },
-  ],
-  albums: [],
-  daily: [],
-  weekly: [],
-  hours: [
-    { hour: 8, count: 3 },
-    { hour: 21, count: 9 },
-  ],
-};
 const clients: QueryClient[] = [];
 function mount(element = <App />) {
   const client = new QueryClient({
@@ -74,20 +27,25 @@ function mount(element = <App />) {
   );
 }
 function mockArchive() {
-  const fetcher = vi.fn(
-    async (url: string) =>
-      new Response(
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(
         JSON.stringify(
           url === '/api/session'
             ? { authenticated: true }
             : url.includes('/analytics/revision')
               ? { revision: 1 }
-              : report,
+              : url.startsWith('/api/home-timeline')
+                ? emptyTimeline
+                : report,
         ),
-      ),
+      );
+    }),
   );
-  vi.stubGlobal('fetch', fetcher);
-  return fetcher;
+  return calls;
 }
 afterEach(() => {
   cleanup();
@@ -98,80 +56,63 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('shows unknown duration honestly and lets hourly inspection work without playback', () => {
-  mount(<Overview report={report} />);
-  const metrics = screen.getByLabelText('Selected listening summary');
-  expect(within(metrics).getByText('Unknown')).toBeInTheDocument();
-  expect(screen.getByText(/Album names aren’t available/)).toBeInTheDocument();
-  expect(
-    screen.queryByRole('button', { name: 'Play', exact: true }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole('button', { name: 'Replay', exact: true }),
-  ).not.toBeInTheDocument();
-  const peak = screen.getByRole('button', {
-    name: '21:00 · 9 recorded events',
-  });
-  expect(peak).toHaveAttribute('aria-pressed', 'true');
-  const morning = screen.getByRole('button', {
-    name: '08:00 · 3 recorded events',
-  });
-  fireEvent.click(morning);
-  expect(morning).toHaveAttribute('aria-pressed', 'true');
-  expect(peak).toHaveAttribute('aria-pressed', 'false');
-});
-
-it('opens the artist rankings from Overview and restores sections through browser history', async () => {
-  mockArchive();
+it('opens on Home with four destinations and no report request', async () => {
+  const calls = mockArchive();
   mount();
-  fireEvent.click(
-    await screen.findByRole(
-      'button',
-      { name: 'All artists' },
-      { timeout: 4000 },
-    ),
-  );
   expect(
-    await screen.findByRole('heading', { name: 'Your most recorded artists' }),
+    await screen.findByRole('heading', { level: 1, name: 'Home' }),
   ).toBeInTheDocument();
-  expect(window.location.search).toBe('?tab=rankings&kind=artists');
-  await act(async () => {
-    history.back();
-  });
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+  expect(
+    within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent),
+  ).toEqual(['Home', 'Favorites', 'Explore', 'Your data']);
+  expect(
+    screen.queryByRole('button', { name: 'More sections' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('01 / 04')).toBeInTheDocument();
   await waitFor(() =>
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Overview',
-    ),
+    expect(calls.some((u) => u.startsWith('/api/home-timeline'))).toBe(true),
   );
-  await act(async () => {
-    history.forward();
-  });
-  await screen.findByRole('heading', { name: 'Your most recorded artists' });
-  expect(
-    screen.getByRole('button', { name: 'artists', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
+  expect(calls.some((u) => u.startsWith('/api/listening-stories'))).toBe(false);
 });
 
-it('falls back from an unknown old tab and keeps the More menu dismissible', async () => {
-  history.replaceState(null, '', '/?tab=missing');
+it('canonicalizes legacy links and restores sections through history', async () => {
+  history.replaceState(null, '', '/?tab=rankings&kind=artists');
   mockArchive();
   mount();
-  expect(
-    await screen.findByRole('heading', { name: 'Overview', level: 1 }),
-  ).toBeInTheDocument();
-  expect(document.title).toBe('Music Stats — Overview');
-  const more = screen.getByRole('button', { name: 'More sections' });
-  fireEvent.click(more);
-  expect(more).toHaveAttribute('aria-expanded', 'true');
-  fireEvent.keyDown(window, { key: 'Escape' });
-  expect(more).toHaveAttribute('aria-expanded', 'false');
-  expect(more).toHaveFocus();
-  fireEvent.click(more);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'On repeat', exact: true }),
+  await screen.findByRole('heading', { level: 1, name: 'Favorites' });
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=artists',
   );
-  await screen.findByRole('heading', { level: 1, name: 'On repeat' });
-  expect(more).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Weekly favorites/ }),
+  );
+  expect(window.location.search).toBe('?tab=favorites&section=weekly');
+  await act(async () => history.back());
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /Top lists/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    ),
+  );
+  expect(document.title).toBe('Music Stats — Favorites · Top lists');
+});
+
+it('requests insights only on Explore Habits', async () => {
+  history.replaceState(null, '', '/?tab=insights');
+  const calls = mockArchive();
+  mount();
+  await screen.findByRole('heading', { level: 1, name: 'Explore' });
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (u) => u.startsWith('/api/report?') && !u.includes('insights=0'),
+      ),
+    ).toBe(true),
+  );
 });
 
 it('loads Explore tools only when selected and preserves a chapter draft across switches', async () => {
@@ -189,8 +130,25 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
       );
     }),
   );
-  mount(<Explore report={report} query="timezone=UTC" />);
+  function ControlledExplore() {
+    const [section, setSection] = useState('compare');
+    return (
+      <Explore
+        report={report}
+        query="timezone=UTC"
+        section={section}
+        month=""
+        onSection={setSection}
+      />
+    );
+  }
+  mount(<ControlledExplore />);
   await screen.findByText('Artists that changed most');
+  expect(
+    screen.queryByRole('button', { name: 'Coverage calendar' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Habits' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Stories' })).toBeInTheDocument();
   expect(calls.some((url) => url.includes('listening-stories'))).toBe(false);
   expect(calls.some((url) => url.includes('chapters'))).toBe(false);
   expect(
@@ -208,4 +166,30 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
   fireEvent.click(screen.getByRole('button', { name: 'Life chapters' }));
   expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
   expect(screen.getByLabelText('Private note')).toHaveValue('Keep this draft');
+});
+
+it('keeps Explore tools usable while the dashboard report is still loading', async () => {
+  history.replaceState(null, '', '/?tab=explore&section=stories');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      url === '/api/session'
+        ? Promise.resolve(new Response(JSON.stringify({ authenticated: true })))
+        : url.includes('/analytics/revision')
+          ? Promise.resolve(new Response(JSON.stringify({ revision: 1 })))
+          : url === '/api/chapters'
+            ? Promise.resolve(new Response(JSON.stringify({ chapters: [] })))
+            : new Promise<Response>(() => {}),
+    ),
+  );
+  mount();
+  fireEvent.click(
+    await screen.findByRole('button', { name: /^Life chapters/ }),
+  );
+  fireEvent.change(await screen.findByLabelText('Chapter name'), {
+    target: { value: 'A new city' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Stories/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Life chapters/ }));
+  expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
 });

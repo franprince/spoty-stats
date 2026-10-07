@@ -1,0 +1,79 @@
+.view-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.view-filters > .more-filters {
+  flex: 1 1 100%;
+}
+.period-picker,
+.more-filters {
+  min-width: 0;
+  max-width: 100%;
+}
+.period-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.period-chips {
+  max-width: 100%;
+}
+.period-chips button {
+  white-space: nowrap;
+  text-transform: none;
+}
+.period-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.period-dates label {
+  display: grid;
+  gap: 5px;
+  font-size: 9px;
+  min-width: 0;
+}
+.more-filters-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 9px 13px;
+}
+.filter-badge {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  text-align: center;
+}
+.more-filters > .filters {
+  margin-top: 10px;
+}
+@media (max-width: 640px) {
+  .period-chips {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .period-chips button {
+    flex: 0 0 auto;
+  }
+  .more-filters > .filters {
+    padding: 14px;
+  }
+  .more-filters > .filters label {
+    min-width: 0;
+    max-width: none;
+    flex: 1 1 100%;
+  }
+}

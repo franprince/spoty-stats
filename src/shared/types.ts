@@ -30,9 +30,10 @@ export interface ImportResult {
   already_imported: boolean;
   catalog_inserted?: number;
 }
+export const rollingRanges = ['28d', '6m', '12m'] as const;
 export interface Filters {
   timezone: string;
-  range: 'all' | '28d' | '6m' | 'custom';
+  range: 'all' | 'custom' | (typeof rollingRanges)[number];
   anchor: 'latest' | 'today';
   from: string;
   to: string;

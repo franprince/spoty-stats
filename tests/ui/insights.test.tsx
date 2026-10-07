@@ -16,6 +16,7 @@ import type {
   ListeningPatterns,
 } from '../../src/shared/insights';
 import { Insights } from '../../src/components/Insights';
+import { Explore } from '../../src/components/Explore';
 import App from '../../src/App';
 
 function render(ui: ReactNode) {
@@ -169,6 +170,24 @@ it('shows clear denominators, unknown measured duration and sparse relationship 
   expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
 });
 
+it('shows Habits in Explore only once the insights report is available', async () => {
+  const props = { query: 'content=music', section: 'habits', month: '' };
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { insights, ...dashboard } = report;
+  const { rerender } = render(
+    <Explore {...props} report={dashboard} onSection={() => {}} />,
+  );
+  expect(screen.getByText('Loading habits…')).toBeInTheDocument();
+  rerender(<Explore {...props} report={report} onSection={() => {}} />);
+  expect(
+    await screen.findByRole('heading', { name: 'Your daily rhythm' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('Listening over time & data notes'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('60.0%')).toBeInTheDocument();
+});
+
 it('makes heatmap cells selectable by keyboard-accessible buttons and explains empty hours', () => {
   render(<Insights report={report} query="content=music" />);
   const peak = screen.getByRole('button', { name: 'Monday 12:00: 7 events' });
@@ -225,8 +244,8 @@ it('switches monthly years and preserves filters in entity drilldowns', () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('opens Insights through app navigation and refreshes when the main filters change', async () => {
-  history.replaceState(null, '', '/?tab=rankings');
+it('opens Habits through app navigation and refreshes when the main filters change', async () => {
+  history.replaceState(null, '', '/?tab=favorites');
   const fetcher = vi.fn(
     async (input: string) =>
       new Response(
@@ -249,18 +268,16 @@ it('opens Insights through app navigation and refreshes when the main filters ch
     </QueryClientProvider>,
   );
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Insights', exact: true }),
+    await screen.findByRole('button', { name: 'Explore', exact: true }),
   );
+  fireEvent.click(await screen.findByRole('button', { name: /^Habits/ }));
   expect(
     await screen.findByRole('heading', {
       name: 'Your changing soundtrack',
     }),
   ).toBeInTheDocument();
-  expect(window.location.search).toBe('?tab=insights');
-  fireEvent.change(
-    screen.getByRole('combobox', { name: 'Period', exact: true }),
-    { target: { value: '28d' } },
-  );
+  expect(window.location.search).toBe('?tab=explore&section=habits');
+  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByRole('heading', {
     name: 'Your changing soundtrack',
   });

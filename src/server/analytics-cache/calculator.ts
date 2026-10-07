@@ -6,6 +6,7 @@ import { createCatalog } from '../catalog';
 import { createTrackGroups } from '../track-groups';
 import { createExplore } from '../explore';
 import { createListeningStories } from '../listening-stories';
+import { createHomeTimeline } from '../home-timeline';
 import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
@@ -46,6 +47,7 @@ export function createCalculator(db: Database) {
       decorateGroup,
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
+      home: createHomeTimeline(db, analytics, false),
     };
   }
   let current = services();
@@ -76,6 +78,9 @@ export function createCalculator(db: Database) {
     switch (request.kind) {
       case '/api/listening-stories':
         body = current.stories(filters);
+        break;
+      case '/api/home-timeline':
+        body = current.home(filters);
         break;
       default:
         throw new Error('Unknown analytical calculation.');

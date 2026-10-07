@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
+import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
   cleanup();
@@ -24,11 +25,13 @@ function mount(authenticated = true) {
           JSON.stringify(
             url === '/api/session'
               ? { authenticated, password_required: !authenticated }
-              : {
-                  coverage: { last: null, first: null, review: 0 },
-                  summary: { events: 0 },
-                  period: { from: null, to: null },
-                },
+              : url.startsWith('/api/home-timeline')
+                ? emptyTimeline
+                : {
+                    coverage: { last: null, first: null, review: 0 },
+                    summary: { events: 0 },
+                    period: { from: null, to: null },
+                  },
           ),
           { headers: { 'Content-Type': 'application/json' } },
         ),
@@ -48,9 +51,7 @@ function mount(authenticated = true) {
 it('starts in light mode and exposes an accessible keyboard-operated dark switch', async () => {
   const user = userEvent.setup();
   mount();
-  await screen.findByRole('heading', {
-    name: 'No listening events in this selection',
-  });
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
   const toggle = screen.getByRole('switch', { name: 'Dark mode' });
   expect(toggle).toHaveAttribute('aria-checked', 'false');
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');
@@ -60,10 +61,10 @@ it('starts in light mode and exposes an accessible keyboard-operated dark switch
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
   expect(localStorage.getItem('spotystats-theme')).toBe('dark');
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Rankings', exact: true }),
+    await screen.findByRole('button', { name: 'Favorites', exact: true }),
   );
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-  expect(window.location.search).toBe('?tab=rankings');
+  expect(window.location.search).toBe('?tab=favorites&section=top');
 });
 
 it('applies a saved dark preference before React renders and keeps it across remounts', async () => {
@@ -81,9 +82,7 @@ it('applies a saved dark preference before React renders and keeps it across rem
     '#19191f',
   );
   const first = mount();
-  await screen.findByRole('heading', {
-    name: 'No listening events in this selection',
-  });
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
   expect(screen.getByRole('switch', { name: 'Dark mode' })).toHaveAttribute(
     'aria-checked',
     'true',
@@ -119,9 +118,7 @@ it('keeps the switch usable when browser storage is blocked', async () => {
     throw new Error('Storage blocked');
   });
   mount();
-  await screen.findByRole('heading', {
-    name: 'No listening events in this selection',
-  });
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
   fireEvent.click(screen.getByRole('switch', { name: 'Dark mode' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
   fireEvent.click(screen.getByRole('switch', { name: 'Dark mode' }));

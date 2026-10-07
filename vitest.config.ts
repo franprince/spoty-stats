@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
-    include: ['tests/ui/**/*.test.tsx'],
+    include: ['tests/ui/**/*.test.{ts,tsx}'],
+    setupFiles: ['tests/ui/setup.ts'],
+    testTimeout: 20000,
   },
 });

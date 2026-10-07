@@ -668,12 +668,13 @@ test('startup warms default views, preserves gzip parity and still invalidates o
   await cache.startWarmup();
   expect(cache.diagnostics().warmup).toEqual({
     state: 'complete',
-    total: 3,
-    completed: 3,
+    total: 4,
+    completed: 4,
     failed: 0,
   });
-  expect(cache.stats.computations).toBe(3);
+  expect(cache.stats.computations).toBe(4);
   for (const path of [
+    '/api/home-timeline',
     '/api/report?insights=0',
     '/api/listening-stories',
     '/api/report',
@@ -691,7 +692,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
       await (await get(cache, url.pathname + url.search)).json(),
     );
   }
-  expect(cache.stats.computations).toBe(3);
+  expect(cache.stats.computations).toBe(4);
   importHistory(db, 'warmup-new.json', [row(31)]);
   const fresh = await get(
     cache,
@@ -720,20 +721,21 @@ test('a visitor joins an active warm calculation and foreground work precedes th
   });
   const warming = cache.startWarmup();
   await started.promise;
-  const visitor = get(cache, '/api/report?insights=0');
+  const visitor = get(cache, '/api/home-timeline');
   const foreground = get(cache, '/api/history');
   release.resolve();
   expect((await visitor).status).toBe(200);
   expect((await foreground).status).toBe(200);
   await warming;
   expect(calls).toEqual([
-    '/api/report',
+    '/api/home-timeline',
     '/api/history',
+    '/api/report',
     '/api/listening-stories',
     '/api/report',
   ]);
   expect(cache.stats.joined).toBe(1);
-  expect(cache.stats.computations).toBe(4);
+  expect(cache.stats.computations).toBe(5);
 });
 
 test('file-backed startup warming leaves HTTP health and authentication available', async () => {

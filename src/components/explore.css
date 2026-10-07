@@ -3,6 +3,8 @@
   --explore-lilac: #e8dff0;
   --explore-gold: #f5e6c5;
   display: grid;
+  /* Let wide tools such as the heatmap scroll inside instead of the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
 }
 :root[data-theme='dark'] .explore-layout {

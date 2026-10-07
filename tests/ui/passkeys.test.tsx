@@ -16,6 +16,7 @@ import { PasskeyPanel } from '../../src/components/PasskeyPanel';
 import App from '../../src/App';
 import type { SavedPasskey } from '../../src/shared/auth';
 import { api } from '../../src/api';
+import { emptyTimeline } from './fixtures/home-timeline';
 
 vi.mock('@simplewebauthn/browser', () => ({
   browserSupportsWebAuthn: vi.fn(() => true),
@@ -108,7 +109,8 @@ function setup({
     } else if (url === '/api/passkeys/authenticate/verify') {
       loggedIn = true;
       body = { authenticated: true };
-    } else
+    } else if (url.startsWith('/api/home-timeline')) body = emptyTimeline;
+    else
       body = {
         coverage: { last: null, first: null, review: 0 },
         summary: { events: 0 },
@@ -139,9 +141,7 @@ it('signs in with a passkey and opens the archive only after server verification
   await user.click(
     await screen.findByRole('button', { name: 'Sign in with a passkey' }),
   );
-  await screen.findByRole('heading', {
-    name: 'No listening events in this selection',
-  });
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
   expect(startAuthentication).toHaveBeenCalledWith({ optionsJSON: options });
   expect(f.calls).toHaveBeenCalledWith(
     '/api/passkeys/authenticate/verify',
@@ -175,9 +175,7 @@ it('keeps password recovery usable after passkey cancellation', async () => {
     'recovery-password',
   );
   await user.click(screen.getByRole('button', { name: 'Open archive' }));
-  await screen.findByRole('heading', {
-    name: 'No listening events in this selection',
-  });
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
 });
 
 it('does not open the archive if the server rejects a passkey assertion', async () => {

@@ -18,13 +18,16 @@ export function createWarmup(options: {
   deadlineMs?: number;
 }) {
   const requests = options.timezone
-    ? ['/api/report?insights=0', '/api/listening-stories', '/api/report'].map(
-        (path) => {
-          const url = new URL(path, 'http://analytics.local');
-          url.searchParams.set('timezone', options.timezone!);
-          return calculationFor(url)!;
-        },
-      )
+    ? [
+        '/api/home-timeline',
+        '/api/report?insights=0',
+        '/api/listening-stories',
+        '/api/report',
+      ].map((path) => {
+        const url = new URL(path, 'http://analytics.local');
+        url.searchParams.set('timezone', options.timezone!);
+        return calculationFor(url)!;
+      })
     : [];
   const progress = {
     state: (requests.length ? 'pending' : 'disabled') as State,

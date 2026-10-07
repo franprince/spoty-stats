@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Simplify navigation to four destinations. Home opens on a monthly artist timeline with month details, month-scoped entity details and Play as story. Favorites holds Top lists, On repeat (with the soundtrack video) and Weekly favorites. Explore holds Habits, the exploration tools and Stories. Your data holds Activity, the archive tools and the Coverage calendar. Add a visible Period picker with Last 12 months and a collapsible More filters panel. Old links open their new location. Home starts without loading Stories or the dashboard report, and its startup JavaScript stays within Overview's.
+
 - Apply the approved poster theme consistently across Stories, every Explore tool, Insights, Activity, archive management, entity dialogs and sign-in. Share compact controls, flat cards, framed artwork, metric bands and table headers; keep chart identities stable with theme-aware contrast and fix the narrow Rediscovery header.
 
 - Rebrand the interface and recap exports as Music Stats with bold poster-inspired typography, charcoal artwork frames and lavender/lime/peach/blue stat bands. Redesign Overview around static summaries and leaders, group desktop sections, add a mobile More menu and browser history, remove duplicated Stories from Explore, add Insights/archive indexes and preserve all four recap palettes. Defer page tools, entity details and trend charts to reduce initial Overview JavaScript; replace artist-clock/boomerang playback with direct inspection.

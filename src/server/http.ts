@@ -15,6 +15,7 @@ import { createAuth, AuthError } from './auth';
 import { soundtrackBounds } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
 import { createListeningStories } from './listening-stories';
+import { createHomeTimeline } from './home-timeline';
 import { routeListeningStories } from './routes/listening-stories';
 import { createExplore } from './explore';
 import { json } from './routes/response';
@@ -43,6 +44,7 @@ export function createApp(db: Database, options: Options) {
   const analytics = createAnalytics(db);
   const explore = createExplore(db, analytics);
   const listeningStories = createListeningStories(db, analytics);
+  const homeTimeline = createHomeTimeline(db, analytics);
   const catalog = createCatalog(db);
   const trackGroups = createTrackGroups(db);
   const artists = createArtists(db);
@@ -240,6 +242,7 @@ export function createApp(db: Database, options: Options) {
         url,
         db,
         listeningStories,
+        homeTimeline,
       );
       if (storyResponse) return storyResponse;
       const exploreResponse = await routeExplore(

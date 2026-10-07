@@ -438,27 +438,6 @@ strong {
   font-size: 10px;
   color: var(--muted);
 }
-.sidebar-note {
-  background: var(--purple-soft);
-  border: 1px solid transparent;
-  border-radius: 16px;
-  padding: 20px 16px;
-}
-.sidebar-note > svg {
-  color: var(--purple);
-  margin-bottom: 16px;
-}
-.sidebar-note h3 {
-  font-size: 13px;
-}
-.sidebar-note p {
-  font-size: 11px;
-  margin: 7px 0 12px;
-}
-.sidebar-note .text-button {
-  font-size: 10px;
-  color: var(--purple);
-}
 .text-button {
   padding: 0;
   border: 0;
@@ -572,12 +551,6 @@ strong {
 .page-heading p {
   margin: 12px 0 0;
   font-size: 12px;
-}
-.heading-action {
-  flex-shrink: 0;
-  background: var(--surface);
-  color: var(--accent);
-  box-shadow: var(--shadow);
 }
 .badge {
   display: inline-flex;
@@ -2059,9 +2032,6 @@ summary {
   }
   .hero-copy p {
     font-size: 10px;
-  }
-  .heading-action {
-    display: none;
   }
   .daypart-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

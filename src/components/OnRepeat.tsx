@@ -2,8 +2,8 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import type { DashboardReport, Ranking } from '../shared/types';
 import { number } from '../api';
-import { WeeklyFavorites } from './WeeklyFavorites';
 import { Artwork } from './Artwork';
+import { SoundtrackStudio } from './SoundtrackStudio';
 import { favoritePng, posterLines } from './weekly-favorites';
 import './on-repeat.css';
 
@@ -100,9 +100,9 @@ export function OnRepeat({ report }: { report: DashboardReport }) {
           album. Your archive may have gaps.
         </p>
       </section>
-      <WeeklyFavorites
-        weeks={report.weekly}
+      <SoundtrackStudio
         timezone={report.filters.timezone}
+        revision={report.coverage.revision}
       />
     </div>
   );

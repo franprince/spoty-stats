@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
@@ -30,16 +31,25 @@ const report = {
   summary: { events: 1 },
 } as Report;
 
+function ControlledExplore() {
+  const [section, setSection] = useState('compare');
+  return (
+    <Explore
+      report={report}
+      query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      section={section}
+      month=""
+      onSection={setSection}
+    />
+  );
+}
 function mount() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <Explore
-        report={report}
-        query="timezone=UTC&range=all&content=music&minimum_ms=0"
-      />
+      <ControlledExplore />
     </QueryClientProvider>,
   );
 }

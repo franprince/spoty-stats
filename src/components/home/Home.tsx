@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { HomeTimeline } from '../../shared/home-timeline';
+import { api } from '../../api';
+import { QueryFeedback } from '../QueryFeedback';
+import { MonthDetail } from './MonthDetail';
+import { MonthStrip } from './MonthStrip';
+import './home.css';
+
+type Props = {
+  query: string;
+  timezone: string;
+  onPlayStory: (month: string) => void;
+  onOpenData?: () => void;
+};
+
+export function Home(props: Props) {
+  // Keying on the query resets the selection to the latest month.
+  return <HomeView key={props.query} {...props} />;
+}
+
+function HomeView({ query, timezone, onPlayStory, onOpenData }: Props) {
+  const timeline = useQuery({
+    queryKey: ['home-timeline', query],
+    queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
+  });
+  const [picked, setPicked] = useState<string | null>(null);
+  const data = timeline.data;
+  const listened = data?.months.filter((m) => m.events > 0) ?? [];
+  const selected =
+    listened.find((m) => m.month === picked) ?? listened[listened.length - 1];
+  return (
+    <div className="home">
+      <QueryFeedback
+        query={timeline}
+        label="Gathering your monthly timeline…"
+        layout="cards"
+      />
+      {data && !listened.length && (
+        <div className="home-empty">
+          <p>No listening in this selection.</p>
+          {onOpenData && (
+            <button type="button" onClick={onOpenData}>
+              Open your data
+            </button>
+          )}
+        </div>
+      )}
+      {data && selected && (
+        <>
+          {data.truncated && (
+            <p className="home-notice" role="note">
+              Showing the latest 240 months.
+            </p>
+          )}
+          <MonthStrip
+            months={data.months}
+            media={data.media}
+            selected={selected.month}
+            onSelect={setPicked}
+          />
+          <MonthDetail
+            key={selected.month}
+            month={selected}
+            media={data.media}
+            query={query}
+            period={data.period}
+            timezone={timezone}
+            onPlayStory={onPlayStory}
+          />
+        </>
+      )}
+    </div>
+  );
+}

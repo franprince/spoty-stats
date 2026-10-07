@@ -125,6 +125,7 @@ const data: StoryData = {
 };
 function mount(
   fetcher?: (url: string, init?: RequestInit) => Promise<Response>,
+  initialMonth?: string,
 ) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
@@ -142,7 +143,11 @@ function mount(
   });
   render(
     <QueryClientProvider client={client}>
-      <ListeningStories active query="timezone=UTC&content=music" />
+      <ListeningStories
+        active
+        query="timezone=UTC&content=music"
+        initialMonth={initialMonth}
+      />
     </QueryClientProvider>,
   );
   return calls;
@@ -183,6 +188,16 @@ it('shares one selected calendar month across genres and countries and keeps gap
   expect(
     within(origin).queryByRole('button', { name: /Uruguay\s*100%/ }),
   ).not.toBeInTheDocument();
+});
+it('opens on the month passed as initialMonth', async () => {
+  mount(undefined, '2025-02');
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  expect(
+    within(genre).getByRole('heading', { name: '2025-02 · genres' }),
+  ).toBeInTheDocument();
 });
 it('preserves favorite ties in the table and opens the selected durable identity', async () => {
   mount();

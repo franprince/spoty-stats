@@ -1,0 +1,56 @@
+import { expect, it } from 'vitest';
+import {
+  locationSearch,
+  navigation,
+  parseLocation,
+} from '../../src/navigation';
+
+it.each([
+  ['', 'home', ''],
+  ['?tab=missing', 'home', ''],
+  ['?tab=overview', 'home', ''],
+  ['?tab=rankings&kind=albums', 'favorites', 'top'],
+  ['?tab=on-repeat', 'favorites', 'on-repeat'],
+  ['?tab=insights', 'explore', 'habits'],
+  ['?tab=explore', 'explore', 'compare'],
+  ['?tab=stories', 'explore', 'stories'],
+  ['?tab=activity', 'data', 'activity'],
+  ['?tab=data', 'data', 'import'],
+  ['?tab=explore&section=journeys', 'explore', 'journeys'],
+  ['?tab=explore&section=bogus', 'explore', 'compare'],
+])('%s resolves to %s/%s', (search, tab, section) => {
+  expect(parseLocation(search)).toMatchObject({ tab, section });
+});
+
+it('keeps the ranking kind and story month', () => {
+  expect(parseLocation('?tab=rankings&kind=albums').rankingKind).toBe('albums');
+  expect(
+    parseLocation('?tab=explore&section=stories&month=2024-03').month,
+  ).toBe('2024-03');
+  expect(parseLocation('?tab=explore&section=stories&month=24-3').month).toBe(
+    '',
+  );
+});
+
+it('writes canonical URLs', () => {
+  expect(locationSearch({ tab: 'home' })).toBe('?tab=home');
+  expect(
+    locationSearch({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: 'artists',
+    }),
+  ).toBe('?tab=favorites&section=top&kind=artists');
+  expect(
+    locationSearch({ tab: 'explore', section: 'stories', month: '2024-03' }),
+  ).toBe('?tab=explore&section=stories&month=2024-03');
+});
+
+it('has four destinations', () => {
+  expect(navigation.map((n) => n.label)).toEqual([
+    'Home',
+    'Favorites',
+    'Explore',
+    'Your data',
+  ]);
+});

@@ -343,3 +343,44 @@ test('v8 backups missing era names fail before importing any records', () => {
     destination.close();
   }
 });
+
+test('stories output is stable across the shared-module extraction', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const trackId = 'S'.repeat(22);
+    const alpha = (day: string) => ({
+      ...event(day),
+      spotify_track_uri: 'spotify:track:' + trackId,
+      master_metadata_album_album_name: 'First',
+    });
+    importHistory(db, 'a.json', [
+      alpha('2025-01-02'),
+      { ...event('2025-01-03', 'Beta'), master_metadata_album_album_name: 'B' },
+      event('2025-02-10', 'Beta'),
+      alpha('2025-03-31'),
+    ]);
+    mergeCatalog(
+      db,
+      'track',
+      trackId,
+      {
+        name: 'Alpha song',
+        artist: 'Alpha',
+        album: 'First',
+        image: 'https://i.scdn.co/image/alpha',
+      },
+      'spotify-api',
+    );
+    const stories = createListeningStories(
+      db,
+      createAnalytics(db),
+      () => Date.parse('2025-04-01'),
+      false,
+    )(filter());
+    expect(
+      JSON.parse(JSON.stringify({ ...stories, revision: 'x' })),
+    ).toMatchSnapshot();
+  } finally {
+    db.close();
+  }
+});

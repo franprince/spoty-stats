@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { api, listenToApi } from './api';
+import { rollingRanges } from './shared/types';
 import {
   analyticsQueryNames,
   type AnalyticsRevision,
@@ -23,7 +24,9 @@ function clockDependent(query: Query, timezone: string) {
         const params = new URLSearchParams(part);
         return (
           params.get('timezone') === timezone &&
-          ['28d', '6m'].includes(params.get('range') || '')
+          (rollingRanges as readonly string[]).includes(
+            params.get('range') || '',
+          )
         );
       })(),
   );

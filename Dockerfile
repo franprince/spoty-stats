@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.3.5 AS build
+# tsc, Vite and the Remotion bundler run on Node: under Bun's node shim each
+# step peaks at 1–1.6 GB instead of ~0.6 GB, which starves small VPS hosts.
+FROM node:22-slim AS build
+COPY --from=oven/bun:1.3.5 /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app
 

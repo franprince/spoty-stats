@@ -27,21 +27,31 @@ export interface Calculation {
 export interface Stamp {
   revision: number;
   catalog_revision: number;
+  /** Random tokens rotated with every counter change; durable cache identity. */
+  revision_lineage?: string;
+  catalog_lineage?: string;
 }
 export function readStamp(db: Database): Stamp {
   const rows = db
     .query<{ key: string; value: string }, []>(
-      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision')",
+      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','revision_lineage','catalog_lineage')",
     )
     .all();
-  return Object.fromEntries(
-    rows.map(({ key, value }) => [key, Number(value)]),
-  ) as unknown as Stamp;
+  const state = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
+  return {
+    revision: Number(state.revision),
+    catalog_revision: Number(state.catalog_revision),
+    revision_lineage: state.revision_lineage,
+    catalog_lineage: state.catalog_lineage,
+  };
 }
 export function sameStamp(a: Stamp, b: Stamp, catalog: boolean) {
   return (
     a.revision === b.revision &&
-    (!catalog || a.catalog_revision === b.catalog_revision)
+    a.revision_lineage === b.revision_lineage &&
+    (!catalog ||
+      (a.catalog_revision === b.catalog_revision &&
+        a.catalog_lineage === b.catalog_lineage))
   );
 }
 /** Validate before storage lookup; canonicalize only where response semantics agree. */

@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { refreshAfterExclusion } from '../../src/analytics-queries';
@@ -79,6 +74,7 @@ const response = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status });
 
 it('excludes a song from details, keeps failed actions retryable and closes before refreshing', async () => {
+  const user = userEvent.setup();
   dialogs();
   const close = vi.fn();
   let fail = true;
@@ -101,7 +97,7 @@ it('excludes a song from details, keeps failed actions retryable and closes befo
     />,
   );
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  fireEvent.click(
+  await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
   );
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -110,7 +106,7 @@ it('excludes a song from details, keeps failed actions retryable and closes befo
   expect(close).not.toHaveBeenCalled();
   expect(invalidate).not.toHaveBeenCalled();
   fail = false;
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Exclude song Accidental song' }),
   );
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
@@ -176,6 +172,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
 });
 
 it('reviews searchable exclusions and retries failed removal without losing the rule', async () => {
+  const user = userEvent.setup();
   let entries = [
     rule,
     {
@@ -200,19 +197,21 @@ it('reviews searchable exclusions and retries failed removal without losing the 
   const client = mount(<ExclusionsPanel />);
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   expect(await screen.findByText('2 excluded entries')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search exclusions' }), {
-    target: { value: 'unwanted' },
-  });
+  await user.clear(screen.getByRole('textbox', { name: 'Search exclusions' }));
+  await user.type(
+    screen.getByRole('textbox', { name: 'Search exclusions' }),
+    'unwanted',
+  );
   expect(screen.queryByText('Accidental song')).not.toBeInTheDocument();
   const button = screen.getByRole('button', {
     name: 'Remove exclusion for Unwanted artist',
   });
-  fireEvent.click(button);
+  await user.click(button);
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
   expect(screen.getByText('Unwanted artist')).toBeInTheDocument();
   expect(invalidate).not.toHaveBeenCalled();
   fail = false;
-  fireEvent.click(button);
+  await user.click(button);
   expect(await screen.findByText('1 excluded entries')).toBeInTheDocument();
   expect(
     screen.getByText('No exclusions match your search.'),
@@ -224,6 +223,7 @@ it('reviews searchable exclusions and retries failed removal without losing the 
 });
 
 it('shows empty and retry states for the exclusion list', async () => {
+  const user = userEvent.setup();
   let fail = true;
   vi.stubGlobal(
     'fetch',
@@ -236,7 +236,7 @@ it('shows empty and retry states for the exclusion list', async () => {
   mount(<ExclusionsPanel />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
   fail = false;
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(
     await screen.findByText('No songs or artists excluded.'),
   ).toBeInTheDocument();

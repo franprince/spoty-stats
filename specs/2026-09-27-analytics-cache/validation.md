@@ -65,8 +65,8 @@ imports/video work before choosing final production limits. The configured
 not total application memory limits.
 
 Use one application replica with the existing SQLite volume. Cache namespaces
-are intentionally new on every application start; Redis has no persistent cache
-volume or durability requirement. With Redis disabled or unavailable, analytical
+persist across application restarts until server source changes (see the Redis
+design); Redis itself has no persistent cache volume or durability requirement. With Redis disabled or unavailable, analytical
 reads continue through the worker and bounded memory fallback.
 
 See the [activation and rollback guide](../../deploy/REDIS.md).

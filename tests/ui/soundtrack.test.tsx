@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SoundtrackStudio } from '../../src/components/SoundtrackStudio';
@@ -35,7 +30,8 @@ const bounds = {
 };
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status });
-function mount() {
+async function mount() {
+  const user = userEvent.setup();
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -47,10 +43,11 @@ function mount() {
       <SoundtrackStudio timezone="UTC" revision={2} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByText('Create a shareable video'));
+  await user.click(screen.getByText('Create a shareable video'));
   return { ...view, client };
 }
 it('defaults to real history bounds and sends independent configurable custom dates into a frozen preview', async () => {
+  const user = userEvent.setup();
   let payload: SoundtrackOptions | undefined;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/soundtrack?')) return json(bounds);
@@ -64,32 +61,27 @@ it('defaults to real history bounds and sends independent configurable custom da
     });
   });
   vi.stubGlobal('fetch', fetcher);
-  mount();
+  await mount();
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
   expect(start).toHaveValue(bounds.from);
   expect(start).toBeDisabled();
   expect(end).toHaveValue(bounds.to);
   expect(end).toHaveAttribute('max', bounds.to);
-  fireEvent.click(screen.getByLabelText(/Full history/));
-  fireEvent.change(start, { target: { value: '2020-01-01' } });
-  fireEvent.change(end, { target: { value: '2022-12-31' } });
-  fireEvent.change(screen.getByLabelText('Ranking window'), {
-    target: { value: 'year' },
-  });
-  fireEvent.change(screen.getByLabelText('Rank artists by'), {
-    target: { value: 'events' },
-  });
-  fireEvent.change(screen.getByLabelText('Artists shown'), {
-    target: { value: '10' },
-  });
-  fireEvent.change(screen.getByLabelText('Video length (seconds)'), {
-    target: { value: '30' },
-  });
-  fireEvent.change(screen.getByLabelText('Video theme'), {
-    target: { value: 'light' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Update video preview' }));
+  await user.click(screen.getByLabelText(/Full history/));
+  await user.clear(start);
+  await user.type(start, '2020-01-01');
+  await user.clear(end);
+  await user.type(end, '2022-12-31');
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  await user.selectOptions(screen.getByLabelText('Rank artists by'), 'events');
+  await user.selectOptions(screen.getByLabelText('Artists shown'), '10');
+  await user.clear(screen.getByLabelText('Video length (seconds)'));
+  await user.type(screen.getByLabelText('Video length (seconds)'), '30');
+  await user.selectOptions(screen.getByLabelText('Video theme'), 'light');
+  await user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
   expect(
     await screen.findByText('Preview: 2020-01-01 to 2022-12-31'),
   ).toBeInTheDocument();
@@ -105,16 +97,17 @@ it('defaults to real history bounds and sends independent configurable custom da
     theme: 'light',
   });
   expect(screen.getByRole('button', { name: 'Export MP4' })).toBeEnabled();
-  fireEvent.change(screen.getByLabelText('Video title'), {
-    target: { value: 'New title' },
-  });
+  await user.clear(screen.getByLabelText('Video title'));
+  await user.type(screen.getByLabelText('Video title'), 'New title');
   expect(screen.getByRole('button', { name: 'Export MP4' })).toBeDisabled();
-  fireEvent.change(start, { target: { value: '2010-01-01' } });
+  await user.clear(start);
+  await user.type(start, '2010-01-01');
   expect(
     screen.getByRole('button', { name: 'Update video preview' }),
   ).toBeDisabled();
 });
 it('tracks progress, supports cancellation, and makes only completed MP4s downloadable', async () => {
+  const user = userEvent.setup();
   let job = {
     id: 'job',
     preview_id: 'preview',
@@ -138,16 +131,16 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
     return json(job);
   });
   vi.stubGlobal('fetch', fetcher);
-  const { client } = mount();
-  fireEvent.click(
+  const { client } = await mount();
+  await user.click(
     await screen.findByRole('button', { name: 'Update video preview' }),
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Export MP4' }));
+  await user.click(await screen.findByRole('button', { name: 'Export MP4' }));
   expect(await screen.findByText('Rendering video: 42%')).toBeInTheDocument();
   expect(
     screen.queryByRole('link', { name: 'Download MP4' }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel video export' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel video export' }));
   expect(
     await screen.findByText('Video export cancelled.'),
   ).toBeInTheDocument();
@@ -164,6 +157,7 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
   );
 });
 it('refreshes full-history dates when the archive changes and surfaces empty archives and preview errors', async () => {
+  const user = userEvent.setup();
   let current = { ...bounds };
   vi.stubGlobal(
     'fetch',
@@ -173,14 +167,16 @@ it('refreshes full-history dates when the archive changes and surfaces empty arc
         : json({ error: 'No music records in this period.' }, 400),
     ),
   );
-  const { client } = mount();
+  const { client } = await mount();
   expect(await screen.findByLabelText('Video ends')).toHaveValue('2026-09-12');
   current = { ...bounds, revision: 3, to: '2026-10-01' };
   await client.invalidateQueries({ queryKey: ['soundtrack-bounds'] });
   await waitFor(() =>
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-01'),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Update video preview' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'No music records',
   );
@@ -191,13 +187,14 @@ it('refreshes full-history dates when the archive changes and surfaces empty arc
       json({ ...bounds, from: null, to: null, first: null, last: null }),
     ),
   );
-  mount();
+  await mount();
   expect(
     await screen.findByText('Import music history to create your video.'),
   ).toBeInTheDocument();
 });
 
 it('recovers a rendering job after remount and permits a fresh export after the server loses an expired job', async () => {
+  const user = userEvent.setup();
   const previousJob = {
     id: 'old',
     preview_id: 'previous',
@@ -227,14 +224,16 @@ it('recovers a rendering job after remount and permits a fresh export after the 
         : json(previousJob);
     }),
   );
-  const { client } = mount();
+  const { client } = await mount();
   expect(await screen.findByText('Rendering video: 30%')).toBeInTheDocument();
   expired = true;
   await client.invalidateQueries({ queryKey: ['soundtrack-job'] });
   expect(
     await screen.findByRole('button', { name: 'Refresh video status' }),
   ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Update video preview' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Export MP4' })).toBeEnabled(),
   );

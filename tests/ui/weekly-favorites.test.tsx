@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { WeeklyFavorites } from '../../src/components/WeeklyFavorites';
 import {
@@ -41,6 +42,7 @@ it('shows accessible daily values, ties and partial weeks and survives missing a
   expect(screen.getByText('JOINT FAVORITE')).toBeInTheDocument();
   expect(screen.getByText(/PARTIAL WEEK.*2 TRACKS TIED/)).toBeInTheDocument();
   expect(container.querySelector('image')).toHaveAttribute('href', week.image);
+  // The browser reports load failures; user-event has no equivalent.
   fireEvent.error(container.querySelector('image')!);
   expect(container.querySelector('image')).toBeNull();
   expect(screen.getByText('15')).toBeInTheDocument();
@@ -48,12 +50,13 @@ it('shows accessible daily values, ties and partial weeks and survives missing a
 });
 
 it('restores the save button and explains an artwork download failure', async () => {
+  const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue(new Response('', { status: 503 })),
   );
   render(<WeeklyFavorites weeks={[week]} timezone="UTC" />);
-  fireEvent.click(screen.getByRole('button', { name: /Save card/ }));
+  await user.click(screen.getByRole('button', { name: /Save card/ }));
   expect(
     await screen.findByText(/artwork could not be downloaded/),
   ).toBeInTheDocument();

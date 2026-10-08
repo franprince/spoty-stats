@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -94,16 +88,17 @@ function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
 }
 describe('offline app', () => {
   it('exposes concise filter labels and supports latest versus current windows', async () => {
+    const user = userEvent.setup();
     const fetcher = mockApi();
     mount(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: '28 days' }));
-    fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
+    await user.click(await screen.findByRole('button', { name: '28 days' }));
+    await user.click(screen.getByRole('button', { name: /More filters/ }));
     expect(
       screen.getByRole('combobox', { name: 'Timezone', exact: true }),
     ).toBeInTheDocument();
-    fireEvent.change(
+    await user.selectOptions(
       await screen.findByRole('combobox', { name: 'Window ends', exact: true }),
-      { target: { value: 'today' } },
+      'today',
     );
     await waitFor(() =>
       expect(
@@ -114,6 +109,7 @@ describe('offline app', () => {
     );
   });
   it('pages through import history', async () => {
+    const user = userEvent.setup();
     const imports = Array.from({ length: 45 }, (_, i) => ({
       id: `import-${i}`,
       name: `file-${i}.json`,
@@ -129,7 +125,6 @@ describe('offline app', () => {
         limit = Number(params.get('limit'));
       return { total: 45, imports: imports.slice(offset, offset + limit) };
     });
-    const user = userEvent.setup();
     mount(<Archive section="import" />);
     expect(await screen.findByText('1–20 of 45')).toBeInTheDocument();
     expect(screen.getByText('file-0.json')).toBeInTheDocument();
@@ -175,18 +170,19 @@ describe('offline app', () => {
     ).toBeInTheDocument();
   });
   it('opens without Spotify and guides an empty archive to imports', async () => {
+    const user = userEvent.setup();
     const fetcher = mockApi();
     mount(<App />);
     expect(
       await screen.findByText('No listening in this selection.'),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open your data' }));
+    await user.click(screen.getByRole('button', { name: 'Open your data' }));
     expect(
       await screen.findByRole('heading', {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', { name: /Connections & artwork/ }),
     );
     expect(
@@ -197,6 +193,7 @@ describe('offline app', () => {
     );
   });
   it('imports JSON, shows the result, and refreshes local reports', async () => {
+    const user = userEvent.setup();
     const job = {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'history.json',
@@ -237,9 +234,7 @@ describe('offline app', () => {
         throw new Error('Browser must upload the original file.');
       },
     });
-    fireEvent.change(screen.getByLabelText('History JSON files'), {
-      target: { files: [file] },
-    });
+    await user.upload(screen.getByLabelText('History JSON files'), file);
     expect(
       await screen.findByText('history.json: 1 observations added'),
     ).toBeInTheDocument();
@@ -254,6 +249,7 @@ describe('offline app', () => {
     ).toBe(true);
   });
   it('shows server parse errors without pretending the import succeeded', async () => {
+    const user = userEvent.setup();
     const job = {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'history.json',
@@ -283,9 +279,7 @@ describe('offline app', () => {
       type: 'application/json',
     });
     Object.defineProperty(file, 'text', { value: async () => 'bad' });
-    fireEvent.change(screen.getByLabelText('History JSON files'), {
-      target: { files: [file] },
-    });
+    await user.upload(screen.getByLabelText('History JSON files'), file);
     expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
     expect(
       screen.getByRole('button', { name: 'Import JSON files' }),

@@ -3,11 +3,11 @@ import {
   act,
   cleanup,
   waitFor,
-  fireEvent,
   render,
   screen,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
@@ -123,6 +123,12 @@ const data: StoryData = {
     unknown_events: 0,
   },
 };
+const timeline = () =>
+  within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
 function mount(
   fetcher?: (url: string, init?: RequestInit) => Promise<Response>,
   initialMonth?: string,
@@ -153,6 +159,7 @@ function mount(
   return calls;
 }
 it('shares one selected calendar month across genres and countries and keeps gap months inspectable', async () => {
+  const user = userEvent.setup();
   mount();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   const genre = screen
@@ -167,20 +174,15 @@ it('shares one selected calendar month across genres and countries and keeps gap
   expect(
     within(origin).getByRole('button', { name: /Argentina\s*100%/ }),
   ).toBeInTheDocument();
-  fireEvent.change(
-    screen.getByRole('slider', { name: 'Shared era timeline' }),
-    { target: { value: '2' } },
-  );
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
   expect(
     within(genre).getByRole('heading', { name: '2025-03 · genres' }),
   ).toBeInTheDocument();
   expect(
     within(origin).getByRole('button', { name: /Uruguay\s*100%/ }),
   ).toBeInTheDocument();
-  fireEvent.change(
-    screen.getByRole('slider', { name: 'Shared era timeline' }),
-    { target: { value: '1' } },
-  );
+  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
   expect(
     within(genre).getByRole('heading', { name: '2025-02 · genres' }),
   ).toBeInTheDocument();
@@ -200,6 +202,7 @@ it('opens on the month passed as initialMonth', async () => {
   ).toBeInTheDocument();
 });
 it('preserves favorite ties in the table and opens the selected durable identity', async () => {
+  const user = userEvent.setup();
   mount();
   const title = await screen.findByRole('heading', {
     name: 'New favorites & changing loyalties',
@@ -209,12 +212,13 @@ it('preserves favorite ties in the table and opens the selected durable identity
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('1');
   expect(within(rows[1]).getAllByRole('cell')[0]).toHaveTextContent('1');
-  fireEvent.click(
+  await user.click(
     within(section).getByRole('button', { name: 'B', exact: true }),
   );
   expect(screen.getByRole('dialog')).toHaveTextContent('artist: B (B)');
 });
 it('looks up artist geography only on demand and saves only after explicit submission', async () => {
+  const user = userEvent.setup();
   const calls = mount(
     async (url) =>
       new Response(
@@ -239,23 +243,20 @@ it('looks up artist geography only on demand and saves only after explicit submi
       ),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  fireEvent.click(screen.getByText('Add or correct sourced artist geography'));
-  fireEvent.change(screen.getByLabelText('Recorded artist'), {
-    target: { value: 'A' },
-  });
+  await user.click(screen.getByText('Add or correct sourced artist geography'));
+  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
   expect(calls.some((call) => call.url.includes('/search'))).toBe(false);
-  fireEvent.change(screen.getByLabelText('Public artist search'), {
-    target: { value: 'Artist A' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
-  fireEvent.click(
+  await user.clear(screen.getByLabelText('Public artist search'));
+  await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
+  await user.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
+  await user.click(
     await screen.findByRole('button', { name: 'Use this candidate' }),
   );
   expect(
     screen.getByLabelText('Country codes (ISO 2, comma separated)'),
   ).toHaveValue('AR');
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Save sourced geography' }),
   );
   await screen.findByText('Artist geography updated.');
@@ -272,6 +273,7 @@ it('looks up artist geography only on demand and saves only after explicit submi
 });
 
 it('discards a late origin lookup candidate when the selected artist has changed', async () => {
+  const user = userEvent.setup();
   let resolveLookup!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     resolveLookup = resolve;
@@ -282,27 +284,27 @@ it('discards a late origin lookup candidate when the selected artist has changed
       : new Response(JSON.stringify(data)),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  fireEvent.click(screen.getByText('Add or correct sourced artist geography'));
-  fireEvent.change(screen.getByLabelText('Recorded artist'), {
-    target: { value: 'A' },
-  });
-  fireEvent.change(screen.getByLabelText('Public artist search'), {
-    target: { value: 'Artist A' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
+  await user.click(screen.getByText('Add or correct sourced artist geography'));
+  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
+  await user.clear(screen.getByLabelText('Public artist search'));
+  await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
+  await user.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
   await waitFor(() =>
     expect(calls.some((call) => call.url.includes('q=Artist%20A'))).toBe(true),
   );
-  fireEvent.change(screen.getByLabelText('Recorded artist'), {
-    target: { value: 'B' },
-  });
-  fireEvent.change(
+  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'B');
+  await user.clear(
     screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-    { target: { value: 'UY' } },
   );
-  fireEvent.change(screen.getByLabelText('Public source URL'), {
-    target: { value: 'https://example.org/artist-b' },
-  });
+  await user.type(
+    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
+    'UY',
+  );
+  await user.clear(screen.getByLabelText('Public source URL'));
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://example.org/artist-b',
+  );
   await act(async () => {
     resolveLookup(
       new Response(
@@ -339,6 +341,7 @@ it('discards a late origin lookup candidate when the selected artist has changed
 });
 
 it('keeps stories and selections through a failed refresh and extends the default range when new months arrive', async () => {
+  const user = userEvent.setup();
   const query = 'timezone=UTC&content=music';
   let resolve!: (value: Response) => void;
   const pending = () =>
@@ -359,14 +362,11 @@ it('keeps stories and selections through a failed refresh and extends the defaul
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  fireEvent.click(screen.getByText('Date range, measures & recording details'));
-  fireEvent.change(screen.getByLabelText('Landscape measure'), {
-    target: { value: 'hours' },
-  });
-  fireEvent.change(
-    screen.getByRole('slider', { name: 'Shared era timeline' }),
-    { target: { value: '1' } },
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
   );
+  await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
   response = pending();
   act(() => {
     void client.invalidateQueries({ queryKey: ['listening-stories'] });
@@ -383,7 +383,7 @@ it('keeps stories and selections through a failed refresh and extends the defaul
     screen.getByRole('slider', { name: 'Shared era timeline' }),
   ).toHaveValue('1');
   response = pending();
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
   await act(async () => {
     resolve(
       new Response(

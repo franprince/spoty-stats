@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Favorites } from '../../src/components/favorites/Favorites';
@@ -68,7 +69,8 @@ it('Top lists shows the former Overview top artists, songs and albums above the 
   ).not.toBeInTheDocument();
 });
 
-it('switches sections through the shared tabs', () => {
+it('switches sections through the shared tabs', async () => {
+  const user = userEvent.setup();
   const onSection = vi.fn();
   mount('top', onSection);
   const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
@@ -77,7 +79,7 @@ it('switches sections through the shared tabs', () => {
     'aria-current',
     'page',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Weekly favorites' }));
+  await user.click(screen.getByRole('button', { name: 'Weekly favorites' }));
   expect(onSection).toHaveBeenCalledWith('weekly');
 });
 

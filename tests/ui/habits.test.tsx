@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ListeningInsights } from '../../src/shared/insights';
@@ -50,7 +51,8 @@ function mount() {
   );
 }
 
-it('lets hourly inspection work without playback', () => {
+it('lets hourly inspection work without playback', async () => {
+  const user = userEvent.setup();
   mount();
   expect(
     screen.queryByRole('button', { name: 'Play', exact: true }),
@@ -62,7 +64,7 @@ it('lets hourly inspection work without playback', () => {
   const morning = screen.getByRole('button', {
     name: '08:00 · 3 recorded events',
   });
-  fireEvent.click(morning);
+  await user.click(morning);
   expect(morning).toHaveAttribute('aria-pressed', 'true');
   expect(peak).toHaveAttribute('aria-pressed', 'false');
 });

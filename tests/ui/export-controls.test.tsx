@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ExportControls } from '../../src/components/ExportControls';
 import type { PreparedExport } from '../../src/shared/archive-export';
@@ -48,6 +42,7 @@ afterEach(() => {
 });
 
 it('previews count/exact bytes and confirms only after a checked download and an explicit saved action', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/exports') return json(prepared);
     if (init?.method === 'DELETE') return json({ discarded: true });
@@ -72,7 +67,7 @@ it('previews count/exact bytes and confirms only after a checked download and an
   expect(screen.getByText(/Rejected records are omitted/)).toHaveTextContent(
     'Original import manifests may refer to larger imports',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   expect(
     await screen.findByText(
       `3 observations · ${file.length} bytes (exact JSON size)`,
@@ -85,7 +80,7 @@ it('previews count/exact bytes and confirms only after a checked download and an
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(createObjectURL).not.toHaveBeenCalled();
   expect(screen.getByText(/Your browser cannot verify/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Download file' }));
   await waitFor(() => expect(confirmation).toBeEnabled());
   expect(fetcher).toHaveBeenCalledWith(`/api/exports/${prepared.id}`, {
     credentials: 'same-origin',
@@ -97,7 +92,7 @@ it('previews count/exact bytes and confirms only after a checked download and an
     { href: 'blob:prepared-export-1', filename: prepared.filename },
   ]);
   expect(createObjectURL).toHaveBeenCalledTimes(1);
-  fireEvent.click(confirmation);
+  await user.click(confirmation);
   expect(
     await screen.findByText(/Saved export confirmed\./),
   ).toBeInTheDocument();
@@ -106,12 +101,12 @@ it('previews count/exact bytes and confirms only after a checked download and an
     expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
   );
   expect(confirmation).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Download file' }));
   await waitFor(() => expect(clicked).toHaveLength(2));
   expect(
     fetcher.mock.calls.filter(([url]) => url.endsWith('/confirm')),
   ).toHaveLength(1);
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Discard prepared export' }),
   );
   await waitFor(() =>
@@ -129,26 +124,23 @@ it('previews count/exact bytes and confirms only after a checked download and an
 });
 
 it('sends UTC date filters and incremental selection without treating metadata updates as new observations', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(async (_url: string, init?: RequestInit) =>
     json({ ...prepared, ...JSON.parse(String(init?.body)) }),
   );
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
-  fireEvent.change(screen.getByLabelText('Export source'), {
-    target: { value: 'standard' },
-  });
-  fireEvent.change(screen.getByLabelText('From date (UTC)'), {
-    target: { value: '2024-02-29' },
-  });
-  fireEvent.change(screen.getByLabelText('To date (UTC)'), {
-    target: { value: '2024-03-01' },
-  });
-  fireEvent.click(
+  await user.selectOptions(screen.getByLabelText('Export source'), 'standard');
+  await user.clear(screen.getByLabelText('From date (UTC)'));
+  await user.type(screen.getByLabelText('From date (UTC)'), '2024-02-29');
+  await user.clear(screen.getByLabelText('To date (UTC)'));
+  await user.type(screen.getByLabelText('To date (UTC)'), '2024-03-01');
+  await user.click(
     screen.getByLabelText(
       'New observations since confirmed export (same filters)',
     ),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   await screen.findByRole('button', { name: 'Download file' });
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
     source: 'standard',
@@ -170,6 +162,7 @@ it('sends UTC date filters and incremental selection without treating metadata u
 });
 
 it('keeps confirmation disabled for HTTP download errors and allows a checked retry', async () => {
+  const user = userEvent.setup();
   let attempts = 0;
   const fetcher = vi.fn(async (url: string) => {
     if (url === '/api/exports') return json(prepared);
@@ -179,8 +172,10 @@ it('keeps confirmation disabled for HTTP download errors and allows a checked re
   });
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Download file' }),
+  );
   expect(await screen.findByRole('alert')).toHaveTextContent('Export expired');
   expect(
     screen.getByRole('button', { name: 'I saved this export' }),
@@ -189,7 +184,7 @@ it('keeps confirmation disabled for HTTP download errors and allows a checked re
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/confirm'))).toBe(
     false,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Download file' }));
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'I saved this export' }),
@@ -199,6 +194,7 @@ it('keeps confirmation disabled for HTTP download errors and allows a checked re
 });
 
 it('waits for the complete blob before enabling saved confirmation', async () => {
+  const user = userEvent.setup();
   let finish!: (blob: Blob) => void;
   const response = new Response(file);
   vi.spyOn(response, 'blob').mockImplementation(
@@ -212,8 +208,10 @@ it('waits for the complete blob before enabling saved confirmation', async () =>
   );
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Download file' }),
+  );
   await screen.findByText('Downloading export…');
   expect(
     screen.getByRole('button', { name: 'I saved this export' }),
@@ -230,6 +228,7 @@ it('waits for the complete blob before enabling saved confirmation', async () =>
 });
 
 it('rejects truncated downloads without handing an incomplete file to the browser', async () => {
+  const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
@@ -237,8 +236,10 @@ it('rejects truncated downloads without handing an incomplete file to the browse
     ),
   );
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Download file' }),
+  );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'download was incomplete',
   );
@@ -249,6 +250,7 @@ it('rejects truncated downloads without handing an incomplete file to the browse
 });
 
 it('shows browser handoff failures without enabling confirmation', async () => {
+  const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
@@ -259,8 +261,10 @@ it('shows browser handoff failures without enabling confirmation', async () => {
     throw new Error('Browser download unavailable');
   });
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Download file' }),
+  );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Browser download unavailable',
   );
@@ -270,20 +274,21 @@ it('shows browser handoff failures without enabling confirmation', async () => {
 });
 
 it('shows preparation failures and empty selections without confirming or downloading automatically', async () => {
+  const user = userEvent.setup();
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce(json({ error: 'Invalid export date.' }, 400))
     .mockResolvedValueOnce(json({ ...prepared, observations: 0 }));
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Invalid export date',
   );
   expect(
     screen.queryByRole('button', { name: 'Download file' }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   expect(
     await screen.findByText(/No observations match this selection/),
   ).toHaveTextContent('empty partial export is still importable');
@@ -295,6 +300,7 @@ it('shows preparation failures and empty selections without confirming or downlo
 });
 
 it('reports confirmation failures and resets prior confirmation when another export is prepared', async () => {
+  const user = userEvent.setup();
   let fail = true;
   const fetcher = vi.fn(async (url: string) => {
     if (url === '/api/exports') return json(prepared);
@@ -306,13 +312,15 @@ it('reports confirmation failures and resets prior confirmation when another exp
   });
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Download file' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Download file' }),
+  );
   const confirmation = screen.getByRole('button', {
     name: 'I saved this export',
   });
   await waitFor(() => expect(confirmation).toBeEnabled());
-  fireEvent.click(confirmation);
+  await user.click(confirmation);
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Archive import is running',
   );
@@ -321,9 +329,9 @@ it('reports confirmation failures and resets prior confirmation when another exp
   ).not.toBeInTheDocument();
   expect(confirmation).toBeEnabled();
   fail = false;
-  fireEvent.click(confirmation);
+  await user.click(confirmation);
   await screen.findByText(/Saved export confirmed\./);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   await waitFor(() =>
     expect(
       screen.queryByText(/Saved export confirmed\./),
@@ -335,6 +343,7 @@ it('reports confirmation failures and resets prior confirmation when another exp
 });
 
 it('retains a preview after capacity or discard errors, and clears it only after successful explicit discard', async () => {
+  const user = userEvent.setup();
   let preparations = 0;
   let deletions = 0;
   let finish!: (response: Response) => void;
@@ -353,26 +362,26 @@ it('retains a preview after capacity or discard errors, and clears it only after
   });
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   await screen.findByRole('button', { name: 'Download file' });
   expect(
     screen.getByText(/Discard frees a prepared export slot/),
   ).toHaveTextContent(
     'It does not delete a file you saved or advance the confirmed export',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare export' }));
+  await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Two exports');
   const discard = screen.getByRole('button', {
     name: 'Discard prepared export',
   });
   expect(discard).toBeEnabled();
-  fireEvent.click(discard);
+  await user.click(discard);
   await waitFor(() =>
     expect(screen.getByRole('alert')).toHaveTextContent('Could not discard'),
   );
   expect(screen.getByRole('button', { name: 'Download file' })).toBeEnabled();
   expect(discard).toBeEnabled();
-  fireEvent.click(discard);
+  await user.click(discard);
   expect(
     await screen.findByText('Discarding prepared export…'),
   ).toBeInTheDocument();

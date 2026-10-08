@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TrackGrouping } from '../../src/components/TrackGrouping';
@@ -35,7 +30,8 @@ const group = (key: string, name = 'Fatal'): TrackGroupSet => ({
     first_observed: '2026-01-01',
   })),
 });
-function mount(uri?: string) {
+async function mount(uri?: string) {
+  const user = userEvent.setup();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -45,7 +41,7 @@ function mount(uri?: string) {
       <TrackGrouping uri={uri} />
     </QueryClientProvider>,
   );
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', {
       name: uri ? 'Review this track’s groups' : 'Review duplicate songs',
     }),
@@ -54,6 +50,7 @@ function mount(uri?: string) {
 }
 
 it('reviews members and submits only selected groups, refreshes reports, and supports undo', async () => {
+  const user = userEvent.setup();
   const first = group('fatal');
   const other = group('other', 'Other song');
   let review: TrackGroupReview = {
@@ -81,7 +78,7 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
       return Response.json(review);
     }),
   );
-  const client = mount();
+  const client = await mount();
   client.setQueryData(['report', 'all'], { old: true });
   expect(
     await screen.findByRole('checkbox', {
@@ -95,10 +92,10 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
   expect(
     screen.getAllByRole('link', { name: /Open Spotify/ })[0],
   ).toHaveAttribute('href', `https://open.spotify.com/track/${'a'.repeat(22)}`);
-  fireEvent.click(
+  await user.click(
     screen.getByRole('checkbox', { name: 'Fatal · Pearl Jam · Lost Dogs' }),
   );
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Join selected groups (1)' }),
   );
   expect(
@@ -114,7 +111,7 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
     },
   });
   expect(client.getQueryState(['report', 'all'])?.isInvalidated).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Undo this group' }));
+  await user.click(screen.getByRole('button', { name: 'Undo this group' }));
   expect(
     await screen.findByText(
       'Group undone. Its tracks are counted separately again.',
@@ -127,6 +124,7 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
 });
 
 it('selects the visible page only and retains explicit selections across pages/search', async () => {
+  const user = userEvent.setup();
   const review: TrackGroupReview = {
     revision: 1,
     suggestions: Array.from({ length: 21 }, (_, i) =>
@@ -138,32 +136,32 @@ it('selects the visible page only and retains explicit selections across pages/s
     'fetch',
     vi.fn(async () => Response.json(review)),
   );
-  mount();
+  await mount();
   await screen.findByRole('checkbox', {
     name: 'Song 0 · Pearl Jam · Lost Dogs',
   });
   expect(screen.getAllByRole('checkbox')).toHaveLength(20);
-  fireEvent.click(screen.getByRole('button', { name: 'Select this page' }));
+  await user.click(screen.getByRole('button', { name: 'Select this page' }));
   expect(
     screen.getByRole('button', { name: 'Join selected groups (20)' }),
   ).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Next groups' }));
+  await user.click(screen.getByRole('button', { name: 'Next groups' }));
   expect(screen.getByRole('checkbox')).not.toBeChecked();
-  fireEvent.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByRole('checkbox'));
   expect(
     screen.getByRole('button', { name: 'Join selected groups (21)' }),
   ).toBeEnabled();
-  fireEvent.change(screen.getByRole('searchbox'), {
-    target: { value: 'missing' },
-  });
+  await user.clear(screen.getByRole('searchbox'));
+  await user.type(screen.getByRole('searchbox'), 'missing');
   expect(screen.getByText('No groups match your search.')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+  await user.click(screen.getByRole('button', { name: 'Clear selection' }));
   expect(
     screen.getByRole('button', { name: 'Join selected groups (0)' }),
   ).toBeDisabled();
 });
 
 it('shows failed mutations and clears stale selection after refreshing changed suggestions', async () => {
+  const user = userEvent.setup();
   let revision = 1;
   vi.stubGlobal(
     'fetch',
@@ -182,9 +180,9 @@ it('shows failed mutations and clears stale selection after refreshing changed s
       });
     }),
   );
-  mount();
-  fireEvent.click(await screen.findByRole('checkbox'));
-  fireEvent.click(
+  await mount();
+  await user.click(await screen.findByRole('checkbox'));
+  await user.click(
     screen.getByRole('button', { name: 'Join selected groups (1)' }),
   );
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -202,6 +200,7 @@ it('shows failed mutations and clears stale selection after refreshing changed s
 });
 
 it('loads only the requested track context and separates an individual member of a larger group', async () => {
+  const user = userEvent.setup();
   const joined = group(uri('a'));
   joined.members.push({ ...joined.members[0], key: uri('c'), uri: uri('c') });
   const fetcher = vi.fn(async (_path: string, init?: RequestInit) =>
@@ -210,11 +209,11 @@ it('loads only the requested track context and separates an individual member of
       : Response.json({ revision: 1, suggestions: [], groups: [joined] }),
   );
   vi.stubGlobal('fetch', fetcher);
-  mount(uri('b'));
-  fireEvent.click(
+  await mount(uri('b'));
+  await user.click(
     await screen.findByRole('button', { name: 'Joined groups (1)' }),
   );
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Separate this track' })[0],
   );
   await screen.findByText('Track removed from the group. Statistics updated.');

@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import {
   openDatabase,
   bumpRevision,
+  readState,
   writeState,
 } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
@@ -19,6 +21,7 @@ import {
 } from '../../src/server/analytics-cache/store';
 import { createWorkerExecutor } from '../../src/server/analytics-cache/worker';
 import { MemoryCache } from '../../src/server/analytics-cache/memory';
+import { encodeEntry } from '../../src/server/analytics-cache/entry';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { saveEraName } from '../../src/server/listening-stories-eras';
 
@@ -136,6 +139,98 @@ test('separate connection commits invalidate, rollback does not, namespaces isol
   );
 });
 
+function sharedStore() {
+  const backend = createResultStore();
+  cleanups.push(() => backend.close());
+  // Outlives each service, like Redis across application restarts.
+  return { get: backend.get, set: backend.set, close() {} };
+}
+
+test('cached results survive a restart until the archive changes', async () => {
+  const { db, path } = database(true);
+  importHistory(db, 'one.json', [row(1)]);
+  const store = sharedStore();
+  const first = service(db, { store });
+  expect((await get(first)).headers.get('X-Analytics-Cache')).toBe('miss');
+  first.close();
+  const restarted = service(db, { store });
+  expect((await get(restarted)).headers.get('X-Analytics-Cache')).toBe('hit');
+  const writer = openDatabase(path);
+  cleanups.push(() => writer.close());
+  importHistory(writer, 'two.json', [row(2)]);
+  const fresh = await get(restarted);
+  expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await fresh.json()).summary.events).toBe(2);
+});
+
+test('stored gzip bodies serve both encodings after a restart', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'synthetic.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  const store = sharedStore();
+  const request = (cache: ReturnType<typeof service>, gzip: boolean) => {
+    const url = new URL('/api/report', base);
+    const headers = gzip ? { 'Accept-Encoding': 'gzip' } : undefined;
+    return cache.handle(new Request(url, { headers }), url).then((r) => r!);
+  };
+  const plain = await (await get(service(db, { store }))).text();
+  const restarted = service(db, { store });
+  const zipped = await request(restarted, true);
+  expect(zipped.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(zipped.headers.get('Content-Encoding')).toBe('gzip');
+  expect(zipped.headers.get('X-Analytics-Bytes')).toBe(
+    String(new TextEncoder().encode(plain).byteLength),
+  );
+  expect(
+    gunzipSync(new Uint8Array(await zipped.arrayBuffer())).toString(),
+  ).toBe(plain);
+  const unzipped = await request(restarted, false);
+  expect(unzipped.headers.get('Content-Encoding')).toBeNull();
+  expect(await unzipped.text()).toBe(plain);
+});
+
+test('a restored archive with equal revisions never reuses the replaced results', async () => {
+  const { db, path } = database(true);
+  importHistory(db, 'one.json', [row(1)]);
+  const backup = path + '.restore';
+  db.exec('VACUUM INTO ' + JSON.stringify(backup).replaceAll('"', "'"));
+  importHistory(db, 'two.json', [row(2)]);
+  const store = sharedStore();
+  const original = service(db, { store });
+  expect((await (await get(original)).json()).summary.events).toBe(2);
+  const restored = openDatabase(backup);
+  cleanups.push(() => restored.close());
+  importHistory(restored, 'three.json', [row(3), row(4)]);
+  expect(Number(readState(restored, 'revision'))).toBe(
+    Number(readState(db, 'revision')),
+  );
+  const response = await get(service(restored, { store }));
+  expect(response.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await response.json()).summary.events).toBe(3);
+});
+
+test('revision lineages rotate with committed counter changes only', () => {
+  const { db } = database();
+  const lineage = () => readState(db, 'revision_lineage');
+  const before = lineage();
+  expect(before).toMatch(/^[0-9a-f]{32}$/);
+  expect(() =>
+    db.transaction(() => {
+      bumpRevision(db);
+      throw new Error('rollback');
+    })(),
+  ).toThrow();
+  expect(lineage()).toBe(before);
+  bumpRevision(db);
+  expect(lineage()).not.toBe(before);
+  const catalog = readState(db, 'catalog_lineage');
+  writeState(db, 'catalog_revision', '7');
+  expect(readState(db, 'catalog_lineage')).not.toBe(catalog);
+});
+
 test('catalog changes invalidate decorated results while numeric Explore hits remain reusable', async () => {
   const { db } = database();
   const cache = service(db);
@@ -158,7 +253,7 @@ test('a commit during Redis GET discards the old bytes and shares a fresh retry'
       async get() {
         if (++reads === 1) {
           bumpRevision(db);
-          return new TextEncoder().encode('{"old":true}');
+          return encodeEntry(new TextEncoder().encode('{"old":true}'));
         }
         return null;
       },
@@ -484,7 +579,7 @@ test('a commit while a shared hit settles cannot escape the final waiter check',
         if (!first) return null;
         first = false;
         queueMicrotask(() => queueMicrotask(() => bumpRevision(db)));
-        return new TextEncoder().encode('{"old":true}');
+        return encodeEntry(new TextEncoder().encode('{"old":true}'));
       },
       async set() {
         return true;

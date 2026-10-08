@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -60,7 +60,7 @@ it('starts in light mode and exposes an accessible keyboard-operated dark switch
   expect(toggle).toHaveAttribute('aria-checked', 'true');
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
   expect(localStorage.getItem('spotystats-theme')).toBe('dark');
-  fireEvent.click(
+  await user.click(
     await screen.findByRole('button', { name: 'Favorites', exact: true }),
   );
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
@@ -68,6 +68,7 @@ it('starts in light mode and exposes an accessible keyboard-operated dark switch
 });
 
 it('applies a saved dark preference before React renders and keeps it across remounts', async () => {
+  const user = userEvent.setup();
   localStorage.setItem('spotystats-theme', 'dark');
   document.head.insertAdjacentHTML(
     'beforeend',
@@ -87,7 +88,7 @@ it('applies a saved dark preference before React renders and keeps it across rem
     'aria-checked',
     'true',
   );
-  fireEvent.click(screen.getByRole('switch', { name: 'Dark mode' }));
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
   expect(localStorage.getItem('spotystats-theme')).toBe('light');
   expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute(
     'content',
@@ -99,9 +100,10 @@ it('applies a saved dark preference before React renders and keeps it across rem
 });
 
 it('allows choosing the appearance on the sign-in screen', async () => {
+  const user = userEvent.setup();
   mount(false);
   await screen.findByLabelText('Archive password');
-  fireEvent.click(screen.getByRole('switch', { name: 'Dark mode' }));
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
   expect(screen.getByLabelText('Archive password')).toHaveAttribute(
     'type',
@@ -111,6 +113,7 @@ it('allows choosing the appearance on the sign-in screen', async () => {
 });
 
 it('keeps the switch usable when browser storage is blocked', async () => {
+  const user = userEvent.setup();
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
     throw new Error('Storage blocked');
   });
@@ -119,9 +122,9 @@ it('keeps the switch usable when browser storage is blocked', async () => {
   });
   mount();
   await screen.findByRole('heading', { level: 1, name: 'Home' });
-  fireEvent.click(screen.getByRole('switch', { name: 'Dark mode' }));
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-  fireEvent.click(screen.getByRole('switch', { name: 'Dark mode' }));
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');
 });
 

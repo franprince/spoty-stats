@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
 import type { Report, Ranking } from '../../src/shared/types';
@@ -27,6 +22,7 @@ vi.mock('../../src/components/EntityDetails', () => ({
 }));
 afterEach(cleanup);
 it('finds merged artist rankings by either original name and keeps the group explanation separate from Spotify attribution', async () => {
+  const user = userEvent.setup();
   const artist = {
     key: 'artist-group:test',
     name: '植田真梨恵',
@@ -42,10 +38,11 @@ it('finds merged artist rankings by either original name and keeps the group exp
   render(
     <Rankings report={{ ...report, artists: [artist] }} query="timezone=UTC" />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'artists', exact: true }));
-  fireEvent.change(screen.getByLabelText('Filter these rankings'), {
-    target: { value: 'UEDA MARIE' },
-  });
+  await user.click(
+    screen.getByRole('button', { name: 'artists', exact: true }),
+  );
+  await user.clear(screen.getByLabelText('Filter these rankings'));
+  await user.type(screen.getByLabelText('Filter these rankings'), 'UEDA MARIE');
   const row = within(screen.getByRole('table'))
     .getByText('植田真梨恵')
     .closest('tr')!;
@@ -60,7 +57,7 @@ it('finds merged artist rankings by either original name and keeps the group exp
     'href',
     'https://open.spotify.com/artist/' + 'a'.repeat(22),
   );
-  fireEvent.click(within(row).getByRole('button', { name: '植田真梨恵' }));
+  await user.click(within(row).getByRole('button', { name: '植田真梨恵' }));
   expect(
     await screen.findByRole('dialog', { name: '植田真梨恵' }),
   ).toBeInTheDocument();
@@ -84,8 +81,9 @@ const report = {
 } as Report;
 
 it('opens highlighted entities with the selected kind and current filters', async () => {
+  const user = userEvent.setup();
   render(<Rankings report={report} query="range=28d&timezone=UTC" />);
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Favorite song', exact: true })[0],
   );
   expect(
@@ -94,9 +92,11 @@ it('opens highlighted entities with the selected kind and current filters', asyn
 });
 
 it('filters the list, explains no matches, and updates highlights when changing ranking kind', async () => {
+  const user = userEvent.setup();
   render(<Rankings report={report} query="timezone=UTC" />);
   const input = screen.getByLabelText('Filter these rankings');
-  fireEvent.change(input, { target: { value: 'missing' } });
+  await user.clear(input);
+  await user.type(input, 'missing');
   expect(
     screen.getByText(
       'No rankings match “missing”. Try another artist or title.',
@@ -105,15 +105,17 @@ it('filters the list, explains no matches, and updates highlights when changing 
   expect(
     within(screen.getByRole('table')).queryByText('Favorite song'),
   ).not.toBeInTheDocument();
-  fireEvent.change(input, { target: { value: '' } });
-  fireEvent.click(screen.getByRole('button', { name: 'artists', exact: true }));
+  await user.clear(input);
+  await user.click(
+    screen.getByRole('button', { name: 'artists', exact: true }),
+  );
   expect(
     screen.getByRole('button', { name: 'artists', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
   expect(
     screen.queryByRole('button', { name: 'Favorite song', exact: true }),
   ).not.toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Artist A', exact: true })[0],
   );
   expect(

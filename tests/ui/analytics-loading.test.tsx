@@ -1,13 +1,7 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
@@ -108,6 +102,7 @@ function mount(fetchReport: (url: string) => Promise<Response>) {
 }
 
 it('uses a skeleton for a cold report and retains mounted results through refresh, failure and retry', async () => {
+  const user = userEvent.setup();
   let request = deferred();
   const cache = mount(() => request.promise);
   await screen.findByText('Calculating your listening statistics…');
@@ -121,9 +116,7 @@ it('uses a skeleton for a cold report and retains mounted results through refres
     { name: '10 recorded events' },
     { timeout: 3000 },
   );
-  fireEvent.change(screen.getByLabelText('Chart measure'), {
-    target: { value: 'time' },
-  });
+  await user.selectOptions(screen.getByLabelText('Chart measure'), 'time');
   request = deferred();
   act(() => {
     void cache.invalidateQueries({ queryKey: ['report'] });
@@ -141,7 +134,7 @@ it('uses a skeleton for a cold report and retains mounted results through refres
   expect(heading).toBeInTheDocument();
   expect(screen.getByLabelText('Chart measure')).toHaveValue('time');
   request = deferred();
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('Updating your listening data…');
   await act(async () => {
     request.resolve(json(report(12, 2)));
@@ -157,6 +150,7 @@ it('uses a skeleton for a cold report and retains mounted results through refres
 });
 
 it('never shows another filter result or a late old-filter response as the current selection', async () => {
+  const user = userEvent.setup();
   const initial = deferred();
   const oldRefresh = deferred();
   const newFilter = deferred();
@@ -176,7 +170,7 @@ it('never shows another filter result or a late old-filter response as the curre
     void cache.invalidateQueries({ queryKey: ['report'] });
   });
   await screen.findByText('Updating your listening data…');
-  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
+  await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByText('Calculating your listening statistics…');
   expect(
     screen.queryByRole('heading', { name: '10 recorded events' }),
@@ -194,6 +188,7 @@ it('never shows another filter result or a late old-filter response as the curre
 });
 
 it('retries an initial error without presenting missing data as an empty archive', async () => {
+  const user = userEvent.setup();
   let request = deferred();
   mount(() => request.promise);
   await act(async () => {
@@ -207,7 +202,7 @@ it('retries an initial error without presenting missing data as an empty archive
     screen.queryByText('No listening events in this selection'),
   ).not.toBeInTheDocument();
   request = deferred();
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('Calculating your listening statistics…');
   await act(async () => {
     request.resolve(json(report()));
@@ -241,6 +236,7 @@ it('invalidates cached Stories and Explore when a report discovers an archive re
 });
 
 it('keeps the selected coverage day during refresh and does not show an unloaded year as empty', async () => {
+  const user = userEvent.setup();
   let request = deferred();
   vi.stubGlobal(
     'fetch',
@@ -262,7 +258,7 @@ it('keeps the selected coverage day during refresh and does not show an unloaded
   await act(async () => {
     request.resolve(json(coverage));
   });
-  fireEvent.click(await screen.findByTitle('2026-01-01: 2 records'));
+  await user.click(await screen.findByTitle('2026-01-01: 2 records'));
   request = deferred();
   act(() => {
     void cache.invalidateQueries({ queryKey: ['explore-coverage'] });
@@ -282,9 +278,7 @@ it('keeps the selected coverage day during refresh and does not show an unloaded
     'true',
   );
   request = deferred();
-  fireEvent.change(screen.getByLabelText('Year'), {
-    target: { value: '2025' },
-  });
+  await user.selectOptions(screen.getByLabelText('Year'), '2025');
   await waitFor(() =>
     expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument(),
   );
@@ -298,6 +292,7 @@ it.each([
 ])(
   'starts %s without requesting or waiting for the dashboard',
   async (tab, endpoint) => {
+    const user = userEvent.setup();
     history.replaceState(null, '', '/?tab=' + tab);
     const calls: string[] = [];
     const pending = deferred();
@@ -313,7 +308,7 @@ it.each([
     expect(
       screen.queryByText('Calculating your listening statistics…'),
     ).not.toBeInTheDocument();
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', { name: 'Favorites', exact: true }),
     );
     await waitFor(() =>
@@ -336,6 +331,7 @@ it('does not calculate a dashboard while managing data', async () => {
 });
 
 it('calculates insights only on Habits and reuses Favorites on return', async () => {
+  const user = userEvent.setup();
   const calls: string[] = [];
   mount(async (url) => {
     calls.push(url);
@@ -345,8 +341,10 @@ it('calculates insights only on Habits and reuses Favorites on return', async ()
   expect(new URL(calls[0], 'http://local').searchParams.get('insights')).toBe(
     '0',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Explore', exact: true }));
-  fireEvent.click(await screen.findByRole('button', { name: /Habits/ }));
+  await user.click(
+    screen.getByRole('button', { name: 'Explore', exact: true }),
+  );
+  await user.click(await screen.findByRole('button', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
   const reports = calls.filter((url) => url.startsWith('/api/report'));
   // Explore's default section shares the Favorites report; only Habits adds one.
@@ -354,7 +352,7 @@ it('calculates insights only on Habits and reuses Favorites on return', async ()
   expect(
     new URL(reports[1], 'http://local').searchParams.get('insights'),
   ).toBeNull();
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Favorites', exact: true }),
   );
   await screen.findByRole('heading', { name: '10 recorded events' });

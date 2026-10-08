@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArtistOptions } from '../../src/components/ArtistOptions';
@@ -48,16 +43,16 @@ function mount(value = config) {
   );
   return changed;
 }
-function openGroup() {
-  const summary = screen.getByText(
-    /^(Combine artist entries|Manage combined artist entries)$/,
+async function openGroup(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByText(
+      /^(Combine artist entries|Manage combined artist entries)$/,
+    ),
   );
-  const details = summary.closest('details')!;
-  details.open = true;
-  fireEvent(details, new Event('toggle'));
 }
 
 it('shows ambiguous candidates without selecting or fetching, and saves the chosen exact profile independently', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(
     async () => new Response(JSON.stringify({ key: config.key })),
   );
@@ -68,7 +63,7 @@ it('shows ambiguous candidates without selecting or fetching, and saves the chos
     screen.getAllByRole('button', { name: 'Use this profile' }),
   ).toHaveLength(2);
   expect(screen.getByText('a'.repeat(22))).toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Use this profile' })[1],
   );
   await waitFor(() => expect(changed).toHaveBeenCalledWith('alpha', false));
@@ -83,6 +78,7 @@ it('shows ambiguous candidates without selecting or fetching, and saves the chos
 });
 
 it('accepts an artist link and lets the owner return to automatic matching', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(
     async () => new Response(JSON.stringify({ key: config.key })),
   );
@@ -96,10 +92,12 @@ it('accepts an artist link and lets the owner return to automatic matching', asy
     },
   });
   const link = 'https://open.spotify.com/artist/' + 'm'.repeat(22);
-  fireEvent.change(screen.getByLabelText('Spotify artist link, URI or ID'), {
-    target: { value: link },
-  });
-  fireEvent.click(
+  await user.clear(screen.getByLabelText('Spotify artist link, URI or ID'));
+  await user.type(
+    screen.getByLabelText('Spotify artist link, URI or ID'),
+    link,
+  );
+  await user.click(
     screen.getByRole('button', { name: 'Save metadata profile' }),
   );
   await screen.findByText('Artist option saved.');
@@ -109,7 +107,7 @@ it('accepts an artist link and lets the owner return to automatic matching', asy
       body: JSON.stringify({ id: link, key: 'alpha', revision: 7 }),
     }),
   ]);
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Use automatic matching' }),
   );
   await screen.findByText('Artist option removed.');
@@ -120,6 +118,7 @@ it('accepts an artist link and lets the owner return to automatic matching', asy
 });
 
 it('previews exact members and all-time counts, accepts a display name, and does not combine unselected or already grouped entries', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(
     async (path: string) =>
       new Response(
@@ -144,22 +143,21 @@ it('previews exact members and all-time counts, accepts a display name, and does
   );
   vi.stubGlobal('fetch', fetcher);
   const changed = mount();
-  openGroup();
+  await openGroup(user);
   expect(
     screen.getByRole('button', { name: 'Combine selected entries' }),
   ).toBeDisabled();
-  fireEvent.click(await screen.findByRole('button', { name: 'Add Alias' }));
+  await user.click(await screen.findByRole('button', { name: 'Add Alias' }));
   expect(
     screen.getByRole('heading', { name: 'Selected entries · 150 events' }),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add Other' })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Artist display name'), {
-    target: { value: 'Chosen name' },
-  });
+  await user.clear(screen.getByLabelText('Artist display name'));
+  await user.type(screen.getByLabelText('Artist display name'), 'Chosen name');
   expect(
     fetcher.mock.calls.every(([path]) => path.startsWith('/api/artists?')),
   ).toBe(true);
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Combine selected entries' }),
   );
   await waitFor(() => expect(changed).toHaveBeenCalledWith('combined', false));
@@ -180,6 +178,7 @@ it('previews exact members and all-time counts, accepts a display name, and does
 });
 
 it('keeps failed decisions reviewable and supports undo of the configured group', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(
     async (path: string, init?: RequestInit) =>
       new Response(
@@ -216,11 +215,11 @@ it('keeps failed decisions reviewable and supports undo of the configured group'
       { key: 'alias', name: 'Alias', count: 50, group_key: 'combined' },
     ],
   });
-  openGroup();
-  fireEvent.click(screen.getByRole('button', { name: 'Save artist group' }));
+  await openGroup(user);
+  await user.click(screen.getByRole('button', { name: 'Save artist group' }));
   expect(await screen.findByText(/The archive changed/)).toBeInTheDocument();
   expect(changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Undo artist group' }));
+  await user.click(screen.getByRole('button', { name: 'Undo artist group' }));
   await waitFor(() => expect(changed).toHaveBeenCalledWith('alpha', true));
   expect(
     fetcher.mock.calls.filter(([path]) => path === '/api/artist-groups').at(-1),

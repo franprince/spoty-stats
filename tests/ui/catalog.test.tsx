@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Artwork } from '../../src/components/Artwork';
@@ -48,6 +49,7 @@ it('falls back accessibly when an image is absent or fails, and retries a differ
   expect(
     screen.getByRole('link', { name: 'Open Artist on Spotify' }),
   ).toHaveAttribute('href', `https://open.spotify.com/artist/${catalog.id}`);
+  // The browser reports load failures; user-event has no equivalent.
   fireEvent.error(image);
   expect(
     screen.getByRole('img', { name: 'No saved artwork for Artist' }),
@@ -75,6 +77,7 @@ it('falls back accessibly when an image is absent or fails, and retries a differ
 });
 
 it('loads details with the current filters, shows cache provenance and unknown time, and closes', async () => {
+  const user = userEvent.setup();
   // jsdom does not manage a browser top layer; browser smoke tests cover modal focus and Escape.
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
     configurable: true,
@@ -133,7 +136,7 @@ it('loads details with the current filters, shows cache provenance and unknown t
   expect(fetcher.mock.calls[0]?.[0]).toBe(
     '/api/entity?range=28d&anchor=latest&timezone=UTC&kind=artist&key=artist',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
   expect(close).toHaveBeenCalledOnce();
 });
 
@@ -146,6 +149,7 @@ it('shows representative album artwork without inventing a Spotify link and resp
   });
   expect(image).toHaveAttribute('src', catalog.image);
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  // The browser reports load failures; user-event has no equivalent.
   fireEvent.error(image);
   expect(
     screen.getByRole('img', { name: 'No saved artwork for Album' }),

@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  cleanup,
   fireEvent,
+  cleanup,
   render as renderUI,
   screen,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
@@ -111,17 +112,18 @@ it('shows period totals, missing albums honestly and the soundtrack video', () =
   ).not.toBeInTheDocument();
 });
 
-it('uses all four palette choices and shows the same filtered rankings in the trio', () => {
+it('uses all four palette choices and shows the same filtered rankings in the trio', async () => {
+  const user = userEvent.setup();
   const { rerender } = render(<OnRepeat report={report} />);
   const select = screen.getByLabelText('Songs palette');
   expect(within(select).getAllByRole('option')).toHaveLength(4);
-  fireEvent.change(select, { target: { value: 'Sky blue' } });
+  await user.selectOptions(select, 'Sky blue');
   const songCard = screen.getByRole('article', { name: 'Songs recap' });
   expect(within(songCard).getByText('ON REPEAT')).toHaveAttribute(
     'fill',
     '#a9dce9',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Trio', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Trio', exact: true }));
   expect(
     screen.getByRole('article', { name: 'Trio recap' }),
   ).toBeInTheDocument();
@@ -142,19 +144,20 @@ it('uses all four palette choices and shows the same filtered rankings in the tr
 });
 
 it('recovers from export failures and passes the trio aspect ratio to the exporter', async () => {
+  const user = userEvent.setup();
   const save = vi
     .spyOn(exports, 'favoritePng')
     .mockRejectedValue(new Error('Artwork unavailable'));
   render(<OnRepeat report={report} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Save songs' }));
+  await user.click(screen.getByRole('button', { name: 'Save songs' }));
   expect(await screen.findByText('Artwork unavailable')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save songs' })).toBeEnabled();
   expect(save).toHaveBeenLastCalledWith(expect.any(SVGSVGElement), {
     width: 1080,
     height: 1350,
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Trio', exact: true }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save trio' }));
+  await user.click(screen.getByRole('button', { name: 'Trio', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Save trio' }));
   await screen.findByText('Artwork unavailable');
   expect(save).toHaveBeenLastCalledWith(expect.any(SVGSVGElement), {
     width: 1080,
@@ -170,6 +173,7 @@ it('falls back after broken artwork and honors removed artwork overrides', () =>
     <OnRepeat report={{ ...report, tracks: [{ ...item, catalog }] }} />,
   );
   const image = container.querySelector('image')!;
+  // The browser reports load failures; user-event has no equivalent.
   fireEvent.error(image);
   expect(container.querySelector('image')).toBeNull();
   rerender(
@@ -190,6 +194,7 @@ it('falls back after broken artwork and honors removed artwork overrides', () =>
 });
 
 it('opens the direct route, loads the report and respects changed filters', async () => {
+  const user = userEvent.setup();
   history.replaceState(null, '', '/?tab=on-repeat');
   const calls: string[] = [];
   vi.stubGlobal(
@@ -226,7 +231,7 @@ it('opens the direct route, loads the report and respects changed filters', asyn
   );
   expect(window.location.search).toBe('?tab=favorites&section=on-repeat');
   expect(calls.some((url) => url.startsWith('/api/report?'))).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
+  await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findAllByText('Recent song');
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
   client.clear();

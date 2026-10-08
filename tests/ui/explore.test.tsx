@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -59,6 +60,7 @@ afterEach(() => {
 });
 
 it('compares editable local date ranges and explains measured time', async () => {
+  const user = userEvent.setup();
   const requests: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -150,15 +152,14 @@ it('compares editable local date ranges and explains measured time', async () =>
     'src',
     'https://i.scdn.co/image/portrait',
   );
-  fireEvent.change(screen.getAllByLabelText('From')[1], {
-    target: { value: '2026-03-01' },
-  });
+  await user.clear(screen.getAllByLabelText('From')[1]);
+  await user.type(screen.getAllByLabelText('From')[1], '2026-03-01');
   await waitFor(() =>
     expect(requests.some((url) => url.includes('later_from=2026-03-01'))).toBe(
       true,
     ),
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Artist' }));
+  await user.click(await screen.findByRole('button', { name: 'Artist' }));
   expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Listening stories' }),
@@ -167,15 +168,15 @@ it('compares editable local date ranges and explains measured time', async () =>
     screen.queryByRole('button', { name: 'Play' }),
   ).not.toBeInTheDocument();
   expect(screen.getByLabelText('Month')).toHaveAttribute('max', '2');
+  // user-event cannot move a range input in jsdom.
   fireEvent.change(screen.getByLabelText('Month'), { target: { value: '1' } });
   expect(
     screen.getByText(/No artist events recorded; archive completeness unknown/),
   ).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Find an artist'), {
-    target: { value: 'previous search' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Compare eras' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Artist' }));
+  await user.clear(screen.getByLabelText('Find an artist'));
+  await user.type(screen.getByLabelText('Find an artist'), 'previous search');
+  await user.click(screen.getByRole('button', { name: 'Compare eras' }));
+  await user.click(await screen.findByRole('button', { name: 'Artist' }));
   await screen.findByText('A LISTENING HISTORY');
   expect(screen.getByLabelText('Find an artist')).toHaveValue('');
   expect(
@@ -187,6 +188,7 @@ it('compares editable local date ranges and explains measured time', async () =>
 });
 
 it('opens chapters, saves a private note and shows the saved period', async () => {
+  const user = userEvent.setup();
   const calls: { url: string; method: string }[] = [];
   vi.stubGlobal(
     'fetch',
@@ -229,21 +231,17 @@ it('opens chapters, saves a private note and shows the saved period', async () =
     }),
   );
   mount();
-  fireEvent.click(screen.getByRole('button', { name: 'Life chapters' }));
+  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   expect(await screen.findByText(/No chapters yet/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Chapter name'), {
-    target: { value: 'New city' },
-  });
-  fireEvent.change(screen.getByLabelText('Private note'), {
-    target: { value: 'Private memory' },
-  });
-  fireEvent.change(screen.getByLabelText('From'), {
-    target: { value: '2026-01-01' },
-  });
-  fireEvent.change(screen.getByLabelText('Through'), {
-    target: { value: '2026-02-01' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+  await user.clear(screen.getByLabelText('Chapter name'));
+  await user.type(screen.getByLabelText('Chapter name'), 'New city');
+  await user.clear(screen.getByLabelText('Private note'));
+  await user.type(screen.getByLabelText('Private note'), 'Private memory');
+  await user.clear(screen.getByLabelText('From'));
+  await user.type(screen.getByLabelText('From'), '2026-01-01');
+  await user.clear(screen.getByLabelText('Through'));
+  await user.type(screen.getByLabelText('Through'), '2026-02-01');
+  await user.click(screen.getByRole('button', { name: 'Add chapter' }));
   expect(await screen.findByText('Private memory')).toBeInTheDocument();
   expect(
     calls.some(
@@ -262,6 +260,7 @@ it('opens chapters, saves a private note and shows the saved period', async () =
 });
 
 it('looks up artwork only after an explicit click and refreshes saved results', async () => {
+  const user = userEvent.setup();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -278,7 +277,7 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
     </QueryClientProvider>,
   );
   expect(fetch).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Find cover' }));
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
   expect(await screen.findByText('Artwork updated.')).toBeInTheDocument();
   expect(fetch).toHaveBeenCalledWith(
     '/api/metadata/resolve',

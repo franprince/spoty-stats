@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
@@ -107,10 +102,12 @@ it('labels gaps, partial and low-evidence months', async () => {
 });
 
 it('shows month detail, moves with arrow keys and plays the story at that month', async () => {
+  const user = userEvent.setup();
   const onPlayStory = vi.fn();
   mount(onPlayStory);
   const latest = await screen.findByRole('button', { name: /February 2025/ });
-  fireEvent.keyDown(latest, { key: 'ArrowLeft' });
+  await user.click(latest);
+  await user.keyboard('{ArrowLeft}');
   const detail = screen.getByRole('region', { name: 'January 2025' });
   expect(within(detail).getByText(/12 counted listens/)).toBeInTheDocument();
   expect(within(detail).getByText(/Fewer than 40 listens/)).toBeInTheDocument();
@@ -121,7 +118,7 @@ it('shows month detail, moves with arrow keys and plays the story at that month'
   expect(
     within(detail).getByRole('button', { name: 'Song one' }),
   ).toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     within(detail).getByRole('button', { name: 'Play as story' }),
   );
   expect(onPlayStory).toHaveBeenCalledWith('2025-01');
@@ -140,23 +137,23 @@ it('month queries intersect the month with the selected period', () => {
 });
 
 it('skips recording gaps with arrow keys and jumps with Home and End', async () => {
+  const user = userEvent.setup();
   mount();
   const latest = await screen.findByRole('button', { name: /February 2025/ });
-  fireEvent.keyDown(latest, { key: 'Home' });
+  await user.click(latest);
+  await user.keyboard('{Home}');
   const first = screen.getByRole('button', { name: /November 2024/ });
   expect(first).toHaveAttribute('aria-pressed', 'true');
   expect(first).toHaveFocus();
   expect(
     screen.getByRole('region', { name: 'November 2024' }),
   ).toHaveTextContent(/Partial month/);
-  fireEvent.keyDown(first, { key: 'ArrowRight' });
+  await user.keyboard('{ArrowRight}');
   expect(screen.getByRole('button', { name: /January 2025/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  fireEvent.keyDown(screen.getByRole('button', { name: /January 2025/ }), {
-    key: 'End',
-  });
+  await user.keyboard('{End}');
   expect(screen.getByRole('button', { name: /February 2025/ })).toHaveAttribute(
     'aria-pressed',
     'true',

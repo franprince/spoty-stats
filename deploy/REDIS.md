@@ -10,8 +10,13 @@ seven-day retention, a 16 MiB entry limit, and a 16 MiB local fallback. Redis ha
 a provisional 256 MiB container memory limit. These are cache budgets, not total
 application memory guarantees. Check VPS headroom with analytics, imports and
 video rendering before deploying. Keep one app replica and the existing SQLite
-volume. App restarts intentionally start a new cache namespace. Revisions are
-checked on every read, so extended retention cannot serve obsolete calculations.
+volume. Cached results survive app restarts and releases that leave
+`src/server` and `src/shared` unchanged: the key namespace is a hash of that
+source, so any server code change starts a fresh namespace and old keys expire.
+Keys also carry random lineage tokens that SQLite rotates with every revision
+change, so a restored or replaced archive cannot reuse another history's
+results. Revisions are checked on every read, so extended retention cannot serve
+obsolete calculations. Results are stored gzip-compressed in Redis.
 
 Large analytical responses use gzip when accepted, with up to 8 MiB of locally
 cached compressed representations and two concurrent compression jobs (32 MiB

@@ -2,12 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -80,6 +80,7 @@ it('opens on Home with four destinations and no report request', async () => {
 });
 
 it('canonicalizes legacy links and restores sections through history', async () => {
+  const user = userEvent.setup();
   history.replaceState(null, '', '/?tab=rankings&kind=artists');
   mockArchive();
   mount();
@@ -87,7 +88,7 @@ it('canonicalizes legacy links and restores sections through history', async () 
   expect(window.location.search).toBe(
     '?tab=favorites&section=top&kind=artists',
   );
-  fireEvent.click(
+  await user.click(
     await screen.findByRole('button', { name: /Weekly favorites/ }),
   );
   expect(window.location.search).toBe('?tab=favorites&section=weekly');
@@ -116,6 +117,7 @@ it('requests insights only on Explore Habits', async () => {
 });
 
 it('loads Explore tools only when selected and preserves a chapter draft across switches', async () => {
+  const user = userEvent.setup();
   const calls: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -154,21 +156,20 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
   expect(
     screen.queryByRole('button', { name: 'Listening stories' }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Life chapters' }));
+  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   await screen.findByText(/No chapters yet/);
-  fireEvent.change(screen.getByLabelText('Chapter name'), {
-    target: { value: 'A new city' },
-  });
-  fireEvent.change(screen.getByLabelText('Private note'), {
-    target: { value: 'Keep this draft' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Compare eras' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Life chapters' }));
+  await user.clear(screen.getByLabelText('Chapter name'));
+  await user.type(screen.getByLabelText('Chapter name'), 'A new city');
+  await user.clear(screen.getByLabelText('Private note'));
+  await user.type(screen.getByLabelText('Private note'), 'Keep this draft');
+  await user.click(screen.getByRole('button', { name: 'Compare eras' }));
+  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
   expect(screen.getByLabelText('Private note')).toHaveValue('Keep this draft');
 });
 
 it('keeps Explore tools usable while the dashboard report is still loading', async () => {
+  const user = userEvent.setup();
   history.replaceState(null, '', '/?tab=explore&section=stories');
   vi.stubGlobal(
     'fetch',
@@ -183,13 +184,12 @@ it('keeps Explore tools usable while the dashboard report is still loading', asy
     ),
   );
   mount();
-  fireEvent.click(
+  await user.click(
     await screen.findByRole('button', { name: /^Life chapters/ }),
   );
-  fireEvent.change(await screen.findByLabelText('Chapter name'), {
-    target: { value: 'A new city' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: /^Stories/ }));
-  fireEvent.click(screen.getByRole('button', { name: /^Life chapters/ }));
+  await user.clear(await screen.findByLabelText('Chapter name'));
+  await user.type(await screen.findByLabelText('Chapter name'), 'A new city');
+  await user.click(screen.getByRole('button', { name: /^Stories/ }));
+  await user.click(screen.getByRole('button', { name: /^Life chapters/ }));
   expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
 });

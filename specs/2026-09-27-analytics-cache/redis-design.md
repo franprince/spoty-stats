@@ -53,12 +53,16 @@ dependency revisions, validated arguments, and relevant local day. Hash argument
 material so entity names and searches do not appear in keys. Hashing does not
 protect cached values, which contain private listening information.
 
-Prefix keys with spoty-stats:analytics:<random-app-instance-id>:. Generate a new
-identifier for every application startup and test instance. Cold app restarts
-remain acceptable under the base specification. This prevents different archives,
-database replacements, and rolled-back releases with equal counters from colliding.
-Cross-restart reuse requires a later durable identity and restore-generation
-design. Old namespaces expire without global flushes or key scans.
+Prefix keys with spoty-stats:analytics:<code-fingerprint>:, a hash of
+ANALYTICS_VERSION and every src/server and src/shared source file, so results
+persist across restarts and server-unchanged releases while any server change,
+including a rollback, uses its own namespace. Keys include the revision and
+catalog lineages: random state tokens created per archive and rotated by a
+SQLite trigger on every committed counter change. Different archives, database
+replacements and restored backups therefore diverge on their next write, while
+an unchanged restore still reuses identical results. Entries hold a format byte,
+the uncompressed length and the gzip body (or raw JSON when compression was
+skipped). Old namespaces expire without global flushes or key scans.
 
 Read revision and catalog_revision together from SQLite. Imports, sync,
 reconciliation, grouping, origin/era edits, and listening exclusions invalidate

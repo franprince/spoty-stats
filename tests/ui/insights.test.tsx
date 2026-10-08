@@ -1,10 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render as renderUI,
-  screen,
-} from '@testing-library/react';
+import { cleanup, render as renderUI, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
@@ -188,19 +183,20 @@ it('shows Habits in Explore only once the insights report is available', async (
   expect(screen.getByText('60.0%')).toBeInTheDocument();
 });
 
-it('makes heatmap cells selectable by keyboard-accessible buttons and explains empty hours', () => {
+it('makes heatmap cells selectable by keyboard-accessible buttons and explains empty hours', async () => {
+  const user = userEvent.setup();
   render(<Insights report={report} query="content=music" />);
   const peak = screen.getByRole('button', { name: 'Monday 12:00: 7 events' });
   expect(peak).toHaveAttribute('aria-pressed', 'true');
   const empty = screen.getByRole('button', { name: 'Tuesday 04:00: 0 events' });
-  fireEvent.click(empty);
+  await user.click(empty);
   expect(empty).toHaveAttribute('aria-pressed', 'true');
   expect(peak).toHaveAttribute('aria-pressed', 'false');
   expect(screen.getByText('Tuesday · 04:00–04:59')).toBeInTheDocument();
   expect(
     screen.getByText('No recorded events in this hour.'),
   ).toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Monday 13:00: 3 events' }),
   );
   expect(
@@ -208,7 +204,8 @@ it('makes heatmap cells selectable by keyboard-accessible buttons and explains e
   ).toBeInTheDocument();
 });
 
-it('switches monthly years and preserves filters in entity drilldowns', () => {
+it('switches monthly years and preserves filters in entity drilldowns', async () => {
+  const user = userEvent.setup();
   render(
     <Insights
       report={report}
@@ -223,9 +220,10 @@ it('switches monthly years and preserves filters in entity drilldowns', () => {
       name: '2026-01: 2 first appearances, 5 returning events',
     }),
   ).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Insights year' }), {
-    target: { value: '2025' },
-  });
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Insights year' }),
+    '2025',
+  );
   expect(
     screen.getByRole('img', {
       name: '2025-12: 2 first appearances, 1 returning events',
@@ -234,28 +232,31 @@ it('switches monthly years and preserves filters in entity drilldowns', () => {
   expect(
     screen.queryByText('2026-01', { exact: true }),
   ).not.toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Alpha', exact: true })[0],
   );
   expect(screen.getByRole('dialog', { name: 'Alpha' })).toHaveTextContent(
     'range=28d&minimum_ms=30000&timezone=UTC&content=music',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('opens Habits through app navigation and refreshes when the main filters change', async () => {
+  const user = userEvent.setup();
   history.replaceState(null, '', '/?tab=favorites');
-  const fetcher = vi.fn(
-    async (input: string) =>
-      new Response(
-        JSON.stringify(
-          input === '/api/session'
-            ? { authenticated: true, password_required: false }
-            : report,
+  const fetcher = vi.fn(async (input: string) =>
+    // Explore's default section may load before Habits is chosen; it has no fixture.
+    input.startsWith('/api/explore/')
+      ? new Response('{}', { status: 404 })
+      : new Response(
+          JSON.stringify(
+            input === '/api/session'
+              ? { authenticated: true, password_required: false }
+              : report,
+          ),
+          { headers: { 'Content-Type': 'application/json' } },
         ),
-        { headers: { 'Content-Type': 'application/json' } },
-      ),
   );
   vi.stubGlobal('fetch', fetcher);
   render(
@@ -267,17 +268,17 @@ it('opens Habits through app navigation and refreshes when the main filters chan
       <App />
     </QueryClientProvider>,
   );
-  fireEvent.click(
+  await user.click(
     await screen.findByRole('button', { name: 'Explore', exact: true }),
   );
-  fireEvent.click(await screen.findByRole('button', { name: /^Habits/ }));
+  await user.click(await screen.findByRole('button', { name: /^Habits/ }));
   expect(
     await screen.findByRole('heading', {
       name: 'Your changing soundtrack',
     }),
   ).toBeInTheDocument();
   expect(window.location.search).toBe('?tab=explore&section=habits');
-  fireEvent.click(screen.getByRole('button', { name: '28 days' }));
+  await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByRole('heading', {
     name: 'Your changing soundtrack',
   });
@@ -288,7 +289,8 @@ it('opens Habits through app navigation and refreshes when the main filters chan
   ).toBe(true);
 });
 
-it('renders populated relationships, repeat runs, returns and artist depth with track drilldowns', () => {
+it('renders populated relationships, repeat runs, returns and artist depth with track drilldowns', async () => {
+  const user = userEvent.setup();
   const beta = { ...alpha, key: 'beta', name: 'Beta', artist: 'Beta' };
   const track = {
     ...alpha,
@@ -344,7 +346,7 @@ it('renders populated relationships, repeat runs, returns and artist depth with 
   expect(
     screen.getByText('60.0% of this artist’s events · 6 events'),
   ).toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Favorite', exact: true })[0],
   );
   expect(screen.getByRole('dialog', { name: 'Favorite' })).toBeInTheDocument();
@@ -464,7 +466,7 @@ it('renders all four new graphics with evidence and supports keyboard artist sel
   expect(
     screen.getByRole('columnheader', { name: 'Usual share' }),
   ).toBeVisible();
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Beta', exact: true })[0],
   );
   expect(screen.getByRole('dialog', { name: 'Beta' })).toHaveTextContent(
@@ -472,7 +474,8 @@ it('renders all four new graphics with evidence and supports keyboard artist sel
   );
 });
 
-it('explores taste-shift years, zero shifts, separate content, and directional boomerangs', () => {
+it('explores taste-shift years, zero shifts, separate content, and directional boomerangs', async () => {
+  const user = userEvent.setup();
   render(
     <Insights
       report={{ ...report, insights: { ...data, patterns } }}
@@ -486,7 +489,7 @@ it('explores taste-shift years, zero shifts, separate content, and directional b
   const february = screen.getByRole('button', {
     name: '2026-02: 0.0% taste shift',
   });
-  fireEvent.click(february);
+  await user.click(february);
   expect(february).toHaveAttribute('aria-pressed', 'true');
   expect(january).toHaveAttribute('aria-pressed', 'false');
   expect(
@@ -497,23 +500,22 @@ it('explores taste-shift years, zero shifts, separate content, and directional b
   expect(
     screen.queryByRole('button', { name: /2026-04: .*taste shift/ }),
   ).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Taste shift year' }), {
-    target: { value: '2025' },
-  });
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Taste shift year' }),
+    '2025',
+  );
   expect(
     screen.getByRole('button', { name: '2025-12: 100.0% taste shift' }),
   ).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.change(
+  await user.selectOptions(
     screen.getByRole('combobox', { name: 'Taste shift content' }),
-    { target: { value: 'podcast' } },
+    'podcast',
   );
   expect(
     screen.getByRole('button', { name: '2026-03: 0.0% taste shift' }),
   ).toBeInTheDocument();
   const loop = screen.getByRole('combobox', { name: 'Explore a boomerang' });
-  fireEvent.change(loop, {
-    target: { value: JSON.stringify(['music:beta', 'music:alpha']) },
-  });
+  await user.selectOptions(loop, JSON.stringify(['music:beta', 'music:alpha']));
   expect(
     screen.getByRole('img', {
       name: /Beta to Alpha and back: 2 boomerangs across 1 return days/,
@@ -521,16 +523,17 @@ it('explores taste-shift years, zero shifts, separate content, and directional b
   ).toBeInTheDocument();
 });
 
-it('resolves stale chart selections after filtering and shows finite empty states', () => {
+it('resolves stale chart selections after filtering and shows finite empty states', async () => {
+  const user = userEvent.setup();
   const { rerender } = render(
     <Insights
       report={{ ...report, insights: { ...data, patterns } }}
       query=""
     />,
   );
-  fireEvent.change(
+  await user.selectOptions(
     screen.getByRole('combobox', { name: 'Explore an artist' }),
-    { target: { value: 'music:beta' } },
+    'music:beta',
   );
   rerender(
     <Insights

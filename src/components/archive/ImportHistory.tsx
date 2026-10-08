@@ -1,11 +1,20 @@
-import type { ArchiveData } from './types';
-import { number } from '../../api';
+import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { ImportPage } from './types';
+import { api, number } from '../../api';
 
-export function ImportHistory({
-  imports,
-}: {
-  imports?: ArchiveData['imports'];
-}) {
+const pageSize = 20;
+
+export function ImportHistory() {
+  const [offset, setOffset] = useState(0);
+  // Under the 'archive' key so finished imports and Spotify syncs refresh it.
+  const { data } = useQuery({
+    queryKey: ['archive', 'imports', offset],
+    queryFn: () =>
+      api<ImportPage>(`/api/imports?offset=${offset}&limit=${pageSize}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30000,
+  });
   return (
     <section className="panel archive-wide">
       <h2>Import history</h2>
@@ -20,7 +29,7 @@ export function ImportHistory({
             </tr>
           </thead>
           <tbody>
-            {imports?.map((i) => (
+            {data?.imports.map((i) => (
               <tr key={i.id}>
                 <td>{i.name}</td>
                 <td>{i.source}</td>
@@ -34,6 +43,25 @@ export function ImportHistory({
           </tbody>
         </table>
       </div>
+      {!!data && data.total > pageSize && (
+        <div className="pagination">
+          <button
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - pageSize))}
+          >
+            Previous
+          </button>
+          <span>
+            {`${offset + 1}–${Math.min(offset + pageSize, data.total)} of ${number(data.total)}`}
+          </span>
+          <button
+            disabled={offset + pageSize >= data.total}
+            onClick={() => setOffset(offset + pageSize)}
+          >
+            Next
+          </button>
+        </div>
+      )}
     </section>
   );
 }

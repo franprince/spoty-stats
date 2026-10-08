@@ -1,6 +1,7 @@
 // tests/ui/filters.test.tsx
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { PeriodPicker } from '../../src/components/filters/PeriodPicker';
 import {
@@ -20,7 +21,8 @@ const base: Filters = {
 };
 afterEach(cleanup);
 
-it('offers the five period choices and reports the selection', () => {
+it('offers the five period choices and reports the selection', async () => {
+  const user = userEvent.setup();
   const update = vi.fn();
   render(<PeriodPicker filters={base} update={update} />);
   const group = screen.getByRole('group', { name: 'Period' });
@@ -37,7 +39,7 @@ it('offers the five period choices and reports the selection', () => {
     'aria-pressed',
     'true',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Last 12 months' }));
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
   expect(update).toHaveBeenCalledWith('range', '12m');
 });
 
@@ -49,7 +51,8 @@ it('shows date inputs only for custom dates', () => {
   expect(screen.getByLabelText('Through')).toBeInTheDocument();
 });
 
-it('badges More filters when any advanced filter differs from its default', () => {
+it('badges More filters when any advanced filter differs from its default', async () => {
+  const user = userEvent.setup();
   expect(changedFilterCount(base, 'UTC')).toBe(0);
   expect(
     changedFilterCount(
@@ -72,14 +75,15 @@ it('badges More filters when any advanced filter differs from its default', () =
   const toggle = screen.getByRole('button', { name: /More filters/ });
   expect(toggle).toHaveTextContent('1');
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  fireEvent.click(toggle);
+  await user.click(toggle);
   expect(screen.getByLabelText('Content')).toHaveValue('podcast');
   expect(screen.getByLabelText('Count')).toBeInTheDocument();
   expect(screen.getByLabelText('Timezone')).toBeInTheDocument();
   expect(screen.queryByLabelText('Window ends')).not.toBeInTheDocument();
 });
 
-it('shows Window ends for rolling periods', () => {
+it('shows Window ends for rolling periods', async () => {
+  const user = userEvent.setup();
   render(
     <MoreFilters
       filters={{ ...base, range: '6m' }}
@@ -87,6 +91,6 @@ it('shows Window ends for rolling periods', () => {
       update={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
   expect(screen.getByLabelText('Window ends')).toBeInTheDocument();
 });

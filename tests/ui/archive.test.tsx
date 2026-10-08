@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Archive } from '../../src/components/Archive';
@@ -29,7 +24,6 @@ const coverage = {
 };
 const archive = {
   coverage,
-  imports: [],
   spotify_attempts: [],
   spotify: {
     configured: false,
@@ -77,11 +71,13 @@ function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
         ? { authenticated: true, password_required: false }
         : input === '/api/import-jobs'
           ? { jobs: [] }
-          : input.startsWith('/api/report')
-            ? report
-            : input.startsWith('/api/home-timeline')
-              ? emptyTimeline
-              : archive);
+          : input.startsWith('/api/imports')
+            ? { total: 0, imports: [] }
+            : input.startsWith('/api/report')
+              ? report
+              : input.startsWith('/api/home-timeline')
+                ? emptyTimeline
+                : archive);
     return new Response(JSON.stringify(value), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -92,16 +88,17 @@ function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
 }
 describe('offline app', () => {
   it('exposes concise filter labels and supports latest versus current windows', async () => {
+    const user = userEvent.setup();
     const fetcher = mockApi();
     mount(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: '28 days' }));
-    fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
+    await user.click(await screen.findByRole('button', { name: '28 days' }));
+    await user.click(screen.getByRole('button', { name: /More filters/ }));
     expect(
       screen.getByRole('combobox', { name: 'Timezone', exact: true }),
     ).toBeInTheDocument();
-    fireEvent.change(
+    await user.selectOptions(
       await screen.findByRole('combobox', { name: 'Window ends', exact: true }),
-      { target: { value: 'today' } },
+      'today',
     );
     await waitFor(() =>
       expect(
@@ -110,6 +107,40 @@ describe('offline app', () => {
         ),
       ).toBe(true),
     );
+  });
+  it('pages through import history', async () => {
+    const user = userEvent.setup();
+    const imports = Array.from({ length: 45 }, (_, i) => ({
+      id: `import-${i}`,
+      name: `file-${i}.json`,
+      source: 'file',
+      imported_at: '2026-09-26T12:00:00Z',
+      records: 1,
+      rejected: 0,
+    }));
+    const fetcher = mockApi((url) => {
+      if (!url.startsWith('/api/imports')) return undefined;
+      const params = new URLSearchParams(url.split('?')[1]);
+      const offset = Number(params.get('offset')),
+        limit = Number(params.get('limit'));
+      return { total: 45, imports: imports.slice(offset, offset + limit) };
+    });
+    mount(<Archive section="import" />);
+    expect(await screen.findByText('1–20 of 45')).toBeInTheDocument();
+    expect(screen.getByText('file-0.json')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('21–40 of 45')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('41–45 of 45')).toBeInTheDocument();
+    expect(await screen.findByText('file-44.json')).toBeInTheDocument();
+    expect(screen.queryByText('file-0.json')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(
+      fetcher.mock.calls.some(
+        ([url]) => url === '/api/imports?offset=40&limit=20',
+      ),
+    ).toBe(true);
   });
   it('shows empty Spotify polls separately from import history', async () => {
     const withAttempts = {
@@ -139,18 +170,19 @@ describe('offline app', () => {
     ).toBeInTheDocument();
   });
   it('opens without Spotify and guides an empty archive to imports', async () => {
+    const user = userEvent.setup();
     const fetcher = mockApi();
     mount(<App />);
     expect(
       await screen.findByText('No listening in this selection.'),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open your data' }));
+    await user.click(screen.getByRole('button', { name: 'Open your data' }));
     expect(
       await screen.findByRole('heading', {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', { name: /Connections & artwork/ }),
     );
     expect(
@@ -161,6 +193,7 @@ describe('offline app', () => {
     );
   });
   it('imports JSON, shows the result, and refreshes local reports', async () => {
+    const user = userEvent.setup();
     const job = {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'history.json',
@@ -201,9 +234,7 @@ describe('offline app', () => {
         throw new Error('Browser must upload the original file.');
       },
     });
-    fireEvent.change(screen.getByLabelText('History JSON files'), {
-      target: { files: [file] },
-    });
+    await user.upload(screen.getByLabelText('History JSON files'), file);
     expect(
       await screen.findByText('history.json: 1 observations added'),
     ).toBeInTheDocument();
@@ -218,6 +249,7 @@ describe('offline app', () => {
     ).toBe(true);
   });
   it('shows server parse errors without pretending the import succeeded', async () => {
+    const user = userEvent.setup();
     const job = {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'history.json',
@@ -247,9 +279,7 @@ describe('offline app', () => {
       type: 'application/json',
     });
     Object.defineProperty(file, 'text', { value: async () => 'bad' });
-    fireEvent.change(screen.getByLabelText('History JSON files'), {
-      target: { files: [file] },
-    });
+    await user.upload(screen.getByLabelText('History JSON files'), file);
     expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
     expect(
       screen.getByRole('button', { name: 'Import JSON files' }),

@@ -131,6 +131,16 @@ export function openDatabase(
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
+    -- Random per-write lineages let persistent analytics caches outlive restarts:
+    -- a restored or replaced archive diverges from any cached history on its next write.
+    INSERT OR IGNORE INTO state VALUES ('revision_lineage', lower(hex(randomblob(16))));
+    INSERT OR IGNORE INTO state VALUES ('catalog_lineage', lower(hex(randomblob(16))));
+    CREATE TRIGGER IF NOT EXISTS rotate_revision_lineage AFTER UPDATE OF value ON state
+      WHEN NEW.key IN ('revision','catalog_revision') AND NEW.value IS NOT OLD.value
+      BEGIN
+        UPDATE state SET value=lower(hex(randomblob(16)))
+          WHERE key=CASE NEW.key WHEN 'revision' THEN 'revision_lineage' ELSE 'catalog_lineage' END;
+      END;
     CREATE TABLE IF NOT EXISTS catalog_associations (
       name TEXT NOT NULL, artist TEXT NOT NULL, track_id TEXT NOT NULL,
       selected_at TEXT NOT NULL, PRIMARY KEY(name, artist)

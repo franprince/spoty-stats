@@ -2,11 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   renderHook,
   screen,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useStoryPlayback } from '../../src/components/motion/useStoryPlayback';
 import {
   StoryControls,
@@ -106,7 +106,8 @@ it('pauses on document and viewport hiding', () => {
   expect(result.current.playing).toBe(false);
   hidden.mockRestore();
 });
-it('honors system and app reduced motion with immediate manual controls', () => {
+it('honors system and app reduced motion with immediate manual controls', async () => {
+  const user = userEvent.setup();
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener() {},
@@ -129,9 +130,9 @@ it('honors system and app reduced motion with immediate manual controls', () => 
     (screen.getByRole('button', { name: 'Play' }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  await user.click(screen.getByRole('button', { name: 'Next step' }));
   expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('1');
-  fireEvent.click(screen.getByLabelText('Reduce graph motion'));
+  await user.click(screen.getByLabelText('Reduce graph motion'));
   expect(localStorage.getItem('spotystats-reduced-motion')).toBe('true');
 });
 it('handles empty and single-step histories without playback', () => {
@@ -225,7 +226,8 @@ it('starting another visible story pauses the prior story', () => {
   expect(second.result.current.playing).toBe(true);
 });
 
-it('the app motion preference cancels a running story and keeps manual stepping enabled', () => {
+it('the app motion preference cancels a running story and keeps manual stepping enabled', async () => {
+  const user = userEvent.setup({ delay: null });
   timers();
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
@@ -248,16 +250,16 @@ it('the app motion preference cancels a running story and keeps manual stepping 
     );
   }
   render(<Story />);
-  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await user.click(screen.getByRole('button', { name: 'Play' }));
   expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Reduce graph motion'));
+  await user.click(screen.getByLabelText('Reduce graph motion'));
   expect(
     (screen.getByRole('button', { name: 'Play' }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  await user.click(screen.getByRole('button', { name: 'Next step' }));
   expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('1');
-  fireEvent.click(screen.getByLabelText('Reduce graph motion'));
+  await user.click(screen.getByLabelText('Reduce graph motion'));
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
 });
 

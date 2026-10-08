@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MetadataControls } from '../../src/components/MetadataControls';
@@ -31,6 +26,7 @@ function mount(element: React.ReactNode) {
   );
 }
 it('loads artwork only on explicit action and constructs the exact-ID player instead of using returned HTML or URLs', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(
     async () =>
       new Response(
@@ -44,7 +40,7 @@ it('loads artwork only on explicit action and constructs the exact-ID player ins
   mount(<MetadataControls kind="track" id={id} />);
   expect(fetcher).not.toHaveBeenCalled();
   expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Load artwork / Spotify player' }),
   );
   expect(await screen.findByTitle('Spotify player')).toHaveAttribute(
@@ -55,12 +51,13 @@ it('loads artwork only on explicit action and constructs the exact-ID player ins
     'allow',
     'autoplay',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Hide Spotify player' }));
+  await user.click(screen.getByRole('button', { name: 'Hide Spotify player' }));
   await waitFor(() =>
     expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument(),
   );
 });
 it('shows connection or quota failures without pretending metadata was completed', async () => {
+  const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
     vi.fn(
@@ -76,7 +73,7 @@ it('shows connection or quota failures without pretending metadata was completed
     ),
   );
   mount(<MetadataControls kind="track" id={id} />);
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Fetch missing details' }),
   );
   expect(
@@ -92,6 +89,7 @@ it('keeps a Spotify link available from a known URI without a catalog row', () =
   );
 });
 it('shows background limits and sends no completion request until explicitly started', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn(
     async (url: string) =>
       new Response(
@@ -125,7 +123,7 @@ it('shows background limits and sends no completion request until explicitly sta
   expect(fetcher.mock.calls.every(([url]) => url === '/api/metadata')).toBe(
     true,
   );
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Queue next 100 tracks' }),
   );
   expect(await screen.findByText(/100 tracks selected/)).toBeInTheDocument();
@@ -135,6 +133,7 @@ it('shows background limits and sends no completion request until explicitly sta
 });
 
 it('shows album candidates without making a request and saves only an explicit edition choice', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn<
     (url: string, options: RequestInit) => Promise<Response>
   >(async () => new Response(JSON.stringify({ updated: true })));
@@ -164,7 +163,7 @@ it('shows album candidates without making a request and saves only an explicit e
   );
   expect(fetcher).not.toHaveBeenCalled();
   expect(screen.getByText('ハートブレイカー')).toBeInTheDocument();
-  fireEvent.click(
+  await user.click(
     screen.getAllByRole('button', { name: 'Use this edition' })[0],
   );
   expect(
@@ -180,6 +179,7 @@ it('shows album candidates without making a request and saves only an explicit e
 });
 
 it('lets the owner remove a saved association', async () => {
+  const user = userEvent.setup();
   const fetcher = vi.fn<
     (url: string, options: RequestInit) => Promise<Response>
   >(async () => new Response(JSON.stringify({ updated: true })));
@@ -192,7 +192,7 @@ it('lets the owner remove a saved association', async () => {
       selected={id}
     />,
   );
-  fireEvent.click(
+  await user.click(
     screen.getByRole('button', { name: 'Remove display association' }),
   );
   expect(

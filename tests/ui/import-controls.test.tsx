@@ -1,12 +1,7 @@
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportControls } from '../../src/components/ImportControls';
@@ -115,9 +110,8 @@ function file(name = 'history.json', content = '[]') {
 }
 
 async function select(files: File[]) {
-  fireEvent.change(screen.getByLabelText('History JSON files'), {
-    target: { files },
-  });
+  const user = userEvent.setup({ delay: null });
+  await user.upload(screen.getByLabelText('History JSON files'), files);
   await tick();
 }
 
@@ -221,6 +215,7 @@ describe('background import controls', () => {
   });
 
   it('opens an accessible multiple-JSON input and sends the untouched File body with an encoded filename', async () => {
+    const user = userEvent.setup({ delay: null });
     const selected = file('history & café #1.json');
     const accepted = job({ name: selected.value.name });
     const fetcher = mockApi((url, init) => {
@@ -234,7 +229,7 @@ describe('background import controls', () => {
     expect(input).toHaveAttribute('multiple');
     expect(input).toHaveAttribute('accept', '.json,application/json');
     const click = vi.spyOn(input, 'click');
-    fireEvent.click(uploadButton());
+    await user.click(uploadButton());
     expect(click).toHaveBeenCalledOnce();
     await select([selected.value]);
     const posts = fetcher.mock.calls.filter(
@@ -350,6 +345,7 @@ describe('background import controls', () => {
   it.each(['failed', 'interrupted'] as const)(
     'shows a %s job and explicitly retries its retained upload on the same id',
     async (stage) => {
+      const user = userEvent.setup({ delay: null });
       let current = job({
         stage,
         retryable: true,
@@ -371,7 +367,7 @@ describe('background import controls', () => {
       });
       await mount();
       expect(alerts()).toContain('Worker stopped before completion.');
-      fireEvent.click(
+      await user.click(
         screen.getByRole('button', { name: 'Retry history.json' }),
       );
       await tick();
@@ -413,6 +409,7 @@ describe('background import controls', () => {
   });
 
   it('uploads extended files first, waits for each commit, and stops the remaining selection on server parse failure', async () => {
+    const user = userEvent.setup({ delay: null });
     const standard = file('StreamingHistory_music_0.json');
     const extended = file('Streaming_History_Audio_0.json');
     const remaining = file('backup.json');
@@ -469,7 +466,7 @@ describe('background import controls', () => {
     expect(alerts()).toContain('Earlier completed imports are kept.');
     expect(posts()).toHaveLength(2);
     expect(uploadButton()).toBeEnabled();
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', {
         name: 'Retry StreamingHistory_music_0.json',
       }),
@@ -528,6 +525,7 @@ describe('background import controls', () => {
   });
 
   it('shows status authentication errors and can explicitly refresh before accepting uploads', async () => {
+    const user = userEvent.setup({ delay: null });
     let authenticated = false;
     const fetcher = mockApi(() =>
       authenticated
@@ -540,7 +538,7 @@ describe('background import controls', () => {
     );
     expect(uploadButton()).toBeDisabled();
     authenticated = true;
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', { name: 'Refresh import status' }),
     );
     await tick();
@@ -574,6 +572,7 @@ describe('background import controls', () => {
   });
 
   it('shows a rejected retry request and preserves the failed job', async () => {
+    const user = userEvent.setup({ delay: null });
     const failed = job({
       stage: 'failed',
       error: 'Worker stopped.',
@@ -585,7 +584,9 @@ describe('background import controls', () => {
         : json({ error: 'Retained upload has expired.' }, 410),
     );
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry history.json' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Retry history.json' }),
+    );
     await tick();
     expect(alerts()).toContain('Retained upload has expired.');
     expect(alerts()).toContain('Worker stopped.');

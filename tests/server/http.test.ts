@@ -69,6 +69,7 @@ describe('local HTTP API', () => {
       '/api/history',
       '/api/export',
       '/api/archive',
+      '/api/imports',
       '/api/review',
     ])
       expect(
@@ -151,6 +152,43 @@ describe('local HTTP API', () => {
     expect((await app.handle(request('/api/history?offset=-1'))).status).toBe(
       400,
     );
+    for (const query of ['offset=-1', 'limit=0', 'limit=101', 'offset=x'])
+      expect((await app.handle(request('/api/imports?' + query))).status).toBe(
+        400,
+      );
+  });
+
+  test('import history is served newest first, one page at a time', async () => {
+    const db = database();
+    const add = db.query("INSERT INTO imports VALUES (?, ?, 'file', ?, 1, 0)");
+    for (let i = 1; i <= 25; i++)
+      add.run(
+        `import-${i}`,
+        `file-${i}.json`,
+        `2026-01-${String(i).padStart(2, '0')}T00:00:00Z`,
+      );
+    const app = createApp(db, { publicUrl: base });
+    const page = async (query: string) =>
+      (await (await app.handle(request('/api/imports' + query))).json()) as {
+        total: number;
+        imports: { name: string }[];
+      };
+    const first = await page('');
+    expect(first.total).toBe(25);
+    expect(first.imports).toHaveLength(20);
+    expect(first.imports[0].name).toBe('file-25.json');
+    const last = await page('?offset=20&limit=20');
+    expect(last.imports.map((i) => i.name)).toEqual([
+      'file-5.json',
+      'file-4.json',
+      'file-3.json',
+      'file-2.json',
+      'file-1.json',
+    ]);
+    const archive = (await (
+      await app.handle(request('/api/archive'))
+    ).json()) as Record<string, unknown>;
+    expect(archive).not.toHaveProperty('imports');
   });
 });
 
@@ -276,11 +314,17 @@ describe('optional Spotify collection', () => {
 
     expect((await client.sync()).inserted).toBe(2);
     expect(calls).toHaveLength(2);
-    expect(calls[0].searchParams.get('after')).toBe(String(previous - 10 * 60000));
+    expect(calls[0].searchParams.get('after')).toBe(
+      String(previous - 10 * 60000),
+    );
     expect(calls[0].searchParams.get('limit')).toBe('50');
-    expect(db.query<{ outcome: string; received: number; inserted: number }, []>(
-      'SELECT outcome,received,inserted FROM spotify_sync_attempts',
-    ).get()).toEqual({ outcome: 'success', received: 2, inserted: 2 });
+    expect(
+      db
+        .query<{ outcome: string; received: number; inserted: number }, []>(
+          'SELECT outcome,received,inserted FROM spotify_sync_attempts',
+        )
+        .get(),
+    ).toEqual({ outcome: 'success', received: 2, inserted: 2 });
   });
   test('successful empty poll is visible without creating an import', async () => {
     const db = database();
@@ -291,9 +335,13 @@ describe('optional Spotify collection', () => {
     });
     await client.sync();
     expect(db.query('SELECT * FROM imports').all()).toHaveLength(0);
-    expect(db.query<{ outcome: string; received: number; completed_at: string }, []>(
-      'SELECT outcome,received,completed_at FROM spotify_sync_attempts',
-    ).get()).toMatchObject({ outcome: 'empty', received: 0 });
+    expect(
+      db
+        .query<{ outcome: string; received: number; completed_at: string }, []>(
+          'SELECT outcome,received,completed_at FROM spotify_sync_attempts',
+        )
+        .get(),
+    ).toMatchObject({ outcome: 'empty', received: 0 });
   });
   test('a failed fetch never advances last-success or watermark', async () => {
     const db = database();
@@ -305,9 +353,16 @@ describe('optional Spotify collection', () => {
     await expect(client.sync()).rejects.toThrow('403');
     expect(client.status().last_success).toBeNull();
     expect(getCoverage(db).observations).toBe(0);
-    expect(db.query<{ outcome: string; error: string }, []>(
-      'SELECT outcome,error FROM spotify_sync_attempts',
-    ).get()).toMatchObject({ outcome: 'failed', error: expect.stringContaining('403') });
+    expect(
+      db
+        .query<{ outcome: string; error: string }, []>(
+          'SELECT outcome,error FROM spotify_sync_attempts',
+        )
+        .get(),
+    ).toMatchObject({
+      outcome: 'failed',
+      error: expect.stringContaining('403'),
+    });
   });
   test('concurrent syncs share a single running job', async () => {
     const db = database();

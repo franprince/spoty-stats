@@ -1,6 +1,10 @@
 import { createWarmup } from './warmup';
 import { acceptsGzip, createGzipCache } from '../compression';
 import { createHash, randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
+import { join, relative } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
 import { calendar } from '../analytics';
@@ -18,16 +22,43 @@ import {
   type CalculatedResult,
   type Executor,
 } from './calculator';
+import { decodeEntry, encodeEntry, type Entry } from './entry';
 import { MemoryCache } from './memory';
 import { createResultStore, type ResultStore } from './store';
 import { AnalyticsError, createWorkerExecutor } from './worker';
 
-type Answer = CalculatedResult & {
-  day: string;
-  catalog: boolean;
-  cache: string;
-  retained: boolean;
-};
+const sourceRoot = join(import.meta.dir, '../..');
+let fingerprint: string | undefined;
+/**
+ * Redis keys survive restarts and releases only while every server-side source
+ * file is unchanged, so a release cannot serve results from older algorithms.
+ */
+export function codeFingerprint() {
+  if (fingerprint) return fingerprint;
+  const hash = createHash('sha256').update(ANALYTICS_VERSION);
+  for (const dir of ['server', 'shared']) {
+    const files = readdirSync(join(sourceRoot, dir), { recursive: true })
+      .map(String)
+      .filter((file) => /\.tsx?$/.test(file))
+      .sort();
+    for (const file of files) {
+      const path = join(sourceRoot, dir, file);
+      hash.update(relative(sourceRoot, path)).update('\0');
+      hash.update(readFileSync(path)).update('\0');
+    }
+  }
+  return (fingerprint = hash.digest('hex').slice(0, 16));
+}
+
+const decompress = promisify(gunzip);
+
+type Answer = Omit<CalculatedResult, 'bytes'> &
+  Entry & {
+    day: string;
+    catalog: boolean;
+    cache: string;
+    retained: boolean;
+  };
 type Flight = {
   promise: Promise<Answer>;
   waiters: number;
@@ -46,6 +77,7 @@ export function createAnalyticsService(
   } = {},
 ) {
   const instance = randomUUID();
+  const namespace = `spoty-stats:analytics:${codeFingerprint()}:`;
   const compressed = createGzipCache();
   const now = options.now ?? Date.now;
   const store = options.store ?? createResultStore({ url: options.redisUrl });
@@ -102,16 +134,17 @@ export function createAnalyticsService(
     const digest = createHash('sha256')
       .update(
         JSON.stringify([
-          ANALYTICS_VERSION,
           request.kind,
           stamp.revision,
+          stamp.revision_lineage ?? null,
           request.catalog ? stamp.catalog_revision : null,
+          request.catalog ? (stamp.catalog_lineage ?? null) : null,
           request.query,
           day,
         ]),
       )
       .digest('hex');
-    return `spoty-stats:analytics:${instance}:${digest}`;
+    return namespace + digest;
   }
   async function calculate(
     request: Calculation,
@@ -121,14 +154,19 @@ export function createAnalyticsService(
       signal.throwIfAborted();
       const timestamp = now();
       const stamp = readStamp(db);
-      const clockKey = key(request, { ...stamp, catalog_revision: 0 }, 'clock');
+      const clockKey = key(
+        request,
+        { ...stamp, catalog_revision: 0, catalog_lineage: undefined },
+        'clock',
+      );
       const day =
         request.clock && clockModes.get(clockKey) !== false
           ? localDay(request.timezone, timestamp)
           : '';
       const cacheKey = key(request, stamp, day);
       const lookupStart = performance.now();
-      const bytes = await store.get(cacheKey);
+      const stored = await store.get(cacheKey);
+      const entry = stored && decodeEntry(stored);
       byKind[request.kind].lookup_ms += performance.now() - lookupStart;
       signal.throwIfAborted();
       if (!sameStamp(stamp, readStamp(db), request.catalog)) {
@@ -136,11 +174,11 @@ export function createAnalyticsService(
         byKind[request.kind].revision_discards++;
         continue;
       }
-      if (bytes) {
+      if (entry) {
         stats.hits++;
         byKind[request.kind].hits++;
         return {
-          bytes,
+          ...entry,
           stamp,
           status: 200,
           day,
@@ -171,9 +209,14 @@ export function createAnalyticsService(
       const resultDay = result.clock
         ? localDay(request.timezone, timestamp)
         : '';
+      const resultKey = key(request, result.stamp, resultDay);
+      const gzip =
+        result.status === 200
+          ? await compressed.get(resultKey, result.bytes)
+          : undefined;
       const retained =
         result.status === 200
-          ? await store.set(key(request, result.stamp, resultDay), result.bytes)
+          ? await store.set(resultKey, encodeEntry(result.bytes, gzip))
           : false;
       signal.throwIfAborted();
       // A write can also race the awaited Redis SET.
@@ -184,6 +227,8 @@ export function createAnalyticsService(
       }
       return {
         ...result,
+        gzip,
+        size: result.bytes.byteLength,
         day: resultDay,
         catalog: request.catalog,
         cache: 'miss',
@@ -268,10 +313,6 @@ export function createAnalyticsService(
     async run(request, signal) {
       const result = await join(request, signal);
       if (!result.retained) return false;
-      await compressed.get(
-        key(request, result.stamp, result.day),
-        result.bytes,
-      );
       signal.throwIfAborted();
       return sameStamp(result.stamp, readStamp(db), request.catalog);
     },
@@ -293,8 +334,10 @@ export function createAnalyticsService(
       };
     },
     revision(timezone: string) {
+      const { revision, catalog_revision } = readStamp(db);
       return {
-        ...readStamp(db),
+        revision,
+        catalog_revision,
         instance,
         version: ANALYTICS_VERSION,
         day: localDay(timezone, now()),
@@ -307,25 +350,23 @@ export function createAnalyticsService(
       const metrics = byKind[request.kind];
       metrics.requests++;
       const result = await join(request, req.signal);
-      const gzip =
-        result.status === 200 && acceptsGzip(req.headers.get('Accept-Encoding'))
-          ? await compressed.get(
-              key(request, result.stamp, result.day),
-              result.bytes,
-            )
-          : undefined;
-      // Compression can also overlap a mutation; check after every awaited step.
+      const gzip = acceptsGzip(req.headers.get('Accept-Encoding'))
+        ? result.gzip
+        : undefined;
+      const body =
+        gzip ?? result.bytes ?? new Uint8Array(await decompress(result.gzip!));
+      // Decompression can also overlap a mutation; check after every awaited step.
       // Each waiter has its own final linearization point, including late joiners.
       if (!sameStamp(result.stamp, readStamp(db), request.catalog))
         throw new AnalyticsError(
           'Your archive changed before delivery. Retry shortly.',
         );
-      metrics.last_response_bytes = result.bytes.byteLength;
+      metrics.last_response_bytes = result.size;
       metrics.max_response_bytes = Math.max(
         metrics.max_response_bytes,
-        result.bytes.byteLength,
+        result.size,
       );
-      return new Response((gzip ?? result.bytes) as Uint8Array<ArrayBuffer>, {
+      return new Response(body as Uint8Array<ArrayBuffer>, {
         status: result.status,
         headers: {
           'Content-Type': 'application/json',
@@ -344,7 +385,7 @@ export function createAnalyticsService(
           'X-Analytics-Version': ANALYTICS_VERSION,
           'X-Analytics-Instance': instance,
           'X-Analytics-Day': result.day,
-          'X-Analytics-Bytes': String(result.bytes.byteLength),
+          'X-Analytics-Bytes': String(result.size),
           'X-Analytics-Cache': result.cache,
         },
       });

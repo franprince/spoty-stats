@@ -136,3 +136,22 @@ test('an unobserved interval cannot establish that a previous favorite stayed ou
       false,
     );
 });
+
+test('shares are sent to four decimals; moments use the exact values', () => {
+  // Thirds never round exactly, and 8 vs 1 new plays drive an instant obsession.
+  const rows = listening(84, (d) =>
+    d < 42 ? { old: 2, other: 1 } : { old: 1, new: 8, other: 3 },
+  );
+  const result = timelines(rows);
+  const ranks = result.flatMap((t) => t.windows.flatMap((w) => w.ranks));
+  expect(ranks.length).toBeGreaterThan(0);
+  for (const rank of ranks)
+    for (const value of [rank.share, rank.time_share])
+      expect(value).toBe(Math.round(value * 10000) / 10000);
+  expect(ranks.some((rank) => rank.share === 0.3333)).toBe(true);
+  expect(
+    result
+      .find((t) => t.kind === 'artist' && t.metric === 'events')!
+      .moments.some((m) => m.type === 'instant obsession'),
+  ).toBe(true);
+});

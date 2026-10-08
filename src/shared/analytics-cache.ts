@@ -1,4 +1,4 @@
-export const ANALYTICS_VERSION = 'analytics-load-v4';
+export const ANALYTICS_VERSION = 'analytics-load-v5';
 export interface AnalyticsRevision {
   revision: number;
   catalog_revision: number;

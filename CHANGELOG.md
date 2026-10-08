@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Load album and artist images at the size they are shown (Spotify's 64–320px copies instead of 640px), cutting Home's transfer from 2.8 MB to 0.3 MB and Favorites' from 1.6 MB to 0.6 MB. Round favorite shares to four decimals (Stories data 1.46 → 1.08 MB gzipped) and start Home and Stories data alongside their page code. Stories' largest paint drops from 2.1 s to 1.6 s on a throttled connection.
+
+- Build the Docker image's TypeScript check, Vite bundle and video bundle on Node instead of Bun's node shim, cutting each step's memory peak from 1–1.6 GB to about 0.6–0.7 GB so deploys fit beside other services on a small VPS.
+
 - Simplify navigation to four destinations. Home opens on a monthly artist timeline with month details, month-scoped entity details and Play as story. Favorites holds Top lists, On repeat (with the soundtrack video) and Weekly favorites. Explore holds Habits, the exploration tools and Stories. Your data holds Activity, the archive tools and the Coverage calendar. Add a visible Period picker with Last 12 months and a collapsible More filters panel. Old links open their new location. Home starts without loading Stories or the dashboard report, and its startup JavaScript stays within Overview's.
 
 - Apply the approved poster theme consistently across Stories, every Explore tool, Insights, Activity, archive management, entity dialogs and sign-in. Share compact controls, flat cards, framed artwork, metric bands and table headers; keep chart identities stable with theme-aware contrast and fix the narrow Rediscovery header.

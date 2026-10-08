@@ -315,6 +315,14 @@ export function favoriteTimelines(
       }
       timeline.moments = moments.slice(-60);
     }
+    // Shares display to 0.1%; full-precision floats tripled this payload. Round
+    // only after moments, which compare exact shares.
+    for (const timeline of timelines)
+      for (const window of timeline.windows)
+        for (const rank of window.ranks) {
+          rank.share = Math.round(rank.share * 10000) / 10000;
+          rank.time_share = Math.round(rank.time_share * 10000) / 10000;
+        }
     return timelines;
   });
 }

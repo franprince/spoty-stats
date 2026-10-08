@@ -8,6 +8,7 @@ import { identityColor } from '../motion/identityColor';
 import { useStoryPlayback } from '../motion/useStoryPlayback';
 import { StoryControls } from '../motion/StoryControls';
 import { EntityDetails } from '../EntityDetails';
+import { responsiveImage } from '../spotify-image';
 import './favorites-stage.css';
 
 export function Favorites({
@@ -541,6 +542,7 @@ function FavoriteCover({ media, name }: { media?: StoryMedia; name: string }) {
       {image && failed !== image ? (
         <img
           src={image}
+          {...responsiveImage(image)}
           alt={
             media?.artwork_kind === 'album'
               ? `${name} album cover`

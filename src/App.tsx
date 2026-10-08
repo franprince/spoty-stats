@@ -11,6 +11,8 @@ import { PeriodPicker } from './components/filters/PeriodPicker';
 import { MoreFilters } from './components/filters/MoreFilters';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
+import type { HomeTimeline } from './shared/home-timeline';
+import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
   locationSearch,
@@ -121,6 +123,21 @@ export default function App() {
     },
     retryDelay: 5000,
   });
+  const authenticated = !!session.data?.authenticated;
+  useEffect(() => {
+    if (!authenticated || !customValid) return;
+    // Start the page's data alongside its lazy chunks instead of after them.
+    if (tab === 'home')
+      void client.prefetchQuery({
+        queryKey: ['home-timeline', query],
+        queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
+      });
+    if (tab === 'explore' && section === 'stories')
+      void client.prefetchQuery({
+        queryKey: ['listening-stories', query],
+        queryFn: () => api<ListeningStories>('/api/listening-stories?' + query),
+      });
+  }, [authenticated, client, customValid, query, section, tab]);
   const recoveringReport =
     report.isFetching &&
     report.failureReason instanceof ApiError &&

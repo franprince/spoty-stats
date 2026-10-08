@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Disc3, UserRound } from 'lucide-react';
 import type { CatalogItem } from '../shared/types';
+import { responsiveImage } from './spotify-image';
 
 export function Artwork({
   item,
@@ -40,6 +41,7 @@ export function Artwork({
   const content = (
     <img
       src={image}
+      {...responsiveImage(image)}
       alt={
         artist
           ? `${name} artist image`

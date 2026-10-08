@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Disc3 } from 'lucide-react';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { identityColor } from '../motion/identityColor';
+import { responsiveImage } from '../spotify-image';
 
 export function StoryArtwork({
   media,
@@ -26,6 +27,7 @@ export function StoryArtwork({
       {source && failed !== source ? (
         <img
           src={source}
+          {...responsiveImage(source)}
           alt={`${name} · ${media?.artwork_kind === 'artist' ? 'artist portrait' : 'cover artwork'}`}
           loading="lazy"
           referrerPolicy="no-referrer"

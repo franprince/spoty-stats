@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Page Import history 20 entries at a time with Previous and Next. The archive panel no longer downloads every import (one per Spotify sync) on each 30-second refresh; the new `/api/imports` endpoint serves one page.
+
 - Load album and artist images at the size they are shown (Spotify's 64–320px copies instead of 640px), cutting Home's transfer from 2.8 MB to 0.3 MB and Favorites' from 1.6 MB to 0.6 MB. Round favorite shares to four decimals (Stories data 1.46 → 1.08 MB gzipped) and start Home and Stories data alongside their page code. Stories' largest paint drops from 2.1 s to 1.6 s on a throttled connection.
 
 - Build the Docker image's TypeScript check, Vite bundle and video bundle on Node instead of Bun's node shim, cutting each step's memory peak from 1–1.6 GB to about 0.6–0.7 GB so deploys fit beside other services on a small VPS.

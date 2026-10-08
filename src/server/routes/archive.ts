@@ -15,15 +15,34 @@ export async function routeArchive(
   if (path === '/api/archive' && req.method === 'GET')
     return json({
       coverage: getCoverage(db),
-      imports: db
-        .query('SELECT * FROM imports ORDER BY imported_at DESC,id DESC')
-        .all(),
       spotify_attempts: db
         .query('SELECT * FROM spotify_sync_attempts ORDER BY id DESC LIMIT 20')
         .all(),
       spotify: spotify.status(),
       catalog: catalogStats(db),
     });
+  if (path === '/api/imports' && req.method === 'GET') {
+    const offset = Number(url.searchParams.get('offset') || 0);
+    const limit = Number(url.searchParams.get('limit') || 20);
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 100
+    )
+      throw new Error('Invalid pagination.');
+    return json({
+      total: (
+        db.query('SELECT COUNT(*) AS n FROM imports').get() as { n: number }
+      ).n,
+      imports: db
+        .query(
+          'SELECT * FROM imports ORDER BY imported_at DESC,id DESC LIMIT ? OFFSET ?',
+        )
+        .all(limit, offset),
+    });
+  }
   if (path === '/api/import' && req.method === 'POST') {
     const body = (await req.json()) as { name?: unknown; data?: unknown };
     if (typeof body.name !== 'string')

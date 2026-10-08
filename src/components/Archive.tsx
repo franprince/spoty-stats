@@ -44,7 +44,7 @@ export function Archive({
               reviewQuery={reviewQuery}
             />
           )}
-          <ImportHistory imports={data?.imports} />
+          <ImportHistory />
         </section>
       )}
       {section === 'library' && (

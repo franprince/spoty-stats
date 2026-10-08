@@ -1,5 +1,17 @@
 import type { Coverage } from '../../shared/types';
 
+export interface ImportPage {
+  total: number;
+  imports: {
+    id: string;
+    name: string;
+    source: string;
+    imported_at: string;
+    records: number;
+    rejected: number;
+  }[];
+}
+
 export interface ArchiveData {
   catalog?: { entities: { kind: string; count: number; images: number }[] };
   coverage: Coverage;
@@ -11,14 +23,6 @@ export interface ArchiveData {
     received: number;
     inserted: number;
     error: string | null;
-  }[];
-  imports: {
-    id: string;
-    name: string;
-    source: string;
-    imported_at: string;
-    records: number;
-    rejected: number;
   }[];
   spotify: {
     configured: boolean;

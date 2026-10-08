@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Archive } from '../../src/components/Archive';
@@ -29,7 +30,6 @@ const coverage = {
 };
 const archive = {
   coverage,
-  imports: [],
   spotify_attempts: [],
   spotify: {
     configured: false,
@@ -77,11 +77,13 @@ function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
         ? { authenticated: true, password_required: false }
         : input === '/api/import-jobs'
           ? { jobs: [] }
-          : input.startsWith('/api/report')
-            ? report
-            : input.startsWith('/api/home-timeline')
-              ? emptyTimeline
-              : archive);
+          : input.startsWith('/api/imports')
+            ? { total: 0, imports: [] }
+            : input.startsWith('/api/report')
+              ? report
+              : input.startsWith('/api/home-timeline')
+                ? emptyTimeline
+                : archive);
     return new Response(JSON.stringify(value), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -110,6 +112,40 @@ describe('offline app', () => {
         ),
       ).toBe(true),
     );
+  });
+  it('pages through import history', async () => {
+    const imports = Array.from({ length: 45 }, (_, i) => ({
+      id: `import-${i}`,
+      name: `file-${i}.json`,
+      source: 'file',
+      imported_at: '2026-09-26T12:00:00Z',
+      records: 1,
+      rejected: 0,
+    }));
+    const fetcher = mockApi((url) => {
+      if (!url.startsWith('/api/imports')) return undefined;
+      const params = new URLSearchParams(url.split('?')[1]);
+      const offset = Number(params.get('offset')),
+        limit = Number(params.get('limit'));
+      return { total: 45, imports: imports.slice(offset, offset + limit) };
+    });
+    const user = userEvent.setup();
+    mount(<Archive section="import" />);
+    expect(await screen.findByText('1–20 of 45')).toBeInTheDocument();
+    expect(screen.getByText('file-0.json')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('21–40 of 45')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('41–45 of 45')).toBeInTheDocument();
+    expect(await screen.findByText('file-44.json')).toBeInTheDocument();
+    expect(screen.queryByText('file-0.json')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(
+      fetcher.mock.calls.some(
+        ([url]) => url === '/api/imports?offset=40&limit=20',
+      ),
+    ).toBe(true);
   });
   it('shows empty Spotify polls separately from import history', async () => {
     const withAttempts = {

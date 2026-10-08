@@ -1,0 +1,51 @@
+import { afterEach, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { spotifySrcSet } from '../../src/components/spotify-image';
+import { Artwork } from '../../src/components/Artwork';
+import { StoryArtwork } from '../../src/components/listening-stories/StoryArtwork';
+
+afterEach(cleanup);
+
+const album =
+  'https://i.scdn.co/image/ab67616d0000b2737b9e5a9d697bcb8bf86a83b4';
+const artist =
+  'https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a';
+
+it('offers the smaller sizes Spotify serves for album and artist images', () => {
+  expect(spotifySrcSet(album)).toBe(
+    'https://i.scdn.co/image/ab67616d000048517b9e5a9d697bcb8bf86a83b4 64w, ' +
+      'https://i.scdn.co/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4 300w, ' +
+      `${album} 640w`,
+  );
+  expect(spotifySrcSet(artist)).toBe(
+    'https://i.scdn.co/image/ab6761610000f178e431fb8ba17cdee73e4ce08a 160w, ' +
+      'https://i.scdn.co/image/ab67616100005174e431fb8ba17cdee73e4ce08a 320w, ' +
+      `${artist} 640w`,
+  );
+});
+
+it('leaves other images alone', () => {
+  for (const url of [
+    'https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d',
+    'https://example.com/cover.jpg',
+    'https://i.scdn.co/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4',
+  ])
+    expect(spotifySrcSet(url)).toBeUndefined();
+});
+
+it('lets catalog and story artwork pick a size from their rendered width', () => {
+  render(
+    <>
+      <Artwork name="Ten" fallbackImage={album} linked={false} />
+      <StoryArtwork name="Pearl Jam" image={artist} />
+    </>,
+  );
+  const cover = screen.getByAltText('Ten representative cover artwork');
+  expect(cover).toHaveAttribute('src', album);
+  expect(cover).toHaveAttribute('srcset', spotifySrcSet(album));
+  expect(cover).toHaveAttribute('sizes', 'auto, 120px');
+  const portrait = screen.getByAltText(/^Pearl Jam/);
+  expect(portrait).toHaveAttribute('srcset', spotifySrcSet(artist));
+  expect(portrait).toHaveAttribute('sizes', 'auto, 120px');
+});

@@ -1,0 +1,252 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ListeningContext } from '../../src/components/explore/ListeningContext';
+import type { Ranking } from '../../src/shared/types';
+import type {
+  ContextStarts,
+  StartEntity,
+} from '../../src/shared/explore-context';
+
+vi.mock('../../src/components/EntityDetails', () => ({
+  EntityDetails: ({
+    kind,
+    item,
+    query,
+    timezone,
+  }: {
+    kind: string;
+    item: Ranking;
+    query: string;
+    timezone: string;
+  }) => (
+    <div role="dialog" aria-label={item.name}>
+      {kind} · {item.key} · {query} · {timezone}
+    </div>
+  ),
+}));
+
+const query =
+  'timezone=Europe%2FMadrid&range=all&content=music&minimum_ms=0&anchor=latest';
+const entity = (
+  key: string,
+  name: string,
+  artist: string,
+  counts: Partial<StartEntity>,
+): StartEntity => ({
+  key,
+  name,
+  artist,
+  uri: null,
+  starts: 0,
+  chosen: 0,
+  continued: 0,
+  skipped: 0,
+  other: 0,
+  ...counts,
+});
+const fields = {
+  eligible: 1500,
+  fields: {
+    platform: { supplied: 1400, values: [{ name: 'Linux', count: 1400 }] },
+  },
+};
+const starts: ContextStarts = {
+  selection: 2000,
+  eligible: 1500,
+  supplied: 1000,
+  split: { chosen: 250, continued: 600, skipped: 100, other: 50 },
+  reasons: [
+    { name: 'trackdone', kind: 'continued', count: 600 },
+    { name: 'clickrow', kind: 'chosen', count: 250 },
+    { name: 'fwdbtn', kind: 'skipped', count: 100 },
+    { name: 'brand-new-reason', kind: 'other', count: 50 },
+  ],
+  reasons_more: { values: 0, events: 0 },
+  minimum: { songs: 5, artists: 20 },
+  songs: {
+    tracked: 40,
+    qualifying: 12,
+    chosen: [
+      entity('spotify:track:picked', 'Picked song', 'Alpha', {
+        starts: 20,
+        chosen: 12,
+        continued: 8,
+      }),
+    ],
+    continued: [
+      entity('spotify:track:arrives', 'Arriving song', 'Beta', {
+        starts: 10,
+        chosen: 1,
+        continued: 9,
+      }),
+    ],
+  },
+  artists: {
+    tracked: 9,
+    qualifying: 1,
+    chosen: [
+      entity('artist-group:1', 'My artist', 'My artist', {
+        starts: 40,
+        chosen: 10,
+        continued: 30,
+      }),
+    ],
+    continued: [],
+  },
+};
+
+function mount(responses: Record<string, unknown>) {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      requests.push(input);
+      const view = new URL(input, 'http://local').searchParams.get('view');
+      return new Response(JSON.stringify(responses[view ?? 'details']), {
+        status: 200,
+      });
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ListeningContext active query={query} />
+    </QueryClientProvider>,
+  );
+  return requests;
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('keeps recorded details as the first view and loads start reasons only when opened', async () => {
+  const user = userEvent.setup();
+  const requests = mount({ details: fields, starts });
+  expect(
+    await screen.findByText('1,500 extended-export events'),
+  ).toBeInTheDocument();
+  const views = screen.getByRole('group', { name: 'Listening context views' });
+  expect(
+    within(views).getByRole('button', { name: 'Recorded details' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).not.toContain('view=');
+
+  await user.click(
+    within(views).getByRole('button', { name: 'How plays started' }),
+  );
+  expect(
+    await screen.findByRole('heading', {
+      name: 'Songs you choose vs. songs that just play',
+    }),
+  ).toBeInTheDocument();
+  expect(requests[1]).toContain('view=starts');
+  expect(requests[1]).toContain('timezone=Europe%2FMadrid');
+  // Every share names its denominator.
+  expect(
+    screen.getByText('1,000 of 1,500 extended-export music events'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /500 more counted music events come from sources that do not record it/,
+    ),
+  ).toBeInTheDocument();
+  const split = screen.getByRole('list', {
+    name: 'How plays started in this selection',
+  });
+  expect(within(split).getByText('250 · 25.0%')).toBeInTheDocument();
+  expect(within(split).getByText('600 · 60.0%')).toBeInTheDocument();
+  expect(
+    within(split).getByRole('img', {
+      name: 'Skipped to: 100 of 1,000 events with a start reason',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Shares are of the 1,000 events that supplied a start reason.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/12 of 40 songs with a recorded start reason reach/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/1 of 9 artists with a recorded start reason reaches/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('12 of 20 starts chosen · 60.0%'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('9 of 10 starts continued · 90.0%'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'No artist with at least 20 events with a start reason mostly followed the previous track.',
+    ),
+  ).toBeInTheDocument();
+  // Unexpected values stay visible as evidence, counted as Other.
+  const evidence = screen.getByRole('table', {
+    name: 'Raw start reasons in this selection and how each is counted',
+  });
+  const unexpected = within(evidence)
+    .getByText('brand-new-reason')
+    .closest('tr')!;
+  expect(within(unexpected).getByText('Other')).toBeInTheDocument();
+  expect(within(unexpected).getByText('50')).toBeInTheDocument();
+});
+
+it('opens song and artist details from the start-reason lists with the dashboard filters', async () => {
+  const user = userEvent.setup();
+  mount({ details: fields, starts });
+  await user.click(
+    await screen.findByRole('button', { name: 'How plays started' }),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Picked song' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'Picked song' }),
+  ).toHaveTextContent(
+    `track · spotify:track:picked · ${query} · Europe/Madrid`,
+  );
+  await user.click(screen.getByRole('button', { name: 'My artist' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'My artist' }),
+  ).toHaveTextContent('artist · artist-group:1');
+});
+
+it('explains an archive without extended rows instead of showing zero shares', async () => {
+  const user = userEvent.setup();
+  mount({
+    details: { eligible: 0, fields: {} },
+    starts: {
+      ...starts,
+      selection: 30,
+      eligible: 0,
+      supplied: 0,
+      split: { chosen: 0, continued: 0, skipped: 0, other: 0 },
+      reasons: [],
+      songs: { tracked: 0, qualifying: 0, chosen: [], continued: [] },
+      artists: { tracked: 0, qualifying: 0, chosen: [], continued: [] },
+    },
+  });
+  await user.click(
+    await screen.findByRole('button', { name: 'How plays started' }),
+  );
+  expect(
+    await screen.findByText(
+      /No extended-export music events in this selection\. Only extended streaming-history exports record how a play started/,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/30 more counted music events come from sources/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('list', { name: 'How plays started in this selection' }),
+  ).not.toBeInTheDocument();
+});

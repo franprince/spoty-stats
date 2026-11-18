@@ -7,8 +7,7 @@ import { hours, number } from '../../api';
 import { StoryArtwork } from '../listening-stories/StoryArtwork';
 import { monthName } from './format';
 import { monthQuery } from './month-query';
-import { MonthNames } from './MonthNames';
-import type { TimelineNames } from './timeline-names';
+import type { TimelineNames } from './names-types';
 
 const EntityDetails = lazy(() =>
   import('../EntityDetails').then((module) => ({
@@ -50,8 +49,8 @@ export function MonthDetail({
   period: { from: string | null; to: string | null };
   timezone: string;
   onPlayStory: (month: string) => void;
-  /** Life chapters and era names, when they have loaded. */
-  names?: TimelineNames;
+  /** Life chapters and era names, once they have loaded. */
+  names?: TimelineNames | null;
   onOpenChapters?: () => void;
 }) {
   const headingId = useId();
@@ -96,7 +95,7 @@ export function MonthDetail({
           </p>
           {note && <p className="home-note">{note}</p>}
           {names && (
-            <MonthNames
+            <names.Detail
               month={month.month}
               names={names}
               onOpenChapters={onOpenChapters}

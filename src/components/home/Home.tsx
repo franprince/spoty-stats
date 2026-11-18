@@ -39,8 +39,8 @@ function HomeView({
   });
   const [picked, setPicked] = useState<string | null>(null);
   const data = timeline.data;
-  // Life chapters and era names: their own small requests, after the timeline.
-  const names = useTimelineNames(!!data);
+  // Life chapters and era names: their own chunk and requests, after the timeline.
+  const { names, loader } = useTimelineNames(!!data);
   const listened = data?.months.filter((m) => m.events > 0) ?? [];
   const selected =
     listened.find((m) => m.month === picked) ?? listened[listened.length - 1];
@@ -68,6 +68,7 @@ function HomeView({
           )}
         </div>
       )}
+      {loader}
       {data && selected && (
         <>
           {data.truncated && (
@@ -80,7 +81,7 @@ function HomeView({
             media={data.media}
             selected={selected.month}
             onSelect={setPicked}
-            chapters={names.chapters}
+            names={names}
           />
           <MonthDetail
             key={selected.month}

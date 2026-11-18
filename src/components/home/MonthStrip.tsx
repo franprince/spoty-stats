@@ -3,27 +3,21 @@ import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { StoryArtwork } from '../listening-stories/StoryArtwork';
 import { date, pct, shortMonth, tileLabel } from './format';
-import { TileChapters, YearChapters } from './ChapterMarks';
-import {
-  chapterLabel,
-  chaptersInMonth,
-  chaptersInMonths,
-  type HomeChapter,
-} from './timeline-names';
+import type { TimelineNames } from './names-types';
 
 export function MonthStrip({
   months,
   media,
   selected,
   onSelect,
-  chapters = [],
+  names,
 }: {
   months: HomeMonth[];
   media: Record<string, StoryMedia>;
   selected: string | null;
   onSelect: (month: string) => void;
-  /** Life chapters, when they have loaded. The strip works without them. */
-  chapters?: HomeChapter[];
+  /** Life chapters, once they have loaded. The strip works without them. */
+  names?: TimelineNames | null;
 }) {
   const tiles = useRef(new Map<string, HTMLButtonElement>());
   const listened = months.filter((m) => m.events > 0).map((m) => m.month);
@@ -57,17 +51,16 @@ export function MonthStrip({
             aria-labelledby={`home-year-${year}`}
           >
             <h2 id={`home-year-${year}`}>{year}</h2>
-            <YearChapters
-              year={year}
-              chapters={chaptersInMonths(
-                chapters,
-                rows.map((m) => m.month),
-              )}
-            />
+            {names && (
+              <names.Year
+                names={names}
+                year={year}
+                months={rows.map((m) => m.month)}
+              />
+            )}
             <div className="home-year-row">
               {rows.map((m, index) => {
                 const lead = m.leaders[0];
-                const covering = chaptersInMonth(chapters, m.month);
                 const state = !m.events
                   ? 'gap'
                   : m.partial
@@ -89,7 +82,7 @@ export function MonthStrip({
                         ? { gridColumnStart: Number(m.month.slice(5)) }
                         : undefined
                     }
-                    aria-label={tileLabel(m) + chapterLabel(covering)}
+                    aria-label={tileLabel(m) + (names?.label(m.month) ?? '')}
                     aria-pressed={m.month === selected}
                     disabled={!m.events}
                     tabIndex={m.month === selected ? 0 : -1}
@@ -112,7 +105,7 @@ export function MonthStrip({
                     <span className="home-tile-share" aria-hidden="true">
                       {m.events ? (lead ? pct(lead.share) : '?') : '–'}
                     </span>
-                    <TileChapters chapters={covering} />
+                    {names && <names.Tile names={names} month={m.month} />}
                   </button>
                 );
               })}

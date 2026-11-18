@@ -2,11 +2,8 @@ import type { MouseEvent } from 'react';
 import { locationSearch } from '../../navigation';
 import { ChapterMark } from './ChapterMarks';
 import { monthName } from './format';
-import {
-  chapterRange,
-  chaptersInMonth,
-  type TimelineNames,
-} from './timeline-names';
+import { chapterRange, chaptersInMonth } from './names-data';
+import type { NamesData } from './names-types';
 
 /**
  * The owner's names for one month: its era name and the life chapters that
@@ -18,7 +15,7 @@ export function MonthNames({
   onOpenChapters,
 }: {
   month: string;
-  names: TimelineNames;
+  names: NamesData;
   onOpenChapters?: () => void;
 }) {
   const chapters = chaptersInMonth(names.chapters, month);

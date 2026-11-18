@@ -10,7 +10,7 @@ import {
   chaptersInMonth,
   eraNames,
   homeChapters,
-} from '../../src/components/home/timeline-names';
+} from '../../src/components/home/names-data';
 import type { LifeChapter } from '../../src/shared/explore';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { EraName } from '../../src/shared/listening-stories';

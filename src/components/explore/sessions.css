@@ -191,6 +191,66 @@ html .explore-sessions .session-hour-highlight > strong span {
   line-height: 1.5;
 }
 
+.explore-album-runs .session-summary {
+  grid-template-columns: minmax(0, 320px);
+}
+.album-run-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.album-run-grid li {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--poster-radius-card, 15px);
+  background: var(--surface);
+}
+.album-run-grid li > .artwork {
+  width: 64px;
+  height: 64px;
+  flex-basis: 64px;
+}
+.album-run-grid li > .artwork img {
+  object-fit: cover;
+}
+.album-run-grid li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.album-run-grid h4 {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.album-run-grid .name-button {
+  min-height: 24px;
+  font-weight: 700;
+}
+.album-run-grid p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.album-run-grid p strong {
+  color: var(--text);
+}
+.album-run-grid small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.album-run-years {
+  max-width: 620px;
+  margin: 0;
+}
+
 .session-method {
   padding-top: 14px;
   border-top: 1px solid var(--line);

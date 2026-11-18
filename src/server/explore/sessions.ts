@@ -8,6 +8,7 @@ import type {
 } from '../../shared/explore';
 import { normalize } from '../importer';
 import type { Analytics } from './shared';
+import { summarizeAlbumRuns } from './album-runs';
 
 export type ExploreData = ReturnType<Analytics['exploreData']>;
 
@@ -221,5 +222,8 @@ export function sessions(
 ): ExploreSessions {
   const data = analytics.exploreData(filters);
   const { sessions: groups, tied } = estimatedSessions(data);
-  return { sessions: summarizeSessions(data, groups, tied) };
+  return {
+    sessions: summarizeSessions(data, groups, tied),
+    album_runs: summarizeAlbumRuns(data, groups),
+  };
 }

@@ -135,6 +135,32 @@ export interface SessionSummary {
     tracks: SessionOpener[];
   };
 }
+export interface AlbumRunAlbum {
+  /** Entity-details album identity: one credited artist and album name. */
+  key: string;
+  name: string;
+  /** Credited artist text; `artist_name` is the name after artist grouping. */
+  artist: string;
+  artist_name: string;
+  runs: number;
+  /** Different track identities in this album's longest run. */
+  longest_run_tracks: number;
+  /** Local day the latest run started. */
+  last_day: string;
+  catalog?: CatalogItem | null;
+  album_artwork?: import('./types').AlbumArtwork | null;
+}
+export interface AlbumRunSummary {
+  minimum_tracks: number;
+  /** Counted music events, and those with a recorded album name. */
+  music_events: number;
+  album_events: number;
+  runs: number;
+  albums: number;
+  top: AlbumRunAlbum[];
+  years: { year: string; runs: number; album_events: number }[];
+}
 export interface ExploreSessions {
   sessions: SessionSummary;
+  album_runs: AlbumRunSummary;
 }

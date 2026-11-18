@@ -16,6 +16,7 @@ import type {
   SessionSummary,
 } from '../../shared/explore';
 import { QueryFeedback } from '../QueryFeedback';
+import { AlbumRuns } from './AlbumRuns';
 import { sentence } from './format';
 import './habits.css';
 import './sessions.css';
@@ -114,6 +115,13 @@ export function Sessions({
           />
         )}
       </section>
+      {sessions.data && (
+        <AlbumRuns
+          data={sessions.data.album_runs}
+          gapMinutes={sessions.data.sessions.gap_minutes}
+          name={name}
+        />
+      )}
       {selected && (
         <Suspense fallback={null}>
           <EntityDetails

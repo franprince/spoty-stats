@@ -1,0 +1,186 @@
+import type { Observation, Ranking } from '../../shared/types';
+import {
+  isRankingKind,
+  rankingPageLimit,
+  rankingSearchLimit,
+  type RankedItem,
+  type RankingKind,
+  type RankingPage,
+} from '../../shared/rankings';
+import { normalize } from '../importer';
+import type { artistResolver } from '../artists';
+import type { calendar } from './calendar';
+
+/** Every ranked entry of one selection, best first. */
+export type RankedSelection = Record<RankingKind, Ranking[]>;
+
+export interface RankingRequest {
+  kind: RankingKind;
+  offset: number;
+  limit: number;
+  /** Normalized like the history search; empty means no search. */
+  search: string;
+}
+
+/** Validate and canonicalize the ranking parameters of a request. */
+export function parseRankingRequest(params: URLSearchParams): RankingRequest {
+  const kind = params.get('kind') || '';
+  if (!isRankingKind(kind)) throw new Error('Invalid ranking kind.');
+  const offset = Number(params.get('offset') || 0);
+  const limit = Number(params.get('limit') || 50);
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > rankingPageLimit
+  )
+    throw new Error('Invalid pagination.');
+  const search = params.get('search') || '';
+  if (search.length > rankingSearchLimit)
+    throw new Error('Ranking search is too long.');
+  return { kind, offset, limit, search: normalize(search) };
+}
+
+/**
+ * Events first, then measured time, then key: a total order, so ties never
+ * move. Track-length estimates never affect the order.
+ */
+const byEvents = (a: Ranking, b: Ranking) =>
+  b.count - a.count ||
+  b.measured_ms - a.measured_ms ||
+  a.key.localeCompare(b.key);
+
+/** Count every track, artist and album of a selection once, in ranking order. */
+export function rankSelection({
+  rows,
+  contentRows,
+  local,
+  keyForTrack,
+  resolveArtist,
+}: {
+  rows: Observation[];
+  contentRows: Observation[];
+  local: ReturnType<typeof calendar>;
+  keyForTrack: (row: Observation) => string;
+  resolveArtist: ReturnType<typeof artistResolver>;
+}): RankedSelection {
+  const tracks = new Map<string, Ranking>();
+  const artists = new Map<string, Ranking>();
+  const albums = new Map<string, Ranking>();
+  // An artist's first recorded day ignores the date range and minimum duration.
+  const firstArtist = new Map<string, string>();
+  for (const row of contentRows) {
+    const artist = resolveArtist(row).key;
+    if (!firstArtist.has(artist))
+      firstArtist.set(artist, local(row.occurred_at).day);
+  }
+  const rank = (
+    map: Map<string, Ranking>,
+    key: string,
+    name: string,
+    row: Observation,
+    day: string,
+  ) => {
+    const item = map.get(key) || {
+      key,
+      name,
+      artist: row.artist,
+      uri: key.startsWith('spotify:track:') ? key : row.uri,
+      count: 0,
+      measured_ms: 0,
+      measured_events: 0,
+      estimated_ms: 0,
+      estimated_events: 0,
+      first_observed: day,
+    };
+    item.count++;
+    item.measured_ms += row.ms_played ?? 0;
+    item.measured_events += Number(row.ms_played !== null);
+    // The report summary's rule: an unmeasured event with a known track length
+    // contributes that length as an estimate, kept apart from measured time.
+    if (row.ms_played === null && row.track_duration_ms !== null) {
+      item.estimated_ms! += row.track_duration_ms;
+      item.estimated_events!++;
+    }
+    map.set(key, item);
+    return item;
+  };
+  for (const row of rows) {
+    const { day } = local(row.occurred_at);
+    rank(tracks, keyForTrack(row), row.title, row, day);
+    const artist = resolveArtist(row);
+    const artistRank = rank(
+      artists,
+      artist.key,
+      artist.name,
+      row,
+      firstArtist.get(artist.key) || day,
+    );
+    artistRank.artist = artist.name;
+    artistRank.music_artist =
+      (artistRank.music_artist ?? true) && row.content_type === 'music';
+    // Records without an album name are never ranked as an album.
+    if (row.album)
+      rank(
+        albums,
+        `${normalize(row.artist)}:${normalize(row.album)}`,
+        row.album,
+        row,
+        day,
+      );
+  }
+  const sorted = (map: Map<string, Ranking>) =>
+    [...map.values()].sort(byEvents);
+  return {
+    tracks: sorted(tracks),
+    artists: sorted(artists),
+    albums: sorted(albums),
+  };
+}
+
+/** Text a ranking search matches: the name, the credited artist and group members. */
+export function rankingSearchText(
+  kind: RankingKind,
+  item: Ranking,
+  groupMembers: Map<string, string[]>,
+) {
+  const members =
+    kind === 'artists' && item.music_artist
+      ? (groupMembers.get(item.key) ?? [])
+      : [];
+  return normalize([item.name, item.artist, ...members].join(' '));
+}
+
+/** One page of a ranked list. A search narrows the list without renumbering it. */
+export function pageRanking(
+  items: Ranking[],
+  searchText: () => string[],
+  { kind, offset, limit, search }: RankingRequest,
+): RankingPage {
+  const ranked = (index: number): RankedItem => ({
+    ...items[index],
+    rank: index + 1,
+  });
+  if (!search)
+    return {
+      kind,
+      total: items.length,
+      offset,
+      limit,
+      items: items
+        .slice(offset, offset + limit)
+        .map((_, index) => ranked(offset + index)),
+    };
+  const text = searchText();
+  const matches: number[] = [];
+  for (let index = 0; index < items.length; index++)
+    if (text[index].includes(search)) matches.push(index);
+  return {
+    kind,
+    total: matches.length,
+    offset,
+    limit,
+    items: matches.slice(offset, offset + limit).map(ranked),
+  };
+}

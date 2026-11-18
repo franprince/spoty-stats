@@ -1,6 +1,7 @@
 import { includeReportInsights } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
+import { parseRankingRequest } from '../analytics/rankings';
 import { normalize } from '../importer';
 import { rollingRanges } from '../../shared/types';
 
@@ -15,6 +16,7 @@ export const analyticalPaths = [
   '/api/explore/coverage',
   '/api/explore/journeys',
   '/api/explore/context',
+  '/api/rankings',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {
@@ -88,6 +90,11 @@ export function calculationFor(url: URL): Calculation | null {
     params.set('limit', String(limit));
     params.set('search', normalize(url.searchParams.get('search') || ''));
   }
+  if (kind === '/api/rankings')
+    for (const [key, value] of Object.entries(
+      parseRankingRequest(url.searchParams),
+    ))
+      params.set(key, String(value));
   if (kind === '/api/explore/compare') {
     for (const prefix of ['earlier', 'later']) {
       const from = url.searchParams.get(prefix + '_from') || '';

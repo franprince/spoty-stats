@@ -4,7 +4,9 @@ import { parseFilters, type createAnalytics } from '../analytics';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
+import { parseRankingRequest } from '../analytics/rankings';
 import { json } from './response';
+import { rankingDecorators } from './ranking-decoration';
 
 type Services = {
   analytics: ReturnType<typeof createAnalytics>;
@@ -21,6 +23,12 @@ export function routeReports(
 ): Response | null {
   const { analytics, catalog, artists, trackGroups, decorateGroup } = services;
   const path = url.pathname;
+  const decorate = rankingDecorators(catalog, artists);
+  if (path === '/api/rankings' && req.method === 'GET') {
+    const request = parseRankingRequest(url.searchParams);
+    const page = analytics.rankings(parseFilters(url.searchParams), request);
+    return json({ ...page, items: decorate[request.kind](page.items) });
+  }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const report = includeReportInsights(url.searchParams)
@@ -28,24 +36,9 @@ export function routeReports(
       : analytics.dashboard(filters);
     return json({
       ...report,
-      tracks: catalog.decorate('track', report.tracks),
-      artists: report.artists.map((item) => ({
-        ...item,
-        artist_names:
-          item.music_artist && artists.has(item.key)
-            ? (() => {
-                const config = artists.configuration(item.key);
-                return config.group
-                  ? config.members.map((member) => member.name)
-                  : undefined;
-              })()
-            : undefined,
-        catalog:
-          item.music_artist && artists.has(item.key)
-            ? artists.find(item.key)
-            : catalog.find('artist', item.name, item.artist),
-      })),
-      albums: catalog.decorate('album', report.albums),
+      tracks: decorate.tracks(report.tracks),
+      artists: decorate.artists(report.artists),
+      albums: decorate.albums(report.albums),
       weekly: report.weekly.map((week) => {
         if (!week.music) return week;
         const track = catalog.find('track', week.title, week.artist, week.key);

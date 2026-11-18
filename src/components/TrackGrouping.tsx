@@ -338,7 +338,6 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </article>
             ))}
           </div>
-
         </>
       )}
     </section>

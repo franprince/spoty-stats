@@ -17,6 +17,7 @@ it.each([
   ['?tab=activity', 'data', 'activity'],
   ['?tab=data', 'data', 'import'],
   ['?tab=explore&section=journeys', 'explore', 'journeys'],
+  ['?tab=explore&section=sessions', 'explore', 'sessions'],
   ['?tab=explore&section=bogus', 'explore', 'compare'],
 ])('%s resolves to %s/%s', (search, tab, section) => {
   expect(parseLocation(search)).toMatchObject({ tab, section });

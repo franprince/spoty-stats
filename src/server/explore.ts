@@ -9,6 +9,7 @@ import { createContext } from './explore/context';
 import { createContextIndex } from './explore/context-index';
 import { createContextStarts } from './explore/context-starts';
 import { createContextPlaces } from './explore/context-places';
+import { sessions } from './explore/sessions';
 
 export function createExplore(db: Database, analytics: Analytics) {
   // One bounded index serves every Listening context view.
@@ -29,5 +30,6 @@ export function createExplore(db: Database, analytics: Analytics) {
     rediscovery: (filters: Filters) => rediscovery(analytics, filters),
     coverage: (timezone: string, year: number) =>
       coverage(analytics, timezone, year),
+    sessions: (filters: Filters) => sessions(analytics, filters),
   };
 }

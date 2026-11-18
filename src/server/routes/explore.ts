@@ -87,6 +87,20 @@ export function routeExploreReports(
           : explore.context(filters),
     );
   }
+  if (path === '/api/explore/sessions' && req.method === 'GET') {
+    const result = explore.sessions(parseFilters(url.searchParams));
+    return json({
+      ...result,
+      album_runs: {
+        ...result.album_runs,
+        top: result.album_runs.top.map((item) => ({
+          ...item,
+          album_artwork: catalog.albumArtwork(item.name, item.artist),
+          catalog: catalog.find('album', item.name, item.artist),
+        })),
+      },
+    });
+  }
   return null;
 }
 

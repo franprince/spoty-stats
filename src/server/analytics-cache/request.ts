@@ -21,6 +21,7 @@ export const analyticalPaths = [
   '/api/rankings',
   '/api/on-this-day',
   '/api/milestones',
+  '/api/explore/sessions',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {

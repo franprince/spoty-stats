@@ -19,6 +19,7 @@ export const analyticsQueryNames = [
   'explore-coverage',
   'explore-journeys',
   'explore-context',
+  'explore-sessions',
   'listening-stories',
   'home-timeline',
   'rankings',

@@ -9,6 +9,7 @@ export const dependentAnalyticsKeys = [
   'explore-coverage',
   'explore-journeys',
   'explore-context',
+  'explore-sessions',
   'listening-stories',
   'home-timeline',
   'rankings',

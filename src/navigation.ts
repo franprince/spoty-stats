@@ -5,6 +5,7 @@ import {
   Database,
   Disc3,
   FolderInput,
+  Headphones,
   History,
   House,
   KeyRound,
@@ -113,6 +114,12 @@ export const navigation: {
         label: 'Listening context',
         hint: 'Read the details',
         icon: Compass,
+      },
+      {
+        id: 'sessions',
+        label: 'Sessions',
+        hint: 'Sittings and album runs',
+        icon: Headphones,
       },
       {
         id: 'stories',

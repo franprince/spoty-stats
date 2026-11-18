@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useState } from 'react';
-import { Play } from 'lucide-react';
+import { Download, Play } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind, Ranking } from '../../shared/types';
@@ -12,6 +12,11 @@ const EntityDetails = lazy(() =>
   import('../EntityDetails').then((module) => ({
     default: module.EntityDetails,
   })),
+);
+
+// The share card and its PNG exporter load only when the card is asked for.
+const MonthCard = lazy(() =>
+  import('./MonthCard').then((module) => ({ default: module.MonthCard })),
 );
 
 type Entity = {
@@ -43,6 +48,8 @@ export function MonthDetail({
   onPlayStory: (month: string) => void;
 }) {
   const headingId = useId();
+  const cardId = useId();
+  const [card, setCard] = useState(false);
   const [detail, setDetail] = useState<{
     kind: CatalogKind;
     item: Ranking;
@@ -82,14 +89,33 @@ export function MonthDetail({
           </p>
           {note && <p className="home-note">{note}</p>}
         </div>
-        <button
-          type="button"
-          className="primary home-play"
-          onClick={() => onPlayStory(month.month)}
-        >
-          <Play size={16} aria-hidden="true" />
-          Play as story
-        </button>
+        <div className="home-actions">
+          <button
+            type="button"
+            className="home-play"
+            aria-expanded={card}
+            aria-controls={cardId}
+            onClick={() => setCard((open) => !open)}
+          >
+            <Download size={16} aria-hidden="true" />
+            Save card
+          </button>
+          <button
+            type="button"
+            className="primary home-play"
+            onClick={() => onPlayStory(month.month)}
+          >
+            <Play size={16} aria-hidden="true" />
+            Play as story
+          </button>
+        </div>
+      </div>
+      <div id={cardId}>
+        {card && (
+          <Suspense fallback={<p role="status">Preparing the card…</p>}>
+            <MonthCard month={month} media={media} timezone={timezone} />
+          </Suspense>
+        )}
       </div>
       <div className="home-detail-grid">
         <div className="home-leaders">

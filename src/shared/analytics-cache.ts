@@ -25,4 +25,6 @@ export const analyticsQueryNames = [
   'rankings',
   'on-this-day',
   'milestones',
+  'spoken',
+  'spoken-episodes',
 ] as const;

@@ -21,6 +21,7 @@ import {
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
 import { normalize } from './importer';
+import { genreAllocator, unknownGenre } from './genre-attribution';
 import { exportArtistSettings } from './artists';
 import { readState } from './database';
 import { listEraNames } from './listening-stories-eras';
@@ -280,7 +281,7 @@ export function createListeningStories(
     const art = createStoryArtwork(catalog, profiles);
     const monthlyAlbums = new Map<string, Map<string, StoryAlbum>>();
     const genreArtists = new Map<string, Map<string, Values>>();
-    const tagCache = new Map<string, Map<string, number>>();
+    const allocate = genreAllocator(catalog, profiles);
     for (const row of rows) {
       const day = data.local(row.occurred_at).day,
         month = day.slice(0, 7);
@@ -320,50 +321,13 @@ export function createListeningStories(
       bucket.days.add(day);
       add(bucket.artists, artist.key, artist.name, 1, ms);
       add(totalArtists, artist.key, artist.name, 1, ms);
-      // Prefer explicit owner identity; otherwise require an unambiguous catalog
-      // artist match. Never infer genre from a display name or split punctuation.
-      const tagKey =
-        row.content_type + ':' + artist.key + ':' + (row.uri ?? row.title);
-      let allocations = tagCache.get(tagKey);
-      if (!allocations) {
-        allocations = new Map<string, number>();
-        const id = profiles.get(artist.key);
-        const track =
-          row.content_type === 'music' && !id
-            ? catalog.find('track', row.title, row.artist, row.uri)
-            : null;
-        const identities =
-          row.content_type !== 'music'
-            ? []
-            : id
-              ? [catalog.artistById(id)]
-              : track?.artists?.length
-                ? [
-                    ...new Map(track.artists.map((a) => [a.id, a])).values(),
-                  ].map((a) => catalog.artistById(a.id))
-                : [catalog.find('artist', artist.name, artist.name, null)];
-        for (const item of identities.length ? identities : [null]) {
-          const tags = [
-            ...new Set(
-              item?.genres
-                .map((g) => g.trim().toLocaleLowerCase())
-                .filter(Boolean) ?? [],
-            ),
-          ];
-          for (const tag of tags.length ? tags : ['Unknown'])
-            allocations.set(
-              tag,
-              (allocations.get(tag) ?? 0) +
-                1 / (identities.length || 1) / (tags.length || 1),
-            );
-        }
-        tagCache.set(tagKey, allocations);
-      }
+      // One shared rule with the Genres ranking: see genreAllocator.
+      const allocations = allocate(row, artist);
       const monthlyGenreArtists =
         genreArtists.get(month) ?? new Map<string, Values>();
       genreArtists.set(month, monthlyGenreArtists);
       for (const [tag, weight] of allocations) {
-        const key = tag === 'Unknown' ? 'unknown' : 'genre:' + tag;
+        const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
         const contributions = monthlyGenreArtists.get(key) ?? new Map();
         add(contributions, artist.key, artist.name, weight, ms * weight);
         monthlyGenreArtists.set(key, contributions);

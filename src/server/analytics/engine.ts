@@ -7,12 +7,13 @@ import type {
   CatalogKind,
   EntityDetails,
 } from '../../shared/types';
+import type { RankingKind, RankingPage } from '../../shared/rankings';
 import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
 import { normalize } from '../importer';
 import { trackKey, buildInsights } from '../insights';
 import { trackGroupAliases } from '../track-groups';
-import { artistResolver } from '../artists';
+import { artistResolver, exportArtistSettings } from '../artists';
 import {
   buildNeighborIntervals,
   skippedMusicEventIds,
@@ -22,6 +23,13 @@ import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import { buildReport } from './report';
 import { buildEntityDetails } from './details';
+import {
+  pageRanking,
+  rankingSearchText,
+  rankSelection,
+  type RankedSelection,
+  type RankingRequest,
+} from './rankings';
 
 export function createAnalytics(db: Database, clock = Date.now) {
   type Selection = {
@@ -31,6 +39,14 @@ export function createAnalytics(db: Database, clock = Date.now) {
     to: string | null;
   };
   const cache = new MemoryCache<Selection>(8 * 1024 * 1024, 8);
+  type Ranked = {
+    lists: RankedSelection;
+    /** Normalized search text per entry, built on the first search of a kind. */
+    searchText: Partial<Record<RankingKind, string[]>>;
+  };
+  // Full rankings are counted once per selection, then shared by the report
+  // and by every page and search of /api/rankings.
+  const rankedCache = new MemoryCache<Ranked>(16 * 1024 * 1024, 4);
   const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
@@ -54,6 +70,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
+  let artistGroupMembers = new Map<string, string[]>();
   const keyForTrack = (row: Observation) =>
     (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
     trackKey(row);
@@ -61,9 +78,16 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const revision = Number(readState(db, 'revision'));
     if (lastRevision !== revision) {
       cache.clear();
+      rankedCache.clear();
       calendars.clear();
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
+      artistGroupMembers = new Map(
+        exportArtistSettings(db).artist_groups.map((group) => [
+          group.key,
+          group.members,
+        ]),
+      );
       // Share one observation snapshot across filter caches, rather than duplicating
       // the full archive in memory for every date range and timezone.
       all = db
@@ -87,7 +111,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const today = local(now).day;
     const key = JSON.stringify([revision, filters, today]);
     const cached = cache.get(key);
-    if (cached) return { ...cached, local };
+    if (cached) return { ...cached, local, key };
     const contentRows = statisticalAll.filter(
       (r) => filters.content === 'all' || r.content_type === filters.content,
     );
@@ -123,14 +147,34 @@ export function createAnalytics(db: Database, clock = Date.now) {
     });
     const result = { rows, contentRows, from, to };
     cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);
-    return { ...result, local };
+    return { ...result, local, key };
+  }
+  function ranked(filters: Filters, now?: number) {
+    const selected = select(filters, now);
+    let entry = rankedCache.get(selected.key);
+    if (!entry) {
+      const lists = rankSelection({ ...selected, keyForTrack, resolveArtist });
+      entry = { lists, searchText: {} };
+      // Entries mostly reference strings held by the observation snapshot; the
+      // weight covers the objects, album keys and the lazily built search text.
+      const entries = Object.values(lists).reduce(
+        (sum, list) => sum + list.length,
+        0,
+      );
+      rankedCache.set(selected.key, entry, entries * 320 + 256);
+    }
+    return { selected, entry };
   }
   function dashboard(filters: Filters, now?: number) {
-    const selected = select(filters, now);
+    const { selected, entry } = ranked(filters, now);
     return buildReport({
       filters,
       coverage: archiveCoverage,
-      ...selected,
+      rankings: entry.lists,
+      rows: selected.rows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
       keyForTrack,
       resolveArtist,
     });
@@ -154,6 +198,19 @@ export function createAnalytics(db: Database, clock = Date.now) {
           excludedIds,
         ),
       };
+    },
+    /** One page of a selection's full ranking, searched across every entry. */
+    rankings: (filters: Filters, request: RankingRequest): RankingPage => {
+      const { entry } = ranked(filters);
+      const items = entry.lists[request.kind];
+      return pageRanking(
+        items,
+        () =>
+          (entry.searchText[request.kind] ??= items.map((item) =>
+            rankingSearchText(request.kind, item, artistGroupMembers),
+          )),
+        request,
+      );
     },
     exploreData: (filters: Filters) => {
       const selected = select(filters);

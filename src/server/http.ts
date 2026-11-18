@@ -17,6 +17,8 @@ import { VideoError, type createVideos } from './videos';
 import { createListeningStories } from './listening-stories';
 import { createHomeTimeline } from './home-timeline';
 import { routeListeningStories } from './routes/listening-stories';
+import { createHomePanels } from './home-panels';
+import { routeHomePanels } from './routes/home-panels';
 import { createExplore } from './explore';
 import { json } from './routes/response';
 import { routeExclusions } from './routes/exclusions';
@@ -45,6 +47,7 @@ export function createApp(db: Database, options: Options) {
   const explore = createExplore(db, analytics);
   const listeningStories = createListeningStories(db, analytics);
   const homeTimeline = createHomeTimeline(db, analytics);
+  const homePanels = createHomePanels(db, analytics);
   const catalog = createCatalog(db);
   const trackGroups = createTrackGroups(db);
   const artists = createArtists(db);
@@ -245,6 +248,8 @@ export function createApp(db: Database, options: Options) {
         homeTimeline,
       );
       if (storyResponse) return storyResponse;
+      const panelResponse = routeHomePanels(req, url, homePanels);
+      if (panelResponse) return panelResponse;
       const exploreResponse = await routeExplore(
         req,
         url,

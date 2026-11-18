@@ -18,4 +18,5 @@ export const analyticsQueryNames = [
   'explore-context',
   'listening-stories',
   'home-timeline',
+  'on-this-day',
 ] as const;

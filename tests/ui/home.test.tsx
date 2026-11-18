@@ -83,7 +83,11 @@ it('selects the latest month, groups by year and loads only the timeline', async
   expect(latest).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('heading', { name: '2025' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '2024' })).toBeInTheDocument();
-  expect(calls).toEqual(['/api/home-timeline?range=all&timezone=UTC']);
+  // The panels above the timeline ask for their own data once it has answered.
+  expect(calls[0]).toBe('/api/home-timeline?range=all&timezone=UTC');
+  expect(
+    calls.filter((url) => !/^\/api\/(on-this-day|milestones)\?/.test(url)),
+  ).toEqual(['/api/home-timeline?range=all&timezone=UTC']);
 });
 
 it('labels gaps, partial and low-evidence months', async () => {

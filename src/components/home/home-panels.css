@@ -1,0 +1,178 @@
+/* Home panels: compact cards above the monthly timeline. */
+.home-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+}
+.home-panels > .home-panel {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+  /* Roughly the settled height, so the timeline below moves little. */
+  min-height: 220px;
+  margin: 0;
+  border-top: 3px solid var(--section-ink);
+  border-radius: var(--poster-radius-panel);
+}
+.home-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.home-panel-head .eyebrow {
+  margin-bottom: 6px;
+}
+.home-panel-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.15;
+}
+.home-panel p {
+  margin: 0;
+}
+.home-panel-date {
+  padding-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.home-panel-date span,
+.home-panel-note,
+.home-panel small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.home-panel-steps {
+  display: flex;
+  gap: 6px;
+}
+.home-panel-steps button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.home-panel-empty {
+  display: grid;
+  gap: 6px;
+}
+.home-panel-note {
+  font-size: 12px;
+}
+.home-panel-more {
+  justify-self: start;
+  min-height: 44px;
+}
+/* The shared loading label is enough inside a compact card. */
+.home-panel .analytics-loading,
+.home-panel .query-update,
+.home-panel .query-error {
+  margin: 0;
+}
+.home-panel .analytics-skeleton {
+  display: none;
+}
+.home-panel .query-error {
+  flex-wrap: wrap;
+}
+.home-panel ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-panel .name-button {
+  min-height: 24px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.otd-years {
+  display: grid;
+  gap: 16px;
+}
+.otd-years > li + li {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.otd-year {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.otd-year-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.otd-year-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.otd-year-head p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.otd-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px 20px;
+}
+.otd-lists h4 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.otd-lists ol {
+  display: grid;
+  gap: 8px;
+}
+.otd-lists li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.otd-lists li > div {
+  display: grid;
+  min-width: 0;
+}
+.otd-lists small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.home-panel .story-artwork {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: var(--poster-radius-control);
+}
+.home-panel .story-artwork > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.home-panel .story-artwork-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--poster-paper);
+  font-size: 10px;
+  font-weight: 700;
+}
+.home-panel .story-artwork-empty svg {
+  display: none;
+}

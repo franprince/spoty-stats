@@ -6,6 +6,7 @@ import { rediscovery } from './explore/rediscovery';
 import { coverage } from './explore/coverage';
 import { createJourneys } from './explore/journeys';
 import { createContext } from './explore/context';
+import { sessions } from './explore/sessions';
 
 export function createExplore(db: Database, analytics: Analytics) {
   return {
@@ -22,5 +23,6 @@ export function createExplore(db: Database, analytics: Analytics) {
     rediscovery: (filters: Filters) => rediscovery(analytics, filters),
     coverage: (timezone: string, year: number) =>
       coverage(analytics, timezone, year),
+    sessions: (filters: Filters) => sessions(analytics, filters),
   };
 }

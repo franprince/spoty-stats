@@ -15,6 +15,7 @@ export const analyticalPaths = [
   '/api/explore/coverage',
   '/api/explore/journeys',
   '/api/explore/context',
+  '/api/explore/sessions',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {

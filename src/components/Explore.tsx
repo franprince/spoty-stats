@@ -39,6 +39,11 @@ const ListeningContext = lazy(() =>
     default: module.ListeningContext,
   })),
 );
+const Sessions = lazy(() =>
+  import('./explore/Sessions').then((module) => ({
+    default: module.Sessions,
+  })),
+);
 import './explore.css';
 
 const sections = navigation.find((n) => n.id === 'explore')!.sections;
@@ -133,6 +138,9 @@ export function Explore({
         )}
         {visited.has('context') && (
           <ListeningContext active={section === 'context'} query={query} />
+        )}
+        {visited.has('sessions') && (
+          <Sessions active={section === 'sessions'} query={query} />
         )}
         {visited.has('stories') && (
           <ListeningStories

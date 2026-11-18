@@ -1,0 +1,347 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { Ranking } from '../../src/shared/types';
+import type { InsightEntity } from '../../src/shared/insights';
+import type { ExploreSessions, SessionSummary } from '../../src/shared/explore';
+import { Explore } from '../../src/components/Explore';
+import App from '../../src/App';
+import { report } from './fixtures/report';
+
+vi.mock('../../src/components/EntityDetails', () => ({
+  EntityDetails: ({
+    kind,
+    query,
+    item,
+    close,
+  }: {
+    kind: string;
+    query: string;
+    item: Ranking;
+    close: () => void;
+  }) => (
+    <div role="dialog" aria-label={item.name}>
+      <span>
+        {kind}:{item.key}
+      </span>
+      <span>{query}</span>
+      <button onClick={close}>Close details</button>
+    </div>
+  ),
+}));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  history.replaceState(null, '', '/');
+});
+
+const MIN = 60000;
+const alpha: InsightEntity = {
+  key: 'alpha',
+  name: 'Alpha',
+  artist: 'Alpha',
+  uri: null,
+  content_type: 'music',
+};
+const intro: InsightEntity = {
+  key: 'spotify:track:Intro',
+  name: 'Intro',
+  artist: 'Alpha',
+  uri: 'spotify:track:Intro',
+  content_type: 'music',
+};
+const sessions: SessionSummary = {
+  gap_minutes: 30,
+  events: 40,
+  sessions: 10,
+  measured_sessions: 8,
+  median_measured_ms: 42 * MIN,
+  average_measured_ms: 75 * MIN,
+  median_events: 3.5,
+  average_events: 4,
+  tied_events: 2,
+  lengths: [
+    { label: 'Under 15 min', count: 1 },
+    { label: '15–30 min', count: 2 },
+    { label: '30–60 min', count: 3 },
+    { label: '1–2 hours', count: 1 },
+    { label: '2–4 hours', count: 1 },
+    { label: '4 hours or more', count: 0 },
+  ],
+  start_hours: Array.from({ length: 24 }, (_, hour) =>
+    hour === 21 ? 6 : hour === 8 ? 4 : 0,
+  ),
+  longest: [
+    {
+      start: '2026-01-03T23:50:00.000Z',
+      start_derived: true,
+      day: '2026-01-03',
+      events: 12,
+      measured_ms: 185 * MIN,
+      measured_events: 11,
+      artists: [
+        { entity: alpha, count: 7 },
+        { entity: { ...alpha, key: 'beta', name: 'Beta' }, count: 3 },
+      ],
+    },
+    {
+      start: '2026-01-05T08:15:00.000Z',
+      start_derived: false,
+      day: '2026-01-05',
+      events: 2,
+      measured_ms: 20000,
+      measured_events: 1,
+      artists: [],
+    },
+  ],
+  openers: {
+    minimum_events: 3,
+    minimum_sessions: 2,
+    eligible_sessions: 6,
+    artists: [{ entity: alpha, count: 3 }],
+    tracks: [{ entity: intro, count: 2 }],
+  },
+};
+const empty: SessionSummary = {
+  ...sessions,
+  events: 0,
+  sessions: 0,
+  measured_sessions: 0,
+  median_measured_ms: null,
+  average_measured_ms: null,
+  median_events: null,
+  average_events: null,
+  tied_events: 0,
+  lengths: sessions.lengths.map((bucket) => ({ ...bucket, count: 0 })),
+  start_hours: Array<number>(24).fill(0),
+  longest: [],
+  openers: {
+    ...sessions.openers,
+    eligible_sessions: 0,
+    artists: [],
+    tracks: [],
+  },
+};
+
+const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
+function ControlledExplore({ initial }: { initial: string }) {
+  const [section, setSection] = useState(initial);
+  return (
+    <Explore
+      report={report}
+      query={query}
+      section={section}
+      month=""
+      onSection={setSection}
+    />
+  );
+}
+function mount(body: ExploreSessions, initial = 'chapters') {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      requests.push(input);
+      return new Response(
+        JSON.stringify(
+          input.startsWith('/api/explore/sessions')
+            ? body
+            : input === '/api/chapters'
+              ? { chapters: [] }
+              : {},
+        ),
+      );
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ControlledExplore initial={initial} />
+    </QueryClientProvider>,
+  );
+  return requests;
+}
+
+it('opens Sessions from the Explore navigation and states every denominator', async () => {
+  const user = userEvent.setup();
+  const requests = mount({ sessions });
+  expect(requests.some((url) => url.includes('/api/explore/sessions'))).toBe(
+    false,
+  );
+  await user.click(screen.getByRole('button', { name: 'Sessions' }));
+  expect(
+    await screen.findByRole('heading', { name: 'Estimated sessions' }),
+  ).toBeInTheDocument();
+  expect(requests).toContain('/api/explore/sessions?' + query);
+  const panel = screen.getByRole('region', { name: 'Estimated sessions' });
+  await within(panel).findByText('ESTIMATED SESSIONS');
+  expect(panel).toHaveTextContent('from 40 counted events');
+  expect(panel).toHaveTextContent('42 min median');
+  expect(panel).toHaveTextContent(
+    'Average 1 h 15 min · 8 of 10 estimated sessions with measured time',
+  );
+  expect(panel).toHaveTextContent('3.5 median');
+  expect(panel).toHaveTextContent('Average 4 · all 10 estimated sessions');
+  // Length buckets, including sessions whose time stays unknown.
+  const lengths = within(panel).getByRole('list', {
+    name: 'Estimated sessions by measured length',
+  });
+  expect(within(lengths).getAllByRole('listitem')).toHaveLength(7);
+  expect(lengths).toHaveTextContent('30–60 min3 · 30%');
+  expect(lengths).toHaveTextContent('Unknown2 · 20%');
+  expect(panel).toHaveTextContent(
+    'Share of all 10 estimated sessions. Length is measured listening time, not the span on the clock.',
+  );
+  // Start hours default to the busiest hour and respond to the keyboard.
+  expect(panel).toHaveTextContent(
+    '6 · 60%of 10 estimated sessions started in this hour',
+  );
+  const eight = screen.getByRole('button', {
+    name: '08:00 · 4 estimated sessions started',
+  });
+  eight.focus();
+  await user.keyboard('{Enter}');
+  expect(eight).toHaveAttribute('aria-pressed', 'true');
+  expect(panel).toHaveTextContent('4 · 40%of 10 estimated sessions');
+  // Longest sessions: local day, start, measured time, events, artists.
+  const longest = within(panel)
+    .getByRole('list', { name: 'Longest estimated sessions' })
+    .querySelectorAll(':scope > li');
+  expect(longest).toHaveLength(2);
+  expect(longest[0]).toHaveTextContent('2026-01-03 · started 23:50');
+  expect(longest[0]).toHaveTextContent('12 events · 11 with measured time');
+  expect(longest[0]).toHaveTextContent('Alpha (7), Beta (3)');
+  expect(longest[0]).toHaveTextContent('3 h 5 minmeasured');
+  expect(longest[1]).toHaveTextContent('2026-01-05 · first recorded at 08:15');
+  expect(longest[1]).toHaveTextContent('No identified artist');
+  expect(longest[1]).toHaveTextContent('Under 1 min');
+  // Openers state their count and share of eligible sessions.
+  expect(panel).toHaveTextContent('6 sessions with 3+ events');
+  expect(panel).toHaveTextContent('350% of 6');
+  expect(panel).toHaveTextContent('233% of 6');
+});
+
+it('explains the counting rule and never calls a boundary proof of silence', async () => {
+  const user = userEvent.setup();
+  mount({ sessions }, 'sessions');
+  const summary = await screen.findByText('How this is counted');
+  const disclosure = summary.closest('details')!;
+  expect(disclosure).not.toHaveAttribute('open');
+  await user.click(summary);
+  expect(disclosure).toHaveAttribute('open');
+  expect(disclosure).toHaveTextContent(
+    'starts at most 30 minutes after the earlier one ended',
+  );
+  expect(disclosure).toHaveTextContent(
+    'its start is the end minus the measured time',
+  );
+  expect(disclosure).toHaveTextContent(
+    '2 counted events in this selection share a timestamp and stand alone.',
+  );
+  expect(disclosure).toHaveTextContent('never the span on the clock');
+  expect(disclosure).toHaveTextContent(
+    'A session belongs to the local day and hour it started',
+  );
+  expect(disclosure).toHaveTextContent(
+    'a boundary is not proof that you stopped listening',
+  );
+});
+
+it('drills down from session artists and openers with the entity content type', async () => {
+  const user = userEvent.setup();
+  mount({ sessions }, 'sessions');
+  await screen.findByRole('heading', { name: 'Session openers' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Intro' }));
+  const track = await screen.findByRole('dialog', { name: 'Intro' });
+  expect(track).toHaveTextContent('track:spotify:track:Intro');
+  expect(track).toHaveTextContent(query);
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Beta' }));
+  expect(await screen.findByRole('dialog', { name: 'Beta' })).toHaveTextContent(
+    'artist:beta',
+  );
+});
+
+it('shows an empty state and keeps unknown time unknown', async () => {
+  mount({ sessions: empty }, 'sessions');
+  expect(
+    await screen.findByText('No counted events in this selection.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('How this is counted')).not.toBeInTheDocument();
+  cleanup();
+  mount(
+    {
+      sessions: {
+        ...sessions,
+        measured_sessions: 0,
+        median_measured_ms: null,
+        average_measured_ms: null,
+        lengths: empty.lengths,
+        longest: [],
+        openers: { ...sessions.openers, artists: [], tracks: [] },
+      },
+    },
+    'sessions',
+  );
+  const panel = await screen.findByRole('region', {
+    name: 'Estimated sessions',
+  });
+  await within(panel).findByText('ESTIMATED SESSIONS');
+  expect(panel).toHaveTextContent(
+    'Unknown0 of 10 estimated sessions with measured time',
+  );
+  expect(panel).toHaveTextContent('Unknown10 · 100%');
+  expect(panel).toHaveTextContent(
+    'No estimated session in this selection has measured listening time',
+  );
+  expect(panel).toHaveTextContent(
+    'No artist opened 2 or more of these sessions.',
+  );
+});
+
+it('deep links to Sessions through the app', async () => {
+  history.replaceState(null, '', '/?tab=explore&section=sessions');
+  const fetcher = vi.fn(
+    async (input: string) =>
+      new Response(
+        JSON.stringify(
+          input === '/api/session'
+            ? { authenticated: true, password_required: false }
+            : input.startsWith('/api/explore/sessions')
+              ? { sessions }
+              : report,
+        ),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <App />
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByRole('heading', { name: 'Estimated sessions' }),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByRole('button', { name: 'Sessions' }),
+  ).toHaveAttribute('aria-current', 'page');
+  expect(window.location.search).toBe('?tab=explore&section=sessions');
+  expect(
+    fetcher.mock.calls.some(([url]) =>
+      url.startsWith('/api/explore/sessions?'),
+    ),
+  ).toBe(true);
+});

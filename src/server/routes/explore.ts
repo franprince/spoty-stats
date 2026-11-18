@@ -77,6 +77,8 @@ export function routeExploreReports(
   }
   if (path === '/api/explore/context' && req.method === 'GET')
     return json(explore.context(parseFilters(url.searchParams)));
+  if (path === '/api/explore/sessions' && req.method === 'GET')
+    return json(explore.sessions(parseFilters(url.searchParams)));
   return null;
 }
 

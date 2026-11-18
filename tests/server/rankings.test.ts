@@ -5,6 +5,7 @@ import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createArtists } from '../../src/server/artists';
+import { createTrackGroups } from '../../src/server/track-groups';
 import { mergeCatalog } from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
@@ -341,4 +342,134 @@ test('the full ranking is counted once per selection, not once per page', () => 
   expect(analytics.rankings(filters(), request('tracks')).items[0].key).toBe(
     uri(2),
   );
+});
+
+/** A recent-plays listen: no measured time, and a track length only if given. */
+const recent = (
+  n: number,
+  duration: number | null,
+  id = uri(n).slice(14),
+  hour = minute++,
+) => ({
+  // Hours apart, so no neighbouring listen suggests a skip.
+  played_at: new Date(Date.UTC(2026, 0, 1) + hour * 3 * 3600000).toISOString(),
+  track: {
+    id,
+    uri: 'spotify:track:' + id,
+    name: 'Song ' + n,
+    ...(duration === null ? {} : { duration_ms: duration }),
+    artists: [{ name: 'Artist ' + n }],
+    album: { name: 'Album ' + n },
+  },
+});
+
+test('unmeasured listens add a separate track-length estimate without changing the order', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    // Mixed: two measured listens and two with only a track length.
+    play(1),
+    play(1, { ms_played: 30000 }),
+    // Measured, but less than the track length of the unmeasured song 3.
+    play(2, { ms_played: 60000 }),
+  ]);
+  importHistory(db, 'recent.json', [
+    recent(1, 200000),
+    recent(1, 200000),
+    // Unmeasured with a known length, without one, and one of each.
+    recent(3, 300000),
+    recent(4, null),
+    recent(5, 250000),
+    recent(5, null),
+  ]);
+  const analytics = createAnalytics(db);
+  const report = analytics.dashboard(filters());
+  const tracks = analytics.rankings(filters(), request('tracks')).items;
+  expect(
+    tracks.map((item) => [
+      item.name,
+      item.count,
+      item.measured_ms,
+      item.measured_events,
+      item.estimated_ms,
+      item.estimated_events,
+    ]),
+  ).toEqual([
+    ['Song 1', 4, 150000, 2, 400000, 2],
+    // Estimates never break a tie on events: only measured time and key do.
+    ['Song 5', 2, 0, 0, 250000, 1],
+    ['Song 2', 1, 60000, 1, 0, 0],
+    ['Song 3', 1, 0, 0, 300000, 1],
+    ['Song 4', 1, 0, 0, 0, 0],
+  ]);
+  // Artists and albums carry the same estimate, and the report lists agree.
+  for (const kind of ['artists', 'albums'] as const)
+    expect(
+      analytics
+        .rankings(filters(), request(kind))
+        .items.map((item) => [item.estimated_ms, item.estimated_events]),
+    ).toEqual(tracks.map((item) => [item.estimated_ms, item.estimated_events]));
+  expect(report.tracks).toEqual(
+    tracks.map(({ rank, ...item }) => (void rank, item)),
+  );
+  // Per-entry estimates add up to the summary, which uses the same rule.
+  const sum = (key: 'estimated_ms' | 'estimated_events') =>
+    tracks.reduce((total, item) => total + item[key]!, 0);
+  expect(report.summary).toMatchObject({
+    estimated_ms: sum('estimated_ms'),
+    estimated_events: sum('estimated_events'),
+    measured_ms: 210000,
+    measured_events: 3,
+  });
+  expect(sum('estimated_ms')).toBe(950000);
+  // A minimum duration keeps measured listens only, so nothing is estimated.
+  expect(
+    analytics
+      .rankings(filters('minimum_ms=30000'), request('tracks'))
+      .items.map((item) => [item.name, item.count, item.estimated_events]),
+  ).toEqual([
+    ['Song 1', 2, 0],
+    ['Song 2', 1, 0],
+  ]);
+});
+
+test('a track group sums the estimates of its members', () => {
+  const db = memory();
+  const [first, second] = ['a'.repeat(22), 'b'.repeat(22)];
+  importHistory(db, 'history.json', [
+    play(1, { spotify_track_uri: 'spotify:track:' + first }),
+  ]);
+  importHistory(db, 'recent.json', [
+    recent(1, 200000, first),
+    recent(1, 210000, second),
+    recent(1, null, second),
+  ]);
+  const analytics = createAnalytics(db);
+  const groups = createTrackGroups(db);
+  const review = groups.review();
+  expect(review.suggestions).toHaveLength(1);
+  expect(
+    analytics
+      .rankings(filters(), request('tracks'))
+      .items.map((item) => [item.count, item.estimated_ms]),
+  ).toEqual([
+    [2, 200000],
+    [2, 210000],
+  ]);
+  groups.join({
+    revision: review.revision,
+    groups: review.suggestions.map((group) => ({
+      key: group.key,
+      members: group.members.map((member) => member.key),
+    })),
+  });
+  expect(analytics.rankings(filters(), request('tracks')).items).toMatchObject([
+    {
+      rank: 1,
+      count: 4,
+      measured_ms: 120000,
+      measured_events: 1,
+      estimated_ms: 410000,
+      estimated_events: 2,
+    },
+  ]);
 });

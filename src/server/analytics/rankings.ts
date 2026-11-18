@@ -42,7 +42,10 @@ export function parseRankingRequest(params: URLSearchParams): RankingRequest {
   return { kind, offset, limit, search: normalize(search) };
 }
 
-/** Events first, then measured time, then key: a total order, so ties never move. */
+/**
+ * Events first, then measured time, then key: a total order, so ties never
+ * move. Track-length estimates never affect the order.
+ */
 const byEvents = (a: Ranking, b: Ranking) =>
   b.count - a.count ||
   b.measured_ms - a.measured_ms ||
@@ -87,11 +90,19 @@ export function rankSelection({
       count: 0,
       measured_ms: 0,
       measured_events: 0,
+      estimated_ms: 0,
+      estimated_events: 0,
       first_observed: day,
     };
     item.count++;
     item.measured_ms += row.ms_played ?? 0;
     item.measured_events += Number(row.ms_played !== null);
+    // The report summary's rule: an unmeasured event with a known track length
+    // contributes that length as an estimate, kept apart from measured time.
+    if (row.ms_played === null && row.track_duration_ms !== null) {
+      item.estimated_ms! += row.track_duration_ms;
+      item.estimated_events!++;
+    }
     map.set(key, item);
     return item;
   };

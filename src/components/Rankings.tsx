@@ -61,6 +61,48 @@ function reportPage(
   };
 }
 
+/**
+ * Measured time first. Events without it show their track length as a labelled
+ * estimate, never added to the measured figure; with neither, the time is Unknown.
+ */
+function TimeListened({ item }: { item: Ranking }) {
+  const estimated = item.estimated_events ?? 0;
+  const estimate = hours(item.estimated_ms ?? 0) + ' hrs';
+  if (!item.measured_events)
+    return estimated ? (
+      <>
+        <span aria-hidden="true">≈ </span>
+        {estimate}
+        <span className="subtext">Track length, not measured</span>
+        {estimated < item.count && (
+          <span className="subtext">
+            Known for {number(estimated)} of {number(item.count)} events
+          </span>
+        )}
+      </>
+    ) : (
+      <>
+        Unknown
+        <span className="subtext">0 measured events</span>
+      </>
+    );
+  return (
+    <>
+      {hours(item.measured_ms) + ' hrs'}
+      {item.measured_events < item.count && (
+        <span className="subtext">
+          {number(item.measured_events)} measured events
+        </span>
+      )}
+      {estimated > 0 && (
+        <span className="subtext">
+          + about {estimate} track length for {number(estimated)} unmeasured
+        </span>
+      )}
+    </>
+  );
+}
+
 export function Rankings({
   report,
   query,
@@ -243,7 +285,7 @@ export function Rankings({
                 <th>Rank</th>
                 <th>{details.column}</th>
                 <th>Events</th>
-                <th>Measured time</th>
+                <th>Time listened</th>
               </tr>
             </thead>
             <tbody>
@@ -292,14 +334,7 @@ export function Rankings({
                   </td>
                   <td>{number(item.count)}</td>
                   <td>
-                    {item.measured_events
-                      ? hours(item.measured_ms) + ' hrs'
-                      : 'Unknown'}
-                    {item.measured_events < item.count && (
-                      <span className="subtext">
-                        {number(item.measured_events)} measured events
-                      </span>
-                    )}
+                    <TimeListened item={item} />
                   </td>
                 </tr>
               ))}

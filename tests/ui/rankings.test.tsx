@@ -364,3 +364,84 @@ it('opens a deep-linked ranking kind and waits for a total the report cannot kno
   expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
   expect(requests(fetcher)[0].get('kind')).toBe('albums');
 });
+
+it('labels track-length estimates apart from measured time, and keeps Unknown when there is neither', async () => {
+  const cases: Ranking[] = [
+    // Measured only.
+    { ...track, key: 'a', name: 'All measured', count: 2, measured_events: 2 },
+    // Partly measured, the rest known only by track length.
+    {
+      ...track,
+      key: 'b',
+      name: 'Partly measured',
+      count: 5,
+      measured_ms: 7200000,
+      measured_events: 2,
+      estimated_ms: 5400000,
+      estimated_events: 2,
+    },
+    // Never measured; track length known for some events.
+    {
+      ...track,
+      key: 'c',
+      name: 'Track length only',
+      count: 3,
+      measured_ms: 0,
+      measured_events: 0,
+      estimated_ms: 9000000,
+      estimated_events: 2,
+    },
+    {
+      ...track,
+      key: 'd',
+      name: 'Every length known',
+      count: 2,
+      measured_ms: 0,
+      measured_events: 0,
+      estimated_ms: 3600000,
+      estimated_events: 2,
+    },
+    // Neither measured nor a known track length.
+    {
+      ...track,
+      key: 'e',
+      name: 'Nothing known',
+      count: 4,
+      measured_ms: 0,
+      measured_events: 0,
+      estimated_ms: 0,
+      estimated_events: 0,
+    },
+  ];
+  const fetcher = serve({ ...archive, tracks: cases });
+  mount({ ...archive, tracks: cases });
+  // The server page replaces the report page without changing a cell.
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(
+    screen.getByRole('columnheader', { name: 'Time listened' }),
+  ).toBeInTheDocument();
+  const time = (name: string) =>
+    within(
+      within(screen.getByRole('table')).getByText(name).closest('tr')!,
+    ).getAllByRole('cell')[3];
+  expect(time('All measured').textContent).toBe('0 hrs');
+  expect(time('Partly measured').textContent).toBe(
+    '2 hrs2 measured events+ about 1.5 hrs track length for 2 unmeasured',
+  );
+  const estimated = time('Track length only');
+  expect(estimated.textContent).toBe(
+    '≈ 2.5 hrsTrack length, not measuredKnown for 2 of 3 events',
+  );
+  // The glyph is decoration; the visible label carries the meaning.
+  expect(within(estimated).getByText('≈')).toHaveAttribute(
+    'aria-hidden',
+    'true',
+  );
+  expect(
+    within(estimated).getByText('Track length, not measured'),
+  ).toBeVisible();
+  expect(time('Every length known').textContent).toBe(
+    '≈ 1 hrsTrack length, not measured',
+  );
+  expect(time('Nothing known').textContent).toBe('Unknown0 measured events');
+});

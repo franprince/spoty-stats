@@ -1,20 +1,36 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
 import {
+  isMetadataRankingKind,
   rankingKinds,
   rankingSearchLimit,
   reportRankingLimit,
+  type EntityRankingKind,
   type RankedItem,
   type RankingKind,
   type RankingPage,
 } from '../shared/rankings';
-import { api, hours, number } from '../api';
+import { api, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
-import { QueryFeedback } from './QueryFeedback';
+import { AnalyticsSkeleton, QueryFeedback } from './QueryFeedback';
+import { TimeListened } from './favorites/TimeListened';
 const EntityDetails = lazy(() =>
   import('./EntityDetails').then((module) => ({
     default: module.EntityDetails,
+  })),
+);
+// Genres and decades are their own view, loaded only when one is opened.
+const MetadataRankings = lazy(() =>
+  import('./favorites/MetadataRankings').then((module) => ({
+    default: module.MetadataRankings,
   })),
 );
 import { ArrowUpRight, Search, Trophy } from 'lucide-react';
@@ -22,9 +38,12 @@ import { ArrowUpRight, Search, Trophy } from 'lucide-react';
 const pageSize = 50;
 const searchDelayMs = 250;
 
-/** What each ranking kind opens and how it is labelled. New kinds add an entry. */
+/**
+ * What each record-based ranking kind opens and how it is labelled. New kinds
+ * add an entry; kinds counted from the saved catalog live in MetadataRankings.
+ */
 const kindDetails: Record<
-  RankingKind,
+  EntityRankingKind,
   { entity: CatalogKind; column: string; notice?: string }
 > = {
   tracks: { entity: 'track', column: 'Name' },
@@ -42,9 +61,11 @@ type Shown = { total: number | null; items: RankedItem[] };
 /** The first page as the loaded report already knows it; the total may not be. */
 function reportPage(
   report: DashboardReport,
-  kind: RankingKind,
+  kind: EntityRankingKind,
 ): Shown | undefined {
-  const leaders = (report as Partial<Record<RankingKind, Ranking[]>>)[kind];
+  const leaders = (report as Partial<Record<EntityRankingKind, Ranking[]>>)[
+    kind
+  ];
   if (!leaders) return undefined;
   return {
     total:
@@ -61,48 +82,6 @@ function reportPage(
   };
 }
 
-/**
- * Measured time first. Events without it show their track length as a labelled
- * estimate, never added to the measured figure; with neither, the time is Unknown.
- */
-function TimeListened({ item }: { item: Ranking }) {
-  const estimated = item.estimated_events ?? 0;
-  const estimate = hours(item.estimated_ms ?? 0) + ' hrs';
-  if (!item.measured_events)
-    return estimated ? (
-      <>
-        <span aria-hidden="true">≈ </span>
-        {estimate}
-        <span className="subtext">Track length, not measured</span>
-        {estimated < item.count && (
-          <span className="subtext">
-            Known for {number(estimated)} of {number(item.count)} events
-          </span>
-        )}
-      </>
-    ) : (
-      <>
-        Unknown
-        <span className="subtext">0 measured events</span>
-      </>
-    );
-  return (
-    <>
-      {hours(item.measured_ms) + ' hrs'}
-      {item.measured_events < item.count && (
-        <span className="subtext">
-          {number(item.measured_events)} measured events
-        </span>
-      )}
-      {estimated > 0 && (
-        <span className="subtext">
-          + about {estimate} track length for {number(estimated)} unmeasured
-        </span>
-      )}
-    </>
-  );
-}
-
 export function Rankings({
   report,
   query,
@@ -115,10 +94,76 @@ export function Rankings({
   onKindChange?: (kind: RankingKind) => void;
 }) {
   const [kind, setKind] = useState<RankingKind>(initialKind);
+  const heading = (
+    <div className="section-heading">
+      <div>
+        <span className="eyebrow">THE ONES THAT STAY WITH YOU</span>
+        <h2>Your most recorded {kind}</h2>
+        <p>
+          {isMetadataRankingKind(kind)
+            ? 'Counted music listens described by your saved catalog · ranked by listens, then measured listening time'
+            : `Every ranked entry in this selection, ${pageSize} per page · ranked by events, then measured listening time`}
+        </p>
+      </div>
+      <div className="segmented">
+        {rankingKinds.map((k) => (
+          <button
+            aria-pressed={kind === k}
+            className={kind === k ? 'selected' : ''}
+            onClick={() => {
+              setKind(k);
+              onKindChange?.(k);
+            }}
+            key={k}
+          >
+            {k}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  if (isMetadataRankingKind(kind))
+    return (
+      <section className="panel rankings-panel">
+        {heading}
+        <Suspense fallback={<AnalyticsSkeleton label="Loading rankings…" />}>
+          <MetadataRankings
+            key={kind}
+            kind={kind}
+            query={query}
+            filters={report.filters}
+          />
+        </Suspense>
+      </section>
+    );
+  return (
+    <EntityRankings
+      kind={kind}
+      heading={heading}
+      report={report}
+      query={query}
+    />
+  );
+}
+
+function EntityRankings({
+  kind,
+  heading,
+  report,
+  query,
+}: {
+  kind: EntityRankingKind;
+  heading: ReactNode;
+  report: DashboardReport;
+  query: string;
+}) {
   const [search, setSearch] = useState('');
   // The search the server was last asked for; typing settles before it changes.
   const [term, setTerm] = useState('');
-  const [offset, setOffset] = useState(0);
+  // A page belongs to the ranking it was opened in; another kind starts over.
+  const [page, setPage] = useState({ kind, offset: 0 });
+  const offset = page.kind === kind ? page.offset : 0;
+  const setOffset = (next: number) => setPage({ kind, offset: next });
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
     item: Ranking;
@@ -129,7 +174,7 @@ export function Rankings({
     if (next === term) return;
     const timer = setTimeout(() => {
       setTerm(next);
-      setOffset(0);
+      setPage((current) => ({ ...current, offset: 0 }));
     }, searchDelayMs);
     return () => clearTimeout(timer);
   }, [search, term]);
@@ -161,7 +206,7 @@ export function Rankings({
     setOffset(Math.floor(Math.max(0, loaded.total - 1) / pageSize) * pageSize);
   const details = kindDetails[kind];
   const leaders =
-    (report as Partial<Record<RankingKind, Ranking[]>>)[kind] ?? [];
+    (report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? [];
   const seed = offset === 0 && !term ? reportPage(report, kind) : undefined;
   // Loaded results first, then what the report already holds, then the last page.
   const shown: Shown | undefined = loaded ?? seed ?? rankings.data;
@@ -176,32 +221,7 @@ export function Rankings({
   };
   return (
     <section className="panel rankings-panel">
-      <div className="section-heading">
-        <div>
-          <span className="eyebrow">THE ONES THAT STAY WITH YOU</span>
-          <h2>Your most recorded {kind}</h2>
-          <p>
-            Every ranked entry in this selection, {pageSize} per page · ranked
-            by events, then measured listening time
-          </p>
-        </div>
-        <div className="segmented">
-          {rankingKinds.map((k) => (
-            <button
-              aria-pressed={kind === k}
-              className={kind === k ? 'selected' : ''}
-              onClick={() => {
-                setKind(k);
-                setOffset(0);
-                onKindChange?.(k);
-              }}
-              key={k}
-            >
-              {k}
-            </button>
-          ))}
-        </div>
-      </div>
+      {heading}
       {!term && leaders.length > 0 && (
         <div className="ranking-highlights">
           {leaders.slice(0, 3).map((item, index) => (

@@ -1,0 +1,489 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Rankings } from '../../src/components/Rankings';
+import { locationSearch, parseLocation } from '../../src/navigation';
+import type { Report, Ranking } from '../../src/shared/types';
+import type {
+  DecadeRankedItem,
+  GenreRankedItem,
+  MetadataCoverage,
+} from '../../src/shared/metadata-rankings';
+
+vi.mock('../../src/components/EntityDetails', () => ({
+  EntityDetails: ({
+    kind,
+    item,
+    query,
+  }: {
+    kind: string;
+    item: Ranking;
+    query: string;
+  }) => (
+    <div role="dialog" aria-label={item.name}>
+      {kind} · {item.key} · {query}
+    </div>
+  ),
+}));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const totals = {
+  measured_events: 0,
+  estimated_ms: 0,
+  estimated_events: 0,
+};
+const leader = (name: string, count: number, detail = true) => ({
+  key: name.toLowerCase(),
+  name,
+  artist: name,
+  count,
+  measured_ms: count * 180000,
+  detail,
+});
+const genres: GenreRankedItem[] = [
+  {
+    ...totals,
+    rank: 1,
+    key: 'genre:rock',
+    name: 'rock',
+    count: 62.5,
+    measured_ms: 9000000,
+    measured_events: 62.5,
+    share: 0.3125,
+    artist_count: 14,
+    artists: [leader('Alpha', 40), leader('Beta', 22.5)],
+  },
+  {
+    ...totals,
+    rank: 2,
+    key: 'genre:dream pop',
+    name: 'dream pop',
+    count: 37.5,
+    measured_ms: 0,
+    share: 0.1875,
+    artist_count: 1,
+    artists: [leader('Gamma', 37.5)],
+  },
+];
+const decades: DecadeRankedItem[] = [
+  {
+    ...totals,
+    rank: 1,
+    key: 'decade:1990',
+    name: '1990s',
+    count: 90,
+    measured_ms: 18000000,
+    measured_events: 90,
+    share: 0.45,
+    album_count: 12,
+    album_events: 80,
+    albums: [
+      { ...leader('Loveless', 30), artist: 'My Bloody Valentine' },
+      { ...leader('Catalog Only', 12, false), artist: 'Slowdive' },
+    ],
+    years: [
+      { year: 1991, count: 30, measured_ms: 6000000 },
+      { year: 1999, count: 60, measured_ms: 12000000 },
+    ],
+  },
+  {
+    ...totals,
+    rank: 2,
+    key: 'decade:2000',
+    name: '2000s',
+    count: 10,
+    measured_ms: 3600000,
+    measured_events: 10,
+    share: 0.05,
+    album_count: 1,
+    album_events: 10,
+    albums: [leader('Kid A', 10)],
+    years: [{ year: 2000, count: 10, measured_ms: 3600000 }],
+  },
+];
+const coverage: MetadataCoverage = {
+  music_events: 200,
+  known_events: 100,
+  unknown_events: 100,
+  measured_ms: 36000000,
+  unknown_measured_ms: 7200000,
+};
+const track: Ranking = {
+  key: 'track-a',
+  name: 'Favorite song',
+  artist: 'Artist A',
+  uri: null,
+  count: 12,
+  measured_ms: 120000,
+  measured_events: 1,
+  first_observed: '2026-01-01',
+};
+const report = (content = 'music') =>
+  ({
+    tracks: [track],
+    artists: [],
+    albums: [],
+    summary: { unique_tracks: 1, unique_artists: 0 },
+    filters: { timezone: 'UTC', content },
+  }) as unknown as Report;
+
+/** Answers /api/rankings for the catalog-based kinds like the server does. */
+function serve(
+  lists: {
+    genres?: GenreRankedItem[];
+    decades?: DecadeRankedItem[];
+    coverage?: MetadataCoverage;
+  } = {},
+) {
+  const mock = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as
+      'genres' | 'decades' | 'tracks';
+    const offset = Number(url.searchParams.get('offset'));
+    const limit = Number(url.searchParams.get('limit'));
+    const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    if (kind === 'tracks')
+      return Response.json({
+        kind,
+        total: 1,
+        offset,
+        limit,
+        items: [{ ...track, rank: 1 }],
+      });
+    const all: { name: string }[] =
+      (kind === 'genres' ? lists.genres : lists.decades) ??
+      (kind === 'genres' ? genres : decades);
+    const matches = all.filter((item) => item.name.includes(search));
+    return Response.json({
+      kind,
+      total: matches.length,
+      offset,
+      limit,
+      coverage: lists.coverage ?? coverage,
+      items: matches.slice(offset, offset + limit),
+    });
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+const requests = (mock: ReturnType<typeof serve>) =>
+  mock.mock.calls.map(([input]) => new URL(input, 'http://local').searchParams);
+function mount(props: Partial<Parameters<typeof Rankings>[0]> = {}) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Rankings report={report()} query="timezone=UTC" {...props} />
+    </QueryClientProvider>,
+  );
+}
+const cells = (name: string) =>
+  within(screen.getByRole('button', { name }).closest('tr')!)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent);
+
+it('ranks genres with their coverage, rule and shares, and opens a leading artist', async () => {
+  const user = userEvent.setup();
+  const fetcher = serve();
+  const changes: string[] = [];
+  mount({ onKindChange: (kind) => changes.push(kind) });
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  expect(changes).toEqual(['genres']);
+  expect(
+    screen.getByRole('heading', { name: 'Your most recorded genres' }),
+  ).toBeInTheDocument();
+  const covered = await screen.findByRole('group', { name: 'Genre coverage' });
+  expect(covered).toHaveTextContent(
+    '100 of 200 counted music listens have a known genre (50%).',
+  );
+  // Unknown stays its own figure, and the share names its denominator.
+  expect(covered).toHaveTextContent(
+    'Unknown: 100 listens (50%), 2 hrs measured. They are not shown as a genre and are never spread over the known ones.',
+  );
+  expect(covered).toHaveTextContent(
+    'Each listen is split equally among its artists’ saved genres — the same rule as Explore → Stories',
+  );
+  expect(covered).toHaveTextContent(
+    'Share is of all 200 counted music listens in this selection, Unknown included.',
+  );
+  expect(covered).toHaveTextContent('They are never guessed from a name.');
+  expect(
+    screen.getAllByRole('columnheader').map((header) => header.textContent),
+  ).toEqual([
+    'Rank',
+    'Genre',
+    'Listens',
+    'Share of music listens',
+    'Artists',
+    'Time listened',
+  ]);
+  expect(cells('rock')).toEqual([
+    '01',
+    'rock',
+    '62.5',
+    '31.3%',
+    '14',
+    '2.5 hrs',
+  ]);
+  // No measured time is Unknown, never zero hours.
+  expect(cells('dream pop').at(-1)).toBe('Unknown0 measured listens');
+  expect(screen.getByText('2 genres')).toBeInTheDocument();
+  // The podium and report-based first paint belong to the record-based kinds.
+  expect(screen.queryByText('No. 1')).not.toBeInTheDocument();
+  expect(requests(fetcher).at(-1)!.get('kind')).toBe('genres');
+
+  const rock = screen.getByRole('button', { name: 'rock' });
+  expect(rock).toHaveAttribute('aria-expanded', 'false');
+  await user.click(rock);
+  expect(rock).toHaveAttribute('aria-expanded', 'true');
+  expect(
+    screen.getByRole('heading', { name: 'Leading artists in rock' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Up to 10 shown: 2 of 14 artists, by the listens credited to this genre.',
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText('22.5 listens')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Beta' }));
+  expect(await screen.findByRole('dialog', { name: 'Beta' })).toHaveTextContent(
+    'artist · beta · timezone=UTC',
+  );
+  // Only one entry is open at a time, and it closes again.
+  await user.click(screen.getByRole('button', { name: 'dream pop' }));
+  expect(rock).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('button', { name: 'Gamma' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'dream pop' }));
+  expect(
+    screen.queryByRole('button', { name: 'Gamma' }),
+  ).not.toBeInTheDocument();
+});
+
+it('ranks decades with release-date coverage, years and leading albums', async () => {
+  const user = userEvent.setup();
+  const fetcher = serve();
+  mount({ initialKind: 'decades' });
+  const covered = await screen.findByRole('group', {
+    name: 'Decade coverage',
+  });
+  expect(covered).toHaveTextContent(
+    '100 of 200 counted music listens have a known release date (50%).',
+  );
+  expect(covered).toHaveTextContent(
+    'They are not shown as a decade and are never spread over the known ones.',
+  );
+  expect(covered).toHaveTextContent(
+    'Remasters and compilations count under their own saved date; original release years are not guessed.',
+  );
+  expect(covered).toHaveTextContent(
+    'That date wins; the saved album matched by the record’s album name is used only when the track has no date.',
+  );
+  expect(
+    screen.getAllByRole('columnheader').map((header) => header.textContent),
+  ).toEqual([
+    'Rank',
+    'Decade',
+    'Listens',
+    'Share of music listens',
+    'Albums',
+    'Time listened',
+  ]);
+  expect(cells('1990s')).toEqual(['01', '1990s', '90', '45%', '12', '5 hrs']);
+  expect(requests(fetcher)[0].get('kind')).toBe('decades');
+
+  await user.click(screen.getByRole('button', { name: '1990s' }));
+  const years = screen.getByRole('heading', {
+    name: 'Release years in the 1990s',
+  }).nextElementSibling!;
+  expect(
+    within(years as HTMLElement)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['1991 30 listens', '1999 60 listens']);
+  expect(
+    screen.getByText(
+      'Up to 10 shown: 2 of 12 albums, by listens in this decade · 80 of 90 listens identify an album.',
+    ),
+  ).toBeInTheDocument();
+  // An album known only from the catalog has no listening details to open.
+  expect(screen.getByText('Catalog Only')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Catalog Only' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Album name from your saved catalog; no record names it, so there are no listening details to open.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Loveless' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'Loveless' }),
+  ).toHaveTextContent('album · loveless · timezone=UTC');
+});
+
+it('explains an empty catalog and leaves the other rankings as they were', async () => {
+  const user = userEvent.setup();
+  serve({
+    genres: [],
+    decades: [],
+    coverage: {
+      music_events: 200,
+      known_events: 0,
+      unknown_events: 200,
+      measured_ms: 36000000,
+      unknown_measured_ms: 36000000,
+    },
+  });
+  mount({ initialKind: 'genres' });
+  expect(
+    await screen.findByText(
+      'No genre to show yet: none of the 200 counted music listens in this selection has a known genre.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('group', { name: 'Genre coverage' }),
+  ).toHaveTextContent(
+    '0 of 200 counted music listens have a known genre (0%).',
+  );
+  const link = screen.getByRole('link', {
+    name: 'Your data → Connections & artwork',
+  });
+  expect(link).toHaveAttribute('href', '?tab=data&section=connections');
+  expect(link.closest('p')).toHaveTextContent(
+    'Genres come from the artist genres in your saved catalog, never from guesses.',
+  );
+  expect(link.closest('p')).toHaveTextContent(
+    'Your other rankings and statistics do not need it.',
+  );
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Search genres')).not.toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', { name: 'decades', exact: true }),
+  );
+  expect(
+    await screen.findByText(
+      'No decade to show yet: none of the 200 counted music listens in this selection has a known release date.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /Decades come from the release dates in your saved catalog/,
+    ),
+  ).toBeInTheDocument();
+  // Tracks still paint from the report, with their podium and search.
+  await user.click(screen.getByRole('button', { name: 'tracks', exact: true }));
+  expect(screen.getByText('No. 1')).toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+  expect(
+    screen.getAllByRole('columnheader').map((header) => header.textContent),
+  ).toEqual(['Rank', 'Name', 'Events', 'Time listened']);
+  expect(screen.queryByRole('group', { name: /coverage/ })).toBeNull();
+});
+
+it('says when a selection has no counted music at all', async () => {
+  serve({
+    genres: [],
+    coverage: {
+      music_events: 0,
+      known_events: 0,
+      unknown_events: 0,
+      measured_ms: 0,
+      unknown_measured_ms: 0,
+    },
+  });
+  mount({ initialKind: 'genres' });
+  expect(
+    await screen.findByText('No counted music listens in this selection.'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('group', { name: 'Genre coverage' }),
+  ).toHaveTextContent('0 of 0 counted music listens have a known genre.');
+});
+
+it('searches genre names on the server and explains no matches', async () => {
+  const user = userEvent.setup();
+  const fetcher = serve();
+  mount({ initialKind: 'genres' });
+  const search = await screen.findByLabelText('Search genres');
+  await user.type(search, 'dream');
+  expect(await screen.findByText('1 genre for “dream”')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'rock' }),
+  ).not.toBeInTheDocument();
+  expect(cells('dream pop')[0]).toBe('02');
+  expect(requests(fetcher).at(-1)!.get('search')).toBe('dream');
+  await user.clear(search);
+  await user.type(search, 'polka');
+  expect(
+    await screen.findByText('No genres match “polka”.'),
+  ).toBeInTheDocument();
+  // The coverage describes the selection, not the search.
+  expect(
+    screen.getByRole('group', { name: 'Genre coverage' }),
+  ).toHaveTextContent(
+    '100 of 200 counted music listens have a known genre (50%).',
+  );
+});
+
+it('says the lists are music only when the Content filter is not Music', async () => {
+  const user = userEvent.setup();
+  serve();
+  mount({
+    initialKind: 'genres',
+    report: report('podcast'),
+    query: 'timezone=UTC&content=podcast',
+  });
+  expect(
+    screen.getByText(
+      'Genres are counted from music only. The Content filter is set to Podcasts, so this list shows the music listens of the same period settings instead.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'rock' }));
+  await user.click(screen.getByRole('button', { name: 'Alpha' }));
+  // The artist's details read the music selection the list was counted from.
+  expect(
+    await screen.findByRole('dialog', { name: 'Alpha' }),
+  ).toHaveTextContent('artist · alpha · timezone=UTC&content=music');
+  cleanup();
+  mount({ initialKind: 'decades', report: report('all') });
+  expect(
+    screen.getByText(
+      'Decades are counted from music only. Other content in this selection is left out.',
+    ),
+  ).toBeInTheDocument();
+});
+
+it('keeps genre and decade deep links, and Back, in the address', () => {
+  for (const kind of ['genres', 'decades'] as const) {
+    const search = locationSearch({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: kind,
+    });
+    expect(search).toBe('?tab=favorites&section=top&kind=' + kind);
+    expect(parseLocation(search)).toMatchObject({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: kind,
+    });
+  }
+  expect(
+    parseLocation('?tab=favorites&section=top&kind=moods').rankingKind,
+  ).toBe('tracks');
+  serve();
+  mount({ initialKind: 'decades' });
+  expect(
+    screen.getByRole('button', { name: 'decades', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    screen.getByRole('heading', { name: 'Your most recorded decades' }),
+  ).toBeInTheDocument();
+});

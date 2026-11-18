@@ -7,7 +7,11 @@ import type {
   CatalogKind,
   EntityDetails,
 } from '../../shared/types';
-import type { RankingKind, RankingPage } from '../../shared/rankings';
+import {
+  isMetadataRankingKind,
+  type RankingKind,
+  type RankingPage,
+} from '../../shared/rankings';
 import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
 import { normalize } from '../importer';
@@ -201,15 +205,20 @@ export function createAnalytics(db: Database, clock = Date.now) {
     },
     /** One page of a selection's full ranking, searched across every entry. */
     rankings: (filters: Filters, request: RankingRequest): RankingPage => {
+      const { kind } = request;
+      // Genres and decades follow the catalog revision as well; they are
+      // never held in the ranked selection (see ../metadata-rankings).
+      if (isMetadataRankingKind(kind))
+        throw new Error('This ranking is counted from the saved catalog.');
       const { entry } = ranked(filters);
-      const items = entry.lists[request.kind];
+      const items = entry.lists[kind];
       return pageRanking(
         items,
         () =>
-          (entry.searchText[request.kind] ??= items.map((item) =>
-            rankingSearchText(request.kind, item, artistGroupMembers),
+          (entry.searchText[kind] ??= items.map((item) =>
+            rankingSearchText(kind, item, artistGroupMembers),
           )),
-        request,
+        { ...request, kind },
       );
     },
     exploreData: (filters: Filters) => {

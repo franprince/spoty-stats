@@ -1,5 +1,5 @@
 import type { Ranking } from '../../shared/types';
-import type { RankingKind } from '../../shared/rankings';
+import type { EntityRankingKind } from '../../shared/rankings';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 
@@ -10,7 +10,7 @@ import type { createArtists } from '../artists';
 export function rankingDecorators(
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,
-): Record<RankingKind, <T extends Ranking>(items: T[]) => T[]> {
+): Record<EntityRankingKind, <T extends Ranking>(items: T[]) => T[]> {
   return {
     tracks: (items) => catalog.decorate('track', items),
     artists: (items) =>

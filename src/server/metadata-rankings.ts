@@ -1,0 +1,341 @@
+import type { Database } from 'bun:sqlite';
+import type { Filters, Observation } from '../shared/types';
+import type { MetadataRankingKind } from '../shared/rankings';
+import {
+  metadataLeaderLimit,
+  type DecadeRankedItem,
+  type GenreRankedItem,
+  type MetadataCoverage,
+  type MetadataLeader,
+  type MetadataRankingPage,
+} from '../shared/metadata-rankings';
+import type { Analytics } from './explore/shared';
+import { pageRanking, type RankingRequest } from './analytics/rankings';
+import { createCatalog } from './catalog';
+import { exportArtistSettings } from './artists';
+import { readState } from './database';
+import { normalize } from './importer';
+import { genreAllocator, unknownGenre } from './genre-attribution';
+
+type Unranked<T> = Omit<T, 'rank'>;
+type Built = {
+  coverage: MetadataCoverage;
+  items: (Unranked<GenreRankedItem> | Unranked<DecadeRankedItem>)[];
+  /** Normalized search text per entry, in ranking order. */
+  searchText: string[];
+};
+type Tally = {
+  count: number;
+  measured_ms: number;
+  measured_events: number;
+  estimated_ms: number;
+  estimated_events: number;
+};
+type LeaderTally = Omit<MetadataLeader, 'detail'> & { detail: boolean };
+
+const tally = (): Tally => ({
+  count: 0,
+  measured_ms: 0,
+  measured_events: 0,
+  estimated_ms: 0,
+  estimated_events: 0,
+});
+/** One listen, or the part of it a genre receives, by the ranked-selection rule. */
+function count(into: Tally, row: Observation, weight = 1) {
+  into.count += weight;
+  into.measured_ms += (row.ms_played ?? 0) * weight;
+  if (row.ms_played !== null) into.measured_events += weight;
+  else if (row.track_duration_ms !== null) {
+    into.estimated_ms += row.track_duration_ms * weight;
+    into.estimated_events += weight;
+  }
+}
+/** Split listens add up through fractions; drop the floating-point residue. */
+const round = (value: number) => Math.round(value * 10000) / 10000;
+const rounded = (value: Tally): Tally => ({
+  count: round(value.count),
+  measured_ms: Math.round(value.measured_ms),
+  measured_events: round(value.measured_events),
+  estimated_ms: Math.round(value.estimated_ms),
+  estimated_events: round(value.estimated_events),
+});
+/** The ranked-selection order: listens, then measured time, then key. */
+const byEvents = (
+  a: { count: number; measured_ms: number; key: string },
+  b: { count: number; measured_ms: number; key: string },
+) =>
+  b.count - a.count ||
+  b.measured_ms - a.measured_ms ||
+  a.key.localeCompare(b.key);
+function leaders(map: Map<string, LeaderTally>): MetadataLeader[] {
+  return [...map.values()]
+    .map((item) => ({
+      ...item,
+      count: round(item.count),
+      measured_ms: Math.round(item.measured_ms),
+    }))
+    .sort(byEvents)
+    .slice(0, metadataLeaderLimit);
+}
+function lead(
+  map: Map<string, LeaderTally>,
+  key: string,
+  name: string,
+  artist: string,
+  row: Observation,
+  weight: number,
+  detail: boolean,
+) {
+  let item = map.get(key);
+  if (!item) {
+    item = { key, name, artist, count: 0, measured_ms: 0, detail };
+    map.set(key, item);
+  }
+  item.count += weight;
+  item.measured_ms += (row.ms_played ?? 0) * weight;
+  // A record that names the album makes its listening details available, and
+  // its spelling is the one those details use.
+  if (detail && !item.detail) Object.assign(item, { name, artist, detail });
+}
+/** The year of a saved release date; `0000` is the provider's "not known". */
+export function releaseYear(date: string | null | undefined) {
+  const year = Number(/^(\d{4})(?:-|$)/.exec(date ?? '')?.[1]);
+  return year >= 1000 ? year : null;
+}
+
+/**
+ * Genres and release decades of a selection's counted music listens.
+ *
+ * Both lists read the saved catalog, so they change when the catalog changes
+ * although the listening history did not. They are therefore built here and
+ * retained under the archive revision *and* the catalog revision, like
+ * Stories — never in the engine's ranked selection, which only the archive
+ * revision invalidates.
+ */
+export function createMetadataRankings(
+  db: Database,
+  analytics: Analytics,
+  now = Date.now,
+) {
+  const catalog = createCatalog(db);
+  const built = new Map<string, Built>();
+  let stamp = '';
+  function genres(rows: Observation[], data: Selection): Built {
+    const profiles = new Map(
+      exportArtistSettings(db).artist_profiles.map((profile) => [
+        profile.artist_key,
+        profile.artist_id,
+      ]),
+    );
+    const allocate = genreAllocator(catalog, profiles);
+    const all = tally(),
+      unknown = tally();
+    const byGenre = new Map<
+      string,
+      { name: string; totals: Tally; artists: Map<string, LeaderTally> }
+    >();
+    for (const row of rows) {
+      const artist = data.resolveArtist(row);
+      count(all, row);
+      for (const [tag, weight] of allocate(row, artist)) {
+        if (tag === unknownGenre) {
+          count(unknown, row, weight);
+          continue;
+        }
+        let genre = byGenre.get(tag);
+        if (!genre) {
+          genre = { name: tag, totals: tally(), artists: new Map() };
+          byGenre.set(tag, genre);
+        }
+        count(genre.totals, row, weight);
+        lead(
+          genre.artists,
+          artist.key,
+          artist.name,
+          artist.name,
+          row,
+          weight,
+          true,
+        );
+      }
+    }
+    const items = [...byGenre.values()]
+      .map((genre) => {
+        const totals = rounded(genre.totals);
+        return {
+          key: 'genre:' + genre.name,
+          name: genre.name,
+          ...totals,
+          share: round(totals.count / all.count),
+          artist_count: genre.artists.size,
+          artists: leaders(genre.artists),
+        };
+      })
+      .sort(byEvents);
+    return {
+      coverage: coverage(all, unknown),
+      items,
+      searchText: items.map((item) => normalize(item.name)),
+    };
+  }
+  function decades(rows: Observation[]): Built {
+    type Release = {
+      year: number | null;
+      /** The album name saved with the track, for records that name none. */
+      album: string | null;
+    };
+    const releases = new Map<string, Release>();
+    // The saved track's release date wins; the saved album matched by the
+    // record's album name only dates a listen whose track has none.
+    const release = (row: Observation): Release => {
+      const key = JSON.stringify([row.uri, row.title, row.artist, row.album]);
+      let found = releases.get(key);
+      if (!found) {
+        const track = catalog.find('track', row.title, row.artist, row.uri);
+        found = {
+          year:
+            releaseYear(track?.release_date) ??
+            (row.album
+              ? releaseYear(
+                  catalog.find('album', row.album, row.artist)?.release_date,
+                )
+              : null),
+          album: track?.album?.trim() || null,
+        };
+        releases.set(key, found);
+      }
+      return found;
+    };
+    const all = tally(),
+      unknown = tally();
+    const byDecade = new Map<
+      number,
+      {
+        totals: Tally;
+        album_events: number;
+        albums: Map<string, LeaderTally>;
+        years: Map<number, { count: number; measured_ms: number }>;
+      }
+    >();
+    for (const row of rows) {
+      count(all, row);
+      const { year, album: saved } = release(row);
+      if (year === null) {
+        count(unknown, row);
+        continue;
+      }
+      const start = Math.floor(year / 10) * 10;
+      let decade = byDecade.get(start);
+      if (!decade) {
+        decade = {
+          totals: tally(),
+          album_events: 0,
+          albums: new Map(),
+          years: new Map(),
+        };
+        byDecade.set(start, decade);
+      }
+      count(decade.totals, row);
+      const inYear = decade.years.get(year) ?? { count: 0, measured_ms: 0 };
+      inYear.count++;
+      inYear.measured_ms += row.ms_played ?? 0;
+      decade.years.set(year, inYear);
+      // Album identity is the Albums ranking's: credited artist and album
+      // name. Records that name no album join through the saved track's album.
+      const album = row.album || saved;
+      if (album) {
+        decade.album_events++;
+        lead(
+          decade.albums,
+          `${normalize(row.artist)}:${normalize(album)}`,
+          album,
+          row.artist,
+          row,
+          1,
+          !!row.album,
+        );
+      }
+    }
+    const items = [...byDecade]
+      .map(([start, decade]) => {
+        const totals = rounded(decade.totals);
+        return {
+          key: 'decade:' + start,
+          name: start + 's',
+          ...totals,
+          share: round(totals.count / all.count),
+          album_count: decade.albums.size,
+          album_events: decade.album_events,
+          albums: leaders(decade.albums),
+          years: [...decade.years]
+            .map(([year, value]) => ({ year, ...value }))
+            .sort((a, b) => a.year - b.year),
+        };
+      })
+      .sort(byEvents);
+    return {
+      coverage: coverage(all, unknown),
+      items,
+      // A decade is found by its name or by any release year it holds.
+      searchText: items.map((item) =>
+        normalize(
+          [item.name, ...item.years.map((entry) => entry.year)].join(' '),
+        ),
+      ),
+    };
+  }
+  type Selection = ReturnType<Analytics['exploreData']>;
+  function coverage(all: Tally, unknown: Tally): MetadataCoverage {
+    const unknownEvents = round(unknown.count);
+    return {
+      music_events: all.count,
+      known_events: round(all.count - unknownEvents),
+      unknown_events: unknownEvents,
+      measured_ms: all.measured_ms,
+      unknown_measured_ms: Math.round(unknown.measured_ms),
+    };
+  }
+  return (
+    filters: Filters,
+    request: RankingRequest & { kind: MetadataRankingKind },
+  ): MetadataRankingPage => {
+    const current = [
+      readState(db, 'revision'),
+      readState(db, 'catalog_revision'),
+    ].join(':');
+    if (current !== stamp) {
+      built.clear();
+      stamp = current;
+    }
+    // Music only. "All content" keeps its own period and drops the rest; any
+    // other content filter is read as the music of the same period settings.
+    const selection: Filters =
+      filters.content === 'music' || filters.content === 'all'
+        ? filters
+        : { ...filters, content: 'music' };
+    const key = JSON.stringify([
+      request.kind,
+      selection,
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: filters.timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(now()),
+    ]);
+    let list = built.get(key);
+    if (!list) {
+      const data = analytics.exploreData(selection);
+      const rows = data.rows.filter((row) => row.content_type === 'music');
+      list = request.kind === 'genres' ? genres(rows, data) : decades(rows);
+      // A handful of selections at most: both lists are small aggregates.
+      if (built.size >= 8) built.delete(built.keys().next().value!);
+      built.set(key, list);
+    }
+    const { searchText, coverage: covered } = list;
+    return {
+      ...pageRanking(list.items, () => searchText, request),
+      coverage: covered,
+    } as MetadataRankingPage;
+  };
+}

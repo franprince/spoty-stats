@@ -284,7 +284,7 @@ test('ranking requests are validated and canonicalized before the cache', async 
   for (const [query, message] of [
     ['', 'Invalid ranking kind.'],
     ['kind=track', 'Invalid ranking kind.'],
-    ['kind=genres', 'Invalid ranking kind.'],
+    ['kind=moods', 'Invalid ranking kind.'],
     ['kind=tracks&limit=0', 'Invalid pagination.'],
     ['kind=tracks&limit=101', 'Invalid pagination.'],
     ['kind=tracks&limit=1.5', 'Invalid pagination.'],

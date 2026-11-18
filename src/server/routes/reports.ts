@@ -7,6 +7,8 @@ import type { createTrackGroups } from '../track-groups';
 import { parseRankingRequest } from '../analytics/rankings';
 import { json } from './response';
 import { rankingDecorators } from './ranking-decoration';
+import { isMetadataRankingKind } from '../../shared/rankings';
+import type { createMetadataRankings } from '../metadata-rankings';
 
 type Services = {
   analytics: ReturnType<typeof createAnalytics>;
@@ -14,6 +16,7 @@ type Services = {
   artists: ReturnType<typeof createArtists>;
   trackGroups: ReturnType<typeof createTrackGroups>;
   decorateGroup: (group: TrackGroupSet) => TrackGroupSet;
+  metadataRankings: ReturnType<typeof createMetadataRankings>;
 };
 
 export function routeReports(
@@ -26,8 +29,14 @@ export function routeReports(
   const decorate = rankingDecorators(catalog, artists);
   if (path === '/api/rankings' && req.method === 'GET') {
     const request = parseRankingRequest(url.searchParams);
-    const page = analytics.rankings(parseFilters(url.searchParams), request);
-    return json({ ...page, items: decorate[request.kind](page.items) });
+    const filters = parseFilters(url.searchParams);
+    const { kind } = request;
+    // Genres and decades read the saved catalog and are built apart from the
+    // ranked selection, which only the archive revision invalidates.
+    if (isMetadataRankingKind(kind))
+      return json(services.metadataRankings(filters, { ...request, kind }));
+    const page = analytics.rankings(filters, request);
+    return json({ ...page, items: decorate[kind](page.items) });
   }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);

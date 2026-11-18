@@ -165,10 +165,16 @@ export function AlbumRuns({
           again does not add to the count and does not end the run.
         </p>
         <p>
-          Each event must follow the previous one within the {gapMinutes}-minute
-          rule of estimated sessions, so a session boundary ends a run. So does
-          a song from another album, a song without a recorded album name, and
-          any event your filters or exclusions leave out.
+          Each event must follow the previous counted one within the{' '}
+          {gapMinutes}-minute rule of estimated sessions, so a session boundary
+          ends a run. So does a song from another album and a song without a
+          recorded album name. An event your filters or exclusions leave out is
+          not seen, so by itself it does not end a run.
+        </p>
+        <p>
+          Events that share a timestamp have no known order. When all of them
+          are from the same album the run continues; when they are not, the run
+          ends there and none of them starts a new one.
         </p>
         <p>
           Only recorded album names are compared. Catalog track counts are never

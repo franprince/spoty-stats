@@ -2,10 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
-import {
-  estimatedSessions,
-  type ExploreData,
-} from '../../src/server/explore/sessions';
+import { estimatedSessions } from '../../src/server/explore/sessions';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
@@ -64,7 +61,6 @@ test('a gap of exactly 30 minutes to the derived start continues a session; one 
     average_events: 1.5,
     median_measured_ms: 2.5 * MIN,
     average_measured_ms: 2.5 * MIN,
-    tied_events: 0,
   });
   expect(result.longest.map((s) => [s.start, s.events, s.measured_ms])).toEqual(
     [
@@ -126,10 +122,7 @@ test('events without a derivable start fall back to timestamp gaps and add no me
     row('b', '2026-01-01T12:31:00Z', 5 * MIN),
     row('c', '2026-01-01T13:02:00Z', null),
   ];
-  const { sessions } = estimatedSessions({
-    insightArchive: rows,
-    rows,
-  } as ExploreData);
+  const sessions = estimatedSessions(rows);
   expect(sessions.map((group) => group.map((item) => item.id))).toEqual([
     ['a', 'b'],
     ['c'],
@@ -161,7 +154,7 @@ test('a session crossing midnight belongs to the local day and hour it started',
   expect(summary(db).longest[0].day).toBe('2026-01-02');
 });
 
-test('timestamp conventions, tied timestamps and content types never share a session', () => {
+test('content types and timestamp conventions never share a session; tied timestamps stay in theirs', () => {
   const db = database();
   importHistory(db, 'extended', [
     play('2026-01-01T12:00:00Z', 'A'),
@@ -181,23 +174,69 @@ test('timestamp conventions, tied timestamps and content types never share a ses
   importHistory(db, 'recent', [recent('2026-01-03T12:05:00Z')]);
   const music = summary(db);
   expect(music.events).toBe(8);
-  // Every event stands alone: podcast between, a tied pair, a convention change.
-  expect(music.sessions).toBe(8);
-  expect(music.tied_events).toBe(2);
+  // Day 1: the podcast is not seen, so its neighbours share a session.
+  // Day 2: the tied pair stays inside one session of four.
+  // Day 3: the export event and the recent play stay apart.
+  expect(music.sessions).toBe(4);
+  expect(music.longest.map((s) => [s.day, s.events])).toEqual([
+    ['2026-01-02', 4],
+    ['2026-01-01', 2],
+    ['2026-01-03', 1],
+  ]);
+  // With every content type counted, the podcast ends the day 1 session.
   const all = summary(db, 'content=all');
   expect(all.events).toBe(9);
-  expect(all.sessions).toBe(9);
+  expect(all.sessions).toBe(6);
   expect(summary(db, 'content=podcast').sessions).toBe(1);
 });
 
-test('excluded and filtered-out events end a session and never bridge two; rule-skipped music does neither', () => {
+test('minute-precision ties keep one session and its earliest start', () => {
+  const db = database();
+  importHistory(
+    db,
+    'StreamingHistory_music_0.json',
+    [
+      ['2025-06-01 12:03', 'a', 3 * MIN],
+      ['2025-06-01 12:03', 'b', 20000],
+      ['2025-06-01 12:06', 'c', 3 * MIN],
+      ['2025-06-01 12:06', 'd', 10000],
+      ['2025-06-01 12:06', 'e', 5000],
+      ['2025-06-01 12:09', 'f', 3 * MIN],
+    ].map(([endTime, trackName, msPlayed]) => ({
+      endTime,
+      artistName: 'Alpha',
+      trackName,
+      msPlayed,
+    })),
+  );
+  const result = summary(db);
+  expect(result).toMatchObject({ events: 6, sessions: 1, median_events: 6 });
+  expect(result.longest[0]).toMatchObject({
+    // The earlier start among the two events tied at 12:03.
+    start: '2025-06-01T12:00:00.000Z',
+    start_derived: true,
+    events: 6,
+    measured_ms: 9 * MIN + 35000,
+  });
+  expect(result.start_hours[12]).toBe(1);
+  // Six events, but which came first is unknown.
+  expect(result.openers).toMatchObject({
+    eligible_sessions: 0,
+    undetermined_sessions: 1,
+    artists: [],
+    tracks: [],
+  });
+});
+
+test('left-out events neither end a session nor bridge two: only the gap between counted events decides', () => {
   const db = database();
   importHistory(db, 'history', [
     // Day 1: an owner-excluded artist sits between two close events.
     play('2026-01-01T12:00:00Z', 'A'),
     play('2026-01-01T12:10:00Z', 'X', 'Hidden'),
     play('2026-01-01T12:20:00Z', 'B'),
-    // Day 2: only the excluded event is within 30 minutes of both neighbours.
+    // Day 2: only the excluded event is within 30 minutes of both neighbours;
+    // without it the counted events are 50 minutes apart.
     play('2026-01-02T12:00:00Z', 'A'),
     play('2026-01-02T12:25:00Z', 'X', 'Hidden'),
     play('2026-01-02T12:51:00Z', 'B'),
@@ -218,19 +257,27 @@ test('excluded and filtered-out events end a session and never bridge two; rule-
   addExclusion(db, { kind: 'artist', key: 'hidden' });
   const after = explore.sessions(filters()).sessions;
   expect(after.events).toBe(9);
-  // Days 1 and 2 split in two; days 3 and 4 stay whole.
-  expect(after.sessions).toBe(6);
-  expect(after.longest.find((s) => s.day === '2026-01-03')).toMatchObject({
+  // Day 1 stays whole (a 19-minute gap); day 2 splits through its 50-minute
+  // gap; the skip on day 3 was never counted.
+  expect(after.sessions).toBe(5);
+  expect(
+    after.longest.map((s) => [s.day, s.events, s.measured_ms]).sort(),
+  ).toEqual([
+    ['2026-01-01', 2, 2 * MIN],
+    ['2026-01-02', 1, MIN],
+    ['2026-01-02', 1, MIN],
+    ['2026-01-03', 2, 2 * MIN],
+    ['2026-01-04', 3, 2 * MIN + 10000],
+  ]);
+  const minimum = explore.sessions(filters('minimum_ms=30000')).sessions;
+  expect(minimum.events).toBe(8);
+  // Filtering out the 10-second play changes no boundary, only day 4's sum.
+  expect(minimum.sessions).toBe(5);
+  expect(minimum.longest.find((s) => s.day === '2026-01-04')).toMatchObject({
     events: 2,
     measured_ms: 2 * MIN,
   });
-  expect(after.longest.find((s) => s.day === '2026-01-04')).toMatchObject({
-    events: 3,
-  });
-  const minimum = explore.sessions(filters('minimum_ms=30000')).sessions;
-  expect(minimum.events).toBe(8);
-  // The filtered 10-second play now ends the day 4 session as well.
-  expect(minimum.sessions).toBe(7);
+  expect(minimum.median_events).toBe(after.median_events);
   // A date filter cuts a session at its boundary without touching the rest.
   expect(
     explore.sessions(filters('range=custom&from=2026-01-03&to=2026-01-03'))
@@ -320,13 +367,25 @@ test('openers count the first event of sessions with at least three events and n
     // Two events: too short to count, even with a familiar opener.
     ...day(5, 'Intro', 'Alpha', 2),
     ...day(6, 'Nameless', 'Unidentified artist'),
+    // Two events share the earliest timestamp: the first event is unknown, so
+    // this session is in neither the ranking nor its denominator.
+    play('2026-01-07T12:00:00Z', 'Intro', 'Alpha'),
+    play('2026-01-07T12:00:00Z', 'Tie', 'Other'),
+    play('2026-01-07T12:01:00Z', 'Filler 1', 'Other'),
+    play('2026-01-07T12:02:00Z', 'Filler 2', 'Other'),
+    // A tie later in the session leaves its opener known.
+    play('2026-01-08T12:00:00Z', 'Second', 'Alpha'),
+    play('2026-01-08T12:01:00Z', 'Tie 1', 'Other'),
+    play('2026-01-08T12:01:00Z', 'Tie 2', 'Other'),
+    play('2026-01-08T12:02:00Z', 'Filler 2', 'Other'),
   ]);
   const { openers, sessions } = summary(db);
-  expect(sessions).toBe(6);
+  expect(sessions).toBe(8);
   expect(openers).toMatchObject({
     minimum_events: 3,
     minimum_sessions: 2,
-    eligible_sessions: 5,
+    eligible_sessions: 6,
+    undetermined_sessions: 1,
   });
   expect(openers.artists).toEqual([
     {
@@ -337,10 +396,14 @@ test('openers count the first event of sessions with at least three events and n
         uri: null,
         content_type: 'music',
       },
-      count: 3,
+      count: 4,
     },
   ]);
-  expect(openers.tracks).toEqual([
+  expect(openers.tracks.map((t) => [t.entity.name, t.count])).toEqual([
+    ['Intro', 2],
+    ['Second', 2],
+  ]);
+  expect(openers.tracks.slice(0, 1)).toEqual([
     {
       entity: {
         key: 'spotify:track:Intro',

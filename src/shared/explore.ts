@@ -122,15 +122,16 @@ export interface SessionSummary {
   average_measured_ms: number | null;
   median_events: number | null;
   average_events: number | null;
-  /** Counted events left alone because another event shares their timestamp. */
-  tied_events: number;
   lengths: { label: string; count: number }[];
   start_hours: number[];
   longest: EstimatedSession[];
   openers: {
     minimum_events: number;
     minimum_sessions: number;
+    /** Sessions with enough events and a determinable first event. */
     eligible_sessions: number;
+    /** Sessions with enough events whose earliest timestamp is shared. */
+    undetermined_sessions: number;
     artists: SessionOpener[];
     tracks: SessionOpener[];
   };

@@ -92,7 +92,7 @@ test('an album run needs five different songs in a row; a repeat neither adds a 
   });
 });
 
-test('another album, a session boundary or an excluded event interrupts an album run', () => {
+test('another album or a session boundary interrupts an album run; a left-out event does not', () => {
   const db = database();
   importHistory(db, 'history', [
     // Another album in the middle: three and three, no run.
@@ -116,11 +116,57 @@ test('another album, a session boundary or an excluded event interrupts an album
     longest_run_tracks: 6,
     last_day: '2026-01-03',
   });
+  // The excluded song is no longer seen: the run goes on with five songs.
   addExclusion(db, { kind: 'track', key: 'spotify:track:hidden' });
-  expect(explore.sessions(filters()).album_runs).toMatchObject({
-    music_events: 18,
-    runs: 0,
-    top: [],
+  const after = explore.sessions(filters()).album_runs;
+  expect(after).toMatchObject({ music_events: 18, runs: 1 });
+  expect(after.top[0]).toMatchObject({ runs: 1, longest_run_tracks: 5 });
+  // Leaving out the other album's song joins day 1 into a run of six.
+  addExclusion(db, { kind: 'track', key: 'spotify:track:x' });
+  const joined = explore.sessions(filters()).album_runs;
+  expect(joined).toMatchObject({ music_events: 17, runs: 2 });
+  expect(joined.top[0]).toMatchObject({ runs: 2, longest_run_tracks: 6 });
+});
+
+test('tied timestamps continue a run within one album and end it across albums', () => {
+  const db = database();
+  const song = (ts: string, name: string, title: string) => ({
+    ts,
+    ms_played: 3 * MIN,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Alpha',
+    master_metadata_album_album_name: name,
+    spotify_track_uri: `spotify:track:${title}`,
+  });
+  importHistory(db, 'history', [
+    // Two songs of the album share a timestamp: still five different songs.
+    song('2026-01-01T12:03:00Z', 'LP', 'a'),
+    song('2026-01-01T12:06:00Z', 'LP', 'b'),
+    song('2026-01-01T12:09:00Z', 'LP', 'c'),
+    song('2026-01-01T12:09:00Z', 'LP', 'd'),
+    song('2026-01-01T12:12:00Z', 'LP', 'e'),
+    // A tie between the album and another one: the order is unknown, so the
+    // run of three ends and the tied album song starts none (four follow).
+    song('2026-01-02T12:03:00Z', 'LP', 'a'),
+    song('2026-01-02T12:06:00Z', 'LP', 'b'),
+    song('2026-01-02T12:09:00Z', 'LP', 'c'),
+    song('2026-01-02T12:12:00Z', 'LP', 'd'),
+    song('2026-01-02T12:12:00Z', 'Other', 'x'),
+    song('2026-01-02T12:15:00Z', 'LP', 'e'),
+    song('2026-01-02T12:18:00Z', 'LP', 'f'),
+    song('2026-01-02T12:21:00Z', 'LP', 'g'),
+    song('2026-01-02T12:24:00Z', 'LP', 'h'),
+  ]);
+  const explore = createExplore(db, createAnalytics(db));
+  const result = explore.sessions(filters());
+  // Both days are single sessions; ties never split them.
+  expect(result.sessions).toMatchObject({ events: 14, sessions: 2 });
+  expect(result.album_runs).toMatchObject({ runs: 1, albums: 1 });
+  expect(result.album_runs.top[0]).toMatchObject({
+    name: 'LP',
+    runs: 1,
+    longest_run_tracks: 5,
+    last_day: '2026-01-01',
   });
 });
 

@@ -326,16 +326,21 @@ function SessionsBody({
       <p className="explore-footnote">
         The first event of each estimated session with at least{' '}
         {data.openers.minimum_events} events. An artist or song is listed after
-        opening at least {data.openers.minimum_sessions} of them. Select a name
-        for its details.
+        opening at least {data.openers.minimum_sessions} of them.
+        {data.openers.undetermined_sessions > 0 &&
+          ` ${sentence(data.openers.undetermined_sessions, 'session')} had no determinable first event and ${data.openers.undetermined_sessions === 1 ? 'is' : 'are'} left out.`}{' '}
+        Select a name for its details.
       </p>
 
       <details className="session-method">
         <summary>How this is counted</summary>
         <p>
           Counted events are the ones left after skip rules, your exclusions and
-          the selected dates, content and duration filter. They are read in
-          recorded order.
+          the selected dates, content and duration filter. Sessions are formed
+          from counted events only, by time alone. An event that is left out
+          neither ends a session nor adds to it; a left-out stretch splits a
+          session only when it leaves a gap of more than {data.gap_minutes}{' '}
+          minutes between counted events.
         </p>
         <p>
           When an event has an end timestamp and measured listening time, its
@@ -346,13 +351,15 @@ function SessionsBody({
           are compared by their timestamps instead and add no measured time.
         </p>
         <p>
-          A session ends at an event your filters or exclusions leave out, at a
-          change of content type, at a change between export and recent-play
-          timestamps, and at events that share a timestamp, because their order
-          is unknown.{' '}
-          {data.tied_events > 0 &&
-            `${sentence(data.tied_events, 'counted event')} in this selection ${data.tied_events === 1 ? 'shares' : 'share'} a timestamp and ${data.tied_events === 1 ? 'stands' : 'stand'} alone. `}
-          Skipped songs neither end nor extend a session.
+          A session also ends when the next counted event has a different
+          content type, or when export timestamps give way to recent-play
+          timestamps. Events that share a timestamp stay in the same session,
+          because belonging to a session does not depend on their order. Only
+          the first event can become unknown: when two or more events share a
+          session's earliest timestamp, that session is left out of Session
+          openers and their denominator.{' '}
+          {data.openers.undetermined_sessions > 0 &&
+            `${sentence(data.openers.undetermined_sessions, 'session')} with ${data.openers.minimum_events} or more events had no determinable first event.`}
         </p>
         <p>
           Session time is the sum of measured listening time, never the span on
@@ -471,7 +478,7 @@ function Openers({
         <p>
           {eligible
             ? `No ${kind === 'artist' ? 'artist' : 'song'} opened ${data.openers.minimum_sessions} or more of these sessions.`
-            : `No estimated session in this selection has ${data.openers.minimum_events} or more events.`}
+            : `No estimated session in this selection has ${data.openers.minimum_events} or more events and a determinable first event.`}
         </p>
       )}
     </article>

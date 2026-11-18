@@ -66,7 +66,6 @@ const sessions: SessionSummary = {
   average_measured_ms: 75 * MIN,
   median_events: 3.5,
   average_events: 4,
-  tied_events: 2,
   lengths: [
     { label: 'Under 15 min', count: 1 },
     { label: '15–30 min', count: 2 },
@@ -105,6 +104,7 @@ const sessions: SessionSummary = {
     minimum_events: 3,
     minimum_sessions: 2,
     eligible_sessions: 6,
+    undetermined_sessions: 2,
     artists: [{ entity: alpha, count: 3 }],
     tracks: [{ entity: intro, count: 2 }],
   },
@@ -118,13 +118,13 @@ const empty: SessionSummary = {
   average_measured_ms: null,
   median_events: null,
   average_events: null,
-  tied_events: 0,
   lengths: sessions.lengths.map((bucket) => ({ ...bucket, count: 0 })),
   start_hours: Array<number>(24).fill(0),
   longest: [],
   openers: {
     ...sessions.openers,
     eligible_sessions: 0,
+    undetermined_sessions: 0,
     artists: [],
     tracks: [],
   },
@@ -279,6 +279,9 @@ it('opens Sessions from the Explore navigation and states every denominator', as
   expect(panel).toHaveTextContent('6 sessions with 3+ events');
   expect(panel).toHaveTextContent('350% of 6');
   expect(panel).toHaveTextContent('233% of 6');
+  expect(panel).toHaveTextContent(
+    '2 sessions had no determinable first event and are left out.',
+  );
 });
 
 it('explains the counting rule and never calls a boundary proof of silence', async () => {
@@ -295,9 +298,18 @@ it('explains the counting rule and never calls a boundary proof of silence', asy
   expect(disclosure).toHaveTextContent(
     'its start is the end minus the measured time',
   );
+  // Left-out events are invisible; only the gap between counted events splits.
   expect(disclosure).toHaveTextContent(
-    '2 counted events in this selection share a timestamp and stand alone.',
+    'An event that is left out neither ends a session nor adds to it; a left-out stretch splits a session only when it leaves a gap of more than 30 minutes between counted events.',
   );
+  // Ties stay in the session; only the opener becomes unknown.
+  expect(disclosure).toHaveTextContent(
+    'Events that share a timestamp stay in the same session',
+  );
+  expect(disclosure).toHaveTextContent(
+    '2 sessions with 3 or more events had no determinable first event.',
+  );
+  expect(disclosure).not.toHaveTextContent('stand alone');
   expect(disclosure).toHaveTextContent('never the span on the clock');
   expect(disclosure).toHaveTextContent(
     'A session belongs to the local day and hour it started',
@@ -364,6 +376,12 @@ it('lists album runs with their denominator, saved covers, years and drill-down'
     'cover at least 5 different songs. Playing a song again does not add to the count and does not end the run.',
   );
   expect(disclosure).toHaveTextContent('within the 30-minute rule');
+  expect(disclosure).toHaveTextContent(
+    'An event your filters or exclusions leave out is not seen, so by itself it does not end a run.',
+  );
+  expect(disclosure).toHaveTextContent(
+    'When all of them are from the same album the run continues; when they are not, the run ends there and none of them starts a new one.',
+  );
   expect(disclosure).toHaveTextContent(
     'Catalog track counts are never used, so a run is not a complete listen',
   );

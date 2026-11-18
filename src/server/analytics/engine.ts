@@ -163,8 +163,6 @@ export function createAnalytics(db: Database, clock = Date.now) {
         to: selected.to,
         statisticalAll,
         all: includedAll,
-        // Insight order: skips removed, owner exclusions kept as chain breakers.
-        insightArchive,
         keyForTrack,
         resolveArtist,
         local: localCalendar(filters.timezone),

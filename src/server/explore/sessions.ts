@@ -12,7 +12,7 @@ import { summarizeAlbumRuns } from './album-runs';
 
 export type ExploreData = ReturnType<Analytics['exploreData']>;
 
-/** Same hop limit as the Insights pairings, repeat runs and boomerangs. */
+/** The same 30 minutes Insights allows between adjacent events. */
 export const SESSION_GAP_MS = 30 * 60000;
 const OPENER_MINIMUM_EVENTS = 3;
 const OPENER_MINIMUM_SESSIONS = 2;
@@ -33,39 +33,27 @@ export const startOf = (row: Observation) =>
   startDerived(row) ? row.occurred_at - row.ms_played! : row.occurred_at;
 
 /**
- * Group counted events into estimated sessions, in archive order.
+ * Group counted events, in timestamp order, into estimated sessions.
  *
- * The edge rules are the Insights adjacency rules: both events are counted and
- * consecutive in the archive (owner-excluded and filtered-out events end a
- * session and never bridge one; rule-skipped music is absent from the archive),
- * share a content type and timestamp convention, and neither belongs to a tied
- * timestamp group. Only the gap differs: it runs from the earlier event's
- * timestamp to the later event's derived start, or to its timestamp when no
- * start can be derived.
+ * A session is a claim about continuity in time, not about which event
+ * followed which, so only counted events and the time rule decide it: an event
+ * joins the previous counted event's session when it starts at most 30 minutes
+ * after that event's timestamp, using its derived start or, when none can be
+ * derived, its own timestamp. Events left out by exclusions or filters are not
+ * seen: they neither end a session nor add to it, and a long left-out stretch
+ * splits a session only through the gap it leaves. Tied timestamps stay
+ * together (their gap is never positive); only order-dependent claims treat
+ * them as unknown. A change of content type or timestamp convention between
+ * consecutive counted events still ends the session.
  */
-export function estimatedSessions(data: ExploreData) {
-  const archive = data.insightArchive;
-  const counted = new Set<string>();
-  for (const row of data.rows) counted.add(row.id);
+export function estimatedSessions(rows: Observation[]) {
   const sessions: Observation[][] = [];
   let current: Observation[] | null = null;
-  let tied = 0;
-  for (let i = 0; i < archive.length; i++) {
-    const row = archive[i];
-    if (!counted.has(row.id)) {
-      current = null;
-      continue;
-    }
-    const previous = archive[i - 1];
-    // Equal timestamps cannot establish order, so such events stand alone.
-    const rowTied =
-      previous?.occurred_at === row.occurred_at ||
-      archive[i + 1]?.occurred_at === row.occurred_at;
-    if (rowTied) tied++;
+  let previous: Observation | null = null;
+  for (const row of rows) {
     if (
       current &&
-      !rowTied &&
-      archive[i - 2]?.occurred_at !== previous.occurred_at &&
+      previous &&
       row.content_type === previous.content_type &&
       row.timestamp_kind === previous.timestamp_kind &&
       startOf(row) - previous.occurred_at <= SESSION_GAP_MS
@@ -75,8 +63,24 @@ export function estimatedSessions(data: ExploreData) {
       current = [row];
       sessions.push(current);
     }
+    previous = row;
   }
-  return { sessions, tied };
+  return sessions;
+}
+
+/** Events sharing a session's earliest timestamp have no knowable order. */
+export const firstEventKnown = (rows: Observation[]) =>
+  rows.length < 2 || rows[1].occurred_at !== rows[0].occurred_at;
+/** The earliest start among the events that share the earliest timestamp. */
+export function openingEvent(rows: Observation[]) {
+  let opening = rows[0];
+  for (
+    let i = 1;
+    i < rows.length && rows[i].occurred_at === rows[0].occurred_at;
+    i++
+  )
+    if (startOf(rows[i]) < startOf(opening)) opening = rows[i];
+  return opening;
 }
 
 function median(sorted: number[]) {
@@ -98,7 +102,6 @@ const byCount = (a: SessionOpener, b: SessionOpener) =>
 export function summarizeSessions(
   data: ExploreData,
   groups: Observation[][],
-  tied: number,
 ): SessionSummary {
   const names = new Map<string, boolean>();
   const knownArtist = (row: Observation) => {
@@ -143,6 +146,7 @@ export function summarizeSessions(
   const openingArtists = new Map<string, SessionOpener>();
   const openingTracks = new Map<string, SessionOpener>();
   let eligible = 0;
+  let undetermined = 0;
   for (const rows of groups) {
     let ms = 0;
     let events = 0;
@@ -155,12 +159,17 @@ export function summarizeSessions(
       measured.push({ rows, ms, events });
       buckets[lengths.findIndex((bucket) => ms < bucket.below)].count++;
     }
-    startHours[data.local(startOf(rows[0])).hour]++;
-    if (rows.length >= OPENER_MINIMUM_EVENTS) {
-      eligible++;
-      if (knownArtist(rows[0])) add(openingArtists, artistEntity(rows[0]));
-      add(openingTracks, trackEntity(rows[0]));
+    startHours[data.local(startOf(openingEvent(rows))).hour]++;
+    if (rows.length < OPENER_MINIMUM_EVENTS) continue;
+    // A shared earliest timestamp leaves the first event unknown: such a
+    // session is in neither the opener ranking nor its denominator.
+    if (!firstEventKnown(rows)) {
+      undetermined++;
+      continue;
     }
+    eligible++;
+    if (knownArtist(rows[0])) add(openingArtists, artistEntity(rows[0]));
+    add(openingTracks, trackEntity(rows[0]));
   }
   const openers = (map: Map<string, SessionOpener>) =>
     [...map.values()]
@@ -173,17 +182,18 @@ export function summarizeSessions(
       (a, b) =>
         b.ms - a.ms ||
         b.rows.length - a.rows.length ||
-        startOf(a.rows[0]) - startOf(b.rows[0]),
+        startOf(openingEvent(a.rows)) - startOf(openingEvent(b.rows)),
     )
     .slice(0, 8)
     .map(({ rows, ms, events }): EstimatedSession => {
       const artists = new Map<string, SessionOpener>();
       for (const row of rows)
         if (knownArtist(row)) add(artists, artistEntity(row));
-      const start = startOf(rows[0]);
+      const opening = openingEvent(rows);
+      const start = startOf(opening);
       return {
         start: new Date(start).toISOString(),
-        start_derived: startDerived(rows[0]),
+        start_derived: startDerived(opening),
         day: data.local(start).day,
         events: rows.length,
         measured_ms: ms,
@@ -202,7 +212,6 @@ export function summarizeSessions(
     average_measured_ms: average(times),
     median_events: median(sizes),
     average_events: average(sizes),
-    tied_events: tied,
     lengths: buckets,
     start_hours: startHours,
     longest,
@@ -210,6 +219,7 @@ export function summarizeSessions(
       minimum_events: OPENER_MINIMUM_EVENTS,
       minimum_sessions: OPENER_MINIMUM_SESSIONS,
       eligible_sessions: eligible,
+      undetermined_sessions: undetermined,
       artists: openers(openingArtists),
       tracks: openers(openingTracks),
     },
@@ -221,9 +231,9 @@ export function sessions(
   filters: Filters,
 ): ExploreSessions {
   const data = analytics.exploreData(filters);
-  const { sessions: groups, tied } = estimatedSessions(data);
+  const groups = estimatedSessions(data.rows);
   return {
-    sessions: summarizeSessions(data, groups, tied),
+    sessions: summarizeSessions(data, groups),
     album_runs: summarizeAlbumRuns(data, groups),
   };
 }

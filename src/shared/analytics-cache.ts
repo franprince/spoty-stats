@@ -5,6 +5,9 @@ export interface AnalyticsRevision {
   version: string;
   instance: string;
   day: string;
+  /** Local days of the first and last recorded event; null in an empty archive. */
+  first_day?: string | null;
+  last_day?: string | null;
 }
 export const analyticsQueryNames = [
   'report',

@@ -11,31 +11,12 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
 import { dayIn, shiftMonthDay } from '../../src/components/home/panel-query';
-import type { HomeTimeline } from '../../src/shared/home-timeline';
 import type { OnThisDay, OnThisDayYear } from '../../src/shared/on-this-day';
+import {
+  homeReply,
+  oneMonthTimeline as timeline,
+} from './fixtures/home-panels';
 
-const timeline: HomeTimeline = {
-  revision: '1:1',
-  period: { from: null, to: null },
-  from: '2025-02-01',
-  to: '2025-02-28',
-  truncated: false,
-  months: [
-    {
-      month: '2025-02',
-      events: 50,
-      measured_ms: 3600000,
-      measured_events: 50,
-      active_days: 9,
-      partial: false,
-      supported: true,
-      leaders: [],
-      songs: [],
-      albums: [],
-    },
-  ],
-  media: {},
-};
 const year = (
   y: number,
   extra: Partial<OnThisDayYear> = {},
@@ -95,17 +76,7 @@ function mount(
     'fetch',
     vi.fn(async (url: string) => {
       calls.push(url);
-      return (
-        (await reply(url)) ??
-        response(
-          url.startsWith('/api/home-timeline')
-            ? timeline
-            : url.startsWith('/api/on-this-day')
-              ? panel()
-              : { error: 'Not stubbed.' },
-          /^\/api\/(home-timeline|on-this-day)/.test(url) ? 200 : 404,
-        )
-      );
+      return (await reply(url)) ?? homeReply(url, { onThisDay: panel() });
     }),
   );
   render(
@@ -183,7 +154,7 @@ it('keeps long histories compact until every year is asked for', async () => {
   );
   const region = await onThisDay();
   await within(region).findByRole('article', { name: '2025' });
-  expect(within(region).getAllByRole('article')).toHaveLength(3);
+  expect(within(region).getAllByRole('article')).toHaveLength(2);
   const more = within(region).getByRole('button', { name: 'Show all 5 years' });
   expect(more).toHaveAttribute('aria-expanded', 'false');
   await user.click(more);
@@ -333,6 +304,7 @@ it('keeps the timeline when the panel fails and retries on request', async () =>
   );
   expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
   expect(screen.getByRole('region', { name: 'February 2025' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Milestones' })).toBeVisible();
   fail = false;
   await user.click(within(region).getByRole('button', { name: 'Try again' }));
   expect(

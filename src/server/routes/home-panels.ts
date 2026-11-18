@@ -15,5 +15,7 @@ export function routeHomePanels(
         parseDay(url.searchParams.get('day')),
       ),
     );
+  if (url.pathname === '/api/milestones' && req.method === 'GET')
+    return json(panels.milestones(parseFilters(url.searchParams)));
   return null;
 }

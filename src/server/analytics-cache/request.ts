@@ -17,6 +17,7 @@ export const analyticalPaths = [
   '/api/explore/journeys',
   '/api/explore/context',
   '/api/on-this-day',
+  '/api/milestones',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {
@@ -123,6 +124,7 @@ export function calculationFor(url: URL): Calculation | null {
       '/api/explore/coverage',
       '/api/explore/compare',
       '/api/on-this-day',
+      '/api/milestones',
     ].includes(kind)
   ) {
     for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);
@@ -139,6 +141,8 @@ export function calculationFor(url: URL): Calculation | null {
     clock:
       // Without a day, On this day means today in the selected timezone.
       (kind === '/api/on-this-day' && !params.has('day')) ||
+      // Upcoming anniversaries are counted from today.
+      kind === '/api/milestones' ||
       (params.has('range') &&
         (rollingRanges as readonly string[]).includes(filters.range)),
   };

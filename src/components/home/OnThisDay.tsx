@@ -27,7 +27,8 @@ import {
   type PanelProps,
 } from './panel-query';
 
-const SHOWN = 3;
+// Years listed before the disclosure: the panel stays short above the timeline.
+const SHOWN = 2;
 const load = (params: string) => async () => {
   const body = await api<OnThisDayResult>('/api/on-this-day?' + params);
   if (!body || !Array.isArray(body.years) || typeof body.day !== 'string')
@@ -86,7 +87,7 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
           </span>
           <h2 id={headingId}>On this day</h2>
           {current && (
-            <p className="home-panel-date">
+            <p className="home-panel-lead">
               {monthDayName(current)}
               {!monthDay && <span> · today</span>}
             </p>
@@ -218,11 +219,15 @@ function Year({
               >
                 {item.name}
               </button>
-              <small>
-                {kind === 'track' && `${item.artist || 'Unknown artist'} · `}
-                {listens(item.events)}
-              </small>
+              {kind === 'track' && (
+                <small>
+                  {item.artist || 'Unknown artist'} · {listens(item.events)}
+                </small>
+              )}
             </div>
+            {kind === 'artist' && (
+              <small className="otd-count">{listens(item.events)}</small>
+            )}
           </li>
         ))}
       </ol>

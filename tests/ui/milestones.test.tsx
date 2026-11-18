@@ -1,0 +1,330 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Home } from '../../src/components/home/Home';
+import type { Milestone, Milestones } from '../../src/shared/milestones';
+import {
+  emptyMilestones,
+  homeReply,
+  oneMonthTimeline as timeline,
+} from './fixtures/home-panels';
+
+const reached: Milestone[] = [
+  {
+    id: 'artist:1000:alpha',
+    kind: 'artist',
+    threshold: 1000,
+    day: '2026-10-02',
+    artist: { key: 'alpha', name: 'Alpha' },
+  },
+  {
+    id: 'listens:25000',
+    kind: 'listens',
+    threshold: 25000,
+    day: '2026-08-14',
+    track: { key: 'spotify:track:nth', name: 'Nth song', artist: 'Beta' },
+  },
+  { id: 'hours:1000', kind: 'hours', threshold: 1000, day: '2025-05-01' },
+  {
+    id: 'song:250:spotify:track:anthem',
+    kind: 'song',
+    threshold: 250,
+    day: '2024-12-31',
+    track: { key: 'spotify:track:anthem', name: 'Anthem', artist: 'Alpha' },
+  },
+];
+const panel = (extra: Partial<Milestones> = {}): Milestones => ({
+  ...emptyMilestones,
+  events: 26250,
+  measured_ms: 1234.5 * 3600000,
+  measured_events: 26000,
+  total: reached.length,
+  reached,
+  next: {
+    listens: { threshold: 50000, remaining: 23750 },
+    hours: { threshold: 2000, remaining_ms: 765.5 * 3600000 },
+  },
+  upcoming: [
+    {
+      key: 'gamma',
+      name: 'Gamma',
+      first_day: '2019-11-18',
+      day: '2026-11-18',
+      years: 7,
+      days_until: 0,
+      events: 300,
+    },
+    {
+      key: 'delta',
+      name: 'Delta',
+      first_day: '2025-12-01',
+      day: '2026-12-01',
+      years: 1,
+      days_until: 13,
+      events: 40,
+    },
+  ],
+  ...extra,
+});
+const many = (count: number): Milestone[] =>
+  Array.from({ length: count }, (_, i) => ({
+    id: 'song:100:track' + i,
+    kind: 'song',
+    threshold: 100,
+    day: '2024-01-01',
+    track: { key: 'track' + i, name: 'Song ' + i, artist: 'Alpha' },
+  }));
+const response = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), { status });
+type Reply = (url: string) => Response | Promise<Response> | undefined;
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  for (const name of ['showModal', 'close'])
+    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+});
+function mount(
+  reply: Reply = () => undefined,
+  query = 'range=28d&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
+) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return (await reply(url)) ?? homeReply(url, { milestones: panel() });
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Home query={query} timezone="UTC" onPlayStory={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+const milestones = () => screen.findByRole('region', { name: 'Milestones' });
+const only = (body: Milestones) => (url: string) =>
+  url.startsWith('/api/milestones') ? response(body) : undefined;
+const rows = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole('listitem')
+    // Skip the artwork: its placeholder carries the name's initials.
+    .map((item) =>
+      [...item.children]
+        .slice(1)
+        .map((child) => child.textContent)
+        .join(''),
+    );
+
+it('asks for milestones only after the timeline answered, without the period filters', async () => {
+  let release!: (value: Response) => void;
+  const calls = mount((url) =>
+    url.startsWith('/api/home-timeline')
+      ? new Promise<Response>((resolve) => (release = resolve))
+      : undefined,
+  );
+  const region = await milestones();
+  expect(within(region).getByRole('status')).toHaveTextContent(
+    'Counting your milestones…',
+  );
+  expect(calls).toHaveLength(1);
+  release(response(timeline));
+  expect(await within(region).findByText('Reached')).toBeInTheDocument();
+  expect(calls.filter((url) => url.startsWith('/api/milestones'))).toEqual([
+    '/api/milestones?content=music&timezone=UTC',
+  ]);
+  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
+});
+
+it('lists reached milestones newest first as facts about the recorded archive', async () => {
+  mount();
+  const region = await milestones();
+  expect(
+    await within(region).findByText(/26,250 counted listens recorded/),
+  ).toBeInTheDocument();
+  expect(within(region).getByText(/1,234.5 measured hours/)).toBeVisible();
+  expect(within(region).getByText('ALL HISTORY · MUSIC')).toBeInTheDocument();
+  const [, list] = within(region).getAllByRole('list');
+  expect(rows(list)).toEqual([
+    'AlphaReached 1,000 counted listensOct 2, 2026',
+    '25,000th counted listenNth song · BetaAug 14, 2026',
+    '1,000 measured hoursMeasured listening time onlyMay 1, 2025',
+    'AnthemReached 250 counted listens · AlphaDec 31, 2024',
+  ]);
+  for (const name of ['Alpha', 'Nth song', 'Anthem'])
+    expect(within(list).getByRole('button', { name })).toBeVisible();
+  expect(region).toHaveTextContent(
+    'Next: 50,000 counted listens (23,750 to go) · 2,000 measured hours (765.5 to go).',
+  );
+  expect(region).toHaveTextContent(
+    'Recorded archive only: dates can move if older history is imported.',
+  );
+  expect(
+    within(region).queryByRole('button', { name: /Show/ }),
+  ).not.toBeInTheDocument();
+});
+
+it('words anniversaries as a first recorded listen and states who is considered', async () => {
+  mount();
+  const region = await milestones();
+  const [list] = await within(region).findAllByRole('list');
+  expect(rows(list)).toEqual([
+    'Gamma7 years since your first recorded listen on Nov 18, 2019Today',
+    'Delta1 year since your first recorded listen on Dec 1, 2025In 13 days',
+  ]);
+  expect(region).toHaveTextContent(
+    'Anniversaries in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
+  );
+  expect(region).not.toHaveTextContent(/first heard/i);
+});
+
+it('keeps a long list compact and says when older milestones are not kept', async () => {
+  const user = userEvent.setup();
+  mount(only(panel({ reached: many(14), total: 14 })));
+  const region = await milestones();
+  const more = await within(region).findByRole('button', {
+    name: 'Show all 14 milestones',
+  });
+  const list = () => within(region).getAllByRole('list')[1];
+  expect(within(list()).getAllByRole('listitem')).toHaveLength(6);
+  expect(more).toHaveAttribute('aria-expanded', 'false');
+  await user.click(more);
+  expect(within(list()).getAllByRole('listitem')).toHaveLength(14);
+  expect(
+    within(region).getByRole('button', { name: 'Show fewer milestones' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  cleanup();
+  mount(only(panel({ reached: many(100), total: 150 })));
+  const capped = await milestones();
+  await user.click(
+    await within(capped).findByRole('button', {
+      name: 'Show the latest 100 milestones',
+    }),
+  );
+  expect(
+    within(capped).getByText(
+      'Showing the latest 100 of 150 recorded milestones.',
+    ),
+  ).toBeInTheDocument();
+});
+
+it('explains empty states and never reports unknown measured time as zero', async () => {
+  mount(only({ ...emptyMilestones, events: 420 }));
+  const region = await milestones();
+  expect(
+    await within(region).findByText('No milestones recorded yet.'),
+  ).toBeInTheDocument();
+  expect(within(region).getByText(/measured time unknown/)).toBeVisible();
+  expect(region).toHaveTextContent(
+    'No anniversaries of a first recorded listen in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
+  );
+  expect(region).toHaveTextContent(
+    'Next: 1,000 counted listens (1,000 to go).',
+  );
+  expect(region).not.toHaveTextContent('measured hours (');
+  cleanup();
+  mount(
+    only({ ...emptyMilestones, content: 'podcast' }),
+    'content=podcast&timezone=UTC',
+  );
+  const podcasts = await milestones();
+  expect(
+    await within(podcasts).findByText(
+      'Nothing is recorded for this content yet.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(podcasts).getByText('ALL HISTORY · PODCASTS'),
+  ).toBeInTheDocument();
+});
+
+it('opens details over full history for milestone and anniversary names', async () => {
+  const user = userEvent.setup();
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    },
+  });
+  const calls = mount();
+  const region = await milestones();
+  await user.click(
+    await within(region).findByRole('button', { name: 'Gamma' }),
+  );
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(calls).toContain(
+      '/api/entity?content=music&timezone=UTC&range=all&kind=artist&key=gamma',
+    ),
+  );
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  await user.click(within(region).getByRole('button', { name: 'Nth song' }));
+  await waitFor(() =>
+    expect(calls).toContain(
+      '/api/entity?content=music&timezone=UTC&range=all&kind=track&key=spotify%3Atrack%3Anth',
+    ),
+  );
+});
+
+it('keeps the timeline and the other panel when milestones fail, and retries', async () => {
+  const user = userEvent.setup();
+  let fail = true;
+  mount((url) =>
+    url.startsWith('/api/milestones') && fail
+      ? response({ error: 'Analytics is busy. Retry shortly.' }, 503)
+      : undefined,
+  );
+  const region = await milestones();
+  expect(await within(region).findByRole('alert')).toHaveTextContent(
+    'Analytics is busy. Retry shortly.',
+  );
+  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'February 2025' })).toBeVisible();
+  expect(
+    await within(
+      screen.getByRole('region', { name: 'On this day' }),
+    ).findByText('Nothing is recorded for this content yet.'),
+  ).toBeInTheDocument();
+  fail = false;
+  await user.click(within(region).getByRole('button', { name: 'Try again' }));
+  expect(await within(region).findByText('Reached')).toBeInTheDocument();
+  expect(within(region).queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('contains an answer it cannot read or render', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mount((url) =>
+    url.startsWith('/api/milestones') ? response(timeline) : undefined,
+  );
+  expect(
+    await within(await milestones()).findByRole('alert'),
+  ).toHaveTextContent('Unexpected response.');
+  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
+  cleanup();
+  mount(only(panel({ reached: [null as unknown as Milestone] })));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Milestones couldn’t be shown.',
+  );
+  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'On this day' })).toBeVisible();
+});

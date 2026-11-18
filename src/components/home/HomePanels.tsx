@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import type { PanelProps } from './panel-query';
 import { OnThisDay } from './OnThisDay';
+import { Milestones } from './Milestones';
 import '../query-feedback.css';
 import './home-panels.css';
 
@@ -40,6 +41,9 @@ export function HomePanels(props: PanelProps) {
     <div className="home-panels">
       <PanelBoundary name="On this day">
         <OnThisDay {...props} />
+      </PanelBoundary>
+      <PanelBoundary name="Milestones">
+        <Milestones {...props} />
       </PanelBoundary>
     </div>
   );

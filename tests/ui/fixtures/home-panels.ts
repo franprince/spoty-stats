@@ -1,0 +1,66 @@
+import type { HomeTimeline } from '../../../src/shared/home-timeline';
+import type { Milestones } from '../../../src/shared/milestones';
+import type { OnThisDay } from '../../../src/shared/on-this-day';
+
+/** One listened month, so the timeline has something to show beside the panels. */
+export const oneMonthTimeline: HomeTimeline = {
+  revision: '1:1',
+  period: { from: null, to: null },
+  from: '2025-02-01',
+  to: '2025-02-28',
+  truncated: false,
+  months: [
+    {
+      month: '2025-02',
+      events: 50,
+      measured_ms: 3600000,
+      measured_events: 50,
+      active_days: 9,
+      partial: false,
+      supported: true,
+      leaders: [],
+      songs: [],
+      albums: [],
+    },
+  ],
+  media: {},
+};
+export const emptyOnThisDay: OnThisDay = {
+  day: '2026-11-18',
+  today: true,
+  content: 'music',
+  first_day: null,
+  years: [],
+  media: {},
+};
+export const emptyMilestones: Milestones = {
+  today: '2026-11-18',
+  content: 'music',
+  events: 0,
+  measured_ms: 0,
+  measured_events: 0,
+  total: 0,
+  reached: [],
+  next: { listens: { threshold: 1000, remaining: 1000 }, hours: null },
+  upcoming: [],
+  media: {},
+};
+const response = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), { status });
+/** Home's three requests, each replaceable; anything else is a 404. */
+export function homeReply(
+  url: string,
+  bodies: {
+    timeline?: HomeTimeline;
+    onThisDay?: OnThisDay;
+    milestones?: Milestones;
+  } = {},
+) {
+  if (url.startsWith('/api/home-timeline'))
+    return response(bodies.timeline ?? oneMonthTimeline);
+  if (url.startsWith('/api/on-this-day'))
+    return response(bodies.onThisDay ?? emptyOnThisDay);
+  if (url.startsWith('/api/milestones'))
+    return response(bodies.milestones ?? emptyMilestones);
+  return response({ error: 'Not stubbed.' }, 404);
+}

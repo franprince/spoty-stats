@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { Analytics } from './explore/shared';
 import { createOnThisDay } from './on-this-day';
+import { createMilestones } from './milestones';
 
 /** Home's secondary panels. Each is its own cached calculation. */
 export function createHomePanels(
@@ -8,7 +9,13 @@ export function createHomePanels(
   analytics: Analytics,
   clock: () => number = Date.now,
 ) {
-  return { onThisDay: createOnThisDay(db, analytics, clock) };
+  return {
+    onThisDay: createOnThisDay(db, analytics, clock),
+    milestones: createMilestones(db, analytics, clock),
+  };
 }
 /** Paths whose answer follows today's local date whenever the request says so. */
-export const homePanelPaths: readonly string[] = ['/api/on-this-day'];
+export const homePanelPaths: readonly string[] = [
+  '/api/on-this-day',
+  '/api/milestones',
+];

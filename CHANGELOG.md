@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add **Explore → Sessions**: estimated listening sessions (a new session starts when more than 30 minutes pass between one counted event ending and the next starting) with median and average measured time and events per session, a length distribution, start hours, the eight longest sessions and session openers, plus **album runs** (5+ different songs from one album in a row) with the albums you ran through most and a per-year count. Left-out events never split a session by themselves and events sharing a timestamp stay together. Both follow the dashboard filters and state their denominators.
+
 - Home gains two compact panels above the monthly timeline. **On this day** shows what was counted on today's month-and-day in earlier years (counted listens, measured time, top artists and songs per year), with previous/next-day steps. **Milestones** lists round-number moments in the recorded archive (the 1,000th… counted listen and its song, measured-hours marks, songs and artists crossing listen counts) with the local day each happened, plus upcoming anniversaries of an artist's first recorded listen. Both use full counted history regardless of Period, load after the timeline, and fail independently of it.
 
 - Top lists now pages through every ranked artist, track and album in the current selection, 50 at a time, and searches all of them on the server. A searched entry keeps its rank in the full ranking, and anything below the old 100-entry limit can be opened. A new cached `/api/rankings` endpoint serves the pages from the same ranking computation as the report.

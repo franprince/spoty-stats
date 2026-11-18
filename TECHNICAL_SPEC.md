@@ -122,3 +122,15 @@ Overview consumes the existing dashboard report with static hourly selection, so
 `music-stats.css` provides the shared responsive foundation; `poster-ui.css` adds bold editorial typography, charcoal framing and the four approved poster inks with explicit contrast in both themes; system fonts avoid new font downloads. Artwork uses asynchronous decoding and existing lazy loading/fallback rules. Existing preference keys, provider identifiers, schemas and API contracts remain unchanged. See the redesign verification for production asset-size measurements.
 
 Shared theme tokens live in `music-stats.css`; `poster-ui.css` owns the visual grammar for route panels, cards, controls, tables and dialogs. The main element exposes `data-section` for navigation-group accent colors. Shared control selectors retain precedence after lazy page styles arrive. `identityColor` hashes to a stable index and returns a theme-aware CSS color variable with a literal fallback, used consistently by story/journey graphics and legends. No extra queries, dependencies or timers are introduced.
+
+## Rankings, year span, context views and scheduled backups
+
+`src/server/analytics/rankings.ts` is the only place rankings are counted. The engine keeps the full sorted lists per selection (bounded, cleared on revision change); `/api/report` slices its 100 leaders from them and the cached `GET /api/rankings?kind=&search=&offset=&limit=` pages and searches them, returning each item's rank in the unsearched order. Ranking items carry optional `estimated_ms`/`estimated_events` (unmeasured events with a known track length), which never enter `measured_ms` or the sort.
+
+`/api/analytics/revision` also returns `first_day` and `last_day`, the local days of the first and last effective event, from two index-ordered single-row lookups. The Period picker builds its Year list from them; a year is the existing `custom` range.
+
+`/api/explore/context` accepts `view=starts|places`. All three views share one bounded index of the six allowlisted extended-export fields (`src/server/explore/context-index.ts`); without `view` the response is unchanged. `src/server/explore/platform-family.ts` holds the unit-tested platform normalizer.
+
+`src/server/backups/` validates `BACKUP_DIR`, `BACKUP_INTERVAL_HOURS` and `BACKUP_KEEP` at startup, schedules a child process (`src/server/backup-worker.ts`) that reads one WAL snapshot through the same `exportBackup` builder as `/api/export`, and writes gzip atomically (exclusive temp file, fsync, rename). "Unchanged" compares archive revision, catalog revision and life chapters, because chapters and catalog edits are in the backup without bumping the archive revision. State lives in the private `scheduled_backup` row. `GET /api/backups` and `POST /api/backups/run` use the normal session and mutation-origin protections.
+
+The web app manifest and icons are public static files; `src/server/static.ts` serves `.webmanifest` as `application/manifest+json`. No service worker is registered.

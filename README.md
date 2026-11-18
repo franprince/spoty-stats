@@ -6,6 +6,10 @@ The app has four destinations. **Home** opens on a monthly artist timeline. Ever
 
 Pages and exploration tools load on demand. Home loads only its monthly timeline, Habits loads its trend chart only when expanded, and entity details load when opened. A visible Period picker (All history, Last 12 months, 6 months, 28 days, Custom dates) sits above each view. **More filters** holds window end, content, minimum duration and timezone, and its badge counts the changed filters. The poster-inspired interface uses bold system typography, charcoal framing and four accent inks, with light/dark appearance across every section. Existing URLs and saved preferences remain compatible. See the [redesign specification](specs/2026-09-29-music-stats-redesign/spec.md).
 
+**A year at a time.** Next to the period buttons, the Year menu lists every calendar year between your first and last recorded day in the selected timezone. Pick one and every view that follows the filters shows that year, which turns On repeat into a yearly recap. A year is simply the custom range 1 January through 31 December, so the numbers are counted exactly as for any custom dates; choose Custom dates to narrow it. The first and last years of your archive are marked partial and the current year "so far", with a line saying how far its records reach. The period is not remembered after a reload.
+
+**On your phone's home screen.** Open Music Stats in Chrome on Android (menu → Add to Home screen / Install app) or Safari on iOS (Share → Add to Home Screen) to get a standalone app with its own icon. The install files (`/manifest.webmanifest`, `/icons/*`, `/apple-touch-icon.png`) are public static assets so they load on the sign-in screen; every `/api` route still requires your session. There is deliberately no service worker and no offline mode: the archive is private, authenticated data that the app keeps fresh by revision, and an offline cache could show stale or leaked data. The installed app needs your server to be reachable.
+
 ### Share your changing soundtrack
 
 In **Favorites → On repeat → Create a shareable video**, select full music history or your own start and end dates. The available period follows the first and latest recorded songs in the selected timezone, independently of dashboard filters.
@@ -117,6 +121,8 @@ The interface opens in a light theme with soft sage, lavender, peach and blue ac
 
 The app includes an overview, measured-time charts, hourly event distribution, weekly favorites, top tracks/artists/albums, searchable paginated activity, coverage and import diagnostics. Popularity, obscurity, audio-feature metrics, playlist harvesting, and mandatory metadata maintenance are retired.
 
+**Favorites → Top lists** ranks every artist, track and album in the current selection by recorded events, then measured listening time. The table shows 50 entries per page with Previous and Next, and the search box looks through the whole ranking, including grouped artists by any of their original names, while keeping each result's true rank. When a listen has no measured time but its track length is known (for example, listens collected through the Spotify connection), the table shows that length as a labelled estimate. The estimate is never added to measured time and never used for ranking, and it overstates listening for songs that were not played to the end. With neither a measurement nor a track length, the time stays Unknown.
+
 **Favorites → On repeat** collects your top artists, songs and albums as separate recap cards or a combined trio. Rankings follow the current filters and use recorded events, then measured listening time. Choose lavender, lime, peach or sky blue and save a PNG. Missing album metadata is shown explicitly.
 
 **Favorites → Weekly favorites** includes saved album or artist artwork, a daily chart for the featured track, and **Save card** to download a 1080 × 1350 PNG for social posts. Cards preserve tied ranks and partial-week labels; missing artwork gets a record-sleeve fallback. Export includes the artwork when the image host permits downloading it.
@@ -154,6 +160,8 @@ retained effective records for its selected year and timezone.
 Full backups (version 7 and later) include life chapters. Selective exports are
 subsets of listening history and do not carry chapter notes. See the
 [Explore specification](specs/2026-09-27-explore-archive/spec.md).
+
+**Listening context** reads a small allowlist of fields that only extended streaming-history exports carry, and says how many events supplied each one. *Recorded details* lists the most common values. *How plays started* uses the export's start reason to separate plays you chose (clicked a song or pressed play) from plays that continued from the previous track, were skipped to, or started some other way. It ranks the songs and artists you choose most and the ones that mostly find you, for anything with at least 5 (songs) or 20 (artists) events with a start reason. It describes how plays started according to the export, not what you prefer; unexpected values are counted as Other and shown in an evidence table. *Places and devices* groups the export's platform text into device families (unrecognized text is Other) and shows events per family and per connection country for each local month, with first and last recorded days. The country is the connection country the export reports, so a VPN or roaming can differ from where you were; `ZZ` or missing values stay in the totals as Unknown. All three views follow the dashboard filters, exclusions and groups, and none exposes IP addresses or raw rows.
 
 ### Habits and insights
 
@@ -366,6 +374,14 @@ a second direct database writer alongside the server.
 ### Complete archive backup
 
 **Download archive backup** exports observations, import manifests, source-row provenance, rejected records, saved catalog metadata and life chapters. It excludes Spotify credentials, passkeys and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 9, which preserves listening exclusions and chapters alongside artist profile selections, artist groups and owner-approved track groups, catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2 through v8 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical artist selections, groups and chapters are idempotent; conflicting choices or chapters reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+
+### Scheduled backups (optional)
+
+Set `BACKUP_DIR` to an absolute folder on the server to have Music Stats save a complete archive backup there automatically. Each file is the same complete backup as **Download archive backup**, gzip-compressed, named like `music-stats-backup-20261118T031500Z-rev1234.json.gz` (UTC time and archive revision) so files sort chronologically. A backup runs every `BACKUP_INTERVAL_HOURS` (default 24, minimum 1), only when something in the archive has changed, never while an import is running, and the newest `BACKUP_KEEP` files (default 7, 1–365) are kept. Only files with this naming pattern are ever removed. Files are private to the server user and, like the download, exclude Spotify credentials, passkeys and sessions.
+
+The folder must be dedicated to backups: the server refuses the published web folder, the application folder and the database folder itself (a subfolder such as `data/backups` is fine). **Your data → Import & backup → Scheduled backups** shows the last backup, the files in the folder, when the next one is due and the last problem, and has **Back up now**, which always writes a file. To restore, decompress a file (`gunzip`) and import the JSON into a fresh archive.
+
+The backups stay on the same machine as the database. Copy the folder elsewhere (rclone, rsync, a mounted volume) to survive losing the machine, and exclude `.*.tmp` files from that copy.
 
 ### Correct artist profiles and combine artist entries
 

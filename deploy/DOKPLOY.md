@@ -163,6 +163,34 @@ password and register a passkey on the new hostname. Changing `APP_PASSWORD`
 restarts sessions but does not revoke saved passkeys; remove lost or unwanted
 passkeys in Your data.
 
+### Scheduled backups
+
+To have the server write a complete archive backup on a schedule, point
+`BACKUP_DIR` at a folder on a persistent volume. The simplest choice is a
+subfolder of the existing data volume, which the container user (`bun`)
+already owns:
+
+```env
+BACKUP_DIR=/app/data/backups
+BACKUP_INTERVAL_HOURS=24
+BACKUP_KEEP=7
+```
+
+Set these in `.env` (Compose) or in the environment settings (Dokploy
+Application), then redeploy; the folder is created on first start with mode
+0700. To keep backups on a separate volume or host path, mount it (for example
+`- /srv/music-stats-backups:/backups`) and set `BACKUP_DIR=/backups`. The mount
+must be writable by the container user, UID 1000
+(`chown 1000:1000 /srv/music-stats-backups`); a freshly created named volume
+mounted outside `/app` is owned by root and startup stops with
+"BACKUP_DIR … cannot be used for backups". An invalid `BACKUP_*` value or an
+unsafe folder also stops the server at startup with a message naming the
+setting.
+
+Backups on the same disk do not protect against losing the VPS. Sync the folder
+off the machine on a schedule, for example
+`rclone copy /srv/music-stats-backups remote:music-stats --exclude ".*.tmp"`.
+
 ## Local deployment persistence regression
 
 Run the standard-library Python harness from the repository root with Python 3

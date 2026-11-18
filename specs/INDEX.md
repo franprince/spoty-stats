@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-18 | [backlog-features](2026-11-18-backlog-features/spec.md) | Implemented | Full rankings and search, year picker, Home panels, month card, chapters on the timeline, installable app, Listening context views, Sessions, Genres and Decades, Podcasts & audiobooks and scheduled backups; verified locally, not deployed |
 | 2026-10-04 | [stats-simplification](2026-10-04-stats-simplification/spec.md) | Implemented | Monthly artist timeline as Home; Favorites, Explore and Your data with secondary tabs; verified locally against an archive copy, not deployed |
 | 2026-09-29 | [music-stats-redesign](2026-09-29-music-stats-redesign/spec.md) | Implemented | Music Stats poster theme uniform across all sections, tools and themes; clearer navigation and 60.9% less initial Overview JavaScript |
 | 2026-09-29 | [on-repeat](2026-09-29-on-repeat/spec.md) | Implemented | Dedicated artist/song/album recap cards and trio, with weekly favorites moved from Overview; verified locally |

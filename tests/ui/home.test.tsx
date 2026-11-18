@@ -83,10 +83,15 @@ it('selects the latest month, groups by year and loads only the timeline', async
   expect(latest).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('heading', { name: '2025' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '2024' })).toBeInTheDocument();
-  // The panels above the timeline ask for their own data once it has answered.
+  // The panels above the timeline, life chapters and era names ask for their
+  // own data once it has answered.
   expect(calls[0]).toBe('/api/home-timeline?range=all&timezone=UTC');
   expect(
-    calls.filter((url) => !/^\/api\/(on-this-day|milestones)\?/.test(url)),
+    calls.filter(
+      (url) =>
+        !/^\/api\/(on-this-day|milestones)\?/.test(url) &&
+        !['/api/chapters', '/api/listening-era-names'].includes(url),
+    ),
   ).toEqual(['/api/home-timeline?range=all&timezone=UTC']);
 });
 

@@ -1,4 +1,6 @@
+import type { LifeChapter } from '../../../src/shared/explore';
 import type { HomeTimeline } from '../../../src/shared/home-timeline';
+import type { EraName } from '../../../src/shared/listening-stories';
 import type { Milestones } from '../../../src/shared/milestones';
 import type { OnThisDay } from '../../../src/shared/on-this-day';
 
@@ -47,13 +49,15 @@ export const emptyMilestones: Milestones = {
 };
 const response = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status });
-/** Home's three requests, each replaceable; anything else is a 404. */
+/** Home's requests, each replaceable; anything else is a 404. */
 export function homeReply(
   url: string,
   bodies: {
     timeline?: HomeTimeline;
     onThisDay?: OnThisDay;
     milestones?: Milestones;
+    chapters?: LifeChapter[];
+    eraNames?: EraName[];
   } = {},
 ) {
   if (url.startsWith('/api/home-timeline'))
@@ -62,5 +66,9 @@ export function homeReply(
     return response(bodies.onThisDay ?? emptyOnThisDay);
   if (url.startsWith('/api/milestones'))
     return response(bodies.milestones ?? emptyMilestones);
+  if (url === '/api/chapters')
+    return response({ chapters: bodies.chapters ?? [] });
+  if (url === '/api/listening-era-names')
+    return response({ era_names: bodies.eraNames ?? [] });
   return response({ error: 'Not stubbed.' }, 404);
 }

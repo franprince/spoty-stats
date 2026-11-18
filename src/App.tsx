@@ -387,6 +387,9 @@ export default function App() {
                 query={query}
                 timezone={filters.timezone}
                 onOpenData={openImport}
+                onOpenChapters={() =>
+                  navigate({ tab: 'explore', section: 'chapters' })
+                }
                 onPlayStory={(storyMonth) =>
                   navigate({
                     tab: 'explore',

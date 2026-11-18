@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useState } from 'react';
-import { Play } from 'lucide-react';
+import { Download, Play } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind, Ranking } from '../../shared/types';
@@ -7,11 +7,17 @@ import { hours, number } from '../../api';
 import { StoryArtwork } from '../listening-stories/StoryArtwork';
 import { monthName } from './format';
 import { monthQuery } from './month-query';
+import type { TimelineNames } from './names-types';
 
 const EntityDetails = lazy(() =>
   import('../EntityDetails').then((module) => ({
     default: module.EntityDetails,
   })),
+);
+
+// The share card and its PNG exporter load only when the card is asked for.
+const MonthCard = lazy(() =>
+  import('./MonthCard').then((module) => ({ default: module.MonthCard })),
 );
 
 type Entity = {
@@ -34,6 +40,8 @@ export function MonthDetail({
   period,
   timezone,
   onPlayStory,
+  names,
+  onOpenChapters,
 }: {
   month: HomeMonth;
   media: Record<string, StoryMedia>;
@@ -41,8 +49,13 @@ export function MonthDetail({
   period: { from: string | null; to: string | null };
   timezone: string;
   onPlayStory: (month: string) => void;
+  /** Life chapters and era names, once they have loaded. */
+  names?: TimelineNames | null;
+  onOpenChapters?: () => void;
 }) {
   const headingId = useId();
+  const cardId = useId();
+  const [card, setCard] = useState(false);
   const [detail, setDetail] = useState<{
     kind: CatalogKind;
     item: Ranking;
@@ -81,15 +94,41 @@ export function MonthDetail({
             · {number(month.active_days)} active days
           </p>
           {note && <p className="home-note">{note}</p>}
+          {names && (
+            <names.Detail
+              month={month.month}
+              names={names}
+              onOpenChapters={onOpenChapters}
+            />
+          )}
         </div>
-        <button
-          type="button"
-          className="primary home-play"
-          onClick={() => onPlayStory(month.month)}
-        >
-          <Play size={16} aria-hidden="true" />
-          Play as story
-        </button>
+        <div className="home-actions">
+          <button
+            type="button"
+            className="home-play"
+            aria-expanded={card}
+            aria-controls={cardId}
+            onClick={() => setCard((open) => !open)}
+          >
+            <Download size={16} aria-hidden="true" />
+            Save card
+          </button>
+          <button
+            type="button"
+            className="primary home-play"
+            onClick={() => onPlayStory(month.month)}
+          >
+            <Play size={16} aria-hidden="true" />
+            Play as story
+          </button>
+        </div>
+      </div>
+      <div id={cardId}>
+        {card && (
+          <Suspense fallback={<p role="status">Preparing the card…</p>}>
+            <MonthCard month={month} media={media} timezone={timezone} />
+          </Suspense>
+        )}
       </div>
       <div className="home-detail-grid">
         <div className="home-leaders">

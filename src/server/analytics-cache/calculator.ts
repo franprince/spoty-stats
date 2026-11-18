@@ -10,6 +10,8 @@ import { createMetadataRankings } from '../metadata-rankings';
 import { createHomeTimeline } from '../home-timeline';
 import { createHomePanels, homePanelPaths } from '../home-panels';
 import { routeHomePanels } from '../routes/home-panels';
+import { createSpoken } from '../spoken';
+import { routeSpoken } from '../routes/spoken';
 import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
@@ -53,6 +55,7 @@ export function createCalculator(db: Database) {
       metadataRankings: createMetadataRankings(db, analytics, () => clock),
       home: createHomeTimeline(db, analytics, false),
       panels: createHomePanels(db, analytics, () => clock),
+      spoken: createSpoken(analytics),
     };
   }
   let current = services();
@@ -88,6 +91,8 @@ export function createCalculator(db: Database) {
       current.panels,
     );
     if (panelResponse) return { response: panelResponse, stamp, clock };
+    const spokenResponse = routeSpoken(new Request(url), url, current.spoken);
+    if (spokenResponse) return { response: spokenResponse, stamp, clock };
     let body: unknown;
     switch (request.kind) {
       case '/api/listening-stories':

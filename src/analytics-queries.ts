@@ -15,6 +15,8 @@ export const dependentAnalyticsKeys = [
   'rankings',
   'on-this-day',
   'milestones',
+  'spoken',
+  'spoken-episodes',
 ] as const;
 
 /** Revalidate existing keys so matching results stay visible during refresh. */

@@ -8,6 +8,7 @@ import { importLegacyCatalog } from './catalog';
 import { createImportJobs } from './import-jobs';
 import { createExports } from './exporter';
 import { createVideos } from './videos';
+import { backupConfig, createBackups } from './backups';
 
 const db = openDatabase();
 if (process.env.DB_PATH !== ':memory:')
@@ -45,6 +46,11 @@ if (args[0] === '--import-catalog') {
     !password
   )
     throw new Error('A public URL requires APP_PASSWORD.');
+  // Optional scheduled backups; an unsafe or invalid setting stops startup.
+  const backupSettings = backupConfig(process.env, {
+    databasePath: process.env.DB_PATH || 'data/listening.db',
+    staticRoots: ['dist'],
+  });
   const importJobs = await createImportJobs(
     process.env.DB_PATH || 'data/listening.db',
     {
@@ -69,6 +75,13 @@ if (args[0] === '--import-catalog') {
     db,
     process.env.DB_PATH || 'data/listening.db',
   );
+  const backups = await createBackups(
+    db,
+    process.env.DB_PATH || 'data/listening.db',
+    backupSettings,
+    // Never snapshot while an import, Spotify update or owner change is writing.
+    { busy: () => importJobs.busy() || (app?.backgroundBusy() ?? false) },
+  );
   // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
   db.exec('PRAGMA busy_timeout=0');
   const analyticsService = createAnalyticsService(db, {
@@ -86,6 +99,7 @@ if (args[0] === '--import-catalog') {
     importJobs,
     exports,
     videos,
+    backups,
   });
   const staticFiles = createStaticHandler('dist');
   const server = Bun.serve({
@@ -105,6 +119,7 @@ if (args[0] === '--import-catalog') {
   const metadataTimer = setInterval(() => {
     if (!importJobs.busy()) void app.metadata.tick().catch(() => {});
   }, 15000);
+  const stopBackups = backups.start();
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.on(signal, async () => {
@@ -112,12 +127,14 @@ if (args[0] === '--import-catalog') {
       stopping = true;
       stop();
       clearInterval(metadataTimer);
+      stopBackups();
       server.stop(true);
       app.close();
       staticFiles.close();
       await importJobs.close();
       await exports.close();
       await videos.close();
+      await backups.close();
       db.close();
       process.exit(0);
     });

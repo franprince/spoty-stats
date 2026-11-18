@@ -6,6 +6,7 @@ import { createCatalog } from '../catalog';
 import { createTrackGroups } from '../track-groups';
 import { createExplore } from '../explore';
 import { createListeningStories } from '../listening-stories';
+import { createMetadataRankings } from '../metadata-rankings';
 import { createHomeTimeline } from '../home-timeline';
 import { createHomePanels, homePanelPaths } from '../home-panels';
 import { routeHomePanels } from '../routes/home-panels';
@@ -49,6 +50,7 @@ export function createCalculator(db: Database) {
       decorateGroup,
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
+      metadataRankings: createMetadataRankings(db, analytics, () => clock),
       home: createHomeTimeline(db, analytics, false),
       panels: createHomePanels(db, analytics, () => clock),
     };

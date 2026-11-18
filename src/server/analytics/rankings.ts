@@ -3,7 +3,7 @@ import {
   isRankingKind,
   rankingPageLimit,
   rankingSearchLimit,
-  type RankedItem,
+  type EntityRankingKind,
   type RankingKind,
   type RankingPage,
 } from '../../shared/rankings';
@@ -11,8 +11,12 @@ import { normalize } from '../importer';
 import type { artistResolver } from '../artists';
 import type { calendar } from './calendar';
 
-/** Every ranked entry of one selection, best first. */
-export type RankedSelection = Record<RankingKind, Ranking[]>;
+/**
+ * Every ranked entry of one selection, best first. Only the kinds counted from
+ * the records live here: this is cached by the archive revision alone, so the
+ * catalog-dependent kinds (genres, decades) are built in ../metadata-rankings.
+ */
+export type RankedSelection = Record<EntityRankingKind, Ranking[]>;
 
 export interface RankingRequest {
   kind: RankingKind;
@@ -153,12 +157,15 @@ export function rankingSearchText(
 }
 
 /** One page of a ranked list. A search narrows the list without renumbering it. */
-export function pageRanking(
-  items: Ranking[],
+export function pageRanking<T extends object, K extends RankingKind>(
+  items: T[],
   searchText: () => string[],
-  { kind, offset, limit, search }: RankingRequest,
-): RankingPage {
-  const ranked = (index: number): RankedItem => ({
+  { kind, offset, limit, search }: RankingRequest & { kind: K },
+): Omit<RankingPage, 'kind' | 'items'> & {
+  kind: K;
+  items: (T & { rank: number })[];
+} {
+  const ranked = (index: number) => ({
     ...items[index],
     rank: index + 1,
   });

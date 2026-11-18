@@ -417,7 +417,7 @@ function Episodes({
         <>
           <p className="muted">
             {data.total
-              ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} are separate sittings or resumes, not repeat listens.`
+              ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
               : `No ${noun.episode} records in this selection.`}
           </p>
           <ul>

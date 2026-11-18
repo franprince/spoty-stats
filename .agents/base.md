@@ -1,3 +1,5 @@
+> **Historical.** This describes the retired pre-2.0 data-refiner pipeline and does not apply to the current app. See `.AGENTS.md` for the active instructions.
+
 # System Prompt: Spotify History Data Refiner
 
 ## Role & Objective

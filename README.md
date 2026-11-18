@@ -34,7 +34,7 @@ To run the full CI checks before each push, enable the repository pre-push hook 
 
 ## Import your history
 
-Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and version 2 through 7 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
+Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and version 2 through 9 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.
 
 You can also import local files or folders from the command line:
 
@@ -107,7 +107,7 @@ The interface opens in a light theme with soft sage, lavender, peach and blue ac
 
 - **Listening events** count every retained record, including partial and zero-duration events. A reversible filter limits reports to known listens of at least 30 seconds.
 - **Measured listening** sums actual `ms_played`/`msPlayed`, preserving measured zero and partial plays. In Activity's time column, recent songs with unknown listening time fall back to their recorded track duration, or saved catalog duration when needed, labeled **Track duration**. If neither duration is known, the cell shows **Unknown**. This is a display-only fallback: stored listening measurements, detail statistics and measured totals remain unchanged. Other sources and nonmusic content do not use this fallback.
-- **Reported skip rate** uses only records with an explicit skip flag. A short listen does not automatically mean a skip.
+- **Skips** stay in the archive but are left out of statistics and Activity. An explicit skip flag from the source wins; otherwise a music listen is treated as a skip when it covers less than 65% of its known track length. Without a known length nothing is inferred.
 - **Artist rankings** use the credited artist name provided by each source. They do not infer all collaborators. Track identities use Spotify URIs when present and source names otherwise; unresolved names may represent multiple editions.
 - **Album rankings** cover records with album names; standard exports do not supply them.
 - **First observed artists** means first in the available archive, not necessarily first ever heard.
@@ -151,8 +151,8 @@ the dashboard's filters. Rediscovery and journeys use full counted history so
 a filtered-out recent play cannot create a false absence. Coverage shows all
 retained effective records for its selected year and timezone.
 
-Full version 7 backups include life chapters. Selective exports remain version
-6 subsets of listening history and do not carry chapter notes. See the
+Full backups (version 7 and later) include life chapters. Selective exports are
+subsets of listening history and do not carry chapter notes. See the
 [Explore specification](specs/2026-09-27-explore-archive/spec.md).
 
 ### Habits and insights
@@ -365,7 +365,7 @@ a second direct database writer alongside the server.
 
 ### Complete archive backup
 
-**Download archive backup** exports observations, import manifests, source-row provenance, rejected records, saved catalog metadata and life chapters. It excludes Spotify credentials, passkeys and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 7 to preserve chapters alongside artist profile selections, artist groups and owner-approved track groups, catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2 through v6 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical artist selections, groups and chapters are idempotent; conflicting choices or chapters reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
+**Download archive backup** exports observations, import manifests, source-row provenance, rejected records, saved catalog metadata and life chapters. It excludes Spotify credentials, passkeys and login sessions. A raw source identical to its observation can be represented by a reference in the backup to avoid duplication. Restoration re-parses observations and verifies their identities transactionally, then recomputes reconciliation. New backups use format version 9, which preserves listening exclusions and chapters alongside artist profile selections, artist groups and owner-approved track groups, catalog field provenance, artist relationships, reversible artwork overrides and manual display-edition associations. Earlier v2 through v8 backups remain supported. Restoring into an existing archive retains its existing catalog IDs and display associations. Identical artist selections, groups and chapters are idempotent; conflicting choices or chapters reject the entire restore. Use a fresh archive for an exact backup restoration. Jobs, request budgets and credentials are operational state and are not exported; restored archives do not automatically resume external work.
 
 ### Correct artist profiles and combine artist entries
 
@@ -379,7 +379,7 @@ These options affect your personal archive only. They do not merge profiles on S
 
 ### Join duplicate songs
 
-In **Archive → Duplicate songs → Review duplicate songs**, inspect suggestions with matching artist, track title and recorded album names. Comparisons ignore case, surrounding spaces and Unicode composition differences, but retain punctuation and qualifiers such as “Remastered” or “Deluxe”. Missing album names, conflicting identities for the same ID, name-only records and nonmusic content are excluded. Suggestions use your observations, not optional catalog metadata.
+In **Your data → Library → Duplicate songs → Review duplicate songs**, inspect suggestions with matching artist, track title and recorded album names. Comparisons ignore case, surrounding spaces and Unicode composition differences, but retain punctuation and qualifiers such as “Remastered” or “Deluxe”. Missing album names, conflicting identities for the same ID, name-only records and nonmusic content are excluded. Suggestions use your observations, not optional catalog metadata.
 
 Search by song, artist, album or Spotify ID. Select individual groups or the current page, then choose **Join selected groups**. Nothing joins automatically. Counts in this review cover the whole archive; rankings, album details and Insights still respect your report filters. Joining combines track identities while preserving every listening event, original ID and measurement. Album totals continue to follow each event's recorded album. New IDs require another explicit review; metadata changes never join tracks.
 

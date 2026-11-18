@@ -1,6 +1,6 @@
 # Technical specification — Music Stats
 
-React 19 and TanStack Query render local reports. Recharts is lazy-loaded only when the Overview trend disclosure opens. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
+React 19 and TanStack Query render local reports. Recharts is lazy-loaded only when the Habits trend disclosure opens. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
 
 ## Modules
 
@@ -18,7 +18,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded only w
 - `src/server/http.ts`: host/origin validation, mutation coordination and protected API dispatch. Feature handlers in `src/server/routes/` serve reports, Explore, archive, metadata and Spotify after those shared checks.
 - `src/server/index.ts`: configuration, CLI entry point, static serving and scheduler lifecycle.
 - `src/shared/types.ts`: evidence-aware data contracts.
-- `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/FilterBar.tsx` owns report filter controls.
+- `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/filters/` owns report filter controls (`PeriodPicker` and the collapsible `MoreFilters`).
 - `src/components/OnRepeat.tsx`: lazy-loaded filtered ranking posters, separate/trio presentation, palette selection and accessible mobile summaries. It consumes the existing dashboard report and hosts `WeeklyFavorites`, which is no longer rendered by Overview. `weekly-favorites.ts` exports SVG posters as PNGs with configurable output dimensions and embedded artwork; no new endpoint or stored data is required.
 - `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts` and explicit saved-artwork lookup in `ArtworkLookup.tsx`. `src/components/Explore.tsx` selects the active section and carries artist journey navigation between sections.
 - `src/components/insights/` and `src/components/pattern-lab/`: focused pattern panels selected by `Insights.tsx` and `PatternLab.tsx`.
@@ -112,6 +112,8 @@ the same distinction when catalog revision changes.
 
 
 ## Music Stats interface and load boundaries
+
+The [stats simplification](specs/2026-10-04-stats-simplification/spec.md) replaced the section layout described below with four destinations (Home, Favorites, Explore, Your data) and `?tab=<destination>&section=<tab>` URLs. Overview no longer exists: its leaders live in Favorites → Top lists and its rhythm and trend in Explore → Habits. The load boundaries and styling rules below still apply.
 
 `navigation.ts` defines section roles and validates existing tab/ranking-kind URLs. App uses browser history with popstate restoration, groups desktop navigation by Library/Discover/Archive, and exposes mobile secondary destinations through a dismissible More menu. Page-level dynamic imports cover Overview, Rankings, Insights, Explore, Stories, On repeat, Activity, Archive and SignIn.
 

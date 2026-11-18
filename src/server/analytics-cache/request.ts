@@ -6,6 +6,7 @@ import { normalize } from '../importer';
 import { rollingRanges } from '../../shared/types';
 import { contextView } from '../../shared/explore-context';
 import { parseDay } from '../on-this-day';
+import { spokenEpisodeParams } from '../spoken';
 
 export const analyticalPaths = [
   '/api/report',
@@ -22,6 +23,8 @@ export const analyticalPaths = [
   '/api/on-this-day',
   '/api/milestones',
   '/api/explore/sessions',
+  '/api/spoken',
+  '/api/spoken/episodes',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {
@@ -129,6 +132,15 @@ export function calculationFor(url: URL): Calculation | null {
     const day = parseDay(url.searchParams.get('day'));
     if (day) params.set('day', day);
   }
+  if (kind === '/api/spoken' || kind === '/api/spoken/episodes') {
+    // Spoken content is selected server-side; every Content value shares one entry.
+    params.set('content', 'all');
+    if (kind === '/api/spoken/episodes')
+      for (const [name, value] of Object.entries(
+        spokenEpisodeParams(url.searchParams),
+      ))
+        params.set(name, String(value));
+  }
   // These calculations deliberately ignore dashboard date/minimum-duration filters.
   if (
     [
@@ -150,7 +162,12 @@ export function calculationFor(url: URL): Calculation | null {
     kind,
     query: params.toString(),
     timezone: filters.timezone,
-    catalog: !['/api/explore/coverage', '/api/explore/context'].includes(kind),
+    catalog: ![
+      '/api/explore/coverage',
+      '/api/explore/context',
+      '/api/spoken',
+      '/api/spoken/episodes',
+    ].includes(kind),
     clock:
       // Without a day, On this day means today in the selected timezone.
       (kind === '/api/on-this-day' && !params.has('day')) ||

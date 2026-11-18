@@ -19,6 +19,8 @@ it.each([
   ['?tab=explore&section=journeys', 'explore', 'journeys'],
   ['?tab=explore&section=sessions', 'explore', 'sessions'],
   ['?tab=explore&section=bogus', 'explore', 'compare'],
+  ['?tab=favorites&section=spoken', 'favorites', 'spoken'],
+  ['?tab=favorites', 'favorites', 'top'],
 ])('%s resolves to %s/%s', (search, tab, section) => {
   expect(parseLocation(search)).toMatchObject({ tab, section });
 });
@@ -45,6 +47,19 @@ it('writes canonical URLs', () => {
   expect(
     locationSearch({ tab: 'explore', section: 'stories', month: '2024-03' }),
   ).toBe('?tab=explore&section=stories&month=2024-03');
+});
+
+it('lists Podcasts & audiobooks after Weekly favorites with a canonical link', () => {
+  const favorites = navigation.find((item) => item.id === 'favorites')!;
+  expect(favorites.sections.map((item) => item.id)).toEqual([
+    'top',
+    'on-repeat',
+    'weekly',
+    'spoken',
+  ]);
+  expect(locationSearch({ tab: 'favorites', section: 'spoken' })).toBe(
+    '?tab=favorites&section=spoken',
+  );
 });
 
 it('has four destinations', () => {

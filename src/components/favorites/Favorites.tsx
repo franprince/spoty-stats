@@ -15,6 +15,9 @@ const OnRepeat = lazy(() =>
 const WeeklyFavorites = lazy(() =>
   import('../WeeklyFavorites').then((m) => ({ default: m.WeeklyFavorites })),
 );
+const SpokenContent = lazy(() =>
+  import('./SpokenContent').then((m) => ({ default: m.SpokenContent })),
+);
 const sections = navigation.find((n) => n.id === 'favorites')!.sections;
 
 export function Favorites({
@@ -60,6 +63,7 @@ export function Favorites({
             timezone={report.filters.timezone}
           />
         )}
+        {section === 'spoken' && <SpokenContent query={query} />}
       </Suspense>
     </div>
   );

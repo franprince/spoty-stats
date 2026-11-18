@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
@@ -6,6 +6,11 @@ import { QueryFeedback } from '../QueryFeedback';
 import { MonthDetail } from './MonthDetail';
 import { MonthStrip } from './MonthStrip';
 import './home.css';
+
+// On this day and Milestones: their own chunk and queries, after the timeline.
+const HomePanels = lazy(() =>
+  import('./HomePanels').then((module) => ({ default: module.HomePanels })),
+);
 
 type Props = {
   query: string;
@@ -31,6 +36,13 @@ function HomeView({ query, timezone, onPlayStory, onOpenData }: Props) {
     listened.find((m) => m.month === picked) ?? listened[listened.length - 1];
   return (
     <div className="home">
+      <Suspense fallback={null}>
+        <HomePanels
+          query={query}
+          timezone={timezone}
+          ready={!timeline.isPending}
+        />
+      </Suspense>
       <QueryFeedback
         query={timeline}
         label="Gathering your monthly timeline…"

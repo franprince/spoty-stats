@@ -5,6 +5,7 @@ import { parseRankingRequest } from '../analytics/rankings';
 import { normalize } from '../importer';
 import { rollingRanges } from '../../shared/types';
 import { contextView } from '../../shared/explore-context';
+import { parseDay } from '../on-this-day';
 
 export const analyticalPaths = [
   '/api/report',
@@ -18,6 +19,8 @@ export const analyticalPaths = [
   '/api/explore/journeys',
   '/api/explore/context',
   '/api/rankings',
+  '/api/on-this-day',
+  '/api/milestones',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {
@@ -121,6 +124,10 @@ export function calculationFor(url: URL): Calculation | null {
     const view = contextView(url.searchParams);
     if (view) params.set('view', view);
   }
+  if (kind === '/api/on-this-day') {
+    const day = parseDay(url.searchParams.get('day'));
+    if (day) params.set('day', day);
+  }
   // These calculations deliberately ignore dashboard date/minimum-duration filters.
   if (
     [
@@ -128,6 +135,8 @@ export function calculationFor(url: URL): Calculation | null {
       '/api/explore/journeys',
       '/api/explore/coverage',
       '/api/explore/compare',
+      '/api/on-this-day',
+      '/api/milestones',
     ].includes(kind)
   ) {
     for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);
@@ -142,7 +151,11 @@ export function calculationFor(url: URL): Calculation | null {
     timezone: filters.timezone,
     catalog: !['/api/explore/coverage', '/api/explore/context'].includes(kind),
     clock:
-      params.has('range') &&
-      (rollingRanges as readonly string[]).includes(filters.range),
+      // Without a day, On this day means today in the selected timezone.
+      (kind === '/api/on-this-day' && !params.has('day')) ||
+      // Upcoming anniversaries are counted from today.
+      kind === '/api/milestones' ||
+      (params.has('range') &&
+        (rollingRanges as readonly string[]).includes(filters.range)),
   };
 }

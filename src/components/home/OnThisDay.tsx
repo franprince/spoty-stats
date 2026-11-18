@@ -27,8 +27,6 @@ import {
   type PanelProps,
 } from './panel-query';
 
-// Years listed before the disclosure: the panel stays short above the timeline.
-const SHOWN = 2;
 const load = (params: string) => async () => {
   const body = await api<OnThisDayResult>('/api/on-this-day?' + params);
   if (!body || !Array.isArray(body.years) || typeof body.day !== 'string')
@@ -71,28 +69,13 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
   const open = (kind: CatalogKind, item: OnThisDayEntry, day: string) =>
     setDetail({ kind, item: ranking(item), query: historyQuery(base, day) });
   const years = data?.years ?? [];
-  const visible = expanded ? years : years.slice(0, SHOWN);
   return (
     <section
       className="panel home-panel on-this-day"
       aria-labelledby={headingId}
     >
       <header className="home-panel-head">
-        <div>
-          <span className="eyebrow">
-            EARLIER YEARS · ALL HISTORY ·{' '}
-            {contentLabel(
-              new URLSearchParams(base).get('content'),
-            ).toUpperCase()}
-          </span>
-          <h2 id={headingId}>On this day</h2>
-          {current && (
-            <p className="home-panel-lead">
-              {monthDayName(current)}
-              {!monthDay && <span> · today</span>}
-            </p>
-          )}
-        </div>
+        <h2 id={headingId}>On this day</h2>
         <div
           className="home-panel-steps"
           role="group"
@@ -104,7 +87,7 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
             disabled={!current}
             onClick={() => step(-1)}
           >
-            <ChevronLeft size={16} aria-hidden="true" />
+            <ChevronLeft size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -122,31 +105,54 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
             disabled={!current}
             onClick={() => step(1)}
           >
-            <ChevronRight size={16} aria-hidden="true" />
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
       </header>
+      <p className="home-panel-sub">
+        {current && (
+          <>
+            <strong>{monthDayName(current)}</strong>
+            {!monthDay && ' · today'} ·{' '}
+          </>
+        )}
+        all history · {contentLabel(new URLSearchParams(base).get('content'))}
+      </p>
       <QueryFeedback query={shown} label="Looking up this date…" />
       {data && !years.length && <Empty data={data} />}
       {data && !!years.length && (
         <>
-          <ol className="otd-years">
-            {visible.map((year) => (
-              <li key={year.day}>
-                <Year year={year} media={data.media} open={open} />
-              </li>
-            ))}
-          </ol>
-          {years.length > SHOWN && (
-            <button
-              type="button"
-              className="home-panel-more"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? 'Show fewer years' : `Show all ${years.length} years`}
-            </button>
+          {expanded ? (
+            <>
+              <ol className="otd-years">
+                {years.map((year) => (
+                  <li key={year.day}>
+                    <Year year={year} media={data.media} open={open} />
+                  </li>
+                ))}
+              </ol>
+              <p className="home-panel-note">
+                Earlier years only, from your full recorded history: the Period
+                and minimum-duration filters don’t apply. A year without records
+                on this date isn’t listed, which isn’t proof that nothing was
+                played.
+              </p>
+            </>
+          ) : (
+            <Latest year={years[0]} media={data.media} open={open} />
           )}
+          <button
+            type="button"
+            className="home-panel-more"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? 'Show less'
+              : years.length > 1
+                ? `Show all ${years.length} years`
+                : `Show more from ${years[0].year}`}
+          </button>
         </>
       )}
       <PanelDetails
@@ -185,15 +191,55 @@ function Empty({ data }: { data: OnThisDayResult }) {
   );
 }
 
-function Year({
-  year,
-  media,
-  open,
-}: {
+type YearProps = {
   year: OnThisDayYear;
   media: Record<string, StoryMedia>;
   open: (kind: CatalogKind, item: OnThisDayEntry, day: string) => void;
-}) {
+};
+
+/** The most recent earlier year in short: totals, the top artist and the top song. */
+function Latest({ year, media, open }: YearProps) {
+  const id = useId();
+  const top = (kind: 'artist' | 'track', item?: OnThisDayEntry) =>
+    item && (
+      <li>
+        <StoryArtwork
+          media={media[`${kind}:${item.key}`]}
+          name={item.name}
+          identity={item.key}
+        />
+        <button
+          type="button"
+          className="name-button"
+          onClick={() => open(kind, item, year.day)}
+        >
+          {item.name}
+        </button>
+        <small>{listens(item.events)}</small>
+      </li>
+    );
+  return (
+    <article className="otd-latest" aria-labelledby={id}>
+      <div className="otd-year-head">
+        <h3 id={id}>{year.year}</h3>
+        <p>
+          {listens(year.events)} counted ·{' '}
+          {measuredTime(year.measured_ms, year.measured_events)}
+        </p>
+      </div>
+      {year.artists.length || year.songs.length ? (
+        <ul className="otd-tops">
+          {top('artist', year.artists[0])}
+          {top('track', year.songs[0])}
+        </ul>
+      ) : (
+        <p className="home-panel-note">No artist names recorded.</p>
+      )}
+    </article>
+  );
+}
+
+function Year({ year, media, open }: YearProps) {
   const id = useId();
   const list = (
     kind: 'artist' | 'track',

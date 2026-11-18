@@ -57,35 +57,63 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
   const open: Open = (kind, entity) =>
     setDetail({ kind, item: ranking(entity), query: historyQuery(base) });
   const reached = data?.reached ?? [];
-  const visible = expanded ? reached : reached.slice(0, RULES.shown);
+  const empty = data?.events
+    ? 'No milestones recorded yet.'
+    : 'Nothing is recorded for this content yet.';
+  const nextListens =
+    data &&
+    `${number(data.next.listens.threshold)} counted listens (${number(data.next.listens.remaining)} to go)`;
   return (
     <section
       className="panel home-panel milestones"
       aria-labelledby={headingId}
     >
       <header className="home-panel-head">
-        <div>
-          <span className="eyebrow">
-            ALL HISTORY ·{' '}
-            {contentLabel(
-              new URLSearchParams(base).get('content'),
-            ).toUpperCase()}
-          </span>
-          <h2 id={headingId}>Milestones</h2>
-          {data && (
-            <p className="home-panel-lead">
-              {number(data.events)} counted listens recorded
-              <span>
-                {' '}
-                · {measuredTime(data.measured_ms, data.measured_events)}
-              </span>
-            </p>
-          )}
-        </div>
+        <h2 id={headingId}>Milestones</h2>
+        <span className="home-panel-sub">
+          all history · {contentLabel(new URLSearchParams(base).get('content'))}
+        </span>
       </header>
       <QueryFeedback query={milestones} label="Counting your milestones…" />
-      {data && (
+      {data && !expanded && (
         <>
+          {reached.length ? (
+            <ol className="ms-list ms-short">
+              {reached.slice(0, RULES.shown).map((item) => (
+                <Reached
+                  key={item.id}
+                  item={item}
+                  media={data.media}
+                  open={open}
+                  short
+                />
+              ))}
+            </ol>
+          ) : (
+            <p>{empty}</p>
+          )}
+          {data.upcoming[0] && (
+            <ul className="ms-list ms-short" aria-label="Coming up">
+              <Upcoming
+                item={data.upcoming[0]}
+                media={data.media}
+                open={open}
+                short
+              />
+            </ul>
+          )}
+          <p className="home-panel-note">Next: {nextListens}</p>
+        </>
+      )}
+      {data && expanded && (
+        <>
+          <p className="home-panel-lead">
+            {number(data.events)} counted listens recorded
+            <span>
+              {' '}
+              · {measuredTime(data.measured_ms, data.measured_events)}
+            </span>
+          </p>
           <div className="ms-group">
             <h3>Coming up</h3>
             {data.upcoming.length ? (
@@ -116,7 +144,7 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
             <h3>Reached</h3>
             {reached.length ? (
               <ol className="ms-list">
-                {visible.map((item) => (
+                {reached.map((item) => (
                   <Reached
                     key={item.id}
                     item={item}
@@ -126,35 +154,16 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
                 ))}
               </ol>
             ) : (
-              <p>
-                {data.events
-                  ? 'No milestones recorded yet.'
-                  : 'Nothing is recorded for this content yet.'}
-              </p>
+              <p>{empty}</p>
             )}
-            {reached.length > RULES.shown && (
-              <button
-                type="button"
-                className="home-panel-more"
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded
-                  ? 'Show fewer milestones'
-                  : data.total > reached.length
-                    ? `Show the latest ${reached.length} milestones`
-                    : `Show all ${reached.length} milestones`}
-              </button>
-            )}
-            {expanded && data.total > reached.length && (
+            {data.total > reached.length && (
               <p className="home-panel-note">
                 Showing the latest {number(reached.length)} of{' '}
                 {number(data.total)} recorded milestones.
               </p>
             )}
             <p className="home-panel-note">
-              Next: {number(data.next.listens.threshold)} counted listens (
-              {number(data.next.listens.remaining)} to go)
+              Next: {nextListens}
               {data.next.hours &&
                 ` · ${number(data.next.hours.threshold)} measured hours (${hours(data.next.hours.remaining_ms)} to go)`}
               . Recorded archive only: dates can move if older history is
@@ -162,6 +171,22 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
             </p>
           </div>
         </>
+      )}
+      {data && (
+        <button
+          type="button"
+          className="home-panel-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded
+            ? 'Show less'
+            : reached.length <= RULES.shown
+              ? 'Show details'
+              : data.total > reached.length
+                ? `Show the latest ${reached.length} milestones`
+                : `Show all ${reached.length} milestones`}
+        </button>
       )}
       <PanelDetails
         detail={detail}
@@ -178,13 +203,28 @@ function Row({
   note,
   day,
   when,
+  short,
 }: {
   art: ReactNode;
   title: ReactNode;
   note: ReactNode;
   day: string;
   when: string;
+  short?: boolean;
 }) {
+  // The short form keeps the date beside the fact, so a row is two lines.
+  if (short)
+    return (
+      <li>
+        {art}
+        <div>
+          <span className="ms-title">{title}</span>
+          <small>
+            {note} · <time dateTime={day}>{when}</time>
+          </small>
+        </div>
+      </li>
+    );
   return (
     <li>
       {art}
@@ -225,20 +265,25 @@ function Reached({
   item,
   media,
   open,
+  short,
 }: {
   item: Milestone;
   media: Record<string, StoryMedia>;
   open: Open;
+  short?: boolean;
 }) {
   const count = number(item.threshold);
-  const shared = { day: item.day, when: dayName(item.day) };
+  const shared = { day: item.day, when: dayName(item.day), short };
+  const crossed = short
+    ? `${count} counted listens`
+    : `Reached ${count} counted listens`;
   if (item.kind === 'artist' && item.artist)
     return (
       <Row
         {...shared}
         art={artwork(media, 'artist', item.artist)}
         title={name(open, 'artist', item.artist)}
-        note={`Reached ${count} counted listens`}
+        note={crossed}
       />
     );
   if (item.kind === 'song' && item.track)
@@ -247,7 +292,11 @@ function Reached({
         {...shared}
         art={artwork(media, 'track', item.track)}
         title={name(open, 'track', item.track)}
-        note={`Reached ${count} counted listens · ${item.track.artist || 'Unknown artist'}`}
+        note={
+          short
+            ? crossed
+            : `${crossed} · ${item.track.artist || 'Unknown artist'}`
+        }
       />
     );
   if (item.kind === 'listens' && item.track)
@@ -258,8 +307,8 @@ function Reached({
         title={`${count}th counted listen`}
         note={
           <>
-            {name(open, 'track', item.track)} ·{' '}
-            {item.track.artist || 'Unknown artist'}
+            {name(open, 'track', item.track)}
+            {!short && ` · ${item.track.artist || 'Unknown artist'}`}
           </>
         }
       />
@@ -269,11 +318,11 @@ function Reached({
       {...shared}
       art={
         <span className="ms-badge" aria-hidden="true">
-          <Clock size={16} />
+          <Clock size={14} />
         </span>
       }
       title={`${count} measured hours`}
-      note="Measured listening time only"
+      note={short ? 'Measured time only' : 'Measured listening time only'}
     />
   );
 }
@@ -282,18 +331,26 @@ function Upcoming({
   item,
   media,
   open,
+  short,
 }: {
   item: Anniversary;
   media: Record<string, StoryMedia>;
   open: Open;
+  short?: boolean;
 }) {
+  const years = `${item.years} ${item.years === 1 ? 'year' : 'years'}`;
   return (
     <Row
+      short={short}
       day={item.day}
       when={until(item.days_until)}
       art={artwork(media, 'artist', item)}
       title={name(open, 'artist', item)}
-      note={`${item.years} ${item.years === 1 ? 'year' : 'years'} since your first recorded listen on ${dayName(item.first_day)}`}
+      note={
+        short
+          ? `${years} since first recorded listen`
+          : `${years} since your first recorded listen on ${dayName(item.first_day)}`
+      }
     />
   );
 }

@@ -143,21 +143,51 @@ it('asks for milestones only after the timeline answered, without the period fil
   );
   expect(calls).toHaveLength(1);
   release(response(timeline));
-  expect(await within(region).findByText('Reached')).toBeInTheDocument();
+  expect(await within(region).findByText(/^Next: 50,000/)).toBeInTheDocument();
   expect(calls.filter((url) => url.startsWith('/api/milestones'))).toEqual([
     '/api/milestones?content=music&timezone=UTC',
   ]);
   expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
 });
 
-it('lists reached milestones newest first as facts about the recorded archive', async () => {
+it('shows the latest two milestones, the nearest anniversary and what is next', async () => {
   mount();
   const region = await milestones();
   expect(
-    await within(region).findByText(/26,250 counted listens recorded/),
+    await within(region).findByText(
+      'Next: 50,000 counted listens (23,750 to go)',
+    ),
+  ).toBeInTheDocument();
+  expect(within(region).getByText('all history · Music')).toBeInTheDocument();
+  const [reachedList, comingUp] = within(region).getAllByRole('list');
+  expect(rows(reachedList)).toEqual([
+    'Alpha1,000 counted listens · Oct 2, 2026',
+    '25,000th counted listenNth song · Aug 14, 2026',
+  ]);
+  expect(comingUp).toHaveAccessibleName('Coming up');
+  expect(rows(comingUp)).toEqual([
+    'Gamma7 years since first recorded listen · Today',
+  ]);
+  for (const name of ['Alpha', 'Nth song', 'Gamma'])
+    expect(within(region).getByRole('button', { name })).toBeVisible();
+  expect(
+    within(region).getByRole('button', { name: 'Show all 4 milestones' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('lists every reached milestone newest first as facts about the recorded archive', async () => {
+  const user = userEvent.setup();
+  mount();
+  const region = await milestones();
+  await user.click(
+    await within(region).findByRole('button', {
+      name: 'Show all 4 milestones',
+    }),
+  );
+  expect(
+    within(region).getByText(/26,250 counted listens recorded/),
   ).toBeInTheDocument();
   expect(within(region).getByText(/1,234.5 measured hours/)).toBeVisible();
-  expect(within(region).getByText('ALL HISTORY · MUSIC')).toBeInTheDocument();
   const [, list] = within(region).getAllByRole('list');
   expect(rows(list)).toEqual([
     'AlphaReached 1,000 counted listensOct 2, 2026',
@@ -174,14 +204,20 @@ it('lists reached milestones newest first as facts about the recorded archive', 
     'Recorded archive only: dates can move if older history is imported.',
   );
   expect(
-    within(region).queryByRole('button', { name: /Show/ }),
-  ).not.toBeInTheDocument();
+    within(region).getByRole('button', { name: 'Show less' }),
+  ).toHaveAttribute('aria-expanded', 'true');
 });
 
 it('words anniversaries as a first recorded listen and states who is considered', async () => {
+  const user = userEvent.setup();
   mount();
   const region = await milestones();
-  const [list] = await within(region).findAllByRole('list');
+  await user.click(
+    await within(region).findByRole('button', {
+      name: 'Show all 4 milestones',
+    }),
+  );
+  const [list] = within(region).getAllByRole('list');
   expect(rows(list)).toEqual([
     'Gamma7 years since your first recorded listen on Nov 18, 2019Today',
     'Delta1 year since your first recorded listen on Dec 1, 2025In 13 days',
@@ -194,19 +230,17 @@ it('words anniversaries as a first recorded listen and states who is considered'
 
 it('keeps a long list compact and says when older milestones are not kept', async () => {
   const user = userEvent.setup();
-  mount(only(panel({ reached: many(14), total: 14 })));
+  mount(only(panel({ reached: many(14), total: 14, upcoming: [] })));
   const region = await milestones();
   const more = await within(region).findByRole('button', {
     name: 'Show all 14 milestones',
   });
-  const list = () => within(region).getAllByRole('list')[1];
-  expect(within(list()).getAllByRole('listitem')).toHaveLength(6);
+  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
   expect(more).toHaveAttribute('aria-expanded', 'false');
   await user.click(more);
-  expect(within(list()).getAllByRole('listitem')).toHaveLength(14);
-  expect(
-    within(region).getByRole('button', { name: 'Show fewer milestones' }),
-  ).toHaveAttribute('aria-expanded', 'true');
+  expect(within(region).getAllByRole('listitem')).toHaveLength(14);
+  await user.click(within(region).getByRole('button', { name: 'Show less' }));
+  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
   cleanup();
   mount(only(panel({ reached: many(100), total: 150 })));
   const capped = await milestones();
@@ -223,11 +257,18 @@ it('keeps a long list compact and says when older milestones are not kept', asyn
 });
 
 it('explains empty states and never reports unknown measured time as zero', async () => {
+  const user = userEvent.setup();
   mount(only({ ...emptyMilestones, events: 420 }));
   const region = await milestones();
   expect(
     await within(region).findByText('No milestones recorded yet.'),
   ).toBeInTheDocument();
+  expect(region).toHaveTextContent('Next: 1,000 counted listens (1,000 to go)');
+  expect(within(region).queryByRole('list')).not.toBeInTheDocument();
+  await user.click(
+    within(region).getByRole('button', { name: 'Show details' }),
+  );
+  expect(within(region).getByText('No milestones recorded yet.')).toBeVisible();
   expect(within(region).getByText(/measured time unknown/)).toBeVisible();
   expect(region).toHaveTextContent(
     'No anniversaries of a first recorded listen in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
@@ -248,7 +289,7 @@ it('explains empty states and never reports unknown measured time as zero', asyn
     ),
   ).toBeInTheDocument();
   expect(
-    within(podcasts).getByText('ALL HISTORY · PODCASTS'),
+    within(podcasts).getByText('all history · Podcasts'),
   ).toBeInTheDocument();
 });
 
@@ -307,7 +348,7 @@ it('keeps the timeline and the other panel when milestones fail, and retries', a
   ).toBeInTheDocument();
   fail = false;
   await user.click(within(region).getByRole('button', { name: 'Try again' }));
-  expect(await within(region).findByText('Reached')).toBeInTheDocument();
+  expect(await within(region).findByText(/^Next: 50,000/)).toBeInTheDocument();
   expect(within(region).queryByRole('alert')).not.toBeInTheDocument();
 });
 

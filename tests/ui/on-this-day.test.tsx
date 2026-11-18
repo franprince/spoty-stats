@@ -120,20 +120,29 @@ it('asks for the panel only after the timeline answered, without the period filt
   expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
 });
 
-it('lists earlier years with counted listens, measured time and the top entries', async () => {
+it('shows the most recent earlier year in short, then every year on request', async () => {
+  const user = userEvent.setup();
   mount();
   const region = await onThisDay();
-  const recent = await within(region).findByRole('article', { name: '2025' });
-  expect(within(region).getByText(/ALL HISTORY · MUSIC/)).toBeInTheDocument();
+  const latest = await within(region).findByRole('article', { name: '2025' });
   expect(within(region).getByText('November 18')).toBeInTheDocument();
+  expect(region).toHaveTextContent('November 18 · today · all history · Music');
+  expect(latest).toHaveTextContent('12 listens counted · 1.5 measured hours');
+  expect(within(latest).getByRole('button', { name: 'Alpha' })).toBeVisible();
+  expect(within(latest).getByText('7 listens')).toBeInTheDocument();
+  expect(
+    within(latest).getByRole('button', { name: 'Song one' }),
+  ).toBeVisible();
+  expect(within(latest).getByText('4 listens')).toBeInTheDocument();
+  expect(within(region).getAllByRole('article')).toHaveLength(1);
+  await user.click(
+    within(region).getByRole('button', { name: 'Show all 2 years' }),
+  );
+  const recent = within(region).getByRole('article', { name: '2025' });
   expect(recent).toHaveTextContent(
     'Tuesday · 12 listens counted · 1.5 measured hours',
   );
   expect(within(recent).getByRole('button', { name: 'Alpha' })).toBeVisible();
-  expect(within(recent).getByText('7 listens')).toBeInTheDocument();
-  expect(
-    within(recent).getByRole('button', { name: 'Song one' }),
-  ).toBeVisible();
   expect(within(recent).getByText('Alpha · 4 listens')).toBeInTheDocument();
   const old = within(region).getByRole('article', { name: '2022' });
   expect(old).toHaveTextContent('measured time unknown');
@@ -141,6 +150,10 @@ it('lists earlier years with counted listens, measured time and the top entries'
   expect(articles.map((item) => item.getAttribute('aria-labelledby'))).toEqual(
     [recent, old].map((item) => item.getAttribute('aria-labelledby')),
   );
+  expect(region).toHaveTextContent(
+    'Earlier years only, from your full recorded history: the Period and minimum-duration filters don’t apply.',
+  );
+  expect(region).toHaveTextContent(/isn’t proof that nothing was played/);
 });
 
 it('keeps long histories compact until every year is asked for', async () => {
@@ -154,14 +167,26 @@ it('keeps long histories compact until every year is asked for', async () => {
   );
   const region = await onThisDay();
   await within(region).findByRole('article', { name: '2025' });
-  expect(within(region).getAllByRole('article')).toHaveLength(2);
+  expect(within(region).getAllByRole('article')).toHaveLength(1);
   const more = within(region).getByRole('button', { name: 'Show all 5 years' });
   expect(more).toHaveAttribute('aria-expanded', 'false');
   await user.click(more);
   expect(within(region).getAllByRole('article')).toHaveLength(5);
+  const less = within(region).getByRole('button', { name: 'Show less' });
+  expect(less).toHaveAttribute('aria-expanded', 'true');
+  await user.click(less);
+  expect(within(region).getAllByRole('article')).toHaveLength(1);
+  cleanup();
+  mount((url) =>
+    url.startsWith('/api/on-this-day')
+      ? response(panel({ years: [year(2025)] }))
+      : undefined,
+  );
   expect(
-    within(region).getByRole('button', { name: 'Show fewer years' }),
-  ).toHaveAttribute('aria-expanded', 'true');
+    await within(await onThisDay()).findByRole('button', {
+      name: 'Show more from 2025',
+    }),
+  ).toHaveAttribute('aria-expanded', 'false');
 });
 
 it('says when there are no records rather than that nothing was played', async () => {
@@ -273,15 +298,19 @@ it('opens details for a name, scoped to that local day of full history', async (
   });
   const calls = mount();
   const region = await onThisDay();
-  const old = await within(region).findByRole('article', { name: '2022' });
-  await user.click(within(old).getByRole('button', { name: 'Alpha' }));
+  const latest = await within(region).findByRole('article', { name: '2025' });
+  await user.click(within(latest).getByRole('button', { name: 'Alpha' }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
   await waitFor(() =>
     expect(calls).toContain(
-      '/api/entity?content=music&timezone=UTC&range=custom&from=2022-11-18&to=2022-11-18&kind=artist&key=alpha',
+      '/api/entity?content=music&timezone=UTC&range=custom&from=2025-11-18&to=2025-11-18&kind=artist&key=alpha',
     ),
   );
   await user.click(screen.getByRole('button', { name: 'Close details' }));
+  await user.click(
+    within(region).getByRole('button', { name: 'Show all 2 years' }),
+  );
+  const old = within(region).getByRole('article', { name: '2022' });
   await user.click(within(old).getByRole('button', { name: 'Song one' }));
   await waitFor(() =>
     expect(calls).toContain(

@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Home gains two compact panels above the monthly timeline. **On this day** shows what was counted on today's month-and-day in earlier years (counted listens, measured time, top artists and songs per year), with previous/next-day steps. **Milestones** lists round-number moments in the recorded archive (the 1,000th… counted listen and its song, measured-hours marks, songs and artists crossing listen counts) with the local day each happened, plus upcoming anniversaries of an artist's first recorded listen. Both use full counted history regardless of Period, load after the timeline, and fail independently of it.
+
 - Top lists now pages through every ranked artist, track and album in the current selection, 50 at a time, and searches all of them on the server. A searched entry keeps its rank in the full ranking, and anything below the old 100-entry limit can be opened. A new cached `/api/rankings` endpoint serves the pages from the same ranking computation as the report.
 
 - Rankings no longer show a bare "Unknown" for listens without measured time when their track length is known: the table shows a labelled track-length estimate ("≈ X hrs · Track length, not measured"), kept separate from measured time and out of the ranking order. The column is now "Time listened".

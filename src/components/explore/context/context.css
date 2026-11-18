@@ -163,6 +163,166 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Places and devices: identity colours follow the series, neutral for the rest. */
+.context-places [data-slot] {
+  background: color-mix(in srgb, var(--muted) 60%, var(--surface-soft));
+}
+.context-places [data-slot='1'] {
+  background: var(--identity-1);
+}
+.context-places [data-slot='2'] {
+  background: var(--identity-2);
+}
+.context-places [data-slot='3'] {
+  background: var(--identity-3);
+}
+.context-places [data-slot='4'] {
+  background: var(--identity-4);
+}
+.context-places [data-slot='5'] {
+  background: var(--identity-5);
+}
+.context-places [data-slot='6'] {
+  background: var(--identity-6);
+}
+.context-places [data-slot='7'] {
+  background: var(--identity-7);
+}
+.context-block {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.context-block h4 {
+  margin: 0;
+  font-size: 18px;
+}
+.context-note strong {
+  color: var(--text);
+}
+.context-series {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.context-series li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--poster-radius-card, 14px);
+  background: var(--surface-soft);
+}
+.context-swatch {
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 3px;
+}
+.context-series li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.context-series strong {
+  font-size: 13px;
+}
+.context-series li > div > span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.context-series small,
+.context-month small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.context-months {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.context-months details {
+  border: 1px solid var(--line);
+  border-radius: var(--poster-radius-card, 14px);
+  background: var(--surface-soft);
+}
+.context-months summary {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
+  color: var(--text);
+  list-style: none;
+}
+.context-months summary::-webkit-details-marker {
+  display: none;
+}
+.context-months summary::before {
+  content: '▸';
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.context-months details[open] > summary::before {
+  content: '▾';
+}
+.context-months ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0 14px 6px 36px;
+  list-style: none;
+}
+.context-months li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.context-month {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.context-month-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.context-month-head > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.context-mix {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  height: 12px;
+  border-radius: 4px;
+}
+.context-mix > span {
+  flex: 0 0 0;
+  min-width: 3px;
+}
+.context-mix:empty {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--line) 0 4px,
+    transparent 4px 8px
+  );
+}
 @media (max-width: 900px) {
   .context-split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -171,6 +331,9 @@
 @media (max-width: 640px) {
   .context-start-lists {
     grid-template-columns: 1fr;
+  }
+  .context-months ol {
+    padding-left: 14px;
   }
   .context-views {
     width: 100%;

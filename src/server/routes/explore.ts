@@ -82,7 +82,9 @@ export function routeExploreReports(
     return json(
       view === 'starts'
         ? explore.contextStarts(filters)
-        : explore.context(filters),
+        : view === 'places'
+          ? explore.contextPlaces(filters)
+          : explore.context(filters),
     );
   }
   return null;

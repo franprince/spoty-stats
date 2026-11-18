@@ -13,10 +13,17 @@ const PlayStarts = lazy(() =>
   })),
 );
 
+const PlacesDevices = lazy(() =>
+  import('./context/PlacesDevices').then((module) => ({
+    default: module.PlacesDevices,
+  })),
+);
+
 type Context = { eligible: number; fields: Record<string, ContextField> };
 const views = [
   { id: 'details', label: 'Recorded details' },
   { id: 'starts', label: 'How plays started' },
+  { id: 'places', label: 'Places and devices' },
 ] as const;
 type View = (typeof views)[number]['id'];
 
@@ -76,6 +83,7 @@ export function ListeningContext({
         {view !== 'details' && (
           <Suspense fallback={<AnalyticsSkeleton label="Loading this view…" />}>
             {view === 'starts' && <PlayStarts query={query} />}
+            {view === 'places' && <PlacesDevices query={query} />}
           </Suspense>
         )}
         {view === 'details' && context.data && (

@@ -8,6 +8,7 @@ import { createJourneys } from './explore/journeys';
 import { createContext } from './explore/context';
 import { createContextIndex } from './explore/context-index';
 import { createContextStarts } from './explore/context-starts';
+import { createContextPlaces } from './explore/context-places';
 
 export function createExplore(db: Database, analytics: Analytics) {
   // One bounded index serves every Listening context view.
@@ -16,6 +17,7 @@ export function createExplore(db: Database, analytics: Analytics) {
     journeys: createJourneys(analytics),
     context: createContext(db, analytics, contextIndex),
     contextStarts: createContextStarts(analytics, contextIndex),
+    contextPlaces: createContextPlaces(analytics, contextIndex),
     compare: (
       filters: Filters,
       earlierFrom: string,

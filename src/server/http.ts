@@ -25,6 +25,8 @@ import { routeExplore } from './routes/explore';
 import { routeArchive } from './routes/archive';
 import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
+import { routeBackups } from './routes/backups';
+import { BackupError, type Backups } from './backups';
 
 interface Options {
   analyticsService?: ReturnType<typeof createAnalyticsService>;
@@ -37,6 +39,7 @@ interface Options {
   importJobs?: ImportJobs;
   exports?: Awaited<ReturnType<typeof createExports>>;
   videos?: Awaited<ReturnType<typeof createVideos>>;
+  backups?: Backups;
 }
 export function createApp(db: Database, options: Options) {
   const analyticsService =
@@ -227,6 +230,8 @@ export function createApp(db: Database, options: Options) {
           return json(await exports.confirm(match[1]));
         return json({ error: 'Prepared export not found.' }, 404);
       }
+      const backupResponse = await routeBackups(req, url, options.backups);
+      if (backupResponse) return backupResponse;
       const exclusionResponse = await routeExclusions(req, url, db);
       if (exclusionResponse) return exclusionResponse;
       const reportsResponse = routeReports(req, url, {
@@ -307,6 +312,7 @@ export function createApp(db: Database, options: Options) {
           error instanceof SpotifyError ||
           error instanceof ImportJobError ||
           error instanceof VideoError ||
+          error instanceof BackupError ||
           error instanceof AuthError
           ? error.status
           : 400,

@@ -15,6 +15,10 @@ services:
       ANALYTICS_WARM_TIMEZONE: ${ANALYTICS_WARM_TIMEZONE:-}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
       SPOTIFY_POLL_MINUTES: ${SPOTIFY_POLL_MINUTES:-15}
+      # Optional scheduled backups; empty BACKUP_DIR keeps them off.
+      BACKUP_DIR: ${BACKUP_DIR:-}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
     expose:
       - "3005"
     volumes:

@@ -8,7 +8,11 @@ import {
   deleteArtistOrigin,
 } from '../listening-stories-origins';
 import { lookupArtistOrigins } from '../artist-origin-lookup';
-import { saveEraName, deleteEraName } from '../listening-stories-eras';
+import {
+  saveEraName,
+  deleteEraName,
+  listEraNames,
+} from '../listening-stories-eras';
 import { json } from './response';
 export async function routeListeningStories(
   req: Request,
@@ -21,6 +25,9 @@ export async function routeListeningStories(
     return json({
       candidates: await lookupArtistOrigins(url.searchParams.get('q') || ''),
     });
+  // The names alone, for views that must not compute the whole story.
+  if (url.pathname === '/api/listening-era-names' && req.method === 'GET')
+    return json({ era_names: listEraNames(db) });
   if (url.pathname === '/api/listening-era-names' && req.method === 'POST')
     return json(saveEraName(db, await req.json()));
   if (url.pathname === '/api/listening-era-names' && req.method === 'DELETE')

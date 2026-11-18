@@ -7,6 +7,8 @@ import { hours, number } from '../../api';
 import { StoryArtwork } from '../listening-stories/StoryArtwork';
 import { monthName } from './format';
 import { monthQuery } from './month-query';
+import { MonthNames } from './MonthNames';
+import type { TimelineNames } from './timeline-names';
 
 const EntityDetails = lazy(() =>
   import('../EntityDetails').then((module) => ({
@@ -39,6 +41,8 @@ export function MonthDetail({
   period,
   timezone,
   onPlayStory,
+  names,
+  onOpenChapters,
 }: {
   month: HomeMonth;
   media: Record<string, StoryMedia>;
@@ -46,6 +50,9 @@ export function MonthDetail({
   period: { from: string | null; to: string | null };
   timezone: string;
   onPlayStory: (month: string) => void;
+  /** Life chapters and era names, when they have loaded. */
+  names?: TimelineNames;
+  onOpenChapters?: () => void;
 }) {
   const headingId = useId();
   const cardId = useId();
@@ -88,6 +95,13 @@ export function MonthDetail({
             · {number(month.active_days)} active days
           </p>
           {note && <p className="home-note">{note}</p>}
+          {names && (
+            <MonthNames
+              month={month.month}
+              names={names}
+              onOpenChapters={onOpenChapters}
+            />
+          )}
         </div>
         <div className="home-actions">
           <button

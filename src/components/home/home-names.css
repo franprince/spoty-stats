@@ -1,0 +1,131 @@
+/* Life chapters and era names on Home. Markers read as a number first; the
+   color underneath only helps the eye follow one chapter across months. */
+.home-chapter-mark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 17px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-bottom: 4px solid var(--muted);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* The row takes no part in sizing the tile, so artwork stays the same size in
+   every month; it is centered and may reach into the tile's padding. */
+.home-tile-chapters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 0;
+  min-width: 100%;
+  white-space: nowrap;
+}
+.home-tile-chapters .home-chapter-mark {
+  min-width: 14px;
+  height: 15px;
+  padding: 0 2px;
+  border-bottom-width: 3px;
+  font-size: 9px;
+}
+.home-chapter-more {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+.home-tile-chapters .home-chapter-more {
+  font-size: 9px;
+}
+.home-year-chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.home-year-chapters li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.home-chapter-title {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-names {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.home-names ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-names li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 14px;
+}
+.home-names strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-name-kind {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--poster-radius-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.home-name-range {
+  color: var(--muted);
+  font-size: 13px;
+}
+.home-names-link {
+  justify-self: start;
+  padding: 6px 0;
+  color: var(--text);
+  font-size: 13px;
+}
+.home-names-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+/* Beside the year on wide screens: chapters above that year's months. */
+@media (min-width: 641px) {
+  .home-year > .home-year-chapters,
+  .home-year > .home-year-row {
+    grid-column: 2;
+  }
+  .home-year > .home-year-chapters {
+    margin-top: 10px;
+  }
+}

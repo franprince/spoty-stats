@@ -55,6 +55,12 @@ export interface Ranking {
   count: number;
   measured_ms: number;
   measured_events: number;
+  /**
+   * Track length of the counted events that have no measured time but a known
+   * length. An estimate: never part of measured_ms. Set on ranked selections.
+   */
+  estimated_ms?: number;
+  estimated_events?: number;
   first_observed: string;
   catalog?: CatalogItem | null;
 }

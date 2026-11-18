@@ -8,6 +8,7 @@ import { ArchiveCoverage } from './archive/ArchiveCoverage';
 import { SpotifyConnection } from './archive/SpotifyConnection';
 import { CatalogSummary } from './archive/CatalogSummary';
 import { ImportHistory } from './archive/ImportHistory';
+import { ScheduledBackups } from './archive/ScheduledBackups';
 
 export function Archive({
   section,
@@ -36,6 +37,7 @@ export function Archive({
             busy={busy}
             error={error || queryError?.message}
           />
+          <ScheduledBackups />
           {data?.coverage && (
             <ArchiveCoverage
               coverage={data.coverage}

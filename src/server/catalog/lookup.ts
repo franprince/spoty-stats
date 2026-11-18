@@ -224,7 +224,7 @@ export function createCatalog(db: Database) {
     albumArtworkCache.set(key, artwork);
     return artwork;
   }
-  const decorate = (kind: CatalogKind, items: Ranking[]) =>
+  const decorate = <T extends Ranking>(kind: CatalogKind, items: T[]) =>
     items.map((item) => ({
       ...item,
       ...(kind === 'album'

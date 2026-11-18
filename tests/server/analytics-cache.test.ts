@@ -94,6 +94,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/explore/coverage?year=2026',
     '/api/explore/journeys?search=artist',
     '/api/explore/context',
+    '/api/explore/sessions',
     '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31',
   ];
   for (const path of paths) {

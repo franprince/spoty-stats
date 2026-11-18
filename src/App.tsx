@@ -202,7 +202,11 @@ export default function App() {
   const c = needsReport ? report.data?.coverage : undefined;
   const reportReady = needsReport && customValid ? report.data : undefined;
   const emptySelection =
-    !!reportReady && tab !== 'data' && reportReady.summary.events === 0;
+    !!reportReady &&
+    tab !== 'data' &&
+    // Podcasts & audiobooks ignores the Content filter this report follows.
+    !(tab === 'favorites' && section === 'spoken') &&
+    reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   return (
     <div className="app-shell">
@@ -291,7 +295,11 @@ export default function App() {
         </header>
         {showFilters && (
           <div className="view-filters" id="listening-filters">
-            <PeriodPicker filters={filters} update={update} />
+            <PeriodPicker
+              filters={filters}
+              update={update}
+              archive={freshness.data}
+            />
             <MoreFilters
               filters={filters}
               defaultTimezone={defaults.timezone}
@@ -379,6 +387,9 @@ export default function App() {
                 query={query}
                 timezone={filters.timezone}
                 onOpenData={openImport}
+                onOpenChapters={() =>
+                  navigate({ tab: 'explore', section: 'chapters' })
+                }
                 onPlayStory={(storyMonth) =>
                   navigate({
                     tab: 'explore',

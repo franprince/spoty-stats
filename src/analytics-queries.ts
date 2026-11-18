@@ -9,8 +9,14 @@ export const dependentAnalyticsKeys = [
   'explore-coverage',
   'explore-journeys',
   'explore-context',
+  'explore-sessions',
   'listening-stories',
   'home-timeline',
+  'rankings',
+  'on-this-day',
+  'milestones',
+  'spoken',
+  'spoken-episodes',
 ] as const;
 
 /** Revalidate existing keys so matching results stay visible during refresh. */

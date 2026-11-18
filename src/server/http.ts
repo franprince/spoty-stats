@@ -15,8 +15,11 @@ import { createAuth, AuthError } from './auth';
 import { soundtrackBounds } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
 import { createListeningStories } from './listening-stories';
+import { createMetadataRankings } from './metadata-rankings';
 import { createHomeTimeline } from './home-timeline';
 import { routeListeningStories } from './routes/listening-stories';
+import { createHomePanels } from './home-panels';
+import { routeHomePanels } from './routes/home-panels';
 import { createExplore } from './explore';
 import { json } from './routes/response';
 import { routeExclusions } from './routes/exclusions';
@@ -25,6 +28,8 @@ import { routeExplore } from './routes/explore';
 import { routeArchive } from './routes/archive';
 import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
+import { routeBackups } from './routes/backups';
+import { BackupError, type Backups } from './backups';
 
 interface Options {
   analyticsService?: ReturnType<typeof createAnalyticsService>;
@@ -37,6 +42,7 @@ interface Options {
   importJobs?: ImportJobs;
   exports?: Awaited<ReturnType<typeof createExports>>;
   videos?: Awaited<ReturnType<typeof createVideos>>;
+  backups?: Backups;
 }
 export function createApp(db: Database, options: Options) {
   const analyticsService =
@@ -44,7 +50,9 @@ export function createApp(db: Database, options: Options) {
   const analytics = createAnalytics(db);
   const explore = createExplore(db, analytics);
   const listeningStories = createListeningStories(db, analytics);
+  const metadataRankings = createMetadataRankings(db, analytics);
   const homeTimeline = createHomeTimeline(db, analytics);
+  const homePanels = createHomePanels(db, analytics);
   const catalog = createCatalog(db);
   const trackGroups = createTrackGroups(db);
   const artists = createArtists(db);
@@ -227,6 +235,8 @@ export function createApp(db: Database, options: Options) {
           return json(await exports.confirm(match[1]));
         return json({ error: 'Prepared export not found.' }, 404);
       }
+      const backupResponse = await routeBackups(req, url, options.backups);
+      if (backupResponse) return backupResponse;
       const exclusionResponse = await routeExclusions(req, url, db);
       if (exclusionResponse) return exclusionResponse;
       const reportsResponse = routeReports(req, url, {
@@ -235,6 +245,7 @@ export function createApp(db: Database, options: Options) {
         artists,
         trackGroups,
         decorateGroup,
+        metadataRankings,
       });
       if (reportsResponse) return reportsResponse;
       const storyResponse = await routeListeningStories(
@@ -245,6 +256,8 @@ export function createApp(db: Database, options: Options) {
         homeTimeline,
       );
       if (storyResponse) return storyResponse;
+      const panelResponse = routeHomePanels(req, url, homePanels);
+      if (panelResponse) return panelResponse;
       const exploreResponse = await routeExplore(
         req,
         url,
@@ -307,6 +320,7 @@ export function createApp(db: Database, options: Options) {
           error instanceof SpotifyError ||
           error instanceof ImportJobError ||
           error instanceof VideoError ||
+          error instanceof BackupError ||
           error instanceof AuthError
           ? error.status
           : 400,

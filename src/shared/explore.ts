@@ -1,4 +1,5 @@
 import type { CatalogItem } from './types';
+import type { InsightEntity } from './insights';
 
 export interface LifeChapter {
   id: string;
@@ -94,4 +95,73 @@ export interface ContextBucket {
 export interface ContextField {
   supplied: number;
   values: ContextBucket[];
+}
+
+export interface SessionOpener {
+  entity: InsightEntity;
+  count: number;
+}
+export interface EstimatedSession {
+  /** Derived start of the first event, or its recorded timestamp. */
+  start: string;
+  start_derived: boolean;
+  /** Local calendar day the session started. */
+  day: string;
+  events: number;
+  /** Sum of source-supplied listening time; null when no event supplied any. */
+  measured_ms: number | null;
+  measured_events: number;
+  artists: SessionOpener[];
+}
+export interface SessionSummary {
+  gap_minutes: number;
+  events: number;
+  sessions: number;
+  measured_sessions: number;
+  median_measured_ms: number | null;
+  average_measured_ms: number | null;
+  median_events: number | null;
+  average_events: number | null;
+  lengths: { label: string; count: number }[];
+  start_hours: number[];
+  longest: EstimatedSession[];
+  openers: {
+    minimum_events: number;
+    minimum_sessions: number;
+    /** Sessions with enough events and a determinable first event. */
+    eligible_sessions: number;
+    /** Sessions with enough events whose earliest timestamp is shared. */
+    undetermined_sessions: number;
+    artists: SessionOpener[];
+    tracks: SessionOpener[];
+  };
+}
+export interface AlbumRunAlbum {
+  /** Entity-details album identity: one credited artist and album name. */
+  key: string;
+  name: string;
+  /** Credited artist text; `artist_name` is the name after artist grouping. */
+  artist: string;
+  artist_name: string;
+  runs: number;
+  /** Different track identities in this album's longest run. */
+  longest_run_tracks: number;
+  /** Local day the latest run started. */
+  last_day: string;
+  catalog?: CatalogItem | null;
+  album_artwork?: import('./types').AlbumArtwork | null;
+}
+export interface AlbumRunSummary {
+  minimum_tracks: number;
+  /** Counted music events, and those with a recorded album name. */
+  music_events: number;
+  album_events: number;
+  runs: number;
+  albums: number;
+  top: AlbumRunAlbum[];
+  years: { year: string; runs: number; album_events: number }[];
+}
+export interface ExploreSessions {
+  sessions: SessionSummary;
+  album_runs: AlbumRunSummary;
 }

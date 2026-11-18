@@ -2,6 +2,30 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Home: the month in focus can be saved as a 1080 × 1350 share card (leading artist and share of counted listens, next leaders, top songs, counted listens and measured time, in four palettes), and the timeline now shows your life chapters as numbered markers on month tiles and beside each year, with the month's chapters and era name listed in the month detail. Chapter notes stay private and nothing you named appears on the card.
+
+- Add **Favorites → Podcasts & audiobooks**: shows and books ranked by measured listening time (then recorded events), each with recorded events, distinct episodes or chapters, recorded days and first/last recorded day; expanding one pages through its episodes. A "Listening over time" list gives measured spoken time per local month with the leading show, and the latest ten recorded episodes are listed. The section always reads podcast and audiobook records whatever the Content filter says, follows Period, Timezone and the Count filter, and states what applies: the skip rule and exclusions are music-only, the archive holds no episode lengths so nothing claims an episode was finished, and several events for one episode are recorded events, not plays.
+
+- Top lists gains Genres and Decades. Genres split each counted music listen among its artists' saved genres with the same rule as Stories; Decades group listens by the release year saved for the track that was played. Both show how many listens the saved catalog describes, keep the rest as an explicit Unknown figure, state the share denominator, and expand to their leading artists or albums. They follow catalog changes without touching listening statistics.
+
+- Add **Explore → Sessions**: estimated listening sessions (a new session starts when more than 30 minutes pass between one counted event ending and the next starting) with median and average measured time and events per session, a length distribution, start hours, the eight longest sessions and session openers, plus **album runs** (5+ different songs from one album in a row) with the albums you ran through most and a per-year count. Left-out events never split a session by themselves and events sharing a timestamp stay together. Both follow the dashboard filters and state their denominators.
+
+- Home gains two compact panels above the monthly timeline. **On this day** shows what was counted on today's month-and-day in earlier years (counted listens, measured time, top artists and songs per year), with previous/next-day steps. **Milestones** lists round-number moments in the recorded archive (the 1,000th… counted listen and its song, measured-hours marks, songs and artists crossing listen counts) with the local day each happened, plus upcoming anniversaries of an artist's first recorded listen. Both use full counted history regardless of Period, load after the timeline, and fail independently of it.
+
+- Top lists now pages through every ranked artist, track and album in the current selection, 50 at a time, and searches all of them on the server. A searched entry keeps its rank in the full ranking, and anything below the old 100-entry limit can be opened. A new cached `/api/rankings` endpoint serves the pages from the same ranking computation as the report.
+
+- Rankings no longer show a bare "Unknown" for listens without measured time when their track length is known: the table shows a labelled track-length estimate ("≈ X hrs · Track length, not measured"), kept separate from measured time and out of the ranking order. The column is now "Time listened".
+
+- Add a Year choice to the Period picker: one select shows any calendar year from the first to the last recorded year in the selected timezone. A year is the existing inclusive custom range, so counting is unchanged. Years at the edges of the recorded span are marked partial and the year in progress "so far". The list comes from the revision check the app already makes, so no page loads anything extra.
+
+- Make Music Stats installable on a phone home screen with a web app manifest, 192/512 px icons, a maskable icon and an Apple touch icon. No service worker is installed, so nothing from the private archive is cached offline.
+
+- Explore → Listening context gains two views built only from allowlisted extended-export fields. **How plays started** splits counted music events by the export's start reason into Chosen, Continued, Skipped to and Other, ranks the songs and artists you choose and the ones that mostly arrive by continuation (minimum 5 and 20 events with a start reason), and lists every raw value as evidence. **Places and devices** shows device families and the reported connection country per local month with first and last recorded days. Every share states its denominator, unknown values stay visible, and IP addresses and raw rows are still never exposed.
+
+- Add optional scheduled backups. With `BACKUP_DIR` set, the server writes the complete archive backup (the same content as Download archive backup, gzip-compressed) into that folder every `BACKUP_INTERVAL_HOURS` (default 24) when the archive has changed, and keeps the newest `BACKUP_KEEP` (default 7) of its own files. A separate process does the work, files are written under a temporary name and renamed, are private (0600), and never start while an import is running. Your data → Import & backup shows the last backup, the folder contents, the next run and any problem, with **Back up now**. Off by default; copying the folder off the machine remains the owner's job.
+
+- Correct documentation that had drifted from the code: backup format version 9, the skip rule, the Your data → Library path, the removed FilterBar and Overview, and a duplicated block of changelog entries.
+
 - Page Import history 20 entries at a time with Previous and Next. The archive panel no longer downloads every import (one per Spotify sync) on each 30-second refresh; the new `/api/imports` endpoint serves one page.
 
 - Load album and artist images at the size they are shown (Spotify's 64–320px copies instead of 640px), cutting Home's transfer from 2.8 MB to 0.3 MB and Favorites' from 1.6 MB to 0.6 MB. Round favorite shares to four decimals (Stories data 1.46 → 1.08 MB gzipped) and start Home and Stories data alongside their page code. Stories' largest paint drops from 2.1 s to 1.6 s on a throttled connection.
@@ -51,12 +75,6 @@
 
 - Route scheduled Spotify sync through the running server's authenticated API so it shares token refresh, single-flight and disconnect protection. Generate portable systemd units for the current checkout/Bun paths, back up replaced units, and retain the history importer's configured `DB_PATH`/dotenv values.
 - Correct Dokploy Application versus Compose setup and explain recovery from Nixpacks' Node 18 build failure. Make the container health check work with a public HTTPS origin while retaining API host and session protection.
-
-- Add a local Python history updater that reuses the lossless CLI importer, runs once or watches export files, supports explicit paths, and retries failed updates without duplicating observations.
-- Add optional systemd user service wrappers and install/uninstall scripts to run the local history updater on a periodic schedule without a foreground watcher.
-- Add an optional systemd one-shot Spotify sync mode (`bun run spotify:sync`) for periodic `user-read-recently-played` updates when Spotify is connected.
-
-- Route scheduled Spotify sync through the running server's authenticated API so it shares token refresh, single-flight and disconnect protection. Generate portable systemd units for the current checkout/Bun paths, back up replaced units, and retain the history importer's configured `DB_PATH`/dotenv values.
 
 - Fix missing artist artwork controls when track or album credits already contain a unique Spotify artist ID but no full artist record is cached. Preserve ambiguous names and unknown images; prefer saved artist metadata after lookup.
 

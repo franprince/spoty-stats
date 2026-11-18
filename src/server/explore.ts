@@ -6,11 +6,19 @@ import { rediscovery } from './explore/rediscovery';
 import { coverage } from './explore/coverage';
 import { createJourneys } from './explore/journeys';
 import { createContext } from './explore/context';
+import { createContextIndex } from './explore/context-index';
+import { createContextStarts } from './explore/context-starts';
+import { createContextPlaces } from './explore/context-places';
+import { sessions } from './explore/sessions';
 
 export function createExplore(db: Database, analytics: Analytics) {
+  // One bounded index serves every Listening context view.
+  const contextIndex = createContextIndex(db);
   return {
     journeys: createJourneys(analytics),
-    context: createContext(db, analytics),
+    context: createContext(db, analytics, contextIndex),
+    contextStarts: createContextStarts(analytics, contextIndex),
+    contextPlaces: createContextPlaces(analytics, contextIndex),
     compare: (
       filters: Filters,
       earlierFrom: string,
@@ -22,5 +30,6 @@ export function createExplore(db: Database, analytics: Analytics) {
     rediscovery: (filters: Filters) => rediscovery(analytics, filters),
     coverage: (timezone: string, year: number) =>
       coverage(analytics, timezone, year),
+    sessions: (filters: Filters) => sessions(analytics, filters),
   };
 }

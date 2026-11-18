@@ -1,3 +1,5 @@
+> **Historical.** This describes the retired pre-2.0 data-refiner pipeline and does not apply to the current app. See `.AGENTS.md` for the active instructions.
+
 ## Execution Steps & Logic
 1. **Read Refined Data:** Load the JSON array from `refined/history.json`.
 2. **Identify Missing Data:** Iterate through the song objects and filter out any tracks that are missing required metadata. A track should be flagged as "missing data" if fields such as `album_name` or `artist_ids` are `null`, empty strings, or completely absent. Note that `album_image`, `popularity`, and `album_id` are optional.

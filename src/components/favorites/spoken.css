@@ -1,0 +1,259 @@
+/* Podcasts & audiobooks: text-first lists. Loaded with the lazy Favorites section. */
+.spoken h3,
+.spoken h4 {
+  margin: 0;
+}
+.spoken-period,
+.spoken-only {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.spoken-period strong,
+.spoken-only strong {
+  color: var(--text);
+}
+.spoken-switch {
+  justify-self: start;
+  max-width: 100%;
+}
+.spoken-summary article {
+  border-radius: var(--poster-radius-card, 16px);
+}
+.spoken-summary article > strong {
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.spoken-summary article > small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.spoken-block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.spoken-block > h3 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.spoken-block > .muted {
+  max-width: 700px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.spoken-shows,
+.spoken-months,
+.spoken-recent,
+.spoken-episodes ul,
+.spoken-rules ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.spoken-shows > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.spoken-rank {
+  padding-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+.spoken-show-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.spoken-show-copy h4 {
+  font-size: 15px;
+  line-height: 1.35;
+}
+.spoken-show-copy p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.spoken-time {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.spoken-time small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+.spoken-expand,
+.spoken-more,
+.spoken-pager button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 11px;
+}
+.spoken-expand {
+  grid-column: 2 / -1;
+  justify-self: start;
+}
+.spoken-expand svg {
+  transition: transform 160ms ease;
+}
+.spoken-expand[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.spoken-more {
+  justify-self: start;
+}
+.spoken-episodes {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--poster-radius-card, 16px);
+  background: var(--surface-soft);
+}
+.spoken-episodes .muted {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.spoken-episodes .muted::first-letter {
+  text-transform: uppercase;
+}
+.spoken-episodes li,
+.spoken-recent li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.spoken-episodes li > div,
+.spoken-recent li > div {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.spoken-episodes li small,
+.spoken-recent li small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.spoken-recent li > span:first-child {
+  flex: 0 0 96px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.spoken-recent-time {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.spoken-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spoken-months > li {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.spoken-month-name {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.spoken-months strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.spoken-months small {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.spoken-months small b {
+  color: var(--text);
+  font-weight: 600;
+}
+.spoken-rules {
+  display: grid;
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px dashed var(--line);
+  border-radius: var(--poster-radius-card, 16px);
+}
+.spoken-rules h3 {
+  font-size: 12px;
+}
+.spoken-rules li {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.spoken-rules li + li {
+  margin-top: 4px;
+}
+.spoken-empty p {
+  max-width: 560px;
+  line-height: 1.6;
+}
+@media (max-width: 560px) {
+  .spoken-shows > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .spoken-time {
+    grid-column: 2;
+    justify-items: start;
+    text-align: left;
+  }
+  .spoken-recent li {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .spoken-recent li > span:first-child {
+    flex: 1 0 100%;
+  }
+  .spoken-months > li {
+    grid-template-columns: 70px minmax(0, 1fr);
+  }
+  .spoken-months strong {
+    grid-column: 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spoken-expand svg {
+    transition: none;
+  }
+}

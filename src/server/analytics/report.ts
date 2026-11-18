@@ -2,18 +2,18 @@ import type {
   Coverage,
   Filters,
   Observation,
-  Ranking,
   DashboardReport,
   WeeklyFavorite,
 } from '../../shared/types';
-import { normalize } from '../importer';
+import { reportRankingLimit } from '../../shared/rankings';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
+import type { RankedSelection } from './rankings';
 
 export function buildReport({
   filters,
   coverage,
-  contentRows,
+  rankings,
   rows,
   local,
   from,
@@ -23,7 +23,8 @@ export function buildReport({
 }: {
   filters: Filters;
   coverage: Coverage;
-  contentRows: Observation[];
+  /** The selection's full rankings; the report lists only their leaders. */
+  rankings: RankedSelection;
   rows: Observation[];
   local: ReturnType<typeof calendar>;
   from: string | null;
@@ -31,15 +32,6 @@ export function buildReport({
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
 }): DashboardReport {
-  const tracks = new Map<string, Ranking>();
-  const artists = new Map<string, Ranking>();
-  const albums = new Map<string, Ranking>();
-  const firstArtist = new Map<string, string>();
-  for (const row of contentRows) {
-    const artist = resolveArtist(row).key;
-    if (!firstArtist.has(artist))
-      firstArtist.set(artist, local(row.occurred_at).day);
-  }
   const days = new Map<
     string,
     { date: string; count: number; measured_ms: number }
@@ -66,28 +58,6 @@ export function buildReport({
     longest_observed_streak: 0,
     first_observed_artists: 0,
   };
-  const rank = (
-    map: Map<string, Ranking>,
-    key: string,
-    name: string,
-    row: Observation,
-    day: string,
-  ) => {
-    const item = map.get(key) || {
-      key,
-      name,
-      artist: row.artist,
-      uri: key.startsWith('spotify:track:') ? key : row.uri,
-      count: 0,
-      measured_ms: 0,
-      measured_events: 0,
-      first_observed: day,
-    };
-    item.count++;
-    item.measured_ms += row.ms_played ?? 0;
-    item.measured_events += Number(row.ms_played !== null);
-    map.set(key, item);
-  };
   for (const row of rows) {
     const { day, hour } = local(row.occurred_at);
     if (row.ms_played !== null) {
@@ -97,27 +67,7 @@ export function buildReport({
       summary.estimated_ms += row.track_duration_ms;
       summary.estimated_events++;
     }
-    rank(tracks, keyForTrack(row), row.title, row, day);
     const artist = resolveArtist(row);
-    rank(
-      artists,
-      artist.key,
-      artist.name,
-      row,
-      firstArtist.get(artist.key) || day,
-    );
-    const artistRank = artists.get(artist.key)!;
-    artistRank.artist = artist.name;
-    artistRank.music_artist =
-      (artistRank.music_artist ?? true) && row.content_type === 'music';
-    if (row.album)
-      rank(
-        albums,
-        `${normalize(row.artist)}:${normalize(row.album)}`,
-        row.album,
-        row,
-        day,
-      );
     const daily = days.get(day) || { date: day, count: 0, measured_ms: 0 };
     daily.count++;
     daily.measured_ms += row.ms_played ?? 0;
@@ -151,21 +101,12 @@ export function buildReport({
     );
   });
   summary.active_days = days.size;
-  summary.unique_tracks = tracks.size;
-  summary.unique_artists = artists.size;
-  summary.first_observed_artists = [...artists.values()].filter(
+  summary.unique_tracks = rankings.tracks.length;
+  summary.unique_artists = rankings.artists.length;
+  summary.first_observed_artists = rankings.artists.filter(
     (a) =>
       (!from || a.first_observed >= from) && (!to || a.first_observed <= to),
   ).length;
-  const sorted = (map: Map<string, Ranking>) =>
-    [...map.values()]
-      .sort(
-        (a, b) =>
-          b.count - a.count ||
-          b.measured_ms - a.measured_ms ||
-          a.key.localeCompare(b.key),
-      )
-      .slice(0, 100);
   const daily = [...days.values()];
   // Include zero-event days in charts; absence means no records, not proven silence.
   if (observedDays.length) {
@@ -182,9 +123,9 @@ export function buildReport({
     period: { from, to },
     coverage,
     summary,
-    tracks: sorted(tracks),
-    artists: sorted(artists),
-    albums: sorted(albums),
+    tracks: rankings.tracks.slice(0, reportRankingLimit),
+    artists: rankings.artists.slice(0, reportRankingLimit),
+    albums: rankings.albums.slice(0, reportRankingLimit),
     daily,
     hours,
     weekly: [...weeks.entries()]

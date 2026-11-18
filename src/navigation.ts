@@ -5,6 +5,7 @@ import {
   Database,
   Disc3,
   FolderInput,
+  Headphones,
   History,
   House,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   ListMusic,
   PanelsTopLeft,
   Plug,
+  Podcast,
   Route,
   RotateCcw,
   Sparkles,
@@ -20,9 +22,10 @@ import {
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
+import { isRankingKind, type RankingKind } from './shared/rankings';
 
 export type Destination = 'home' | 'favorites' | 'explore' | 'data';
-export type RankingKind = 'tracks' | 'artists' | 'albums';
+export type { RankingKind };
 export interface Location {
   tab: Destination;
   section: string;
@@ -69,6 +72,12 @@ export const navigation: {
         hint: 'One card per week',
         icon: ListMusic,
       },
+      {
+        id: 'spoken',
+        label: 'Podcasts & audiobooks',
+        hint: 'Ranked by time',
+        icon: Podcast,
+      },
     ],
   },
   {
@@ -112,6 +121,12 @@ export const navigation: {
         label: 'Listening context',
         hint: 'Read the details',
         icon: Compass,
+      },
+      {
+        id: 'sessions',
+        label: 'Sessions',
+        hint: 'Sittings and album runs',
+        icon: Headphones,
       },
       {
         id: 'stories',
@@ -202,7 +217,7 @@ export function parseLocation(search: string): Location {
   return {
     tab,
     section,
-    rankingKind: kind === 'artists' || kind === 'albums' ? kind : 'tracks',
+    rankingKind: isRankingKind(kind) ? kind : 'tracks',
     month: /^\d{4}-\d{2}$/.test(month) ? month : '',
   };
 }

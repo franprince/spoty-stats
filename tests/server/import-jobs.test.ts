@@ -73,6 +73,15 @@ describe('durable offline import jobs', () => {
       (await stat(join(root, 'archive.db-imports', first.id + '.json'))).mode &
         0o777,
     ).toBe(0o600);
+    // The job reports complete just before its upload is removed, so wait for the removal.
+    const removal = Date.now() + 2000;
+    while (
+      (await readdir(join(root, 'archive.db-imports'))).includes(
+        first.id + '.upload',
+      ) &&
+      Date.now() < removal
+    )
+      await Bun.sleep(10);
     expect(await readdir(join(root, 'archive.db-imports'))).not.toContain(
       first.id + '.upload',
     );

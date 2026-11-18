@@ -1,6 +1,6 @@
 # Technical specification — Music Stats
 
-React 19 and TanStack Query render local reports. Recharts is lazy-loaded only when the Overview trend disclosure opens. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
+React 19 and TanStack Query render local reports. Recharts is lazy-loaded only when the Habits trend disclosure opens. Vite builds the frontend; Bun serves it and the API. SQLite is the authoritative persistent data store; optional Redis holds disposable analytical responses. No queue service, browser scraper, external metadata service, or client secret is required.
 
 ## Modules
 
@@ -18,7 +18,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded only w
 - `src/server/http.ts`: host/origin validation, mutation coordination and protected API dispatch. Feature handlers in `src/server/routes/` serve reports, Explore, archive, metadata and Spotify after those shared checks.
 - `src/server/index.ts`: configuration, CLI entry point, static serving and scheduler lifecycle.
 - `src/shared/types.ts`: evidence-aware data contracts.
-- `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/FilterBar.tsx` owns report filter controls.
+- `src/App.tsx`: session/report orchestration and navigation. `src/components/SignIn.tsx` owns sign-in interactions; `src/components/filters/` owns report filter controls (`PeriodPicker` and the collapsible `MoreFilters`).
 - `src/components/OnRepeat.tsx`: lazy-loaded filtered ranking posters, separate/trio presentation, palette selection and accessible mobile summaries. It consumes the existing dashboard report and hosts `WeeklyFavorites`, which is no longer rendered by Overview. `weekly-favorites.ts` exports SVG posters as PNGs with configurable output dimensions and embedded artwork; no new endpoint or stored data is required.
 - `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts` and explicit saved-artwork lookup in `ArtworkLookup.tsx`. `src/components/Explore.tsx` selects the active section and carries artist journey navigation between sections.
 - `src/components/insights/` and `src/components/pattern-lab/`: focused pattern panels selected by `Insights.tsx` and `PatternLab.tsx`.
@@ -113,6 +113,8 @@ the same distinction when catalog revision changes.
 
 ## Music Stats interface and load boundaries
 
+The [stats simplification](specs/2026-10-04-stats-simplification/spec.md) replaced the section layout described below with four destinations (Home, Favorites, Explore, Your data) and `?tab=<destination>&section=<tab>` URLs. Overview no longer exists: its leaders live in Favorites → Top lists and its rhythm and trend in Explore → Habits. The load boundaries and styling rules below still apply.
+
 `navigation.ts` defines section roles and validates existing tab/ranking-kind URLs. App uses browser history with popstate restoration, groups desktop navigation by Library/Discover/Archive, and exposes mobile secondary destinations through a dismissible More menu. Page-level dynamic imports cover Overview, Rankings, Insights, Explore, Stories, On repeat, Activity, Archive and SignIn.
 
 Overview consumes the existing dashboard report with static hourly selection, source-honest summary cards and artist/track/album leaders. `ListeningTrend.tsx` owns Recharts and loads only after disclosure. EntityDetails is deferred in Overview/Rankings. Explore dynamically imports each tool on first visit and retains mounted visited tools so drafts survive section changes; inactive queries remain disabled. Its duplicated Stories page is removed, and artist journeys use manual month selection with valid selections retained through refresh. Insights uses a section index; artist clocks use a manual hour slider and boomerangs use a static diagram rather than playback loops. Video previews and temporal Stories retain their dedicated controls.
@@ -120,3 +122,26 @@ Overview consumes the existing dashboard report with static hourly selection, so
 `music-stats.css` provides the shared responsive foundation; `poster-ui.css` adds bold editorial typography, charcoal framing and the four approved poster inks with explicit contrast in both themes; system fonts avoid new font downloads. Artwork uses asynchronous decoding and existing lazy loading/fallback rules. Existing preference keys, provider identifiers, schemas and API contracts remain unchanged. See the redesign verification for production asset-size measurements.
 
 Shared theme tokens live in `music-stats.css`; `poster-ui.css` owns the visual grammar for route panels, cards, controls, tables and dialogs. The main element exposes `data-section` for navigation-group accent colors. Shared control selectors retain precedence after lazy page styles arrive. `identityColor` hashes to a stable index and returns a theme-aware CSS color variable with a literal fallback, used consistently by story/journey graphics and legends. No extra queries, dependencies or timers are introduced.
+
+## Rankings, year span, context views and scheduled backups
+
+`src/server/analytics/rankings.ts` is the only place rankings are counted. The engine keeps the full sorted lists per selection (bounded, cleared on revision change); `/api/report` slices its 100 leaders from them and the cached `GET /api/rankings?kind=&search=&offset=&limit=` pages and searches them, returning each item's rank in the unsearched order. Ranking items carry optional `estimated_ms`/`estimated_events` (unmeasured events with a known track length), which never enter `measured_ms` or the sort.
+
+`/api/analytics/revision` also returns `first_day` and `last_day`, the local days of the first and last effective event, from two index-ordered single-row lookups. The Period picker builds its Year list from them; a year is the existing `custom` range.
+
+`/api/explore/context` accepts `view=starts|places`. All three views share one bounded index of the six allowlisted extended-export fields (`src/server/explore/context-index.ts`); without `view` the response is unchanged. `src/server/explore/platform-family.ts` holds the unit-tested platform normalizer.
+
+`src/server/backups/` validates `BACKUP_DIR`, `BACKUP_INTERVAL_HOURS` and `BACKUP_KEEP` at startup, schedules a child process (`src/server/backup-worker.ts`) that reads one WAL snapshot through the same `exportBackup` builder as `/api/export`, and writes gzip atomically (exclusive temp file, fsync, rename). "Unchanged" compares archive revision, catalog revision and life chapters, because chapters and catalog edits are in the backup without bumping the archive revision. State lives in the private `scheduled_backup` row. `GET /api/backups` and `POST /api/backups/run` use the normal session and mutation-origin protections.
+
+The web app manifest and icons are public static files; `src/server/static.ts` serves `.webmanifest` as `application/manifest+json`. No service worker is registered.
+
+`/api/on-this-day` and `/api/milestones` (`src/server/on-this-day.ts`, `src/server/milestones.ts`, assembled by `src/server/home-panels.ts`) read full counted history and ignore the date range and minimum duration, like Journeys. Both are clock-dependent cached calculations: On this day without an explicit `day`, and Milestones always, because of its 30-day anniversary window. `HomePanels` is a separate lazy chunk whose queries start only after the timeline query settles, each behind its own error boundary. Thresholds live in `MILESTONE_RULES` in `src/shared/milestones.ts`.
+
+`/api/explore/sessions` (`src/server/explore/sessions.ts`, `album-runs.ts`) follows the dashboard filters. Unlike the Insights adjacency rules, sessions are a claim about continuity in time: only counted events are considered, a 30-minute gap from the previous event's timestamp to the next event's derived start ends a session, left-out events are invisible, and tied timestamps stay together. Order-dependent results handle ties explicitly: a session whose earliest timestamp is shared has no determinable opener, and a tie group spanning albums ends an album run.
+
+`/api/rankings` also serves `kind=genres|decades` from `src/server/metadata-rankings.ts`. These lists depend on the catalog, so they are never stored in the engine's archive-revision cache: the service keys its own results by archive revision and catalog revision, and the engine refuses these kinds. Genre attribution is the Stories rule, shared through `src/server/genre-attribution.ts`; a test asserts both views agree.
+
+`/api/spoken` and `/api/spoken/episodes` (`src/server/spoken.ts`) force the content type server-side: they select with `content: 'all'` and keep only podcast and audiobook rows, and `calculationFor` canonicalizes the Content value so every setting shares one cache entry. They are not catalog-dependent. The app shell skips its "no listening events" panel for this section, because the dashboard report it tests follows the Content filter.
+
+Home's month card (`src/components/home/MonthCard.tsx`) is a lazy chunk that reuses `favoritePng` and the recap-card palettes and draws only from the timeline response. Chapter and era-name markers come from a second lazy chunk (`TimelineNames`) that requests `/api/chapters` and the new uncached `GET /api/listening-era-names` after the timeline answers; neither is part of the cached `/api/home-timeline` response, and chapter notes are dropped when the response is read.
+

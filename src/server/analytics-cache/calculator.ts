@@ -6,7 +6,12 @@ import { createCatalog } from '../catalog';
 import { createTrackGroups } from '../track-groups';
 import { createExplore } from '../explore';
 import { createListeningStories } from '../listening-stories';
+import { createMetadataRankings } from '../metadata-rankings';
 import { createHomeTimeline } from '../home-timeline';
+import { createHomePanels, homePanelPaths } from '../home-panels';
+import { routeHomePanels } from '../routes/home-panels';
+import { createSpoken } from '../spoken';
+import { routeSpoken } from '../routes/spoken';
 import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
@@ -47,7 +52,10 @@ export function createCalculator(db: Database) {
       decorateGroup,
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
+      metadataRankings: createMetadataRankings(db, analytics, () => clock),
       home: createHomeTimeline(db, analytics, false),
+      panels: createHomePanels(db, analytics, () => clock),
+      spoken: createSpoken(analytics),
     };
   }
   let current = services();
@@ -63,7 +71,10 @@ export function createCalculator(db: Database) {
       'http://analytics.local',
     );
     const filters = parseFilters(url.searchParams);
-    const clock = request.clock && current.analytics.dependsOnClock(filters);
+    const clock =
+      request.clock &&
+      (homePanelPaths.includes(request.kind) ||
+        current.analytics.dependsOnClock(filters));
     const response = routeReports(new Request(url), url, current);
     if (response) return { response, stamp, clock };
     const exploreResponse = routeExploreReports(
@@ -74,6 +85,14 @@ export function createCalculator(db: Database) {
       current.artists,
     );
     if (exploreResponse) return { response: exploreResponse, stamp, clock };
+    const panelResponse = routeHomePanels(
+      new Request(url),
+      url,
+      current.panels,
+    );
+    if (panelResponse) return { response: panelResponse, stamp, clock };
+    const spokenResponse = routeSpoken(new Request(url), url, current.spoken);
+    if (spokenResponse) return { response: spokenResponse, stamp, clock };
     let body: unknown;
     switch (request.kind) {
       case '/api/listening-stories':

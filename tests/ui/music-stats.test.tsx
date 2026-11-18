@@ -40,7 +40,15 @@ function mockArchive() {
               ? { revision: 1 }
               : url.startsWith('/api/home-timeline')
                 ? emptyTimeline
-                : report,
+                : url.startsWith('/api/rankings')
+                  ? {
+                      kind: 'artists',
+                      total: 0,
+                      offset: 0,
+                      limit: 50,
+                      items: [],
+                    }
+                  : report,
         ),
       );
     }),

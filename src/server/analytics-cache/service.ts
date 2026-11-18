@@ -8,6 +8,7 @@ import { join, relative } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
 import { calendar } from '../analytics';
+import { recordedSpan } from '../analytics/span';
 import {
   calculationFor,
   analyticalPaths,
@@ -335,12 +336,15 @@ export function createAnalyticsService(
     },
     revision(timezone: string) {
       const { revision, catalog_revision } = readStamp(db);
+      const span = recordedSpan(db);
       return {
         revision,
         catalog_revision,
         instance,
         version: ANALYTICS_VERSION,
         day: localDay(timezone, now()),
+        first_day: span.first === null ? null : localDay(timezone, span.first),
+        last_day: span.last === null ? null : localDay(timezone, span.last),
       };
     },
     async handle(req: Request, url: URL): Promise<Response | null> {

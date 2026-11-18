@@ -4,7 +4,11 @@ import { parseFilters, type createAnalytics } from '../analytics';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
+import { parseRankingRequest } from '../analytics/rankings';
 import { json } from './response';
+import { rankingDecorators } from './ranking-decoration';
+import { isMetadataRankingKind } from '../../shared/rankings';
+import type { createMetadataRankings } from '../metadata-rankings';
 
 type Services = {
   analytics: ReturnType<typeof createAnalytics>;
@@ -12,6 +16,7 @@ type Services = {
   artists: ReturnType<typeof createArtists>;
   trackGroups: ReturnType<typeof createTrackGroups>;
   decorateGroup: (group: TrackGroupSet) => TrackGroupSet;
+  metadataRankings: ReturnType<typeof createMetadataRankings>;
 };
 
 export function routeReports(
@@ -21,6 +26,18 @@ export function routeReports(
 ): Response | null {
   const { analytics, catalog, artists, trackGroups, decorateGroup } = services;
   const path = url.pathname;
+  const decorate = rankingDecorators(catalog, artists);
+  if (path === '/api/rankings' && req.method === 'GET') {
+    const request = parseRankingRequest(url.searchParams);
+    const filters = parseFilters(url.searchParams);
+    const { kind } = request;
+    // Genres and decades read the saved catalog and are built apart from the
+    // ranked selection, which only the archive revision invalidates.
+    if (isMetadataRankingKind(kind))
+      return json(services.metadataRankings(filters, { ...request, kind }));
+    const page = analytics.rankings(filters, request);
+    return json({ ...page, items: decorate[kind](page.items) });
+  }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const report = includeReportInsights(url.searchParams)
@@ -28,24 +45,9 @@ export function routeReports(
       : analytics.dashboard(filters);
     return json({
       ...report,
-      tracks: catalog.decorate('track', report.tracks),
-      artists: report.artists.map((item) => ({
-        ...item,
-        artist_names:
-          item.music_artist && artists.has(item.key)
-            ? (() => {
-                const config = artists.configuration(item.key);
-                return config.group
-                  ? config.members.map((member) => member.name)
-                  : undefined;
-              })()
-            : undefined,
-        catalog:
-          item.music_artist && artists.has(item.key)
-            ? artists.find(item.key)
-            : catalog.find('artist', item.name, item.artist),
-      })),
-      albums: catalog.decorate('album', report.albums),
+      tracks: decorate.tracks(report.tracks),
+      artists: decorate.artists(report.artists),
+      albums: decorate.albums(report.albums),
       weekly: report.weekly.map((week) => {
         if (!week.music) return week;
         const track = catalog.find('track', week.title, week.artist, week.key);

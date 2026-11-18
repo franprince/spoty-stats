@@ -1216,6 +1216,17 @@ td strong {
   font-size: 11px;
   color: var(--muted);
 }
+.ranking-count {
+  margin: -10px 0 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ranking-table {
+  scroll-margin-top: 20px;
+}
+.ranking-table[aria-busy='true'] {
+  opacity: 0.55;
+}
 .coverage-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

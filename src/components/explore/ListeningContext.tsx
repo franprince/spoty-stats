@@ -1,11 +1,31 @@
-import { QueryFeedback } from '../QueryFeedback';
+import { lazy, Suspense, useState } from 'react';
+import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
 import { AudioLines } from 'lucide-react';
 import { api, number } from '../../api';
 import type { ContextField } from '../../shared/explore';
 import { sentence } from './format';
+import './context/context.css';
+
+const PlayStarts = lazy(() =>
+  import('./context/PlayStarts').then((module) => ({
+    default: module.PlayStarts,
+  })),
+);
+
+const PlacesDevices = lazy(() =>
+  import('./context/PlacesDevices').then((module) => ({
+    default: module.PlacesDevices,
+  })),
+);
 
 type Context = { eligible: number; fields: Record<string, ContextField> };
+const views = [
+  { id: 'details', label: 'Recorded details' },
+  { id: 'starts', label: 'How plays started' },
+  { id: 'places', label: 'Places and devices' },
+] as const;
+type View = (typeof views)[number]['id'];
 
 export function ListeningContext({
   active,
@@ -14,11 +34,12 @@ export function ListeningContext({
   active: boolean;
   query: string;
 }) {
+  const [view, setView] = useState<View>('details');
   const context = useQuery({
     queryKey: ['explore-context', query],
     queryFn: () =>
       api<Context>('/api/explore/context?' + new URLSearchParams(query)),
-    enabled: active,
+    enabled: active && view === 'details',
   });
   if (!active) return null;
   return (
@@ -27,6 +48,7 @@ export function ListeningContext({
         query={context}
         label="Reading your archive…"
         layout="cards"
+        enabled={view === 'details'}
       />
       <section className="panel explore-panel explore-context">
         <header className="explore-panel-heading explore-heading-action">
@@ -41,7 +63,30 @@ export function ListeningContext({
           </div>
           <AudioLines size={38} aria-hidden="true" />
         </header>
-        {context.data && (
+        <div
+          className="segmented context-views"
+          role="group"
+          aria-label="Listening context views"
+        >
+          {views.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={view === item.id}
+              className={view === item.id ? 'selected' : ''}
+              onClick={() => setView(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {view !== 'details' && (
+          <Suspense fallback={<AnalyticsSkeleton label="Loading this view…" />}>
+            {view === 'starts' && <PlayStarts query={query} />}
+            {view === 'places' && <PlacesDevices query={query} />}
+          </Suspense>
+        )}
+        {view === 'details' && context.data && (
           <>
             <div className="explore-reference">
               <strong>

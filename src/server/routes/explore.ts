@@ -5,6 +5,7 @@ import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
 import { json } from './response';
+import { contextView } from '../../shared/explore-context';
 
 export function routeExploreReports(
   req: Request,
@@ -75,8 +76,31 @@ export function routeExploreReports(
         : null,
     });
   }
-  if (path === '/api/explore/context' && req.method === 'GET')
-    return json(explore.context(parseFilters(url.searchParams)));
+  if (path === '/api/explore/context' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const view = contextView(url.searchParams);
+    return json(
+      view === 'starts'
+        ? explore.contextStarts(filters)
+        : view === 'places'
+          ? explore.contextPlaces(filters)
+          : explore.context(filters),
+    );
+  }
+  if (path === '/api/explore/sessions' && req.method === 'GET') {
+    const result = explore.sessions(parseFilters(url.searchParams));
+    return json({
+      ...result,
+      album_runs: {
+        ...result.album_runs,
+        top: result.album_runs.top.map((item) => ({
+          ...item,
+          album_artwork: catalog.albumArtwork(item.name, item.artist),
+          catalog: catalog.find('album', item.name, item.artist),
+        })),
+      },
+    });
+  }
   return null;
 }
 

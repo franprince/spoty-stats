@@ -1,8 +1,12 @@
 import { includeReportInsights } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
+import { parseRankingRequest } from '../analytics/rankings';
 import { normalize } from '../importer';
 import { rollingRanges } from '../../shared/types';
+import { contextView } from '../../shared/explore-context';
+import { parseDay } from '../on-this-day';
+import { spokenEpisodeParams } from '../spoken';
 
 export const analyticalPaths = [
   '/api/report',
@@ -15,6 +19,12 @@ export const analyticalPaths = [
   '/api/explore/coverage',
   '/api/explore/journeys',
   '/api/explore/context',
+  '/api/rankings',
+  '/api/on-this-day',
+  '/api/milestones',
+  '/api/explore/sessions',
+  '/api/spoken',
+  '/api/spoken/episodes',
 ] as const;
 export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {
@@ -88,6 +98,11 @@ export function calculationFor(url: URL): Calculation | null {
     params.set('limit', String(limit));
     params.set('search', normalize(url.searchParams.get('search') || ''));
   }
+  if (kind === '/api/rankings')
+    for (const [key, value] of Object.entries(
+      parseRankingRequest(url.searchParams),
+    ))
+      params.set(key, String(value));
   if (kind === '/api/explore/compare') {
     for (const prefix of ['earlier', 'later']) {
       const from = url.searchParams.get(prefix + '_from') || '';
@@ -109,6 +124,23 @@ export function calculationFor(url: URL): Calculation | null {
     params.set('search', search.trim().toLocaleLowerCase());
     params.set('key', url.searchParams.get('key') || '');
   }
+  if (kind === '/api/explore/context') {
+    const view = contextView(url.searchParams);
+    if (view) params.set('view', view);
+  }
+  if (kind === '/api/on-this-day') {
+    const day = parseDay(url.searchParams.get('day'));
+    if (day) params.set('day', day);
+  }
+  if (kind === '/api/spoken' || kind === '/api/spoken/episodes') {
+    // Spoken content is selected server-side; every Content value shares one entry.
+    params.set('content', 'all');
+    if (kind === '/api/spoken/episodes')
+      for (const [name, value] of Object.entries(
+        spokenEpisodeParams(url.searchParams),
+      ))
+        params.set(name, String(value));
+  }
   // These calculations deliberately ignore dashboard date/minimum-duration filters.
   if (
     [
@@ -116,6 +148,8 @@ export function calculationFor(url: URL): Calculation | null {
       '/api/explore/journeys',
       '/api/explore/coverage',
       '/api/explore/compare',
+      '/api/on-this-day',
+      '/api/milestones',
     ].includes(kind)
   ) {
     for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);
@@ -128,9 +162,18 @@ export function calculationFor(url: URL): Calculation | null {
     kind,
     query: params.toString(),
     timezone: filters.timezone,
-    catalog: !['/api/explore/coverage', '/api/explore/context'].includes(kind),
+    catalog: ![
+      '/api/explore/coverage',
+      '/api/explore/context',
+      '/api/spoken',
+      '/api/spoken/episodes',
+    ].includes(kind),
     clock:
-      params.has('range') &&
-      (rollingRanges as readonly string[]).includes(filters.range),
+      // Without a day, On this day means today in the selected timezone.
+      (kind === '/api/on-this-day' && !params.has('day')) ||
+      // Upcoming anniversaries are counted from today.
+      kind === '/api/milestones' ||
+      (params.has('range') &&
+        (rollingRanges as readonly string[]).includes(filters.range)),
   };
 }

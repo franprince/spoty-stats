@@ -494,7 +494,11 @@ function EraName({ month, initial }: { month: string; initial: string }) {
         body: JSON.stringify({ month, name: name.trim() }),
       }),
     onSuccess: () =>
-      client.invalidateQueries({ queryKey: ['listening-stories'] }),
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['listening-stories'] }),
+        // Home lists era names from their own small request.
+        client.invalidateQueries({ queryKey: ['era-names'] }),
+      ]),
   });
   return (
     <form

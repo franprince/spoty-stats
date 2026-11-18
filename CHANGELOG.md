@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Home: the month in focus can be saved as a 1080 × 1350 share card (leading artist and share of counted listens, next leaders, top songs, counted listens and measured time, in four palettes), and the timeline now shows your life chapters as numbered markers on month tiles and beside each year, with the month's chapters and era name listed in the month detail. Chapter notes stay private and nothing you named appears on the card.
+
 - Add **Favorites → Podcasts & audiobooks**: shows and books ranked by measured listening time (then recorded events), each with recorded events, distinct episodes or chapters, recorded days and first/last recorded day; expanding one pages through its episodes. A "Listening over time" list gives measured spoken time per local month with the leading show, and the latest ten recorded episodes are listed. The section always reads podcast and audiobook records whatever the Content filter says, follows Period, Timezone and the Count filter, and states what applies: the skip rule and exclusions are music-only, the archive holds no episode lengths so nothing claims an episode was finished, and several events for one episode are recorded events, not plays.
 
 - Top lists gains Genres and Decades. Genres split each counted music listen among its artists' saved genres with the same rule as Stories; Decades group listens by the release year saved for the track that was played. Both show how many listens the saved catalog describes, keep the rest as an explicit Unknown figure, state the share denominator, and expand to their leading artists or albums. They follow catalog changes without touching listening statistics.

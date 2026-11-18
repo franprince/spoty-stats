@@ -143,3 +143,5 @@ The web app manifest and icons are public static files; `src/server/static.ts` s
 
 `/api/spoken` and `/api/spoken/episodes` (`src/server/spoken.ts`) force the content type server-side: they select with `content: 'all'` and keep only podcast and audiobook rows, and `calculationFor` canonicalizes the Content value so every setting shares one cache entry. They are not catalog-dependent. The app shell skips its "no listening events" panel for this section, because the dashboard report it tests follows the Content filter.
 
+Home's month card (`src/components/home/MonthCard.tsx`) is a lazy chunk that reuses `favoritePng` and the recap-card palettes and draws only from the timeline response. Chapter and era-name markers come from a second lazy chunk (`TimelineNames`) that requests `/api/chapters` and the new uncached `GET /api/listening-era-names` after the timeline answers; neither is part of the cached `/api/home-timeline` response, and chapter notes are dropped when the response is read.
+

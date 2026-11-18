@@ -141,3 +141,5 @@ The web app manifest and icons are public static files; `src/server/static.ts` s
 
 `/api/rankings` also serves `kind=genres|decades` from `src/server/metadata-rankings.ts`. These lists depend on the catalog, so they are never stored in the engine's archive-revision cache: the service keys its own results by archive revision and catalog revision, and the engine refuses these kinds. Genre attribution is the Stories rule, shared through `src/server/genre-attribution.ts`; a test asserts both views agree.
 
+`/api/spoken` and `/api/spoken/episodes` (`src/server/spoken.ts`) force the content type server-side: they select with `content: 'all'` and keep only podcast and audiobook rows, and `calculationFor` canonicalizes the Content value so every setting shares one cache entry. They are not catalog-dependent. The app shell skips its "no listening events" panel for this section, because the dashboard report it tests follows the Content filter.
+

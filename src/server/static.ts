@@ -32,8 +32,12 @@ export function createStaticHandler(root: string) {
       const versioned =
         path.startsWith(resolve(staticRoot, 'assets') + sep) &&
         /-[\w-]{8,}\.[\w]+$/.test(path);
+      // Installable-app browsers expect this type; do not rely on the runtime's MIME table.
+      const type = path.endsWith('.webmanifest')
+        ? 'application/manifest+json'
+        : file.type;
       const headers = new Headers({
-        'Content-Type': file.type,
+        'Content-Type': type,
         'Cache-Control': versioned
           ? 'public, max-age=31536000, immutable'
           : 'no-cache',
@@ -42,8 +46,8 @@ export function createStaticHandler(root: string) {
       });
       const gzip =
         acceptsGzip(req.headers.get('Accept-Encoding')) &&
-        /^(text\/|application\/(javascript|json)|image\/svg\+xml)/.test(
-          file.type,
+        /^(text\/|application\/(javascript|json|manifest\+json)|image\/svg\+xml)/.test(
+          type,
         )
           ? await compressed.get(
               `${path}:${file.lastModified}:${file.size}`,

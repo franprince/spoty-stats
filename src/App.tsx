@@ -291,7 +291,11 @@ export default function App() {
         </header>
         {showFilters && (
           <div className="view-filters" id="listening-filters">
-            <PeriodPicker filters={filters} update={update} />
+            <PeriodPicker
+              filters={filters}
+              update={update}
+              archive={freshness.data}
+            />
             <MoreFilters
               filters={filters}
               defaultTimezone={defaults.timezone}

@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { normalize } from '../importer';
 import { rollingRanges } from '../../shared/types';
+import { contextView } from '../../shared/explore-context';
 
 export const analyticalPaths = [
   '/api/report',
@@ -108,6 +109,10 @@ export function calculationFor(url: URL): Calculation | null {
     if (search.length > 100) throw new Error('Artist search is too long.');
     params.set('search', search.trim().toLocaleLowerCase());
     params.set('key', url.searchParams.get('key') || '');
+  }
+  if (kind === '/api/explore/context') {
+    const view = contextView(url.searchParams);
+    if (view) params.set('view', view);
   }
   // These calculations deliberately ignore dashboard date/minimum-duration filters.
   if (

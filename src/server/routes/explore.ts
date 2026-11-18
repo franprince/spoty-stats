@@ -5,6 +5,7 @@ import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
 import { json } from './response';
+import { contextView } from '../../shared/explore-context';
 
 export function routeExploreReports(
   req: Request,
@@ -75,8 +76,15 @@ export function routeExploreReports(
         : null,
     });
   }
-  if (path === '/api/explore/context' && req.method === 'GET')
-    return json(explore.context(parseFilters(url.searchParams)));
+  if (path === '/api/explore/context' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const view = contextView(url.searchParams);
+    return json(
+      view === 'starts'
+        ? explore.contextStarts(filters)
+        : explore.context(filters),
+    );
+  }
   return null;
 }
 

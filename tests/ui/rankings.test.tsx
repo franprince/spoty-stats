@@ -1,9 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Rankings } from '../../src/components/Rankings';
 import type { Report, Ranking } from '../../src/shared/types';
+import type { RankingKind } from '../../src/shared/rankings';
 
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -20,32 +28,133 @@ vi.mock('../../src/components/EntityDetails', () => ({
     </div>
   ),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const track: Ranking = {
+  key: 'track-a',
+  name: 'Favorite song',
+  artist: 'Artist A',
+  uri: null,
+  count: 12,
+  measured_ms: 120000,
+  measured_events: 1,
+  first_observed: '2026-01-01',
+};
+const merged = {
+  key: 'artist-group:test',
+  name: '植田真梨恵',
+  artist: '植田真梨恵',
+  artist_names: ['UEDA MARIE', '植田真梨恵'],
+  uri: null,
+  count: 18283,
+  measured_ms: 4046400000,
+  measured_events: 18241,
+  first_observed: '2015-01-01',
+  catalog: { kind: 'artist', id: 'a'.repeat(22), name: '植田真梨恵' },
+} as Ranking;
+/** 130 ranked songs; only the first 100 travel with the report. */
+const songs: Ranking[] = Array.from({ length: 130 }, (_, index) => ({
+  ...track,
+  key: 'song-' + (index + 1),
+  name: 'Song ' + (index + 1),
+  count: 200 - index,
+}));
+const archive: Record<RankingKind, Ranking[]> = {
+  tracks: [track],
+  artists: [{ ...track, key: 'artist-a', name: 'Artist A' }],
+  albums: [],
+};
+// The ranking view consumes only the leaders, their totals and the timezone.
+const reportOf = (lists: Record<RankingKind, Ranking[]>) =>
+  ({
+    tracks: lists.tracks.slice(0, 100),
+    artists: lists.artists.slice(0, 100),
+    albums: lists.albums.slice(0, 100),
+    summary: {
+      unique_tracks: lists.tracks.length,
+      unique_artists: lists.artists.length,
+    },
+    filters: { timezone: 'UTC' },
+  }) as Report;
+
+/** Answers /api/rankings the way the server does: search, then page, true ranks. */
+function serve(
+  lists: Record<RankingKind, Ranking[]>,
+  respond?: (url: URL) => Response | Promise<Response> | undefined,
+) {
+  const mock = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const custom = await respond?.(url);
+    if (custom) return custom;
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    const limit = Number(url.searchParams.get('limit'));
+    const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const matches = lists[kind]
+      .map((item, index) => ({ ...item, rank: index + 1 }))
+      .filter((item) =>
+        `${item.name} ${item.artist} ${(item.artist_names ?? []).join(' ')}`
+          .toLowerCase()
+          .includes(search),
+      );
+    return Response.json({
+      kind,
+      total: matches.length,
+      offset,
+      limit,
+      items: matches.slice(offset, offset + limit),
+    });
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+const requests = (mock: ReturnType<typeof serve>) =>
+  mock.mock.calls.map(([input]) => new URL(input, 'http://local').searchParams);
+function mount(
+  lists: Record<RankingKind, Ranking[]>,
+  props: Partial<Parameters<typeof Rankings>[0]> = {},
+) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Rankings report={reportOf(lists)} query="timezone=UTC" {...props} />
+    </QueryClientProvider>,
+  );
+}
+// Role queries walk the whole accessibility tree; on 50-row pages these
+// helpers read the same elements directly so the suite stays fast under load.
+const rows = () =>
+  [...document.querySelectorAll('tbody td.rank')].map(
+    (cell) => cell.textContent,
+  );
+const button = (name: string) =>
+  screen.getByText(name, { selector: 'button' }) as HTMLButtonElement;
+const search = () => screen.getByLabelText('Search these rankings');
+
 it('finds merged artist rankings by either original name and keeps the group explanation separate from Spotify attribution', async () => {
   const user = userEvent.setup();
-  const artist = {
-    key: 'artist-group:test',
-    name: '植田真梨恵',
-    artist: '植田真梨恵',
-    artist_names: ['UEDA MARIE', '植田真梨恵'],
-    uri: null,
-    count: 18283,
-    measured_ms: 4046400000,
-    measured_events: 18241,
-    first_observed: '2015-01-01',
-    catalog: { kind: 'artist', id: 'a'.repeat(22), name: '植田真梨恵' },
-  } as Ranking;
-  render(
-    <Rankings report={{ ...report, artists: [artist] }} query="timezone=UTC" />,
-  );
+  const fetcher = serve({ ...archive, artists: [archive.artists[0], merged] });
+  mount({ ...archive, artists: [archive.artists[0], merged] });
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
-  await user.clear(screen.getByLabelText('Filter these rankings'));
-  await user.type(screen.getByLabelText('Filter these rankings'), 'UEDA MARIE');
+  await user.type(search(), 'UEDA MARIE');
+  expect(
+    await screen.findByText('1 result for “UEDA MARIE”'),
+  ).toBeInTheDocument();
+  expect(requests(fetcher).at(-1)?.get('kind')).toBe('artists');
+  expect(requests(fetcher).at(-1)?.get('search')).toBe('UEDA MARIE');
   const row = within(screen.getByRole('table'))
     .getByText('植田真梨恵')
     .closest('tr')!;
+  // The search keeps the entry's position in the whole ranking.
+  expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('02');
   expect(within(row).getByText('Merged 2 artist names')).toHaveAttribute(
     'title',
     'UEDA MARIE · 植田真梨恵',
@@ -62,27 +171,11 @@ it('finds merged artist rankings by either original name and keeps the group exp
     await screen.findByRole('dialog', { name: '植田真梨恵' }),
   ).toBeInTheDocument();
 });
-const track: Ranking = {
-  key: 'track-a',
-  name: 'Favorite song',
-  artist: 'Artist A',
-  uri: null,
-  count: 12,
-  measured_ms: 120000,
-  measured_events: 1,
-  first_observed: '2026-01-01',
-};
-// The ranking view consumes only filtered entity lists and the timezone.
-const report = {
-  tracks: [track],
-  artists: [{ ...track, key: 'artist-a', name: 'Artist A' }],
-  albums: [],
-  filters: { timezone: 'UTC' },
-} as Report;
 
 it('opens highlighted entities with the selected kind and current filters', async () => {
   const user = userEvent.setup();
-  render(<Rankings report={report} query="range=28d&timezone=UTC" />);
+  serve(archive);
+  mount(archive, { query: 'range=28d&timezone=UTC' });
   await user.click(
     screen.getAllByRole('button', { name: 'Favorite song', exact: true })[0],
   );
@@ -91,24 +184,30 @@ it('opens highlighted entities with the selected kind and current filters', asyn
   ).toHaveTextContent('track · range=28d&timezone=UTC');
 });
 
-it('filters the list, explains no matches, and updates highlights when changing ranking kind', async () => {
+it('searches the list, explains no matches, and updates highlights when changing ranking kind', async () => {
   const user = userEvent.setup();
-  render(<Rankings report={report} query="timezone=UTC" />);
-  const input = screen.getByLabelText('Filter these rankings');
-  await user.clear(input);
-  await user.type(input, 'missing');
+  const onKindChange = vi.fn();
+  serve(archive);
+  mount(archive, { onKindChange });
+  await user.type(search(), 'missing');
   expect(
-    screen.getByText(
+    await screen.findByText(
       'No rankings match “missing”. Try another artist or title.',
     ),
   ).toBeInTheDocument();
+  expect(screen.getByText('0 results for “missing”')).toBeInTheDocument();
   expect(
     within(screen.getByRole('table')).queryByText('Favorite song'),
   ).not.toBeInTheDocument();
-  await user.clear(input);
+  // Clearing the search restores the list at once, without waiting to settle.
+  await user.clear(search());
+  expect(
+    within(screen.getByRole('table')).getByText('Favorite song'),
+  ).toBeInTheDocument();
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
+  expect(onKindChange).toHaveBeenCalledWith('artists');
   expect(
     screen.getByRole('button', { name: 'artists', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
@@ -121,4 +220,147 @@ it('filters the list, explains no matches, and updates highlights when changing 
   expect(
     await screen.findByRole('dialog', { name: 'Artist A' }),
   ).toHaveTextContent('artist · timezone=UTC');
+  await user.click(screen.getByRole('button', { name: 'albums', exact: true }));
+  expect(
+    await screen.findByText('No rankings for this selection.'),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Standard exports do not include/)).toBeVisible();
+});
+
+it('paints the first page from the report, then pages through every ranked entry', async () => {
+  const user = userEvent.setup();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const fetcher = serve({ ...archive, tracks: songs }, async (url) => {
+    if (url.searchParams.get('offset') === '0') await held;
+    return undefined;
+  });
+  mount(
+    { ...archive, tracks: songs },
+    { query: 'range=28d&timezone=UTC', initialKind: 'tracks' },
+  );
+  // Nothing has answered yet: the report's leaders are already on screen.
+  expect(rows()).toHaveLength(50);
+  expect(rows()[0]).toBe('01');
+  expect(screen.getByText('130 results')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
+  expect(document.querySelector('[role="status"]')).toBeNull();
+  expect(button('Previous')).toBeDisabled();
+  release();
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(fetcher.mock.calls[0][0]).toMatch(
+    /^\/api\/rankings\?range=28d&timezone=UTC&kind=tracks&offset=0&limit=50&search=$/,
+  );
+  await user.click(button('Next'));
+  expect(await screen.findByText('51–100 of 130')).toBeInTheDocument();
+  await waitFor(() => expect(rows()[0]).toBe('51'));
+  await user.click(button('Next'));
+  await waitFor(() => expect(rows()[0]).toBe('101'));
+  expect(rows()).toHaveLength(30);
+  expect(screen.getByText('101–130 of 130')).toBeInTheDocument();
+  expect(button('Next')).toBeDisabled();
+  expect(requests(fetcher).map((params) => params.get('offset'))).toEqual([
+    '0',
+    '50',
+    '100',
+  ]);
+  // An entry the report never carried opens under the current filters.
+  await user.click(button('Song 130'));
+  expect(await screen.findByLabelText('Song 130')).toHaveTextContent(
+    'track · range=28d&timezone=UTC',
+  );
+  await user.click(button('Previous'));
+  await waitFor(() => expect(rows()[0]).toBe('51'));
+});
+
+it('sends one settled search to the server and shows true ranks beyond the top 100', async () => {
+  const user = userEvent.setup();
+  const fetcher = serve({ ...archive, tracks: songs });
+  mount({ ...archive, tracks: songs });
+  await user.click(button('Next'));
+  await waitFor(() => expect(rows()[0]).toBe('51'));
+  await user.type(search(), 'Song 129');
+  expect(
+    await screen.findByText('1 result for “Song 129”'),
+  ).toBeInTheDocument();
+  expect(rows()).toEqual(['129']);
+  // Highlights and paging step aside for a search; the search starts at page one.
+  expect(screen.queryByText('No. 1')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('navigation', { name: 'Ranking pages' }),
+  ).not.toBeInTheDocument();
+  const searched = requests(fetcher).filter((params) => params.get('search'));
+  expect(searched.map((params) => params.get('search'))).toEqual(['Song 129']);
+  expect(searched[0].get('offset')).toBe('0');
+  expect(search()).toHaveAttribute('maxlength', '100');
+});
+
+it('offers a retry when a page cannot be loaded and keeps the report page usable', async () => {
+  const user = userEvent.setup();
+  let failing = true;
+  serve({ ...archive, tracks: songs }, () =>
+    failing
+      ? Response.json({ error: 'Analytics are busy.' }, { status: 503 })
+      : undefined,
+  );
+  mount({ ...archive, tracks: songs });
+  expect(
+    await screen.findByText("Couldn't update. Showing previous results."),
+  ).toBeInTheDocument();
+  expect(document.querySelector('[role="alert"]')).toHaveTextContent(
+    'Analytics are busy.',
+  );
+  expect(rows()).toHaveLength(50);
+  await user.click(button('Next'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't load these results.Analytics are busy.",
+  );
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  failing = false;
+  await user.click(button('Try again'));
+  await waitFor(() => expect(rows()[0]).toBe('51'));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('steps back to the last page when the ranking shrinks underneath it', async () => {
+  const user = userEvent.setup();
+  let lists = { ...archive, tracks: songs };
+  const fetcher = vi.fn();
+  serve(lists, (url) => {
+    fetcher(url.searchParams.get('offset'));
+    return undefined;
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Rankings report={reportOf(lists)} query="timezone=UTC" />
+    </QueryClientProvider>,
+  );
+  await user.click(button('Next'));
+  await user.click(button('Next'));
+  await waitFor(() => expect(rows()[0]).toBe('101'));
+  lists = { ...archive, tracks: songs.slice(0, 60) };
+  serve(lists);
+  await client.invalidateQueries({ queryKey: ['rankings'] });
+  await waitFor(() => expect(rows()[0]).toBe('51'));
+  expect(rows()).toHaveLength(10);
+  expect(screen.getByText('51–60 of 60')).toBeInTheDocument();
+});
+
+it('opens a deep-linked ranking kind and waits for a total the report cannot know', async () => {
+  const albums = songs.map((item) => ({ ...item, key: 'album-' + item.key }));
+  const fetcher = serve({ ...archive, albums });
+  mount({ ...archive, albums }, { initialKind: 'albums' });
+  expect(
+    screen.getByRole('button', { name: 'albums', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  // The report lists 100 albums but not how many more exist.
+  expect(screen.getByText('Counting results…')).toBeInTheDocument();
+  expect(screen.getByText('1–50')).toBeInTheDocument();
+  expect(rows()).toHaveLength(50);
+  expect(await screen.findByText('130 results')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
+  expect(requests(fetcher)[0].get('kind')).toBe('albums');
 });

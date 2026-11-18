@@ -20,9 +20,10 @@ import {
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
+import { isRankingKind, type RankingKind } from './shared/rankings';
 
 export type Destination = 'home' | 'favorites' | 'explore' | 'data';
-export type RankingKind = 'tracks' | 'artists' | 'albums';
+export type { RankingKind };
 export interface Location {
   tab: Destination;
   section: string;
@@ -202,7 +203,7 @@ export function parseLocation(search: string): Location {
   return {
     tab,
     section,
-    rankingKind: kind === 'artists' || kind === 'albums' ? kind : 'tracks',
+    rankingKind: isRankingKind(kind) ? kind : 'tracks',
     month: /^\d{4}-\d{2}$/.test(month) ? month : '',
   };
 }

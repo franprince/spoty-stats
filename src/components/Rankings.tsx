@@ -1,13 +1,65 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
-import { hours, number } from '../api';
+import {
+  rankingKinds,
+  rankingSearchLimit,
+  reportRankingLimit,
+  type RankedItem,
+  type RankingKind,
+  type RankingPage,
+} from '../shared/rankings';
+import { api, hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
+import { QueryFeedback } from './QueryFeedback';
 const EntityDetails = lazy(() =>
   import('./EntityDetails').then((module) => ({
     default: module.EntityDetails,
   })),
 );
 import { ArrowUpRight, Search, Trophy } from 'lucide-react';
+
+const pageSize = 50;
+const searchDelayMs = 250;
+
+/** What each ranking kind opens and how it is labelled. New kinds add an entry. */
+const kindDetails: Record<
+  RankingKind,
+  { entity: CatalogKind; column: string; notice?: string }
+> = {
+  tracks: { entity: 'track', column: 'Name' },
+  artists: { entity: 'artist', column: 'Artist' },
+  albums: {
+    entity: 'album',
+    column: 'Name',
+    notice:
+      'Standard exports do not include album names. These rankings cover only records that identify an album.',
+  },
+};
+
+type Shown = { total: number | null; items: RankedItem[] };
+
+/** The first page as the loaded report already knows it; the total may not be. */
+function reportPage(
+  report: DashboardReport,
+  kind: RankingKind,
+): Shown | undefined {
+  const leaders = (report as Partial<Record<RankingKind, Ranking[]>>)[kind];
+  if (!leaders) return undefined;
+  return {
+    total:
+      leaders.length < reportRankingLimit
+        ? leaders.length
+        : kind === 'tracks'
+          ? report.summary.unique_tracks
+          : kind === 'artists'
+            ? report.summary.unique_artists
+            : null,
+    items: leaders
+      .slice(0, pageSize)
+      .map((item, index) => ({ ...item, rank: index + 1 })),
+  };
+}
 
 export function Rankings({
   report,
@@ -17,25 +69,69 @@ export function Rankings({
 }: {
   report: DashboardReport;
   query: string;
-  initialKind?: 'tracks' | 'artists' | 'albums';
-  onKindChange?: (kind: 'tracks' | 'artists' | 'albums') => void;
+  initialKind?: RankingKind;
+  onKindChange?: (kind: RankingKind) => void;
 }) {
-  const [kind, setKind] = useState<'tracks' | 'artists' | 'albums'>(
-    initialKind,
-  );
+  const [kind, setKind] = useState<RankingKind>(initialKind);
   const [search, setSearch] = useState('');
+  // The search the server was last asked for; typing settles before it changes.
+  const [term, setTerm] = useState('');
+  const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
     item: Ranking;
   } | null>(null);
-  const items = report[kind];
-  const filtered = items
-    .map((item, index) => ({ item, index }))
-    .filter(({ item }) =>
-      `${item.name} ${item.artist} ${(item.artist_names ?? []).join(' ')}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-    );
+  const table = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const next = search.trim();
+    if (next === term) return;
+    const timer = setTimeout(() => {
+      setTerm(next);
+      setOffset(0);
+    }, searchDelayMs);
+    return () => clearTimeout(timer);
+  }, [search, term]);
+  const rankings = useQuery({
+    queryKey: ['rankings', query, kind, offset, term],
+    queryFn: ({ signal }) =>
+      api<RankingPage>(
+        `/api/rankings?${query}&` +
+          new URLSearchParams({
+            kind,
+            offset: String(offset),
+            limit: String(pageSize),
+            search: term,
+          }),
+        { signal },
+      ),
+    // Keep the previous page of the same ranking visible while the next loads.
+    placeholderData: (previous) =>
+      previous?.kind === kind ? previous : undefined,
+  });
+  const loaded = rankings.isPlaceholderData ? undefined : rankings.data;
+  // The list can shrink under a later page; step back to its last page.
+  if (
+    loaded &&
+    loaded.offset === offset &&
+    offset > 0 &&
+    offset >= loaded.total
+  )
+    setOffset(Math.floor(Math.max(0, loaded.total - 1) / pageSize) * pageSize);
+  const details = kindDetails[kind];
+  const leaders =
+    (report as Partial<Record<RankingKind, Ranking[]>>)[kind] ?? [];
+  const seed = offset === 0 && !term ? reportPage(report, kind) : undefined;
+  // Loaded results first, then what the report already holds, then the last page.
+  const shown: Shown | undefined = loaded ?? seed ?? rankings.data;
+  const seeded = !!shown && shown === seed;
+  // An earlier page standing in while this one loads describes another request.
+  const stale = !!shown && !seeded && shown !== loaded;
+  const total = shown?.total ?? null;
+  const open = (item: Ranking) => setSelected({ kind: details.entity, item });
+  const go = (next: number) => {
+    setOffset(next);
+    table.current?.scrollIntoView?.({ block: 'start' });
+  };
   return (
     <section className="panel rankings-panel">
       <div className="section-heading">
@@ -43,16 +139,18 @@ export function Rankings({
           <span className="eyebrow">THE ONES THAT STAY WITH YOU</span>
           <h2>Your most recorded {kind}</h2>
           <p>
-            Up to 100 results · ranked by events, then measured listening time
+            Every ranked entry in this selection, {pageSize} per page · ranked
+            by events, then measured listening time
           </p>
         </div>
         <div className="segmented">
-          {(['tracks', 'artists', 'albums'] as const).map((k) => (
+          {rankingKinds.map((k) => (
             <button
               aria-pressed={kind === k}
               className={kind === k ? 'selected' : ''}
               onClick={() => {
                 setKind(k);
+                setOffset(0);
                 onKindChange?.(k);
               }}
               key={k}
@@ -62,9 +160,9 @@ export function Rankings({
           ))}
         </div>
       </div>
-      {!search && items.length > 0 && (
+      {!term && leaders.length > 0 && (
         <div className="ranking-highlights">
-          {items.slice(0, 3).map((item, index) => (
+          {leaders.slice(0, 3).map((item, index) => (
             <article className="ranking-highlight" key={item.key}>
               <span className="podium-rank">
                 {index === 0 ? <Trophy size={16} aria-hidden="true" /> : null}{' '}
@@ -77,12 +175,7 @@ export function Rankings({
                 artist={kind === 'artists'}
                 large
               />
-              <button
-                className="name-button"
-                onClick={() =>
-                  setSelected({ kind: kind.slice(0, -1) as CatalogKind, item })
-                }
-              >
+              <button className="name-button" onClick={() => open(item)}>
                 {item.name} <ArrowUpRight size={14} aria-hidden="true" />
               </button>
               <p>
@@ -100,104 +193,151 @@ export function Rankings({
         </div>
       )}
       <label className="search">
-        Filter these rankings
+        Search these rankings
         <span className="search-field">
           <Search size={17} aria-hidden="true" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            maxLength={rankingSearchLimit}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              // Clearing the search restores the full list without a pause.
+              if (!e.target.value.trim()) {
+                setTerm('');
+                setOffset(0);
+              }
+            }}
             placeholder="Artist, track or album"
           />
         </span>
       </label>
-      {kind === 'albums' && (
-        <p className="notice">
-          Standard exports do not include album names. These rankings cover only
-          records that identify an album.
-        </p>
-      )}
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Rank</th>
-              <th>{kind === 'artists' ? 'Artist' : 'Name'}</th>
-              <th>Events</th>
-              <th>Measured time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map(({ item, index }) => (
-              <tr key={item.key}>
-                <td className="rank">{String(index + 1).padStart(2, '0')}</td>
-                <td>
-                  <div className="catalog-cell">
-                    <Artwork
-                      item={item.catalog}
-                      fallbackImage={item.album_artwork?.image}
-                      name={item.name}
-                      artist={kind === 'artists'}
-                    />
-                    <div>
-                      <button
-                        className="name-button"
-                        onClick={() =>
-                          setSelected({
-                            kind: kind.slice(0, -1) as CatalogKind,
-                            item,
-                          })
-                        }
-                      >
-                        {item.name}
-                      </button>
-                      {kind === 'artists' &&
-                        item.artist_names &&
-                        item.artist_names.length > 1 && (
-                          <span
-                            className="subtext"
-                            title={item.artist_names.join(' · ')}
-                          >
-                            Merged {item.artist_names.length} artist names
+      <p className="ranking-count" aria-live="polite">
+        {total === null
+          ? 'Counting results…'
+          : `${number(total)} ${total === 1 ? 'result' : 'results'}` +
+            (term && !stale ? ` for “${term}”` : '')}
+      </p>
+      {details.notice && <p className="notice">{details.notice}</p>}
+      <QueryFeedback
+        query={{
+          data: shown,
+          error: rankings.error,
+          isFetching: rankings.isFetching,
+          isPaused: rankings.isPaused,
+          refetch: rankings.refetch,
+        }}
+        label="Loading rankings…"
+        layout="table"
+        // The report's own first page needs no notice while its total arrives.
+        enabled={!(seeded && rankings.isFetching)}
+      />
+      {shown && (
+        <div
+          className="table-scroll ranking-table"
+          ref={table}
+          aria-busy={stale}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>{details.column}</th>
+                <th>Events</th>
+                <th>Measured time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.items.map((item) => (
+                <tr key={item.key}>
+                  <td className="rank">{String(item.rank).padStart(2, '0')}</td>
+                  <td>
+                    <div className="catalog-cell">
+                      <Artwork
+                        item={item.catalog}
+                        fallbackImage={item.album_artwork?.image}
+                        name={item.name}
+                        artist={kind === 'artists'}
+                      />
+                      <div>
+                        <button
+                          className="name-button"
+                          onClick={() => open(item)}
+                        >
+                          {item.name}
+                        </button>
+                        {kind === 'artists' &&
+                          item.artist_names &&
+                          item.artist_names.length > 1 && (
+                            <span
+                              className="subtext"
+                              title={item.artist_names.join(' · ')}
+                            >
+                              Merged {item.artist_names.length} artist names
+                            </span>
+                          )}
+                        {kind !== 'artists' && (
+                          <span className="subtext">{item.artist}</span>
+                        )}
+                        {kind === 'tracks' && !item.uri && (
+                          <span className="subtext">
+                            Identity based on source names
                           </span>
                         )}
-                      {kind !== 'artists' && (
-                        <span className="subtext">{item.artist}</span>
-                      )}
-                      {kind === 'tracks' && !item.uri && (
-                        <span className="subtext">
-                          Identity based on source names
-                        </span>
-                      )}
-                      <SpotifyLink
-                        item={item.catalog}
-                        uri={kind === 'tracks' ? item.uri : null}
-                      />
+                        <SpotifyLink
+                          item={item.catalog}
+                          uri={kind === 'tracks' ? item.uri : null}
+                        />
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td>{number(item.count)}</td>
-                <td>
-                  {item.measured_events
-                    ? hours(item.measured_ms) + ' hrs'
-                    : 'Unknown'}
-                  {item.measured_events < item.count && (
-                    <span className="subtext">
-                      {number(item.measured_events)} measured events
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!items.length && (
-        <p className="empty">No rankings for this selection.</p>
+                  </td>
+                  <td>{number(item.count)}</td>
+                  <td>
+                    {item.measured_events
+                      ? hours(item.measured_ms) + ' hrs'
+                      : 'Unknown'}
+                    {item.measured_events < item.count && (
+                      <span className="subtext">
+                        {number(item.measured_events)} measured events
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-      {!!items.length && !filtered.length && (
-        <p className="empty">
-          No rankings match “{search}”. Try another artist or title.
-        </p>
+      {total === 0 &&
+        !stale &&
+        (term ? (
+          <p className="empty">
+            No rankings match “{term}”. Try another artist or title.
+          </p>
+        ) : (
+          <p className="empty">No rankings for this selection.</p>
+        ))}
+      {shown && (total === null || total > pageSize) && (
+        <nav className="pagination" aria-label="Ranking pages">
+          <button
+            disabled={offset === 0}
+            onClick={() => go(Math.max(0, offset - pageSize))}
+          >
+            Previous
+          </button>
+          <span>
+            {`${number(offset + 1)}–${number(
+              total === null
+                ? offset + pageSize
+                : Math.min(offset + pageSize, total),
+            )}` + (total === null ? '' : ` of ${number(total)}`)}
+          </span>
+          <button
+            disabled={total !== null && offset + pageSize >= total}
+            onClick={() => go(offset + pageSize)}
+          >
+            Next
+          </button>
+        </nav>
       )}
       <p className="muted">
         Open a name for listening details. Artwork and catalog data come from

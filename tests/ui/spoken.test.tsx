@@ -1,0 +1,483 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import type { ReactElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../src/App';
+import { Favorites } from '../../src/components/favorites/Favorites';
+import { SpokenContent } from '../../src/components/favorites/SpokenContent';
+import type {
+  SpokenEpisodes,
+  SpokenReport,
+  SpokenShow,
+  SpokenSide,
+} from '../../src/shared/spoken';
+import { report } from './fixtures/report';
+
+const show = (name: string, extra: Partial<SpokenShow> = {}): SpokenShow => ({
+  key: name.toLowerCase(),
+  name,
+  events: 4,
+  measured_ms: 5400000,
+  measured_events: 4,
+  episodes: 3,
+  days: 2,
+  first_day: '2025-01-03',
+  last_day: '2025-02-10',
+  ...extra,
+});
+const emptySide = (kind: SpokenSide['kind']): SpokenSide => ({
+  kind,
+  events: 0,
+  measured_ms: 0,
+  measured_events: 0,
+  days: 0,
+  first_day: null,
+  last_day: null,
+  episodes: 0,
+  shows_total: 0,
+  shows: [],
+  months: [],
+  recent: [],
+});
+const podcasts: SpokenSide = {
+  kind: 'podcast',
+  events: 7,
+  measured_ms: 9000000,
+  measured_events: 5,
+  days: 4,
+  first_day: '2025-01-03',
+  last_day: '2025-03-10',
+  episodes: 5,
+  shows_total: 2,
+  shows: [
+    show('Deep Talks'),
+    show('Quiet Hour', {
+      events: 3,
+      measured_ms: 0,
+      measured_events: 0,
+      episodes: 2,
+    }),
+  ],
+  months: [
+    {
+      month: '2025-01',
+      events: 4,
+      measured_ms: 5400000,
+      measured_events: 4,
+      shows: 1,
+      leader: {
+        key: 'deep talks',
+        name: 'Deep Talks',
+        events: 4,
+        measured_ms: 5400000,
+        measured_events: 4,
+      },
+    },
+    {
+      month: '2025-02',
+      events: 0,
+      measured_ms: 0,
+      measured_events: 0,
+      shows: 0,
+      leader: null,
+    },
+    {
+      month: '2025-03',
+      events: 3,
+      measured_ms: 0,
+      measured_events: 0,
+      shows: 1,
+      leader: {
+        key: 'quiet hour',
+        name: 'Quiet Hour',
+        events: 3,
+        measured_ms: 0,
+        measured_events: 0,
+      },
+    },
+  ],
+  recent: [
+    {
+      id: 'r2',
+      day: '2025-03-10',
+      show: 'Quiet Hour',
+      title: 'Late night',
+      ms_played: null,
+    },
+    {
+      id: 'r1',
+      day: '2025-01-03',
+      show: 'Deep Talks',
+      title: 'Opening',
+      ms_played: 1800000,
+    },
+  ],
+};
+const audiobooks: SpokenSide = {
+  ...emptySide('audiobook'),
+  events: 2,
+  measured_ms: 2400000,
+  measured_events: 2,
+  days: 2,
+  first_day: '2025-02-01',
+  last_day: '2025-02-02',
+  episodes: 2,
+  shows_total: 1,
+  shows: [
+    show('A Long Novel', {
+      events: 2,
+      measured_ms: 2400000,
+      measured_events: 2,
+      episodes: 2,
+    }),
+  ],
+  recent: [
+    {
+      id: 'c1',
+      day: '2025-02-02',
+      show: 'A Long Novel',
+      title: 'Chapter 2',
+      ms_played: 1200000,
+    },
+  ],
+};
+const both: SpokenReport = {
+  period: { from: null, to: null },
+  minimum_ms: 0,
+  podcast: podcasts,
+  audiobook: audiobooks,
+};
+const page = (extra: Partial<SpokenEpisodes> = {}): SpokenEpisodes => ({
+  kind: 'podcast',
+  show: 'deep talks',
+  total: 2,
+  offset: 0,
+  limit: 25,
+  items: [
+    {
+      key: 'spotify:episode:1',
+      title: 'Opening',
+      events: 3,
+      measured_ms: 3600000,
+      measured_events: 3,
+      days: 2,
+      first_day: '2025-01-03',
+      last_day: '2025-01-05',
+    },
+    {
+      key: 'spotify:episode:2',
+      title: 'Second',
+      events: 1,
+      measured_ms: 1800000,
+      measured_events: 1,
+      days: 1,
+      first_day: '2025-02-10',
+      last_day: '2025-02-10',
+    },
+  ],
+  ...extra,
+});
+
+const clients: QueryClient[] = [];
+function serve(
+  spoken: SpokenReport,
+  episodes: (url: string) => SpokenEpisodes = () => page(),
+  rest: (url: string) => unknown = () => report,
+) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(
+        JSON.stringify(
+          url.startsWith('/api/spoken/episodes')
+            ? episodes(url)
+            : url.startsWith('/api/spoken')
+              ? spoken
+              : rest(url),
+        ),
+      );
+    }),
+  );
+  return calls;
+}
+function mount(element: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  return render(
+    <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+  );
+}
+const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
+afterEach(() => {
+  cleanup();
+  clients.forEach((client) => client.clear());
+  clients.length = 0;
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  history.replaceState(null, '', '/');
+});
+
+it('ranks shows by measured time, keeps unknown time unknown and never sends the Content filter', async () => {
+  const calls = serve(both);
+  mount(<SpokenContent query={query} />);
+  expect(
+    await screen.findByRole('heading', {
+      name: 'Shows by measured listening time',
+    }),
+  ).toBeInTheDocument();
+  expect(calls).toEqual(['/api/spoken?timezone=UTC&range=all&minimum_ms=0']);
+  const shows = screen
+    .getAllByRole('heading', { level: 4 })
+    .map((heading) => heading.closest('li')!);
+  expect(shows).toHaveLength(2);
+  expect(within(shows[0]).getByText('Deep Talks')).toBeInTheDocument();
+  expect(within(shows[0]).getByText(/1 h 30 min/)).toBeInTheDocument();
+  expect(
+    within(shows[0]).getByText(
+      /4 recorded events · 3 episodes · 2 recorded days/,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(shows[0]).getByText(/First recorded .*2025.* last recorded .*2025/),
+  ).toBeInTheDocument();
+  expect(within(shows[1]).getByText(/^Unknown/)).toBeInTheDocument();
+  // The summary states its denominator.
+  expect(
+    screen.getByText('Measured for 5 of 7 recorded events'),
+  ).toBeInTheDocument();
+  // Listening over time: newest month first, an empty month is "No record".
+  const months = screen
+    .getByRole('heading', { name: 'Listening over time' })
+    .closest('section')!;
+  const rows = within(months).getAllByRole('listitem');
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveTextContent(/Most recorded events: Quiet Hour/);
+  expect(rows[0]).toHaveTextContent('Unknown');
+  expect(rows[1]).toHaveTextContent('No record');
+  expect(rows[2]).toHaveTextContent(/Most time: Deep Talks \(1 h 30 min\)/);
+  // Recently recorded episodes, with unmeasured time left unknown.
+  const recent = screen
+    .getByRole('heading', { name: 'Recently recorded episodes' })
+    .closest('section')!;
+  const latest = within(recent).getAllByRole('listitem');
+  expect(latest[0]).toHaveTextContent('Late night');
+  expect(latest[0]).toHaveTextContent('Unknown');
+  expect(latest[1]).toHaveTextContent('30 min');
+  // The applied rules are stated, without claiming completion or plays.
+  expect(
+    screen.getByText(/The skip rule applies to music only/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/The Count filter is set to “Every event”/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/\bplays\b/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+  // Show names are plain text: nothing opens the music artist tools.
+  expect(
+    screen.queryByRole('button', { name: 'Deep Talks' }),
+  ).not.toBeInTheDocument();
+});
+
+it('switches between podcasts and audiobooks', async () => {
+  const user = userEvent.setup();
+  serve(both);
+  mount(<SpokenContent query={query} />);
+  const group = await screen.findByRole('group', {
+    name: 'Spoken content type',
+  });
+  expect(
+    within(group).getByRole('button', { name: 'Podcasts' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await user.click(within(group).getByRole('button', { name: 'Audiobooks' }));
+  expect(
+    screen.getByRole('heading', { name: 'Books by measured listening time' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'A Long Novel' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Deep Talks' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'Recently recorded chapters' }),
+  ).toBeInTheDocument();
+  expect(
+    within(group).getByRole('button', { name: 'Audiobooks' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await user.click(within(group).getByRole('button', { name: 'Podcasts' }));
+  expect(
+    screen.getByRole('heading', { name: 'Deep Talks' }),
+  ).toBeInTheDocument();
+});
+
+it('expands a show into its episodes and pages them', async () => {
+  const user = userEvent.setup();
+  const calls = serve(both, (url) =>
+    url.includes('offset=25')
+      ? page({
+          total: 26,
+          offset: 25,
+          items: [{ ...page().items[1], key: 'last', title: 'Last one' }],
+        })
+      : page({ total: 26 }),
+  );
+  mount(<SpokenContent query={query} />);
+  const toggle = await screen.findByRole('button', {
+    name: 'Show episodes of Deep Talks',
+  });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await user.click(toggle);
+  const region = await screen.findByRole('region', {
+    name: 'episodes of Deep Talks',
+  });
+  expect(await within(region).findByText('Opening')).toBeInTheDocument();
+  expect(calls.at(-1)).toBe(
+    '/api/spoken/episodes?timezone=UTC&range=all&minimum_ms=0&kind=podcast&show=deep%20talks&offset=0&limit=25',
+  );
+  expect(within(region).getByText(/episodes 1–2 of 26/)).toBeInTheDocument();
+  expect(
+    within(region).getByText(/3 recorded events · first recorded/),
+  ).toBeInTheDocument();
+  expect(within(region).getByText('1 h')).toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Previous episodes' }),
+  ).toBeDisabled();
+  await user.click(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  );
+  expect(await within(region).findByText('Last one')).toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  ).toBeDisabled();
+  const hide = screen.getByRole('button', {
+    name: 'Hide episodes of Deep Talks',
+  });
+  expect(hide).toHaveAttribute('aria-expanded', 'true');
+  await user.click(hide);
+  expect(
+    screen.queryByRole('region', { name: 'episodes of Deep Talks' }),
+  ).not.toBeInTheDocument();
+});
+
+it('hides a side without records and names the missing one', async () => {
+  serve({ ...both, audiobook: emptySide('audiobook') });
+  mount(<SpokenContent query={query} />);
+  expect(
+    await screen.findByText(/No audiobook records in this selection\./),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('group', { name: 'Spoken content type' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'Deep Talks' }),
+  ).toBeInTheDocument();
+  cleanup();
+  serve({ ...both, podcast: emptySide('podcast') });
+  mount(<SpokenContent query={query} />);
+  expect(
+    await screen.findByText(/No podcast records in this selection\./),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'A Long Novel' }),
+  ).toBeInTheDocument();
+});
+
+it('explains an empty selection, its sources and the active Count filter', async () => {
+  serve({
+    period: { from: '2025-01-01', to: '2025-01-31' },
+    minimum_ms: 30000,
+    podcast: emptySide('podcast'),
+    audiobook: emptySide('audiobook'),
+  });
+  mount(<SpokenContent query="timezone=UTC&range=custom&minimum_ms=30000" />);
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No podcast or audiobook records in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Recent\s+plays fetched from Spotify carry music only/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/also\s+leaves out spoken events shorter than 30 seconds/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Records from/)).toHaveTextContent(/2025/);
+  expect(
+    screen.queryByRole('group', { name: 'Spoken content type' }),
+  ).not.toBeInTheDocument();
+});
+
+it('is a Favorites section after Weekly favorites', async () => {
+  const user = userEvent.setup();
+  serve(both);
+  const onSection = vi.fn();
+  mount(
+    <Favorites
+      report={report}
+      query={query}
+      section="spoken"
+      rankingKind="tracks"
+      onSection={onSection}
+      onKindChange={vi.fn()}
+    />,
+  );
+  const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
+  expect(
+    within(nav)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual([
+    'Top lists',
+    'On repeat',
+    'Weekly favorites',
+    'Podcasts & audiobooks',
+  ]);
+  expect(
+    within(nav).getByRole('button', { name: 'Podcasts & audiobooks' }),
+  ).toHaveAttribute('aria-current', 'page');
+  expect(
+    await screen.findByRole('heading', { name: 'Podcasts & audiobooks' }),
+  ).toBeInTheDocument();
+  await user.click(within(nav).getByRole('button', { name: 'Top lists' }));
+  expect(onSection).toHaveBeenCalledWith('top');
+});
+
+it('opens from a deep link even when the Content filter selects no music', async () => {
+  history.replaceState(null, '', '/?tab=favorites&section=spoken');
+  const calls = serve(both, undefined, (url) =>
+    url === '/api/session'
+      ? { authenticated: true }
+      : url.includes('/analytics/revision')
+        ? { revision: 1 }
+        : { ...report, summary: { ...report.summary, events: 0 } },
+  );
+  mount(<App />);
+  expect(
+    await screen.findByRole('heading', { name: 'Deep Talks' }),
+  ).toBeInTheDocument();
+  expect(window.location.search).toBe('?tab=favorites&section=spoken');
+  expect(document.title).toBe(
+    'Music Stats — Favorites · Podcasts & audiobooks',
+  );
+  expect(
+    screen.queryByText('No listening events in this selection'),
+  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(calls.some((url) => url.startsWith('/api/spoken?'))).toBe(true),
+  );
+  expect(
+    calls.filter((url) => url.startsWith('/api/spoken')).join(),
+  ).not.toContain('content=');
+});

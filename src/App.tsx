@@ -202,7 +202,11 @@ export default function App() {
   const c = needsReport ? report.data?.coverage : undefined;
   const reportReady = needsReport && customValid ? report.data : undefined;
   const emptySelection =
-    !!reportReady && tab !== 'data' && reportReady.summary.events === 0;
+    !!reportReady &&
+    tab !== 'data' &&
+    // Podcasts & audiobooks ignores the Content filter this report follows.
+    !(tab === 'favorites' && section === 'spoken') &&
+    reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   return (
     <div className="app-shell">

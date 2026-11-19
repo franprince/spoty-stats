@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './index.css';
 import './music-stats.css';
+import './shell.css';
 import './poster-ui.css';
 
 const client = new QueryClient({

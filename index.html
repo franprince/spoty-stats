@@ -6,21 +6,31 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="Music Stats" />
-    <meta name="theme-color" content="#f6f5f2" />
+    <meta name="theme-color" content="#0c0b0d" />
     <script>
       // Apply the saved choice before styles and React load, including on sign-in.
+      // Dark is the default; a saved light choice is honoured.
       try {
         const theme =
-          localStorage.getItem('spotystats-theme') === 'dark'
-            ? 'dark'
-            : 'light';
+          localStorage.getItem('spotystats-theme') === 'light'
+            ? 'light'
+            : 'dark';
         document.documentElement.dataset.theme = theme;
         document.querySelector('meta[name="theme-color"]').content =
-          theme === 'dark' ? '#19191f' : '#f6f5f2';
+          theme === 'dark' ? '#0c0b0d' : '#f5f3ee';
       } catch {
-        document.documentElement.dataset.theme = 'light';
+        document.documentElement.dataset.theme = 'dark';
       }
     </script>
+    <!-- Artwork is the main payload: open the image host connection early. -->
+    <link rel="preconnect" href="https://i.scdn.co" />
+    <link
+      rel="preload"
+      href="/node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"

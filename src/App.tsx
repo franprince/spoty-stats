@@ -3,12 +3,12 @@ import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AudioLines, LogOut, ChevronRight } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
-import { PeriodPicker } from './components/filters/PeriodPicker';
-import { MoreFilters } from './components/filters/MoreFilters';
+import { PeriodControl } from './components/filters/PeriodControl';
+import { SectionTabsSlot } from './components/section-tabs-slot';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
 import type { HomeTimeline } from './shared/home-timeline';
@@ -72,6 +72,7 @@ export default function App() {
     retry: false,
   });
   const [location, setLocation] = useState(readLocation);
+  const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {
     // Old links land on their canonical URL without a new history entry.
@@ -213,37 +214,52 @@ export default function App() {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <aside className="sidebar">
-        <a className="brand" href="/">
-          <span className="brand-mark">
-            <AudioLines size={24} />
-          </span>
-          <span>
-            Music <span className="accent">Stats</span>
-          </span>
+      <header className="app-bar">
+        <a className="app-brand" href="/">
+          Music Stats
         </a>
-        <div className="sidebar-caption">YOUR LISTENING LIBRARY</div>
-        <nav aria-label="Main navigation">
-          <div className="nav-group">
-            {navigation.map((n) => (
-              <button
-                className={`${tab === n.id ? 'active ' : ''}nav-primary`}
-                aria-current={tab === n.id ? 'page' : undefined}
-                key={n.id}
-                onClick={() => openDestination(n.id)}
-              >
-                <n.icon size={19} aria-hidden="true" />
-                <span>{n.label}</span>
-              </button>
-            ))}
-          </div>
+        <nav className="app-nav" aria-label="Main navigation">
+          {navigation.map((n) => (
+            <button
+              type="button"
+              aria-current={tab === n.id ? 'page' : undefined}
+              key={n.id}
+              onClick={() => openDestination(n.id)}
+            >
+              <n.icon size={20} aria-hidden="true" />
+              <span>{n.label}</span>
+            </button>
+          ))}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="local-status">
-            <span className="status-dot" /> Your archive, on your server
-          </div>
-        </div>
-      </aside>
+        {showFilters && (
+          <PeriodControl
+            filters={filters}
+            defaultTimezone={defaults.timezone}
+            update={update}
+            archive={freshness.data}
+          />
+        )}
+        <ThemeToggle {...appearance} />
+        {session.data.password_required && (
+          <button
+            type="button"
+            className="sign-out-button"
+            aria-label="Sign out"
+            onClick={() => {
+              void api('/api/session', { method: 'DELETE' }).then(() => {
+                client.clear();
+                void session.refetch();
+              });
+            }}
+          >
+            <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+          </button>
+        )}
+        {/* Section tabs are drawn here; the row is held open so nothing jumps. */}
+        {current.sections.length > 0 && (
+          <div className="app-bar-sections" ref={setTabsSlot} />
+        )}
+      </header>
       <main
         className="main"
         id="main-content"
@@ -251,62 +267,20 @@ export default function App() {
         data-subsection={section || undefined}
         tabIndex={-1}
       >
-        <div className="topbar">
-          <div className="breadcrumb">
-            <span>Music Stats</span>
-            <ChevronRight size={14} aria-hidden="true" />
-            <strong>{current.label}</strong>
-          </div>
-          <div className="topbar-actions">
-            <span className="personal-badge">
-              <span className="status-dot" /> Personal archive
-            </span>
-            <ThemeToggle {...appearance} />
-            {session.data.password_required && (
-              <button
-                className="sign-out-button"
-                aria-label="Sign out"
-                onClick={() => {
-                  void api('/api/session', { method: 'DELETE' }).then(() => {
-                    client.clear();
-                    void session.refetch();
-                  });
-                }}
-              >
-                <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
-              </button>
-            )}
-          </div>
-        </div>
-        <header className="page-heading">
+        {/* Home opens on its artwork; its page title is still announced. */}
+        <header className={`page-heading${tab === 'home' ? ' sr-only' : ''}`}>
           <span className="page-edition" aria-hidden="true">
             {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
             {String(navigation.length).padStart(2, '0')}
           </span>
           <div>
             {currentSection && (
-              <span className="eyebrow">
-                {currentSection.label.toUpperCase()}
-              </span>
+              <span className="eyebrow">{currentSection.label}</span>
             )}
             <h1>{current.label}</h1>
             <p>{current.description}</p>
           </div>
         </header>
-        {showFilters && (
-          <div className="view-filters" id="listening-filters">
-            <PeriodPicker
-              filters={filters}
-              update={update}
-              archive={freshness.data}
-            />
-            <MoreFilters
-              filters={filters}
-              defaultTimezone={defaults.timezone}
-              update={update}
-            />
-          </div>
-        )}
         {c && (
           <div className="coverage-banner">
             <span className="status-dot" />
@@ -370,73 +344,77 @@ export default function App() {
             <button onClick={openImport}>Open your data</button>
           </section>
         ) : (
-          <Suspense
-            fallback={
-              <AnalyticsSkeleton
-                label={`Loading ${current.label.toLowerCase()}…`}
-                layout={
-                  tab === 'explore' && section === 'stories'
-                    ? 'story'
-                    : 'dashboard'
-                }
-              />
-            }
-          >
-            {tab === 'home' && customValid && (
-              <Home
-                query={query}
-                timezone={filters.timezone}
-                onOpenData={openImport}
-                onOpenChapters={() =>
-                  navigate({ tab: 'explore', section: 'chapters' })
-                }
-                onPlayStory={(storyMonth) =>
-                  navigate({
-                    tab: 'explore',
-                    section: 'stories',
-                    month: storyMonth,
-                  })
-                }
-              />
-            )}
-            {tab === 'favorites' && reportReady && (
-              <Favorites
-                key={query}
-                report={reportReady}
-                query={query}
-                section={section}
-                rankingKind={rankingKind}
-                onSection={(id) => navigate({ tab: 'favorites', section: id })}
-                onKindChange={(kind) =>
-                  // Replace only: re-rendering would reset the ranking search.
-                  history.replaceState(
-                    null,
-                    '',
-                    locationSearch({ ...location, rankingKind: kind }),
-                  )
-                }
-              />
-            )}
-            {/* Tools that need the report wait inside Explore; the rest stay usable. */}
-            {tab === 'explore' && customValid && (
-              <Explore
-                report={reportReady}
-                query={query}
-                section={section}
-                month={month}
-                onSection={(id) => navigate({ tab: 'explore', section: id })}
-              />
-            )}
-            {tab === 'data' && (
-              <YourData
-                section={section}
-                query={query}
-                timezone={filters.timezone}
-                report={reportReady}
-                onSection={(id) => navigate({ tab: 'data', section: id })}
-              />
-            )}
-          </Suspense>
+          <SectionTabsSlot.Provider value={tabsSlot}>
+            <Suspense
+              fallback={
+                <AnalyticsSkeleton
+                  label={`Loading ${current.label.toLowerCase()}…`}
+                  layout={
+                    tab === 'explore' && section === 'stories'
+                      ? 'story'
+                      : 'dashboard'
+                  }
+                />
+              }
+            >
+              {tab === 'home' && customValid && (
+                <Home
+                  query={query}
+                  timezone={filters.timezone}
+                  onOpenData={openImport}
+                  onOpenChapters={() =>
+                    navigate({ tab: 'explore', section: 'chapters' })
+                  }
+                  onPlayStory={(storyMonth) =>
+                    navigate({
+                      tab: 'explore',
+                      section: 'stories',
+                      month: storyMonth,
+                    })
+                  }
+                />
+              )}
+              {tab === 'favorites' && reportReady && (
+                <Favorites
+                  key={query}
+                  report={reportReady}
+                  query={query}
+                  section={section}
+                  rankingKind={rankingKind}
+                  onSection={(id) =>
+                    navigate({ tab: 'favorites', section: id })
+                  }
+                  onKindChange={(kind) =>
+                    // Replace only: re-rendering would reset the ranking search.
+                    history.replaceState(
+                      null,
+                      '',
+                      locationSearch({ ...location, rankingKind: kind }),
+                    )
+                  }
+                />
+              )}
+              {/* Tools that need the report wait inside Explore; the rest stay usable. */}
+              {tab === 'explore' && customValid && (
+                <Explore
+                  report={reportReady}
+                  query={query}
+                  section={section}
+                  month={month}
+                  onSection={(id) => navigate({ tab: 'explore', section: id })}
+                />
+              )}
+              {tab === 'data' && (
+                <YourData
+                  section={section}
+                  query={query}
+                  timezone={filters.timezone}
+                  report={reportReady}
+                  onSection={(id) => navigate({ tab: 'data', section: id })}
+                />
+              )}
+            </Suspense>
+          </SectionTabsSlot.Provider>
         )}
         {freshness.isError && (
           <p className="query-error" role="alert">

@@ -298,7 +298,11 @@ it('lists years from the app shell revision and keeps the year across views', as
       <App />
     </QueryClientProvider>,
   );
-  const year = await screen.findByRole('combobox', { name: 'Calendar year' });
+  // The period and filters sit behind one control in the top bar.
+  await user.click(
+    await screen.findByRole('button', { name: /^Period and filters/ }),
+  );
+  const year = screen.getByRole('combobox', { name: 'Calendar year' });
   await waitFor(() => expect(year).toBeEnabled());
   // Home still starts with the session, the revision poll and its timeline only.
   expect(new Set(calls.map((url) => url.split('?')[0]))).toEqual(

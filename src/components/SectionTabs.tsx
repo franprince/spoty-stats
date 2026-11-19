@@ -1,6 +1,10 @@
-import { ArrowUpRight, type LucideIcon } from 'lucide-react';
+import { useContext } from 'react';
+import { createPortal } from 'react-dom';
+import type { LucideIcon } from 'lucide-react';
+import { SectionTabsSlot } from './section-tabs-slot';
 import './explore.css';
 
+/** A slim row of text tabs; the current section is underlined. */
 export function SectionTabs({
   label,
   sections,
@@ -12,31 +16,22 @@ export function SectionTabs({
   current: string;
   onSelect: (id: string) => void;
 }) {
-  return (
-    <nav className="explore-tabs section-tabs" aria-label={label}>
+  const slot = useContext(SectionTabsSlot);
+  const tabs = (
+    <nav className="section-tabs" aria-label={label}>
       {sections.map((item) => (
         <button
           key={item.id}
           type="button"
           aria-label={item.label}
           aria-current={current === item.id ? 'page' : undefined}
-          className={current === item.id ? 'selected' : ''}
+          title={item.hint}
           onClick={() => onSelect(item.id)}
         >
-          <span className="explore-tab-icon">
-            <item.icon size={19} aria-hidden="true" />
-          </span>
-          <span className="explore-tab-copy">
-            <strong>{item.label}</strong>
-            <small>{item.hint}</small>
-          </span>
-          <ArrowUpRight
-            size={15}
-            className="explore-tab-arrow"
-            aria-hidden="true"
-          />
+          {item.label}
         </button>
       ))}
     </nav>
   );
+  return slot ? createPortal(tabs, slot) : tabs;
 }

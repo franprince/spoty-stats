@@ -1,0 +1,246 @@
+/* Shell: a slim top bar on wide screens, a bottom tab bar on phones. */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.app-bar,
+.app-shell .main {
+  width: 100%;
+  max-width: 1376px;
+  margin: 0 auto;
+  padding-left: 28px;
+  padding-right: 28px;
+  min-width: 0;
+}
+.app-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-top: 14px;
+}
+.app-shell .main {
+  flex: 1 0 auto;
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+.app-shell .main[data-section='home'] {
+  padding-top: 8px;
+}
+.app-brand {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-right: 16px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.app-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.app-nav button,
+.section-tabs button {
+  min-height: 44px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.app-nav button {
+  padding: 0 14px;
+}
+.app-nav button:hover,
+.section-tabs button:hover {
+  background: transparent;
+  color: var(--text);
+}
+.app-nav button[aria-current='page'] {
+  color: var(--text);
+  font-weight: 700;
+  /* The view's accent: its leading artist's colour where it has one. */
+  border-bottom-color: var(--view-accent, var(--accent));
+}
+.app-nav svg {
+  display: none;
+}
+.app-bar .period-toggle,
+.app-bar .theme-toggle,
+.sign-out-button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.app-bar .period-toggle {
+  gap: 10px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+.app-bar .period-toggle:hover,
+.app-bar .theme-toggle:hover,
+.sign-out-button:hover {
+  border-color: var(--muted);
+  background: transparent;
+}
+.app-bar .period-toggle > svg {
+  transition: transform 160ms;
+}
+.app-bar .period-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.app-bar .theme-toggle {
+  padding: 0 12px;
+  color: var(--muted);
+}
+.sign-out-button {
+  padding: 0 14px;
+  color: var(--muted);
+}
+.app-bar-sections {
+  flex: 1 1 100%;
+  order: 2;
+  min-width: 0;
+  /* Held open before the section's code arrives, so nothing below moves. */
+  min-height: 46px;
+}
+.section-tabs {
+  display: flex;
+  gap: 22px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.section-tabs button {
+  flex: 0 0 auto;
+  padding: 0;
+}
+.section-tabs button[aria-current='page'] {
+  color: var(--text);
+  border-bottom-color: currentColor;
+}
+.app-nav button:focus-visible,
+.section-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+/* Period and filters open as one row under the bar. */
+.app-bar .period-panel {
+  flex: 1 1 100%;
+  order: 1;
+  margin: 8px 0 0;
+  padding: 14px 0 12px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.app-bar .period-panel[hidden] {
+  display: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 750px) {
+  .app-bar,
+  .app-shell .main {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .app-bar {
+    padding-top: 8px;
+  }
+  .app-shell .main {
+    padding-top: 16px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .app-shell .main[data-section='home'] {
+    padding-top: 12px;
+  }
+  .app-brand {
+    flex: 1 1 auto;
+    margin-right: 0;
+  }
+  /* The four destinations move to the thumb: a fixed bar along the bottom. */
+  .app-nav {
+    position: fixed;
+    z-index: 20;
+    inset: auto 0 0 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding: 0 8px env(safe-area-inset-bottom);
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .app-nav button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 60px;
+    padding: 6px 2px;
+    border-bottom: 0;
+    border-top: 2px solid transparent;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .app-nav button[aria-current='page'] {
+    border-top-color: var(--view-accent, var(--accent));
+  }
+  .app-nav svg {
+    display: block;
+  }
+  .app-bar .period-toggle {
+    order: 1;
+    flex: 1 1 100%;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+  .app-bar .theme-toggle > svg {
+    display: none;
+  }
+  .sign-out-button {
+    min-width: 44px;
+    padding: 0;
+  }
+  .sign-out-button > span {
+    display: none;
+  }
+  .section-tabs {
+    gap: 18px;
+    /* Run to the screen edge so a cut-off tab hints at scrolling. */
+    margin-right: -16px;
+    padding-right: 16px;
+  }
+}
+.page-heading .page-edition {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}

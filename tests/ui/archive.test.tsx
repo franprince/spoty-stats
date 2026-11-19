@@ -91,7 +91,11 @@ describe('offline app', () => {
     const user = userEvent.setup();
     const fetcher = mockApi();
     mount(<App />);
-    await user.click(await screen.findByRole('button', { name: '28 days' }));
+    // The period and filters sit behind one control in the top bar.
+    await user.click(
+      await screen.findByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
     await user.click(screen.getByRole('button', { name: /More filters/ }));
     expect(
       screen.getByRole('combobox', { name: 'Timezone', exact: true }),

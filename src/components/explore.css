@@ -13,91 +13,6 @@
   --explore-gold: #4a3d31;
 }
 
-.explore-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.explore-tabs button {
-  position: relative;
-  min-width: 0;
-  min-height: 88px;
-  justify-content: flex-start;
-  gap: 12px;
-  overflow: hidden;
-  padding: 16px;
-  border-radius: 16px;
-  text-align: left;
-  box-shadow: var(--shadow);
-  transition:
-    transform 180ms ease,
-    border-color 180ms ease,
-    background 180ms ease;
-}
-.explore-tabs button:hover {
-  transform: translateY(-3px);
-  border-color: var(--accent);
-}
-.explore-tabs button.selected {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 88%, var(--surface));
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    var(--shadow);
-}
-.explore-tab-icon {
-  display: grid;
-  width: 39px;
-  height: 39px;
-  flex: 0 0 39px;
-  place-items: center;
-  border-radius: 11px;
-  background: var(--surface-soft);
-  color: var(--accent);
-}
-.explore-tabs button.selected .explore-tab-icon {
-  background: var(--accent);
-  color: var(--surface);
-}
-.explore-tab-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.explore-tab-copy strong {
-  font-size: 12px;
-  line-height: 1.2;
-}
-.explore-tab-copy small {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 400;
-}
-.explore-tab-number {
-  position: absolute;
-  right: 13px;
-  top: 10px;
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-}
-.explore-tab-arrow {
-  position: absolute;
-  right: 13px;
-  bottom: 14px;
-  color: var(--accent);
-  opacity: 0;
-  transform: translate(-3px, 3px);
-  transition:
-    opacity 180ms,
-    transform 180ms;
-}
-.explore-tabs button:hover .explore-tab-arrow,
-.explore-tabs button.selected .explore-tab-arrow {
-  opacity: 1;
-  transform: translate(0, 0);
-}
-
 .explore-panel {
   display: grid;
   gap: 22px;
@@ -1091,9 +1006,6 @@
   }
 }
 @media (max-width: 800px) {
-  .explore-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .coverage-months {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1107,29 +1019,6 @@
   }
 }
 @media (max-width: 600px) {
-  .explore-tabs {
-    gap: 7px;
-  }
-  .explore-tabs button {
-    min-height: 70px;
-    padding: 10px;
-    gap: 8px;
-  }
-  .explore-tab-icon {
-    width: 33px;
-    height: 33px;
-    flex-basis: 33px;
-  }
-  .explore-tab-copy strong {
-    font-size: 10px;
-  }
-  .explore-tab-copy small {
-    font-size: 9px;
-  }
-  .explore-tab-number,
-  .explore-tab-arrow {
-    display: none;
-  }
   .explore-heading-action {
     align-items: start;
   }

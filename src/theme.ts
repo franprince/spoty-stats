@@ -4,9 +4,10 @@ export type Theme = 'light' | 'dark';
 export const THEME_KEY = 'spotystats-theme';
 export function readTheme(): Theme {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    // Dark is the default; only a saved light choice changes it.
+    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
 }
 export function useTheme() {
@@ -15,7 +16,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#19191f' : '#f6f5f2');
+      ?.setAttribute('content', theme === 'dark' ? '#0c0b0d' : '#f5f3ee');
   }, [theme]);
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';

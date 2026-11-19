@@ -1,6 +1,7 @@
 /* Home panels: two image cards from the archive, each half the page grid so
-   their edges meet the hero's. Both stretch to one height; the picture takes
-   the card's left side and the text keeps to a solid surface beside it. */
+   their edges meet the hero's. Closed, both stretch to one height whatever
+   they hold. Opening one grows only that card: the other keeps its own height
+   and the open card's picture stays near its closed size, never a sliver. */
 .home-panels {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -14,7 +15,7 @@
   align-content: start;
   gap: 8px;
   min-width: 0;
-  /* The settled height of the short form, held from the first paint. */
+  /* Roughly the closed height, held from the first paint. */
   min-height: 300px;
   margin: 0;
   padding: 20px 24px 20px calc(38% + 24px);
@@ -28,7 +29,11 @@
   left: 0;
   width: 38%;
   height: 100%;
+  max-height: 460px;
   background: var(--surface-soft);
+}
+.home-panels:has(.home-panel-more[aria-expanded='true']) {
+  align-items: start;
 }
 .home-panel-art > .frame {
   width: 100%;

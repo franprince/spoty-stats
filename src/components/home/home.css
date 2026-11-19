@@ -219,8 +219,9 @@
   line-height: 1.5;
 }
 
-/* Cards: a square picture and a caption of fixed height under it, so every
-   row ends on one line whatever the names are. */
+/* Cards: a square picture and a caption under it. Each caption line holds
+   one line of text, so rank, name and figures sit on the same lines across a
+   row and the figures follow the name directly. */
 .home-cards {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -267,17 +268,17 @@
   min-width: 0;
 }
 .home .home-card-title {
-  display: -webkit-box;
-  min-height: calc(2 * 1.2em);
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   font-family: var(--font-display);
   font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  line-height: 1.2;
+  line-height: 1.25;
   text-align: left;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .home-card-figures,
 .home-card-sub {

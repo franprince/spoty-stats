@@ -18,7 +18,7 @@
 - The summary counts every counted listen in the selection, with a month's limits: leaders top 6 plus ties at 6th capped at 10, songs top 5, albums top 6, same sort order and share definition.
 - Nav order: Home, Moments, Favorites, Explore, Your data. Moments sections: `on-this-day` ("On this day", default) and `milestones` ("Milestones").
 - `ANALYTICS_VERSION` becomes `'analytics-load-v7'`.
-- Selection labels use the Period control's wording: "All history", "Last 12 months", "6 months", "28 days", a calendar year, or the custom range.
+- Selection labels in sentences and headings are "All history", "Last 12 months", "Last 6 months", "Last 28 days", a calendar year (for example "2023"), or the custom range "YYYY-MM-DD – YYYY-MM-DD". The Period control's own button keeps its current wording ("6 months", "28 days").
 - No heading or note on the Home summary says "month".
 - UI tests drive interactions with `@testing-library/user-event`; `fireEvent` only for image errors and range inputs.
 - Work in `/home/fran/Documentos/repos/spoty-stats/.worktrees/moments-page` on branch `feat/moments-page`. Every commit message ends with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -26,7 +26,7 @@
 
 ## Review Focus
 
-1. An empty selection (a period with no listens): Home shows its existing empty state and both Moments sections show an empty message naming the selection, never a crash or a "0%" leader. Tests: Task 3 (empty summary), Task 5 (empty messages).
+1. An empty selection (a period with no listens): Home shows its existing empty state and both Moments sections show an empty message naming the selection, never a crash or a "0%" leader. Tests: Task 3 (empty summary), Task 6 (empty messages).
 2. Changing the period while a month is open returns Home to the summary, and with no month selected the strip is still reachable by keyboard. Test: Task 4.
 3. Two selections never share a cached Moments answer, and answers cached under v6 are never served. Test: Task 1.
 4. A joint lead and unidentified credits in the summary: the tie shows "Joint leading artist" and unidentified listens stay in the total. Test: Task 3 (server), Task 4 (label).
@@ -110,6 +110,8 @@ export interface Milestones {
 
 - [ ] **Step 1: Write the failing server tests**
 
+`total` now counts song milestones only. Update every assertion of it rather than bending the implementation: the first test's `total: 1` becomes `total: 0` (its only milestone is the 1,000th listen); `songs and artist entries…` goes from 4 to 1; `other content keeps archive totals…` stays `total: 0`.
+
 - In `songs and artist entries cross their marks…`, the `song:100` row is gone: expect `total: 1` and `reached` to end at `['song:250:' + uri('AlphaAnthem'), '2022-01-11', 250]`.
 - Replace `only the newest hundred milestones are kept, and the total says so` with `only song milestones are capped; headline milestones are all kept`: 105 songs × 250 listens interleaved (`run('2015-01-01T00:00:00Z', 26250, (i) => ['Song ' + (i % 105), 'Artist ' + (i % 105)])`). Expect `total: 105`; exactly 100 `song` rows in `reached`; `reached` also contains `listens:1000`, `listens:5000`, `listens:10000`, `listens:25000` and `hours:100`, `hours:500` (26,250 two-minute listens are 875 hours); days are newest first; `next` equals `{ listens: { from: 25000, threshold: 50000, remaining: 23750 }, hours: { from: 500, threshold: 1000, remaining_ms: 125 * 3600000 } }`.
 - Add `Coming up and Next appear only on All history`: on any archive with an anniversary in the window (reuse the setup of `anniversaries of a first recorded listen are found across a year end`), `filters('&range=12m')` gives `upcoming: []` and `next: null`, while `filters()` keeps both.
@@ -122,11 +124,11 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement the rules**
 
-Set `song: [250, 500, 1000]`. Keep every non-song found item, add the newest `RULES.kept` song items, then sort with the existing order (newest index first, `KIND_ORDER` on ties). `total` counts song items found. When `filters.range !== 'all'`, skip the anniversary pass and return `upcoming: []`, `next: null`. Add `from` to both `next` entries. Leave `shown` in place (Task 5 removes it).
+Set `song: [250, 500, 1000]`. Keep every non-song found item, add the newest `RULES.kept` song items, then sort with the existing order (newest index first, `KIND_ORDER` on ties). `total` counts song items found. When `filters.range !== 'all'`, skip the anniversary pass and return `upcoming: []`, `next: null`. Add `from` to both `next` entries. Leave `shown` in place (Task 6 removes it).
 
 - [ ] **Step 4: Update the client for the new shape**
 
-In `Milestones.tsx`: render the Next group, the collapsed "Next:" note and the meters only when `data.next` is not null. A meter's fill is `(threshold − from − remaining) / (threshold − from)` (hours in ms: `(threshold·H − from·H − remaining_ms) / ((threshold − from)·H)`), clamped to 0–1. The truncation note reads "Showing the latest {kept songs} of {total} song milestones." and shows when kept song rows < `total`. Add `first_day: null` and `next: null`-compatible values to `emptyMilestones`.
+In `Milestones.tsx`: render the Next group, the collapsed "Next:" note and the meters only when `data.next` is not null. A meter's fill is `(threshold − from − remaining) / (threshold − from)` (hours in ms: `(threshold·H − from·H − remaining_ms) / ((threshold − from)·H)`), clamped to 0–1. The truncation note reads "Showing the latest {kept songs} of {total} song milestones." and shows when kept song rows < `total`; the disclosure button's "Show the latest N" / "Show all N" wording compares kept song rows with `total` the same way (it compares all rows today). Add `first_day: null` to `emptyMilestones`, and in `tests/ui/milestones.test.tsx` set `total` in `panel()` to the number of song rows in `reached` (1).
 
 - [ ] **Step 5: Write the UI tests**
 
@@ -165,6 +167,7 @@ In `tests/server/home-timeline.test.ts` (use the file's `event(day, artist, titl
 - `the summary counts listens older than the 240 shown months`: events 2004-01-01 and 2025-01-01; `truncated` is true and `summary.events` is 2.
 - `an empty selection has an empty summary`: no imports; `summary` equals `{ events: 0, measured_ms: 0, measured_events: 0, active_days: 0, months: 0, leaders: [], songs: [], albums: [] }`.
 - In `songs, albums and artwork keys describe the month`, also expect the summary's songs and albums to carry the same keys and the summary's media keys to be present in `media`.
+- `songs and albums played in several months are counted once per listen in the summary`: one song on one album played twice in January and three times in March 2025. Expect the summary song and album `events` to be 5, January's to be 2 and March's to be 3 (the month loop mutates the album object `art.album` returns, so the summary must hold its own objects).
 
 - [ ] **Step 2: Run them to verify they fail**
 
@@ -201,7 +204,7 @@ git commit -m "feat(home): count a summary of the whole selection with the timel
 
 **Interfaces:**
 - Consumes: `HomeTimeline.summary` (Task 3).
-- Produces: `selectionLabel(query: string): string` in `src/components/filters/selection-label.ts`, returning the period part of `periodSummary` ("All history", "Last 12 months", "6 months", "28 days", a year, or "YYYY-MM-DD – YYYY-MM-DD") from a filter query string. `periodSummary(filters)` keeps its output and builds its period part from the same logic. Task 5 uses `selectionLabel`.
+- Produces: `selectionLabel(query: string): string` in `src/components/filters/selection-label.ts`, returning "All history", "Last 12 months", "Last 6 months", "Last 28 days", a calendar year ("2023"), or "YYYY-MM-DD – YYYY-MM-DD" from a filter query string. It shares the year and custom-range logic with `periodSummary`, whose own output does not change. Task 6 uses `selectionLabel`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -211,9 +214,9 @@ In `tests/ui/home.test.tsx` (give the file's `timeline` a `summary` led by ALPHA
 - `names the selection in the summary`: mounting with `query="range=12m&timezone=UTC"` shows "Last 12 months · Your leading artist"; with `range=custom&from=2023-01-01&to=2023-12-31` it shows "2023 · Your leading artist".
 - `a joint lead is called joint`: summary leaders ALPHA and BETA both at 40 listens → "Joint leading artist".
 - `a new selection returns to the summary`: open a month, then rerender `Home` with `query="range=12m&timezone=UTC"`; the summary shows "Last 12 months · Your leading artist" and no strip month is pressed.
-- `the strip is reachable by keyboard with no month selected`: Tab from the summary's last control reaches the latest listened month in the strip.
+- `the strip is reachable by keyboard with no month selected`: with the summary open, exactly one strip button has `tabIndex` 0, and it is the latest listened month.
 - Adapt the existing tests that assumed the latest month opens first (`selects the latest month…`, `shows month detail, moves with arrow keys…`, `labels gaps…`, `reports truncation…`, `names each run…`) by selecting the month first; keep their assertions about the month view.
-- Unit test `selectionLabel` for `range=all`, `12m`, `6m`, `28d`, a full calendar year, and a custom range.
+- Unit test `selectionLabel`: `range=all` → "All history", `12m` → "Last 12 months", `6m` → "Last 6 months", `28d` → "Last 28 days", `range=custom&from=2023-01-01&to=2023-12-31` → "2023", `range=custom&from=2023-01-01&to=2023-03-03` → "2023-01-01 – 2023-03-03".
 
 - [ ] **Step 2: Run them to verify they fail**
 
@@ -236,31 +239,23 @@ git add src/components tests/ui
 git commit -m "feat(home): open on a summary of the selected period"
 ```
 
-### Task 5: The Moments destination
+### Task 5: The Moments destination (route, page shell, moves)
 
 **Files:**
-- Modify: `src/navigation.ts`, `src/App.tsx`, `src/shell.css`
-- Create: `src/components/moments/Moments.tsx` and a `moments.css` (from `home-panels.css`)
+- Modify: `src/navigation.ts`, `src/App.tsx`, `src/shell.css`, `src/components/home/Home.tsx`
+- Create: `src/components/moments/Moments.tsx` and `src/components/moments/moments.css` (from `home-panels.css`)
 - Move: `src/components/home/{OnThisDay,Milestones,PanelArt,PanelDetails}.tsx` and `panel-query.ts` to `src/components/moments/` (keep `Frame` in `home/` and import it)
-- Delete: `src/components/home/HomePanels.tsx` and Home's lazy import of it
-- Modify: `src/shared/milestones.ts` (remove `shown`), `tests/ui/fixtures/home-panels.ts`
+- Delete: `src/components/home/HomePanels.tsx` (its error boundary moves into `Moments.tsx`) and Home's lazy import of it
 - Test: `tests/ui/navigation.test.ts`, `tests/ui/on-this-day.test.tsx`, `tests/ui/milestones.test.tsx`, `tests/ui/home.test.tsx`
 
 **Interfaces:**
-- Consumes: Task 1 (server follows the period), Task 2 (`next: null`, `first_day`, `total` meaning), Task 4 (`selectionLabel`).
-- Produces: `Destination` includes `'moments'`; `defaultSection.moments === 'on-this-day'`; `Moments({ section, query, timezone, onSection })` renders the active section.
+- Produces: `Destination` includes `'moments'`; `defaultSection.moments === 'on-this-day'`; `Moments({ section, query, timezone, onSection }: { section: string; query: string; timezone: string; onSection: (id: string) => void })` renders the active section's panel. Panels keep their current props for now; Task 6 changes their behaviour.
 
 - [ ] **Step 1: Write the failing tests**
 
 - `tests/ui/navigation.test.ts`: rename `has four destinations` to `has five destinations in order` with ids `['home', 'moments', 'favorites', 'explore', 'data']`; `parseLocation('?tab=moments')` gives section `'on-this-day'`; `parseLocation('?tab=moments&section=milestones')` keeps it; `locationSearch({ tab: 'moments', section: 'milestones' })` is `'?tab=moments&section=milestones'`.
-- `tests/ui/on-this-day.test.tsx` and `tests/ui/milestones.test.tsx` mount `Moments` on the matching section instead of `Home`:
-  - the request carries the whole selection (for `range=12m&timezone=UTC&content=music&anchor=latest&from=&to=&minimum_ms=0`, the `/api/milestones` and `/api/on-this-day` URLs include `range=12m` and `minimum_ms=0`), and is sent without waiting for a timeline;
-  - every year and every milestone shows at once, with no "Show details", "Show all" or "Show less" button;
-  - On this day with `range=12m` and no years says "No records on November 18 within Last 12 months.";
-  - Milestones with `next: null` shows "Coming up and Next count your whole history. Choose All history to see them." and neither group;
-  - Milestones with `range=custom&from=2023-01-01&to=2023-12-31` and `first_day: '2023-01-01'` shows "Counted within 2023: totals start on Jan 1, 2023.";
-  - opening a name requests details scoped to the selection (`range=12m` kept); On this day's per-day detail uses `range=custom&from={day}&to={day}` with the selection's other filters.
-- Remove the tests of the collapsed forms (`shows the most recent earlier year in short…`, `keeps long histories compact…`, `shows the latest four milestones…`) and the "only after the timeline answered" tests; keep error-boundary and empty-state tests, re-mounted on `Moments`.
+- `tests/ui/on-this-day.test.tsx` and `tests/ui/milestones.test.tsx`: mount `Moments` on the matching section instead of `Home` (drop the timeline stubs the panels no longer need); the existing behaviour tests keep passing there.
+- The failure tests (`keeps the timeline when the panel fails…`, `keeps the timeline and the other panel when milestones fail…`) become `a section that fails says so and retries`: the alert reads "{Name} couldn't be shown." with "The rest of the page is unaffected." and **Try again** recovers.
 - `tests/ui/home.test.tsx`: Home shows no "On this day" or "Milestones" region and never requests `/api/on-this-day` or `/api/milestones`.
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -268,27 +263,66 @@ git commit -m "feat(home): open on a summary of the selected period"
 Run: `npx vitest run tests/ui/navigation.test.ts tests/ui/on-this-day.test.tsx tests/ui/milestones.test.tsx tests/ui/home.test.tsx`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement navigation and the page**
+- [ ] **Step 3: Implement**
 
-Add the `moments` entry second in `navigation` with label "Moments", description "Dates and round numbers from your listening.", the two sections with a hint and a lucide-react icon each (icons not already used by another destination), and `defaultSection.moments = 'on-this-day'`. In `App.tsx`, render a lazy `Moments` for `tab === 'moments' && customValid`, wiring `onSection` like Explore; Moments does not need the report, and the Period control shows on it (the existing `showFilters` rule already allows every tab but Your data; keep it that way). `Moments` draws its section tabs the way Favorites and Explore do and wraps each section in the error boundary taken from `HomePanels`. The bottom bar in `src/shell.css` becomes `repeat(5, minmax(0, 1fr))`; keep icons and labels, shrinking the label size only if 375px would overflow.
+Add the `moments` entry second in `navigation` with label "Moments", description "Dates and round numbers from your listening.", the two sections (`on-this-day` "On this day", `milestones` "Milestones") each with a hint and a lucide-react icon not used by another destination, and `defaultSection.moments = 'on-this-day'`. In `App.tsx`, render a lazy `Moments` for `tab === 'moments' && customValid`, wiring `onSection` like Explore. Moments does not need the report, and the Period control shows on it (the existing `showFilters` rule already allows every tab but Your data; keep it that way). `Moments` draws its section tabs the way Favorites and Explore do and wraps the section in the error boundary from `HomePanels`, worded "The rest of the page is unaffected." Home stops rendering the panels. The phone bottom bar in `src/shell.css` becomes `repeat(5, minmax(0, 1fr))`; keep icons and labels, shrinking the label size only if 375px would overflow. Until Task 6, pass the panels `ready` as `true`.
 
-- [ ] **Step 4: Implement the opened layouts and selection copy**
-
-Remove the collapsed forms, the `expanded` state and toggles, `ready`, and `MILESTONE_RULES.shown`. Both sections send the full selection query (replace `panelQuery` with the query as received). `historyQuery(base, day?)` returns `base` without a day, and with a day replaces `range`/`from`/`to` by `range=custom&from={day}&to={day}`. With a period other than All history, use `selectionLabel(query)` in the copy listed in Step 1, and lead Milestones with "{n} counted listens in {label}". Remove `HomePanels` from Home.
-
-- [ ] **Step 5: Run everything**
+- [ ] **Step 4: Run everything**
 
 Run: `bun test tests/server && npx vitest run && bun run lint && npx tsc -b && bun run format:check`
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add src tests
 git commit -m "feat(moments): On this day and Milestones get their own page"
 ```
 
-### Task 6: Documentation
+### Task 6: Moments sections show everything and follow the selection
+
+**Files:**
+- Modify: `src/components/moments/{OnThisDay,Milestones}.tsx`, `src/components/moments/panel-query.ts`, `src/components/moments/moments.css`, `src/shared/milestones.ts` (remove `shown`), `tests/ui/fixtures/home-panels.ts`
+- Test: `tests/ui/on-this-day.test.tsx`, `tests/ui/milestones.test.tsx`
+
+**Interfaces:**
+- Consumes: Task 1 (server follows the period), Task 2 (`next: null`, `first_day`, `total` = song milestones), Task 4 (`selectionLabel`), Task 5 (`Moments`).
+- Produces: `historyQuery(base: string, day?: string): string` returns `base` unchanged without a day, and with a day replaces `range`, `from` and `to` by `range=custom&from={day}&to={day}`, keeping the other filters.
+
+- [ ] **Step 1: Write the failing tests**
+
+- The request carries the whole selection: for `range=12m&timezone=UTC&content=music&anchor=latest&from=&to=&minimum_ms=0`, the `/api/milestones` and `/api/on-this-day` URLs include `range=12m` and `minimum_ms=0`.
+- Every year and every milestone shows at once, with no "Show details", "Show all" or "Show less" button.
+- On this day with `range=12m`, day `2026-11-18` and no years says "No records on November 18 within Last 12 months."
+- Milestones with `next: null` shows "Coming up and Next count your whole history. Choose All history to see them." and neither group.
+- Milestones with `range=custom&from=2023-01-01&to=2023-12-31` and `first_day: '2023-01-01'` leads with "{n} counted listens in 2023" and shows "Counted within 2023: totals start on Jan 1, 2023."
+- Milestones with `range=28d`, no reached milestones and `events > 0` says "No milestones reached within Last 28 days."
+- Opening a name requests details scoped to the selection (`range=12m` kept); On this day's per-day detail uses `range=custom&from={day}&to={day}` with the selection's other filters.
+- Unit test `historyQuery` for both forms.
+- Remove the collapsed-form tests (`shows the most recent earlier year in short…`, `keeps long histories compact…`, `shows the latest four milestones…`, `keeps a long list compact…`) and the "only after the timeline answered" tests; keep the song-cap note test on the opened list.
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `npx vitest run tests/ui/on-this-day.test.tsx tests/ui/milestones.test.tsx`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement**
+
+Remove the collapsed forms, the `expanded` state and toggles, `ready`, and `MILESTONE_RULES.shown`, plus CSS used only by them. Both sections send the query as received (delete `panelQuery`). Use `selectionLabel(query)` for the copy above when the period is not All history; with All history, keep today's wording.
+
+- [ ] **Step 4: Run everything**
+
+Run: `bun test tests/server && npx vitest run && bun run lint && npx tsc -b && bun run format:check`
+Expected: all pass.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src tests
+git commit -m "feat(moments): show every year and milestone, counted within the selection"
+```
+
+### Task 7: Documentation
 
 **Files:**
 - Modify: `README.md`, `FUNCTIONAL_SPEC.md`, `TECHNICAL_SPEC.md`, `CHANGELOG.md`, `specs/INDEX.md`, `specs/2026-11-19-moments-page/spec.md` (status line)
@@ -311,3 +345,23 @@ Expected: PASS.
 git add README.md FUNCTIONAL_SPEC.md TECHNICAL_SPEC.md CHANGELOG.md specs
 git commit -m "docs: Moments page, Home summary and milestone rules"
 ```
+
+### Task 8: Check it in the running app (controller, no code)
+
+Run by the controller after the final review, not by an implementer. It covers what no test does: the 375px bottom bar and the anti-goal that a period selector never visibly does nothing.
+
+- [ ] **Step 1: Start the app on the archive copy**
+
+Create `.claude/launch.json` in the worktree with two configurations: `api` runs `bun src/server/index.ts` with `DB_PATH=/tmp/claude-1000/-home-fran-Documentos-repos-spoty-stats/4eb0cf6e-4236-41f9-9e85-536162365d08/scratchpad/listening.db` (port 3005, the Vite proxy target; no `APP_PASSWORD`, bound to localhost) and `web` runs `npx vite` (port 5173). Start both with the preview tool.
+
+- [ ] **Step 2: Check Home**
+
+All history opens on the lifetime summary; switching to Last 12 months, Last 28 days and 2023 changes the leader, figures and records each time; opening a month and pressing Back returns to the summary.
+
+- [ ] **Step 3: Check Moments**
+
+Both sections render opened; switching the period changes their answers; with 2023 the Milestones window note shows and Coming up and Next are replaced by the explanatory line; with All history the Next bars fill from the previous mark.
+
+- [ ] **Step 4: Check the phone layout**
+
+At the mobile preset (375×812), the bottom bar shows five destinations with icons and labels, no horizontal scroll and no overlap. Reset the viewport afterwards.

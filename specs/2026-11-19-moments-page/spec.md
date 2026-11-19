@@ -111,10 +111,12 @@ export interface HomeSummary {
 **What the summary shows.** The same layout as the month view:
 
 - Eyebrow: the selection label, then "Your leading artist" or "Joint leading
-  artist". The label uses the Period control's wording: "All history", "Last
-  12 months", "6 months", "28 days", a calendar year, or the custom range
-  (`periodSummary` in `src/components/filters/PeriodControl.tsx` already
-  produces these; reuse its period part, not the content part).
+  artist". Selection labels in sentences and headings are "All history",
+  "Last 12 months", "Last 6 months", "Last 28 days", a calendar year, or the
+  custom range, sharing the year and custom-range logic of `periodSummary` in
+  `src/components/filters/PeriodControl.tsx`. The Period control's own button
+  keeps its shorter wording ("6 months", "28 days"), because "Back to 6
+  months" or "within 28 days" reads badly (changed during planning).
 - Figures: the leader's share and "N of M" listens.
 - Totals line: counted listens, measured hours (or "measured time unknown"),
   active days.

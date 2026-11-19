@@ -135,8 +135,29 @@ const rows = (list: HTMLElement) =>
         .join(''),
     );
 
+const saved = (
+  kind: 'artist' | 'track',
+  name: string,
+  image: string | null = `https://i.scdn.co/image/${name.toLowerCase()}`,
+) => ({
+  image,
+  kind,
+  name,
+  artwork_kind: kind === 'artist' ? ('artist' as const) : ('album' as const),
+});
+
 it('lists every reached milestone newest first as facts about the recorded archive', async () => {
-  mount(only(panel()), 'range=all&content=music&timezone=UTC');
+  mount(
+    only(
+      panel({
+        media: {
+          'artist:alpha': saved('artist', 'Alpha'),
+          'track:spotify:track:nth': saved('track', 'Nth song'),
+        },
+      }),
+    ),
+    'range=all&content=music&timezone=UTC',
+  );
   const region = await milestones();
   expect(
     await within(region).findByText(/26,250 counted listens recorded/),
@@ -186,14 +207,21 @@ it('lists every reached milestone newest first as facts about the recorded archi
     [y2024, 'Anthem'],
   ] as const)
     expect(within(year).getByRole('button', { name })).toBeVisible();
-  // An artist milestone pictures its year ahead of the Nth listen's song.
-  expect(y2026.querySelector(':scope > .otd-year-art')).toHaveTextContent('AL');
-  // Each year's picture repeats a name in its list, so it is decorative.
-  for (const year of years)
-    expect(year.querySelector(':scope > .otd-year-art')).toHaveAttribute(
-      'aria-hidden',
-      'true',
-    );
+  // An artist milestone pictures its year ahead of the Nth listen's song, both
+  // having saved artwork. The picture repeats a name in its list, so it is
+  // hidden from assistive technology.
+  const art = y2026.querySelector(':scope > .otd-year-art');
+  expect(art).toHaveAttribute('aria-hidden', 'true');
+  expect(art?.querySelector('img')).toHaveAttribute(
+    'alt',
+    'Alpha · artist portrait',
+  );
+  // A year whose lead has no saved artwork, or none at all, gets no blank
+  // square.
+  for (const year of [y2025, y2024]) {
+    expect(year.querySelector(':scope > .otd-year-art')).toBeNull();
+    expect(year).toHaveClass('no-art');
+  }
   expect(region).toHaveTextContent(
     'Recorded archive only: dates can move if older history is imported.',
   );
@@ -238,6 +266,42 @@ it('lists every milestone and says when older song milestones are not kept', asy
       'Showing the latest 100 of 150 song milestones.',
     ),
   ).toBeInTheDocument();
+});
+
+it('pictures a year with the milestone that has artwork, and with none when none is saved', async () => {
+  mount(
+    only(
+      panel({
+        media: {
+          // The artist outranks the song, but only the song has a saved file.
+          'artist:alpha': saved('artist', 'Alpha', null),
+          'track:spotify:track:nth': saved('track', 'Nth song'),
+        },
+      }),
+    ),
+  );
+  const region = await milestones();
+  const newest = await within(region).findByRole('article', { name: '2026' });
+  expect(newest.querySelector(':scope > .otd-year-art img')).toHaveAttribute(
+    'alt',
+    'Nth song · cover artwork',
+  );
+  cleanup();
+  mount(
+    only(
+      panel({
+        media: {
+          'artist:alpha': saved('artist', 'Alpha', null),
+          'track:spotify:track:nth': saved('track', 'Nth song', null),
+        },
+      }),
+    ),
+  );
+  const bare = await within(await milestones()).findByRole('article', {
+    name: '2026',
+  });
+  expect(bare.querySelector(':scope > .otd-year-art')).toBeNull();
+  expect(bare).toHaveClass('no-art');
 });
 
 it('folds a long song group to its heading and opens it on a click', async () => {

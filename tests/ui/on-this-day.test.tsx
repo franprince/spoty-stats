@@ -168,7 +168,7 @@ it('sends the whole selection and names it in the heading line', async () => {
   );
 });
 
-it('gives each year its own picture', async () => {
+it('pictures a year only when its lead has saved artwork', async () => {
   const portrait = 'https://i.scdn.co/image/ab6761610000e5eb' + '1'.repeat(24);
   mount((url) =>
     url.startsWith('/api/on-this-day')
@@ -180,6 +180,11 @@ it('gives each year its own picture', async () => {
                 artists: [],
                 songs: [{ ...year(2024).songs[0], name: 'Lone song' }],
               }),
+              year(2023, {
+                artists: [
+                  { ...year(2023).artists[0], key: 'beta', name: 'Beta' },
+                ],
+              }),
             ],
             media: {
               'artist:alpha': {
@@ -188,6 +193,13 @@ it('gives each year its own picture', async () => {
                 name: 'Alpha',
                 artwork_kind: 'artist',
               },
+              // A record without a saved file is no artwork either.
+              'artist:beta': {
+                image: null,
+                kind: 'artist',
+                name: 'Beta',
+                artwork_kind: null,
+              },
             },
           }),
         )
@@ -195,19 +207,24 @@ it('gives each year its own picture', async () => {
   );
   const region = await onThisDay();
   await within(region).findByRole('article', { name: '2025' });
+  const article = (y: string) =>
+    within(region).getByRole('article', { name: y });
   const pictureOf = (y: string) =>
-    within(region)
-      .getByRole('article', { name: y })
-      .querySelector(':scope > .otd-year-art');
-  // A year's top artist pictures it, else its top song, with initials when
-  // nothing is saved. The picture repeats the list's lead, so it is hidden
-  // from assistive technology.
+    article(y).querySelector(':scope > .otd-year-art');
+  // A year's top artist pictures it, else its top song. The picture repeats
+  // the list's lead, so it is hidden from assistive technology.
   const first = pictureOf('2025');
   expect(first).toHaveAttribute('aria-hidden', 'true');
   expect(first?.querySelector('img')).toHaveAttribute('src', portrait);
-  const second = pictureOf('2024');
-  expect(second).toHaveAttribute('aria-hidden', 'true');
-  expect(second).toHaveTextContent('LO');
+  expect(article('2025')).not.toHaveClass('no-art');
+  // Without saved artwork there is no blank square: not for a lead with no
+  // record at all, nor for one whose record holds no image. The year leads
+  // with its heading instead.
+  for (const y of ['2024', '2023']) {
+    expect(pictureOf(y)).toBeNull();
+    expect(article(y)).toHaveClass('no-art');
+    expect(within(article(y)).getByRole('heading', { name: y })).toBeVisible();
+  }
 });
 
 it('says when there are no records rather than that nothing was played', async () => {

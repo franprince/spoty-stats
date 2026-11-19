@@ -374,6 +374,12 @@ function Year({
         b.threshold - a.threshold,
     )[0];
   const entity = pictured?.artist ?? pictured?.track;
+  // The picture is shown only when it is saved: a blank square would say
+  // nothing, so a year without one leads with its heading.
+  const art =
+    pictured && entity && media[keyOf(pictured)]?.image
+      ? { media: media[keyOf(pictured)], entity }
+      : null;
   // Archive-wide and artist milestones lead beside the picture; songs follow,
   // grouped by the count they reached, so a round number is said once.
   const songs = items.filter((item) => item.kind === 'song' && item.track);
@@ -421,20 +427,21 @@ function Year({
     </div>
   );
   return (
-    <article className="otd-year ms-year" aria-labelledby={id}>
+    <article
+      className={`otd-year ms-year${art ? '' : ' no-art'}`}
+      aria-labelledby={id}
+    >
       {/* Decorative: the same name and picture appear in the year's list. */}
-      <div className="otd-year-art" aria-hidden="true">
-        {pictured && entity ? (
+      {art && (
+        <div className="otd-year-art" aria-hidden="true">
           <Frame
-            media={media[keyOf(pictured)]}
-            name={entity.name}
-            identity={entity.key}
+            media={art.media}
+            name={art.entity.name}
+            identity={art.entity.key}
             width="240px"
           />
-        ) : (
-          <span className="frame otd-year-blank" />
-        )}
-      </div>
+        </div>
+      )}
       <div className="otd-year-body">
         <div className="otd-year-head">
           <h4 id={id}>{year}</h4>

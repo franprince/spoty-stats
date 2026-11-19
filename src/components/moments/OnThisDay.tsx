@@ -238,27 +238,32 @@ function Year({ year, media, open }: YearProps) {
       </ol>
     </div>
   );
-  // Each year gets its own picture: its top artist, else its top song.
-  const pictured = year.artists[0]
+  // A year is pictured by its top artist, else its top song, but only when that
+  // one has saved artwork: a blank square would say nothing, so without it the
+  // year leads with its heading.
+  const lead = year.artists[0]
     ? { kind: 'artist', item: year.artists[0] }
     : year.songs[0]
       ? { kind: 'track', item: year.songs[0] }
       : null;
+  const pictured =
+    lead && media[`${lead.kind}:${lead.item.key}`]?.image ? lead : null;
   return (
-    <article className="otd-year" aria-labelledby={id}>
+    <article
+      className={`otd-year${pictured ? '' : ' no-art'}`}
+      aria-labelledby={id}
+    >
       {/* Decorative: the same name and picture lead the year's list. */}
-      <div className="otd-year-art" aria-hidden="true">
-        {pictured ? (
+      {pictured && (
+        <div className="otd-year-art" aria-hidden="true">
           <Frame
             media={media[`${pictured.kind}:${pictured.item.key}`]}
             name={pictured.item.name}
             identity={pictured.item.key}
             width="240px"
           />
-        ) : (
-          <span className="frame otd-year-blank" />
-        )}
-      </div>
+        </div>
+      )}
       <div className="otd-year-body">
         <div className="otd-year-head">
           <h3 id={id}>{year.year}</h3>

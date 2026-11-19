@@ -109,6 +109,9 @@ export function Explore({
           ) : (
             <AnalyticsSkeleton label="Loading habits…" />
           ))}
+        {section === 'compare' && !report && (
+          <AnalyticsSkeleton label="Loading compare eras…" />
+        )}
         {visited.has('compare') && report && (
           <CompareEras
             active={section === 'compare'}

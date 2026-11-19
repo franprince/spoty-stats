@@ -190,18 +190,56 @@ it('lists every reached milestone newest first as facts about the recorded archi
     within(region).getByText(/26,250 counted listens recorded/),
   ).toBeInTheDocument();
   expect(within(region).getByText(/1,234.5 measured hours/)).toBeVisible();
-  const [, list] = within(region).getAllByRole('list');
-  expect(rows(list)).toEqual([
-    'AlphaReached 1,000 counted listensOct 2, 2026',
-    '25,000th counted listenNth song · BetaAug 14, 2026',
-    '1,000 measured hoursMeasured listening time onlyMay 1, 2025',
-    'AnthemReached 250 counted listens · AlphaDec 31, 2024',
+  // What comes next, as a figure and a bar.
+  const next = within(region).getByRole('list', { name: 'Next' });
+  expect(
+    within(next)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([
+    '50,000 counted listens23,750 to go',
+    '2,000 measured hours765.5 to go',
   ]);
-  for (const name of ['Alpha', 'Nth song', 'Anthem'])
-    expect(within(list).getByRole('button', { name })).toBeVisible();
-  expect(region).toHaveTextContent(
-    'Next: 50,000 counted listens (23,750 to go) · 2,000 measured hours (765.5 to go).',
+  // Reached milestones by year, newest first. Archive-wide and artist
+  // milestones lead each year; songs are grouped by the count they reached.
+  const years = within(region).getAllByRole('article');
+  expect(years.map((year) => year.getAttribute('aria-labelledby'))).toEqual(
+    ['2026', '2025', '2024'].map((name) =>
+      within(region)
+        .getByRole('article', { name })
+        .getAttribute('aria-labelledby'),
+    ),
   );
+  const [y2026, y2025, y2024] = years;
+  expect(within(y2026).getByText('2 milestones')).toBeInTheDocument();
+  expect(within(y2025).getByText('1 milestone')).toBeInTheDocument();
+  expect(rows(within(y2026).getByRole('list'))).toEqual([
+    'Alpha1,000 counted listensOct 2',
+    '25,000th counted listenNth song · BetaAug 14',
+  ]);
+  expect(rows(within(y2025).getByRole('list'))).toEqual([
+    '1,000 measured hoursMeasured listening time onlyMay 1',
+  ]);
+  expect(
+    within(y2024).getByRole('heading', {
+      name: '250 counted listens · 1 song',
+    }),
+  ).toBeInTheDocument();
+  expect(rows(within(y2024).getByRole('list'))).toEqual(['AnthemAlphaDec 31']);
+  for (const [year, name] of [
+    [y2026, 'Alpha'],
+    [y2026, 'Nth song'],
+    [y2024, 'Anthem'],
+  ] as const)
+    expect(within(year).getByRole('button', { name })).toBeVisible();
+  // An artist milestone pictures its year ahead of the Nth listen's song.
+  expect(y2026.querySelector(':scope > .otd-year-art')).toHaveTextContent('AL');
+  // Each year's picture repeats a name in its list, so it is decorative.
+  for (const year of years)
+    expect(year.querySelector(':scope > .otd-year-art')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
   expect(region).toHaveTextContent(
     'Recorded archive only: dates can move if older history is imported.',
   );
@@ -219,7 +257,7 @@ it('words anniversaries as a first recorded listen and states who is considered'
       name: 'Show details',
     }),
   );
-  const [list] = within(region).getAllByRole('list');
+  const list = within(region).getByRole('list', { name: 'Coming up' });
   expect(rows(list)).toEqual([
     'Gamma7 years since your first recorded listen on Nov 18, 2019Today',
     'Delta1 year since your first recorded listen on Dec 1, 2025In 13 days',
@@ -240,7 +278,13 @@ it('keeps a long list compact and says when older milestones are not kept', asyn
   expect(within(region).getAllByRole('listitem')).toHaveLength(4);
   expect(more).toHaveAttribute('aria-expanded', 'false');
   await user.click(more);
-  expect(within(region).getAllByRole('listitem')).toHaveLength(14);
+  const year = within(region).getByRole('article', { name: '2024' });
+  expect(within(year).getAllByRole('listitem')).toHaveLength(14);
+  expect(
+    within(year).getByRole('heading', {
+      name: '100 counted listens · 14 songs',
+    }),
+  ).toBeInTheDocument();
   await user.click(within(region).getByRole('button', { name: 'Show less' }));
   expect(within(region).getAllByRole('listitem')).toHaveLength(4);
   cleanup();
@@ -275,10 +319,13 @@ it('explains empty states and never reports unknown measured time as zero', asyn
   expect(region).toHaveTextContent(
     'No anniversaries of a first recorded listen in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
   );
-  expect(region).toHaveTextContent(
-    'Next: 1,000 counted listens (1,000 to go).',
-  );
-  expect(region).not.toHaveTextContent('measured hours (');
+  // Without measured time there is no hours target to show.
+  expect(
+    within(within(region).getByRole('list', { name: 'Next' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['1,000 counted listens1,000 to go']);
+  expect(region).not.toHaveTextContent('measured hours');
   cleanup();
   mount(
     only({ ...emptyMilestones, content: 'podcast' }),

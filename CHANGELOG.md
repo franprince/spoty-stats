@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Opening **Milestones** shows bars toward the next counted-listens and measured-hours marks, then groups reached milestones by year like On this day: each year has its own picture beside its archive-wide and artist milestones, and its songs are grouped by the count they reached instead of one long list that repeated it on every row.
+
 - Opening **On this day** gives every year its own picture (its top artist, else its top song) beside that year's lists, instead of one picture above a long empty column; all years stay in one vertical list.
 
 - Home card rows fill the page's width (one column per card, two balanced rows beyond six), and **Your weeks on repeat** shows the three latest full weeks' cards side by side instead of one card beside a column that repeated it.

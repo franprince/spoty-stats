@@ -163,7 +163,8 @@
   align-items: baseline;
   gap: 2px 8px;
 }
-.otd-year-head h3 {
+.otd-year-head h3,
+.otd-year-head h4 {
   margin: 0;
   font-size: 15px;
   font-weight: 800;
@@ -205,11 +206,13 @@
   white-space: nowrap;
 }
 /* On this day, expanded: every earlier year with its top three. */
-.otd-years {
+.otd-years,
+.ms-years {
   display: grid;
   gap: 14px;
 }
-.otd-years > li + li {
+.otd-years > li + li,
+.ms-years > li + li {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
@@ -279,6 +282,95 @@
 .otd-lists .otd-count {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* Milestones, opened: songs span the year's full width in balanced columns,
+   one group per count reached. */
+.ms-year > .ms-songs {
+  grid-column: 1 / -1;
+}
+.ms-songs {
+  columns: 240px 2;
+  column-gap: 24px;
+}
+.ms-song-group {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 12px;
+  break-inside: avoid;
+}
+.ms-song-group h5 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ms-song-group h5 span {
+  color: var(--muted);
+  font-weight: 500;
+}
+/* A song per row: its name, its artist under it, then the day. */
+.ms-lines li {
+  min-height: 36px;
+}
+.ms-lines .name-button {
+  display: block;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-lines small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The year's picture is smaller than On this day's: it sits beside the few
+   milestones that lead the year, which get larger rows of their own. */
+.ms-year {
+  grid-template-columns: 160px minmax(0, 1fr);
+}
+.ms-headline li {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 12px;
+  min-height: 44px;
+}
+.ms-headline .ms-badge {
+  width: 44px;
+  height: 44px;
+}
+.ms-headline .ms-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ms-headline small {
+  font-size: 13px;
+}
+.ms-meters {
+  display: grid;
+  gap: 12px;
+}
+.ms-meters li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+.ms-meters small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ms-meter {
+  grid-column: 1 / -1;
+  display: block;
+  height: 6px;
+  background: var(--surface-soft);
+}
+.ms-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 /* Milestones: one moment per row, newest first. */
 .ms-group {
@@ -366,7 +458,8 @@
 }
 @media (max-width: 520px) {
   /* A narrow card keeps each year's picture small beside its heading. */
-  .otd-year {
+  .otd-year,
+  .ms-year {
     grid-template-columns: 72px minmax(0, 1fr);
     gap: 12px;
   }

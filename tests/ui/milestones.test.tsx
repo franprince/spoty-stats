@@ -150,7 +150,7 @@ it('asks for milestones only after the timeline answered, without the period fil
   expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
 });
 
-it('shows the latest two milestones, the nearest anniversary and what is next', async () => {
+it('shows the latest four milestones, the nearest anniversary and what is next', async () => {
   mount();
   const region = await milestones();
   expect(
@@ -163,6 +163,8 @@ it('shows the latest two milestones, the nearest anniversary and what is next', 
   expect(rows(reachedList)).toEqual([
     'Alpha1,000 counted listens · Oct 2, 2026',
     '25,000th counted listenNth song · Aug 14, 2026',
+    '1,000 measured hoursMeasured time only · May 1, 2025',
+    'Anthem250 counted listens · Dec 31, 2024',
   ]);
   expect(comingUp).toHaveAccessibleName('Coming up');
   expect(rows(comingUp)).toEqual([
@@ -171,7 +173,7 @@ it('shows the latest two milestones, the nearest anniversary and what is next', 
   for (const name of ['Alpha', 'Nth song', 'Gamma'])
     expect(within(region).getByRole('button', { name })).toBeVisible();
   expect(
-    within(region).getByRole('button', { name: 'Show all 4 milestones' }),
+    within(region).getByRole('button', { name: 'Show details' }),
   ).toHaveAttribute('aria-expanded', 'false');
 });
 
@@ -181,7 +183,7 @@ it('lists every reached milestone newest first as facts about the recorded archi
   const region = await milestones();
   await user.click(
     await within(region).findByRole('button', {
-      name: 'Show all 4 milestones',
+      name: 'Show details',
     }),
   );
   expect(
@@ -214,7 +216,7 @@ it('words anniversaries as a first recorded listen and states who is considered'
   const region = await milestones();
   await user.click(
     await within(region).findByRole('button', {
-      name: 'Show all 4 milestones',
+      name: 'Show details',
     }),
   );
   const [list] = within(region).getAllByRole('list');
@@ -235,12 +237,12 @@ it('keeps a long list compact and says when older milestones are not kept', asyn
   const more = await within(region).findByRole('button', {
     name: 'Show all 14 milestones',
   });
-  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(region).getAllByRole('listitem')).toHaveLength(4);
   expect(more).toHaveAttribute('aria-expanded', 'false');
   await user.click(more);
   expect(within(region).getAllByRole('listitem')).toHaveLength(14);
   await user.click(within(region).getByRole('button', { name: 'Show less' }));
-  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(region).getAllByRole('listitem')).toHaveLength(4);
   cleanup();
   mount(only(panel({ reached: many(100), total: 150 })));
   const capped = await milestones();

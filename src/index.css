@@ -13,7 +13,9 @@
 }
 :root {
   font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  font-synthesis: none;
+  /* Weight only: a Japanese or other fallback font without a bold face is
+     emboldened to match a bold Latin name beside it. Italics stay real. */
+  font-synthesis: weight;
   font-weight: 400;
   color-scheme: light;
   /* Gallery, light: paper ground, ink text. Images supply the colour. */
@@ -56,9 +58,12 @@
   /* Film strips stay dark on paper, like a real contact sheet. */
   --film: #1b181d;
   --film-ink: #f0b545;
+  /* The display face has Latin only; Japanese names fall to system fonts that
+     have a real bold before any generic family. */
   --font-display:
-    'Bricolage Grotesque Variable', 'Bricolage Fallback', 'Inter', 'Segoe UI',
-    system-ui, sans-serif;
+    'Bricolage Grotesque Variable', 'Bricolage Fallback', 'Hiragino Sans',
+    'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP',
+    'Inter', 'Segoe UI', system-ui, sans-serif;
   --font-mono:
     ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
     monospace;

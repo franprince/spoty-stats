@@ -25,11 +25,26 @@ it('offers the smaller sizes Spotify serves for album and artist images', () => 
   );
 });
 
+it('offers the 640px file for a small saved thumbnail, on any Spotify image host', () => {
+  // A 300px cover saved by the oEmbed lookup, on Spotify's other image host.
+  expect(
+    spotifySrcSet(
+      'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4',
+    ),
+  ).toBe(spotifySrcSet(album));
+  // A 320px portrait.
+  expect(
+    spotifySrcSet(
+      'https://i.scdn.co/image/ab67616100005174e431fb8ba17cdee73e4ce08a',
+    ),
+  ).toBe(spotifySrcSet(artist));
+});
+
 it('leaves other images alone', () => {
   for (const url of [
     'https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d',
     'https://example.com/cover.jpg',
-    'https://i.scdn.co/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4',
+    'https://image-cdn-fa.spotifycdn.com/image/ab6772690000c46cca389bd3b03be11e3eb7256d',
   ])
     expect(spotifySrcSet(url)).toBeUndefined();
 });

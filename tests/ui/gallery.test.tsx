@@ -428,40 +428,36 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
     expect(img.getAttribute('sizes')).toMatch(/^auto, \d+px$/);
     expect(img).not.toHaveAttribute('fetchpriority');
   }
-  // The small frames of the contact sheet never ask for the hero's width.
+  // The small frames of the timeline never ask for the hero's width.
   const frame = screen
     .getByRole('button', { name: /^February 2025/ })
     .querySelector('img')!;
-  expect(frame).toHaveAttribute('sizes', 'auto, 100px');
+  expect(frame).toHaveAttribute('sizes', 'auto, 110px');
 });
 
-it('shows the next leaders as tiles and keeps the rest and the songs reachable', async () => {
+it('shows every next leader as a card and keeps the songs reachable', async () => {
   mountHome();
   const detail = await screen.findByRole('region', { name: 'March 2025' });
-  const runners = within(detail).getByRole('list', {
+  const leaders = within(detail).getByRole('list', {
     name: 'Next leaders in March 2025',
   });
+  // One row of cards; ranks five and six share a rank.
   expect(
-    within(runners)
+    within(leaders)
       .getAllByRole('button')
-      .map((tile) => tile.textContent),
+      .map((card) => card.textContent),
   ).toEqual([
     'BE02BETA20.0%20 listens',
     'GA03GAMMA12.0%12 listens',
     'DE04DELTA9.0%9 listens',
+    'EP05EPSILON6.0%6 listens',
+    'ZE05ZETA6.0%6 listens',
   ]);
-  // Ranks five and six share a rank and stay one click away.
-  const also = within(detail).getByRole('heading', {
-    name: 'Also leading',
-  }).parentElement!;
-  expect(
-    within(also).getByRole('button', { name: 'EPSILON' }),
-  ).toBeInTheDocument();
-  expect(
-    within(also).getByRole('button', { name: 'ZETA' }),
-  ).toBeInTheDocument();
-  expect(within(also).getAllByText('05')).toHaveLength(2);
-  expect(within(also).getAllByText('6 listens')).toHaveLength(2);
+  // The caption sits under the picture, never on it.
+  const card = within(leaders).getAllByRole('listitem')[0];
+  const [picture, caption] = card.querySelector('button')!.children;
+  expect(picture).toHaveClass('home-card-art');
+  expect(caption).toHaveClass('home-card-text');
   const songs = within(detail).getByRole('heading', {
     name: 'Top songs',
   }).parentElement!;
@@ -472,21 +468,24 @@ it('shows the next leaders as tiles and keeps the rest and the songs reachable',
   expect(within(songs).getByText('7 listens')).toBeInTheDocument();
 });
 
-it('lays the albums out as a mosaic led by the most played one', async () => {
+it('shows the albums as equal cover cards with their figures underneath', async () => {
   mountHome();
   const detail = await screen.findByRole('region', { name: 'March 2025' });
   const albums = within(detail)
     .getByRole('list', { name: 'Top albums' })
     .querySelectorAll('li');
   expect(albums).toHaveLength(2);
-  expect(albums[0]).toHaveClass('home-cover-lead');
-  expect(albums[0]).toHaveTextContent('No. 01 · 12 counted listens');
+  for (const album of albums) {
+    expect(album).toHaveClass('home-card');
+    expect(album.firstElementChild).toHaveClass('home-card-art');
+  }
+  expect(albums[0]).toHaveTextContent('01 · 12 listens');
   expect(
     within(albums[0]).getByRole('button', { name: 'First LP' }),
   ).toBeInTheDocument();
   expect(
     within(albums[0]).getByAltText('First LP · cover artwork'),
-  ).toHaveAttribute('sizes', 'auto, 360px');
+  ).toHaveAttribute('sizes', 'auto, 200px');
   expect(albums[1]).toHaveTextContent('02 · 5 listens');
   expect(
     within(albums[1]).getByRole('button', { name: 'Second LP' }),

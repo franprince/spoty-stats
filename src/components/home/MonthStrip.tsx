@@ -1,13 +1,21 @@
-import { useId, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
+import { identityColor } from '../motion/identityColor';
 import { Frame } from './Frame';
 import { date, pct, shortMonth, tileLabel } from './format';
 import type { TimelineNames } from './names-types';
 
 /**
- * The timeline as a contact sheet: one film strip per year, one portrait frame
- * per month, with the month and the leader's share in the rebate edge.
+ * The timeline: one row per year, one square portrait per month with the
+ * month and the leader's share under it, and a band under each run of months
+ * the same artist led, so an era reads as one line.
  */
 export function MonthStrip({
   months,
@@ -57,10 +65,11 @@ export function MonthStrip({
   return (
     <section className="home-sheet" aria-labelledby={headingId}>
       <div className="home-section-head">
-        <h2 id={headingId}>Contact sheet</h2>
+        <h2 id={headingId}>Who led each month</h2>
         <p>
-          One frame per month: the portrait of whoever led it, with their share
-          of counted listens. The same face in a row is an era.
+          Each picture is the month’s leading artist, with their share of its
+          counted listens. A band runs under the months the same artist kept the
+          lead. Choose a month to see it above.
         </p>
       </div>
       <div className="home-sheet-scroll" ref={scroller}>
@@ -75,86 +84,100 @@ export function MonthStrip({
                 key={year}
                 aria-labelledby={`home-year-${year}`}
               >
-                {/* One line is held for the year's chapters, which load later. */}
-                <div className="home-year-names">
-                  {names && (
-                    <names.Year
-                      names={names}
-                      year={year}
-                      months={rows.map((m) => m.month)}
-                    />
-                  )}
-                </div>
-                <div className="home-film">
+                <div className="home-year-head">
                   <h3 id={`home-year-${year}`}>{year}</h3>
-                  <div className="home-film-body">
-                    <div className="home-sprockets" aria-hidden="true" />
-                    <div className="home-year-row">
-                      {rows.map((m, index) => {
-                        const lead = m.leaders[0];
-                        const state = !m.events
-                          ? 'gap'
-                          : m.partial
-                            ? 'partial'
-                            : !m.supported
-                              ? 'unsupported'
-                              : 'full';
-                        return (
-                          <button
-                            key={m.month}
-                            ref={(node) => {
-                              if (node) tiles.current.set(m.month, node);
-                              else tiles.current.delete(m.month);
-                            }}
-                            type="button"
-                            className={`home-tile home-tile-${state}`}
-                            style={
-                              index === 0
-                                ? { gridColumnStart: Number(m.month.slice(5)) }
-                                : undefined
-                            }
-                            aria-label={
-                              tileLabel(m) + (names?.label(m.month) ?? '')
-                            }
-                            aria-pressed={m.month === selected}
-                            disabled={!m.events}
-                            tabIndex={m.month === selected ? 0 : -1}
-                            onClick={() => onSelect(m.month, 'pointer')}
-                            onKeyDown={(event) => move(event, m.month)}
-                          >
-                            <span className="home-tile-frame">
-                              {m.events > 0 && lead ? (
-                                <Frame
-                                  className="home-tile-art"
-                                  media={media['artist:' + lead.key]}
-                                  name={lead.name}
-                                  identity={lead.key}
-                                  width="100px"
-                                />
-                              ) : (
-                                <span className="home-tile-art home-tile-blank" />
-                              )}
-                              {names && (
-                                <names.Tile names={names} month={m.month} />
-                              )}
+                  {/* The year's chapters load later; their line is held. */}
+                  <div className="home-year-names">
+                    {names && (
+                      <names.Year
+                        names={names}
+                        year={year}
+                        months={rows.map((m) => m.month)}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="home-year-body">
+                  <div className="home-year-row">
+                    {rows.map((m, index) => {
+                      const lead = m.leaders[0];
+                      const state = !m.events
+                        ? 'gap'
+                        : m.partial
+                          ? 'partial'
+                          : !m.supported
+                            ? 'unsupported'
+                            : 'full';
+                      return (
+                        <button
+                          key={m.month}
+                          ref={(node) => {
+                            if (node) tiles.current.set(m.month, node);
+                            else tiles.current.delete(m.month);
+                          }}
+                          type="button"
+                          className={`home-tile home-tile-${state}`}
+                          style={
+                            index === 0
+                              ? { gridColumnStart: Number(m.month.slice(5)) }
+                              : undefined
+                          }
+                          aria-label={
+                            tileLabel(m) + (names?.label(m.month) ?? '')
+                          }
+                          aria-pressed={m.month === selected}
+                          disabled={!m.events}
+                          tabIndex={m.month === selected ? 0 : -1}
+                          onClick={() => onSelect(m.month, 'pointer')}
+                          onKeyDown={(event) => move(event, m.month)}
+                        >
+                          <span className="home-tile-frame">
+                            {m.events > 0 && lead ? (
+                              <Frame
+                                className="home-tile-art"
+                                media={media['artist:' + lead.key]}
+                                name={lead.name}
+                                identity={lead.key}
+                                width="110px"
+                              />
+                            ) : (
+                              <span className="home-tile-art home-tile-blank" />
+                            )}
+                          </span>
+                          <span className="home-tile-edge" aria-hidden="true">
+                            <span className="home-tile-month">
+                              {shortMonth.format(date(m.month))}
                             </span>
-                            <span className="home-tile-edge" aria-hidden="true">
-                              <span className="home-tile-month">
-                                {shortMonth.format(date(m.month))}
-                              </span>
-                              <span className="home-tile-share">
-                                {m.events
-                                  ? lead
-                                    ? pct(lead.share)
-                                    : '?'
-                                  : '–'}
-                              </span>
+                            <span className="home-tile-share">
+                              {m.events ? (lead ? pct(lead.share) : '?') : '–'}
                             </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="home-sprockets" aria-hidden="true" />
+                          </span>
+                          {/* Chapter markers sit under the picture, never on it. */}
+                          <span className="home-tile-marks">
+                            {names && (
+                              <names.Tile names={names} month={m.month} />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="home-year-reigns" aria-hidden="true">
+                    {reigns(rows).map((run) => (
+                      <span
+                        key={run.start}
+                        className="home-reign"
+                        style={
+                          {
+                            gridColumn: `${run.start} / span ${run.span}`,
+                            '--reign-color': identityColor(run.key),
+                          } as CSSProperties
+                        }
+                        title={run.name}
+                      >
+                        {run.name}
+                      </span>
+                    ))}
                   </div>
                 </div>
               </section>
@@ -185,4 +208,24 @@ export function MonthStrip({
       </ul>
     </section>
   );
+}
+
+/** Runs of consecutive recorded months in one year led by the same artist. */
+function reigns(rows: HomeMonth[]) {
+  const runs: { key: string; name: string; start: number; span: number }[] = [];
+  for (const m of rows) {
+    const lead = m.events > 0 ? m.leaders[0] : undefined;
+    const column = Number(m.month.slice(5));
+    const last = runs.at(-1);
+    if (
+      lead &&
+      last &&
+      last.key === lead.key &&
+      last.start + last.span === column
+    )
+      last.span++;
+    else if (lead)
+      runs.push({ key: lead.key, name: lead.name, start: column, span: 1 });
+  }
+  return runs;
 }

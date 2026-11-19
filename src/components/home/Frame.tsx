@@ -17,6 +17,7 @@ export function Frame({
   className = '',
   width = '120px',
   eager,
+  sizes,
 }: {
   media?: StoryMedia;
   image?: string | null;
@@ -27,6 +28,11 @@ export function Frame({
   width?: string;
   /** The page's main image: loaded at once, with this `sizes` list. */
   eager?: { sizes: string };
+  /**
+   * A lazy frame whose picture is cropped taller than it is wide: the browser
+   * picks a file by width alone, so name the size the crop needs.
+   */
+  sizes?: string;
 }) {
   const source = image === undefined ? media?.image : image;
   const [failed, setFailed] = useState<string | null>(null);
@@ -40,7 +46,10 @@ export function Frame({
       {source && failed !== source ? (
         <img
           src={source}
-          {...responsiveImage(source, eager ?? { fallback: width })}
+          {...responsiveImage(
+            source,
+            eager ?? (sizes ? { sizes } : { fallback: width }),
+          )}
           alt={`${name} · ${media?.artwork_kind === 'artist' ? 'artist portrait' : 'cover artwork'}`}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"

@@ -1,11 +1,15 @@
+/* One compact row: period chips, calendar year, then the remaining filters. */
 .view-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 14px;
+  align-items: center;
+  gap: 10px 12px;
 }
+/* The toggle joins the row; its opened filters take a row of their own. */
 .view-filters > .more-filters {
+  display: contents;
+}
+.view-filters > .more-filters > .filters {
   flex: 1 1 100%;
 }
 .period-picker,
@@ -17,7 +21,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px 12px;
+}
+.period-toggle .filter-badge {
+  background: var(--text);
+  color: var(--bg);
 }
 .period-chips {
   max-width: 100%;
@@ -31,17 +39,17 @@
   /* Match the chip row's height when they share a line. */
   align-self: stretch;
   max-width: 100%;
-  padding: 9px 12px;
-  font-size: 11px;
+  padding: 9px 14px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
-  background-color: var(--surface-soft);
+  background-color: transparent;
   cursor: pointer;
 }
 .period-picker select.period-year.selected {
-  background-color: var(--poster-lavender);
-  border-color: var(--poster-lavender);
-  color: var(--poster-ink);
+  background-color: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
 }
 .period-picker select.period-year:disabled {
   opacity: 0.5;
@@ -50,7 +58,7 @@
 .period-note {
   flex: 1 1 100%;
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--muted);
 }
@@ -62,19 +70,18 @@
 .period-dates label {
   display: grid;
   gap: 5px;
-  font-size: 9px;
+  font-size: 11px;
   min-width: 0;
 }
 .more-filters-toggle {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
-  background: var(--surface-soft);
+  background: transparent;
   border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 9px 13px;
+  padding: 9px 14px;
 }
 .filter-badge {
   min-width: 18px;
@@ -86,7 +93,7 @@
   text-align: center;
 }
 .more-filters > .filters {
-  margin-top: 10px;
+  margin: 0;
 }
 @media (max-width: 640px) {
   .period-chips {

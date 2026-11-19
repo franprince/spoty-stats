@@ -231,6 +231,8 @@ it('opens the direct route, loads the report and respects changed filters', asyn
   );
   expect(window.location.search).toBe('?tab=favorites&section=on-repeat');
   expect(calls.some((url) => url.startsWith('/api/report?'))).toBe(true);
+  // The period and filters sit behind one control in the top bar.
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findAllByText('Recent song');
   expect(screen.queryByText('A song')).not.toBeInTheDocument();

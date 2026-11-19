@@ -11,7 +11,8 @@ import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { StoryArtwork } from '../listening-stories/StoryArtwork';
+import { Frame } from './Frame';
+import { PanelArt } from './PanelArt';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -63,11 +64,18 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
   const nextListens =
     data &&
     `${number(data.next.listens.threshold)} counted listens (${number(data.next.listens.remaining)} to go)`;
+  // The card's picture: the newest milestone that belongs to an artist or song.
+  const pictured = reached.find((item) => item.artist || item.track);
   return (
     <section
       className="panel home-panel milestones"
       aria-labelledby={headingId}
     >
+      <PanelArt
+        media={data?.media}
+        kind={pictured?.artist ? 'artist' : 'track'}
+        entity={pictured?.artist ?? pictured?.track}
+      />
       <header className="home-panel-head">
         <h2 id={headingId}>Milestones</h2>
         <span className="home-panel-sub">
@@ -254,7 +262,7 @@ const artwork = (
   kind: 'artist' | 'track',
   entity: { key: string; name: string },
 ) => (
-  <StoryArtwork
+  <Frame
     media={media[`${kind}:${entity.key}`]}
     name={entity.name}
     identity={entity.key}

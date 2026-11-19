@@ -1,8 +1,17 @@
-import { lazy, Suspense, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
+import { identityColor } from '../motion/identityColor';
 import { QueryFeedback } from '../QueryFeedback';
+import { monthName } from './format';
 import { MonthDetail } from './MonthDetail';
 import { MonthStrip } from './MonthStrip';
 import { useTimelineNames } from './timeline-names';
@@ -38,21 +47,46 @@ function HomeView({
     queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
   });
   const [picked, setPicked] = useState<string | null>(null);
+  const top = useRef<HTMLDivElement>(null);
   const data = timeline.data;
   // Life chapters and era names: their own chunk and requests, after the timeline.
   const { names, loader } = useTimelineNames(!!data);
   const listened = data?.months.filter((m) => m.events > 0) ?? [];
   const selected =
     listened.find((m) => m.month === picked) ?? listened[listened.length - 1];
+  // The view's one accent is its leading artist's colour; the top bar's
+  // marker follows it for as long as Home is shown.
+  const leader = selected?.leaders[0]?.key;
+  const accent = leader ? identityColor(leader) : undefined;
+  useLayoutEffect(() => {
+    if (!accent) return;
+    const root = document.documentElement;
+    root.style.setProperty('--view-accent', accent);
+    return () => {
+      root.style.removeProperty('--view-accent');
+    };
+  }, [accent]);
+  const select = (month: string, how: 'pointer' | 'keys') => {
+    setPicked(month);
+    // A clicked frame opens its month: bring the portrait back into view.
+    // Arrow keys browse the sheet, so the page stays where the focus is.
+    if (how === 'pointer')
+      top.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')
+          .matches
+          ? 'auto'
+          : 'smooth',
+      });
+  };
   return (
-    <div className="home">
-      <Suspense fallback={null}>
-        <HomePanels
-          query={query}
-          timezone={timezone}
-          ready={!timeline.isPending}
-        />
-      </Suspense>
+    <div
+      className="home"
+      ref={top}
+      style={
+        accent ? ({ '--view-accent': accent } as CSSProperties) : undefined
+      }
+    >
       <QueryFeedback
         query={timeline}
         label="Gathering your monthly timeline…"
@@ -76,16 +110,11 @@ function HomeView({
               Showing the latest 240 months.
             </p>
           )}
-          <MonthStrip
-            months={data.months}
-            media={data.media}
-            selected={selected.month}
-            onSelect={setPicked}
-            names={names}
-          />
           <MonthDetail
             key={selected.month}
             month={selected}
+            months={data.months}
+            bounded={data.truncated || !!data.period.from}
             media={data.media}
             query={query}
             period={data.period}
@@ -94,7 +123,36 @@ function HomeView({
             names={names}
             onOpenChapters={onOpenChapters}
           />
+          <MonthStrip
+            months={data.months}
+            media={data.media}
+            selected={selected.month}
+            onSelect={select}
+            names={names}
+          />
         </>
+      )}
+      {/* The panels' space is held while their code and data arrive. */}
+      <Suspense fallback={<div className="home-panels" />}>
+        <HomePanels
+          query={query}
+          timezone={timezone}
+          ready={!timeline.isPending}
+        />
+      </Suspense>
+      {data && selected && (
+        <p className="home-footnote">
+          Share is an artist’s counted listens divided by all counted listens
+          that month.
+          {selected.partial &&
+            ` ${monthName(selected.month)} is a partial month${
+              data.to?.startsWith(selected.month)
+                ? `: records run through ${data.to}`
+                : ''
+            }.`}{' '}
+          Where no portrait or cover is saved, the frame shows the first letters
+          of the name on its colour.
+        </p>
       )}
     </div>
   );

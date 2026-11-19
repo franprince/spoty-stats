@@ -48,7 +48,7 @@ function site() {
     handler.handle(new Request('http://local' + path, { method }));
 }
 
-test('the manifest describes a standalone Music Stats app in the light theme colors', () => {
+test('the manifest describes a standalone Music Stats app in the default (dark) theme colors', () => {
   expect(manifest).toMatchObject({
     name: 'Music Stats',
     start_url: '/',
@@ -57,11 +57,11 @@ test('the manifest describes a standalone Music Stats app in the light theme col
   });
   // Launcher labels are cut at about twelve characters.
   expect(manifest.short_name.length).toBeLessThanOrEqual(12);
-  const light = /<meta name="theme-color" content="(#[0-9a-f]{6})"/.exec(
+  const initial = /<meta name="theme-color" content="(#[0-9a-f]{6})"/.exec(
     html,
   )![1];
-  expect(manifest.theme_color).toBe(light);
-  expect(manifest.background_color).toBe(light);
+  expect(manifest.theme_color).toBe(initial);
+  expect(manifest.background_color).toBe(initial);
 });
 
 test('every manifest icon exists at its declared size, including a maskable one', () => {

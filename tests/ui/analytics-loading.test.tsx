@@ -170,6 +170,8 @@ it('never shows another filter result or a late old-filter response as the curre
     void cache.invalidateQueries({ queryKey: ['report'] });
   });
   await screen.findByText('Updating your listening data…');
+  // The period and filters sit behind one control in the top bar.
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByText('Calculating your listening statistics…');
   expect(

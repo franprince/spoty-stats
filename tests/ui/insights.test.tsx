@@ -278,6 +278,8 @@ it('opens Habits through app navigation and refreshes when the main filters chan
     }),
   ).toBeInTheDocument();
   expect(window.location.search).toBe('?tab=explore&section=habits');
+  // The period and filters sit behind one control in the top bar.
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findByRole('heading', {
     name: 'Your changing soundtrack',

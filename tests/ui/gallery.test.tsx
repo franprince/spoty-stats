@@ -1,0 +1,556 @@
+// tests/ui/gallery.test.tsx — the Gallery shell pieces and the artwork-first Home.
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { House, Library } from 'lucide-react';
+import {
+  PeriodControl,
+  periodSummary,
+} from '../../src/components/filters/PeriodControl';
+import { SectionTabs } from '../../src/components/SectionTabs';
+import { SectionTabsSlot } from '../../src/components/section-tabs-slot';
+import { Frame } from '../../src/components/home/Frame';
+import { Home } from '../../src/components/home/Home';
+import { leadRun } from '../../src/components/home/lead-run';
+import { spotifySrcSet } from '../../src/components/spotify-image';
+import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
+import type { Filters } from '../../src/shared/types';
+
+const base: Filters = {
+  timezone: 'UTC',
+  range: 'all',
+  anchor: 'latest',
+  from: '',
+  to: '',
+  content: 'music',
+  minimum_ms: 0,
+};
+const portrait =
+  'https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a';
+const sleeve =
+  'https://i.scdn.co/image/ab67616d0000b2737b9e5a9d697bcb8bf86a83b4';
+const leader = (key: string, events: number, share: number) => ({
+  key,
+  name: key.toUpperCase(),
+  events,
+  measured_ms: 0,
+  share,
+  time_share: 0,
+});
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
+  month: m,
+  events: 100,
+  measured_ms: 3600000,
+  measured_events: 100,
+  active_days: 20,
+  partial: false,
+  supported: true,
+  leaders: [leader('alpha', 40, 0.4), leader('beta', 20, 0.2)],
+  songs: [],
+  albums: [],
+  ...extra,
+});
+const gap = (m: string) =>
+  month(m, { events: 0, leaders: [], active_days: 0, supported: false });
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  document.documentElement.removeAttribute('style');
+});
+
+it('names the selection in a few words', () => {
+  expect(periodSummary(base)).toBe('All history · Music');
+  expect(periodSummary({ ...base, range: '28d', content: 'podcast' })).toBe(
+    '28 days · Podcasts',
+  );
+  expect(
+    periodSummary({
+      ...base,
+      range: 'custom',
+      from: '2023-01-01',
+      to: '2023-12-31',
+    }),
+  ).toBe('2023 · Music');
+  expect(
+    periodSummary({
+      ...base,
+      range: 'custom',
+      from: '2023-02-01',
+      to: '2023-03-15',
+      content: 'all',
+    }),
+  ).toBe('2023-02-01 – 2023-03-15 · All content');
+  // Custom dates that are not chosen yet are not shown as a range.
+  expect(periodSummary({ ...base, range: 'custom' })).toBe(
+    'Custom dates · Music',
+  );
+});
+
+function Control({ start = base }: { start?: Filters }) {
+  const [filters, setFilters] = useState(start);
+  return (
+    <PeriodControl
+      filters={filters}
+      defaultTimezone="UTC"
+      update={(key, value) => setFilters((old) => ({ ...old, [key]: value }))}
+      archive={{
+        day: '2026-11-18',
+        first_day: '2022-01-01',
+        last_day: '2026-11-17',
+      }}
+    />
+  );
+}
+
+it('keeps period, year and filters behind one button that names the selection', async () => {
+  const user = userEvent.setup();
+  render(<Control />);
+  const toggle = screen.getByRole('button', { name: /^Period and filters/ });
+  expect(toggle).toHaveTextContent('All history · Music');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  // Closed means out of reach for everyone, not just out of sight.
+  expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /More filters/ })).toBeNull();
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBe(
+    screen.getByRole('group', { name: 'Period' }).parentElement,
+  );
+  await user.click(screen.getByRole('button', { name: '6 months' }));
+  expect(toggle).toHaveTextContent('6 months · Music');
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Calendar year' }),
+    '2023',
+  );
+  expect(toggle).toHaveTextContent('2023 · Music');
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  await user.selectOptions(screen.getByLabelText('Content'), 'podcast');
+  expect(toggle).toHaveTextContent('2023 · Podcasts');
+  // Closing keeps the selection and hides the controls again.
+  await user.click(toggle);
+  expect(toggle).toHaveTextContent('2023 · Podcasts');
+  expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
+});
+
+it('counts filters the summary cannot name', () => {
+  render(
+    <Control
+      start={{
+        ...base,
+        content: 'podcast',
+        minimum_ms: 30000,
+        timezone: 'Asia/Tokyo',
+      }}
+    />,
+  );
+  // Content is named; the count covers the minimum duration and the timezone.
+  const toggle = screen.getByRole('button', { name: /^Period and filters/ });
+  expect(toggle).toHaveTextContent('All history · Podcasts+2');
+  expect(toggle).toHaveAccessibleName(
+    expect.stringMatching(
+      /^Period and filters: ?All history · Podcasts ?, 2 more filters changed$/,
+    ),
+  );
+});
+
+it('draws section tabs as a slim row, in the shell slot when there is one', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  const sections = [
+    {
+      id: 'top',
+      label: 'Top lists',
+      hint: 'Search every ranking',
+      icon: Library,
+    },
+    {
+      id: 'weekly',
+      label: 'Weekly favorites',
+      hint: 'One card per week',
+      icon: House,
+    },
+  ];
+  const tabs = (
+    <SectionTabs
+      label="Favorites sections"
+      sections={sections}
+      current="top"
+      onSelect={onSelect}
+    />
+  );
+  const alone = render(<div data-testid="page">{tabs}</div>);
+  const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
+  expect(screen.getByTestId('page')).toContainElement(nav);
+  expect(
+    within(nav)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Top lists', 'Weekly favorites']);
+  expect(
+    within(nav).getByRole('button', { name: 'Top lists' }),
+  ).toHaveAttribute('aria-current', 'page');
+  expect(
+    within(nav).getByRole('button', { name: 'Weekly favorites' }),
+  ).not.toHaveAttribute('aria-current');
+  await user.click(
+    within(nav).getByRole('button', { name: 'Weekly favorites' }),
+  );
+  expect(onSelect).toHaveBeenCalledWith('weekly');
+  alone.unmount();
+
+  const slot = document.createElement('div');
+  document.body.append(slot);
+  render(
+    <SectionTabsSlot.Provider value={slot}>
+      <div data-testid="page">{tabs}</div>
+    </SectionTabsSlot.Provider>,
+  );
+  expect(slot).toContainElement(
+    screen.getByRole('navigation', { name: 'Favorites sections' }),
+  );
+  expect(screen.getByTestId('page')).toBeEmptyDOMElement();
+  slot.remove();
+});
+
+it('counts consecutive months at the top and stops at a recording gap', () => {
+  const gamma = [leader('gamma', 30, 0.3)];
+  const months = [
+    month('2024-10', { leaders: gamma }),
+    month('2024-11'),
+    gap('2024-12'),
+    month('2025-01'),
+    month('2025-02'),
+    month('2025-03'),
+    month('2025-04', { leaders: gamma }),
+  ];
+  expect(leadRun(months, '2025-03')).toEqual({ months: 3, open: false });
+  expect(leadRun(months, '2025-01')).toEqual({ months: 1, open: false });
+  expect(leadRun(months, '2025-04')).toEqual({ months: 1, open: false });
+  // A run that reaches the first month shown may have started earlier.
+  expect(leadRun(months, '2024-10')).toEqual({ months: 1, open: true });
+  expect(leadRun(months.slice(3), '2025-03')).toEqual({
+    months: 3,
+    open: true,
+  });
+  // No artist names, no run.
+  expect(leadRun([month('2025-05', { leaders: [] })], '2025-05')).toBeNull();
+  expect(leadRun(months, '2025-12')).toBeNull();
+  // A month missing from the list ends the run without calling it open.
+  expect(
+    leadRun([month('2024-01'), month('2025-02'), month('2025-03')], '2025-03'),
+  ).toEqual({ months: 2, open: false });
+});
+
+it('keeps a picture slot filled when there is no image or it fails to load', () => {
+  const { container } = render(
+    <>
+      <Frame name="Khruangbin" identity="k" />
+      <Frame
+        name="Björk"
+        image={portrait}
+        media={{
+          image: portrait,
+          kind: 'artist',
+          name: 'Björk',
+          artwork_kind: 'artist',
+        }}
+        width="100px"
+      />
+    </>,
+  );
+  expect(
+    screen.getByRole('img', { name: 'No saved artwork for Khruangbin' }),
+  ).toHaveTextContent('KH');
+  const image = screen.getByAltText('Björk · artist portrait');
+  expect(image).toHaveAttribute('loading', 'lazy');
+  expect(image).toHaveAttribute('decoding', 'async');
+  expect(image).toHaveAttribute('srcset', spotifySrcSet(portrait));
+  expect(image).toHaveAttribute('sizes', 'auto, 100px');
+  expect(image).not.toHaveAttribute('fetchpriority');
+  fireEvent.error(image);
+  expect(
+    screen.getByRole('img', { name: 'No saved artwork for Björk' }),
+  ).toHaveTextContent('BJ');
+  // Both states live in the same box, coloured by the identity.
+  for (const frame of container.querySelectorAll<HTMLElement>('.frame'))
+    expect(frame.style.getPropertyValue('--frame-color')).toMatch(
+      /^var\(--identity-/,
+    );
+});
+
+const many = [
+  leader('alpha', 40, 0.4),
+  leader('beta', 20, 0.2),
+  leader('gamma', 12, 0.12),
+  leader('delta', 9, 0.09),
+  leader('epsilon', 6, 0.06),
+  leader('zeta', 6, 0.06),
+];
+const timeline: HomeTimeline = {
+  revision: '1:1',
+  period: { from: null, to: null },
+  from: '2025-01-01',
+  to: '2025-03-20',
+  truncated: false,
+  months: [
+    month('2025-01', { leaders: [leader('beta', 50, 0.5)] }),
+    month('2025-02'),
+    month('2025-03', {
+      partial: true,
+      leaders: many,
+      songs: [
+        { key: 's1', name: 'Song one', artist: '', events: 7, measured_ms: 0 },
+      ],
+      albums: [
+        {
+          key: 'a1',
+          name: 'First LP',
+          artist: 'ALPHA',
+          image: sleeve,
+          events: 12,
+          measured_ms: 0,
+        },
+        {
+          key: 'a2',
+          name: 'Second LP',
+          artist: 'BETA',
+          image: null,
+          events: 5,
+          measured_ms: 0,
+        },
+      ],
+    }),
+  ],
+  media: {
+    'artist:alpha': {
+      image: portrait,
+      kind: 'artist',
+      name: 'ALPHA',
+      artwork_kind: 'artist',
+    },
+  },
+};
+function mountHome(body: HomeTimeline = timeline) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/home-timeline')
+        ? new Response(JSON.stringify(body))
+        : new Response('{}', { status: 500 }),
+    ),
+  );
+  const onPlayStory = vi.fn();
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Home
+        query="range=all&timezone=UTC"
+        timezone="UTC"
+        onPlayStory={onPlayStory}
+      />
+    </QueryClientProvider>,
+  );
+  return onPlayStory;
+}
+
+it('opens Home on the leading artist with the month’s figures on the plate', async () => {
+  mountHome();
+  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  expect(
+    within(detail).getByRole('heading', {
+      name: 'March 2025 · Your leading artist',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(detail).getByRole('button', { name: 'ALPHA' }),
+  ).toBeInTheDocument();
+  // Every figure states what it is a share or a count of.
+  const figure = (term: string) =>
+    within(detail).getByText(term).parentElement!;
+  expect(figure('of the month’s counted listens')).toHaveTextContent('40.0%');
+  expect(figure('counted listens')).toHaveTextContent('40 of 100');
+  expect(figure('months running at the top')).toHaveTextContent(
+    /^months running at the top2$/,
+  );
+  expect(
+    within(detail).getByText(
+      /^100 counted listens · [\d.]+ measured hours · 20 active days$/,
+    ),
+  ).toBeInTheDocument();
+  expect(within(detail).getByText(/^Partial month:/)).toBeInTheDocument();
+  expect(
+    within(detail).getByRole('button', { name: 'Play as story' }),
+  ).toBeEnabled();
+  expect(
+    within(detail).getByRole('button', { name: 'Save card' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  // The view's accent follows the leading artist and is released on leaving.
+  expect(
+    document.documentElement.style.getPropertyValue('--view-accent'),
+  ).toMatch(/^var\(--identity-/);
+  cleanup();
+  expect(document.documentElement.style.getPropertyValue('--view-accent')).toBe(
+    '',
+  );
+});
+
+it('loads the hero image first and every other picture lazily, at its slot’s size', async () => {
+  mountHome();
+  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const hero = within(detail).getByAltText('ALPHA · artist portrait');
+  expect(hero).toHaveAttribute('loading', 'eager');
+  expect(hero).toHaveAttribute('fetchpriority', 'high');
+  expect(hero).toHaveAttribute('decoding', 'async');
+  expect(hero).toHaveAttribute('srcset', spotifySrcSet(portrait));
+  // An eager image cannot measure its slot, so it lists its widths itself.
+  expect(hero.getAttribute('sizes')).toMatch(/^\(max-width: 750px\) 100vw, /);
+  expect(hero.getAttribute('sizes')).not.toMatch(/auto/);
+  const others = [...document.querySelectorAll('img')].filter(
+    (img) => img !== hero,
+  );
+  expect(others.length).toBeGreaterThan(1);
+  for (const img of others) {
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('decoding', 'async');
+    expect(img.getAttribute('sizes')).toMatch(/^auto, \d+px$/);
+    expect(img).not.toHaveAttribute('fetchpriority');
+  }
+  // The small frames of the contact sheet never ask for the hero's width.
+  const frame = screen
+    .getByRole('button', { name: /^February 2025/ })
+    .querySelector('img')!;
+  expect(frame).toHaveAttribute('sizes', 'auto, 100px');
+});
+
+it('shows the next leaders as tiles and keeps the rest and the songs reachable', async () => {
+  mountHome();
+  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const runners = within(detail).getByRole('list', {
+    name: 'Next leaders in March 2025',
+  });
+  expect(
+    within(runners)
+      .getAllByRole('button')
+      .map((tile) => tile.textContent),
+  ).toEqual([
+    'BE02BETA20.0%20 listens',
+    'GA03GAMMA12.0%12 listens',
+    'DE04DELTA9.0%9 listens',
+  ]);
+  // Ranks five and six share a rank and stay one click away.
+  const also = within(detail).getByRole('heading', {
+    name: 'Also leading',
+  }).parentElement!;
+  expect(
+    within(also).getByRole('button', { name: 'EPSILON' }),
+  ).toBeInTheDocument();
+  expect(
+    within(also).getByRole('button', { name: 'ZETA' }),
+  ).toBeInTheDocument();
+  expect(within(also).getAllByText('05')).toHaveLength(2);
+  expect(within(also).getAllByText('6 listens')).toHaveLength(2);
+  const songs = within(detail).getByRole('heading', {
+    name: 'Top songs',
+  }).parentElement!;
+  expect(
+    within(songs).getByRole('button', { name: 'Song one' }),
+  ).toBeInTheDocument();
+  expect(within(songs).getByText('Unknown artist')).toBeInTheDocument();
+  expect(within(songs).getByText('7 listens')).toBeInTheDocument();
+});
+
+it('lays the albums out as a mosaic led by the most played one', async () => {
+  mountHome();
+  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const albums = within(detail)
+    .getByRole('list', { name: 'Top albums' })
+    .querySelectorAll('li');
+  expect(albums).toHaveLength(2);
+  expect(albums[0]).toHaveClass('home-cover-lead');
+  expect(albums[0]).toHaveTextContent('No. 01 · 12 counted listens');
+  expect(
+    within(albums[0]).getByRole('button', { name: 'First LP' }),
+  ).toBeInTheDocument();
+  expect(
+    within(albums[0]).getByAltText('First LP · cover artwork'),
+  ).toHaveAttribute('sizes', 'auto, 360px');
+  expect(albums[1]).toHaveTextContent('02 · 5 listens');
+  expect(
+    within(albums[1]).getByRole('button', { name: 'Second LP' }),
+  ).toBeInTheDocument();
+  // No saved cover: the frame is still there.
+  expect(
+    within(albums[1]).getByRole('img', {
+      name: 'No saved artwork for Second LP',
+    }),
+  ).toBeInTheDocument();
+});
+
+it('says when a run at the top may be longer than the selection shows', async () => {
+  mountHome({
+    ...timeline,
+    period: { from: '2025-01-10', to: '2025-03-20' },
+    months: [month('2025-02', { partial: true }), month('2025-03')],
+  });
+  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const run = within(detail).getByText(
+    'months running at the top, counted within this selection',
+  ).parentElement!;
+  expect(run).toHaveTextContent(/selection2\+$/);
+});
+
+it('keeps a month without artist names honest', async () => {
+  mountHome({
+    ...timeline,
+    months: [
+      month('2025-03', { leaders: [], measured_events: 0, measured_ms: 0 }),
+    ],
+  });
+  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  expect(
+    within(detail).getByText('No artist names recorded in this month.'),
+  ).toBeInTheDocument();
+  expect(within(detail).queryByText(/running at the top/)).toBeNull();
+  expect(within(detail).queryByText(/%$/)).toBeNull();
+  expect(within(detail).getByText(/measured time unknown/)).toBeInTheDocument();
+  expect(
+    within(detail).getByText('Album names aren’t available for this month.'),
+  ).toBeInTheDocument();
+  expect(document.documentElement.style.getPropertyValue('--view-accent')).toBe(
+    '',
+  );
+});
+
+it('opens a clicked month at the portrait but lets arrow keys browse in place', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  mountHome();
+  const january = await screen.findByRole('button', { name: /^January 2025/ });
+  await user.click(january);
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole('region', { name: 'January 2025' }),
+  ).toHaveTextContent('50.0%');
+  await user.keyboard('{ArrowRight}');
+  expect(screen.getByRole('button', { name: /^February 2025/ })).toHaveFocus();
+  expect(
+    screen.getByRole('region', { name: 'February 2025' }),
+  ).toBeInTheDocument();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+  delete Element.prototype.scrollIntoView;
+});

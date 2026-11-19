@@ -10,7 +10,8 @@ import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { StoryArtwork } from '../listening-stories/StoryArtwork';
+import { Frame } from './Frame';
+import { PanelArt } from './PanelArt';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -69,11 +70,18 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
   const open = (kind: CatalogKind, item: OnThisDayEntry, day: string) =>
     setDetail({ kind, item: ranking(item), query: historyQuery(base, day) });
   const years = data?.years ?? [];
+  // The card's picture: the latest earlier year's top artist, else its top song.
+  const lead = years[0]?.artists[0]
+    ? ({ kind: 'artist', entity: years[0].artists[0] } as const)
+    : years[0]?.songs[0]
+      ? ({ kind: 'track', entity: years[0].songs[0] } as const)
+      : null;
   return (
     <section
       className="panel home-panel on-this-day"
       aria-labelledby={headingId}
     >
+      <PanelArt media={data?.media} kind={lead?.kind} entity={lead?.entity} />
       <header className="home-panel-head">
         <h2 id={headingId}>On this day</h2>
         <div
@@ -203,7 +211,7 @@ function Latest({ year, media, open }: YearProps) {
   const top = (kind: 'artist' | 'track', item?: OnThisDayEntry) =>
     item && (
       <li>
-        <StoryArtwork
+        <Frame
           media={media[`${kind}:${item.key}`]}
           name={item.name}
           identity={item.key}
@@ -251,7 +259,7 @@ function Year({ year, media, open }: YearProps) {
       <ol>
         {items.map((item) => (
           <li key={item.key}>
-            <StoryArtwork
+            <Frame
               className="otd-art"
               media={media[`${kind}:${item.key}`]}
               name={item.name}

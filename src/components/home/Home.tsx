@@ -17,6 +17,13 @@ import { MonthStrip } from './MonthStrip';
 import { useTimelineNames } from './timeline-names';
 import './home.css';
 
+// The latest week's favorite: its own chunk, loaded as it nears the screen.
+const WeekFavorite = lazy(() =>
+  import('./WeekFavorite').then((module) => ({
+    default: module.WeekFavorite,
+  })),
+);
+
 // On this day and Milestones: their own chunk and queries, after the timeline.
 const HomePanels = lazy(() =>
   import('./HomePanels').then((module) => ({ default: module.HomePanels })),
@@ -28,6 +35,7 @@ type Props = {
   onPlayStory: (month: string) => void;
   onOpenData?: () => void;
   onOpenChapters?: () => void;
+  onOpenWeekly?: () => void;
 };
 
 export function Home(props: Props) {
@@ -41,6 +49,7 @@ function HomeView({
   onPlayStory,
   onOpenData,
   onOpenChapters,
+  onOpenWeekly,
 }: Props) {
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
@@ -124,6 +133,16 @@ function HomeView({
             onOpenChapters={onOpenChapters}
           />
         </>
+      )}
+      {data && selected && (
+        // Space for the card is held, so nothing below moves when it arrives.
+        <Suspense fallback={<div className="home-week" />}>
+          <WeekFavorite
+            query={query}
+            timezone={timezone}
+            onOpenWeekly={onOpenWeekly}
+          />
+        </Suspense>
       )}
       {/* The panels read full history, so they show whatever the selection.
           Their space is held while their code and data arrive. */}

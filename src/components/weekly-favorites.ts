@@ -1,4 +1,7 @@
 /** Keep date-only labels independent of the browser's local timezone. */
+/** The four card inks, lavender, lime, peach and sky blue. */
+export const favoriteAccents = ['#d4bdff', '#d8f577', '#ffbd97', '#a9dce9'];
+
 export function favoriteWeekLabel(week: string) {
   const first = new Date(`${week}T12:00:00Z`);
   const last = new Date(first);

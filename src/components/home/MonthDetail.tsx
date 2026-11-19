@@ -234,7 +234,9 @@ export function MonthDetail({
                     <span className="home-rank">
                       {rank(month.leaders, item.events)}
                     </span>
-                    <span className="home-card-title">{item.name}</span>
+                    <span className="home-card-title" title={item.name}>
+                      {item.name}
+                    </span>
                     <span className="home-card-figures">
                       <span>{share(item.share)}</span>
                       <span>{listens(item.events)}</span>
@@ -270,6 +272,7 @@ export function MonthDetail({
                   <button
                     type="button"
                     className="name-button home-card-title"
+                    title={item.name}
                     onClick={() => open('album', item)}
                   >
                     {item.name}

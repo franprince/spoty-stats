@@ -2,13 +2,13 @@ import { useId, useRef, useState } from 'react';
 import { ArrowUpRight, Download, LoaderCircle, Sparkles } from 'lucide-react';
 import type { WeeklyFavorite } from '../shared/types';
 import {
+  favoriteAccents as accents,
   favoritePng,
   favoriteWeekLabel,
   posterLines,
 } from './weekly-favorites';
 import './weekly-favorites.css';
 
-const accents = ['#d4bdff', '#d8f577', '#ffbd97', '#a9dce9'];
 const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export function WeeklyFavorites({
@@ -56,7 +56,7 @@ export function WeeklyFavorites({
   );
 }
 
-function FavoriteCard({
+export function FavoriteCard({
   week,
   timezone,
   accent,

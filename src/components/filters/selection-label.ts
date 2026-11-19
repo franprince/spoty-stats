@@ -25,12 +25,42 @@ export function datedPeriod(period: Period): string | null {
  * string: "All history", "Last 6 months", "2023", "2023-01-01 – 2023-03-03".
  */
 export function selectionLabel(query: string): string {
+  const period = periodOf(query);
+  return datedPeriod(period) ?? labels[period.range];
+}
+
+function periodOf(query: string): Period {
   const params = new URLSearchParams(query);
   const range = params.get('range') ?? 'all';
-  const period: Period = {
+  return {
     range: Object.hasOwn(labels, range) ? (range as Filters['range']) : 'all',
     from: params.get('from') ?? '',
     to: params.get('to') ?? '',
   };
-  return datedPeriod(period) ?? labels[period.range];
+}
+
+/** Whether the selection is the whole history (range "all" or none given). */
+export function isAllHistory(query: string): boolean {
+  return periodOf(query).range === 'all';
+}
+
+const phrases: Partial<Record<Filters['range'], string>> = {
+  all: 'your whole history',
+  '12m': 'the last 12 months',
+  '6m': 'the last 6 months',
+  '28d': 'the last 28 days',
+};
+
+/**
+ * The selection as it reads in the middle of a sentence: "your whole history",
+ * "the last 12 months", "2023". Sentences that start with it capitalize it.
+ */
+export function selectionPhrase(query: string): string {
+  const period = periodOf(query);
+  const dated = datedPeriod(period);
+  if (dated !== null) return dated;
+  const phrase = phrases[period.range];
+  if (phrase) return phrase;
+  const label = labels[period.range];
+  return label.startsWith('Custom') ? label.toLowerCase() : label;
 }

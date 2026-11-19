@@ -3,7 +3,7 @@ import type { Analytics } from './explore/shared';
 import { createOnThisDay } from './on-this-day';
 import { createMilestones } from './milestones';
 
-/** Home's secondary panels. Each is its own cached calculation. */
+/** The Moments page's two calculations, On this day and Milestones. Each is its own cached calculation. */
 export function createHomePanels(
   db: Database,
   analytics: Analytics,

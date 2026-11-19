@@ -3,7 +3,11 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { selectionLabel } from '../../src/components/filters/selection-label';
+import {
+  isAllHistory,
+  selectionLabel,
+  selectionPhrase,
+} from '../../src/components/filters/selection-label';
 import { Home } from '../../src/components/home/Home';
 import { monthQuery } from '../../src/components/home/month-query';
 import { identityColor } from '../../src/components/motion/identityColor';
@@ -76,9 +80,13 @@ const timeline: HomeTimeline = {
   ],
   media: {},
 };
+const showModal = HTMLDialogElement.prototype.showModal;
+const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  HTMLDialogElement.prototype.showModal = showModal;
+  HTMLDialogElement.prototype.close = closeDialog;
 });
 function mount(
   onPlayStory = vi.fn(),
@@ -169,11 +177,23 @@ it('opens on a summary of the selection with no month selected', async () => {
   ).toBeInTheDocument();
   expect(
     within(
-      within(view).getByRole('list', { name: 'Next leaders in All history' }),
+      within(view).getByRole('list', {
+        name: 'Next leaders in your whole history',
+      }),
     ).getByRole('button', { name: /BETA/ }),
   ).toBeInTheDocument();
   expect(
     within(view).getByRole('button', { name: 'Song one' }),
+  ).toBeInTheDocument();
+  expect(
+    within(view).getByRole('heading', {
+      name: 'The records behind your whole history',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(view).getByText(
+      'Albums and songs by counted listens in your whole history.',
+    ),
   ).toBeInTheDocument();
   // Only a month has a run, a story, a card and names of its own.
   expect(screen.queryByRole('button', { name: 'Play as story' })).toBeNull();
@@ -482,4 +502,27 @@ it('names each run of months under the timeline, without text on the pictures', 
   const tile = screen.getByRole('button', { name: /^February 2025/ });
   expect(tile.querySelector('.home-tile-frame')!.textContent).toBe('GA');
   expect(tile.querySelector('.home-tile-edge')).toHaveTextContent('Feb60%');
+});
+
+it('names the selection mid-sentence', () => {
+  expect(selectionPhrase('range=all&timezone=UTC')).toBe('your whole history');
+  expect(selectionPhrase('range=12m&timezone=UTC')).toBe('the last 12 months');
+  expect(selectionPhrase('range=6m&anchor=latest')).toBe('the last 6 months');
+  expect(selectionPhrase('range=28d&anchor=today')).toBe('the last 28 days');
+  expect(
+    selectionPhrase('range=custom&from=2023-01-01&to=2023-12-31&timezone=UTC'),
+  ).toBe('2023');
+  expect(selectionPhrase('range=custom&from=2023-01-01&to=2023-03-03')).toBe(
+    '2023-01-01 – 2023-03-03',
+  );
+  expect(selectionPhrase('range=custom')).toBe('custom dates');
+});
+
+it('detects All history by the range', () => {
+  expect(isAllHistory('')).toBe(true);
+  expect(isAllHistory('range=all&timezone=UTC')).toBe(true);
+  expect(isAllHistory('range=12m')).toBe(false);
+  expect(isAllHistory('range=custom&from=2023-01-01&to=2023-12-31')).toBe(
+    false,
+  );
 });

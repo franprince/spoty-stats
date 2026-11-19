@@ -11,6 +11,7 @@ import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind, Ranking } from '../../shared/types';
 import { hours, number } from '../../api';
+import { selectionPhrase } from '../filters/selection-label';
 import { Frame } from './Frame';
 
 const EntityDetails = lazy(() =>
@@ -114,6 +115,8 @@ export function LeaderDetail({
       },
     });
   const oneMonth = noun === 'month';
+  // Mid-sentence, the selection reads "your whole history"; a month keeps its name.
+  const inName = oneMonth ? name : selectionPhrase(query);
   const [lead, ...others] = counts.leaders;
   const joint = !!lead && others[0]?.events === lead.events;
   const cover = (item: (typeof counts.albums)[number]) =>
@@ -192,7 +195,7 @@ export function LeaderDetail({
           </h3>
           <ol
             className="home-cards"
-            aria-label={`Next leaders in ${name}`}
+            aria-label={`Next leaders in ${inName}`}
             style={cardColumns(others.length)}
           >
             {others.map((item) => (
@@ -228,9 +231,9 @@ export function LeaderDetail({
           <h3>
             {oneMonth
               ? 'The records behind the month'
-              : `The records behind ${name}`}
+              : `The records behind ${inName}`}
           </h3>
-          <p>Albums and songs by counted listens in {name}.</p>
+          <p>Albums and songs by counted listens in {inName}.</p>
         </div>
         {counts.albums.length ? (
           <ol

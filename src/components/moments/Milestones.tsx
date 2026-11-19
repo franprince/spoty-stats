@@ -12,7 +12,11 @@ import type { CatalogKind } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { Frame } from '../home/Frame';
-import { selectionLabel } from '../filters/selection-label';
+import {
+  isAllHistory,
+  selectionLabel,
+  selectionPhrase,
+} from '../filters/selection-label';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -48,8 +52,9 @@ const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULE
 
 export function Milestones({ query, timezone }: PanelProps) {
   const headingId = useId();
-  const period = selectionLabel(query);
-  const wholeHistory = period === 'All history';
+  const label = selectionLabel(query);
+  const period = selectionPhrase(query);
+  const wholeHistory = isAllHistory(query);
   const [detail, setDetail] = useState<PanelDetail | null>(null);
   const milestones = useQuery({
     queryKey: ['milestones', query],
@@ -76,8 +81,7 @@ export function Milestones({ query, timezone }: PanelProps) {
       <header className="moments-panel-head">
         <h2 id={headingId}>Milestones</h2>
         <span className="moments-panel-sub">
-          {wholeHistory ? 'all history' : period} ·{' '}
-          {contentLabel(new URLSearchParams(query).get('content'))}
+          {label} · {contentLabel(new URLSearchParams(query).get('content'))}
         </span>
       </header>
       <QueryFeedback query={milestones} label="Counting your milestones…" />

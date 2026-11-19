@@ -153,13 +153,13 @@ it('sends the whole selection and names it in the heading line', async () => {
     'November 18 · today · Last 12 months · Music',
   );
   expect(region).toHaveTextContent(
-    'Earlier years only, within Last 12 months.',
+    'Earlier years only, within the last 12 months.',
   );
   cleanup();
   mount(() => undefined, 'range=all&content=music&timezone=UTC');
   const all = await onThisDay();
   await within(all).findByRole('article', { name: '2025' });
-  expect(all).toHaveTextContent('November 18 · today · all history · Music');
+  expect(all).toHaveTextContent('November 18 · today · All history · Music');
   expect(all).toHaveTextContent(
     'Earlier years only, from your full recorded history.',
   );
@@ -262,7 +262,7 @@ it('says when there are no records rather than that nothing was played', async (
   );
   expect(
     await within(await onThisDay()).findByText(
-      'No records on November 18 within Last 12 months.',
+      'No records on November 18 within the last 12 months.',
     ),
   ).toBeInTheDocument();
   cleanup();
@@ -275,7 +275,7 @@ it('says when there are no records rather than that nothing was played', async (
   );
   expect(
     await within(await onThisDay()).findByText(
-      'Within 2026 there are no earlier years to look back on yet.',
+      'Within 2026 there are no earlier years to look back on.',
     ),
   ).toBeInTheDocument();
 });
@@ -422,4 +422,42 @@ it('contains an answer it cannot read or render', async () => {
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('On this day couldn’t be shown.');
   expect(alert).toHaveTextContent('The rest of the page is unaffected.');
+});
+
+it('shows a failed section again when the selection changes', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/on-this-day')
+        ? response(
+            url.includes('range=12m')
+              ? panel({ years: [year(2025)] })
+              : panel({ years: [null as unknown as OnThisDayYear] }),
+          )
+        : homeReply(url, { onThisDay: panel() }),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const tree = (query: string) => (
+    <QueryClientProvider client={client}>
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        onSection={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(tree('range=28d&content=music&timezone=UTC'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'On this day couldn’t be shown.',
+  );
+  rerender(tree('range=12m&content=music&timezone=UTC'));
+  expect(
+    await screen.findByRole('article', { name: '2025' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

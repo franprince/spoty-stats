@@ -11,7 +11,11 @@ import type { CatalogKind } from '../../shared/types';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { Frame } from '../home/Frame';
-import { selectionLabel } from '../filters/selection-label';
+import {
+  isAllHistory,
+  selectionLabel,
+  selectionPhrase,
+} from '../filters/selection-label';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -36,8 +40,9 @@ const load = (params: string) => async () => {
 
 export function OnThisDay({ query, timezone }: PanelProps) {
   const headingId = useId();
-  const period = selectionLabel(query);
-  const wholeHistory = period === 'All history';
+  const label = selectionLabel(query);
+  const period = selectionPhrase(query);
+  const wholeHistory = isAllHistory(query);
   // A month-and-day other than today's, or null for today.
   const [picked, setPicked] = useState<string | null>(null);
   const [detail, setDetail] = useState<PanelDetail | null>(null);
@@ -111,8 +116,7 @@ export function OnThisDay({ query, timezone }: PanelProps) {
             {!monthDay && ' · today'} ·{' '}
           </>
         )}
-        {wholeHistory ? 'all history' : period} ·{' '}
-        {contentLabel(new URLSearchParams(query).get('content'))}
+        {label} · {contentLabel(new URLSearchParams(query).get('content'))}
       </p>
       <QueryFeedback query={shown} label="Looking up this date…" />
       {data && !years.length && (
@@ -146,7 +150,7 @@ export function OnThisDay({ query, timezone }: PanelProps) {
   );
 }
 
-/** `period` is the selection's name, or null for All history. */
+/** `period` is the selection as a mid-sentence phrase, or null for All history. */
 function Empty({
   data,
   period,
@@ -175,7 +179,7 @@ function Empty({
       ) : first >= year ? (
         <p>
           {period
-            ? `Within ${period} there are no earlier years to look back on yet.`
+            ? `Within ${period} there are no earlier years to look back on.`
             : `Your recorded history starts in ${first}, so there are no earlier years to look back on yet.`}
         </p>
       ) : (

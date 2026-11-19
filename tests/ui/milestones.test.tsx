@@ -76,9 +76,9 @@ const panel = (extra: Partial<Milestones> = {}): Milestones => ({
 });
 const many = (count: number): Milestone[] =>
   Array.from({ length: count }, (_, i) => ({
-    id: 'song:100:track' + i,
+    id: 'song:250:track' + i,
     kind: 'song',
-    threshold: 100,
+    threshold: 250,
     day: '2024-01-01',
     track: { key: 'track' + i, name: 'Song ' + i, artist: 'Alpha' },
   }));
@@ -95,7 +95,7 @@ afterEach(() => {
 });
 function mount(
   reply: Reply = () => undefined,
-  query = 'range=28d&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
+  query = 'range=all&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
 ) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -141,7 +141,7 @@ it('lists every reached milestone newest first as facts about the recorded archi
   expect(
     await within(region).findByText(/26,250 counted listens recorded/),
   ).toBeInTheDocument();
-  expect(within(region).getByText('all history · Music')).toBeInTheDocument();
+  expect(within(region).getByText('All history · Music')).toBeInTheDocument();
   expect(region).not.toHaveTextContent(/Counted within/);
   expect(within(region).getByText(/1,234.5 measured hours/)).toBeVisible();
   // What comes next, as a figure and a bar.
@@ -223,7 +223,7 @@ it('lists every milestone and says when older song milestones are not kept', asy
   expect(within(year).getAllByRole('listitem')).toHaveLength(14);
   expect(
     within(year).getByRole('heading', {
-      name: '100 counted listens · 14 songs',
+      name: '250 counted listens · 14 songs',
     }),
   ).toBeInTheDocument();
   expect(region).not.toHaveTextContent(/Showing the latest/);
@@ -268,7 +268,10 @@ it('fills each Next bar from the previous mark', async () => {
 });
 
 it('says Next and Coming up count the whole history when the answer has none', async () => {
-  const calls = mount(only(panel({ next: null, upcoming: [] })));
+  const calls = mount(
+    only(panel({ next: null, upcoming: [] })),
+    'range=28d&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
+  );
   const region = await milestones();
   expect(
     await within(region).findByText(
@@ -318,7 +321,7 @@ it('names the selection when it reached no milestones', async () => {
   const region = await milestones();
   expect(
     await within(region).findByText(
-      'No milestones reached within Last 28 days.',
+      'No milestones reached within the last 28 days.',
     ),
   ).toBeInTheDocument();
 });
@@ -355,7 +358,7 @@ it('explains empty states and never reports unknown measured time as zero', asyn
     ),
   ).toBeInTheDocument();
   expect(
-    within(podcasts).getByText('all history · Podcasts'),
+    within(podcasts).getByText('All history · Podcasts'),
   ).toBeInTheDocument();
 });
 

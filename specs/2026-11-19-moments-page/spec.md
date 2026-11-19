@@ -114,7 +114,12 @@ export interface HomeSummary {
   artist". Selection labels in sentences and headings are "All history",
   "Last 12 months", "Last 6 months", "Last 28 days", a calendar year, or the
   custom range, sharing the year and custom-range logic of `periodSummary` in
-  `src/components/filters/PeriodControl.tsx`. The Period control's own button
+  `src/components/filters/PeriodControl.tsx`. In the middle of a sentence the
+  selection reads as a phrase ("your whole history", "the last 12 months",
+  "the last 6 months", "the last 28 days", "2023", or the custom range), for
+  example "The records behind your whole history" and "Counted within the last
+  12 months: totals start on …"; labels stay for the eyebrow, "Back to …" and
+  heading lines. The Period control's own button
   keeps its shorter wording ("6 months", "28 days"), because "Back to 6
   months" or "within 28 days" reads badly (changed during planning).
 - Figures: the leader's share and "N of M" listens.
@@ -182,8 +187,8 @@ selection" while the summary is open and keeps today's wording for a month.
   day's year" rule still applies on top).
 - `first_day` is the first counted local day in the selection.
 - When a period is picked and the date has no records, the empty message names
-  the selection, for example "No records on November 19 within Last 12
-  months."
+  the selection, for example "No records on November 19 within the last
+  12 months."
 - The default day stays today and day stepping is unchanged; neither is
   clamped to the selection (author's call). With a past calendar year picked,
   the page shows that date in that year. With the current year picked there

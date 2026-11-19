@@ -60,8 +60,8 @@ export function Moments({
         onSelect={onSection}
       />
       <div className="moments-body">
-        {/* Keyed so a failed section resets when the other one is chosen. */}
-        <SectionBoundary key={current.id} name={current.label}>
+        {/* Keyed so a failed section resets when another section or selection is chosen. */}
+        <SectionBoundary key={`${current.id}:${query}`} name={current.label}>
           {current.id === 'milestones' ? (
             <Milestones {...props} />
           ) : (

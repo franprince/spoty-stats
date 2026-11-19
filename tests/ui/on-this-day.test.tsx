@@ -189,6 +189,54 @@ it('keeps long histories compact until every year is asked for', async () => {
   ).toHaveAttribute('aria-expanded', 'false');
 });
 
+it('gives each opened year its own picture in place of the card picture', async () => {
+  const user = userEvent.setup();
+  const portrait = 'https://i.scdn.co/image/ab6761610000e5eb' + '1'.repeat(24);
+  mount((url) =>
+    url.startsWith('/api/on-this-day')
+      ? response(
+          panel({
+            years: [
+              year(2025),
+              year(2024, {
+                artists: [],
+                songs: [{ ...year(2024).songs[0], name: 'Lone song' }],
+              }),
+            ],
+            media: {
+              'artist:alpha': {
+                image: portrait,
+                kind: 'artist',
+                name: 'Alpha',
+                artwork_kind: 'artist',
+              },
+            },
+          }),
+        )
+      : undefined,
+  );
+  const region = await onThisDay();
+  await within(region).findByRole('article', { name: '2025' });
+  expect(region).not.toHaveClass('is-open');
+  await user.click(
+    within(region).getByRole('button', { name: 'Show all 2 years' }),
+  );
+  expect(region).toHaveClass('is-open');
+  const pictureOf = (y: string) =>
+    within(region)
+      .getByRole('article', { name: y })
+      .querySelector(':scope > .otd-year-art');
+  // A year's top artist pictures it, else its top song, with initials when
+  // nothing is saved. The picture repeats the list's lead, so it is hidden
+  // from assistive technology.
+  const first = pictureOf('2025');
+  expect(first).toHaveAttribute('aria-hidden', 'true');
+  expect(first?.querySelector('img')).toHaveAttribute('src', portrait);
+  const second = pictureOf('2024');
+  expect(second).toHaveAttribute('aria-hidden', 'true');
+  expect(second).toHaveTextContent('LO');
+});
+
 it('says when there are no records rather than that nothing was played', async () => {
   mount((url) =>
     url.startsWith('/api/on-this-day')

@@ -541,3 +541,24 @@ html .login > .brand-mark {
     white-space: normal;
   }
 }
+
+/* Buttons that are pictures, bars or cards keep their edges; only buttons that
+   read as a control are pills. */
+html
+  :is(.main, .entity-dialog)
+  :is(
+    .portrait-image,
+    .sleeve-cover,
+    .rhythm-bars button,
+    .shift-column,
+    .month-cover-layer,
+    .month-portrait,
+    .month-album-shelf button,
+    .favorites-racer,
+    .genre-art-cards > button,
+    .turning-art-cards > button,
+    .story-checkpoints button,
+    .explore-track-card
+  ) {
+  border-radius: 0;
+}

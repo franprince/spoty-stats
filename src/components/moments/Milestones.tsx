@@ -12,14 +12,13 @@ import type { CatalogKind } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { Frame } from '../home/Frame';
-import { PanelArt } from './PanelArt';
+import { selectionLabel } from '../filters/selection-label';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
   dayName,
   historyQuery,
   measuredTime,
-  panelQuery,
   ranking,
   type PanelDetail,
   type PanelProps,
@@ -47,90 +46,58 @@ const until = (days: number) =>
   days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
 
-export function Milestones({ query, timezone, ready }: PanelProps) {
+export function Milestones({ query, timezone }: PanelProps) {
   const headingId = useId();
-  const base = panelQuery(query);
-  const [expanded, setExpanded] = useState(false);
+  const period = selectionLabel(query);
+  const wholeHistory = period === 'All history';
   const [detail, setDetail] = useState<PanelDetail | null>(null);
   const milestones = useQuery({
-    queryKey: ['milestones', base],
-    queryFn: load(base),
-    enabled: ready,
+    queryKey: ['milestones', query],
+    queryFn: load(query),
   });
   const data = milestones.data;
   const open: Open = (kind, entity) =>
-    setDetail({ kind, item: ranking(entity), query: historyQuery(base) });
+    setDetail({ kind, item: ranking(entity), query: historyQuery(query) });
   const reached = data?.reached ?? [];
-  const empty = data?.events
-    ? 'No milestones recorded yet.'
-    : 'Nothing is recorded for this content yet.';
+  const inPeriod = wholeHistory ? '' : ` within ${period}`;
+  const empty = !data?.events
+    ? `Nothing is recorded for this content${wholeHistory ? ' yet' : inPeriod}.`
+    : wholeHistory
+      ? 'No milestones recorded yet.'
+      : `No milestones reached${inPeriod}.`;
   const next = data?.next ?? null;
-  const nextListens =
-    next &&
-    `${number(next.listens.threshold)} counted listens (${number(next.listens.remaining)} to go)`;
   const songs = reached.filter((item) => item.kind === 'song').length;
   const songsCapped = !!data && songs < data.total;
-  // The card's picture: the newest milestone that belongs to an artist or song.
-  const pictured = reached.find((item) => item.artist || item.track);
   return (
     <section
-      className={`panel home-panel milestones${expanded ? ' is-open' : ''}`}
+      className="panel moments-panel milestones"
       aria-labelledby={headingId}
     >
-      <PanelArt
-        media={data?.media}
-        kind={pictured?.artist ? 'artist' : 'track'}
-        entity={pictured?.artist ?? pictured?.track}
-      />
-      <header className="home-panel-head">
+      <header className="moments-panel-head">
         <h2 id={headingId}>Milestones</h2>
-        <span className="home-panel-sub">
-          all history · {contentLabel(new URLSearchParams(base).get('content'))}
+        <span className="moments-panel-sub">
+          {wholeHistory ? 'all history' : period} ·{' '}
+          {contentLabel(new URLSearchParams(query).get('content'))}
         </span>
       </header>
       <QueryFeedback query={milestones} label="Counting your milestones…" />
-      {data && !expanded && (
+      {data && (
         <>
-          {reached.length ? (
-            <ol className="ms-list ms-short">
-              {reached.slice(0, RULES.shown).map((item) => (
-                <Reached
-                  key={item.id}
-                  item={item}
-                  media={data.media}
-                  open={open}
-                  short
-                />
-              ))}
-            </ol>
-          ) : (
-            <p>{empty}</p>
-          )}
-          {data.upcoming[0] && (
-            <ul className="ms-list ms-short" aria-label="Coming up">
-              <Upcoming
-                item={data.upcoming[0]}
-                media={data.media}
-                open={open}
-                short
-              />
-            </ul>
-          )}
-          {nextListens && (
-            <p className="home-panel-note">Next: {nextListens}</p>
-          )}
-        </>
-      )}
-      {data && expanded && (
-        <>
-          <p className="home-panel-lead">
-            {number(data.events)} counted listens recorded
+          <p className="moments-panel-lead">
+            {number(data.events)} counted listens{' '}
+            {wholeHistory ? 'recorded' : `in ${period}`}
             <span>
               {' '}
               · {measuredTime(data.measured_ms, data.measured_events)}
             </span>
           </p>
-          {next && (
+          {!wholeHistory && data.first_day && (
+            <p className="moments-panel-note">
+              Counted within {period}: totals start on {dayName(data.first_day)}
+              .
+            </p>
+          )}
+          {next ? (
             <div className="ms-group">
               <h3>Next</h3>
               <ul className="ms-meters" aria-label="Next">
@@ -156,33 +123,40 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
                 )}
               </ul>
             </div>
+          ) : (
+            <p className="moments-panel-note">
+              Coming up and Next count your whole history. Choose All history to
+              see them.
+            </p>
           )}
-          <div className="ms-group">
-            <h3>Coming up</h3>
-            {data.upcoming.length ? (
-              <>
-                <ul className="ms-list" aria-label="Coming up">
-                  {data.upcoming.map((item) => (
-                    <Upcoming
-                      key={item.key}
-                      item={item}
-                      media={data.media}
-                      open={open}
-                    />
-                  ))}
-                </ul>
-                <p className="home-panel-note">
-                  Anniversaries in the next {RULES.anniversaryDays} days among{' '}
-                  {pool}.
+          {next && (
+            <div className="ms-group">
+              <h3>Coming up</h3>
+              {data.upcoming.length ? (
+                <>
+                  <ul className="ms-list" aria-label="Coming up">
+                    {data.upcoming.map((item) => (
+                      <Upcoming
+                        key={item.key}
+                        item={item}
+                        media={data.media}
+                        open={open}
+                      />
+                    ))}
+                  </ul>
+                  <p className="moments-panel-note">
+                    Anniversaries in the next {RULES.anniversaryDays} days among{' '}
+                    {pool}.
+                  </p>
+                </>
+              ) : (
+                <p className="moments-panel-note">
+                  No anniversaries of a first recorded listen in the next{' '}
+                  {RULES.anniversaryDays} days among {pool}.
                 </p>
-              </>
-            ) : (
-              <p className="home-panel-note">
-                No anniversaries of a first recorded listen in the next{' '}
-                {RULES.anniversaryDays} days among {pool}.
-              </p>
-            )}
-          </div>
+              )}
+            </div>
+          )}
           <div className="ms-group">
             <h3>Reached</h3>
             {reached.length ? (
@@ -202,33 +176,17 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
               <p>{empty}</p>
             )}
             {songsCapped && (
-              <p className="home-panel-note">
+              <p className="moments-panel-note">
                 Showing the latest {number(songs)} of {number(data.total)} song
                 milestones.
               </p>
             )}
-            <p className="home-panel-note">
+            <p className="moments-panel-note">
               Recorded archive only: dates can move if older history is
               imported.
             </p>
           </div>
         </>
-      )}
-      {data && (
-        <button
-          type="button"
-          className="home-panel-more"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded
-            ? 'Show less'
-            : reached.length <= RULES.shown
-              ? 'Show details'
-              : songsCapped
-                ? `Show the latest ${reached.length} milestones`
-                : `Show all ${reached.length} milestones`}
-        </button>
       )}
       <PanelDetails
         detail={detail}
@@ -245,28 +203,13 @@ function Row({
   note,
   day,
   when,
-  short,
 }: {
   art: ReactNode;
   title: ReactNode;
   note: ReactNode;
   day: string;
   when: string;
-  short?: boolean;
 }) {
-  // The short form keeps the date beside the fact, so a row is two lines.
-  if (short)
-    return (
-      <li>
-        {art}
-        <div>
-          <span className="ms-title">{title}</span>
-          <small>
-            {note} · <time dateTime={day}>{when}</time>
-          </small>
-        </div>
-      </li>
-    );
   return (
     <li>
       {art}
@@ -307,20 +250,14 @@ function Reached({
   item,
   media,
   open,
-  short,
 }: {
   item: Milestone;
   media: Record<string, StoryMedia>;
   open: Open;
-  short?: boolean;
 }) {
   const count = number(item.threshold);
-  // Opened, rows sit under their year, so the date drops the year.
-  const shared = {
-    day: item.day,
-    when: short ? dayName(item.day) : monthDay(item.day),
-    short,
-  };
+  // Rows sit under their year, so the date drops the year.
+  const shared = { day: item.day, when: monthDay(item.day) };
   const crossed = `${count} counted listens`;
   if (item.kind === 'artist' && item.artist)
     return (
@@ -337,11 +274,7 @@ function Reached({
         {...shared}
         art={artwork(media, 'track', item.track)}
         title={name(open, 'track', item.track)}
-        note={
-          short
-            ? crossed
-            : `${crossed} · ${item.track.artist || 'Unknown artist'}`
-        }
+        note={`${crossed} · ${item.track.artist || 'Unknown artist'}`}
       />
     );
   if (item.kind === 'listens' && item.track)
@@ -353,7 +286,7 @@ function Reached({
         note={
           <>
             {name(open, 'track', item.track)}
-            {!short && ` · ${item.track.artist || 'Unknown artist'}`}
+            {` · ${item.track.artist || 'Unknown artist'}`}
           </>
         }
       />
@@ -367,7 +300,7 @@ function Reached({
         </span>
       }
       title={`${count} measured hours`}
-      note={short ? 'Measured time only' : 'Measured listening time only'}
+      note="Measured listening time only"
     />
   );
 }
@@ -376,26 +309,19 @@ function Upcoming({
   item,
   media,
   open,
-  short,
 }: {
   item: Anniversary;
   media: Record<string, StoryMedia>;
   open: Open;
-  short?: boolean;
 }) {
   const years = `${item.years} ${item.years === 1 ? 'year' : 'years'}`;
   return (
     <Row
-      short={short}
       day={item.day}
       when={until(item.days_until)}
       art={artwork(media, 'artist', item)}
       title={name(open, 'artist', item)}
-      note={
-        short
-          ? `${years} since first recorded listen`
-          : `${years} since your first recorded listen on ${dayName(item.first_day)}`
-      }
+      note={`${years} since your first recorded listen on ${dayName(item.first_day)}`}
     />
   );
 }

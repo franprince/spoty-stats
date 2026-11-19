@@ -11,7 +11,7 @@ import type { CatalogKind } from '../../shared/types';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { Frame } from '../home/Frame';
-import { PanelArt } from './PanelArt';
+import { selectionLabel } from '../filters/selection-label';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -20,7 +20,6 @@ import {
   listens,
   measuredTime,
   monthDayName,
-  panelQuery,
   ranking,
   shiftMonthDay,
   weekday,
@@ -35,29 +34,28 @@ const load = (params: string) => async () => {
   return body;
 };
 
-export function OnThisDay({ query, timezone, ready }: PanelProps) {
+export function OnThisDay({ query, timezone }: PanelProps) {
   const headingId = useId();
-  const base = panelQuery(query);
+  const period = selectionLabel(query);
+  const wholeHistory = period === 'All history';
   // A month-and-day other than today's, or null for today.
   const [picked, setPicked] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<PanelDetail | null>(null);
   const today = useQuery({
-    queryKey: ['on-this-day', base],
-    queryFn: load(base),
-    enabled: ready,
+    queryKey: ['on-this-day', query],
+    queryFn: load(query),
   });
   const todayDay = today.data?.day;
   const monthDay =
     picked && todayDay && picked !== todayDay.slice(5) ? picked : null;
   const params =
     monthDay && todayDay
-      ? `${base}&day=${dayIn(Number(todayDay.slice(0, 4)), monthDay)}`
-      : base;
+      ? `${query}&day=${dayIn(Number(todayDay.slice(0, 4)), monthDay)}`
+      : query;
   const other = useQuery({
     queryKey: ['on-this-day', params],
     queryFn: load(params),
-    enabled: ready && !!monthDay,
+    enabled: !!monthDay,
   });
   const shown = monthDay ? other : today;
   const data = shown.data;
@@ -65,27 +63,19 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
   const step = (amount: number) => {
     if (!current) return;
     setPicked(shiftMonthDay(current, amount));
-    setExpanded(false);
   };
   const open = (kind: CatalogKind, item: OnThisDayEntry, day: string) =>
-    setDetail({ kind, item: ranking(item), query: historyQuery(base, day) });
+    setDetail({ kind, item: ranking(item), query: historyQuery(query, day) });
   const years = data?.years ?? [];
-  // The card's picture: the latest earlier year's top artist, else its top song.
-  const lead = years[0]?.artists[0]
-    ? ({ kind: 'artist', entity: years[0].artists[0] } as const)
-    : years[0]?.songs[0]
-      ? ({ kind: 'track', entity: years[0].songs[0] } as const)
-      : null;
   return (
     <section
-      className={`panel home-panel on-this-day${expanded ? ' is-open' : ''}`}
+      className="panel moments-panel on-this-day"
       aria-labelledby={headingId}
     >
-      <PanelArt media={data?.media} kind={lead?.kind} entity={lead?.entity} />
-      <header className="home-panel-head">
+      <header className="moments-panel-head">
         <h2 id={headingId}>On this day</h2>
         <div
-          className="home-panel-steps"
+          className="moments-panel-steps"
           role="group"
           aria-label="Choose a day"
         >
@@ -100,10 +90,7 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
           <button
             type="button"
             disabled={!monthDay}
-            onClick={() => {
-              setPicked(null);
-              setExpanded(false);
-            }}
+            onClick={() => setPicked(null)}
           >
             Today
           </button>
@@ -117,50 +104,37 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
           </button>
         </div>
       </header>
-      <p className="home-panel-sub">
+      <p className="moments-panel-sub">
         {current && (
           <>
             <strong>{monthDayName(current)}</strong>
             {!monthDay && ' · today'} ·{' '}
           </>
         )}
-        all history · {contentLabel(new URLSearchParams(base).get('content'))}
+        {wholeHistory ? 'all history' : period} ·{' '}
+        {contentLabel(new URLSearchParams(query).get('content'))}
       </p>
       <QueryFeedback query={shown} label="Looking up this date…" />
-      {data && !years.length && <Empty data={data} />}
+      {data && !years.length && (
+        <Empty data={data} period={wholeHistory ? null : period} />
+      )}
       {data && !!years.length && (
         <>
-          {expanded ? (
-            <>
-              <ol className="otd-years">
-                {years.map((year) => (
-                  <li key={year.day}>
-                    <Year year={year} media={data.media} open={open} />
-                  </li>
-                ))}
-              </ol>
-              <p className="home-panel-note">
-                Earlier years only, from your full recorded history: the Period
-                and minimum-duration filters don’t apply. A year without records
-                on this date isn’t listed, which isn’t proof that nothing was
-                played.
-              </p>
-            </>
-          ) : (
-            <Latest year={years[0]} media={data.media} open={open} />
-          )}
-          <button
-            type="button"
-            className="home-panel-more"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded
-              ? 'Show less'
-              : years.length > 1
-                ? `Show all ${years.length} years`
-                : `Show more from ${years[0].year}`}
-          </button>
+          <ol className="otd-years">
+            {years.map((year) => (
+              <li key={year.day}>
+                <Year year={year} media={data.media} open={open} />
+              </li>
+            ))}
+          </ol>
+          <p className="moments-panel-note">
+            Earlier years only,{' '}
+            {wholeHistory
+              ? 'from your full recorded history.'
+              : `within ${period}.`}{' '}
+            A year without records on this date isn’t listed, which isn’t proof
+            that nothing was played.
+          </p>
         </>
       )}
       <PanelDetails
@@ -172,27 +146,46 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
   );
 }
 
-function Empty({ data }: { data: OnThisDayResult }) {
+/** `period` is the selection's name, or null for All history. */
+function Empty({
+  data,
+  period,
+}: {
+  data: OnThisDayResult;
+  period: string | null;
+}) {
   const year = Number(data.day.slice(0, 4));
   const first = data.first_day ? Number(data.first_day.slice(0, 4)) : null;
+  const note = (
+    <p className="moments-panel-note">
+      {data.day.endsWith('02-29')
+        ? '29 February only occurs in leap years. '
+        : ''}
+      A date without records isn’t proof that nothing was played.
+    </p>
+  );
   return (
-    <div className="home-panel-empty">
+    <div className="moments-panel-empty">
       {first === null ? (
-        <p>Nothing is recorded for this content yet.</p>
+        <p>
+          {period
+            ? `Nothing is recorded for this content within ${period}.`
+            : 'Nothing is recorded for this content yet.'}
+        </p>
       ) : first >= year ? (
         <p>
-          Your recorded history starts in {first}, so there are no earlier years
-          to look back on yet.
+          {period
+            ? `Within ${period} there are no earlier years to look back on yet.`
+            : `Your recorded history starts in ${first}, so there are no earlier years to look back on yet.`}
         </p>
       ) : (
         <>
-          <p>No records on this date in earlier years.</p>
-          <p className="home-panel-note">
-            {data.day.endsWith('02-29')
-              ? '29 February only occurs in leap years. '
-              : ''}
-            A date without records isn’t proof that nothing was played.
+          <p>
+            {period
+              ? `No records on ${monthDayName(data.day.slice(5))} within ${period}.`
+              : 'No records on this date in earlier years.'}
           </p>
+          {note}
         </>
       )}
     </div>
@@ -204,48 +197,6 @@ type YearProps = {
   media: Record<string, StoryMedia>;
   open: (kind: CatalogKind, item: OnThisDayEntry, day: string) => void;
 };
-
-/** The most recent earlier year in short: totals, the top artist and the top song. */
-function Latest({ year, media, open }: YearProps) {
-  const id = useId();
-  const top = (kind: 'artist' | 'track', item?: OnThisDayEntry) =>
-    item && (
-      <li>
-        <Frame
-          media={media[`${kind}:${item.key}`]}
-          name={item.name}
-          identity={item.key}
-        />
-        <button
-          type="button"
-          className="name-button"
-          onClick={() => open(kind, item, year.day)}
-        >
-          {item.name}
-        </button>
-        <small>{listens(item.events)}</small>
-      </li>
-    );
-  return (
-    <article className="otd-latest" aria-labelledby={id}>
-      <div className="otd-year-head">
-        <h3 id={id}>{year.year}</h3>
-        <p>
-          {listens(year.events)} counted ·{' '}
-          {measuredTime(year.measured_ms, year.measured_events)}
-        </p>
-      </div>
-      {year.artists.length || year.songs.length ? (
-        <ul className="otd-tops">
-          {top('artist', year.artists[0])}
-          {top('track', year.songs[0])}
-        </ul>
-      ) : (
-        <p className="home-panel-note">No artist names recorded.</p>
-      )}
-    </article>
-  );
-}
 
 function Year({ year, media, open }: YearProps) {
   const id = useId();
@@ -320,7 +271,7 @@ function Year({ year, media, open }: YearProps) {
           {year.artists.length ? (
             list('artist', 'Top artists', year.artists)
           ) : (
-            <p className="home-panel-note">No artist names recorded.</p>
+            <p className="moments-panel-note">No artist names recorded.</p>
           )}
           {!!year.songs.length && list('track', 'Top songs', year.songs)}
         </div>

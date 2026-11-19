@@ -12,8 +12,7 @@ export const MILESTONE_RULES = {
   /** Counted listens of one song or one artist entry. */
   song: [250, 500, 1000],
   artist: [1000, 5000, 10000],
-  /** Reached milestones shown before the disclosure; song milestones kept in the answer. */
-  shown: 4,
+  /** Song milestones kept in the answer; every other kind is always kept. */
   kept: 100,
   /** Anniversaries: the most-recorded artists considered, and the look-ahead. */
   anniversaryArtists: 50,

@@ -20,7 +20,7 @@ class SectionBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <section className="panel home-panel" aria-label={this.props.name}>
+      <section className="panel moments-panel" aria-label={this.props.name}>
         <div className="query-error error" role="alert">
           <div>
             <strong>{this.props.name} couldn’t be shown.</strong>
@@ -50,7 +50,7 @@ export function Moments({
   onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
-  const props = { query, timezone, ready: true };
+  const props = { query, timezone };
   return (
     <div className="moments">
       <SectionTabs

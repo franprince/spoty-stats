@@ -1,42 +1,22 @@
-/* Moments: one image card from the archive per section. Opening it grows the
-   card and its picture stays near its closed size, never a sliver. */
+/* Moments: one section at a time, each listing everything it found. */
 .moments-body {
   display: grid;
   align-items: start;
   min-width: 0;
 }
-.moments-body > .home-panel {
+.moments-body > .moments-panel {
   position: relative;
   display: grid;
   align-content: start;
   gap: 8px;
   min-width: 0;
-  /* Roughly the closed height, held from the first paint. */
-  min-height: 300px;
   margin: 0;
-  padding: 20px 24px 20px calc(38% + 24px);
+  padding: 20px 24px;
   border: 0;
   border-radius: 0;
   background: var(--surface);
 }
-.home-panel-art {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 38%;
-  height: 100%;
-  max-height: 460px;
-  background: var(--surface-soft);
-}
-.home-panel-art > .frame {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-}
-.home-panel-art > .frame > img {
-  object-position: 50% 30%;
-}
-.home-panel-head {
+.moments-panel-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -44,111 +24,82 @@
   gap: 4px 8px;
   min-height: 32px;
 }
-.home-panel-head h2 {
+.moments-panel-head h2 {
   margin: 0;
   font-size: 26px;
   letter-spacing: -0.03em;
   line-height: 1.05;
 }
-.home-panel p {
+.moments-panel p {
   margin: 0;
   line-height: 1.45;
 }
-.home-panel-sub,
-.home-panel-note {
+.moments-panel-sub,
+.moments-panel-note {
   color: var(--muted);
   font-size: 13px;
 }
-.home-panel-sub {
+.moments-panel-sub {
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.home-panel-sub strong {
+.moments-panel-sub strong {
   color: var(--text);
   font-weight: 400;
 }
-.home-panel-lead {
+.moments-panel-lead {
   font-size: 14px;
   font-weight: 600;
 }
-.home-panel-lead span,
-.home-panel small {
+.moments-panel-lead span,
+.moments-panel small {
   color: var(--muted);
   font-weight: 400;
 }
-.home-panel-steps {
+.moments-panel-steps {
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
 }
-.home-panel-steps button {
+.moments-panel-steps button {
   min-width: 32px;
   min-height: 32px;
   padding: 4px 10px;
   background: transparent;
   font-size: 12px;
 }
-.home-panel-empty {
+.moments-panel-empty {
   display: grid;
   gap: 4px;
 }
-.home-panel-more {
-  justify-self: start;
-  min-height: 32px;
-  padding: 4px 14px;
-  background: transparent;
-  font-size: 12px;
-}
 /* The shared loading label is enough inside a short card. */
-.home-panel .analytics-loading,
-.home-panel .analytics-loading > p,
-.home-panel .query-update,
-.home-panel .query-error {
+.moments-panel .analytics-loading,
+.moments-panel .analytics-loading > p,
+.moments-panel .query-update,
+.moments-panel .query-error {
   margin: 0;
 }
-.home-panel .analytics-skeleton {
+.moments-panel .analytics-skeleton {
   display: none;
 }
-.home-panel .query-error {
+.moments-panel .query-error {
   flex-wrap: wrap;
 }
-.home-panel ol,
-.home-panel ul {
+.moments-panel ol,
+.moments-panel ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.home-panel .name-button {
+.moments-panel .name-button {
   min-height: 0;
   overflow-wrap: anywhere;
   text-align: left;
 }
-.home-panel li > .frame {
+.moments-panel li > .frame {
   aspect-ratio: 1;
-}
-@media (max-width: 520px) {
-  /* Narrow cards: the picture becomes a band along the top. */
-  .moments-body > .home-panel {
-    padding: calc(40% + 16px) 16px 16px;
-  }
-  .home-panel-art {
-    width: 100%;
-    height: auto;
-    max-height: none;
-    aspect-ratio: 5 / 2;
-  }
-  .moments-body > .home-panel.is-open {
-    padding-top: 16px;
-    padding-left: 16px;
-  }
-}
-/* On this day, short: one year with its top artist and top song. */
-.otd-latest {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
 }
 .otd-year-head {
   display: flex;
@@ -167,38 +118,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.otd-tops {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 4px 16px;
-}
-.otd-tops li {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-}
-/* One line each: the full name is the button's label and opens its details. */
-.otd-tops .name-button,
-.ms-short .ms-title,
-.ms-short .ms-title .name-button {
-  overflow: hidden;
-  overflow-wrap: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.otd-tops .name-button {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-}
-.otd-tops small {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* On this day, expanded: every earlier year with its top three. */
+/* On this day: every earlier year with its top three. */
 .otd-years,
 .ms-years {
   display: grid;
@@ -208,15 +128,6 @@
 .ms-years > li + li {
   padding-top: 14px;
   border-top: 1px solid var(--line);
-}
-/* Opened, the card's single picture gives way to one per year beside that
-   year's listing, so every year stays in one vertical list without a long
-   empty column under a lone picture. */
-.moments-body > .home-panel.is-open {
-  padding-left: 24px;
-}
-.home-panel.is-open > .home-panel-art {
-  display: none;
 }
 .otd-year {
   display: grid;
@@ -414,32 +325,11 @@
   background: var(--surface-soft);
   color: var(--muted);
 }
-/* Short rows: a title line, then the fact and its date. */
-.ms-short {
-  gap: 10px;
-}
-.ms-short li {
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 12px;
-}
-.ms-short .ms-title {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.ms-short small {
-  font-size: 13px;
-  line-height: 1.3;
-}
-.ms-short time {
-  font-size: inherit;
-}
 @media (max-width: 370px) {
-  .ms-list:not(.ms-short) li {
+  .ms-list li {
     grid-template-columns: 28px minmax(0, 1fr);
   }
-  .ms-list:not(.ms-short) time {
+  .ms-list time {
     grid-column: 2;
     text-align: left;
   }
@@ -450,5 +340,10 @@
   .ms-year {
     grid-template-columns: 72px minmax(0, 1fr);
     gap: 12px;
+  }
+}
+@media (max-width: 520px) {
+  .moments-body > .moments-panel {
+    padding: 16px;
   }
 }

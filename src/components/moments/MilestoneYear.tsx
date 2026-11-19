@@ -1,0 +1,200 @@
+import { useId, useState } from 'react';
+import { Clock, ListMusic } from 'lucide-react';
+import { MILESTONE_RULES, type Milestone } from '../../shared/milestones';
+import type { StoryMedia } from '../../shared/listening-stories';
+import { number } from '../../api';
+import { Frame } from '../home/Frame';
+import { Badge, NameButton, type Open } from './Badge';
+import {
+  mediaKey,
+  monthDay,
+  pillText,
+  spokenAmount,
+  tierOf,
+  yearBadges,
+  yearSummary,
+} from './milestone-badges';
+
+/** One year of reached milestones: its headline badge, then the rest. */
+export function MilestoneYear({
+  year,
+  items,
+  media,
+  open,
+}: {
+  year: string;
+  items: Milestone[];
+  media: Record<string, StoryMedia>;
+  open: Open;
+}) {
+  const id = useId();
+  const listId = useId();
+  const [opened, setOpened] = useState(false);
+  const { headline, badges, songs } = yearBadges(items, media);
+  const first = number(MILESTONE_RULES.song[0]);
+  return (
+    <article className="ms-year" aria-labelledby={id}>
+      <header className="ms-year-head">
+        <h4 id={id}>{year}</h4>
+        <p>{yearSummary(items)}</p>
+      </header>
+      <div className="ms-year-body">
+        <div className="ms-headline">
+          <MilestoneBadge
+            item={headline}
+            size="large"
+            media={media}
+            open={open}
+          />
+        </div>
+        {(badges.length > 0 || songs.length > 0) && (
+          <ol className="ms-badges" aria-label={`More milestones in ${year}`}>
+            {badges.map((item) => (
+              <li key={item.id}>
+                <MilestoneBadge
+                  item={item}
+                  size="small"
+                  media={media}
+                  open={open}
+                />
+              </li>
+            ))}
+            {songs.length > 0 && (
+              <li>
+                <button
+                  type="button"
+                  className="ms-fold"
+                  aria-expanded={opened}
+                  aria-controls={listId}
+                  aria-label={`${songs.length} songs that reached ${first} counted listens`}
+                  onClick={() => setOpened(!opened)}
+                >
+                  <Badge
+                    size="small"
+                    tier="bronze"
+                    picture={
+                      <span className="ms-ring-icon">
+                        <ListMusic />
+                      </span>
+                    }
+                    pill={`${first} ×${songs.length}`}
+                    name={`${songs.length} songs`}
+                    line={`${first} counted listens each`}
+                  />
+                </button>
+              </li>
+            )}
+          </ol>
+        )}
+      </div>
+      {songs.length > 0 && (
+        <ol
+          id={listId}
+          className="ms-list ms-lines ms-song-list"
+          hidden={!opened}
+          aria-label={`Songs that reached ${first} counted listens in ${year}`}
+        >
+          {songs.map((item) =>
+            item.track ? (
+              <li key={item.id}>
+                <Frame
+                  media={media[mediaKey(item) ?? '']}
+                  name={item.track.name}
+                  identity={item.track.key}
+                  width="28px"
+                />
+                <div>
+                  <NameButton open={open} kind="track" entity={item.track} />
+                  <small>{artistOf(item.track)}</small>
+                </div>
+                <time dateTime={item.day}>{monthDay(item.day)}</time>
+              </li>
+            ) : null,
+          )}
+        </ol>
+      )}
+    </article>
+  );
+}
+
+const artistOf = (track: { artist: string }) =>
+  track.artist || 'Unknown artist';
+
+function MilestoneBadge({
+  item,
+  size,
+  media,
+  open,
+}: {
+  item: Milestone;
+  size: 'large' | 'small';
+  media: Record<string, StoryMedia>;
+  open: Open;
+}) {
+  const large = size === 'large';
+  const date = monthDay(item.day);
+  const count = number(item.threshold);
+  const key = mediaKey(item);
+  const frame = (entity: { key: string; name: string }) => (
+    <Frame
+      media={key ? media[key] : undefined}
+      name={entity.name}
+      identity={entity.key}
+      width={large ? '112px' : '56px'}
+    />
+  );
+  const shared = { size, tier: tierOf(item), pill: pillText(item) };
+  if (item.kind === 'artist' && item.artist)
+    return (
+      <Badge
+        {...shared}
+        spoken={large ? undefined : spokenAmount(item)}
+        picture={frame(item.artist)}
+        name={<NameButton open={open} kind="artist" entity={item.artist} />}
+        line={large ? `${date} · ${count} counted listens` : date}
+      />
+    );
+  if (item.kind === 'song' && item.track)
+    return (
+      <Badge
+        {...shared}
+        spoken={large ? undefined : spokenAmount(item)}
+        picture={frame(item.track)}
+        name={<NameButton open={open} kind="track" entity={item.track} />}
+        line={
+          large
+            ? `${date} · ${count} counted listens · ${artistOf(item.track)}`
+            : date
+        }
+      />
+    );
+  if (item.kind === 'listens' && item.track)
+    return (
+      <Badge
+        {...shared}
+        picture={frame(item.track)}
+        name={`${count}th counted listen`}
+        line={
+          <>
+            {`${date} · `}
+            <NameButton open={open} kind="track" entity={item.track} />
+            {large && ` · ${artistOf(item.track)}`}
+          </>
+        }
+      />
+    );
+  if (item.kind !== 'hours') return null;
+  // Measured hours: a clock stands in for a picture.
+  return (
+    <Badge
+      {...shared}
+      picture={
+        <span className="ms-ring-icon">
+          <Clock />
+        </span>
+      }
+      name={spokenAmount(item)}
+      line={date}
+    />
+  );
+}

@@ -21,7 +21,9 @@ export const yearDates = (year: number) => ({
 });
 
 /** The calendar year a custom range covers exactly, or null. */
-export function selectedYear(filters: Filters): number | null {
+export function selectedYear(
+  filters: Pick<Filters, 'range' | 'from' | 'to'>,
+): number | null {
   const match =
     filters.range === 'custom' && /^(\d{4})-01-01$/.exec(filters.from);
   return match && filters.to === `${match[1]}-12-31` ? Number(match[1]) : null;

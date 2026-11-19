@@ -381,9 +381,17 @@ function mountHome(body: HomeTimeline = timeline) {
   return onPlayStory;
 }
 
-it('opens Home on the leading artist with the month’s figures on the plate', async () => {
+/** Home opens on the selection's summary: open a month from the strip. */
+async function openMonth(name: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: new RegExp(`^${name}`) }),
+  );
+  return screen.getByRole('region', { name });
+}
+
+it('opens a month on its leading artist with the month’s figures on the plate', async () => {
   mountHome();
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   expect(
     within(detail).getByRole('heading', {
       name: 'March 2025 · Your leading artist',
@@ -424,7 +432,7 @@ it('opens Home on the leading artist with the month’s figures on the plate', a
 
 it('loads the hero image first and every other picture lazily, at its slot’s size', async () => {
   mountHome();
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   const hero = within(detail).getByAltText('ALPHA · artist portrait');
   expect(hero).toHaveAttribute('loading', 'eager');
   expect(hero).toHaveAttribute('fetchpriority', 'high');
@@ -452,7 +460,7 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
 
 it('shows every next leader as a card and keeps the songs reachable', async () => {
   mountHome();
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   const leaders = within(detail).getByRole('list', {
     name: 'Next leaders in March 2025',
   });
@@ -485,7 +493,7 @@ it('shows every next leader as a card and keeps the songs reachable', async () =
 
 it('shows the albums as equal cover cards with their figures underneath', async () => {
   mountHome();
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   const albums = within(detail)
     .getByRole('list', { name: 'Top albums' })
     .querySelectorAll('li');
@@ -519,7 +527,7 @@ it('says when a run at the top may be longer than the selection shows', async ()
     period: { from: '2025-01-10', to: '2025-03-20' },
     months: [month('2025-02', { partial: true }), month('2025-03')],
   });
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   const run = within(detail).getByText(
     'months running at the top, counted within this selection',
   ).parentElement!;
@@ -533,7 +541,7 @@ it('keeps a month without artist names honest', async () => {
       month('2025-03', { leaders: [], measured_events: 0, measured_ms: 0 }),
     ],
   });
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   expect(
     within(detail).getByText('No artist names recorded in this month.'),
   ).toBeInTheDocument();

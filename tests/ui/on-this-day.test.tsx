@@ -380,7 +380,7 @@ it('keeps the timeline when the panel fails and retries on request', async () =>
     'Analytics is busy. Retry shortly.',
   );
   expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'February 2025' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Last 28 days' })).toBeVisible();
   expect(screen.getByRole('region', { name: 'Milestones' })).toBeVisible();
   fail = false;
   await user.click(within(region).getByRole('button', { name: 'Try again' }));

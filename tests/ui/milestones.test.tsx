@@ -434,7 +434,7 @@ it('keeps the timeline and the other panel when milestones fail, and retries', a
     'Analytics is busy. Retry shortly.',
   );
   expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'February 2025' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Last 28 days' })).toBeVisible();
   expect(
     await within(
       screen.getByRole('region', { name: 'On this day' }),

@@ -9,9 +9,11 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
+import { selectionLabel } from '../filters/selection-label';
 import { identityColor } from '../motion/identityColor';
 import { QueryFeedback } from '../QueryFeedback';
 import { monthName } from './format';
+import { LeaderDetail } from './LeaderDetail';
 import { MonthDetail } from './MonthDetail';
 import { MonthStrip } from './MonthStrip';
 import { useTimelineNames } from './timeline-names';
@@ -39,7 +41,8 @@ type Props = {
 };
 
 export function Home(props: Props) {
-  // Keying on the query resets the selection to the latest month.
+  // Keyed on the query: a new selection closes any open month and opens on
+  // its summary.
   return <HomeView key={props.query} {...props} />;
 }
 
@@ -61,11 +64,13 @@ function HomeView({
   // Life chapters and era names: their own chunk and requests, after the timeline.
   const { names, loader } = useTimelineNames(!!data);
   const listened = data?.months.filter((m) => m.events > 0) ?? [];
-  const selected =
-    listened.find((m) => m.month === picked) ?? listened[listened.length - 1];
+  const shown = !!data && listened.length > 0;
+  // Until a month is picked, the view is the summary of the whole selection.
+  const selected = listened.find((m) => m.month === picked);
+  const label = selectionLabel(query);
   // The view's one accent is its leading artist's colour; the top bar's
   // marker follows it for as long as Home is shown.
-  const leader = selected?.leaders[0]?.key;
+  const leader = shown ? (selected ?? data.summary).leaders[0]?.key : undefined;
   const accent = leader ? identityColor(leader) : undefined;
   useLayoutEffect(() => {
     if (!accent) return;
@@ -112,29 +117,42 @@ function HomeView({
         </div>
       )}
       {loader}
-      {data && selected && (
-        <>
-          {data.truncated && (
-            <p className="home-notice" role="note">
-              Showing the latest 240 months.
-            </p>
-          )}
-          <MonthDetail
-            key={selected.month}
-            month={selected}
-            months={data.months}
-            bounded={data.truncated || !!data.period.from}
+      {shown &&
+        (selected ? (
+          <>
+            {/* The window limits the timeline only, never the summary. */}
+            {data.truncated && (
+              <p className="home-notice" role="note">
+                Showing the latest 240 months.
+              </p>
+            )}
+            <MonthDetail
+              key={selected.month}
+              month={selected}
+              months={data.months}
+              bounded={data.truncated || !!data.period.from}
+              media={data.media}
+              query={query}
+              period={data.period}
+              timezone={timezone}
+              onPlayStory={onPlayStory}
+              names={names}
+              onOpenChapters={onOpenChapters}
+              selection={label}
+              onBack={() => setPicked(null)}
+            />
+          </>
+        ) : (
+          <LeaderDetail
+            counts={data.summary}
+            name={label}
+            noun="selection"
             media={data.media}
             query={query}
-            period={data.period}
             timezone={timezone}
-            onPlayStory={onPlayStory}
-            names={names}
-            onOpenChapters={onOpenChapters}
           />
-        </>
-      )}
-      {data && selected && (
+        ))}
+      {shown && (
         // Space for the card is held, so nothing below moves when it arrives.
         <Suspense fallback={<div className="home-week" />}>
           <WeekFavorite
@@ -153,22 +171,20 @@ function HomeView({
           ready={!timeline.isPending}
         />
       </Suspense>
-      {data && selected && (
-        <>
-          <MonthStrip
-            months={data.months}
-            media={data.media}
-            selected={selected.month}
-            onSelect={select}
-            names={names}
-          />
-        </>
+      {shown && (
+        <MonthStrip
+          months={data.months}
+          media={data.media}
+          selected={selected?.month ?? null}
+          onSelect={select}
+          names={names}
+        />
       )}
-      {data && selected && (
+      {shown && (
         <p className="home-footnote">
-          Share is an artist’s counted listens divided by all counted listens
-          that month.
-          {selected.partial &&
+          Share is an artist’s counted listens divided by all counted listens{' '}
+          {selected ? 'that month' : 'in the selection'}.
+          {selected?.partial &&
             ` ${monthName(selected.month)} is a partial month${
               data.to?.startsWith(selected.month)
                 ? `: records run through ${data.to}`

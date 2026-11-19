@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
@@ -33,18 +34,19 @@ it('renders the timeline as before when the names chunk cannot be loaded', async
       />
     </QueryClientProvider>,
   );
-  expect(
-    await screen.findByRole('button', {
-      name: 'February 2025: artist unknown, 50 listens',
-    }),
-  ).toHaveAttribute('aria-pressed', 'true');
-  expect(
-    screen.getByRole('region', { name: 'February 2025' }),
-  ).toHaveTextContent('50 counted listens');
+  const tile = await screen.findByRole('button', {
+    name: 'February 2025: artist unknown, 50 listens',
+  });
   // Give the failed import time to settle: nothing appears, nothing breaks.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(screen.queryByRole('list', { name: /Life chapters/ })).toBeNull();
   expect(calls).not.toContain('/api/chapters');
   expect(calls).not.toContain('/api/listening-era-names');
+  await userEvent.click(tile);
+  expect(tile).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    screen.getByRole('region', { name: 'February 2025' }),
+  ).toHaveTextContent('50 counted listens');
+  expect(screen.queryByRole('list', { name: /Life chapters/ })).toBeNull();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

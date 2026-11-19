@@ -312,7 +312,10 @@ it('opens from the month detail on demand, after Home has loaded without it', as
       />
     </QueryClientProvider>,
   );
-  const detail = await screen.findByRole('region', { name: 'February 2025' });
+  await user.click(
+    await screen.findByRole('button', { name: /^February 2025/ }),
+  );
+  const detail = screen.getByRole('region', { name: 'February 2025' });
   const open = within(detail).getByRole('button', { name: 'Save card' });
   expect(open).toHaveAttribute('aria-expanded', 'false');
   expect(

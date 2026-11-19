@@ -354,7 +354,8 @@ test('Coming up and Next appear only on All history', () => {
     run(start + 'T08:00:00Z', 20, (i) => [artist + ' song ' + i, artist]);
   importHistory(db, 'history.json', [
     ...twenty('2021-12-20', 'Today'),
-    ...twenty('2026-12-01', 'Recent'),
+    // First heard inside the 12-month window, with its anniversary in five days.
+    ...twenty('2025-12-25', 'Recent'),
   ]);
   const milestones = createMilestones(
     db,
@@ -362,8 +363,12 @@ test('Coming up and Next appear only on All history', () => {
     at('2026-12-20T12:00:00Z'),
   );
   const all = milestones(filters());
-  expect(all.upcoming.map((item) => item.key)).toEqual(['today']);
-  expect(all.next).not.toBeNull();
+  expect(all.upcoming.map((item) => item.key)).toEqual(['today', 'recent']);
+  // Below the first mark, both bars start from zero.
+  expect(all.next).toMatchObject({
+    listens: { from: 0, threshold: 1000 },
+    hours: { from: 0, threshold: 100 },
+  });
   const year = milestones(filters('&range=12m'));
   expect(year.upcoming).toEqual([]);
   expect(year.next).toBeNull();

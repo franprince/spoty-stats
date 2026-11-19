@@ -172,8 +172,8 @@ html .import-panel {
 
 /* Controls: pill buttons and fields, one filled accent, inverse for "chosen". */
 html
-  :is(.main, .period-panel, .entity-dialog, .login)
-  :is(button, .button):not(.name-button):not(.text-button) {
+  :where(.main, .period-panel, .entity-dialog, .login)
+  :where(button, .button):not(.name-button):not(.text-button) {
   border-radius: var(--radius-pill);
 }
 html

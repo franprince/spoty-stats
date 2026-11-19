@@ -11,7 +11,7 @@ import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { StoryArtwork } from '../listening-stories/StoryArtwork';
+import { Frame } from './Frame';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -254,7 +254,7 @@ const artwork = (
   kind: 'artist' | 'track',
   entity: { key: string; name: string },
 ) => (
-  <StoryArtwork
+  <Frame
     media={media[`${kind}:${entity.key}`]}
     name={entity.name}
     identity={entity.key}

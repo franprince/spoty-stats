@@ -28,8 +28,19 @@ export function spotifySrcSet(url: string): string | undefined {
     .join(', ');
 }
 
-/** Lazy images pick a size from their rendered width; older browsers assume 120px. */
-export function responsiveImage(url: string) {
+/**
+ * Lazy images pick a size from their rendered width; `fallback` is the slot's
+ * width for browsers without `sizes="auto"` (120px when not given). An eager
+ * image is requested before layout, so it passes its own `sizes` list instead.
+ */
+export function responsiveImage(
+  url: string,
+  slot: { fallback?: string } | { sizes: string } = {},
+) {
   const srcSet = spotifySrcSet(url);
-  return srcSet ? { srcSet, sizes: 'auto, 120px' } : {};
+  if (!srcSet) return {};
+  return {
+    srcSet,
+    sizes: 'sizes' in slot ? slot.sizes : `auto, ${slot.fallback ?? '120px'}`,
+  };
 }

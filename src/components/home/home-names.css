@@ -11,23 +11,28 @@
   padding: 0 3px;
   border: 1px solid var(--line);
   border-bottom: 4px solid var(--muted);
-  border-radius: 3px;
+  border-radius: 0;
   background: var(--surface);
   color: var(--text);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-/* The row takes no part in sizing the tile, so artwork stays the same size in
-   every month; it is centered and may reach into the tile's padding. */
+/* Markers sit over the frame's top corner, each on its own solid plate, so
+   they take no part in sizing the frame and nothing moves when they load. */
 .home-tile-chapters {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 1px;
-  width: 0;
-  min-width: 100%;
+  max-width: 100%;
+  padding: 2px;
+  background: var(--film);
+  color: var(--film-ink);
   white-space: nowrap;
 }
 .home-tile-chapters .home-chapter-mark {
@@ -70,14 +75,17 @@
   white-space: nowrap;
 }
 .home-names {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
   min-width: 0;
+  min-height: 30px;
 }
 .home-names ul {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -97,12 +105,10 @@
 .home-name-kind {
   flex: 0 0 auto;
   padding: 2px 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--poster-radius-control);
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .home-name-range {
@@ -118,14 +124,4 @@
 .home-names-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-}
-/* Beside the year on wide screens: chapters above that year's months. */
-@media (min-width: 641px) {
-  .home-year > .home-year-chapters,
-  .home-year > .home-year-row {
-    grid-column: 2;
-  }
-  .home-year > .home-year-chapters {
-    margin-top: 10px;
-  }
 }

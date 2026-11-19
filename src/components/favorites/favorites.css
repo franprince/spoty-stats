@@ -122,54 +122,46 @@
   flex-wrap: wrap;
 }
 
-/* Top artists: the leader in a double frame, eight more around it. Figures
-   sit on a solid plate docked to each portrait, never on the picture. */
+/* Top artists: the leader as a square portrait beside its figures, then eight
+   cards with the caption under each picture. Text never sits on a picture,
+   and no portrait is drawn larger than the 640px Spotify serves. */
 .artist-mosaic {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 32px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .artist-tile {
-  position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  gap: 10px;
   min-width: 0;
-  aspect-ratio: 4 / 5;
 }
 .artist-tile-lead {
-  grid-column: span 2;
-  grid-row: span 2;
-  aspect-ratio: auto;
-  min-height: 520px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 20px;
 }
 .artist-tile-art {
-  position: absolute;
-  inset: 0;
+  width: 100%;
+  aspect-ratio: 1;
 }
-.artist-tile-art > img {
-  object-position: 50% 30%;
+.artist-tile-lead .artist-tile-art {
+  max-width: 640px;
 }
 .artist-plate {
-  position: relative;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  width: 100%;
-  padding: 10px 14px 12px;
-  background: var(--bg);
+  gap: 4px;
+  min-width: 0;
   color: var(--text);
 }
 .artist-tile-lead .artist-plate {
-  width: auto;
-  max-width: min(100%, 520px);
-  min-width: 62%;
-  gap: 8px;
-  padding: 18px 22px 20px;
+  gap: 12px;
 }
 .artist-rank {
   color: var(--muted);
@@ -183,16 +175,16 @@
   overflow: hidden;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.05;
+  line-height: 1.15;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .artist-tile-lead .artist-name {
-  font-size: clamp(36px, 4.6vw, 60px);
+  font-size: clamp(40px, 5vw, 80px);
   letter-spacing: -0.04em;
   line-height: 0.94;
   white-space: normal;
@@ -203,15 +195,17 @@
   font-variant-numeric: tabular-nums;
 }
 .artist-tile-lead .artist-figures {
-  font-size: 15px;
+  font-size: 16px;
 }
 .artist-bar {
   display: block;
   height: 4px;
+  margin-top: 4px;
   background: var(--surface-soft);
 }
 .artist-tile-lead .artist-bar {
   height: 6px;
+  max-width: 420px;
 }
 .artist-bar > span {
   display: block;
@@ -219,27 +213,20 @@
   background: var(--frame-color, var(--accent));
 }
 .artist-mosaic-note {
-  margin: 12px 0 0;
+  margin: 16px 0 0;
   font-size: 13px;
 }
 @media (max-width: 900px) {
   .artist-mosaic {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .artist-tile-lead {
-    min-height: 0;
-    aspect-ratio: 4 / 5;
-  }
-  .artist-tile-lead .artist-plate {
-    width: 100%;
-    min-width: 0;
+    gap: 24px 14px;
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 600px) {
+  .artist-tile-lead {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .artist-tile:not(.artist-tile-lead) .artist-name {
     font-size: 17px;
-  }
-  .artist-tile:not(.artist-tile-lead) .artist-plate {
-    padding: 8px 10px 10px;
   }
 }

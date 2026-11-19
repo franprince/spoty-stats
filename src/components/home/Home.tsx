@@ -123,6 +123,19 @@ function HomeView({
             names={names}
             onOpenChapters={onOpenChapters}
           />
+        </>
+      )}
+      {/* The panels read full history, so they show whatever the selection.
+          Their space is held while their code and data arrive. */}
+      <Suspense fallback={<div className="home-panels" />}>
+        <HomePanels
+          query={query}
+          timezone={timezone}
+          ready={!timeline.isPending}
+        />
+      </Suspense>
+      {data && selected && (
+        <>
           <MonthStrip
             months={data.months}
             media={data.media}
@@ -132,14 +145,6 @@ function HomeView({
           />
         </>
       )}
-      {/* The panels' space is held while their code and data arrive. */}
-      <Suspense fallback={<div className="home-panels" />}>
-        <HomePanels
-          query={query}
-          timezone={timezone}
-          ready={!timeline.isPending}
-        />
-      </Suspense>
       {data && selected && (
         <p className="home-footnote">
           Share is an artist’s counted listens divided by all counted listens

@@ -191,3 +191,27 @@ it('reports truncation, unknown measured time and empty selections', async () =>
     screen.queryByRole('heading', { name: '2025' }),
   ).not.toBeInTheDocument();
 });
+
+it('names each run of months under the timeline, without text on the pictures', async () => {
+  mount();
+  expect(
+    await screen.findByRole('heading', { name: 'Who led each month' }),
+  ).toBeInTheDocument();
+  const year = (name: string) =>
+    screen.getByRole('heading', { name }).closest('section')!;
+  const bands = (name: string) =>
+    [...year(name).querySelectorAll<HTMLElement>('.home-reign')].map((band) => [
+      band.textContent,
+      band.style.gridColumn,
+    ]);
+  // The recorded gap in December ends the run: January starts a new band.
+  expect(bands('2024')).toEqual([['ALPHA', '11 / span 1']]);
+  expect(bands('2025')).toEqual([
+    ['ALPHA', '1 / span 1'],
+    ['GAMMA', '2 / span 1'],
+  ]);
+  // Month and share sit in their own line under the picture.
+  const tile = screen.getByRole('button', { name: /^February 2025/ });
+  expect(tile.querySelector('.home-tile-frame')!.textContent).toBe('GA');
+  expect(tile.querySelector('.home-tile-edge')).toHaveTextContent('Feb60%');
+});

@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { spotifySrcSet } from '../../src/components/spotify-image';
 import { Artwork } from '../../src/components/Artwork';
@@ -25,11 +25,26 @@ it('offers the smaller sizes Spotify serves for album and artist images', () => 
   );
 });
 
+it('offers the 640px file for a small saved thumbnail, on any Spotify image host', () => {
+  // A 300px cover saved by the oEmbed lookup, on Spotify's other image host.
+  expect(
+    spotifySrcSet(
+      'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4',
+    ),
+  ).toBe(spotifySrcSet(album));
+  // A 320px portrait.
+  expect(
+    spotifySrcSet(
+      'https://i.scdn.co/image/ab67616100005174e431fb8ba17cdee73e4ce08a',
+    ),
+  ).toBe(spotifySrcSet(artist));
+});
+
 it('leaves other images alone', () => {
   for (const url of [
     'https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d',
     'https://example.com/cover.jpg',
-    'https://i.scdn.co/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4',
+    'https://image-cdn-fa.spotifycdn.com/image/ab6772690000c46cca389bd3b03be11e3eb7256d',
   ])
     expect(spotifySrcSet(url)).toBeUndefined();
 });
@@ -48,4 +63,22 @@ it('lets catalog and story artwork pick a size from their rendered width', () =>
   const portrait = screen.getByAltText(/^Pearl Jam/);
   expect(portrait).toHaveAttribute('srcset', spotifySrcSet(artist));
   expect(portrait).toHaveAttribute('sizes', 'auto, 120px');
+});
+
+it('retries a failed size with the saved URL before giving up on the picture', () => {
+  const saved =
+    'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4';
+  render(<StoryArtwork name="Answer" image={saved} />);
+  const first = screen.getByAltText(/^Answer/);
+  expect(first).toHaveAttribute('srcset');
+  // The size the browser picked from the inferred list fails…
+  fireEvent.error(first);
+  const second = screen.getByAltText(/^Answer/);
+  expect(second).toHaveAttribute('src', saved);
+  expect(second).not.toHaveAttribute('srcset');
+  // …and only the saved URL failing as well shows the empty state.
+  fireEvent.error(second);
+  expect(
+    screen.getByRole('img', { name: 'No saved artwork for Answer' }),
+  ).toBeInTheDocument();
 });

@@ -13,12 +13,24 @@ const variants: Record<string, [prefix: string, width: number][]> = {
     ['ab6761610000e5eb', 640],
   ],
 };
-const pattern = /^https:\/\/i\.scdn\.co\/image\/([0-9a-f]{16})([0-9a-f]+)$/;
+// Saved artwork can be any of those sizes (an oEmbed thumbnail is 300px) and
+// can come from Spotify's other image hosts; one id serves every size.
+const pattern =
+  /^https:\/\/(?:i\.scdn\.co|image-cdn-(?:fa|ak)\.spotifycdn\.com)\/image\/([0-9a-f]{16})([0-9a-f]+)$/;
+const family = new Map(
+  Object.values(variants).flatMap((sizes) =>
+    sizes.map(([prefix]) => [prefix, sizes] as const),
+  ),
+);
 
-/** A srcset of the sizes Spotify serves for a 640px album or artist image. */
+/**
+ * A srcset of every size Spotify serves for an album or artist image, up to
+ * 640px, whichever size the saved URL names: a small saved thumbnail is never
+ * stretched to fill a large frame.
+ */
 export function spotifySrcSet(url: string): string | undefined {
   const match = url.match(pattern);
-  const sizes = match && variants[match[1]];
+  const sizes = match && family.get(match[1]);
   if (!sizes) return undefined;
   return sizes
     .map(

@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { Disc3, UserRound } from 'lucide-react';
 import type { CatalogItem } from '../shared/types';
 import { responsiveImage } from './spotify-image';
+import { useImageFallback } from './image-fallback';
 
 export function Artwork({
   item,
@@ -18,13 +18,14 @@ export function Artwork({
   large?: boolean;
   linked?: boolean;
 }) {
-  const [failed, setFailed] = useState<string | null>(null);
   const image =
     item?.overrides?.image === null ? null : item?.image || fallbackImage;
   const representative = !item?.image && !!fallbackImage;
   const attempt = `${image}:${item?.fetched_at || item?.recovered_at || ''}`;
+  const art = useImageFallback(image ? attempt : null);
+  const responsive = image && !art.bare ? responsiveImage(image) : {};
   const className = `artwork${artist ? ' artwork-artist' : ''}${large ? ' artwork-large' : ''}`;
-  if (!image || failed === attempt)
+  if (!image || art.failed)
     return (
       <span
         className={`${className} artwork-placeholder`}
@@ -41,7 +42,8 @@ export function Artwork({
   const content = (
     <img
       src={image}
-      {...responsiveImage(image)}
+      key={art.bare ? 'saved' : 'sizes'}
+      {...responsive}
       alt={
         artist
           ? `${name} artist image`
@@ -50,7 +52,7 @@ export function Artwork({
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(attempt)}
+      onError={() => art.onError(!!responsive.srcSet)}
     />
   );
   if (!item || !linked) return <span className={className}>{content}</span>;

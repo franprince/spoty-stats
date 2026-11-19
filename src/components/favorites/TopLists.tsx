@@ -53,6 +53,7 @@ export function TopLists({ report }: { report: DashboardReport }) {
                   name={artist.name}
                   identity={artist.key}
                   width={lead ? '640px' : '320px'}
+                  sizes={lead ? '(max-width: 600px) 100vw, 50vw' : undefined}
                 />
                 <div className="artist-plate">
                   <span className="artist-rank">

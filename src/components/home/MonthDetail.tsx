@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from 'react';
+import { lazy, Suspense, useId, useState, type CSSProperties } from 'react';
 import { Download, Play } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
@@ -33,9 +33,12 @@ const share = (value: number) => (value * 100).toFixed(1) + '%';
 const listens = (n: number) => `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 const rank = (rows: { events: number }[], events: number) =>
   String(1 + rows.filter((row) => row.events > events).length).padStart(2, '0');
-/** The hero is the page's main image: its width at each breakpoint. */
-const heroSizes =
-  '(max-width: 750px) 100vw, (max-width: 1376px) calc(100vw - 330px), 1040px';
+/**
+ * The hero is the page's main image: a square of five grid columns beside the
+ * text, the full width on a phone. Spotify serves at most 640px, so the box is
+ * capped near that size and the picture is never stretched past its file.
+ */
+const heroSizes = '(max-width: 750px) 100vw, (max-width: 1000px) 50vw, 560px';
 
 /**
  * The selected month, artwork first: the leading artist's portrait with the
@@ -96,136 +99,105 @@ export function MonthDetail({
       ? 'Fewer than 40 listens on 7 days: shares can swing on a few plays.'
       : null;
   const [lead, ...others] = month.leaders;
-  const runners = others.slice(0, 3);
-  const rest = others.slice(3);
   const joint = !!lead && others[0]?.events === lead.events;
   const run = leadRun(months, month.month);
   const atLeast = !!run && run.open && bounded;
-  const [first, ...covers] = month.albums;
   const cover = (item: (typeof month.albums)[number]) =>
     item.image ?? media['album:' + item.key]?.image;
   return (
     <section className="home-month" aria-labelledby={headingId}>
-      <div className="home-lead">
-        <div className="home-hero">
+      <div className="home-hero">
+        <div className="home-hero-art">
           {lead ? (
             <Frame
               key={lead.key}
-              className="home-hero-art"
               media={media['artist:' + lead.key]}
               name={lead.name}
               identity={lead.key}
               eager={{ sizes: heroSizes }}
             />
           ) : (
-            <span className="home-hero-art home-hero-blank" />
+            <span className="frame home-hero-blank" />
           )}
-          <div className="home-plate home-hero-plate">
-            <h2 className="home-eyebrow">
-              <span id={headingId}>{name}</span>
-              {lead &&
-                (joint ? ' · Joint leading artist' : ' · Your leading artist')}
-            </h2>
-            {lead ? (
-              <p className="home-hero-name">
-                <button
-                  type="button"
-                  className="name-button"
-                  onClick={() => open('artist', lead)}
-                >
-                  {lead.name}
-                </button>
-              </p>
-            ) : (
-              <p className="home-hero-name home-hero-unknown">
-                No artist names recorded in this month.
-              </p>
-            )}
-            {lead && (
-              <dl className="home-figures">
+        </div>
+        <div className="home-hero-text">
+          <h2 className="home-eyebrow">
+            <span id={headingId}>{name}</span>
+            {lead &&
+              (joint ? ' · Joint leading artist' : ' · Your leading artist')}
+          </h2>
+          {lead ? (
+            <p className="home-hero-name">
+              <button
+                type="button"
+                className="name-button"
+                onClick={() => open('artist', lead)}
+              >
+                {lead.name}
+              </button>
+            </p>
+          ) : (
+            <p className="home-hero-name home-hero-unknown">
+              No artist names recorded in this month.
+            </p>
+          )}
+          {lead && (
+            <dl className="home-figures">
+              <div>
+                <dt>of the month’s counted listens</dt>
+                <dd>{share(lead.share)}</dd>
+              </div>
+              <div>
+                <dt>counted listens</dt>
+                <dd>
+                  {number(lead.events)} of {number(month.events)}
+                </dd>
+              </div>
+              {run && (
                 <div>
-                  <dt>of the month’s counted listens</dt>
-                  <dd>{share(lead.share)}</dd>
-                </div>
-                <div>
-                  <dt>counted listens</dt>
+                  <dt>
+                    {run.months === 1 && !atLeast
+                      ? 'month at the top'
+                      : 'months running at the top'}
+                    {atLeast && ', counted within this selection'}
+                  </dt>
                   <dd>
-                    {number(lead.events)} of {number(month.events)}
+                    {number(run.months)}
+                    {atLeast && '+'}
                   </dd>
                 </div>
-                {run && (
-                  <div>
-                    <dt>
-                      {run.months === 1 && !atLeast
-                        ? 'month at the top'
-                        : 'months running at the top'}
-                      {atLeast && ', counted within this selection'}
-                    </dt>
-                    <dd>
-                      {number(run.months)}
-                      {atLeast && '+'}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-            )}
-            <p className="home-totals">
-              {number(month.events)} counted listens ·{' '}
-              {month.measured_events === 0
-                ? 'measured time unknown'
-                : `${hours(month.measured_ms)} measured hours`}{' '}
-              · {number(month.active_days)} active days
-            </p>
-            {note && <p className="home-note">{note}</p>}
-            <div className="home-actions">
-              <button
-                type="button"
-                className="primary home-play"
-                onClick={() => onPlayStory(month.month)}
-              >
-                <Play size={14} aria-hidden="true" />
-                Play as story
-              </button>
-              <button
-                type="button"
-                className="home-play"
-                aria-expanded={card}
-                aria-controls={cardId}
-                onClick={() => setCard((open) => !open)}
-              >
-                <Download size={14} aria-hidden="true" />
-                Save card
-              </button>
-            </div>
+              )}
+            </dl>
+          )}
+          <p className="home-totals">
+            {number(month.events)} counted listens ·{' '}
+            {month.measured_events === 0
+              ? 'measured time unknown'
+              : `${hours(month.measured_ms)} measured hours`}{' '}
+            · {number(month.active_days)} active days
+          </p>
+          {note && <p className="home-note">{note}</p>}
+          <div className="home-actions">
+            <button
+              type="button"
+              className="primary home-play"
+              onClick={() => onPlayStory(month.month)}
+            >
+              <Play size={14} aria-hidden="true" />
+              Play as story
+            </button>
+            <button
+              type="button"
+              className="home-play"
+              aria-expanded={card}
+              aria-controls={cardId}
+              onClick={() => setCard((open) => !open)}
+            >
+              <Download size={14} aria-hidden="true" />
+              Save card
+            </button>
           </div>
         </div>
-        {runners.length > 0 && (
-          <ol className="home-runners" aria-label={`Next leaders in ${name}`}>
-            {runners.map((item) => (
-              <li key={item.key}>
-                <button type="button" onClick={() => open('artist', item)}>
-                  <Frame
-                    className="home-runner-art"
-                    media={media['artist:' + item.key]}
-                    name={item.name}
-                    identity={item.key}
-                    width="300px"
-                  />
-                  <span className="home-plate home-runner-plate">
-                    <span className="home-rank">
-                      {rank(month.leaders, item.events)}
-                    </span>
-                    <span className="home-runner-name">{item.name}</span>
-                    <span className="home-runner-figures">
-                      <span>{share(item.share)}</span>
-                      <span>{listens(item.events)}</span>
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
       </div>
       {/* One line is held for the month's names, which arrive after the timeline. */}
       <div className="home-month-names">
@@ -244,146 +216,111 @@ export function MonthDetail({
           </Suspense>
         )}
       </div>
-      <div className="home-records">
+      {others.length > 0 && (
+        <div className="home-block">
+          <h3 className="home-subhead">Also leading {name}</h3>
+          <ol className="home-cards" aria-label={`Next leaders in ${name}`}>
+            {others.map((item) => (
+              <li key={item.key} className="home-card">
+                <button type="button" onClick={() => open('artist', item)}>
+                  <Frame
+                    className="home-card-art"
+                    media={media['artist:' + item.key]}
+                    name={item.name}
+                    identity={item.key}
+                    width="200px"
+                  />
+                  <span className="home-card-text">
+                    <span className="home-rank">
+                      {rank(month.leaders, item.events)}
+                    </span>
+                    <span className="home-card-title">{item.name}</span>
+                    <span className="home-card-figures">
+                      <span>{share(item.share)}</span>
+                      <span>{listens(item.events)}</span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <div className="home-block home-records">
         <div className="home-section-head">
           <h3>The records behind the month</h3>
-          <p>
-            Albums by counted listens in {name}. The most played one takes the
-            big frame.
-          </p>
+          <p>Albums and songs by counted listens in {name}.</p>
         </div>
-        <div className="home-records-grid">
-          <div className="home-albums">
-            {first ? (
-              <ol className="home-mosaic" aria-label="Top albums">
-                <li className="home-cover home-cover-lead">
+        {month.albums.length ? (
+          <ol className="home-cards" aria-label="Top albums">
+            {month.albums.map((item) => (
+              <li key={item.key} className="home-card home-cover">
+                <Frame
+                  className="home-card-art"
+                  media={media['album:' + item.key]}
+                  image={cover(item)}
+                  name={item.name}
+                  identity={item.key}
+                  width="200px"
+                />
+                <span className="home-card-text">
+                  <span className="home-rank">
+                    {rank(month.albums, item.events)} · {listens(item.events)}
+                  </span>
+                  <button
+                    type="button"
+                    className="name-button home-card-title"
+                    onClick={() => open('album', item)}
+                  >
+                    {item.name}
+                  </button>
+                  <small className="home-card-sub">{item.artist}</small>
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="muted">Album names aren’t available for this month.</p>
+        )}
+        <div className="home-songs">
+          <h4>Top songs</h4>
+          {month.songs.length ? (
+            <ol
+              style={
+                {
+                  '--song-rows': Math.ceil(month.songs.length / 2),
+                } as CSSProperties
+              }
+            >
+              {month.songs.map((item) => (
+                <li key={item.key}>
+                  <span className="home-rank">
+                    {rank(month.songs, item.events)}
+                  </span>
                   <Frame
-                    media={media['album:' + first.key]}
-                    image={cover(first)}
-                    name={first.name}
-                    identity={first.key}
-                    width="360px"
+                    className="home-song-art"
+                    media={media['track:' + item.key]}
+                    name={item.name}
+                    identity={item.key}
+                    width="56px"
                   />
-                  <div className="home-plate home-cover-plate">
-                    <span className="home-eyebrow">
-                      No. {rank(month.albums, first.events)} ·{' '}
-                      {number(first.events)} counted{' '}
-                      {first.events === 1 ? 'listen' : 'listens'}
-                    </span>
+                  <div>
                     <button
                       type="button"
                       className="name-button"
-                      onClick={() => open('album', first)}
-                    >
-                      {first.name}
-                    </button>
-                    <small>{first.artist}</small>
-                  </div>
-                </li>
-                {covers.map((item) => (
-                  <li className="home-cover" key={item.key}>
-                    <span className="home-cover-art">
-                      <Frame
-                        media={media['album:' + item.key]}
-                        image={cover(item)}
-                        name={item.name}
-                        identity={item.key}
-                        width="180px"
-                      />
-                      <span className="home-plate home-cover-tag">
-                        {rank(month.albums, item.events)} ·{' '}
-                        {listens(item.events)}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="name-button"
-                      onClick={() => open('album', item)}
+                      onClick={() => open('track', item)}
                     >
                       {item.name}
                     </button>
-                    <small>{item.artist}</small>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="muted">
-                Album names aren’t available for this month.
-              </p>
-            )}
-          </div>
-          <div className="home-lists">
-            <div className="home-songs">
-              <h4>Top songs</h4>
-              {month.songs.length ? (
-                <ol>
-                  {month.songs.map((item) => (
-                    <li key={item.key}>
-                      <span className="home-rank">
-                        {rank(month.songs, item.events)}
-                      </span>
-                      <Frame
-                        className="home-song-art"
-                        media={media['track:' + item.key]}
-                        name={item.name}
-                        identity={item.key}
-                        width="48px"
-                      />
-                      <div>
-                        <button
-                          type="button"
-                          className="name-button"
-                          onClick={() => open('track', item)}
-                        >
-                          {item.name}
-                        </button>
-                        <small>{item.artist || 'Unknown artist'}</small>
-                      </div>
-                      <small className="home-count">
-                        {listens(item.events)}
-                      </small>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="muted">No song names recorded in this month.</p>
-              )}
-            </div>
-            {rest.length > 0 && (
-              <div className="home-also">
-                <h4>Also leading</h4>
-                <ol>
-                  {rest.map((item) => (
-                    <li key={item.key}>
-                      <span className="home-rank">
-                        {rank(month.leaders, item.events)}
-                      </span>
-                      <Frame
-                        className="home-song-art"
-                        media={media['artist:' + item.key]}
-                        name={item.name}
-                        identity={item.key}
-                        width="48px"
-                      />
-                      <div>
-                        <button
-                          type="button"
-                          className="name-button"
-                          onClick={() => open('artist', item)}
-                        >
-                          {item.name}
-                        </button>
-                        <small>{share(item.share)}</small>
-                      </div>
-                      <small className="home-count">
-                        {listens(item.events)}
-                      </small>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-          </div>
+                    <small>{item.artist || 'Unknown artist'}</small>
+                  </div>
+                  <small className="home-count">{listens(item.events)}</small>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="muted">No song names recorded in this month.</p>
+          )}
         </div>
       </div>
       {detail && (

@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Fix the Gallery layout against real artwork. Text no longer sits on any picture: the Home hero is a square portrait at Spotify's 640px size beside its figures, the month's other leaders and its albums are equal cards with captions underneath, and Top lists follows suit. Sections share one grid so their edges line up. The film-strip timeline becomes rows of monthly portraits with a named band under each run of months one artist led. On this day and Milestones sit above the timeline as two equal panels, and Milestones shows four entries. Small saved thumbnails now load the 640px file, falling back to the saved one if that fails, and Japanese names are drawn as bold as Latin ones.
+
 - Favorites → Top lists opens on an artist mosaic: the most recorded artist in a double frame, eight more around it, each portrait with a plate giving events, share of all counted events, measured hours and a bar against the leader. Missing portraits show initials on the artist's colour.
 
 - Redesign the interface around artwork (**Gallery**). Saved artist portraits and album covers fill large, sharp-edged frames with the figures on solid caption plates; a slim top bar replaces the sidebar, sections become underlined tabs, and one control names and opens the period and filters. Home leads with the selected month's leading artist at full size, then the next three leaders, the month's albums as a cover mosaic beside its top songs, and a contact-sheet timeline with one portrait per month. Dark is the default theme, with a paper light theme on the switch; a saved choice is honoured. Missing artwork shows initials on the artist's colour. Layout shift on page load drops to near zero, and images download at the size each frame shows.

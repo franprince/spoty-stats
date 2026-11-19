@@ -1,8 +1,9 @@
-/* Home, artwork first: a portrait hero for the selected month, the albums as a
-   cover mosaic, and the timeline as a contact sheet of film strips. Figures
-   always sit on a solid plate, never straight on a picture. */
+/* Home, artwork first: the selected month's leading artist at the size Spotify
+   serves, the next leaders and the albums as cards, and the timeline as rows of
+   monthly portraits. Text sits beside or under a picture, never on it. */
 .home {
   --home-accent: var(--view-accent, var(--accent));
+  --home-gap: 20px;
   display: flex;
   flex-direction: column;
   gap: 64px;
@@ -25,11 +26,6 @@
 .home-notice {
   margin-bottom: -48px;
   font-size: 13px;
-}
-.home-plate {
-  position: relative;
-  background: var(--bg);
-  color: var(--text);
 }
 .home-eyebrow {
   margin: 0;
@@ -58,58 +54,52 @@
   font-size: 13px;
 }
 
-/* The month: hero and runner-up tiles. */
+/* The month. One grid for the whole page: the hero splits it in half and
+   every card is a sixth of it, so edges line up from section to section.
+   Text never sits on a picture: captions go beside or below. */
 .home-month {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-}
-.home-lead {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  gap: 48px;
   min-width: 0;
 }
 .home-hero {
-  position: relative;
-  flex: 999 1 620px;
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--home-gap);
   min-width: 0;
-  min-height: 660px;
 }
 .home-hero-art {
-  position: absolute;
-  inset: 0;
+  /* Spotify serves portraits at most 640px square: never draw them larger. */
+  width: 100%;
+  max-width: 640px;
 }
-.home-hero-art > img {
-  object-position: 50% 28%;
+.home-hero-art > .frame {
+  aspect-ratio: 1;
 }
 .home-hero-blank {
   background: var(--surface);
 }
 /* At hero size the initials become the picture. */
 .home-hero-art .frame-empty {
-  align-items: flex-start;
-  justify-content: flex-end;
-  padding: 3cqi 4cqi 0;
-  font-size: 34cqi;
+  font-size: 46cqi;
 }
-.home-hero-plate {
+.home-hero-text {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-width: min(600px, 100%);
-  padding: 26px 30px 28px;
+  gap: 16px;
+  min-width: 0;
+  padding: 8px 0;
 }
 .home-hero-name {
   margin: 0;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: clamp(44px, 6vw, 84px);
+  font-size: clamp(40px, 5vw, 80px);
   font-weight: 800;
   letter-spacing: -0.04em;
-  line-height: 0.92;
+  line-height: 0.94;
 }
 .home-hero-name .name-button {
   font: inherit;
@@ -180,91 +170,31 @@
   color: var(--on-accent);
   font-weight: 700;
 }
-.home-runners {
-  flex: 1 1 260px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-  gap: 12px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.home-runners li {
-  display: flex;
-  min-width: 0;
-}
-.home .home-runners li > button {
-  position: relative;
-  flex: 1 1 auto;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  min-width: 0;
-  min-height: 212px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-}
-.home-runner-art {
-  position: absolute;
-  inset: 0;
-}
-.home-runner-art > img {
-  object-position: 50% 30%;
-  transition: transform 300ms ease;
-}
-.home-runners button:hover .home-runner-art > img {
-  transform: scale(1.03);
-}
-.home-runner-plate {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 2px 10px;
-  max-width: 100%;
-  padding: 10px 14px 12px;
-}
-.home-runner-name {
-  min-width: 0;
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-.home-runner-figures {
-  grid-column: 2;
-  display: flex;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.home-runner-figures > span + span::before {
-  content: '· ';
-}
 /* The month's own names: one line is held so their late arrival moves nothing. */
 .home-month-names {
   min-height: 30px;
-  margin-top: 14px;
+  margin-top: -32px;
 }
-.home-card-slot:not(:empty) {
-  margin-top: 24px;
+.home-card-slot:empty {
+  display: none;
 }
-
-/* The records behind the month. */
-.home-records {
+.home-block {
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  margin-top: 20px;
+  gap: 20px;
   min-width: 0;
+}
+.home-subhead,
+.home-songs h4 {
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .home-section-head {
   display: flex;
@@ -288,126 +218,130 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.home-records-grid {
+
+/* Cards: a square picture and a caption of fixed height under it, so every
+   row ends on one line whatever the names are. */
+.home-cards {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-  align-items: start;
-  gap: 12px 36px;
-}
-.home-mosaic {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(170px, 44%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 28px var(--home-gap);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.home-cover {
+.home-card {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
-.home-cover .frame {
+.home .home-card > button,
+.home-card.home-cover {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.home-card-art {
+  width: 100%;
   aspect-ratio: 1;
 }
-.home-cover-art {
-  position: relative;
-  display: block;
-  margin-bottom: 6px;
+.home-card-art > img {
+  transition: opacity 160ms ease;
 }
-.home-cover > .name-button {
+.home .home-card > button:hover .home-card-art > img {
+  opacity: 0.85;
+}
+.home-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.home .home-card-title {
+  display: -webkit-box;
+  min-height: calc(2 * 1.2em);
   overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-align: left;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-.home-cover > small {
+.home-card-figures,
+.home-card-sub {
+  display: flex;
+  gap: 6px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-cover-tag {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  padding: 5px 9px;
-  font-family: var(--font-mono);
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.home-cover-lead {
-  position: relative;
-  grid-column: span 2;
-  grid-row: span 2;
-  align-self: start;
-  justify-content: flex-end;
-  aspect-ratio: 1;
+.home-card-figures > span + span::before {
+  content: '· ';
 }
-.home-cover-lead > .frame {
-  position: absolute;
-  inset: 0;
-  aspect-ratio: auto;
-}
-.home-cover-plate {
-  align-self: flex-start;
+
+/* Top songs: two even columns of rows. */
+.home-songs {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: 100%;
-  padding: 14px 18px 16px;
+  margin-top: 12px;
 }
-.home-cover-plate .name-button {
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-.home-cover-plate small {
-  font-size: 14px;
-}
-.home-lists {
+/* Read down each column: 1–3 on the left, 4–5 on the right. */
+.home-songs ol {
   display: grid;
-  gap: 28px;
-  min-width: 0;
-}
-.home-lists h4 {
-  margin: 0 0 4px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.home-lists ol {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--song-rows, 3), auto);
+  grid-auto-flow: column;
+  column-gap: var(--home-gap);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.home-lists li {
+.home-songs li {
   display: grid;
-  grid-template-columns: 22px 48px minmax(0, 1fr) auto;
+  grid-template-columns: 24px 56px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 8px 0;
+  gap: 14px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
-.home-lists li > div {
+.home-songs li > div {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
-.home-lists .name-button {
-  font-size: 14px;
+.home-songs .name-button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 15px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-songs small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .home-song-art {
-  width: 48px;
+  width: 56px;
   aspect-ratio: 1;
 }
 .home-count {
@@ -415,7 +349,7 @@
   white-space: nowrap;
 }
 
-/* Contact sheet: film strips stay dark on paper, as on a real sheet. */
+/* Who led each month: a row of twelve squares per year, labels under them. */
 .home-sheet {
   display: flex;
   flex-direction: column;
@@ -423,73 +357,52 @@
   min-width: 0;
 }
 .home-sheet-scroll {
-  margin: 0 -28px;
-  padding: 0 28px 4px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
 .home-strip {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  min-width: 900px;
+  gap: 28px;
+  min-width: 0;
 }
 .home-year {
   display: flex;
   flex-direction: column;
+  gap: 10px;
   min-width: 0;
 }
-/* One line is held for the year's chapters, so the strips never move. */
+.home-year-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 20px;
+}
+.home-year-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* One line is held for the year's chapters, so the rows never move. */
 .home-year-names {
   display: flex;
   align-items: center;
-  min-height: 28px;
-  padding-left: 60px;
+  min-height: 22px;
 }
-.home-film {
-  display: flex;
-  align-items: stretch;
-  background: var(--film);
-  color: var(--film-ink);
-}
-.home-film h3 {
-  flex: 0 0 60px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  color: var(--film-ink);
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-}
-.home-film-body {
-  flex: 1 1 auto;
+.home-year-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding-right: 12px;
+  gap: 6px;
 }
-.home-sprockets {
-  height: 12px;
-  margin-top: 8px;
-  background-image: repeating-linear-gradient(
-    90deg,
-    var(--bg) 0 16px,
-    transparent 16px 38px
-  );
-}
-.home-sprockets:last-child {
-  margin: 0 0 8px;
-}
-.home-year-row {
+.home-year-row,
+.home-year-reigns {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 6px;
+  column-gap: 10px;
   min-width: 0;
 }
 .home .home-year-row .home-tile {
@@ -497,14 +410,14 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--film-ink);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
 }
@@ -512,50 +425,57 @@
   position: relative;
   display: block;
   outline: 0 solid transparent;
-  outline-offset: 2px;
+  outline-offset: 3px;
   transition: outline-color 160ms ease;
 }
 .home-tile-art {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 5;
-}
-.home-tile-art > img {
-  object-position: 50% 30%;
+  aspect-ratio: 1;
 }
 .home-tile:hover:not(:disabled) .home-tile-frame {
-  outline: 1px solid var(--film-ink);
+  outline: 1px solid var(--muted);
 }
 .home-tile[aria-pressed='true'] .home-tile-frame {
   outline: 3px solid var(--home-accent);
 }
 .home .home-tile:focus-visible {
-  outline: 2px solid var(--film-ink);
+  outline: 2px solid var(--text);
   outline-offset: 3px;
 }
 .home-tile-edge {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
-  text-transform: uppercase;
+  padding: 1px 3px;
+  font-size: 12px;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
-/* The chosen frame is also marked in its rebate edge, not by colour alone. */
+.home-tile-month {
+  color: var(--muted);
+}
+.home-tile-share {
+  font-weight: 700;
+}
+/* The chosen month is also marked in its label, not by colour alone. */
 .home-tile[aria-pressed='true'] .home-tile-edge {
-  background: var(--film-ink);
-  color: var(--film);
-  box-shadow: 0 0 0 2px var(--film-ink);
+  background: var(--text);
+}
+.home-tile[aria-pressed='true'] .home-tile-edge > span {
+  color: var(--bg);
+}
+.home-tile-marks {
+  display: flex;
+  min-height: 18px;
 }
 /* States are shape and texture first, so they never rely on colour. */
 .home-tile-partial .home-tile-frame::after {
   content: '';
   position: absolute;
   inset: 0;
-  border: 2px dashed var(--film-ink);
+  border: 2px dashed var(--text);
   pointer-events: none;
 }
 .home-tile-unsupported .home-tile-art {
@@ -566,13 +486,25 @@
   background: repeating-linear-gradient(
     135deg,
     transparent 0 5px,
-    color-mix(in srgb, var(--film-ink) 45%, transparent) 5px 7px
+    color-mix(in srgb, var(--muted) 45%, transparent) 5px 7px
   );
 }
 .home .home-tile-gap {
-  color: color-mix(in srgb, var(--film-ink) 60%, transparent);
+  color: var(--muted);
   cursor: default;
   opacity: 1;
+}
+/* An era: one band under the months the same artist kept the lead. */
+.home-reign {
+  min-width: 0;
+  overflow: hidden;
+  padding-top: 5px;
+  border-top: 3px solid var(--reign-color, var(--muted));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .home-legend {
   display: flex;
@@ -591,15 +523,16 @@
 }
 .home-swatch {
   flex: 0 0 auto;
-  width: 16px;
-  height: 20px;
-  background-color: var(--film);
+  width: 18px;
+  height: 18px;
+  background-color: var(--surface-soft);
 }
 .home-swatch-partial {
-  border: 2px dashed var(--film-ink);
+  border: 2px dashed var(--text);
 }
 .home-swatch-unsupported {
-  background: color-mix(in srgb, var(--film-ink) 45%, var(--film));
+  opacity: 0.45;
+  background-color: var(--muted);
 }
 
 /* The panels' space is held before their code arrives. */
@@ -615,37 +548,19 @@
   line-height: 1.5;
 }
 @media (max-width: 1000px) {
-  .home-records-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
+  .home-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 750px) {
   .home {
     gap: 48px;
   }
-  /* The whole portrait first, then its plate docked over the lower edge. */
   .home-hero {
-    flex: 1 1 100%;
-    flex-direction: column;
-    align-items: flex-start;
-    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
   .home-hero-art {
-    position: relative;
-    inset: auto;
-    width: 100%;
-    aspect-ratio: 1;
-  }
-  .home-hero-art .frame-empty {
-    align-items: center;
-    justify-content: center;
-    padding: 0 0 10cqi;
-    font-size: 54cqi;
-  }
-  .home-hero-plate {
-    margin: -44px 20px 0 0;
-    padding: 18px 18px 4px 0;
+    max-width: none;
   }
   .home-figures {
     gap: 10px 24px;
@@ -653,45 +568,38 @@
   .home-figures dd {
     font-size: 28px;
   }
-  .home-runners {
-    flex: 1 1 100%;
+  .home-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 14px;
+  }
+  .home-songs ol {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
   }
-  .home .home-runners li > button {
-    min-height: 132px;
+  .home-songs li {
+    grid-template-columns: 22px 48px minmax(0, 1fr) auto;
+    gap: 12px;
   }
+  .home-song-art {
+    width: 48px;
+  }
+  /* Twelve squares need room: the year rows scroll sideways on a phone. */
   .home-sheet-scroll {
     margin: 0 -16px;
     padding: 0 16px 4px;
     scroll-snap-type: x proximity;
   }
+  .home-strip {
+    min-width: 760px;
+  }
   .home-tile {
     scroll-snap-align: start;
-  }
-  .home-film h3 {
-    flex-basis: 36px;
-    font-size: 15px;
-  }
-  .home-year-names {
-    padding-left: 0;
-  }
-  .home-cover-plate .name-button {
-    font-size: 24px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-tile-frame,
-  .home-runner-art > img {
+  .home-card-art > img {
     transition: none;
   }
-  .home-runners button:hover .home-runner-art > img {
-    transform: none;
-  }
-}
-/* The year stays in sight while its strip scrolls sideways. */
-.home-film h3 {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--film);
 }

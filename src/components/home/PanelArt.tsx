@@ -24,6 +24,7 @@ export function PanelArt({
           name={entity.name}
           identity={entity.key}
           width="240px"
+          sizes="(max-width: 520px) 100vw, (max-width: 1000px) 40vw, 400px"
         />
       )}
     </div>

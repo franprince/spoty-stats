@@ -682,3 +682,10 @@
     transform: none;
   }
 }
+/* The year stays in sight while its strip scrolls sideways. */
+.home-film h3 {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--film);
+}

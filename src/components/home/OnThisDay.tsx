@@ -11,6 +11,7 @@ import type { CatalogKind } from '../../shared/types';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { Frame } from './Frame';
+import { PanelArt } from './PanelArt';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -69,11 +70,18 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
   const open = (kind: CatalogKind, item: OnThisDayEntry, day: string) =>
     setDetail({ kind, item: ranking(item), query: historyQuery(base, day) });
   const years = data?.years ?? [];
+  // The card's picture: the latest earlier year's top artist, else its top song.
+  const lead = years[0]?.artists[0]
+    ? ({ kind: 'artist', entity: years[0].artists[0] } as const)
+    : years[0]?.songs[0]
+      ? ({ kind: 'track', entity: years[0].songs[0] } as const)
+      : null;
   return (
     <section
       className="panel home-panel on-this-day"
       aria-labelledby={headingId}
     >
+      <PanelArt media={data?.media} kind={lead?.kind} entity={lead?.entity} />
       <header className="home-panel-head">
         <h2 id={headingId}>On this day</h2>
         <div

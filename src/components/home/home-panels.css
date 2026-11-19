@@ -1,36 +1,56 @@
-/* Home panels: two short cards above the monthly timeline. */
+/* Home panels: two image cards from the archive, under the contact sheet.
+   The picture takes the card's left side; the text keeps to a solid surface. */
 .home-panels {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   align-items: start;
   gap: 12px;
   min-width: 0;
 }
 .home-panels > .home-panel {
+  position: relative;
   display: grid;
   align-content: start;
   gap: 8px;
   min-width: 0;
-  /* Roughly the settled height, so the timeline below moves little. */
-  min-height: 150px;
+  /* The settled height of the short form, held from the first paint. */
+  min-height: 190px;
   margin: 0;
-  padding: 12px 14px;
-  border-top: 3px solid var(--section-ink);
-  border-radius: var(--poster-radius-panel);
+  padding: 20px 24px 20px calc(38% + 24px);
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+}
+.home-panel-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  height: 100%;
+  max-height: 320px;
+  background: var(--surface-soft);
+}
+.home-panel-art > .frame {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+.home-panel-art > .frame > img {
+  object-position: 50% 30%;
 }
 .home-panel-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-height: 32px;
 }
 .home-panel-head h2 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: -0.3px;
-  line-height: 1.2;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
 }
 .home-panel p {
   margin: 0;
@@ -39,14 +59,20 @@
 .home-panel-sub,
 .home-panel-note {
   color: var(--muted);
+  font-size: 13px;
+}
+.home-panel-sub {
+  font-family: var(--font-mono);
   font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .home-panel-sub strong {
   color: var(--text);
-  font-weight: 650;
+  font-weight: 400;
 }
 .home-panel-lead {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 .home-panel-lead span,
@@ -62,7 +88,8 @@
 .home-panel-steps button {
   min-width: 32px;
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 4px 10px;
+  background: transparent;
   font-size: 12px;
 }
 .home-panel-empty {
@@ -71,8 +98,9 @@
 }
 .home-panel-more {
   justify-self: start;
-  min-height: 28px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 4px 14px;
+  background: transparent;
   font-size: 12px;
 }
 /* The shared loading label is enough inside a short card. */
@@ -99,31 +127,20 @@
   overflow-wrap: anywhere;
   text-align: left;
 }
-.home-panel .frame {
-  display: block;
-  position: relative;
-  overflow: hidden;
+.home-panel li > .frame {
   aspect-ratio: 1;
-  border-radius: var(--poster-radius-control);
 }
-.home-panel .story-artwork > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.home-panel .story-artwork-empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--poster-paper);
-  font-size: 9px;
-  font-weight: 700;
-}
-.home-panel .story-artwork-empty svg {
-  display: none;
+@media (max-width: 520px) {
+  /* Narrow cards: the picture becomes a band along the top. */
+  .home-panels > .home-panel {
+    padding: calc(40% + 16px) 16px 16px;
+  }
+  .home-panel-art {
+    width: 100%;
+    height: auto;
+    max-height: none;
+    aspect-ratio: 5 / 2;
+  }
 }
 /* On this day, short: one year with its top artist and top song. */
 .otd-latest {

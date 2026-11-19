@@ -244,3 +244,13 @@
   font-size: 12px;
   letter-spacing: 0.1em;
 }
+/* Nothing that is already on screen may move when later content arrives:
+   the sign-in card's margin stays inside the body, and Home holds a full
+   screen while its code loads so the footer waits below the fold. */
+body,
+#root {
+  display: flow-root;
+}
+.app-shell .main[data-section='home'] > .analytics-loading {
+  min-height: 100vh;
+}

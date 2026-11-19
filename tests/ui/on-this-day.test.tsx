@@ -119,7 +119,10 @@ it('shows every earlier year at once, with no disclosure buttons', async () => {
     'Tuesday · 12 listens counted · 1.5 measured hours',
   );
   expect(within(recent).getByRole('button', { name: 'Alpha' })).toBeVisible();
-  expect(within(recent).getByText('Alpha · 4 listens')).toBeInTheDocument();
+  // Songs and artists alike end their row with the listen count.
+  expect(
+    within(recent).getByRole('button', { name: 'Song one' }).closest('li'),
+  ).toHaveTextContent('Song oneAlpha4 listens');
   expect(within(recent).getByText('7 listens')).toBeInTheDocument();
   expect(
     within(region).queryByRole('button', { name: /^Show/ }),

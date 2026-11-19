@@ -110,8 +110,9 @@
 .otd-year-head h3,
 .otd-year-head h4 {
   margin: 0;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 800;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 .otd-year-head p {
@@ -129,9 +130,10 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+/* A small picture leads each year, so the year's rows set its height. */
 .otd-year {
   display: grid;
-  grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+  grid-template-columns: 160px minmax(0, 1fr);
   align-items: start;
   gap: 20px;
   min-width: 0;
@@ -229,11 +231,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The year's picture is smaller than On this day's: it sits beside the few
-   milestones that lead the year, which get larger rows of their own. */
-.ms-year {
-  grid-template-columns: 160px minmax(0, 1fr);
-}
+/* Milestones: the few that lead a year get larger rows of their own. */
 .ms-headline li {
   grid-template-columns: 44px minmax(0, 1fr) auto;
   gap: 12px;

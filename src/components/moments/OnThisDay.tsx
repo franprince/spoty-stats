@@ -229,14 +229,10 @@ function Year({ year, media, open }: YearProps) {
                 {item.name}
               </button>
               {kind === 'track' && (
-                <small>
-                  {item.artist || 'Unknown artist'} · {listens(item.events)}
-                </small>
+                <small>{item.artist || 'Unknown artist'}</small>
               )}
             </div>
-            {kind === 'artist' && (
-              <small className="otd-count">{listens(item.events)}</small>
-            )}
+            <small className="otd-count">{listens(item.events)}</small>
           </li>
         ))}
       </ol>

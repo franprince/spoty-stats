@@ -175,53 +175,50 @@ it('lists every reached milestone newest first as facts about the recorded archi
     '50,000 counted listens23,750 to go',
     '2,000 measured hours765.5 to go',
   ]);
-  // Reached milestones by year, newest first. Archive-wide and artist
-  // milestones lead each year; songs are grouped by the count they reached.
-  const years = within(region).getAllByRole('article');
-  expect(years.map((year) => year.getAttribute('aria-labelledby'))).toEqual(
-    ['2026', '2025', '2024'].map((name) =>
-      within(region)
-        .getByRole('article', { name })
-        .getAttribute('aria-labelledby'),
-    ),
-  );
-  const [y2026, y2025, y2024] = years;
-  expect(within(y2026).getByText('2 milestones')).toBeInTheDocument();
-  expect(within(y2025).getByText('1 milestone')).toBeInTheDocument();
-  expect(rows(within(y2026).getByRole('list'))).toEqual([
-    'Alpha1,000 counted listensOct 2',
-    '25,000th counted listenNth song · BetaAug 14',
-  ]);
-  expect(rows(within(y2025).getByRole('list'))).toEqual([
-    '1,000 measured hoursMeasured listening time onlyMay 1',
-  ]);
+  // Years newest first, each counted as badges and songs.
+  const [y2026, y2025, y2024] = within(region).getAllByRole('article');
   expect(
-    within(y2024).getByRole('heading', {
-      name: '250 counted listens · 1 song',
-    }),
-  ).toBeInTheDocument();
-  expect(rows(within(y2024).getByRole('list'))).toEqual(['AnthemAlphaDec 31']);
+    [y2026, y2025, y2024].map(
+      (y) => within(y).getByRole('heading').textContent,
+    ),
+  ).toEqual(['2026', '2025', '2024']);
+  expect(within(y2026).getByText('2 badges')).toBeInTheDocument();
+  expect(within(y2025).getByText('1 badge')).toBeInTheDocument();
+  expect(within(y2024).getByText('1 song')).toBeInTheDocument();
+  // The 25,000th listen outranks a bronze artist mark, so it leads 2026.
+  const lead = y2026.querySelector('.ms-headline .ms-badge')!;
+  expect(lead).toHaveClass('ms-badge-large', 'tier-archive');
+  expect(lead).toHaveTextContent(
+    '25K25,000 counted listens25,000th counted listenAug 14 · Nth song · Beta',
+  );
+  expect(lead.querySelector('.ms-ring img')).toHaveAttribute(
+    'alt',
+    'Nth song · cover artwork',
+  );
+  const more = within(y2026).getByRole('list', {
+    name: 'More milestones in 2026',
+  });
+  const [alpha] = within(more).getAllByRole('listitem');
+  expect(alpha.querySelector('.ms-badge')).toHaveClass(
+    'ms-badge-small',
+    'tier-bronze',
+  );
+  expect(alpha).toHaveTextContent('1K1,000 counted listensAlphaOct 2');
+  // Hours lead 2025 with a clock; a lone 250 song leads 2024, with its artist.
+  expect(y2025.querySelector('.ms-headline')).toHaveTextContent(
+    '1,000 h1,000 measured hours1,000 measured hoursMay 1',
+  );
+  expect(y2025.querySelector('.ms-headline .ms-ring-icon svg')).not.toBeNull();
+  expect(within(y2025).queryByRole('list')).not.toBeInTheDocument();
+  expect(y2024.querySelector('.ms-headline')).toHaveTextContent(
+    '250250 counted listensAnthemDec 31 · 250 counted listens · Alpha',
+  );
   for (const [year, name] of [
     [y2026, 'Alpha'],
     [y2026, 'Nth song'],
     [y2024, 'Anthem'],
   ] as const)
     expect(within(year).getByRole('button', { name })).toBeVisible();
-  // An artist milestone pictures its year ahead of the Nth listen's song, both
-  // having saved artwork. The picture repeats a name in its list, so it is
-  // hidden from assistive technology.
-  const art = y2026.querySelector(':scope > .otd-year-art');
-  expect(art).toHaveAttribute('aria-hidden', 'true');
-  expect(art?.querySelector('img')).toHaveAttribute(
-    'alt',
-    'Alpha · artist portrait',
-  );
-  // A year whose lead has no saved artwork, or none at all, gets no blank
-  // square.
-  for (const year of [y2025, y2024]) {
-    expect(year.querySelector(':scope > .otd-year-art')).toBeNull();
-    expect(year).toHaveClass('no-art');
-  }
   expect(region).toHaveTextContent(
     'Recorded archive only: dates can move if older history is imported.',
   );
@@ -248,10 +245,10 @@ it('lists every milestone and says when older song milestones are not kept', asy
   mount(only(panel({ reached: many(14), total: 14, upcoming: [] })));
   const region = await milestones();
   const year = await within(region).findByRole('article', { name: '2024' });
-  expect(within(year).getAllByRole('listitem')).toHaveLength(14);
+  expect(within(year).getByText('14 songs')).toBeInTheDocument();
   expect(
-    within(year).getByRole('heading', {
-      name: '250 counted listens · 14 songs',
+    within(year).getByRole('button', {
+      name: '13 songs that reached 250 counted listens',
     }),
   ).toBeInTheDocument();
   expect(region).not.toHaveTextContent(/Showing the latest/);
@@ -268,69 +265,130 @@ it('lists every milestone and says when older song milestones are not kept', asy
   ).toBeInTheDocument();
 });
 
-it('pictures a year with the milestone that has artwork, and with none when none is saved', async () => {
-  mount(
-    only(
-      panel({
-        media: {
-          // The artist outranks the song, but only the song has a saved file.
-          'artist:alpha': saved('artist', 'Alpha', null),
-          'track:spotify:track:nth': saved('track', 'Nth song'),
-        },
-      }),
-    ),
-  );
-  const region = await milestones();
-  const newest = await within(region).findByRole('article', { name: '2026' });
-  expect(newest.querySelector(':scope > .otd-year-art img')).toHaveAttribute(
-    'alt',
-    'Nth song · cover artwork',
-  );
-  cleanup();
-  mount(
-    only(
-      panel({
-        media: {
-          'artist:alpha': saved('artist', 'Alpha', null),
-          'track:spotify:track:nth': saved('track', 'Nth song', null),
-        },
-      }),
-    ),
-  );
-  const bare = await within(await milestones()).findByRole('article', {
-    name: '2026',
-  });
-  expect(bare.querySelector(':scope > .otd-year-art')).toBeNull();
-  expect(bare).toHaveClass('no-art');
-});
-
-it('folds a long song group to its heading and opens it on a click', async () => {
+it('folds a year’s extra 250-listen songs into one badge that opens their list', async () => {
   const user = userEvent.setup();
   mount(only(panel({ reached: many(14), total: 14, upcoming: [] })));
-  const region = await milestones();
-  const year = await within(region).findByRole('article', { name: '2024' });
-  const heading = within(year).getByRole('heading', {
-    name: '250 counted listens · 14 songs',
+  const year = await within(await milestones()).findByRole('article', {
+    name: '2024',
   });
-  const song = within(year).getByRole('button', { name: 'Song 0' });
-  expect(heading).toBeVisible();
-  expect(song).not.toBeVisible();
-  await user.click(heading);
-  expect(song).toBeVisible();
-  await user.click(heading);
-  expect(song).not.toBeVisible();
+  expect(within(year).getByText('14 songs')).toBeInTheDocument();
+  const fold = within(year).getByRole('button', {
+    name: '13 songs that reached 250 counted listens',
+  });
+  expect(fold).toHaveTextContent('250 ×13');
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    within(year).queryByRole('button', { name: 'Song 1' }),
+  ).not.toBeInTheDocument();
+  await user.click(fold);
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
+  const list = within(year).getByRole('list', {
+    name: 'Songs that reached 250 counted listens in 2024',
+  });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(13);
+  expect(within(list).getByRole('button', { name: 'Song 1' })).toBeVisible();
+  // Song 0 leads the year, so it is not repeated in the list.
+  expect(
+    within(list).queryByRole('button', { name: 'Song 0' }),
+  ).not.toBeInTheDocument();
+  fold.focus();
+  await user.keyboard('{Enter}');
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  expect(list).not.toBeVisible();
 });
 
-it('leaves a short song group open', async () => {
-  mount(only(panel({ reached: many(3), total: 3, upcoming: [] })));
-  const region = await milestones();
-  const year = await within(region).findByRole('article', { name: '2024' });
+it('gives songs at 500 and 1,000 their own badges, and a lone 250 song too', async () => {
+  const song = (threshold: number, day: string, key: string): Milestone => ({
+    id: `song:${threshold}:${key}`,
+    kind: 'song',
+    threshold,
+    day,
+    track: { key, name: key, artist: 'Alpha' },
+  });
+  mount(
+    only(
+      panel({
+        upcoming: [],
+        total: 3,
+        reached: [
+          song(1000, '2024-06-01', 'Gold song'),
+          song(500, '2024-05-01', 'Silver song'),
+          song(250, '2024-04-01', 'Bronze song'),
+          {
+            id: 'artist:5000:alpha',
+            kind: 'artist',
+            threshold: 5000,
+            day: '2024-03-01',
+            artist: { key: 'alpha', name: 'Alpha' },
+          },
+        ],
+      }),
+    ),
+  );
+  const year = await within(await milestones()).findByRole('article', {
+    name: '2024',
+  });
+  expect(year.querySelector('.ms-headline .ms-badge')).toHaveClass('tier-gold');
+  const badges = within(
+    within(year).getByRole('list', { name: 'More milestones in 2024' }),
+  ).getAllByRole('listitem');
   expect(
-    within(year).getByRole('heading', {
-      name: '250 counted listens · 3 songs',
-    }),
-  ).toBeVisible();
-  expect(within(year).getByRole('button', { name: 'Song 2' })).toBeVisible();
+    badges.map((b) => [
+      b.querySelector('.ms-badge')!.className.match(/tier-\w+/)![0],
+      b.querySelector('.ms-pill [aria-hidden]')!.textContent,
+    ]),
+  ).toEqual([
+    ['tier-silver', '5K'],
+    ['tier-silver', '500'],
+    ['tier-bronze', '250'],
+  ]);
+  expect(
+    within(year).queryByRole('button', { name: /songs that reached/ }),
+  ).not.toBeInTheDocument();
+});
+
+it('shows initials in the ring when no artwork is saved, and an unknown artist by name', async () => {
+  mount(
+    only(
+      panel({
+        upcoming: [],
+        total: 1,
+        reached: [
+          {
+            id: 'artist:1000:alpha',
+            kind: 'artist',
+            threshold: 1000,
+            day: '2024-02-01',
+            artist: { key: 'alpha', name: 'Alpha' },
+          },
+          {
+            id: 'song:250:x',
+            kind: 'song',
+            threshold: 250,
+            day: '2024-01-01',
+            track: { key: 'x', name: 'Untitled', artist: '' },
+          },
+          {
+            id: 'listens:1000',
+            kind: 'listens',
+            threshold: 1000,
+            day: '2023-01-01',
+            track: { key: 'y', name: 'First', artist: '' },
+          },
+        ],
+      }),
+    ),
+  );
+  const region = await milestones();
+  const y2024 = await within(region).findByRole('article', { name: '2024' });
+  // The artist outranks the song at the same tier and has no picture.
+  expect(
+    y2024.querySelector('.ms-headline .ms-ring .frame-empty'),
+  ).toHaveTextContent('AL');
+  const y2023 = within(region).getByRole('article', { name: '2023' });
+  expect(y2023.querySelector('.ms-headline')).toHaveTextContent(
+    'Jan 1 · First · Unknown artist',
+  );
 });
 
 it('fills each Next bar from the previous mark', async () => {

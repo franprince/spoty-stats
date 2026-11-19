@@ -120,13 +120,11 @@
   font-size: 13px;
 }
 /* On this day: every earlier year with its top three. */
-.otd-years,
-.ms-years {
+.otd-years {
   display: grid;
   gap: 14px;
 }
-.otd-years > li + li,
-.ms-years > li + li {
+.otd-years > li + li {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
@@ -135,18 +133,15 @@
    wider than its picture, enough for a name on a line or two. Only the second
    row on needs a rule above it. */
 @media (min-width: 1100px) {
-  .otd-years,
-  .ms-years {
+  .otd-years {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px 32px;
   }
-  .otd-years > li + li,
-  .ms-years > li + li {
+  .otd-years > li + li {
     padding-top: 0;
     border-top: 0;
   }
-  .otd-years > li:nth-child(n + 3),
-  .ms-years > li:nth-child(n + 3) {
+  .otd-years > li:nth-child(n + 3) {
     padding-top: 20px;
     border-top: 1px solid var(--line);
   }
@@ -218,52 +213,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* Milestones, opened: songs span the year's full width in balanced columns,
-   one group per count reached. */
-.ms-year > .ms-songs {
-  grid-column: 1 / -1;
-}
-.ms-songs {
-  columns: 240px 2;
-  column-gap: 24px;
-}
-.ms-song-group {
-  padding-bottom: 12px;
-  break-inside: avoid;
-}
-/* The heading is the toggle: a long group folds down to this one line. */
-.ms-song-group > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  color: var(--text);
-  list-style: none;
-}
-.ms-song-group > summary::-webkit-details-marker {
-  display: none;
-}
-.ms-song-group > summary > svg {
-  flex: none;
-  color: var(--muted);
-  transition: transform 160ms;
-}
-.ms-song-group[open] > summary > svg {
-  transform: rotate(90deg);
-}
-.ms-song-group > ol {
-  margin-top: 6px;
-}
-.ms-song-group h5 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.ms-song-group h5 span {
-  color: var(--muted);
-  font-weight: 500;
-}
 /* A song per row: its name, its artist under it, then the day. */
 .ms-lines li {
   min-height: 40px;
@@ -280,23 +229,6 @@
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* Milestones: the few that lead a year get larger rows of their own. */
-.ms-headline li {
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  gap: 12px;
-  min-height: 44px;
-}
-.ms-headline .ms-badge {
-  width: 44px;
-  height: 44px;
-}
-.ms-headline .ms-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-.ms-headline .name-button {
-  font-size: inherit;
 }
 .ms-meters {
   display: grid;
@@ -349,8 +281,8 @@
   font-weight: 550;
   overflow-wrap: anywhere;
 }
-/* Later than the .ms-headline and .ms-lines rules, so it sets the size of the
-   notes and dates in every Milestones row. */
+/* Later than the .ms-lines rules, so it sets the size of the notes and dates
+   in every Milestones row. */
 .ms-list small {
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -366,14 +298,227 @@
   text-align: right;
   white-space: nowrap;
 }
+/* Milestone badges: a tier is a ring colour and a pill, and the pill always
+   carries the number, so colour is never the only signal. */
+.milestones {
+  --tier-bronze: #9a5a2a;
+  --tier-silver: #66707c;
+  --tier-gold: #8a6a00;
+  --tier-archive: var(--accent);
+  --tier-ink: #fffdf9;
+}
+:root[data-theme='dark'] .milestones {
+  --tier-bronze: #d9925a;
+  --tier-silver: #b8c0ca;
+  --tier-gold: #e8c44f;
+  --tier-ink: #0c0b0d;
+}
+.tier-bronze {
+  --tier: var(--tier-bronze);
+}
+.tier-silver {
+  --tier: var(--tier-silver);
+}
+.tier-gold {
+  --tier: var(--tier-gold);
+}
+.tier-archive {
+  --tier: var(--tier-archive);
+}
+.tier-plain {
+  --tier: var(--line);
+}
+/* Reached: one full-width card per year, so a short year leaves no hole
+   beside it. */
+.ms-years {
+  display: grid;
+  gap: 16px;
+}
+.ms-year {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+}
+.ms-year-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 16px;
+}
+.ms-year-head h4 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.ms-year-head p {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* Narrow, the headline sits above the other badges; from 720px it leads
+   beside them. */
+.ms-year-body {
+  display: grid;
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+}
+.ms-badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  align-items: start;
+  gap: 20px 16px;
+}
+/* A badge is a centred column: the ring, the pill over its bottom edge, then
+   the name and one line. */
 .ms-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+/* Round, a deliberate exception to the square frames. The ring sits outside
+   the picture, so the picture keeps the 56px (112px) its Frame is told. */
+.ms-ring {
+  flex: none;
+  box-sizing: content-box;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 3px solid var(--tier);
+  border-radius: 50%;
+  background: var(--surface-soft);
+}
+.ms-badge-large .ms-ring {
+  width: 112px;
+  height: 112px;
+  border-width: 4px;
+}
+.ms-ring > .frame {
+  width: 100%;
+  height: 100%;
+}
+.ms-ring-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  aspect-ratio: 1;
-  border-radius: var(--poster-radius-control);
+  width: 100%;
+  height: 100%;
+  color: var(--tier);
+}
+.ms-ring-icon svg {
+  width: 44%;
+  height: 44%;
+}
+/* Positioned, so it paints over the picture it overlaps; a cut-out in the
+   card's colour keeps it apart from the picture. */
+.ms-pill {
+  position: relative;
+  margin-top: -11px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--tier);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--tier-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ms-badge-large .ms-pill {
+  margin-top: -13px;
+  padding: 3px 10px;
+  font-size: 15px;
+}
+.tier-plain .ms-pill {
   background: var(--surface-soft);
+  color: var(--text);
+}
+/* Two lines at most. A button doesn't pass the clamp on to its text, so a
+   name button gets the same clamp. */
+.ms-badge-name,
+.ms-badge-name .name-button {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ms-badge-name {
+  max-width: 100%;
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.ms-badge-large .ms-badge-name {
+  font-size: 17px;
+}
+.ms-badge-name .name-button {
+  max-width: 100%;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: center;
+}
+/* The clamp hides what spills out, so the focus ring is drawn inside. */
+.ms-badge-name .name-button:focus-visible {
+  outline-offset: -2px;
+}
+.ms-badge-line {
+  max-width: 100%;
+  margin-top: 2px;
   color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ms-badge-line .name-button {
+  color: inherit;
+}
+/* The 250 ×N badge is a button dressed as a badge: no control chrome, the
+   square edges of a picture button, and at least 44px to press. The html
+   prefix outweighs the pill shape poster-ui.css gives every control. */
+html .milestones button.ms-fold {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.ms-fold:hover .ms-badge-name {
+  color: var(--accent);
+  text-decoration: underline;
+}
+/* The folded songs, opened: the year's full width in balanced columns. */
+.ms-song-list {
+  display: block;
+  columns: 260px 3;
+  column-gap: 24px;
+}
+.ms-year > .ms-song-list {
+  margin-top: 16px;
+}
+.ms-song-list li {
+  margin-bottom: 8px;
+  break-inside: avoid;
+}
+/* The display rules above beat the browser's own [hidden] style. */
+.ms-song-list[hidden] {
+  display: none;
+}
+@media (min-width: 720px) {
+  .ms-year-body {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 24px;
+  }
 }
 @media (max-width: 370px) {
   .ms-list li {
@@ -386,10 +531,16 @@
 }
 @media (max-width: 520px) {
   /* A narrow card keeps each year's picture small beside its heading. */
-  .otd-year,
-  .ms-year {
+  .otd-year {
     grid-template-columns: 72px minmax(0, 1fr);
     gap: 12px;
+  }
+  /* A narrow year card: less padding, and two badges to a row. */
+  .ms-year {
+    padding: 16px;
+  }
+  .ms-badges {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 520px) {

@@ -1,6 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Clock } from 'lucide-react';
 import {
   MILESTONE_RULES as RULES,
   type Anniversary,
@@ -8,7 +7,6 @@ import {
   type Milestones as MilestonesResult,
 } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
-import type { CatalogKind } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { Frame } from '../home/Frame';
@@ -17,7 +15,8 @@ import {
   selectionLabel,
   selectionPhrase,
 } from '../filters/selection-label';
-import { monthDay } from './milestone-badges';
+import { NameButton, type Open } from './Badge';
+import { MilestoneYear } from './MilestoneYear';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -29,10 +28,6 @@ import {
   type PanelProps,
 } from './panel-query';
 
-type Open = (
-  kind: CatalogKind,
-  entity: { key: string; name: string; artist?: string },
-) => void;
 const load = (params: string) => async () => {
   const body = await api<MilestonesResult>('/api/milestones?' + params);
   if (
@@ -50,8 +45,6 @@ const fill = (from: number, threshold: number, remaining: number) =>
 const until = (days: number) =>
   days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
-/** A song group this short stays open: folding a few rows saves little. */
-const SHORT_GROUP = 3;
 
 export function Milestones({ query, timezone }: PanelProps) {
   const headingId = useId();
@@ -170,7 +163,7 @@ export function Milestones({ query, timezone }: PanelProps) {
               <ol className="ms-years" aria-label="Reached">
                 {byYear(reached).map(([year, items]) => (
                   <li key={year}>
-                    <Year
+                    <MilestoneYear
                       year={year}
                       items={items}
                       media={data.media}
@@ -228,19 +221,6 @@ function Row({
     </li>
   );
 }
-const name = (
-  open: Open,
-  kind: CatalogKind,
-  entity: { key: string; name: string; artist?: string },
-) => (
-  <button
-    type="button"
-    className="name-button"
-    onClick={() => open(kind, entity)}
-  >
-    {entity.name}
-  </button>
-);
 const artwork = (
   media: Record<string, StoryMedia>,
   kind: 'artist' | 'track',
@@ -252,65 +232,6 @@ const artwork = (
     identity={entity.key}
   />
 );
-
-function Reached({
-  item,
-  media,
-  open,
-}: {
-  item: Milestone;
-  media: Record<string, StoryMedia>;
-  open: Open;
-}) {
-  const count = number(item.threshold);
-  // Rows sit under their year, so the date drops the year.
-  const shared = { day: item.day, when: monthDay(item.day) };
-  const crossed = `${count} counted listens`;
-  if (item.kind === 'artist' && item.artist)
-    return (
-      <Row
-        {...shared}
-        art={artwork(media, 'artist', item.artist)}
-        title={name(open, 'artist', item.artist)}
-        note={crossed}
-      />
-    );
-  if (item.kind === 'song' && item.track)
-    return (
-      <Row
-        {...shared}
-        art={artwork(media, 'track', item.track)}
-        title={name(open, 'track', item.track)}
-        note={`${crossed} · ${item.track.artist || 'Unknown artist'}`}
-      />
-    );
-  if (item.kind === 'listens' && item.track)
-    return (
-      <Row
-        {...shared}
-        art={artwork(media, 'track', item.track)}
-        title={`${count}th counted listen`}
-        note={
-          <>
-            {name(open, 'track', item.track)}
-            {` · ${item.track.artist || 'Unknown artist'}`}
-          </>
-        }
-      />
-    );
-  return (
-    <Row
-      {...shared}
-      art={
-        <span className="ms-badge" aria-hidden="true">
-          <Clock size={14} />
-        </span>
-      }
-      title={`${count} measured hours`}
-      note="Measured listening time only"
-    />
-  );
-}
 
 function Upcoming({
   item,
@@ -327,7 +248,7 @@ function Upcoming({
       day={item.day}
       when={until(item.days_until)}
       art={artwork(media, 'artist', item)}
-      title={name(open, 'artist', item)}
+      title={<NameButton open={open} kind="artist" entity={item} />}
       note={`${years} since your first recorded listen on ${dayName(item.first_day)}`}
     />
   );
@@ -342,122 +263,6 @@ const byYear = (items: Milestone[]) => {
   }
   return [...years];
 };
-const weight = { artist: 3, song: 2, listens: 1, hours: 0 };
-
-function Year({
-  year,
-  items,
-  media,
-  open,
-}: {
-  year: string;
-  items: Milestone[];
-  media: Record<string, StoryMedia>;
-  open: Open;
-}) {
-  const id = useId();
-  // The year's picture: its biggest artist milestone, else its biggest song,
-  // preferring one with saved artwork.
-  const keyOf = (item: Milestone) =>
-    item.artist ? `artist:${item.artist.key}` : `track:${item.track?.key}`;
-  const pictured = items
-    .filter((item) => item.artist || item.track)
-    .sort(
-      (a, b) =>
-        Number(!!media[keyOf(b)]?.image) - Number(!!media[keyOf(a)]?.image) ||
-        weight[b.kind] - weight[a.kind] ||
-        b.threshold - a.threshold,
-    )[0];
-  const entity = pictured?.artist ?? pictured?.track;
-  // The picture is shown only when it is saved: a blank square would say
-  // nothing, so a year without one leads with its heading.
-  const art =
-    pictured && entity && media[keyOf(pictured)]?.image
-      ? { media: media[keyOf(pictured)], entity }
-      : null;
-  // Archive-wide and artist milestones lead beside the picture; songs follow,
-  // grouped by the count they reached, so a round number is said once.
-  const songs = items.filter((item) => item.kind === 'song' && item.track);
-  const headline = items.filter((item) => !songs.includes(item));
-  const groups = [...new Set(songs.map((item) => item.threshold))]
-    .sort((a, b) => b - a)
-    .map((threshold) => ({
-      threshold,
-      items: songs.filter((item) => item.threshold === threshold),
-    }));
-  const songList = !!groups.length && (
-    <div className="ms-songs">
-      {groups.map((group) => (
-        <details
-          key={group.threshold}
-          className="ms-song-group"
-          open={group.items.length <= SHORT_GROUP}
-        >
-          <summary>
-            <ChevronRight size={14} aria-hidden="true" />
-            <h5>
-              {number(group.threshold)} counted listens{' '}
-              <span>
-                · {group.items.length}{' '}
-                {group.items.length === 1 ? 'song' : 'songs'}
-              </span>
-            </h5>
-          </summary>
-          <ol className="ms-list ms-lines">
-            {group.items.map((item) =>
-              item.track ? (
-                <li key={item.id}>
-                  {artwork(media, 'track', item.track)}
-                  <div>
-                    {name(open, 'track', item.track)}
-                    <small>{item.track.artist || 'Unknown artist'}</small>
-                  </div>
-                  <time dateTime={item.day}>{monthDay(item.day)}</time>
-                </li>
-              ) : null,
-            )}
-          </ol>
-        </details>
-      ))}
-    </div>
-  );
-  return (
-    <article
-      className={`otd-year ms-year${art ? '' : ' no-art'}`}
-      aria-labelledby={id}
-    >
-      {/* Decorative: the same name and picture appear in the year's list. */}
-      {art && (
-        <div className="otd-year-art" aria-hidden="true">
-          <Frame
-            media={art.media}
-            name={art.entity.name}
-            identity={art.entity.key}
-            width="240px"
-          />
-        </div>
-      )}
-      <div className="otd-year-body">
-        <div className="otd-year-head">
-          <h4 id={id}>{year}</h4>
-          <p>
-            {items.length} {items.length === 1 ? 'milestone' : 'milestones'}
-          </p>
-        </div>
-        {!!headline.length && (
-          <ol className="ms-list ms-headline">
-            {headline.map((item) => (
-              <Reached key={item.id} item={item} media={media} open={open} />
-            ))}
-          </ol>
-        )}
-        {/* With nothing to lead, the songs sit beside the picture instead. */}
-        {!headline.length && songList}
-      </div>
-      {!!headline.length && songList}
-    </article>
-  );
-}
 
 function Meter({
   label,

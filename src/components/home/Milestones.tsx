@@ -35,11 +35,14 @@ const load = (params: string) => async () => {
     !body ||
     !Array.isArray(body.reached) ||
     !Array.isArray(body.upcoming) ||
-    !body.next?.listens
+    (body.next !== null && !body.next?.listens)
   )
     throw new Error('Unexpected response.');
   return body;
 };
+/** How far along from the previous mark to the next one; the meter clamps it. */
+const fill = (from: number, threshold: number, remaining: number) =>
+  (threshold - from - remaining) / (threshold - from);
 const until = (days: number) =>
   days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
@@ -61,9 +64,12 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
   const empty = data?.events
     ? 'No milestones recorded yet.'
     : 'Nothing is recorded for this content yet.';
+  const next = data?.next ?? null;
   const nextListens =
-    data &&
-    `${number(data.next.listens.threshold)} counted listens (${number(data.next.listens.remaining)} to go)`;
+    next &&
+    `${number(next.listens.threshold)} counted listens (${number(next.listens.remaining)} to go)`;
+  const songs = reached.filter((item) => item.kind === 'song').length;
+  const songsCapped = !!data && songs < data.total;
   // The card's picture: the newest milestone that belongs to an artist or song.
   const pictured = reached.find((item) => item.artist || item.track);
   return (
@@ -110,7 +116,9 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
               />
             </ul>
           )}
-          <p className="home-panel-note">Next: {nextListens}</p>
+          {nextListens && (
+            <p className="home-panel-note">Next: {nextListens}</p>
+          )}
         </>
       )}
       {data && expanded && (
@@ -122,29 +130,33 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
               · {measuredTime(data.measured_ms, data.measured_events)}
             </span>
           </p>
-          <div className="ms-group">
-            <h3>Next</h3>
-            <ul className="ms-meters" aria-label="Next">
-              <Meter
-                label={`${number(data.next.listens.threshold)} counted listens`}
-                togo={`${number(data.next.listens.remaining)} to go`}
-                done={
-                  1 - data.next.listens.remaining / data.next.listens.threshold
-                }
-              />
-              {data.next.hours && (
+          {next && (
+            <div className="ms-group">
+              <h3>Next</h3>
+              <ul className="ms-meters" aria-label="Next">
                 <Meter
-                  label={`${number(data.next.hours.threshold)} measured hours`}
-                  togo={`${hours(data.next.hours.remaining_ms)} to go`}
-                  done={
-                    1 -
-                    data.next.hours.remaining_ms /
-                      (data.next.hours.threshold * 3600000)
-                  }
+                  label={`${number(next.listens.threshold)} counted listens`}
+                  togo={`${number(next.listens.remaining)} to go`}
+                  done={fill(
+                    next.listens.from,
+                    next.listens.threshold,
+                    next.listens.remaining,
+                  )}
                 />
-              )}
-            </ul>
-          </div>
+                {next.hours && (
+                  <Meter
+                    label={`${number(next.hours.threshold)} measured hours`}
+                    togo={`${hours(next.hours.remaining_ms)} to go`}
+                    done={fill(
+                      next.hours.from * 3600000,
+                      next.hours.threshold * 3600000,
+                      next.hours.remaining_ms,
+                    )}
+                  />
+                )}
+              </ul>
+            </div>
+          )}
           <div className="ms-group">
             <h3>Coming up</h3>
             {data.upcoming.length ? (
@@ -189,10 +201,10 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
             ) : (
               <p>{empty}</p>
             )}
-            {data.total > reached.length && (
+            {songsCapped && (
               <p className="home-panel-note">
-                Showing the latest {number(reached.length)} of{' '}
-                {number(data.total)} recorded milestones.
+                Showing the latest {number(songs)} of {number(data.total)} song
+                milestones.
               </p>
             )}
             <p className="home-panel-note">
@@ -213,7 +225,7 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
             ? 'Show less'
             : reached.length <= RULES.shown
               ? 'Show details'
-              : data.total > reached.length
+              : songsCapped
                 ? `Show the latest ${reached.length} milestones`
                 : `Show all ${reached.length} milestones`}
         </button>

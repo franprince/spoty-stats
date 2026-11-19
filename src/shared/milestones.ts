@@ -10,9 +10,9 @@ export const MILESTONE_RULES = {
   hours: [100, 500, 1000],
   hoursEvery: 1000,
   /** Counted listens of one song or one artist entry. */
-  song: [100, 250, 500, 1000],
+  song: [250, 500, 1000],
   artist: [1000, 5000, 10000],
-  /** Reached milestones shown before the disclosure, and kept in the answer. */
+  /** Reached milestones shown before the disclosure; song milestones kept in the answer. */
   shown: 4,
   kept: 100,
   /** Anniversaries: the most-recorded artists considered, and the look-ahead. */
@@ -42,21 +42,24 @@ export interface Anniversary {
   day: string; // the anniversary's local date
   years: number;
   days_until: number; // 0 means today
-  events: number; // counted listens in full history
+  events: number; // counted listens in the selection
 }
 export interface Milestones {
   today: string; // local date the anniversaries are counted from
   content: Filters['content'];
-  events: number; // counted listens in full history
+  events: number; // counted listens in the selection
   measured_ms: number;
   measured_events: number; // zero means measured time is unknown
-  total: number; // every reached milestone, including those not kept
-  reached: Milestone[]; // newest first, at most MILESTONE_RULES.kept
+  first_day: string | null; // first counted local day in the selection
+  total: number; // every song milestone reached, kept or not
+  /** Every headline milestone plus the newest MILESTONE_RULES.kept song milestones, newest first. */
+  reached: Milestone[];
+  /** `from` is the previous threshold in the sequence, 0 before the first. */
   next: {
-    listens: { threshold: number; remaining: number };
+    listens: { from: number; threshold: number; remaining: number };
     /** Null while no listen has a measured duration. */
-    hours: { threshold: number; remaining_ms: number } | null;
-  };
-  upcoming: Anniversary[]; // soonest first
+    hours: { from: number; threshold: number; remaining_ms: number } | null;
+  } | null; // null unless the period is All history
+  upcoming: Anniversary[]; // soonest first; empty unless the period is All history
   media: Record<string, StoryMedia>; // 'artist:'|'track:' + key
 }

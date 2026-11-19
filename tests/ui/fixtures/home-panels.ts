@@ -41,11 +41,15 @@ export const emptyMilestones: Milestones = {
   today: '2026-11-18',
   content: 'music',
   events: 0,
+  first_day: null,
   measured_ms: 0,
   measured_events: 0,
   total: 0,
   reached: [],
-  next: { listens: { threshold: 1000, remaining: 1000 }, hours: null },
+  next: {
+    listens: { from: 0, threshold: 1000, remaining: 1000 },
+    hours: null,
+  },
   upcoming: [],
   media: {},
 };

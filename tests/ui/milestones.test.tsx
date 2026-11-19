@@ -46,11 +46,11 @@ const panel = (extra: Partial<Milestones> = {}): Milestones => ({
   events: 26250,
   measured_ms: 1234.5 * 3600000,
   measured_events: 26000,
-  total: reached.length,
+  total: 1,
   reached,
   next: {
-    listens: { threshold: 50000, remaining: 23750 },
-    hours: { threshold: 2000, remaining_ms: 765.5 * 3600000 },
+    listens: { from: 25000, threshold: 50000, remaining: 23750 },
+    hours: { from: 1000, threshold: 2000, remaining_ms: 765.5 * 3600000 },
   },
   upcoming: [
     {
@@ -296,10 +296,55 @@ it('keeps a long list compact and says when older milestones are not kept', asyn
     }),
   );
   expect(
-    within(capped).getByText(
-      'Showing the latest 100 of 150 recorded milestones.',
-    ),
+    within(capped).getByText('Showing the latest 100 of 150 song milestones.'),
   ).toBeInTheDocument();
+});
+
+it('fills each Next bar from the previous mark', async () => {
+  const user = userEvent.setup();
+  mount(
+    only(
+      panel({
+        next: {
+          listens: { from: 150000, threshold: 200000, remaining: 32639 },
+          hours: {
+            from: 8000,
+            threshold: 9000,
+            remaining_ms: 154.2 * 3600000,
+          },
+        },
+      }),
+    ),
+  );
+  const region = await milestones();
+  await user.click(
+    await within(region).findByRole('button', { name: 'Show details' }),
+  );
+  const [listens, measured] = within(
+    within(region).getByRole('list', { name: 'Next' }),
+  ).getAllByRole('listitem');
+  expect(listens.querySelector('.ms-meter > span')).toHaveStyle({
+    width: '34.7%',
+  });
+  expect(measured.querySelector('.ms-meter > span')).toHaveStyle({
+    width: '84.6%',
+  });
+});
+
+it('shows no Next group when the answer has none', async () => {
+  const user = userEvent.setup();
+  mount(only(panel({ next: null })));
+  const region = await milestones();
+  await user.click(
+    await within(region).findByRole('button', { name: 'Show details' }),
+  );
+  expect(
+    within(region).queryByRole('heading', { name: 'Next' }),
+  ).not.toBeInTheDocument();
+  expect(within(region).queryByText(/^Next:/)).not.toBeInTheDocument();
+  expect(
+    within(region).getByRole('heading', { name: 'Coming up' }),
+  ).toBeVisible();
 });
 
 it('explains empty states and never reports unknown measured time as zero', async () => {

@@ -111,13 +111,15 @@ export function createMilestones(
       const item = art.media.get(mediaKey);
       if (item) media[mediaKey] = item;
     };
+    // Only song marks are capped; every headline milestone is always returned.
+    let keptSongs = 0;
     const reached = found
       .sort(
         (a, b) =>
           b.index - a.index ||
           KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind),
       )
-      .slice(0, RULES.kept)
+      .filter((item) => item.kind !== 'song' || keptSongs++ < RULES.kept)
       .map((item): Milestone => {
         const base = {
           kind: item.kind,
@@ -149,7 +151,9 @@ export function createMilestones(
         };
       });
     const year = Number(today.slice(0, 4));
-    const upcoming = [...artists.values()]
+    // Anniversaries look at the whole archive, so they only suit All history.
+    const allHistory = filters.range === 'all';
+    const upcoming = (allHistory ? [...artists.values()] : [])
       .filter((item) => item.events >= RULES.anniversaryMinimumListens)
       .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
       .slice(0, RULES.anniversaryArtists)
@@ -194,20 +198,25 @@ export function createMilestones(
       events: rows.length,
       measured_ms: measuredMs,
       measured_events: measuredEvents,
-      total: found.length,
+      first_day: rows.length ? data.local(rows[0].occurred_at).day : null,
+      total: found.filter((item) => item.kind === 'song').length,
       reached,
-      next: {
-        listens: {
-          threshold: listensAt(nextListens),
-          remaining: listensAt(nextListens) - rows.length,
-        },
-        hours: measuredEvents
-          ? {
-              threshold: hoursAt(nextHours),
-              remaining_ms: hoursAt(nextHours) * HOUR - measuredMs,
-            }
-          : null,
-      },
+      next: allHistory
+        ? {
+            listens: {
+              from: nextListens ? listensAt(nextListens - 1) : 0,
+              threshold: listensAt(nextListens),
+              remaining: listensAt(nextListens) - rows.length,
+            },
+            hours: measuredEvents
+              ? {
+                  from: nextHours ? hoursAt(nextHours - 1) : 0,
+                  threshold: hoursAt(nextHours),
+                  remaining_ms: hoursAt(nextHours) * HOUR - measuredMs,
+                }
+              : null,
+          }
+        : null,
       upcoming,
       media,
     };

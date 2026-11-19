@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Add a **Moments** destination, second in the nav (Home, Moments, Favorites, Explore, Your data; phones get a five-tab bottom bar), holding **On this day** and **Milestones** in full with no collapsed card. Both now follow the Period, Content, minimum duration and timezone selection instead of reading full history, and their details are scoped to it. **Home** opens on a summary of the whole selection (lifetime by default): the leading artist and share, the next leaders, records, songs and totals, counted over every listen in it; selecting a month opens it with a "Back to" control. Milestones start song marks at 250 (the 100 mark is removed), cap only song milestones at 100 so every listens, hours and artist milestone is listed, and fill the Next bars from the previous mark. With a period, Milestones count from the selection's first listen and hide Coming up and Next, which appear on All history. `ANALYTICS_VERSION` moves to `analytics-load-v7`.
+
 - Opening **Milestones** shows bars toward the next counted-listens and measured-hours marks, then groups reached milestones by year like On this day: each year has its own picture beside its archive-wide and artist milestones, and its songs are grouped by the count they reached instead of one long list that repeated it on every row.
 
 - Opening **On this day** gives every year its own picture (its top artist, else its top song) beside that year's lists, instead of one picture above a long empty column; all years stay in one vertical list.

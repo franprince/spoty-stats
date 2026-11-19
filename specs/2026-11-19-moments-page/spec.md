@@ -1,6 +1,6 @@
 # Moments page, Home selection summary and right-sized milestones
 
-Status: Proposed
+Status: Implemented
 
 On November 19, 2026 the owner looked at the opened Milestones panel and asked
 whether these were "stats for ants". Two problems came out of it:

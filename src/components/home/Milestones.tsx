@@ -68,7 +68,7 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
   const pictured = reached.find((item) => item.artist || item.track);
   return (
     <section
-      className="panel home-panel milestones"
+      className={`panel home-panel milestones${expanded ? ' is-open' : ''}`}
       aria-labelledby={headingId}
     >
       <PanelArt
@@ -123,10 +123,33 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
             </span>
           </p>
           <div className="ms-group">
+            <h3>Next</h3>
+            <ul className="ms-meters" aria-label="Next">
+              <Meter
+                label={`${number(data.next.listens.threshold)} counted listens`}
+                togo={`${number(data.next.listens.remaining)} to go`}
+                done={
+                  1 - data.next.listens.remaining / data.next.listens.threshold
+                }
+              />
+              {data.next.hours && (
+                <Meter
+                  label={`${number(data.next.hours.threshold)} measured hours`}
+                  togo={`${hours(data.next.hours.remaining_ms)} to go`}
+                  done={
+                    1 -
+                    data.next.hours.remaining_ms /
+                      (data.next.hours.threshold * 3600000)
+                  }
+                />
+              )}
+            </ul>
+          </div>
+          <div className="ms-group">
             <h3>Coming up</h3>
             {data.upcoming.length ? (
               <>
-                <ul className="ms-list">
+                <ul className="ms-list" aria-label="Coming up">
                   {data.upcoming.map((item) => (
                     <Upcoming
                       key={item.key}
@@ -151,14 +174,16 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
           <div className="ms-group">
             <h3>Reached</h3>
             {reached.length ? (
-              <ol className="ms-list">
-                {reached.map((item) => (
-                  <Reached
-                    key={item.id}
-                    item={item}
-                    media={data.media}
-                    open={open}
-                  />
+              <ol className="ms-years" aria-label="Reached">
+                {byYear(reached).map(([year, items]) => (
+                  <li key={year}>
+                    <Year
+                      year={year}
+                      items={items}
+                      media={data.media}
+                      open={open}
+                    />
+                  </li>
                 ))}
               </ol>
             ) : (
@@ -171,10 +196,7 @@ export function Milestones({ query, timezone, ready }: PanelProps) {
               </p>
             )}
             <p className="home-panel-note">
-              Next: {nextListens}
-              {data.next.hours &&
-                ` · ${number(data.next.hours.threshold)} measured hours (${hours(data.next.hours.remaining_ms)} to go)`}
-              . Recorded archive only: dates can move if older history is
+              Recorded archive only: dates can move if older history is
               imported.
             </p>
           </div>
@@ -281,10 +303,13 @@ function Reached({
   short?: boolean;
 }) {
   const count = number(item.threshold);
-  const shared = { day: item.day, when: dayName(item.day), short };
-  const crossed = short
-    ? `${count} counted listens`
-    : `Reached ${count} counted listens`;
+  // Opened, rows sit under their year, so the date drops the year.
+  const shared = {
+    day: item.day,
+    when: short ? dayName(item.day) : monthDay(item.day),
+    short,
+  };
+  const crossed = `${count} counted listens`;
   if (item.kind === 'artist' && item.artist)
     return (
       <Row
@@ -360,5 +385,144 @@ function Upcoming({
           : `${years} since your first recorded listen on ${dayName(item.first_day)}`
       }
     />
+  );
+}
+
+const monthDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+/** Reached milestones by calendar year, newest year first. */
+const byYear = (items: Milestone[]) => {
+  const years = new Map<string, Milestone[]>();
+  for (const item of items) {
+    const year = item.day.slice(0, 4);
+    years.set(year, [...(years.get(year) ?? []), item]);
+  }
+  return [...years];
+};
+const weight = { artist: 3, song: 2, listens: 1, hours: 0 };
+
+function Year({
+  year,
+  items,
+  media,
+  open,
+}: {
+  year: string;
+  items: Milestone[];
+  media: Record<string, StoryMedia>;
+  open: Open;
+}) {
+  const id = useId();
+  // The year's picture: its biggest artist milestone, else its biggest song,
+  // preferring one with saved artwork.
+  const keyOf = (item: Milestone) =>
+    item.artist ? `artist:${item.artist.key}` : `track:${item.track?.key}`;
+  const pictured = items
+    .filter((item) => item.artist || item.track)
+    .sort(
+      (a, b) =>
+        Number(!!media[keyOf(b)]?.image) - Number(!!media[keyOf(a)]?.image) ||
+        weight[b.kind] - weight[a.kind] ||
+        b.threshold - a.threshold,
+    )[0];
+  const entity = pictured?.artist ?? pictured?.track;
+  // Archive-wide and artist milestones lead beside the picture; songs follow,
+  // grouped by the count they reached, so a round number is said once.
+  const songs = items.filter((item) => item.kind === 'song' && item.track);
+  const headline = items.filter((item) => !songs.includes(item));
+  const groups = [...new Set(songs.map((item) => item.threshold))]
+    .sort((a, b) => b - a)
+    .map((threshold) => ({
+      threshold,
+      items: songs.filter((item) => item.threshold === threshold),
+    }));
+  const songList = !!groups.length && (
+    <div className="ms-songs">
+      {groups.map((group) => (
+        <section key={group.threshold} className="ms-song-group">
+          <h5>
+            {number(group.threshold)} counted listens{' '}
+            <span>
+              · {group.items.length}{' '}
+              {group.items.length === 1 ? 'song' : 'songs'}
+            </span>
+          </h5>
+          <ol className="ms-list ms-lines">
+            {group.items.map((item) =>
+              item.track ? (
+                <li key={item.id}>
+                  {artwork(media, 'track', item.track)}
+                  <div>
+                    {name(open, 'track', item.track)}
+                    <small>{item.track.artist || 'Unknown artist'}</small>
+                  </div>
+                  <time dateTime={item.day}>{monthDay(item.day)}</time>
+                </li>
+              ) : null,
+            )}
+          </ol>
+        </section>
+      ))}
+    </div>
+  );
+  return (
+    <article className="otd-year ms-year" aria-labelledby={id}>
+      {/* Decorative: the same name and picture appear in the year's list. */}
+      <div className="otd-year-art" aria-hidden="true">
+        {pictured && entity ? (
+          <Frame
+            media={media[keyOf(pictured)]}
+            name={entity.name}
+            identity={entity.key}
+            width="240px"
+          />
+        ) : (
+          <span className="frame otd-year-blank" />
+        )}
+      </div>
+      <div className="otd-year-body">
+        <div className="otd-year-head">
+          <h4 id={id}>{year}</h4>
+          <p>
+            {items.length} {items.length === 1 ? 'milestone' : 'milestones'}
+          </p>
+        </div>
+        {!!headline.length && (
+          <ol className="ms-list ms-headline">
+            {headline.map((item) => (
+              <Reached key={item.id} item={item} media={media} open={open} />
+            ))}
+          </ol>
+        )}
+        {/* With nothing to lead, the songs sit beside the picture instead. */}
+        {!headline.length && songList}
+      </div>
+      {!!headline.length && songList}
+    </article>
+  );
+}
+
+function Meter({
+  label,
+  togo,
+  done,
+}: {
+  label: string;
+  togo: string;
+  done: number;
+}) {
+  const share = Math.min(Math.max(done, 0), 1);
+  return (
+    <li>
+      <span className="ms-title">{label}</span>
+      <small>{togo}</small>
+      <span className="ms-meter" aria-hidden="true">
+        <span style={{ width: `${(share * 100).toFixed(1)}%` }} />
+      </span>
+    </li>
   );
 }

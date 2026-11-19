@@ -96,12 +96,10 @@
   margin: 0;
 }
 @media (max-width: 640px) {
+  /* Wrap rather than scroll: an unbroken row sets the open panel's minimum
+     width, so it pushed the whole page sideways on a phone. */
   .period-chips {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .period-chips button {
-    flex: 0 0 auto;
+    flex-wrap: wrap;
   }
   .more-filters > .filters {
     padding: 14px;

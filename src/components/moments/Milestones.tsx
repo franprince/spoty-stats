@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock } from 'lucide-react';
+import { ChevronRight, Clock } from 'lucide-react';
 import {
   MILESTONE_RULES as RULES,
   type Anniversary,
@@ -49,6 +49,8 @@ const fill = (from: number, threshold: number, remaining: number) =>
 const until = (days: number) =>
   days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
+/** A song group this short stays open: folding a few rows saves little. */
+const SHORT_GROUP = 3;
 
 export function Milestones({ query, timezone }: PanelProps) {
   const headingId = useId();
@@ -385,14 +387,21 @@ function Year({
   const songList = !!groups.length && (
     <div className="ms-songs">
       {groups.map((group) => (
-        <section key={group.threshold} className="ms-song-group">
-          <h5>
-            {number(group.threshold)} counted listens{' '}
-            <span>
-              · {group.items.length}{' '}
-              {group.items.length === 1 ? 'song' : 'songs'}
-            </span>
-          </h5>
+        <details
+          key={group.threshold}
+          className="ms-song-group"
+          open={group.items.length <= SHORT_GROUP}
+        >
+          <summary>
+            <ChevronRight size={14} aria-hidden="true" />
+            <h5>
+              {number(group.threshold)} counted listens{' '}
+              <span>
+                · {group.items.length}{' '}
+                {group.items.length === 1 ? 'song' : 'songs'}
+              </span>
+            </h5>
+          </summary>
           <ol className="ms-list ms-lines">
             {group.items.map((item) =>
               item.track ? (
@@ -407,7 +416,7 @@ function Year({
               ) : null,
             )}
           </ol>
-        </section>
+        </details>
       ))}
     </div>
   );

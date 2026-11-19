@@ -199,10 +199,31 @@
   column-gap: 24px;
 }
 .ms-song-group {
-  display: grid;
-  gap: 6px;
   padding-bottom: 12px;
   break-inside: avoid;
+}
+/* The heading is the toggle: a long group folds down to this one line. */
+.ms-song-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--text);
+  list-style: none;
+}
+.ms-song-group > summary::-webkit-details-marker {
+  display: none;
+}
+.ms-song-group > summary > svg {
+  flex: none;
+  color: var(--muted);
+  transition: transform 160ms;
+}
+.ms-song-group[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.ms-song-group > ol {
+  margin-top: 6px;
 }
 .ms-song-group h5 {
   margin: 0;

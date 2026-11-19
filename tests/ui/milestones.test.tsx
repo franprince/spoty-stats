@@ -240,6 +240,35 @@ it('lists every milestone and says when older song milestones are not kept', asy
   ).toBeInTheDocument();
 });
 
+it('folds a long song group to its heading and opens it on a click', async () => {
+  const user = userEvent.setup();
+  mount(only(panel({ reached: many(14), total: 14, upcoming: [] })));
+  const region = await milestones();
+  const year = await within(region).findByRole('article', { name: '2024' });
+  const heading = within(year).getByRole('heading', {
+    name: '250 counted listens · 14 songs',
+  });
+  const song = within(year).getByRole('button', { name: 'Song 0' });
+  expect(heading).toBeVisible();
+  expect(song).not.toBeVisible();
+  await user.click(heading);
+  expect(song).toBeVisible();
+  await user.click(heading);
+  expect(song).not.toBeVisible();
+});
+
+it('leaves a short song group open', async () => {
+  mount(only(panel({ reached: many(3), total: 3, upcoming: [] })));
+  const region = await milestones();
+  const year = await within(region).findByRole('article', { name: '2024' });
+  expect(
+    within(year).getByRole('heading', {
+      name: '250 counted listens · 3 songs',
+    }),
+  ).toBeVisible();
+  expect(within(year).getByRole('button', { name: 'Song 2' })).toBeVisible();
+});
+
 it('fills each Next bar from the previous mark', async () => {
   mount(
     only(

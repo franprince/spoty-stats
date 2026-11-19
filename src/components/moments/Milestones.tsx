@@ -1,23 +1,20 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
-  type Anniversary,
   type Milestone,
   type Milestones as MilestonesResult,
 } from '../../shared/milestones';
-import type { StoryMedia } from '../../shared/listening-stories';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { Frame } from '../home/Frame';
 import {
   isAllHistory,
   selectionLabel,
   selectionPhrase,
 } from '../filters/selection-label';
-import { Badge, NameButton, type Open } from './Badge';
+import type { Open } from './Badge';
 import { MilestoneYear } from './MilestoneYear';
-import { goalMood } from './milestone-badges';
+import { ArchiveWidgets, ArrivalBoard, GoalCard } from './MilestoneWidgets';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -43,8 +40,6 @@ const load = (params: string) => async () => {
 /** How far along from the previous mark to the next one; the meter clamps it. */
 const fill = (from: number, threshold: number, remaining: number) =>
   (threshold - from - remaining) / (threshold - from);
-const until = (days: number) =>
-  days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
 
 export function Milestones({ query, timezone }: PanelProps) {
@@ -84,7 +79,8 @@ export function Milestones({ query, timezone }: PanelProps) {
       <QueryFeedback query={milestones} label="Counting your milestones…" />
       {data && (
         <>
-          <p className="moments-panel-lead">
+          {/* The widgets draw these totals; this sentence reads them. */}
+          <p className="sr-only">
             {number(data.events)} counted listens{' '}
             {wholeHistory ? 'recorded' : `in ${period}`}
             <span>
@@ -92,6 +88,11 @@ export function Milestones({ query, timezone }: PanelProps) {
               · {measuredTime(data.measured_ms, data.measured_events)}
             </span>
           </p>
+          <ArchiveWidgets
+            data={data}
+            wholeHistory={wholeHistory}
+            period={period}
+          />
           {!wholeHistory && data.first_day && (
             <p className="moments-panel-note">
               Counted within {period}: totals start on {dayName(data.first_day)}
@@ -102,22 +103,22 @@ export function Milestones({ query, timezone }: PanelProps) {
             <div className="ms-group">
               <h3>Next</h3>
               <ul className="ms-meters" aria-label="Next">
-                <Meter
+                <GoalCard
                   kind="listens"
                   target={next.listens.threshold}
                   left={number(next.listens.remaining)}
-                  done={fill(
+                  share={fill(
                     next.listens.from,
                     next.listens.threshold,
                     next.listens.remaining,
                   )}
                 />
                 {next.hours && (
-                  <Meter
+                  <GoalCard
                     kind="hours"
                     target={next.hours.threshold}
                     left={hours(next.hours.remaining_ms)}
-                    done={fill(
+                    share={fill(
                       next.hours.from * 3600000,
                       next.hours.threshold * 3600000,
                       next.hours.remaining_ms,
@@ -137,16 +138,11 @@ export function Milestones({ query, timezone }: PanelProps) {
               <h3>Coming up</h3>
               {data.upcoming.length ? (
                 <>
-                  <ul className="ms-badges ms-upcoming" aria-label="Coming up">
-                    {data.upcoming.map((item) => (
-                      <Upcoming
-                        key={item.key}
-                        item={item}
-                        media={data.media}
-                        open={open}
-                      />
-                    ))}
-                  </ul>
+                  <ArrivalBoard
+                    items={data.upcoming}
+                    media={data.media}
+                    open={open}
+                  />
                   <p className="moments-panel-note">
                     Anniversaries in the next {RULES.anniversaryDays} days among{' '}
                     {pool}.
@@ -200,38 +196,6 @@ export function Milestones({ query, timezone }: PanelProps) {
   );
 }
 
-function Upcoming({
-  item,
-  media,
-  open,
-}: {
-  item: Anniversary;
-  media: Record<string, StoryMedia>;
-  open: Open;
-}) {
-  const years = `${item.years} ${item.years === 1 ? 'year' : 'years'}`;
-  return (
-    <li>
-      <Badge
-        size="small"
-        tier="plain"
-        picture={
-          <Frame
-            media={media[`artist:${item.key}`]}
-            name={item.name}
-            identity={item.key}
-            width="56px"
-          />
-        }
-        pill={years}
-        spoken={`${years} since your first recorded listen on ${dayName(item.first_day)}`}
-        name={<NameButton open={open} kind="artist" entity={item} />}
-        line={until(item.days_until)}
-      />
-    </li>
-  );
-}
-
 /** Reached milestones by calendar year, newest year first. */
 const byYear = (items: Milestone[]) => {
   const years = new Map<string, Milestone[]>();
@@ -241,43 +205,3 @@ const byYear = (items: Milestone[]) => {
   }
   return [...years];
 };
-
-/**
- * One Next goal as a poster: what is left to go leads, the round number it
- * leads to sits under it, and the track along the bottom ends at a chequered
- * finish line. Within a quarter of the mark the poster says so loudly.
- */
-function Meter({
-  kind,
-  target,
-  left,
-  done,
-}: {
-  kind: 'listens' | 'hours';
-  target: number;
-  left: string;
-  done: number;
-}) {
-  const share = Math.min(Math.max(done, 0), 1);
-  const percent = Math.floor(share * 100);
-  return (
-    <li
-      className={`ms-goal ms-goal-${kind}${share >= 0.75 ? ' is-near' : ''}`}
-      style={{ '--share': share } as CSSProperties}
-      // The giant percent behind the poster is drawn from this, so it is
-      // read once, in the mood line.
-      data-percent={`${percent}%`}
-    >
-      <span className="ms-goal-left">{left}</span>
-      <span className="ms-goal-target">
-        {kind} until {number(target)}
-      </span>
-      <span className="ms-goal-mood">
-        {goalMood(share)} · {percent}%
-      </span>
-      <span className="ms-meter" aria-hidden="true">
-        <span style={{ width: `${(share * 100).toFixed(1)}%` }} />
-      </span>
-    </li>
-  );
-}

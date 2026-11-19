@@ -104,3 +104,8 @@ export const goalMood = (share: number) =>
       : share >= 0.5
         ? 'Past halfway'
         : 'Under way';
+
+/** Bars in a Next goal's equalizer, and how many light up for a share. */
+export const EQUALIZER_BARS = 32;
+export const litBars = (share: number) =>
+  Math.round(Math.min(Math.max(share, 0), 1) * EQUALIZER_BARS);

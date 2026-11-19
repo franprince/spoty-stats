@@ -239,6 +239,21 @@ it('names the selection in the summary', async () => {
   ).toBeInTheDocument();
 });
 
+it('Back moves keyboard focus to the summary heading', async () => {
+  const user = userEvent.setup();
+  mount();
+  const heading = await screen.findByRole('heading', {
+    name: 'All history · Your leading artist',
+  });
+  // Opening on the summary takes no focus.
+  expect(heading).not.toHaveFocus();
+  await user.click(screen.getByRole('button', { name: /^February 2025/ }));
+  await user.click(screen.getByRole('button', { name: 'Back to All history' }));
+  expect(document.activeElement).toBe(
+    screen.getByRole('heading', { name: 'All history · Your leading artist' }),
+  );
+});
+
 it('a joint lead is called joint', async () => {
   mount(vi.fn(), {
     ...timeline,
@@ -413,13 +428,16 @@ it('reports truncation, unknown measured time and empty selections', async () =>
     },
     months: [month('2025-03', { measured_events: 0, measured_ms: 0 })],
   });
-  // The 240-month window limits the timeline, never the summary.
+  // The 240-month window caps the timeline under both views.
   const march = await screen.findByRole('button', { name: /^March 2025/ });
-  expect(screen.queryByText('Showing the latest 240 months.')).toBeNull();
+  expect(screen.getByRole('region', { name: 'All history' })).toBeVisible();
+  expect(
+    screen.getByText('The timeline shows the latest 240 months.'),
+  ).toBeVisible();
   await user.click(march);
   expect(
-    screen.getByText('Showing the latest 240 months.'),
-  ).toBeInTheDocument();
+    screen.getByText('The timeline shows the latest 240 months.'),
+  ).toBeVisible();
   expect(
     within(screen.getByRole('region', { name: 'March 2025' })).getByText(
       /measured time unknown/,

@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type Ref,
 } from 'react';
 import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
@@ -73,6 +74,7 @@ export function LeaderDetail({
   figure,
   aside,
   children,
+  headingRef,
 }: {
   counts: LeaderCounts;
   /** What the view covers, as its heading names it. */
@@ -89,6 +91,8 @@ export function LeaderDetail({
   aside?: ReactNode;
   /** Under the totals: the view's own notes and actions. */
   children?: ReactNode;
+  /** Lets the heading take focus, for a view that focus is sent to. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const headingId = useId();
   const [detail, setDetail] = useState<{
@@ -131,7 +135,11 @@ export function LeaderDetail({
           )}
         </div>
         <div className="home-hero-text">
-          <h2 className="home-eyebrow">
+          <h2
+            className="home-eyebrow"
+            ref={headingRef}
+            tabIndex={headingRef ? -1 : undefined}
+          >
             <span id={headingId}>{name}</span>
             {lead &&
               (joint ? ' · Joint leading artist' : ' · Your leading artist')}

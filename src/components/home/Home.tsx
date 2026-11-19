@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
@@ -60,6 +61,7 @@ function HomeView({
   });
   const [picked, setPicked] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const summaryHeading = useRef<HTMLHeadingElement>(null);
   const data = timeline.data;
   // Life chapters and era names: their own chunk and requests, after the timeline.
   const { names, loader } = useTimelineNames(!!data);
@@ -93,6 +95,11 @@ function HomeView({
           : 'smooth',
       });
   };
+  const back = () => {
+    // Back leaves with the month view, so focus moves to the summary's heading.
+    flushSync(() => setPicked(null));
+    summaryHeading.current?.focus();
+  };
   return (
     <div
       className="home"
@@ -117,31 +124,30 @@ function HomeView({
         </div>
       )}
       {loader}
+      {/* The cap limits the timeline under either view; the summary counts
+          every listen. */}
+      {shown && data.truncated && (
+        <p className="home-notice" role="note">
+          The timeline shows the latest 240 months.
+        </p>
+      )}
       {shown &&
         (selected ? (
-          <>
-            {/* The window limits the timeline only, never the summary. */}
-            {data.truncated && (
-              <p className="home-notice" role="note">
-                Showing the latest 240 months.
-              </p>
-            )}
-            <MonthDetail
-              key={selected.month}
-              month={selected}
-              months={data.months}
-              bounded={data.truncated || !!data.period.from}
-              media={data.media}
-              query={query}
-              period={data.period}
-              timezone={timezone}
-              onPlayStory={onPlayStory}
-              names={names}
-              onOpenChapters={onOpenChapters}
-              selection={label}
-              onBack={() => setPicked(null)}
-            />
-          </>
+          <MonthDetail
+            key={selected.month}
+            month={selected}
+            months={data.months}
+            bounded={data.truncated || !!data.period.from}
+            media={data.media}
+            query={query}
+            period={data.period}
+            timezone={timezone}
+            onPlayStory={onPlayStory}
+            names={names}
+            onOpenChapters={onOpenChapters}
+            selection={label}
+            onBack={back}
+          />
         ) : (
           <LeaderDetail
             counts={data.summary}
@@ -150,6 +156,7 @@ function HomeView({
             media={data.media}
             query={query}
             timezone={timezone}
+            headingRef={summaryHeading}
           />
         ))}
       {shown && (

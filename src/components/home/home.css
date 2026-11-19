@@ -92,7 +92,7 @@
 .home-hero-art .frame-empty {
   align-items: flex-start;
   justify-content: flex-end;
-  padding: 0 4cqi;
+  padding: 3cqi 4cqi 0;
   font-size: 34cqi;
 }
 .home-hero-plate {
@@ -636,6 +636,12 @@
     inset: auto;
     width: 100%;
     aspect-ratio: 1;
+  }
+  .home-hero-art .frame-empty {
+    align-items: center;
+    justify-content: center;
+    padding: 0 0 10cqi;
+    font-size: 54cqi;
   }
   .home-hero-plate {
     margin: -44px 20px 0 0;

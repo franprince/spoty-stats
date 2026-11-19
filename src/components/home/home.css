@@ -296,6 +296,53 @@
   content: '· ';
 }
 
+/* Your week on repeat: the shareable weekly card beside its facts. The card
+   column holds the card's 4:5 shape from the start, so nothing moves when
+   it arrives. */
+.home-week {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  min-height: 560px;
+}
+.home-week-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--home-gap);
+  min-width: 0;
+}
+.home-week .weekly-poster-card {
+  justify-self: start;
+  max-width: 480px;
+}
+.home-week-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.home-week-text p {
+  margin: 0;
+}
+.home-week-title {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4vw, 56px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+.home-week-artist {
+  color: color-mix(in srgb, var(--home-accent) 76%, var(--text));
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+}
+
 /* Top songs: two even columns of rows. */
 .home-songs {
   display: flex;
@@ -577,6 +624,12 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-auto-flow: row;
+  }
+  .home-week {
+    min-height: 0;
+  }
+  .home-week-body {
+    grid-template-columns: minmax(0, 1fr);
   }
   .home-songs li {
     grid-template-columns: 22px 48px minmax(0, 1fr) auto;

@@ -3,6 +3,8 @@ import type { HomeTimeline } from '../../../src/shared/home-timeline';
 import type { EraName } from '../../../src/shared/listening-stories';
 import type { Milestones } from '../../../src/shared/milestones';
 import type { OnThisDay } from '../../../src/shared/on-this-day';
+import type { WeeklyFavorite } from '../../../src/shared/types';
+import { report } from './report';
 
 /** One listened month, so the timeline has something to show beside the panels. */
 export const oneMonthTimeline: HomeTimeline = {
@@ -58,6 +60,7 @@ export function homeReply(
     milestones?: Milestones;
     chapters?: LifeChapter[];
     eraNames?: EraName[];
+    weekly?: WeeklyFavorite[];
   } = {},
 ) {
   if (url.startsWith('/api/home-timeline'))
@@ -70,5 +73,8 @@ export function homeReply(
     return response({ chapters: bodies.chapters ?? [] });
   if (url === '/api/listening-era-names')
     return response({ era_names: bodies.eraNames ?? [] });
+  // Your week on repeat (and Life chapters) read the dashboard report.
+  if (url.startsWith('/api/report'))
+    return response({ ...report, weekly: bodies.weekly ?? [] });
   return response({ error: 'Not stubbed.' }, 404);
 }

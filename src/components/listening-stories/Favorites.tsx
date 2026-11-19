@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import type {
@@ -23,28 +17,9 @@ import { useStoryPlayback } from '../motion/useStoryPlayback';
 import { StoryControls } from '../motion/StoryControls';
 import { EntityDetails } from '../EntityDetails';
 import { QueryFeedback } from '../QueryFeedback';
+import { useShown } from '../use-shown';
 import { responsiveImage } from '../spotify-image';
 import './favorites-stage.css';
-
-/** True once the element is about to scroll into view, or holds focus. */
-function useShown<T extends Element>() {
-  const ref = useRef<T>(null);
-  const [shown, setShown] = useState(
-    () => typeof IntersectionObserver === 'undefined',
-  );
-  useEffect(() => {
-    if (shown || !ref.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setShown(true);
-      },
-      { rootMargin: '200px 0px' },
-    );
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [shown]);
-  return { ref, shown, show: () => setShown(true) };
-}
 
 export function Favorites({ query }: { query: string }) {
   const [kind, setKind] = useState<FavoriteKind>('artist');

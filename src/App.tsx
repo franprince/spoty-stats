@@ -365,6 +365,9 @@ export default function App() {
                   onOpenChapters={() =>
                     navigate({ tab: 'explore', section: 'chapters' })
                   }
+                  onOpenWeekly={() =>
+                    navigate({ tab: 'favorites', section: 'weekly' })
+                  }
                   onPlayStory={(storyMonth) =>
                     navigate({
                       tab: 'explore',

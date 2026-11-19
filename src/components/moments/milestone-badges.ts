@@ -77,8 +77,9 @@ export function yearBadges(
 }
 
 export function yearSummary(items: Milestone[]): string {
-  const songs = items.filter((item) => item.kind === 'song').length;
-  const badges = items.length - songs;
+  const songItems = items.filter((item) => item.kind === 'song');
+  const songs = new Set(songItems.map((item) => item.track?.key)).size;
+  const badges = items.length - songItems.length;
   return [
     badges && `${badges} ${badges === 1 ? 'badge' : 'badges'}`,
     songs && `${songs} ${songs === 1 ? 'song' : 'songs'}`,

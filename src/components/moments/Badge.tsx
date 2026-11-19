@@ -45,9 +45,10 @@ export function Badge({
   size: 'large' | 'small';
   tier: Tier | 'plain';
   picture: ReactNode;
-  /** Short and visual ("25K"); screen readers hear `spoken` instead. */
+  /** Short and visual ("25K"); screen readers hear `spoken` instead.
+   * Omit it when the name or line already says the number. */
   pill: string;
-  spoken: string;
+  spoken?: string;
   name: ReactNode;
   line: ReactNode;
 }) {
@@ -58,7 +59,7 @@ export function Badge({
       </span>
       <span className="ms-pill">
         <span aria-hidden="true">{pill}</span>
-        <span className="sr-only">{spoken}</span>
+        {spoken && <span className="sr-only">{spoken}</span>}
       </span>
       <span className="ms-badge-name">{name}</span>
       <span className="ms-badge-line">{line}</span>

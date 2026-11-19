@@ -129,14 +129,23 @@ describe('milestone badges', () => {
         m('artist', 1000, '2025-01-01', 'a'),
         m('listens', 25000, '2025-01-01', 'n'),
         song,
-        { ...song, id: 'other' },
+        m('song', 250, '2025-01-01', 't'),
       ]),
     ).toBe('2 badges · 2 songs');
     expect(yearSummary([m('artist', 1000, '2025-01-01', 'a')])).toBe('1 badge');
     expect(
-      yearSummary([song, { ...song, id: 'b' }, { ...song, id: 'c' }]),
+      yearSummary([
+        song,
+        m('song', 250, '2025-01-01', 'b'),
+        m('song', 250, '2025-01-01', 'c'),
+      ]),
     ).toBe('3 songs');
     expect(yearSummary([song])).toBe('1 song');
+    const again = { ...song, id: 'song:500:s', threshold: 500 };
+    expect(yearSummary([song, again])).toBe('1 song');
+    expect(
+      yearSummary([m('artist', 1000, '2025-01-01', 'a'), song, again]),
+    ).toBe('1 badge · 1 song');
   });
   it('formats a day as month and day', () => {
     expect(monthDay('2026-10-02')).toBe('Oct 2');

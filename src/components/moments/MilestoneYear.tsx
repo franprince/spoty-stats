@@ -78,7 +78,6 @@ export function MilestoneYear({
                       </span>
                     }
                     pill={`${first} ×${songs.length}`}
-                    spoken={`${first} counted listens`}
                     name={`${songs.length} songs`}
                     line={`${first} counted listens each`}
                   />
@@ -99,14 +98,14 @@ export function MilestoneYear({
             item.track ? (
               <li key={item.id}>
                 <Frame
-                  media={media[`track:${item.track.key}`]}
+                  media={media[mediaKey(item) ?? '']}
                   name={item.track.name}
                   identity={item.track.key}
                   width="28px"
                 />
                 <div>
                   <NameButton open={open} kind="track" entity={item.track} />
-                  <small>{item.track.artist || 'Unknown artist'}</small>
+                  <small>{artistOf(item.track)}</small>
                 </div>
                 <time dateTime={item.day}>{monthDay(item.day)}</time>
               </li>
@@ -117,6 +116,9 @@ export function MilestoneYear({
     </article>
   );
 }
+
+const artistOf = (track: { artist: string }) =>
+  track.artist || 'Unknown artist';
 
 function MilestoneBadge({
   item,
@@ -141,16 +143,12 @@ function MilestoneBadge({
       width={large ? '112px' : '56px'}
     />
   );
-  const shared = {
-    size,
-    tier: tierOf(item),
-    pill: pillText(item),
-    spoken: spokenAmount(item),
-  };
+  const shared = { size, tier: tierOf(item), pill: pillText(item) };
   if (item.kind === 'artist' && item.artist)
     return (
       <Badge
         {...shared}
+        spoken={large ? undefined : spokenAmount(item)}
         picture={frame(item.artist)}
         name={<NameButton open={open} kind="artist" entity={item.artist} />}
         line={large ? `${date} · ${count} counted listens` : date}
@@ -160,11 +158,12 @@ function MilestoneBadge({
     return (
       <Badge
         {...shared}
+        spoken={large ? undefined : spokenAmount(item)}
         picture={frame(item.track)}
         name={<NameButton open={open} kind="track" entity={item.track} />}
         line={
           large
-            ? `${date} · ${count} counted listens · ${item.track.artist || 'Unknown artist'}`
+            ? `${date} · ${count} counted listens · ${artistOf(item.track)}`
             : date
         }
       />
@@ -179,11 +178,12 @@ function MilestoneBadge({
           <>
             {`${date} · `}
             <NameButton open={open} kind="track" entity={item.track} />
-            {large && ` · ${item.track.artist || 'Unknown artist'}`}
+            {large && ` · ${artistOf(item.track)}`}
           </>
         }
       />
     );
+  if (item.kind !== 'hours') return null;
   // Measured hours: a clock stands in for a picture.
   return (
     <Badge

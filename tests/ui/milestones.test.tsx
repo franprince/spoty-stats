@@ -178,7 +178,7 @@ it('lists every reached milestone newest first as facts about the recorded archi
   const lead = y2026.querySelector('.ms-headline .ms-badge')!;
   expect(lead).toHaveClass('ms-badge-large', 'tier-archive');
   expect(lead).toHaveTextContent(
-    '25K25,000 counted listens25,000th counted listenAug 14 · Nth song · Beta',
+    '25K25,000th counted listenAug 14 · Nth song · Beta',
   );
   expect(lead.querySelector('.ms-ring img')).toHaveAttribute(
     'alt',
@@ -195,12 +195,12 @@ it('lists every reached milestone newest first as facts about the recorded archi
   expect(alpha).toHaveTextContent('1K1,000 counted listensAlphaOct 2');
   // Hours lead 2025 with a clock; a lone 250 song leads 2024, with its artist.
   expect(y2025.querySelector('.ms-headline')).toHaveTextContent(
-    '1,000 h1,000 measured hours1,000 measured hoursMay 1',
+    '1,000 h1,000 measured hoursMay 1',
   );
   expect(y2025.querySelector('.ms-headline .ms-ring-icon svg')).not.toBeNull();
   expect(within(y2025).queryByRole('list')).not.toBeInTheDocument();
   expect(y2024.querySelector('.ms-headline')).toHaveTextContent(
-    '250250 counted listensAnthemDec 31 · 250 counted listens · Alpha',
+    '250AnthemDec 31 · 250 counted listens · Alpha',
   );
   for (const [year, name] of [
     [y2026, 'Alpha'],
@@ -281,6 +281,8 @@ it('folds a year’s extra 250-listen songs into one badge that opens their list
   const list = within(year).getByRole('list', {
     name: 'Songs that reached 250 counted listens in 2024',
   });
+  expect(fold).toHaveAttribute('aria-controls', list.id);
+  expect(list.id).not.toBe('');
   expect(within(list).getAllByRole('listitem')).toHaveLength(13);
   expect(within(list).getByRole('button', { name: 'Song 1' })).toBeVisible();
   // Song 0 leads the year, so it is not repeated in the list.
@@ -371,6 +373,13 @@ it('shows initials in the ring when no artwork is saved, and an unknown artist b
             day: '2023-01-01',
             track: { key: 'y', name: 'First', artist: '' },
           },
+          {
+            id: 'song:250:z',
+            kind: 'song',
+            threshold: 250,
+            day: '2022-01-01',
+            track: { key: 'z', name: 'Lonely', artist: '' },
+          },
         ],
       }),
     ),
@@ -384,6 +393,10 @@ it('shows initials in the ring when no artwork is saved, and an unknown artist b
   const y2023 = within(region).getByRole('article', { name: '2023' });
   expect(y2023.querySelector('.ms-headline')).toHaveTextContent(
     'Jan 1 · First · Unknown artist',
+  );
+  const y2022 = within(region).getByRole('article', { name: '2022' });
+  expect(y2022.querySelector('.ms-headline')).toHaveTextContent(
+    '· Unknown artist',
   );
 });
 

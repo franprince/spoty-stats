@@ -155,8 +155,6 @@ export function calculationFor(url: URL): Calculation | null {
       '/api/explore/journeys',
       '/api/explore/coverage',
       '/api/explore/compare',
-      '/api/on-this-day',
-      '/api/milestones',
     ].includes(kind)
   ) {
     for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);

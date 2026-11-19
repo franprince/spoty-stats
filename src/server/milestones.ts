@@ -12,7 +12,7 @@ import { daysBetween, type Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
 import { exportArtistSettings } from './artists';
 import { createStoryArtwork } from './story-artwork';
-import { fullHistory, identifiedArtist } from './on-this-day';
+import { identifiedArtist } from './on-this-day';
 
 const HOUR = 3600000;
 const KIND_ORDER: MilestoneKind[] = ['listens', 'hours', 'artist', 'song'];
@@ -36,7 +36,7 @@ type Found = {
   trackKey: string;
 };
 
-/** Round-number moments in full counted history, plus upcoming anniversaries. */
+/** Round-number moments in the selected period's counted history, plus upcoming anniversaries. */
 export function createMilestones(
   db: Database,
   analytics: Analytics,
@@ -44,7 +44,7 @@ export function createMilestones(
 ) {
   const catalog = createCatalog(db);
   return (filters: Filters): Milestones => {
-    const data = analytics.exploreData(fullHistory(filters));
+    const data = analytics.exploreData(filters);
     const rows = data.rows;
     const today = data.local(clock()).day;
     const found: Found[] = [];

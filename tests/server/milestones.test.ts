@@ -103,10 +103,34 @@ test('the Nth counted listen names its song and day; skips and exclusions shift 
     day: '2020-02-11',
     track: { name: 'Song 999' },
   });
-  // The dashboard period and minimum duration never narrow full history.
+  // 744 January listens fall outside the selection; 256 February ones and "Later" remain.
+  const february = milestones(
+    filters('&range=custom&from=2020-02-01&to=2020-03-31'),
+  );
+  expect(february.events).toBe(257);
+  expect(february.reached).toEqual([]);
+});
+
+test("counting starts at the selection's first counted listen", () => {
+  const db = memory();
+  importHistory(
+    db,
+    'history.json',
+    run('2021-01-01T00:00:00Z', 1500, (i) => ['Song ' + i, 'Artist ' + i]),
+  );
+  const milestones = createMilestones(
+    db,
+    createAnalytics(db),
+    at('2026-11-18T12:00:00Z'),
+  );
   expect(
-    milestones(filters('&range=28d&anchor=today&minimum_ms=30000')).reached,
-  ).toEqual(after.reached);
+    milestones(filters('&range=custom&from=2021-01-11&to=2021-12-31'))
+      .reached[0],
+  ).toMatchObject({
+    id: 'listens:1000',
+    day: '2021-02-21',
+    track: { name: 'Song 1239' },
+  });
 });
 
 test('the day reached is a local date in the selected timezone', () => {
@@ -476,22 +500,24 @@ test('saved artwork is attached for the listed songs and artists only', () => {
   });
 });
 
-test('the request keeps only timezone and content and always follows the clock', () => {
-  const request = (query: string) =>
-    calculationFor(new URL('http://local/api/milestones?' + query))!;
-  expect(
-    request('timezone=UTC&range=custom&from=2024-01-01&to=2024-02-01'),
-  ).toMatchObject({
-    kind: '/api/milestones',
-    query: 'content=music&timezone=UTC',
-    clock: true,
-    catalog: true,
-  });
-  expect(request('content=all&minimum_ms=30000&day=2024-01-01').query).toBe(
-    'content=all&timezone=UTC',
+test('the request keeps the whole selection and always follows the clock', () => {
+  const request = (kind: string, query: string) =>
+    calculationFor(new URL(`http://local/api/${kind}?${query}`))!;
+  for (const query of [
+    'timezone=UTC&range=custom&from=2024-01-01&to=2024-02-01',
+    'timezone=UTC&content=all&minimum_ms=30000',
+  ])
+    expect(request('milestones', query)).toMatchObject({
+      kind: '/api/milestones',
+      query: request('home-timeline', query).query,
+      clock: true,
+    });
+  expect(() => request('milestones', 'timezone=Mars%2FPhobos')).toThrow(
+    'Invalid timezone',
   );
-  expect(() => request('timezone=Mars%2FPhobos')).toThrow('Invalid timezone');
-  expect(() => request('content=vinyl')).toThrow('Invalid report filter');
+  expect(() => request('milestones', 'content=vinyl')).toThrow(
+    'Invalid report filter',
+  );
 });
 
 test('the cached answer is recounted from the new local day after midnight', async () => {

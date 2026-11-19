@@ -93,10 +93,6 @@ test('earlier years are listed newest first with totals and the top three', () =
     ['Five', 'Delta', 1],
     ['Four', 'Gamma', 1],
   ]);
-  // The dashboard period and minimum duration never narrow the full history.
-  expect(
-    panel(filters('&range=28d&anchor=today&minimum_ms=30000')).years,
-  ).toEqual(result.years);
   // A requested day is described relative to its own year.
   const stepped = panel(filters(), '2026-11-19');
   expect(stepped).toMatchObject({ day: '2026-11-19', today: false });
@@ -333,21 +329,36 @@ test('saved artwork is attached for the listed artists and songs only', () => {
   });
 });
 
+test('only years inside the selection are listed', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2019-11-18T08:00:00Z'),
+    event('2020-11-18T08:00:00Z'),
+    event('2021-11-18T08:00:00Z'),
+    event('2022-11-18T08:00:00Z'),
+  ]);
+  const onThisDay = createOnThisDay(
+    db,
+    createAnalytics(db),
+    at('2026-11-18T12:00:00Z'),
+  )(filters('&range=custom&from=2020-01-01&to=2021-12-31'));
+  expect(onThisDay.years.map((y) => y.year)).toEqual([2021, 2020]);
+  expect(onThisDay.first_day).toBe('2020-11-18');
+});
+
 test('requests are validated and only the undated form follows the clock', () => {
   const request = (query: string) =>
     calculationFor(new URL('http://local/api/on-this-day?' + query))!;
-  expect(
-    request('timezone=UTC&range=28d&anchor=today&minimum_ms=30000'),
-  ).toMatchObject({
+  const undated = 'timezone=UTC&range=28d&anchor=today&minimum_ms=30000';
+  expect(request(undated)).toMatchObject({
     kind: '/api/on-this-day',
-    query: 'content=music&timezone=UTC',
+    query: calculationFor(new URL('http://local/api/home-timeline?' + undated))!
+      .query,
     clock: true,
     catalog: true,
   });
-  expect(request('timezone=UTC&content=all&day=2024-02-29')).toMatchObject({
-    query: 'content=all&day=2024-02-29&timezone=UTC',
-    clock: false,
-  });
+  expect(request('timezone=UTC&range=all&day=2024-02-29').clock).toBe(false);
+  expect(request('timezone=UTC&range=28d&day=2024-02-29').clock).toBe(true);
   for (const day of [
     '2025-02-29',
     '2025-13-01',

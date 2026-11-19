@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-19 | [moments-page](2026-11-19-moments-page/spec.md) | Proposed | Home opens on a summary of the selection; On this day and Milestones move to a Moments page that follows the period; song milestones start at 250 and headline milestones are never capped |
 | 2026-11-18 | [backlog-features](2026-11-18-backlog-features/spec.md) | Implemented | Full rankings and search, year picker, Home panels, month card, chapters on the timeline, installable app, Listening context views, Sessions, Genres and Decades, Podcasts & audiobooks and scheduled backups; verified locally, not deployed |
 | 2026-10-04 | [stats-simplification](2026-10-04-stats-simplification/spec.md) | Implemented | Monthly artist timeline as Home; Favorites, Explore and Your data with secondary tabs; verified locally against an archive copy, not deployed |
 | 2026-09-29 | [music-stats-redesign](2026-09-29-music-stats-redesign/spec.md) | Implemented | Music Stats poster theme uniform across all sections, tools and themes; clearer navigation and 60.9% less initial Overview JavaScript |

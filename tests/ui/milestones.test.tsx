@@ -124,17 +124,6 @@ function mount(
 const milestones = () => screen.findByRole('region', { name: 'Milestones' });
 const only = (body: Milestones) => (url: string) =>
   url.startsWith('/api/milestones') ? response(body) : undefined;
-const rows = (list: HTMLElement) =>
-  within(list)
-    .getAllByRole('listitem')
-    // Skip the artwork: its placeholder carries the name's initials.
-    .map((item) =>
-      [...item.children]
-        .slice(1)
-        .map((child) => child.textContent)
-        .join(''),
-    );
-
 const saved = (
   kind: 'artist' | 'track',
   name: string,
@@ -231,10 +220,17 @@ it('words anniversaries as a first recorded listen and states who is considered'
   mount();
   const region = await milestones();
   const list = await within(region).findByRole('list', { name: 'Coming up' });
-  expect(rows(list)).toEqual([
-    'Gamma7 years since your first recorded listen on Nov 18, 2019Today',
-    'Delta1 year since your first recorded listen on Dec 1, 2025In 13 days',
-  ]);
+  const items = within(list).getAllByRole('listitem');
+  expect(
+    items.map((item) => within(item).getByRole('button').textContent),
+  ).toEqual(['Gamma', 'Delta']);
+  expect(items[0].querySelector('.ms-badge')).toHaveClass('tier-plain');
+  expect(items[0]).toHaveTextContent(
+    '7 years7 years since your first recorded listen on Nov 18, 2019GammaToday',
+  );
+  expect(items[1]).toHaveTextContent(
+    '1 year1 year since your first recorded listen on Dec 1, 2025DeltaIn 13 days',
+  );
   expect(region).toHaveTextContent(
     'Anniversaries in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
   );

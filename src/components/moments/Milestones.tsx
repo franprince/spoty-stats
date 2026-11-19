@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -15,7 +15,7 @@ import {
   selectionLabel,
   selectionPhrase,
 } from '../filters/selection-label';
-import { NameButton, type Open } from './Badge';
+import { Badge, NameButton, type Open } from './Badge';
 import { MilestoneYear } from './MilestoneYear';
 import { PanelDetails } from './PanelDetails';
 import {
@@ -134,7 +134,7 @@ export function Milestones({ query, timezone }: PanelProps) {
               <h3>Coming up</h3>
               {data.upcoming.length ? (
                 <>
-                  <ul className="ms-list" aria-label="Coming up">
+                  <ul className="ms-badges ms-upcoming" aria-label="Coming up">
                     {data.upcoming.map((item) => (
                       <Upcoming
                         key={item.key}
@@ -197,42 +197,6 @@ export function Milestones({ query, timezone }: PanelProps) {
   );
 }
 
-function Row({
-  art,
-  title,
-  note,
-  day,
-  when,
-}: {
-  art: ReactNode;
-  title: ReactNode;
-  note: ReactNode;
-  day: string;
-  when: string;
-}) {
-  return (
-    <li>
-      {art}
-      <div>
-        <span className="ms-title">{title}</span>
-        <small>{note}</small>
-      </div>
-      <time dateTime={day}>{when}</time>
-    </li>
-  );
-}
-const artwork = (
-  media: Record<string, StoryMedia>,
-  kind: 'artist' | 'track',
-  entity: { key: string; name: string },
-) => (
-  <Frame
-    media={media[`${kind}:${entity.key}`]}
-    name={entity.name}
-    identity={entity.key}
-  />
-);
-
 function Upcoming({
   item,
   media,
@@ -244,13 +208,24 @@ function Upcoming({
 }) {
   const years = `${item.years} ${item.years === 1 ? 'year' : 'years'}`;
   return (
-    <Row
-      day={item.day}
-      when={until(item.days_until)}
-      art={artwork(media, 'artist', item)}
-      title={<NameButton open={open} kind="artist" entity={item} />}
-      note={`${years} since your first recorded listen on ${dayName(item.first_day)}`}
-    />
+    <li>
+      <Badge
+        size="small"
+        tier="plain"
+        picture={
+          <Frame
+            media={media[`artist:${item.key}`]}
+            name={item.name}
+            identity={item.key}
+            width="56px"
+          />
+        }
+        pill={years}
+        spoken={`${years} since your first recorded listen on ${dayName(item.first_day)}`}
+        name={<NameButton open={open} kind="artist" entity={item} />}
+        line={until(item.days_until)}
+      />
+    </li>
   );
 }
 
@@ -277,7 +252,7 @@ function Meter({
   return (
     <li>
       <span className="ms-title">{label}</span>
-      <small>{togo}</small>
+      <strong className="ms-togo">{togo}</strong>
       <span className="ms-meter" aria-hidden="true">
         <span style={{ width: `${(share * 100).toFixed(1)}%` }} />
       </span>

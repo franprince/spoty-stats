@@ -45,6 +45,9 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.milestones .moments-panel-sub {
+  font-size: 13px;
+}
 .moments-panel-sub strong {
   color: var(--text);
   font-weight: 400;
@@ -186,6 +189,9 @@
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
+.ms-group h3 {
+  font-size: 13px;
+}
 .otd-lists ol {
   display: grid;
   gap: 8px;
@@ -232,24 +238,31 @@
 }
 .ms-meters {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .ms-meters li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 6px 12px;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--surface-soft);
 }
-.ms-meters small {
-  color: var(--muted);
-  font-size: 13px;
+.ms-meters .ms-title {
+  font-size: 15px;
+}
+.ms-togo {
+  font-size: 20px;
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 .ms-meter {
   grid-column: 1 / -1;
   display: block;
   height: 6px;
-  background: var(--surface-soft);
+  /* The tile is already surface-soft, so the track needs a darker shade. */
+  background: var(--line);
 }
 .ms-meter > span {
   display: block;
@@ -286,10 +299,6 @@
 .ms-list small {
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.ms-list small .name-button {
-  color: inherit;
-  font-weight: 550;
 }
 .ms-list time {
   color: var(--muted);

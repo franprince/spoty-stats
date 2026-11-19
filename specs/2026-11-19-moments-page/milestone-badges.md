@@ -1,6 +1,6 @@
 # Milestone badges
 
-Status: Approved (2026-11-19)
+Status: Implemented
 
 A follow-up to the Moments page spec. The owner looked at the reworked
 Milestones page and said there is still a lot of room for improvement: the

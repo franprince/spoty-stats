@@ -1,15 +1,11 @@
-/* Home panels: two image cards from the archive, each half the page grid so
-   their edges meet the hero's. Closed, both stretch to one height whatever
-   they hold. Opening one grows only that card: the other keeps its own height
-   and the open card's picture stays near its closed size, never a sliver. */
-.home-panels {
+/* Moments: one image card from the archive per section. Opening it grows the
+   card and its picture stays near its closed size, never a sliver. */
+.moments-body {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
-  gap: var(--home-gap, 20px);
+  align-items: start;
   min-width: 0;
 }
-.home-panels > .home-panel {
+.moments-body > .home-panel {
   position: relative;
   display: grid;
   align-content: start;
@@ -31,9 +27,6 @@
   height: 100%;
   max-height: 460px;
   background: var(--surface-soft);
-}
-.home-panels:has(.home-panel-more[aria-expanded='true']) {
-  align-items: start;
 }
 .home-panel-art > .frame {
   width: 100%;
@@ -137,7 +130,7 @@
 }
 @media (max-width: 520px) {
   /* Narrow cards: the picture becomes a band along the top. */
-  .home-panels > .home-panel {
+  .moments-body > .home-panel {
     padding: calc(40% + 16px) 16px 16px;
   }
   .home-panel-art {
@@ -146,7 +139,7 @@
     max-height: none;
     aspect-ratio: 5 / 2;
   }
-  .home-panels > .home-panel.is-open {
+  .moments-body > .home-panel.is-open {
     padding-top: 16px;
     padding-left: 16px;
   }
@@ -219,7 +212,7 @@
 /* Opened, the card's single picture gives way to one per year beside that
    year's listing, so every year stays in one vertical list without a long
    empty column under a lone picture. */
-.home-panels > .home-panel.is-open {
+.moments-body > .home-panel.is-open {
   padding-left: 24px;
 }
 .home-panel.is-open > .home-panel-art {
@@ -449,11 +442,6 @@
   .ms-list:not(.ms-short) time {
     grid-column: 2;
     text-align: left;
-  }
-}
-@media (max-width: 1000px) {
-  .home-panels {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 520px) {

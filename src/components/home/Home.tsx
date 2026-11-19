@@ -27,11 +27,6 @@ const WeekFavorite = lazy(() =>
   })),
 );
 
-// On this day and Milestones: their own chunk and queries, after the timeline.
-const HomePanels = lazy(() =>
-  import('./HomePanels').then((module) => ({ default: module.HomePanels })),
-);
-
 type Props = {
   query: string;
   timezone: string;
@@ -169,15 +164,6 @@ function HomeView({
           />
         </Suspense>
       )}
-      {/* The panels read full history, so they show whatever the selection.
-          Their space is held while their code and data arrive. */}
-      <Suspense fallback={<div className="home-panels" />}>
-        <HomePanels
-          query={query}
-          timezone={timezone}
-          ready={!timeline.isPending}
-        />
-      </Suspense>
       {shown && (
         <MonthStrip
           months={data.months}

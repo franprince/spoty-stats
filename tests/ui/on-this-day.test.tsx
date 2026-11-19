@@ -9,8 +9,8 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Home } from '../../src/components/home/Home';
-import { dayIn, shiftMonthDay } from '../../src/components/home/panel-query';
+import { Moments } from '../../src/components/moments/Moments';
+import { dayIn, shiftMonthDay } from '../../src/components/moments/panel-query';
 import type { OnThisDay, OnThisDayYear } from '../../src/shared/on-this-day';
 import {
   homeReply,
@@ -85,7 +85,12 @@ function mount(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <Home query={query} timezone="UTC" onPlayStory={vi.fn()} />
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        onSection={vi.fn()}
+      />
     </QueryClientProvider>,
   );
   return calls;
@@ -93,32 +98,6 @@ function mount(
 const onThisDay = () => screen.findByRole('region', { name: 'On this day' });
 const panelCalls = (calls: string[]) =>
   calls.filter((url) => url.startsWith('/api/on-this-day'));
-
-it('asks for the panel only after the timeline answered, without the period filters', async () => {
-  let release!: (value: Response) => void;
-  const calls = mount((url) =>
-    url.startsWith('/api/home-timeline')
-      ? new Promise<Response>((resolve) => (release = resolve))
-      : undefined,
-  );
-  const region = await onThisDay();
-  expect(within(region).getByRole('status')).toHaveTextContent(
-    'Looking up this date…',
-  );
-  expect(
-    within(region).getByRole('button', { name: 'Next day' }),
-  ).toBeDisabled();
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatch(/^\/api\/home-timeline\?/);
-  release(response(timeline));
-  expect(
-    await within(region).findByRole('article', { name: '2025' }),
-  ).toBeInTheDocument();
-  expect(panelCalls(calls)).toEqual([
-    '/api/on-this-day?content=music&timezone=UTC',
-  ]);
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-});
 
 it('shows the most recent earlier year in short, then every year on request', async () => {
   const user = userEvent.setup();
@@ -367,7 +346,7 @@ it('opens details for a name, scoped to that local day of full history', async (
   );
 });
 
-it('keeps the timeline when the panel fails and retries on request', async () => {
+it('a section that fails says so and retries', async () => {
   const user = userEvent.setup();
   let fail = true;
   mount((url) =>
@@ -379,9 +358,6 @@ it('keeps the timeline when the panel fails and retries on request', async () =>
   expect(await within(region).findByRole('alert')).toHaveTextContent(
     'Analytics is busy. Retry shortly.',
   );
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'Last 28 days' })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'Milestones' })).toBeVisible();
   fail = false;
   await user.click(within(region).getByRole('button', { name: 'Try again' }));
   expect(
@@ -398,15 +374,13 @@ it('contains an answer it cannot read or render', async () => {
   expect(await within(await onThisDay()).findByRole('alert')).toHaveTextContent(
     'Unexpected response.',
   );
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
   cleanup();
   mount((url) =>
     url.startsWith('/api/on-this-day')
       ? response(panel({ years: [null as unknown as OnThisDayYear] }))
       : undefined,
   );
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'On this day couldn’t be shown.',
-  );
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('On this day couldn’t be shown.');
+  expect(alert).toHaveTextContent('The rest of the page is unaffected.');
 });

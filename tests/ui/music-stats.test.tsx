@@ -64,7 +64,7 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('opens on Home with four destinations and no report request', async () => {
+it('opens on Home with five destinations and no report request', async () => {
   const calls = mockArchive();
   mount();
   expect(
@@ -75,11 +75,11 @@ it('opens on Home with four destinations and no report request', async () => {
     within(nav)
       .getAllByRole('button')
       .map((b) => b.textContent),
-  ).toEqual(['Home', 'Favorites', 'Explore', 'Your data']);
+  ).toEqual(['Home', 'Moments', 'Favorites', 'Explore', 'Your data']);
   expect(
     screen.queryByRole('button', { name: 'More sections' }),
   ).not.toBeInTheDocument();
-  expect(screen.getByText('01 / 04')).toBeInTheDocument();
+  expect(screen.getByText('01 / 05')).toBeInTheDocument();
   await waitFor(() =>
     expect(calls.some((u) => u.startsWith('/api/home-timeline'))).toBe(true),
   );

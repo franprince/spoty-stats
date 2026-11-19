@@ -9,7 +9,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Home } from '../../src/components/home/Home';
+import { Moments } from '../../src/components/moments/Moments';
 import type { Milestone, Milestones } from '../../src/shared/milestones';
 import {
   emptyMilestones,
@@ -111,7 +111,12 @@ function mount(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <Home query={query} timezone="UTC" onPlayStory={vi.fn()} />
+      <Moments
+        section="milestones"
+        query={query}
+        timezone="UTC"
+        onSection={vi.fn()}
+      />
     </QueryClientProvider>,
   );
   return calls;
@@ -129,26 +134,6 @@ const rows = (list: HTMLElement) =>
         .map((child) => child.textContent)
         .join(''),
     );
-
-it('asks for milestones only after the timeline answered, without the period filters', async () => {
-  let release!: (value: Response) => void;
-  const calls = mount((url) =>
-    url.startsWith('/api/home-timeline')
-      ? new Promise<Response>((resolve) => (release = resolve))
-      : undefined,
-  );
-  const region = await milestones();
-  expect(within(region).getByRole('status')).toHaveTextContent(
-    'Counting your milestones…',
-  );
-  expect(calls).toHaveLength(1);
-  release(response(timeline));
-  expect(await within(region).findByText(/^Next: 50,000/)).toBeInTheDocument();
-  expect(calls.filter((url) => url.startsWith('/api/milestones'))).toEqual([
-    '/api/milestones?content=music&timezone=UTC',
-  ]);
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-});
 
 it('shows the latest four milestones, the nearest anniversary and what is next', async () => {
   mount();
@@ -421,7 +406,7 @@ it('opens details over full history for milestone and anniversary names', async 
   );
 });
 
-it('keeps the timeline and the other panel when milestones fail, and retries', async () => {
+it('a section that fails says so and retries', async () => {
   const user = userEvent.setup();
   let fail = true;
   mount((url) =>
@@ -433,13 +418,6 @@ it('keeps the timeline and the other panel when milestones fail, and retries', a
   expect(await within(region).findByRole('alert')).toHaveTextContent(
     'Analytics is busy. Retry shortly.',
   );
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'Last 28 days' })).toBeVisible();
-  expect(
-    await within(
-      screen.getByRole('region', { name: 'On this day' }),
-    ).findByText('Nothing is recorded for this content yet.'),
-  ).toBeInTheDocument();
   fail = false;
   await user.click(within(region).getByRole('button', { name: 'Try again' }));
   expect(await within(region).findByText(/^Next: 50,000/)).toBeInTheDocument();
@@ -454,12 +432,13 @@ it('contains an answer it cannot read or render', async () => {
   expect(
     await within(await milestones()).findByRole('alert'),
   ).toHaveTextContent('Unexpected response.');
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
   cleanup();
-  mount(only(panel({ reached: [null as unknown as Milestone] })));
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Milestones couldn’t be shown.',
+  mount((url) =>
+    url.startsWith('/api/milestones')
+      ? response(panel({ reached: [null as unknown as Milestone] }))
+      : undefined,
   );
-  expect(screen.getByRole('button', { name: /February 2025/ })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'On this day' })).toBeVisible();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Milestones couldn’t be shown.');
+  expect(alert).toHaveTextContent('The rest of the page is unaffected.');
 });

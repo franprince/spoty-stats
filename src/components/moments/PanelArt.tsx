@@ -1,5 +1,5 @@
 import type { StoryMedia } from '../../shared/listening-stories';
-import { Frame } from './Frame';
+import { Frame } from '../home/Frame';
 
 /**
  * The picture side of a Home panel: the artwork of whatever the panel leads

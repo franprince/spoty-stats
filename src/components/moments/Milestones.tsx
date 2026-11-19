@@ -11,7 +11,7 @@ import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { Frame } from './Frame';
+import { Frame } from '../home/Frame';
 import { PanelArt } from './PanelArt';
 import { PanelDetails } from './PanelDetails';
 import {

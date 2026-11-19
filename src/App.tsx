@@ -27,6 +27,11 @@ const Home = lazy(() =>
     default: module.Home,
   })),
 );
+const Moments = lazy(() =>
+  import('./components/moments/Moments').then((module) => ({
+    default: module.Moments,
+  })),
+);
 const Favorites = lazy(() =>
   import('./components/favorites/Favorites').then((module) => ({
     default: module.Favorites,
@@ -375,6 +380,14 @@ export default function App() {
                       month: storyMonth,
                     })
                   }
+                />
+              )}
+              {tab === 'moments' && customValid && (
+                <Moments
+                  section={section}
+                  query={query}
+                  timezone={filters.timezone}
+                  onSection={(id) => navigate({ tab: 'moments', section: id })}
                 />
               )}
               {tab === 'favorites' && reportReady && (

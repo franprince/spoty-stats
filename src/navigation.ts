@@ -1,4 +1,6 @@
 import {
+  CalendarClock,
+  CalendarHeart,
   CalendarDays,
   Clapperboard,
   Compass,
@@ -11,6 +13,7 @@ import {
   KeyRound,
   Layers3,
   Library,
+  Medal,
   ListMusic,
   PanelsTopLeft,
   Plug,
@@ -24,7 +27,7 @@ import {
 } from 'lucide-react';
 import { isRankingKind, type RankingKind } from './shared/rankings';
 
-export type Destination = 'home' | 'favorites' | 'explore' | 'data';
+export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
 export type { RankingKind };
 export interface Location {
   tab: Destination;
@@ -47,6 +50,26 @@ export const navigation: {
     icon: House,
     description: 'How your artists change from month to month.',
     sections: [],
+  },
+  {
+    id: 'moments',
+    label: 'Moments',
+    icon: CalendarClock,
+    description: 'Dates and round numbers from your listening.',
+    sections: [
+      {
+        id: 'on-this-day',
+        label: 'On this day',
+        hint: 'Earlier years, same date',
+        icon: CalendarHeart,
+      },
+      {
+        id: 'milestones',
+        label: 'Milestones',
+        hint: 'Round numbers reached',
+        icon: Medal,
+      },
+    ],
   },
   {
     id: 'favorites',
@@ -184,6 +207,7 @@ export const navigation: {
 
 export const defaultSection: Record<Destination, string> = {
   home: '',
+  moments: 'on-this-day',
   favorites: 'top',
   explore: 'compare',
   data: 'activity',

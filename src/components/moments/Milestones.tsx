@@ -17,6 +17,7 @@ import {
   selectionLabel,
   selectionPhrase,
 } from '../filters/selection-label';
+import { monthDay } from './milestone-badges';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -332,12 +333,6 @@ function Upcoming({
   );
 }
 
-const monthDay = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
 /** Reached milestones by calendar year, newest year first. */
 const byYear = (items: Milestone[]) => {
   const years = new Map<string, Milestone[]>();

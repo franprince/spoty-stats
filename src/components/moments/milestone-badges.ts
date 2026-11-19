@@ -94,3 +94,13 @@ export const monthDay = (day: string) =>
     day: 'numeric',
     timeZone: 'UTC',
   });
+
+/** How close a Next goal feels, from the share of the way already covered. */
+export const goalMood = (share: number) =>
+  share >= 0.9
+    ? 'So close'
+    : share >= 0.75
+      ? 'Almost there'
+      : share >= 0.5
+        ? 'Past halfway'
+        : 'Under way';

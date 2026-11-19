@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Milestone, MilestoneKind } from '../../src/shared/milestones';
 import type { StoryMedia } from '../../src/shared/listening-stories';
 import {
+  goalMood,
   monthDay,
   pillText,
   spokenAmount,
@@ -150,4 +151,17 @@ describe('milestone badges', () => {
   it('formats a day as month and day', () => {
     expect(monthDay('2026-10-02')).toBe('Oct 2');
   });
+});
+
+it('words how close a goal is', () => {
+  expect([0, 0.49, 0.5, 0.74, 0.75, 0.89, 0.9, 0.999].map(goalMood)).toEqual([
+    'Under way',
+    'Under way',
+    'Past halfway',
+    'Past halfway',
+    'Almost there',
+    'Almost there',
+    'So close',
+    'So close',
+  ]);
 });

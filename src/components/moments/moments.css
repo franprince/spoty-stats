@@ -236,42 +236,205 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Next: each goal is a poster in its own colour. What is left to go leads in
+   huge type, a giant outlined percent sits behind it, and a heavy track along
+   the bottom runs to a chequered finish line. From three quarters of the way,
+   the poster glows, the finish line waves and the mood becomes a stamp. */
 .ms-meters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.ms-meters li {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  min-width: 0;
-  padding: 14px 16px;
-  background: var(--surface-soft);
-}
-.ms-meters .ms-title {
-  font-size: 15px;
+  gap: 16px;
+  margin-bottom: 8px;
 }
 .ms-meters li:only-child {
   grid-column: 1 / -1;
 }
-
-.ms-togo {
-  font-size: 20px;
+.ms-goal {
+  --goal-a: var(--accent);
+  --goal-b: var(--peach);
+  /* Flips with the theme: light ink on the light theme's deep colours, dark
+     ink on the dark theme's bright ones. */
+  --goal-ink: var(--on-accent);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  overflow: hidden;
+  padding: 22px 24px 0;
+  background: linear-gradient(135deg, var(--goal-a), var(--goal-b));
+  box-shadow: 0 22px 44px -22px
+    color-mix(in srgb, var(--goal-a) 80%, transparent);
+  color: var(--goal-ink);
+  container-type: inline-size;
+  animation: ms-goal-rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.ms-goal-hours {
+  --goal-a: var(--purple);
+  --goal-b: var(--blue);
+  animation-delay: 90ms;
+}
+/* The giant percent, outlined and cropped by the poster's edge. */
+.ms-goal::before {
+  content: attr(data-percent);
+  content: attr(data-percent) / '';
+  position: absolute;
+  z-index: -1;
+  top: -0.12em;
+  right: -0.08em;
+  color: transparent;
+  font-family: var(--font-display);
+  font-size: 40cqi;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  line-height: 1;
+  -webkit-text-stroke: 2px color-mix(in srgb, var(--goal-ink) 26%, transparent);
+}
+/* A slow sheen crosses the poster now and then. */
+.ms-goal::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgb(255 255 255 / 22%) 50%,
+    transparent 65%
+  );
+  background-size: 300% 100%;
+  animation: ms-goal-sheen 7s ease-in-out 1.4s infinite;
+}
+.ms-goal-left {
+  font-family: var(--font-display);
+  font-size: clamp(48px, 21cqi, 112px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.9;
+}
+.ms-goal-target {
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+.ms-goal-mood {
+  justify-self: start;
+  margin-top: 18px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
-.ms-meter {
-  grid-column: 1 / -1;
+/* The track runs edge to edge along the bottom: a dark trough, a bright fill
+   with a glowing head, and the finish line at the end. */
+.ms-goal .ms-meter {
+  position: relative;
   display: block;
-  height: 6px;
-  /* The tile is already surface-soft, so the track needs a darker shade. */
-  background: var(--line);
+  height: 28px;
+  margin: 14px -24px 0;
+  background: rgb(0 0 0 / 28%);
 }
-.ms-meter > span {
+.ms-goal .ms-meter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 28px;
+  height: 100%;
+  background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 14px 14px;
+}
+.ms-goal .ms-meter > span {
+  position: relative;
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, #fff 55%, var(--goal-a)),
+    #fff
+  );
+  box-shadow: 0 0 24px rgb(255 255 255 / 55%);
+  animation: ms-goal-fill 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) 200ms both;
+}
+.ms-goal .ms-meter > span::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: -3px;
+  bottom: -6px;
+  width: 6px;
+  background: #fff;
+  box-shadow:
+    0 0 12px #fff,
+    0 0 28px var(--goal-b);
+}
+/* Within a quarter of the mark: the poster glows, the finish line waves and
+   the mood is stamped on. */
+.ms-goal.is-near {
+  animation:
+    ms-goal-rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    ms-goal-glow 2.2s ease-in-out 1.5s infinite;
+}
+.ms-goal.is-near .ms-meter::after {
+  animation: ms-goal-wave 900ms steps(2) infinite;
+}
+.ms-goal.is-near .ms-goal-mood {
+  padding: 4px 10px;
+  border: 3px solid currentColor;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  transform: rotate(-3deg);
+  transform-origin: left center;
+  animation: ms-goal-stamp 500ms cubic-bezier(0.3, 1.6, 0.5, 1) 1.2s both;
+}
+@keyframes ms-goal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes ms-goal-fill {
+  from {
+    width: 0;
+  }
+}
+@keyframes ms-goal-sheen {
+  0%,
+  60% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+@keyframes ms-goal-glow {
+  50% {
+    box-shadow: 0 22px 60px -14px var(--goal-b);
+  }
+}
+@keyframes ms-goal-wave {
+  to {
+    background-position: 14px 0;
+  }
+}
+@keyframes ms-goal-stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-3deg) scale(1.8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-goal,
+  .ms-goal.is-near,
+  .ms-goal::after,
+  .ms-goal .ms-meter > span,
+  .ms-goal.is-near .ms-meter::after,
+  .ms-goal.is-near .ms-goal-mood {
+    animation: none;
+  }
 }
 /* Milestones: one moment per row, newest first. */
 .ms-group {
@@ -555,8 +718,9 @@ html .milestones button.ms-fold {
   .ms-badges {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ms-togo {
-    font-size: 17px;
+  /* A phone gives each goal the full width, so the number can stay large. */
+  .ms-meters {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 520px) {

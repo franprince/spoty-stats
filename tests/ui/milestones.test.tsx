@@ -154,15 +154,15 @@ it('lists every reached milestone newest first as facts about the recorded archi
   expect(within(region).getByText('All history · Music')).toBeInTheDocument();
   expect(region).not.toHaveTextContent(/Counted within/);
   expect(within(region).getByText(/1,234.5 measured hours/)).toBeVisible();
-  // What comes next, as a figure and a bar.
+  // What comes next: the target, how far to go, and how close it feels.
   const next = within(region).getByRole('list', { name: 'Next' });
   expect(
     within(next)
       .getAllByRole('listitem')
       .map((item) => item.textContent),
   ).toEqual([
-    '50,000 counted listens23,750 to go',
-    '2,000 measured hours765.5 to go',
+    '23,750listens until 50,000Under way · 5%',
+    '765.5hours until 2,000Under way · 23%',
   ]);
   // Years newest first, each counted as badges and songs.
   const [y2026, y2025, y2024] = within(region).getAllByRole('article');
@@ -425,6 +425,14 @@ it('fills each Next bar from the previous mark', async () => {
   expect(measured.querySelector('.ms-meter > span')).toHaveStyle({
     width: '84.6%',
   });
+  // What is left leads, and a goal within a quarter of its mark says so.
+  expect(listens.querySelector('.ms-goal-left')).toHaveTextContent('32,639');
+  expect(listens).toHaveAttribute('data-percent', '34%');
+  expect(listens).toHaveTextContent('listens until 200,000');
+  expect(listens).toHaveTextContent('Under way · 34%');
+  expect(listens).not.toHaveClass('is-near');
+  expect(measured).toHaveTextContent('Almost there · 84%');
+  expect(measured).toHaveClass('ms-goal-hours', 'is-near');
 });
 
 it('says Next and Coming up count the whole history when the answer has none', async () => {
@@ -504,7 +512,7 @@ it('explains empty states and never reports unknown measured time as zero', asyn
     within(within(region).getByRole('list', { name: 'Next' }))
       .getAllByRole('listitem')
       .map((item) => item.textContent),
-  ).toEqual(['1,000 counted listens1,000 to go']);
+  ).toEqual(['1,000listens until 1,000Under way · 0%']);
   expect(region).not.toHaveTextContent('measured hours');
   cleanup();
   mount(

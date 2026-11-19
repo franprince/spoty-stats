@@ -56,8 +56,15 @@ today. Songs that reached 500 or 1,000 are rare, so each gets its own badge.
 are no holes beside short years. The heading reads "2025" plus "9 badges ·
 19 songs".
 
-**Next.** Two tiles side by side, each with a label, the amount to go, and a
-bar that fills from the previous mark.
+**Next.** Two posters side by side (stacked on phones), each in its own
+colour: coral to peach for counted listens, violet to blue for measured hours.
+What is left leads in huge type ("35,582"), with "listens until 200,000" under
+it and a mood line ("Under way", "Past halfway", "Almost there", "So close")
+with the percent. A giant outlined percent sits cropped in the corner, and a
+heavy track runs along the bottom edge to a chequered finish line, filling from
+the previous mark. From 75% the poster glows, the finish line waves and the
+mood becomes a stamp. Motion stops under reduced motion. (Revised after the
+owner asked for more colour and emotion.)
 
 **Coming up.** A row of small badges, each with the artist's picture, a
 "11 years" pill, the name, and "In 5 days".

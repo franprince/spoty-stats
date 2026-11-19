@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -17,6 +17,7 @@ import {
 } from '../filters/selection-label';
 import { Badge, NameButton, type Open } from './Badge';
 import { MilestoneYear } from './MilestoneYear';
+import { goalMood } from './milestone-badges';
 import { PanelDetails } from './PanelDetails';
 import {
   contentLabel,
@@ -102,8 +103,9 @@ export function Milestones({ query, timezone }: PanelProps) {
               <h3>Next</h3>
               <ul className="ms-meters" aria-label="Next">
                 <Meter
-                  label={`${number(next.listens.threshold)} counted listens`}
-                  togo={`${number(next.listens.remaining)} to go`}
+                  kind="listens"
+                  target={next.listens.threshold}
+                  left={number(next.listens.remaining)}
                   done={fill(
                     next.listens.from,
                     next.listens.threshold,
@@ -112,8 +114,9 @@ export function Milestones({ query, timezone }: PanelProps) {
                 />
                 {next.hours && (
                   <Meter
-                    label={`${number(next.hours.threshold)} measured hours`}
-                    togo={`${hours(next.hours.remaining_ms)} to go`}
+                    kind="hours"
+                    target={next.hours.threshold}
+                    left={hours(next.hours.remaining_ms)}
                     done={fill(
                       next.hours.from * 3600000,
                       next.hours.threshold * 3600000,
@@ -239,20 +242,39 @@ const byYear = (items: Milestone[]) => {
   return [...years];
 };
 
+/**
+ * One Next goal as a poster: what is left to go leads, the round number it
+ * leads to sits under it, and the track along the bottom ends at a chequered
+ * finish line. Within a quarter of the mark the poster says so loudly.
+ */
 function Meter({
-  label,
-  togo,
+  kind,
+  target,
+  left,
   done,
 }: {
-  label: string;
-  togo: string;
+  kind: 'listens' | 'hours';
+  target: number;
+  left: string;
   done: number;
 }) {
   const share = Math.min(Math.max(done, 0), 1);
+  const percent = Math.floor(share * 100);
   return (
-    <li>
-      <span className="ms-title">{label}</span>
-      <strong className="ms-togo">{togo}</strong>
+    <li
+      className={`ms-goal ms-goal-${kind}${share >= 0.75 ? ' is-near' : ''}`}
+      style={{ '--share': share } as CSSProperties}
+      // The giant percent behind the poster is drawn from this, so it is
+      // read once, in the mood line.
+      data-percent={`${percent}%`}
+    >
+      <span className="ms-goal-left">{left}</span>
+      <span className="ms-goal-target">
+        {kind} until {number(target)}
+      </span>
+      <span className="ms-goal-mood">
+        {goalMood(share)} · {percent}%
+      </span>
       <span className="ms-meter" aria-hidden="true">
         <span style={{ width: `${(share * 100).toFixed(1)}%` }} />
       </span>

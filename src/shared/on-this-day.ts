@@ -26,7 +26,7 @@ export interface OnThisDay {
   day: string; // the local date described
   today: boolean; // true when `day` came from the clock, not the request
   content: Filters['content'];
-  first_day: string | null; // first counted local day in the full history
+  first_day: string | null; // first counted local day in the selection
   years: OnThisDayYear[]; // most recent first; years without records are absent
   media: Record<string, StoryMedia>; // 'artist:'|'track:' + key
 }

@@ -78,8 +78,9 @@ test('the Nth counted listen names its song and day; skips and exclusions shift 
     today: '2026-11-18',
     content: 'music',
     events: 1002,
-    total: 1,
-    next: { listens: { threshold: 5000, remaining: 3998 } },
+    first_day: '2019-12-31',
+    total: 0,
+    next: { listens: { from: 1000, threshold: 5000, remaining: 3998 } },
   });
   // The skipped listen is not counted, so "Mistake" is the first counted one.
   expect(before.reached).toEqual([
@@ -103,10 +104,34 @@ test('the Nth counted listen names its song and day; skips and exclusions shift 
     day: '2020-02-11',
     track: { name: 'Song 999' },
   });
-  // The dashboard period and minimum duration never narrow full history.
+  // 744 January listens fall outside the selection; 256 February ones and "Later" remain.
+  const february = milestones(
+    filters('&range=custom&from=2020-02-01&to=2020-03-31'),
+  );
+  expect(february.events).toBe(257);
+  expect(february.reached).toEqual([]);
+});
+
+test("counting starts at the selection's first counted listen", () => {
+  const db = memory();
+  importHistory(
+    db,
+    'history.json',
+    run('2021-01-01T00:00:00Z', 1500, (i) => ['Song ' + i, 'Artist ' + i]),
+  );
+  const milestones = createMilestones(
+    db,
+    createAnalytics(db),
+    at('2026-11-18T12:00:00Z'),
+  );
   expect(
-    milestones(filters('&range=28d&anchor=today&minimum_ms=30000')).reached,
-  ).toEqual(after.reached);
+    milestones(filters('&range=custom&from=2021-01-11&to=2021-12-31'))
+      .reached[0],
+  ).toMatchObject({
+    id: 'listens:1000',
+    day: '2021-02-21',
+    track: { name: 'Song 1239' },
+  });
 });
 
 test('the day reached is a local date in the selected timezone', () => {
@@ -201,7 +226,7 @@ test('songs and artist entries cross their marks on the day it happened, newest 
     members: ['alpha', 'alias'],
   });
   const result = createMilestones(db, createAnalytics(db))(filters());
-  expect(result.total).toBe(4);
+  expect(result.total).toBe(1);
   expect(
     result.reached.map((item) => [item.id, item.day, item.threshold]),
   ).toEqual([
@@ -209,7 +234,6 @@ test('songs and artist entries cross their marks on the day it happened, newest 
     ['listens:1000', '2022-03-17', 1000],
     [`artist:1000:${group.key}`, '2022-03-17', 1000],
     ['song:250:' + uri('AlphaAnthem'), '2022-01-11', 250],
-    ['song:100:' + uri('AlphaAnthem'), '2022-01-05', 100],
   ]);
   expect(result.reached[1].artist).toEqual({
     key: group.key,
@@ -222,36 +246,43 @@ test('songs and artist entries cross their marks on the day it happened, newest 
   });
 });
 
-test('only the newest hundred milestones are kept, and the total says so', () => {
+test('only song milestones are capped; headline milestones are all kept', () => {
   const db = memory();
-  // 105 songs with 100 listens each, interleaved an hour apart.
+  // 105 songs with 250 listens each, interleaved an hour apart.
   importHistory(
     db,
     'history.json',
-    run('2015-01-01T00:00:00Z', 10500, (i) => [
+    run('2015-01-01T00:00:00Z', 26250, (i) => [
       'Song ' + (i % 105),
       'Artist ' + (i % 105),
     ]),
   );
   const result = createMilestones(db, createAnalytics(db))(filters());
-  // 105 songs, the 1,000th, 5,000th and 10,000th counted listens, and 100
-  // measured hours (10,500 listens of two minutes are 350 hours).
-  expect(result.total).toBe(109);
-  expect(result.reached).toHaveLength(100);
-  expect(ids(result.reached.slice(0, 2))).toEqual([
-    'song:100:' + uri('Artist 104Song 104'),
-    'song:100:' + uri('Artist 103Song 103'),
-  ]);
+  expect(result.total).toBe(105);
+  expect(result.reached.filter((item) => item.kind === 'song')).toHaveLength(
+    100,
+  );
+  // 26,250 listens of two minutes are 875 measured hours.
+  expect(ids(result.reached)).toEqual(
+    expect.arrayContaining([
+      'listens:1000',
+      'listens:5000',
+      'listens:10000',
+      'listens:25000',
+      'hours:100',
+      'hours:500',
+    ]),
+  );
   expect(result.reached.map((item) => item.day)).toEqual(
     result.reached
       .map((item) => item.day)
       .sort()
       .reverse(),
   );
-  // Every song crossed on the final round, after the 10,000th counted listen.
-  expect(result.reached.at(-1)!.id).toBe('song:100:' + uri('Artist 5Song 5'));
-  expect(result.reached.every((item) => item.kind === 'song')).toBe(true);
-  expect(result.next.listens).toEqual({ threshold: 25000, remaining: 14500 });
+  expect(result.next).toEqual({
+    listens: { from: 25000, threshold: 50000, remaining: 23750 },
+    hours: { from: 500, threshold: 1000, remaining_ms: 125 * 3600000 },
+  });
 });
 
 test('anniversaries of a first recorded listen are found across a year end', () => {
@@ -315,6 +346,32 @@ test('anniversaries of a first recorded listen are found across a year end', () 
     ['january', 16],
     ['edge', 30],
   ]);
+});
+
+test('Coming up and Next appear only on All history', () => {
+  const db = memory();
+  const twenty = (start: string, artist: string) =>
+    run(start + 'T08:00:00Z', 20, (i) => [artist + ' song ' + i, artist]);
+  importHistory(db, 'history.json', [
+    ...twenty('2021-12-20', 'Today'),
+    // First heard inside the 12-month window, with its anniversary in five days.
+    ...twenty('2025-12-25', 'Recent'),
+  ]);
+  const milestones = createMilestones(
+    db,
+    createAnalytics(db),
+    at('2026-12-20T12:00:00Z'),
+  );
+  const all = milestones(filters());
+  expect(all.upcoming.map((item) => item.key)).toEqual(['today', 'recent']);
+  // Below the first mark, both bars start from zero.
+  expect(all.next).toMatchObject({
+    listens: { from: 0, threshold: 1000 },
+    hours: { from: 0, threshold: 100 },
+  });
+  const year = milestones(filters('&range=12m'));
+  expect(year.upcoming).toEqual([]);
+  expect(year.next).toBeNull();
 });
 
 test('a 29 February start is marked on 28 February in other years', () => {
@@ -423,7 +480,7 @@ test('saved artwork is attached for the listed songs and artists only', () => {
   const trackId = 'T'.repeat(22),
     artistId = 'A'.repeat(22);
   importHistory(db, 'history.json', [
-    ...run('2021-12-25T00:00:00Z', 100, () => [
+    ...run('2021-12-25T00:00:00Z', 250, () => [
       'Covered',
       'Alpha',
       { spotify_track_uri: 'spotify:track:' + trackId },
@@ -457,7 +514,7 @@ test('saved artwork is attached for the listed songs and artists only', () => {
     createAnalytics(db),
     at('2026-12-20T12:00:00Z'),
   )(filters());
-  expect(ids(result.reached)).toEqual(['song:100:spotify:track:' + trackId]);
+  expect(ids(result.reached)).toEqual(['song:250:spotify:track:' + trackId]);
   expect(result.upcoming.map((item) => item.key)).toEqual(['alpha']);
   expect(result.media).toEqual({
     ['track:spotify:track:' + trackId]: {
@@ -476,22 +533,24 @@ test('saved artwork is attached for the listed songs and artists only', () => {
   });
 });
 
-test('the request keeps only timezone and content and always follows the clock', () => {
-  const request = (query: string) =>
-    calculationFor(new URL('http://local/api/milestones?' + query))!;
-  expect(
-    request('timezone=UTC&range=custom&from=2024-01-01&to=2024-02-01'),
-  ).toMatchObject({
-    kind: '/api/milestones',
-    query: 'content=music&timezone=UTC',
-    clock: true,
-    catalog: true,
-  });
-  expect(request('content=all&minimum_ms=30000&day=2024-01-01').query).toBe(
-    'content=all&timezone=UTC',
+test('the request keeps the whole selection and always follows the clock', () => {
+  const request = (kind: string, query: string) =>
+    calculationFor(new URL(`http://local/api/${kind}?${query}`))!;
+  for (const query of [
+    'timezone=UTC&range=custom&from=2024-01-01&to=2024-02-01',
+    'timezone=UTC&content=all&minimum_ms=30000',
+  ])
+    expect(request('milestones', query)).toMatchObject({
+      kind: '/api/milestones',
+      query: request('home-timeline', query).query,
+      clock: true,
+    });
+  expect(() => request('milestones', 'timezone=Mars%2FPhobos')).toThrow(
+    'Invalid timezone',
   );
-  expect(() => request('timezone=Mars%2FPhobos')).toThrow('Invalid timezone');
-  expect(() => request('content=vinyl')).toThrow('Invalid report filter');
+  expect(() => request('milestones', 'content=vinyl')).toThrow(
+    'Invalid report filter',
+  );
 });
 
 test('the cached answer is recounted from the new local day after midnight', async () => {

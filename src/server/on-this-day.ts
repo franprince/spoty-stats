@@ -28,15 +28,6 @@ export function parseDay(value: string | null): string | null {
   return value;
 }
 
-/** Full counted history: the dashboard period and minimum duration do not apply. */
-export const fullHistory = (filters: Filters): Filters => ({
-  ...filters,
-  range: 'all',
-  anchor: 'latest',
-  from: '',
-  to: '',
-  minimum_ms: 0,
-});
 export const identifiedArtist = (key: string) =>
   !!key && key !== 'unidentified artist';
 /** Most listens, then most measured time, then name and key so ties never move. */
@@ -46,7 +37,7 @@ export const byListens = (a: OnThisDayEntry, b: OnThisDayEntry) =>
   a.name.localeCompare(b.name) ||
   a.key.localeCompare(b.key);
 
-/** What was counted on a month-and-day in the years before the given date. */
+/** What was counted on a month-and-day in the selected period's years before the given date. */
 export function createOnThisDay(
   db: Database,
   analytics: Analytics,
@@ -54,7 +45,7 @@ export function createOnThisDay(
 ) {
   const catalog = createCatalog(db);
   return (filters: Filters, requested: string | null = null): OnThisDay => {
-    const data = analytics.exploreData(fullHistory(filters));
+    const data = analytics.exploreData(filters);
     const rows = data.rows;
     const day = requested ?? data.local(clock()).day;
     const monthDay = day.slice(5),

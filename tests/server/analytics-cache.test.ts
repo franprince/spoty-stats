@@ -24,6 +24,7 @@ import { MemoryCache } from '../../src/server/analytics-cache/memory';
 import { encodeEntry } from '../../src/server/analytics-cache/entry';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { saveEraName } from '../../src/server/listening-stories-eras';
+import { ANALYTICS_VERSION } from '../../src/shared/analytics-cache';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void)[] = [];
@@ -985,3 +986,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
     await child.exited;
   }
 }, 20000);
+
+test('the cache version moves with the new answer shapes', () => {
+  expect(ANALYTICS_VERSION).toBe('analytics-load-v7');
+});

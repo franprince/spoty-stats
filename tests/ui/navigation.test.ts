@@ -21,6 +21,8 @@ it.each([
   ['?tab=explore&section=bogus', 'explore', 'compare'],
   ['?tab=favorites&section=spoken', 'favorites', 'spoken'],
   ['?tab=favorites', 'favorites', 'top'],
+  ['?tab=moments', 'moments', 'on-this-day'],
+  ['?tab=moments&section=milestones', 'moments', 'milestones'],
 ])('%s resolves to %s/%s', (search, tab, section) => {
   expect(parseLocation(search)).toMatchObject({ tab, section });
 });
@@ -62,9 +64,23 @@ it('lists Podcasts & audiobooks after Weekly favorites with a canonical link', (
   );
 });
 
-it('has four destinations', () => {
+it('writes the Moments section into the URL', () => {
+  expect(locationSearch({ tab: 'moments', section: 'milestones' })).toBe(
+    '?tab=moments&section=milestones',
+  );
+});
+
+it('has five destinations in order', () => {
+  expect(navigation.map((n) => n.id)).toEqual([
+    'home',
+    'moments',
+    'favorites',
+    'explore',
+    'data',
+  ]);
   expect(navigation.map((n) => n.label)).toEqual([
     'Home',
+    'Moments',
     'Favorites',
     'Explore',
     'Your data',

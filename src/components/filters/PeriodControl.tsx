@@ -3,7 +3,8 @@ import { ChevronDown } from 'lucide-react';
 import type { Filters } from '../../shared/types';
 import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
-import { selectedYear, type RecordedSpan } from './period-years';
+import type { RecordedSpan } from './period-years';
+import { datedPeriod } from './selection-label';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -26,13 +27,7 @@ const contents: Record<Filters['content'], string> = {
 /** The selection in a few words, e.g. "All history · Music" or "2023 · Podcasts". */
 // eslint-disable-next-line react-refresh/only-export-components -- shared with its test
 export function periodSummary(filters: Filters) {
-  const year = selectedYear(filters);
-  const period =
-    year !== null
-      ? String(year)
-      : filters.range === 'custom' && filters.from && filters.to
-        ? `${filters.from} – ${filters.to}`
-        : ranges[filters.range];
+  const period = datedPeriod(filters) ?? ranges[filters.range];
   return `${period} · ${contents[filters.content]}`;
 }
 

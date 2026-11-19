@@ -571,10 +571,6 @@
   background-color: var(--muted);
 }
 
-/* The panels' space is held before their code arrives. */
-.home-panels {
-  min-height: 190px;
-}
 .home-footnote {
   max-width: 780px;
   margin: -40px 0 0;

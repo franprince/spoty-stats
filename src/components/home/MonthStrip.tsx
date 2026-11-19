@@ -38,9 +38,11 @@ export function MonthStrip({
   const years = [...new Set(months.map((m) => m.month.slice(0, 4)))].sort(
     (a, b) => b.localeCompare(a),
   );
-  // Narrow screens scroll the sheet sideways: start with the chosen frame in
-  // view. Done before the first paint, so nothing is seen to move.
-  const initial = useRef(selected);
+  // With no month open, the latest listened month is the sheet's one tab stop.
+  const current = selected ?? listened[listened.length - 1];
+  // Narrow screens scroll the sheet sideways: start with that frame in view.
+  // Done before the first paint, so nothing is seen to move.
+  const initial = useRef(current);
   useLayoutEffect(() => {
     const box = scroller.current;
     const tile = initial.current && tiles.current.get(initial.current);
@@ -127,7 +129,7 @@ export function MonthStrip({
                           }
                           aria-pressed={m.month === selected}
                           disabled={!m.events}
-                          tabIndex={m.month === selected ? 0 : -1}
+                          tabIndex={m.month === current ? 0 : -1}
                           onClick={() => onSelect(m.month, 'pointer')}
                           onKeyDown={(event) => move(event, m.month)}
                         >

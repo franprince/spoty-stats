@@ -3,6 +3,7 @@ import type { Filters } from '../shared/types';
 import type { StoryAlbum, StoryMedia } from '../shared/listening-stories';
 import type {
   HomeMonth,
+  HomeSummary,
   HomeSong,
   HomeTimeline,
 } from '../shared/home-timeline';
@@ -85,34 +86,30 @@ export function createHomeTimeline(
       measured: number;
       days: Set<string>;
     };
-    const buckets = new Map<string, Bucket>();
-    for (const row of rows) {
-      const day = data.local(row.occurred_at).day,
-        month = day.slice(0, 7);
-      if (start && month < start) continue;
-      const artist = data.resolveArtist(row),
-        ms = row.ms_played ?? 0,
-        trackKey = data.keyForTrack(row);
-      let bucket = buckets.get(month);
-      if (!bucket) {
-        bucket = {
-          artists: new Map(),
-          songs: new Map(),
-          albums: new Map(),
-          events: 0,
-          ms: 0,
-          measured: 0,
-          days: new Set(),
-        };
-        buckets.set(month, bucket);
-      }
+    const newBucket = (): Bucket => ({
+      artists: new Map(),
+      songs: new Map(),
+      albums: new Map(),
+      events: 0,
+      ms: 0,
+      measured: 0,
+      days: new Set(),
+    });
+    const record = (
+      bucket: Bucket,
+      row: (typeof rows)[number],
+      day: string,
+      artist: { key: string; name: string },
+      trackKey: string,
+      sourceTrack: ReturnType<typeof art.music>,
+    ) => {
+      const ms = row.ms_played ?? 0;
       bucket.events++;
       bucket.ms += ms;
       bucket.measured += row.ms_played === null ? 0 : 1;
       bucket.days.add(day);
       add(bucket.artists, artist.key, artist.name, 1, ms);
-      if (row.content_type !== 'music') continue;
-      const sourceTrack = art.music(row, artist, trackKey);
+      if (row.content_type !== 'music') return;
       const song = bucket.songs.get(trackKey) ?? {
         key: trackKey,
         name: row.title,
@@ -130,9 +127,55 @@ export function createHomeTimeline(
         album.events++;
         album.measured_ms += ms;
       }
+    };
+    const buckets = new Map<string, Bucket>();
+    const whole = newBucket(),
+      wholeMonths = new Set<string>();
+    for (const row of rows) {
+      const day = data.local(row.occurred_at).day,
+        month = day.slice(0, 7);
+      const artist = data.resolveArtist(row),
+        trackKey = data.keyForTrack(row);
+      // Rows before the month window still count toward the summary.
+      const sourceTrack =
+        row.content_type === 'music' ? art.music(row, artist, trackKey) : null;
+      wholeMonths.add(month);
+      record(whole, row, day, artist, trackKey, sourceTrack);
+      if (start && month < start) continue;
+      let bucket = buckets.get(month);
+      if (!bucket) {
+        bucket = newBucket();
+        buckets.set(month, bucket);
+      }
+      record(bucket, row, day, artist, trackKey, sourceTrack);
     }
-    const months: HomeMonth[] = [];
     const mediaKeys = new Set<string>();
+    const shown = (b: Bucket | undefined) => {
+      const leaders = b
+        ? withTies(values(b.artists, b.events, b.ms), LEADERS, LEADER_CAP)
+        : [];
+      const songs = b
+        ? [...b.songs.values()]
+            .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
+            .slice(0, SONGS)
+        : [];
+      const albums = b
+        ? [...b.albums.values()]
+            .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
+            .slice(0, ALBUMS)
+            .map((album) => ({
+              ...album,
+              image: art.hidden.has('album:' + album.key)
+                ? null
+                : (art.media.get('album:' + album.key)?.image ?? album.image),
+            }))
+        : [];
+      for (const l of leaders) mediaKeys.add('artist:' + l.key);
+      for (const s of songs) mediaKeys.add('track:' + s.key);
+      for (const a of albums) mediaKeys.add('album:' + a.key);
+      return { leaders, songs, albums };
+    };
+    const months: HomeMonth[] = [];
     if (start && last)
       for (
         let month = start;
@@ -141,28 +184,7 @@ export function createHomeTimeline(
       ) {
         const b = buckets.get(month);
         const partial = isPartialMonth(month, first, last);
-        const leaders = b
-          ? withTies(values(b.artists, b.events, b.ms), LEADERS, LEADER_CAP)
-          : [];
-        const songs = b
-          ? [...b.songs.values()]
-              .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
-              .slice(0, SONGS)
-          : [];
-        const albums = b
-          ? [...b.albums.values()]
-              .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
-              .slice(0, ALBUMS)
-              .map((album) => ({
-                ...album,
-                image: art.hidden.has('album:' + album.key)
-                  ? null
-                  : (art.media.get('album:' + album.key)?.image ?? album.image),
-              }))
-          : [];
-        for (const l of leaders) mediaKeys.add('artist:' + l.key);
-        for (const s of songs) mediaKeys.add('track:' + s.key);
-        for (const a of albums) mediaKeys.add('album:' + a.key);
+        const { leaders, songs, albums } = shown(b);
         months.push({
           month,
           events: b?.events ?? 0,
@@ -177,6 +199,14 @@ export function createHomeTimeline(
           albums,
         });
       }
+    const summary: HomeSummary = {
+      events: whole.events,
+      measured_ms: whole.ms,
+      measured_events: whole.measured,
+      active_days: whole.days.size,
+      months: wholeMonths.size,
+      ...shown(rows.length ? whole : undefined),
+    };
     const media: Record<string, StoryMedia> = {};
     for (const k of mediaKeys) {
       const item = art.media.get(k);
@@ -189,6 +219,7 @@ export function createHomeTimeline(
       to: last,
       truncated: !!(first && start && first.slice(0, 7) < start),
       months,
+      summary,
       media,
     };
     if (cacheResult) {

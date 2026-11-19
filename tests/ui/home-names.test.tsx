@@ -43,6 +43,16 @@ const timeline: HomeTimeline = {
   from: '2024-11-03',
   to: '2025-03-31',
   truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
   months: [
     month('2024-11', { partial: true }),
     month('2024-12', {
@@ -121,6 +131,13 @@ function mount(
   return { calls, client, onOpenChapters };
 }
 const tile = (name: RegExp | string) => screen.getByRole('button', { name });
+/** Home opens on the selection's summary: open a month from the strip. */
+async function openMonth(name: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: new RegExp(`^${name}`) }),
+  );
+  return screen.getByRole('region', { name });
+}
 
 afterEach(() => {
   cleanup();
@@ -295,7 +312,7 @@ it('lists the month’s era name and chapters in the detail, each labelled, with
 
 it('shows no names block for a month without an era name or chapter', async () => {
   mount((url) => homeReply(url, { timeline, chapters: [chapters[4]] }));
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   // Let the two small requests settle.
   await vi.waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
@@ -367,6 +384,7 @@ it('keeps the timeline and month detail working when both requests fail', async 
   const march = await screen.findByRole('button', {
     name: 'March 2025: ALPHA 40%, 50 listens',
   });
+  await user.click(march);
   const detail = screen.getByRole('region', { name: 'March 2025' });
   expect(
     await within(detail).findByText(
@@ -375,7 +393,6 @@ it('keeps the timeline and month detail working when both requests fail', async 
   ).toHaveRole('note');
   expect(screen.queryByRole('list', { name: /Life chapters in/ })).toBeNull();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  await user.click(march);
   await user.keyboard('{ArrowLeft}');
   expect(
     screen.getByRole('button', { name: /^February 2025/ }),
@@ -396,7 +413,7 @@ it('shows whichever of the two answered when the other fails', async () => {
           eraNames: [{ ...eras[0], month: '2025-03', name: 'Spring' }],
         }),
   );
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   expect(await within(detail).findByText('Spring')).toBeInTheDocument();
   expect(
     await within(detail).findByText(/^Life chapters couldn’t be loaded\./),
@@ -407,7 +424,7 @@ it('shows whichever of the two answered when the other fails', async () => {
       ? fail()
       : homeReply(url, { timeline, chapters }),
   );
-  const again = await screen.findByRole('region', { name: 'March 2025' });
+  const again = await openMonth('March 2025');
   expect(
     await within(again).findByText('Marathon training'),
   ).toBeInTheDocument();
@@ -445,11 +462,11 @@ it('refreshes its markers when a chapter is added in Explore', async () => {
   await user.type(screen.getByLabelText(/^Through/), '2025-03-20');
   await user.type(screen.getByLabelText(/Private note/), 'PRIVATE NOTE typed');
   await user.click(screen.getByRole('button', { name: 'Add chapter' }));
-  expect(
+  await user.click(
     await screen.findByRole('button', {
       name: 'March 2025: ALPHA 40%, 50 listens, chapter: Spring tour',
     }),
-  ).toBeInTheDocument();
+  );
   const home = screen.getByRole('region', { name: 'March 2025' });
   expect(await within(home).findByText('Spring tour')).toBeInTheDocument();
   expect(
@@ -466,7 +483,7 @@ it('refreshes the era name when its query is invalidated after an edit in Storie
       eraNames: [{ ...eras[0], month: '2025-03', name }],
     }),
   );
-  const detail = await screen.findByRole('region', { name: 'March 2025' });
+  const detail = await openMonth('March 2025');
   expect(
     await within(detail).findByText('Post-rock winter'),
   ).toBeInTheDocument();

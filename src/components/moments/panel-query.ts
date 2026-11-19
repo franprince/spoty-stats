@@ -1,25 +1,22 @@
 import type { CatalogKind, Ranking } from '../../shared/types';
 import { hours, number } from '../../api';
 
-export type PanelProps = {
-  query: string;
-  timezone: string;
-  /** False while the monthly timeline is still loading, so it always goes first. */
-  ready: boolean;
-};
+export type PanelProps = { query: string; timezone: string };
 export type PanelDetail = { kind: CatalogKind; item: Ranking; query: string };
 
-/** Home panels read full history: only the timezone and content filters apply. */
-export function panelQuery(query: string) {
-  const params = new URLSearchParams(query);
-  return new URLSearchParams({
-    content: params.get('content') || 'music',
-    timezone: params.get('timezone') || 'UTC',
-  }).toString();
+/**
+ * Scope entity details to the selection as it is, or to one local day of it:
+ * the day replaces the period and keeps every other filter.
+ */
+export function historyQuery(base: string, day?: string) {
+  if (!day) return base;
+  const params = new URLSearchParams(base);
+  for (const name of ['range', 'from', 'to']) params.delete(name);
+  params.set('range', 'custom');
+  params.set('from', day);
+  params.set('to', day);
+  return params.toString();
 }
-/** Scope entity details to full history, or to one local day of it. */
-export const historyQuery = (base: string, day?: string) =>
-  day ? `${base}&range=custom&from=${day}&to=${day}` : `${base}&range=all`;
 export const contentLabel = (content: string | null) =>
   ({
     music: 'Music',

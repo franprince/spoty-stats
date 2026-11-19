@@ -110,13 +110,14 @@
 .otd-year-head h3,
 .otd-year-head h4 {
   margin: 0;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 800;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 .otd-year-head p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 /* On this day: every earlier year with its top three. */
 .otd-years,
@@ -129,21 +130,46 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+/* On a wide screen two years share a row, newest first from left to right and
+   then down, so the page uses its width. From 1100px each card is about 300px
+   wider than its picture, enough for a name on a line or two. Only the second
+   row on needs a rule above it. */
+@media (min-width: 1100px) {
+  .otd-years,
+  .ms-years {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 32px;
+  }
+  .otd-years > li + li,
+  .ms-years > li + li {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .otd-years > li:nth-child(n + 3),
+  .ms-years > li:nth-child(n + 3) {
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+}
+/* A small picture leads a year that has one, so the year's rows set its
+   height. */
 .otd-year {
   display: grid;
-  grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+  grid-template-columns: 160px minmax(0, 1fr);
   align-items: start;
   gap: 20px;
   min-width: 0;
+}
+/* A year with no saved picture leads with its heading and figures instead of
+   a blank square. */
+.otd-year.no-art {
+  grid-template-columns: minmax(0, 1fr);
 }
 .otd-year-art,
 .otd-year-art > .frame {
   display: block;
   width: 100%;
   aspect-ratio: 1;
-}
-.otd-year-blank {
-  background: var(--surface-soft);
 }
 .otd-year-body {
   display: grid;
@@ -152,7 +178,8 @@
 }
 .otd-lists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  /* Side by side only where each list can keep a name on a line or two. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 12px 20px;
 }
 .otd-lists h4,
@@ -179,8 +206,12 @@
   display: grid;
   min-width: 0;
 }
+.otd-lists .name-button,
+.ms-lines .name-button {
+  font-size: 15px;
+}
 .otd-lists small {
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .otd-lists .otd-count {
@@ -197,14 +228,35 @@
   column-gap: 24px;
 }
 .ms-song-group {
-  display: grid;
-  gap: 6px;
   padding-bottom: 12px;
   break-inside: avoid;
 }
+/* The heading is the toggle: a long group folds down to this one line. */
+.ms-song-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--text);
+  list-style: none;
+}
+.ms-song-group > summary::-webkit-details-marker {
+  display: none;
+}
+.ms-song-group > summary > svg {
+  flex: none;
+  color: var(--muted);
+  transition: transform 160ms;
+}
+.ms-song-group[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.ms-song-group > ol {
+  margin-top: 6px;
+}
 .ms-song-group h5 {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -214,7 +266,7 @@
 }
 /* A song per row: its name, its artist under it, then the day. */
 .ms-lines li {
-  min-height: 36px;
+  min-height: 40px;
 }
 .ms-lines .name-button {
   display: block;
@@ -229,11 +281,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The year's picture is smaller than On this day's: it sits beside the few
-   milestones that lead the year, which get larger rows of their own. */
-.ms-year {
-  grid-template-columns: 160px minmax(0, 1fr);
-}
+/* Milestones: the few that lead a year get larger rows of their own. */
 .ms-headline li {
   grid-template-columns: 44px minmax(0, 1fr) auto;
   gap: 12px;
@@ -247,8 +295,8 @@
   font-size: 15px;
   font-weight: 600;
 }
-.ms-headline small {
-  font-size: 13px;
+.ms-headline .name-button {
+  font-size: inherit;
 }
 .ms-meters {
   display: grid;
@@ -262,7 +310,7 @@
 }
 .ms-meters small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .ms-meter {
@@ -301,8 +349,10 @@
   font-weight: 550;
   overflow-wrap: anywhere;
 }
+/* Later than the .ms-headline and .ms-lines rules, so it sets the size of the
+   notes and dates in every Milestones row. */
 .ms-list small {
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .ms-list small .name-button {
@@ -311,7 +361,7 @@
 }
 .ms-list time {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock } from 'lucide-react';
+import { ChevronRight, Clock } from 'lucide-react';
 import {
   MILESTONE_RULES as RULES,
   type Anniversary,
@@ -49,6 +49,8 @@ const fill = (from: number, threshold: number, remaining: number) =>
 const until = (days: number) =>
   days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
+/** A song group this short stays open: folding a few rows saves little. */
+const SHORT_GROUP = 3;
 
 export function Milestones({ query, timezone }: PanelProps) {
   const headingId = useId();
@@ -372,6 +374,12 @@ function Year({
         b.threshold - a.threshold,
     )[0];
   const entity = pictured?.artist ?? pictured?.track;
+  // The picture is shown only when it is saved: a blank square would say
+  // nothing, so a year without one leads with its heading.
+  const art =
+    pictured && entity && media[keyOf(pictured)]?.image
+      ? { media: media[keyOf(pictured)], entity }
+      : null;
   // Archive-wide and artist milestones lead beside the picture; songs follow,
   // grouped by the count they reached, so a round number is said once.
   const songs = items.filter((item) => item.kind === 'song' && item.track);
@@ -385,14 +393,21 @@ function Year({
   const songList = !!groups.length && (
     <div className="ms-songs">
       {groups.map((group) => (
-        <section key={group.threshold} className="ms-song-group">
-          <h5>
-            {number(group.threshold)} counted listens{' '}
-            <span>
-              · {group.items.length}{' '}
-              {group.items.length === 1 ? 'song' : 'songs'}
-            </span>
-          </h5>
+        <details
+          key={group.threshold}
+          className="ms-song-group"
+          open={group.items.length <= SHORT_GROUP}
+        >
+          <summary>
+            <ChevronRight size={14} aria-hidden="true" />
+            <h5>
+              {number(group.threshold)} counted listens{' '}
+              <span>
+                · {group.items.length}{' '}
+                {group.items.length === 1 ? 'song' : 'songs'}
+              </span>
+            </h5>
+          </summary>
           <ol className="ms-list ms-lines">
             {group.items.map((item) =>
               item.track ? (
@@ -407,25 +422,26 @@ function Year({
               ) : null,
             )}
           </ol>
-        </section>
+        </details>
       ))}
     </div>
   );
   return (
-    <article className="otd-year ms-year" aria-labelledby={id}>
+    <article
+      className={`otd-year ms-year${art ? '' : ' no-art'}`}
+      aria-labelledby={id}
+    >
       {/* Decorative: the same name and picture appear in the year's list. */}
-      <div className="otd-year-art" aria-hidden="true">
-        {pictured && entity ? (
+      {art && (
+        <div className="otd-year-art" aria-hidden="true">
           <Frame
-            media={media[keyOf(pictured)]}
-            name={entity.name}
-            identity={entity.key}
+            media={art.media}
+            name={art.entity.name}
+            identity={art.entity.key}
             width="240px"
           />
-        ) : (
-          <span className="frame otd-year-blank" />
-        )}
-      </div>
+        </div>
+      )}
       <div className="otd-year-body">
         <div className="otd-year-head">
           <h4 id={id}>{year}</h4>

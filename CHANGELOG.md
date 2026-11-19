@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Home card rows fill the page's width (one column per card, two balanced rows beyond six), and **Your weeks on repeat** shows the three latest full weeks' cards side by side instead of one card beside a column that repeated it.
+
 - Home shows **Your week on repeat**: the newest full week's favorite track as the shareable weekly card (cover, #1, daily bars, Save card), with a link to every week in Favorites. It reads the same report as Favorites, only once the section nears the screen. Card names now take one line so figures sit right under them, and opening a Home panel grows only that card.
 
 - Fix the Gallery layout against real artwork. Text no longer sits on any picture: the Home hero is a square portrait at Spotify's 640px size beside its figures, the month's other leaders and its albums are equal cards with captions underneath, and Top lists follows suit. Sections share one grid so their edges line up. The film-strip timeline becomes rows of monthly portraits with a named band under each run of months one artist led. On this day and Milestones sit above the timeline as two equal panels, and Milestones shows four entries. Small saved thumbnails now load the 640px file, falling back to the saved one if that fails, and Japanese names are drawn as bold as Latin ones.

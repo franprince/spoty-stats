@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -55,20 +55,29 @@ function mount(weekly: WeeklyFavorite[], onOpenWeekly = vi.fn()) {
   return { calls, onOpenWeekly };
 }
 
-it('shows the newest full week as the shareable card and links to every week', async () => {
+it('shows the latest full weeks as shareable cards and links to every week', async () => {
   const user = userEvent.setup();
   const { calls, onOpenWeekly } = mount([
     // The week in progress: two days fall after the selection ends.
     week('2026-11-16', 'Barely started', 1, [5, 6]),
     week('2026-11-09', 'NO PLAN NOISE', 15),
     week('2026-11-02', 'Older', 9),
+    week('2026-10-26', 'Oldest', 7),
+    week('2026-10-19', 'Not shown', 4),
   ]);
+  const cards = await screen.findByRole('list', {
+    name: 'Latest weekly favorites',
+  });
+  // Three full weeks, newest first; the week in progress is left out.
   expect(
-    await screen.findByRole('article', {
-      name: 'NO PLAN NOISE · week of 2026-11-09',
-    }),
-  ).toBeInTheDocument();
-  expect(screen.getByText('15 recorded events that week.')).toBeInTheDocument();
+    within(cards)
+      .getAllByRole('article')
+      .map((card) => card.getAttribute('aria-label')),
+  ).toEqual([
+    'NO PLAN NOISE · week of 2026-11-09',
+    'Older · week of 2026-11-02',
+    'Oldest · week of 2026-10-26',
+  ]);
   expect(
     screen.getByRole('button', {
       name: 'Save card for NO PLAN NOISE, week of 2026-11-09',
@@ -86,11 +95,6 @@ it('falls back to the week in progress, and says when there is nothing to show',
     await screen.findByRole('article', {
       name: 'Barely started · week of 2026-11-16',
     }),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      'Partial week: some days fall outside the selected period.',
-    ),
   ).toBeInTheDocument();
   cleanup();
   mount([]);

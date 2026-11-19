@@ -34,6 +34,14 @@ const listens = (n: number) => `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 const rank = (rows: { events: number }[], events: number) =>
   String(1 + rows.filter((row) => row.events > events).length).padStart(2, '0');
 /**
+ * A card row fills the page's width: one column per card up to six, and
+ * beyond that two balanced rows rather than a ragged last one.
+ */
+const cardColumns = (count: number) =>
+  ({
+    '--cards': count <= 6 ? Math.max(count, 1) : Math.ceil(count / 2),
+  }) as CSSProperties;
+/**
  * The hero is the page's main image: a square of five grid columns beside the
  * text, the full width on a phone. Spotify serves at most 640px, so the box is
  * capped near that size and the picture is never stretched past its file.
@@ -219,7 +227,11 @@ export function MonthDetail({
       {others.length > 0 && (
         <div className="home-block">
           <h3 className="home-subhead">Also leading {name}</h3>
-          <ol className="home-cards" aria-label={`Next leaders in ${name}`}>
+          <ol
+            className="home-cards"
+            aria-label={`Next leaders in ${name}`}
+            style={cardColumns(others.length)}
+          >
             {others.map((item) => (
               <li key={item.key} className="home-card">
                 <button type="button" onClick={() => open('artist', item)}>
@@ -254,7 +266,11 @@ export function MonthDetail({
           <p>Albums and songs by counted listens in {name}.</p>
         </div>
         {month.albums.length ? (
-          <ol className="home-cards" aria-label="Top albums">
+          <ol
+            className="home-cards"
+            aria-label="Top albums"
+            style={cardColumns(month.albums.length)}
+          >
             {month.albums.map((item) => (
               <li key={item.key} className="home-card home-cover">
                 <Frame

@@ -55,9 +55,6 @@
   --error-ink: #94281f;
   --shadow: none;
   --dialog-shadow: 0 24px 100px rgb(12 11 13 / 28%);
-  /* Film strips stay dark on paper, like a real contact sheet. */
-  --film: #1b181d;
-  --film-ink: #f0b545;
   /* The display face has Latin only; Japanese names fall to system fonts that
      have a real bold before any generic family. */
   --font-display:

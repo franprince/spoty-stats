@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { Disc3 } from 'lucide-react';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { identityColor } from '../motion/identityColor';
 import { responsiveImage } from '../spotify-image';
+import { useImageFallback } from '../image-fallback';
 
 export function StoryArtwork({
   media,
@@ -18,20 +18,22 @@ export function StoryArtwork({
   className?: string;
 }) {
   const source = image === undefined ? media?.image : image;
-  const [failed, setFailed] = useState<string | null>(null);
+  const art = useImageFallback(source);
+  const responsive = source && !art.bare ? responsiveImage(source) : {};
   return (
     <span
       className={`story-artwork ${className}`}
       style={{ backgroundColor: identityColor(identity || name) }}
     >
-      {source && failed !== source ? (
+      {source && !art.failed ? (
         <img
           src={source}
-          {...responsiveImage(source)}
+          key={art.bare ? 'saved' : 'sizes'}
+          {...responsive}
           alt={`${name} · ${media?.artwork_kind === 'artist' ? 'artist portrait' : 'cover artwork'}`}
           loading="lazy"
           referrerPolicy="no-referrer"
-          onError={() => setFailed(source)}
+          onError={() => art.onError(!!responsive.srcSet)}
         />
       ) : (
         <span

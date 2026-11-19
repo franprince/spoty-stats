@@ -277,7 +277,12 @@ it('keeps a picture slot filled when there is no image or it fails to load', () 
   expect(image).toHaveAttribute('srcset', spotifySrcSet(portrait));
   expect(image).toHaveAttribute('sizes', 'auto, 100px');
   expect(image).not.toHaveAttribute('fetchpriority');
+  // A failed size is retried as the saved URL alone before giving up.
   fireEvent.error(image);
+  const saved = screen.getByAltText('Björk · artist portrait');
+  expect(saved).toHaveAttribute('src', portrait);
+  expect(saved).not.toHaveAttribute('srcset');
+  fireEvent.error(saved);
   expect(
     screen.getByRole('img', { name: 'No saved artwork for Björk' }),
   ).toHaveTextContent('BJ');

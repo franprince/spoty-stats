@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { spotifySrcSet } from '../../src/components/spotify-image';
 import { Artwork } from '../../src/components/Artwork';
@@ -63,4 +63,22 @@ it('lets catalog and story artwork pick a size from their rendered width', () =>
   const portrait = screen.getByAltText(/^Pearl Jam/);
   expect(portrait).toHaveAttribute('srcset', spotifySrcSet(artist));
   expect(portrait).toHaveAttribute('sizes', 'auto, 120px');
+});
+
+it('retries a failed size with the saved URL before giving up on the picture', () => {
+  const saved =
+    'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e027b9e5a9d697bcb8bf86a83b4';
+  render(<StoryArtwork name="Answer" image={saved} />);
+  const first = screen.getByAltText(/^Answer/);
+  expect(first).toHaveAttribute('srcset');
+  // The size the browser picked from the inferred list fails…
+  fireEvent.error(first);
+  const second = screen.getByAltText(/^Answer/);
+  expect(second).toHaveAttribute('src', saved);
+  expect(second).not.toHaveAttribute('srcset');
+  // …and only the saved URL failing as well shows the empty state.
+  fireEvent.error(second);
+  expect(
+    screen.getByRole('img', { name: 'No saved artwork for Answer' }),
+  ).toBeInTheDocument();
 });

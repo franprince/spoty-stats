@@ -1,7 +1,8 @@
-import { useState, type CSSProperties } from 'react';
+import { type CSSProperties } from 'react';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { identityColor } from '../motion/identityColor';
 import { responsiveImage } from '../spotify-image';
+import { useImageFallback } from '../image-fallback';
 import './frame.css';
 
 /**
@@ -35,7 +36,14 @@ export function Frame({
   sizes?: string;
 }) {
   const source = image === undefined ? media?.image : image;
-  const [failed, setFailed] = useState<string | null>(null);
+  const art = useImageFallback(source);
+  const responsive =
+    source && !art.bare
+      ? responsiveImage(
+          source,
+          eager ?? (sizes ? { sizes } : { fallback: width }),
+        )
+      : {};
   return (
     <span
       className={`frame ${className}`}
@@ -43,19 +51,17 @@ export function Frame({
         { '--frame-color': identityColor(identity || name) } as CSSProperties
       }
     >
-      {source && failed !== source ? (
+      {source && !art.failed ? (
         <img
+          key={art.bare ? 'saved' : 'sizes'}
           src={source}
-          {...responsiveImage(
-            source,
-            eager ?? (sizes ? { sizes } : { fallback: width }),
-          )}
+          {...responsive}
           alt={`${name} · ${media?.artwork_kind === 'artist' ? 'artist portrait' : 'cover artwork'}`}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           fetchPriority={eager ? 'high' : undefined}
           referrerPolicy="no-referrer"
-          onError={() => setFailed(source)}
+          onError={() => art.onError(!!responsive.srcSet)}
         />
       ) : (
         <span

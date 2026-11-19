@@ -6,6 +6,16 @@ export const emptyTimeline: HomeTimeline = {
   from: null,
   to: null,
   truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
   months: [],
   media: {},
 };

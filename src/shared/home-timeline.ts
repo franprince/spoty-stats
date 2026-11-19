@@ -18,6 +18,16 @@ export interface HomeMonth {
   songs: HomeSong[]; // top 5, music only
   albums: StoryAlbum[]; // top 6, as in Listening stories
 }
+export interface HomeSummary {
+  events: number;
+  measured_ms: number;
+  measured_events: number; // zero means measured time is unknown
+  active_days: number;
+  months: number; // local calendar months with at least one counted listen
+  leaders: StoryValue[]; // top 6 plus ties at 6th, capped at 10
+  songs: HomeSong[]; // top 5, music only
+  albums: StoryAlbum[]; // top 6
+}
 export interface HomeTimeline {
   revision: string;
   period: { from: string | null; to: string | null }; // selection window
@@ -25,5 +35,6 @@ export interface HomeTimeline {
   to: string | null; // last counted local day
   truncated: boolean;
   months: HomeMonth[];
+  summary: HomeSummary;
   media: Record<string, StoryMedia>; // 'artist:'|'album:'|'track:' + key
 }

@@ -43,6 +43,16 @@ const timeline: HomeTimeline = {
   from: '2024-11-03',
   to: '2025-03-31',
   truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
   months: [
     month('2024-11', { partial: true }),
     month('2024-12', {

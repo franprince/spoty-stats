@@ -307,6 +307,16 @@ const timeline: HomeTimeline = {
   from: '2025-01-01',
   to: '2025-03-20',
   truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
   months: [
     month('2025-01', { leaders: [leader('beta', 50, 0.5)] }),
     month('2025-02'),

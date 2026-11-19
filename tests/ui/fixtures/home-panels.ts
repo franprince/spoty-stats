@@ -13,6 +13,16 @@ export const oneMonthTimeline: HomeTimeline = {
   from: '2025-02-01',
   to: '2025-02-28',
   truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
   months: [
     {
       month: '2025-02',

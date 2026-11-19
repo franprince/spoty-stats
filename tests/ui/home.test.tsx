@@ -36,6 +36,16 @@ const timeline: HomeTimeline = {
   from: '2024-11-03',
   to: '2025-02-14',
   truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
   months: [
     month('2024-11', { partial: true }),
     month('2024-12', {
@@ -176,6 +186,16 @@ it('reports truncation, unknown measured time and empty selections', async () =>
   mount(vi.fn(), {
     ...timeline,
     truncated: true,
+    summary: {
+      events: 0,
+      measured_ms: 0,
+      measured_events: 0,
+      active_days: 0,
+      months: 0,
+      leaders: [],
+      songs: [],
+      albums: [],
+    },
     months: [month('2025-03', { measured_events: 0, measured_ms: 0 })],
   });
   expect(

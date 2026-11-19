@@ -259,7 +259,8 @@ A `Frame` gets `media[mediaKey(item)]`, the entity's `name` and `identity` = its
 ```
 
 - Each small badge is an `<li>` holding a `Badge`. The folded songs are the last `<li>`, holding `<button type="button" className="ms-fold" aria-expanded={opened} aria-controls={listId} aria-label={`${n} songs that reached ${number(MILESTONE_RULES.song[0])} counted listens`}>`. The button wraps a `Badge` with:
-  - `tier="bronze"` and a `<ListMusic />` icon in `ms-ring-icon`
+  - `size="small"`, `tier="bronze"` and a `<ListMusic />` icon in `ms-ring-icon`
+  - `spoken={`${number(MILESTONE_RULES.song[0])} counted listens`}` (the button's `aria-label` carries the whole phrase)
   - `pill={`${number(MILESTONE_RULES.song[0])} ×${n}`}`
   - `name={`${n} songs`}`
   - `line={`${number(MILESTONE_RULES.song[0])} counted listens each`}`
@@ -285,9 +286,9 @@ Then add:
 - A badge is a centred column: ring, then the pill overlapping the ring's bottom edge, then the name and the line.
   - `.ms-ring` is round (`border-radius: 50%`, a deliberate exception to the square frames) with a `var(--tier)` ring: 56px with a 3px ring, or 112px with a 4px ring when large. Its `.frame` fills it.
   - `.ms-pill` uses `var(--tier)` with `var(--tier-ink)`, bold and tabular: 13px small, 15px large.
-  - `.ms-badge-name`: 15px small, 17px large, weight 650, clamped to two lines (`-webkit-line-clamp: 2`), with `overflow-wrap: anywhere`.
+  - `.ms-badge-name`: 15px small, 17px large, weight 650, clamped to two lines (`-webkit-line-clamp: 2`), with `overflow-wrap: anywhere`. A button doesn't pass the clamp to its text, so `.ms-badge-name .name-button` gets the same clamp.
   - `.ms-badge-line`: 13px, `var(--muted)`.
-- `.ms-fold` resets button chrome and stays a 44px-minimum target. `.ms-song-list` is `display: block; columns: 260px 3; column-gap: 24px`, its `li` use `break-inside: avoid; margin-bottom: 8px`, and it has a 16px top margin.
+- `.ms-fold` resets button chrome and stays a 44px-minimum target. `.ms-song-list` is `display: block; columns: 260px 3; column-gap: 24px`, its `li` use `break-inside: avoid; margin-bottom: 8px`, and it has a 16px top margin. Add `.ms-song-list[hidden] { display: none; }`, because the `display` rules beat the browser's own `[hidden]` style.
 
 - [ ] **Step 1: Rewrite the year tests in `tests/ui/milestones.test.tsx`.** Delete:
   - `pictures a year with the milestone that has artwork…`
@@ -578,5 +579,6 @@ In the running app against the local archive copy, on Moments → Milestones, Al
    - The pills are readable in both themes.
    - Long names (for example 植田真梨恵 and long song titles) stay within two lines.
    - `document.documentElement.scrollWidth <= innerWidth` at 375px.
-2. In the page, every text element inside the Milestones region has a computed `font-size` of 13px or more.
-3. A picked period (for example 2023) still shows the window note, and Next and Coming up are replaced by their note.
+2. In the page, every text element inside the Milestones region has a computed `font-size` of 13px or more. The decorative `.frame-empty` initials are left out, since they size with their frame.
+3. The folded song list is not displayed before its badge is clicked, and is displayed after.
+4. A picked period (for example 2023) still shows the window note, and Next and Coming up are replaced by their note.

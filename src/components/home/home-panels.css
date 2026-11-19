@@ -146,6 +146,10 @@
     max-height: none;
     aspect-ratio: 5 / 2;
   }
+  .home-panels > .home-panel.is-open {
+    padding-top: 16px;
+    padding-left: 16px;
+  }
 }
 /* On this day, short: one year with its top artist and top song. */
 .otd-latest {
@@ -209,7 +213,32 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+/* Opened, the card's single picture gives way to one per year beside that
+   year's listing, so every year stays in one vertical list without a long
+   empty column under a lone picture. */
+.home-panels > .home-panel.is-open {
+  padding-left: 24px;
+}
+.home-panel.is-open > .home-panel-art {
+  display: none;
+}
 .otd-year {
+  display: grid;
+  grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+}
+.otd-year-art,
+.otd-year-art > .frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.otd-year-blank {
+  background: var(--surface-soft);
+}
+.otd-year-body {
   display: grid;
   gap: 10px;
   min-width: 0;
@@ -333,5 +362,12 @@
 @media (max-width: 1000px) {
   .home-panels {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  /* A narrow card keeps each year's picture small beside its heading. */
+  .otd-year {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 12px;
   }
 }

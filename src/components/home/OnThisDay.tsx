@@ -78,7 +78,7 @@ export function OnThisDay({ query, timezone, ready }: PanelProps) {
       : null;
   return (
     <section
-      className="panel home-panel on-this-day"
+      className={`panel home-panel on-this-day${expanded ? ' is-open' : ''}`}
       aria-labelledby={headingId}
     >
       <PanelArt media={data?.media} kind={lead?.kind} entity={lead?.entity} />
@@ -287,22 +287,43 @@ function Year({ year, media, open }: YearProps) {
       </ol>
     </div>
   );
+  // Each year gets its own picture: its top artist, else its top song.
+  const pictured = year.artists[0]
+    ? { kind: 'artist', item: year.artists[0] }
+    : year.songs[0]
+      ? { kind: 'track', item: year.songs[0] }
+      : null;
   return (
     <article className="otd-year" aria-labelledby={id}>
-      <div className="otd-year-head">
-        <h3 id={id}>{year.year}</h3>
-        <p>
-          {weekday(year.day)} · {listens(year.events)} counted ·{' '}
-          {measuredTime(year.measured_ms, year.measured_events)}
-        </p>
-      </div>
-      <div className="otd-lists">
-        {year.artists.length ? (
-          list('artist', 'Top artists', year.artists)
+      {/* Decorative: the same name and picture lead the year's list. */}
+      <div className="otd-year-art" aria-hidden="true">
+        {pictured ? (
+          <Frame
+            media={media[`${pictured.kind}:${pictured.item.key}`]}
+            name={pictured.item.name}
+            identity={pictured.item.key}
+            width="240px"
+          />
         ) : (
-          <p className="home-panel-note">No artist names recorded.</p>
+          <span className="frame otd-year-blank" />
         )}
-        {!!year.songs.length && list('track', 'Top songs', year.songs)}
+      </div>
+      <div className="otd-year-body">
+        <div className="otd-year-head">
+          <h3 id={id}>{year.year}</h3>
+          <p>
+            {weekday(year.day)} · {listens(year.events)} counted ·{' '}
+            {measuredTime(year.measured_ms, year.measured_events)}
+          </p>
+        </div>
+        <div className="otd-lists">
+          {year.artists.length ? (
+            list('artist', 'Top artists', year.artists)
+          ) : (
+            <p className="home-panel-note">No artist names recorded.</p>
+          )}
+          {!!year.songs.length && list('track', 'Top songs', year.songs)}
+        </div>
       </div>
     </article>
   );

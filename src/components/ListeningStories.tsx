@@ -258,7 +258,7 @@ function StoryWorkspace({
           </details>
         </details>
       </section>
-      <Favorites timelines={data.favorites} media={data.media} query={query} />
+      <Favorites query={query} />
       <section className="panel story-panel story-genre-room">
         <div className="story-section-title">
           <div>

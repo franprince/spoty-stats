@@ -90,6 +90,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',
+    '/api/listening-stories/favorites?kind=track&metric=hours',
     '/api/explore/rediscovery',
     '/api/explore/coverage?year=2026',
     '/api/explore/journeys?search=artist',
@@ -761,14 +762,15 @@ test('startup warms default views, preserves gzip parity and still invalidates o
     Array.from({ length: 30 }, (_, i) => row(i)),
   );
   const cache = service(db, { warmTimezone: 'America/Buenos_Aires' });
+  const zone = 'timezone=America/Argentina/Buenos_Aires';
   await cache.startWarmup();
   expect(cache.diagnostics().warmup).toEqual({
     state: 'complete',
-    total: 4,
-    completed: 4,
+    total: 5,
+    completed: 5,
     failed: 0,
   });
-  expect(cache.stats.computations).toBe(4);
+  expect(cache.stats.computations).toBe(5);
   for (const path of [
     '/api/home-timeline',
     '/api/report?insights=0',
@@ -788,7 +790,23 @@ test('startup warms default views, preserves gzip parity and still invalidates o
       await (await get(cache, url.pathname + url.search)).json(),
     );
   }
-  expect(cache.stats.computations).toBe(4);
+  // The warmed favorites timeline is the one Stories opens with, however the
+  // viewer's request spells it. This fixture's answer is too small to compress.
+  for (const path of [
+    '/api/listening-stories/favorites',
+    '/api/listening-stories/favorites?metric=events&kind=artist',
+  ])
+    expect(
+      (
+        await get(cache, path + (path.includes('?') ? '&' : '?') + zone)
+      ).headers.get('X-Analytics-Cache'),
+    ).toBe('hit');
+  expect(cache.stats.computations).toBe(5);
+  expect(
+    (
+      await get(cache, '/api/listening-stories/favorites?kind=track&' + zone)
+    ).headers.get('X-Analytics-Cache'),
+  ).toBe('miss');
   importHistory(db, 'warmup-new.json', [row(31)]);
   const fresh = await get(
     cache,
@@ -829,9 +847,10 @@ test('a visitor joins an active warm calculation and foreground work precedes th
     '/api/report',
     '/api/listening-stories',
     '/api/report',
+    '/api/listening-stories/favorites',
   ]);
   expect(cache.stats.joined).toBe(1);
-  expect(cache.stats.computations).toBe(5);
+  expect(cache.stats.computations).toBe(6);
 });
 
 test('file-backed startup warming leaves HTTP health and authentication available', async () => {
@@ -947,6 +966,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
       '/api/report?insights=0',
       '/api/listening-stories',
       '/api/report',
+      '/api/listening-stories/favorites',
     ]) {
       const url = new URL(endpoint, address);
       url.searchParams.set('timezone', 'America/Argentina/Buenos_Aires');
@@ -954,7 +974,9 @@ test('the real server startup honors the warm timezone without an owner visit', 
         headers: { Cookie: cookie, 'Accept-Encoding': 'gzip' },
       });
       expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
-      expect(response.headers.get('Content-Encoding')).toBe('gzip');
+      // Answers under 1 KiB are sent as they are.
+      if (Number(response.headers.get('X-Analytics-Bytes')) >= 1024)
+        expect(response.headers.get('Content-Encoding')).toBe('gzip');
       expect(response.headers.get('Cache-Control')).toBe('no-store');
       await response.arrayBuffer();
     }

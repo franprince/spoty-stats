@@ -4,6 +4,10 @@ import {
   type StoryEvent,
 } from '../../src/server/listening-stories-favorites';
 import type { FavoriteMoment } from '../../src/shared/listening-stories';
+import {
+  compactFavoriteTimeline,
+  expandFavoriteTimeline,
+} from '../../src/shared/listening-stories-favorites';
 const day = (offset: number) =>
   new Date(Date.UTC(2024, 0, 1) + offset * 86400000).toISOString().slice(0, 10);
 function listening(
@@ -154,4 +158,75 @@ test('shares are sent to four decimals; moments use the exact values', () => {
       .find((t) => t.kind === 'artist' && t.metric === 'events')!
       .moments.some((m) => m.type === 'instant obsession'),
   ).toBe(true);
+});
+
+test('one requested timeline equals the same timeline computed with all four', () => {
+  const rows = listening(120, (d) =>
+    d < 60 ? { old: 3, other: 1 } : { old: 1, new: 6, other: 2 },
+  );
+  const first = new Map<string, string>();
+  for (const e of rows)
+    for (const key of ['artist:' + e.artist_key, 'track:' + e.track_key])
+      if (!first.has(key)) first.set(key, e.day);
+  const all = favoriteTimelines(rows, first);
+  expect(all.map((t) => t.kind + ':' + t.metric)).toEqual([
+    'artist:events',
+    'artist:hours',
+    'track:events',
+    'track:hours',
+  ]);
+  for (const expected of all)
+    expect(
+      favoriteTimelines(rows, first, {
+        kind: expected.kind,
+        metric: expected.metric,
+      }),
+    ).toEqual([expected]);
+  expect(
+    favoriteTimelines([], first, { kind: 'track', metric: 'hours' }),
+  ).toEqual([{ kind: 'track', metric: 'hours', windows: [], moments: [] }]);
+});
+
+test('the compact timeline restores every rank, share, leader and window start', () => {
+  // One grouped track is recorded under two spellings, either side of a break
+  // longer than a window, and unmeasured plays make event order and
+  // measured-time order disagree.
+  const rows = listening(140, (d) =>
+    d < 50
+      ? { same: 4, other: 4, third: 2 }
+      : d < 90
+        ? { other: 3, third: 1 }
+        : { same: 5, other: 3, third: 1 },
+  ).map((e, i) => ({
+    ...e,
+    track_key: e.artist_key === 'same' ? 'group:same' : e.track_key,
+    track_name:
+      e.artist_key === 'same'
+        ? e.day < day(70)
+          ? 'Same (Remaster)'
+          : 'Same'
+        : e.track_name,
+    ms: i % 11 === 0 ? 0 : e.artist_key === 'other' ? 60000 + (i % 7) : 200000,
+    measured: i % 11 !== 0,
+  }));
+  for (const timeline of timelines(rows)) {
+    const part = compactFavoriteTimeline(timeline, {});
+    expect(expandFavoriteTimeline(part)).toEqual(timeline);
+    // The same holds for what actually travels: its JSON.
+    expect(expandFavoriteTimeline(JSON.parse(JSON.stringify(part)))).toEqual(
+      timeline,
+    );
+    if (timeline.kind === 'track')
+      expect(
+        part.entities.filter(([key]) => key === 'group:same').map((e) => e[1]),
+      ).toEqual(['Same (Remaster)', 'Same']);
+    // Ties share a rank and both lead; only the ranking order is sent.
+    expect(timeline.windows.some((w) => w.leaders.length > 1)).toBe(
+      timeline.metric === 'events',
+    );
+    expect(part.windows.every((w) => w.leaders === undefined)).toBe(true);
+    expect(JSON.stringify(part).length).toBeLessThan(
+      JSON.stringify(timeline).length / 2,
+    );
+  }
 });

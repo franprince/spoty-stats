@@ -175,6 +175,8 @@ subsets of listening history and do not carry chapter notes. See the
 
 **Session openers** lists the artists and songs that most often come first in sessions of at least three events (shown after opening at least two); a session whose earliest timestamp is shared by several events has no determinable first event, is left out, and is counted separately. **Album runs** counts the times you played five or more different songs from one album in a row inside a session. A repeated song neither adds to the count nor ends the run. It compares recorded album names only, never catalog track counts, so it is not a "complete listen" and shuffled play counts. Events without an album name (standard exports) cannot form runs, and the panel shows how many counted music events have one.
 
+**Stories loads in two steps.** Opening it fetches the monthly stage, genres, turning points and origins. The "New favorites & changing loyalties" chart fetches its own timeline when you scroll to it, and again when you switch between artists and tracks or between recorded events and measured hours; each is cached and refreshed with the rest of your statistics, and the timeline Stories opens with is prepared at startup. The numbers, moments and playback are the same as before.
+
 ### Habits and insights
 
 Open **Explore → Habits** for relationships and habits calculated locally from the same date, content, duration and timezone filters:

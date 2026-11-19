@@ -299,3 +299,47 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   ).not.toBeInTheDocument();
   client.clear();
 });
+
+it('holds Compare eras in its own loading state until the report arrives', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ error: 'unused' }))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const props = {
+    query: 'timezone=UTC&range=all&content=music&minimum_ms=0',
+    section: 'compare',
+    month: '',
+    onSection: () => {},
+  };
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Explore {...props} />
+    </QueryClientProvider>,
+  );
+  // The tabs are usable at once; the tool keeps its place with a status line.
+  expect(
+    screen.getByRole('navigation', { name: 'Explore sections' }),
+  ).toBeInTheDocument();
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Loading compare eras…',
+  );
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} report={report} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument(),
+  );
+  // Other tools never show it, with or without the report.
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="chapters" />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
+  client.clear();
+});

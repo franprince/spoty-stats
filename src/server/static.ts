@@ -1,9 +1,15 @@
 import { resolve, sep } from 'node:path';
-import { acceptsGzip, createGzipCache } from './compression';
+import {
+  acceptsBrotli,
+  acceptsGzip,
+  createBrotliCache,
+  createGzipCache,
+} from './compression';
 
 export function createStaticHandler(root: string) {
   const staticRoot = resolve(root);
   const compressed = createGzipCache();
+  const brotli = createBrotliCache();
   return {
     async handle(req: Request) {
       if (req.method !== 'GET' && req.method !== 'HEAD')
@@ -44,25 +50,35 @@ export function createStaticHandler(root: string) {
         'X-Content-Type-Options': 'nosniff',
         Vary: 'Accept-Encoding',
       });
-      const gzip =
-        acceptsGzip(req.headers.get('Accept-Encoding')) &&
+      // Brotli where the client takes it, then gzip, then the file as it is.
+      const accepted = req.headers.get('Accept-Encoding');
+      const wantsBrotli = acceptsBrotli(accepted);
+      const wantsGzip = acceptsGzip(accepted);
+      const bytes =
+        (wantsBrotli || wantsGzip) &&
         /^(text\/|application\/(javascript|json|manifest\+json)|image\/svg\+xml)/.test(
           type,
         )
-          ? await compressed.get(
-              `${path}:${file.lastModified}:${file.size}`,
-              new Uint8Array(await file.arrayBuffer()),
-            )
+          ? new Uint8Array(await file.arrayBuffer())
           : undefined;
-      if (gzip) headers.set('Content-Encoding', 'gzip');
-      headers.set('Content-Length', String(gzip?.byteLength ?? file.size));
+      const key = `${path}:${file.lastModified}:${file.size}`;
+      const br =
+        bytes && wantsBrotli ? await brotli.get(key, bytes) : undefined;
+      const encoded =
+        br ??
+        (bytes && wantsGzip ? await compressed.get(key, bytes) : undefined);
+      if (encoded) headers.set('Content-Encoding', br ? 'br' : 'gzip');
+      headers.set('Content-Length', String(encoded?.byteLength ?? file.size));
       return new Response(
         req.method === 'HEAD'
           ? null
-          : ((gzip as Uint8Array<ArrayBuffer> | undefined) ?? file),
+          : ((encoded as Uint8Array<ArrayBuffer> | undefined) ?? file),
         { headers },
       );
     },
-    close: () => compressed.close(),
+    close() {
+      compressed.close();
+      brotli.close();
+    },
   };
 }

@@ -12,6 +12,37 @@
   --explore-lilac: #3a3346;
   --explore-gold: #4a3d31;
 }
+/* Explore is on screen while the dashboard report is still being calculated.
+   The report's tall placeholder above it then gave way to the one-line archive
+   banner and pulled every tool some 450px up the page. Above Explore the
+   placeholder therefore only keeps the banner's place: same offset, height and
+   gap, with its status line left where it first appeared. Each tool that needs
+   the report shows its own loading state below. */
+.main > .analytics-loading:has(+ .explore-layout) {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 49px;
+  margin: 0 0 20px;
+  padding-top: 2px;
+}
+.main > .analytics-loading:has(+ .explore-layout) > p {
+  margin: 0;
+}
+.main > .analytics-loading:has(+ .explore-layout) > .analytics-skeleton {
+  display: none;
+}
+@media (max-width: 750px) {
+  .main > .analytics-loading:has(+ .explore-layout) {
+    min-height: 62px;
+    margin-bottom: 17px;
+  }
+}
+@media (max-width: 480px) {
+  .main > .analytics-loading:has(+ .explore-layout) {
+    min-height: 78px;
+  }
+}
 
 .explore-tabs {
   display: grid;

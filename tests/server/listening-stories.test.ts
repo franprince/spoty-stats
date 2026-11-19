@@ -2,6 +2,16 @@ import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { createListeningStories } from '../../src/server/listening-stories';
+import {
+  createFavoriteStories,
+  favoriteStoryEvents,
+} from '../../src/server/favorite-stories';
+import { favoriteTimelines } from '../../src/server/listening-stories-favorites';
+import {
+  expandFavoriteTimeline,
+  favoriteKinds,
+  favoriteMetrics,
+} from '../../src/shared/listening-stories-favorites';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
   saveArtistOrigin,
@@ -155,10 +165,13 @@ test('favorite ties remain co-leaders and first recorded comes from eligible arc
           ),
         );
     importHistory(db, 'a.json', rows);
-    const result = createListeningStories(db, createAnalytics(db))(filter());
-    const timeline = result.favorites.find(
-      (t) => t.kind === 'artist' && t.metric === 'events',
-    )!;
+    const timeline = expandFavoriteTimeline(
+      createFavoriteStories(db, createAnalytics(db))(
+        filter(),
+        'artist',
+        'events',
+      ),
+    );
     const last = timeline.windows.at(-1)!;
     expect(last.supported).toBe(true);
     expect(last.leaders).toEqual(['alpha', 'beta']);
@@ -371,15 +384,124 @@ test('stories output is stable across the shared-module extraction', () => {
       },
       'spotify-api',
     );
+    const analytics = createAnalytics(db);
     const stories = createListeningStories(
       db,
-      createAnalytics(db),
+      analytics,
       () => Date.parse('2025-04-01'),
       false,
     )(filter());
+    // The favorites timelines left this answer for their own requests. Put back
+    // together they must still be what the recorded snapshot holds.
+    expect('favorites' in stories).toBe(false);
     expect(
-      JSON.parse(JSON.stringify({ ...stories, revision: 'x' })),
+      Object.keys(stories.media!).some((k) => k.startsWith('track:')),
+    ).toBe(false);
+    const favorite = createFavoriteStories(db, analytics);
+    const parts = favoriteKinds.flatMap((kind) =>
+      favoriteMetrics.map((metric) => favorite(filter(), kind, metric)),
+    );
+    expect(
+      JSON.parse(
+        JSON.stringify({
+          ...stories,
+          media: Object.assign({}, stories.media, ...parts.map((p) => p.media)),
+          favorites: parts.map(expandFavoriteTimeline),
+          revision: 'x',
+        }),
+      ),
     ).toMatchSnapshot();
+  } finally {
+    db.close();
+  }
+});
+
+test('each favorites request is one timeline whose parts add up to the full ranking', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    // Thirteen artists tie every day, so more share the lead than a window lists.
+    for (let day = 1; day <= 60; day++) {
+      const date = new Date(Date.UTC(2025, 0, day)).toISOString().slice(0, 10);
+      for (let n = 0; n < 13; n++)
+        rows.push(event(date, 'Tied ' + String(n).padStart(2, '0'), n));
+      if (day > 30)
+        for (let n = 13; n < 17; n++) rows.push(event(date, 'New', n));
+    }
+    importHistory(db, 'ties.json', rows);
+    const analytics = createAnalytics(db);
+    const source = favoriteStoryEvents(db, analytics, filter());
+    const whole = favoriteTimelines(source.events, source.firstRecorded);
+    expect(whole).toHaveLength(4);
+    const favorite = createFavoriteStories(db, analytics);
+    for (const expected of whole) {
+      const part = favorite(filter(), expected.kind, expected.metric);
+      expect(expandFavoriteTimeline(part)).toEqual(expected);
+      // Names and first recorded days are sent once, not in every window.
+      expect(part.entities.length).toBe(
+        new Set(part.entities.map(([key, name]) => key + '\u0000' + name)).size,
+      );
+      expect(
+        part.windows.every((w) => w.ranks.every((r) => r.length === 4)),
+      ).toBe(true);
+      expect(Object.keys(part.media).sort()).toEqual(
+        [
+          ...new Set(part.entities.map(([key]) => expected.kind + ':' + key)),
+        ].sort(),
+      );
+    }
+    const artists = favorite(filter(), 'artist', 'events');
+    const early = artists.windows.find((w) => w.to === '2025-01-29')!;
+    expect(early.ranks).toHaveLength(12);
+    expect(early.leaders).toHaveLength(13);
+    // Once one artist leads alone the leader follows from the ranking itself.
+    expect(artists.windows.at(-1)!.leaders).toBeUndefined();
+    expect(expandFavoriteTimeline(artists).windows.at(-1)!.leaders).toEqual([
+      'new',
+    ]);
+    expect(artists.entities.find(([key]) => key === 'new')).toEqual([
+      'new',
+      'New',
+      '2025-01-31',
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('favorites requests validate the kind and measure and default to the opening timeline', async () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'a.json', [event('2025-01-01')]);
+    const app = createApp(db, { publicUrl: 'http://localhost:3001' });
+    const get = (query: string) =>
+      app.handle(
+        new Request(
+          'http://localhost:3001/api/listening-stories/favorites?range=all' +
+            query,
+        ),
+      );
+    const opening = await get('');
+    expect(opening.status).toBe(200);
+    expect(await opening.json()).toMatchObject({
+      kind: 'artist',
+      metric: 'events',
+      entities: [['alpha', 'Alpha', '2025-01-01']],
+    });
+    const tracks = await (await get('&kind=track&metric=hours')).json();
+    expect(tracks).toMatchObject({ kind: 'track', metric: 'hours' });
+    expect(tracks.windows[0].ranks[0]).toEqual([0, 1, 120000, 1]);
+    for (const query of [
+      '&kind=album',
+      '&metric=share',
+      '&kind=',
+      '&metric=',
+    ]) {
+      const invalid = await get(query);
+      expect(invalid.status).toBe(400);
+      expect((await invalid.json()).error).toMatch(/^Invalid favorites/);
+    }
+    app.close();
   } finally {
     db.close();
   }

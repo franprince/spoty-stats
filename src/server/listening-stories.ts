@@ -26,10 +26,6 @@ import { exportArtistSettings } from './artists';
 import { readState } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
-import {
-  favoriteTimelines,
-  type StoryEvent,
-} from './listening-stories-favorites';
 
 function distance(a: StoryValue[], b: StoryValue[]) {
   const aa = new Map(a.map((v) => [v.key, v.share]));
@@ -260,24 +256,9 @@ export function createListeningStories(
       totalCountries: Values = new Map(),
       countryArtists = new Map<string, Set<string>>();
     const artistCountries = new Map<string, string[]>();
-    const events: StoryEvent[] = [];
-    const firstRecorded = new Map<string, string>();
-    for (const row of data.statisticalAll) {
-      if (filters.content !== 'all' && row.content_type !== filters.content)
-        continue;
-      if (
-        filters.minimum_ms > 0 &&
-        (row.ms_played === null || row.ms_played < filters.minimum_ms)
-      )
-        continue;
-      const day = data.local(row.occurred_at).day;
-      const artist = data.resolveArtist(row);
-      for (const key of [
-        'artist:' + artist.key,
-        'track:' + data.keyForTrack(row),
-      ])
-        if (!firstRecorded.has(key)) firstRecorded.set(key, day);
-    }
+    // The favorites timelines are their own calculation: see favorite-stories.ts.
+    let total = 0,
+      totalMs = 0;
     const art = createStoryArtwork(catalog, profiles);
     const monthlyAlbums = new Map<string, Map<string, StoryAlbum>>();
     const genreArtists = new Map<string, Map<string, Values>>();
@@ -348,15 +329,8 @@ export function createListeningStories(
         ids.add(artist.key);
         countryArtists.set(key, ids);
       }
-      events.push({
-        day,
-        artist_key: artist.key,
-        artist_name: artist.name,
-        track_key: data.keyForTrack(row),
-        track_name: row.title + ' — ' + row.artist,
-        ms,
-        measured: row.ms_played !== null,
-      });
+      total++;
+      totalMs += ms;
     }
     const months: StoryMonth[] = [];
     if (start && last)
@@ -412,8 +386,6 @@ export function createListeningStories(
             : 0,
         });
       }
-    const total = events.length,
-      totalMs = events.reduce((n, e) => n + e.ms, 0);
     const artistCategories = values(totalArtists, total, totalMs).slice(0, 8),
       genreCategories = values(totalGenres, total, totalMs)
         .filter((v) => v.key !== 'unknown')
@@ -479,7 +451,6 @@ export function createListeningStories(
         };
       })(),
     }));
-    const favorites = favoriteTimelines(events, firstRecorded);
     const mediaKeys = new Set<string>();
     const includeArtist = (key: string) => mediaKeys.add('artist:' + key);
     for (const artist of artistCategories) includeArtist(artist.key);
@@ -495,10 +466,6 @@ export function createListeningStories(
         for (const artist of (month.genre_artists[genre.key] ?? []).slice(0, 3))
           includeArtist(artist.key);
     }
-    for (const favorite of favorites)
-      for (const window of favorite.windows)
-        for (const rank of window.ranks)
-          mediaKeys.add(favorite.kind + ':' + rank.key);
     for (const point of points)
       for (const artist of point.contributors) includeArtist(artist.key);
     for (const month of displayedMonths)
@@ -548,7 +515,6 @@ export function createListeningStories(
         blank('unknown', 'Unknown'),
       ],
       turning_points: points,
-      favorites,
       origins: {
         entries,
         artists: values(totalArtists, total, totalMs)

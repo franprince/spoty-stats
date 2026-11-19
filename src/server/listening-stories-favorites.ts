@@ -4,6 +4,14 @@ import type {
   FavoriteMoment,
   FavoriteRank,
 } from '../shared/listening-stories';
+import {
+  FAVORITE_WINDOW_DAYS,
+  favoriteKinds,
+  favoriteMetrics,
+  shiftDay as shift,
+  type FavoriteKind,
+  type FavoriteMetric,
+} from '../shared/listening-stories-favorites';
 export interface StoryEvent {
   day: string;
   artist_key: string;
@@ -13,29 +21,34 @@ export interface StoryEvent {
   ms: number;
   measured: boolean;
 }
-const shift = (day: string, n: number) =>
-  new Date(Date.parse(day + 'T12:00:00Z') + n * 86400000)
-    .toISOString()
-    .slice(0, 10);
 const days = (a: string, b: string) =>
   (Date.parse(b) - Date.parse(a)) / 86400000;
+/** Every kind and measure, or only the one timeline named by `only`. */
 export function favoriteTimelines(
   events: StoryEvent[],
   firstRecorded: Map<string, string>,
+  only?: { kind: FavoriteKind; metric: FavoriteMetric },
 ): FavoriteTimeline[] {
+  const kinds = only ? [only.kind] : favoriteKinds;
+  const metrics = only ? [only.metric] : favoriteMetrics;
   if (!events.length)
-    return ['artist', 'track'].flatMap((kind) =>
-      ['events', 'hours'].map(
-        (metric) =>
-          ({ kind, metric, windows: [], moments: [] }) as FavoriteTimeline,
-      ),
+    return kinds.flatMap((kind) =>
+      metrics.map((metric): FavoriteTimeline => ({
+        kind,
+        metric,
+        windows: [],
+        moments: [],
+      })),
     );
   const first = events[0].day,
     last = events.at(-1)!.day;
-  return (['artist', 'track'] as const).flatMap((kind) => {
-    const timelines: FavoriteTimeline[] = (['events', 'hours'] as const).map(
-      (metric) => ({ kind, metric, windows: [], moments: [] }),
-    );
+  return kinds.flatMap((kind) => {
+    const timelines = metrics.map((metric): FavoriteTimeline => ({
+      kind,
+      metric,
+      windows: [],
+      moments: [],
+    }));
     const population = new Map<
       string,
       {
@@ -80,7 +93,7 @@ export function favoriteTimelines(
     for (let day = first; day <= last; day = shift(day, 7)) ends.push(day);
 
     for (const to of ends) {
-      const from = shift(to, -27);
+      const from = shift(to, 1 - FAVORITE_WINDOW_DAYS);
       while (right < events.length && events[right].day <= to)
         update(events[right++], 1);
       while (left < right && events[left].day < from)

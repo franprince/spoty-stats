@@ -6,6 +6,7 @@ import { createCatalog } from '../catalog';
 import { createTrackGroups } from '../track-groups';
 import { createExplore } from '../explore';
 import { createListeningStories } from '../listening-stories';
+import { createFavoriteStories, favoriteSelection } from '../favorite-stories';
 import { createMetadataRankings } from '../metadata-rankings';
 import { createHomeTimeline } from '../home-timeline';
 import { createHomePanels, homePanelPaths } from '../home-panels';
@@ -52,6 +53,7 @@ export function createCalculator(db: Database) {
       decorateGroup,
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
+      favoriteStories: createFavoriteStories(db, analytics),
       metadataRankings: createMetadataRankings(db, analytics, () => clock),
       home: createHomeTimeline(db, analytics, false),
       panels: createHomePanels(db, analytics, () => clock),
@@ -98,6 +100,11 @@ export function createCalculator(db: Database) {
       case '/api/listening-stories':
         body = current.stories(filters);
         break;
+      case '/api/listening-stories/favorites': {
+        const { kind, metric } = favoriteSelection(url.searchParams);
+        body = current.favoriteStories(filters, kind, metric);
+        break;
+      }
       case '/api/home-timeline':
         body = current.home(filters);
         break;

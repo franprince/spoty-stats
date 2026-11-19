@@ -7,12 +7,14 @@ import { rollingRanges } from '../../shared/types';
 import { contextView } from '../../shared/explore-context';
 import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
+import { favoriteSelection } from '../favorite-stories';
 
 export const analyticalPaths = [
   '/api/report',
   '/api/entity',
   '/api/history',
   '/api/listening-stories',
+  '/api/listening-stories/favorites',
   '/api/home-timeline',
   '/api/explore/compare',
   '/api/explore/rediscovery',
@@ -128,6 +130,11 @@ export function calculationFor(url: URL): Calculation | null {
     const view = contextView(url.searchParams);
     if (view) params.set('view', view);
   }
+  if (kind === '/api/listening-stories/favorites')
+    for (const [name, value] of Object.entries(
+      favoriteSelection(url.searchParams),
+    ))
+      params.set(name, value);
   if (kind === '/api/on-this-day') {
     const day = parseDay(url.searchParams.get('day'));
     if (day) params.set('day', day);

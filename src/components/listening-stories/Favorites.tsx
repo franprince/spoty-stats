@@ -1,32 +1,76 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api';
 import type {
   FavoriteTimeline,
   FavoriteRank,
   StoryMedia,
 } from '../../shared/listening-stories';
+import {
+  expandFavoriteTimeline,
+  type FavoriteKind,
+  type FavoriteMetric,
+  type FavoriteTimelinePart,
+} from '../../shared/listening-stories-favorites';
 import { identityColor } from '../motion/identityColor';
 import { useStoryPlayback } from '../motion/useStoryPlayback';
 import { StoryControls } from '../motion/StoryControls';
 import { EntityDetails } from '../EntityDetails';
+import { QueryFeedback } from '../QueryFeedback';
 import { responsiveImage } from '../spotify-image';
 import './favorites-stage.css';
 
-export function Favorites({
-  timelines,
-  query,
-  media = {},
-}: {
-  media?: Record<string, StoryMedia>;
-  timelines: FavoriteTimeline[];
-  query: string;
-}) {
-  const [kind, setKind] = useState<'artist' | 'track'>('artist');
-  const [metric, setMetric] = useState<'events' | 'hours'>('events');
-  const timeline = timelines.find(
-    (item) => item.kind === kind && item.metric === metric,
+/** True once the element is about to scroll into view, or holds focus. */
+function useShown<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [shown, setShown] = useState(
+    () => typeof IntersectionObserver === 'undefined',
   );
+  useEffect(() => {
+    if (shown || !ref.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setShown(true);
+      },
+      { rootMargin: '200px 0px' },
+    );
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [shown]);
+  return { ref, shown, show: () => setShown(true) };
+}
+
+export function Favorites({ query }: { query: string }) {
+  const [kind, setKind] = useState<FavoriteKind>('artist');
+  const [metric, setMetric] = useState<FavoriteMetric>('events');
+  const { ref, shown, show } = useShown<HTMLElement>();
+  // Each timeline is its own request: one kind, one measure, only once shown.
+  const result = useQuery({
+    queryKey: ['listening-stories', query, 'favorites', kind, metric],
+    queryFn: () => {
+      const params = new URLSearchParams(query);
+      params.set('kind', kind);
+      params.set('metric', metric);
+      return api<FavoriteTimelinePart>(
+        '/api/listening-stories/favorites?' + params,
+      );
+    },
+    enabled: shown,
+  });
+  const part = result.data;
+  const timeline = useMemo(() => part && expandFavoriteTimeline(part), [part]);
   return (
-    <section className="panel story-panel favorites-panel">
+    <section
+      ref={ref}
+      onFocusCapture={show}
+      className="panel story-panel favorites-panel"
+    >
       <div className="favorites-heading">
         <div>
           <span className="favorites-kicker">THE ROTATION</span>
@@ -57,14 +101,21 @@ export function Favorites({
           </select>
         </label>
       </div>
-      {timeline && (
-        <FavoriteStory
-          key={`${query}:${kind}:${metric}`}
-          timeline={timeline}
-          query={query}
-          media={media}
+      <div className="favorites-timeline" data-loaded={!!timeline}>
+        <QueryFeedback
+          query={result}
+          label="Reading your favorites timeline…"
+          layout="story"
         />
-      )}
+        {part && timeline && (
+          <FavoriteStory
+            key={`${query}:${kind}:${metric}`}
+            timeline={timeline}
+            query={query}
+            media={part.media}
+          />
+        )}
+      </div>
     </section>
   );
 }

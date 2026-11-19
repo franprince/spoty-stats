@@ -16,6 +16,7 @@ import type {
   StoryValue,
   StoryMonth,
 } from '../../src/shared/listening-stories';
+import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
     item,
@@ -77,39 +78,6 @@ const data: StoryData = {
   artist_categories: [value('A', 0.5), value('B', 0.5)],
   genre_categories: [value('Rock', 0.5), value('Jazz', 0.5)],
   turning_points: [],
-  favorites: [
-    {
-      kind: 'artist',
-      metric: 'events',
-      windows: [
-        {
-          from: '2025-01-01',
-          to: '2025-01-28',
-          events: 100,
-          measured_events: 100,
-          measured_ms: 3600000,
-          active_days: 12,
-          supported: true,
-          leaders: ['A', 'B'],
-          ranks: [
-            {
-              ...value('A', 0.5),
-              rank: 1,
-              first_recorded: '2025-01-01',
-              active_days: 8,
-            },
-            {
-              ...value('B', 0.5),
-              rank: 1,
-              first_recorded: '2025-01-01',
-              active_days: 8,
-            },
-          ],
-        },
-      ],
-      moments: [],
-    },
-  ],
   origins: {
     entries: [],
     artists: [
@@ -122,6 +90,45 @@ const data: StoryData = {
     ],
     unknown_events: 0,
   },
+};
+/** One weekly 28-day window per entry; A and B stay tied for the lead. */
+const favoritesPart = (
+  kind: 'artist' | 'track' = 'artist',
+  metric: 'events' | 'hours' = 'events',
+  weeks = 1,
+): FavoriteTimelinePart => ({
+  kind,
+  metric,
+  entities: [
+    ['A', kind === 'artist' ? 'A' : 'A song', '2025-01-01'],
+    ['B', kind === 'artist' ? 'B' : 'B song', '2025-01-01'],
+  ],
+  windows: Array.from({ length: weeks }, (_, week) => ({
+    to: new Date(Date.UTC(2025, 0, 28 + week * 7)).toISOString().slice(0, 10),
+    events: 100,
+    measured_events: 100,
+    measured_ms: 3600000,
+    active_days: 12,
+    supported: true,
+    ranks: [
+      [0, 50, 1800000, 8],
+      [1, 50, 1800000, 8],
+    ],
+  })),
+  moments: [],
+  media: {},
+});
+const favoritesUrl = '/api/listening-stories/favorites?';
+const favoritesAnswer = (url: string) => {
+  const params = new URL(url, 'http://local').searchParams;
+  return new Response(
+    JSON.stringify(
+      favoritesPart(
+        params.get('kind') as 'artist' | 'track',
+        params.get('metric') as 'events' | 'hours',
+      ),
+    ),
+  );
 };
 const timeline = () =>
   within(
@@ -138,6 +145,7 @@ function mount(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
       return fetcher ? fetcher(url, init) : new Response(JSON.stringify(data));
     }),
   );
@@ -208,7 +216,7 @@ it('preserves favorite ties in the table and opens the selected durable identity
     name: 'New favorites & changing loyalties',
   });
   const section = title.closest('section')!;
-  const rows = within(section).getAllByRole('row').slice(1);
+  const rows = (await within(section).findAllByRole('row')).slice(1);
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('1');
   expect(within(rows[1]).getAllByRole('cell')[0]).toHaveTextContent('1');
@@ -351,7 +359,12 @@ it('keeps stories and selections through a failed refresh and extends the defaul
   let response = Promise.resolve(new Response(JSON.stringify(data)));
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => response),
+    // The favorites timeline is its own request and keeps answering here.
+    vi.fn((url: string) =>
+      url.startsWith(favoritesUrl)
+        ? Promise.resolve(favoritesAnswer(url))
+        : response,
+    ),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -417,6 +430,140 @@ it('keeps stories and selections through a failed refresh and extends the defaul
   expect(
     screen.queryByRole('heading', { name: /Your soundtrack/ }),
   ).not.toBeInTheDocument();
+  view.unmount();
+  client.clear();
+});
+
+it('requests one favorites timeline only when its stage is shown, and another when the selection changes', async () => {
+  const user = userEvent.setup();
+  let show: IntersectionObserverCallback = () => {};
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        if (callback.toString().includes('setShown')) show = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const calls = mount();
+  const section = (
+    await screen.findByRole('heading', {
+      name: 'New favorites & changing loyalties',
+    })
+  ).closest('section')!;
+  const requested = () =>
+    calls
+      .map((call) => call.url)
+      .filter((url) => url.startsWith(favoritesUrl))
+      .map((url) => url.slice(favoritesUrl.length));
+  // Below the fold: the controls are there, the timeline is not yet asked for.
+  expect(within(section).getByLabelText(/Follow/)).toHaveValue('artist');
+  expect(
+    within(section).getByText('Reading your favorites timeline…'),
+  ).toBeInTheDocument();
+  expect(requested()).toEqual([]);
+  expect(calls.map((call) => call.url)).toEqual([
+    '/api/listening-stories?timezone=UTC&content=music',
+  ]);
+  act(() =>
+    show(
+      [{ isIntersecting: true }] as IntersectionObserverEntry[],
+      {} as IntersectionObserver,
+    ),
+  );
+  expect(await within(section).findAllByRole('row')).toHaveLength(3);
+  expect(requested()).toEqual([
+    'timezone=UTC&content=music&kind=artist&metric=events',
+  ]);
+  await user.selectOptions(within(section).getByLabelText(/Follow/), 'track');
+  expect(
+    await within(section).findByRole('button', { name: 'B song' }),
+  ).toBeInTheDocument();
+  await user.selectOptions(
+    within(section).getByLabelText(/Ranking measure/),
+    'hours',
+  );
+  expect(
+    await within(section).findByRole('columnheader', {
+      name: 'Measured hours',
+    }),
+  ).toBeInTheDocument();
+  expect(requested()).toEqual([
+    'timezone=UTC&content=music&kind=artist&metric=events',
+    'timezone=UTC&content=music&kind=track&metric=events',
+    'timezone=UTC&content=music&kind=track&metric=hours',
+  ]);
+});
+
+it('keeps the favorites timeline and its position through a failed refresh and a retry', async () => {
+  const user = userEvent.setup();
+  let favorites: () => Promise<Response> = () =>
+    Promise.resolve(
+      new Response(JSON.stringify(favoritesPart('artist', 'events', 4))),
+    );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      url.startsWith(favoritesUrl)
+        ? favorites()
+        : Promise.resolve(new Response(JSON.stringify(data))),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ListeningStories active query="timezone=UTC&content=music" />
+    </QueryClientProvider>,
+  );
+  const section = (
+    await screen.findByRole('heading', {
+      name: 'New favorites & changing loyalties',
+    })
+  ).closest('section')!;
+  const position = () =>
+    within(section).getByRole('slider', { name: 'Favorite timeline' });
+  await within(section).findAllByRole('row');
+  const controls = within(
+    position().closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  expect(position()).toHaveValue('2');
+  let resolve!: (value: Response) => void;
+  favorites = () =>
+    new Promise<Response>((done) => {
+      resolve = done;
+    });
+  act(() => {
+    void client.invalidateQueries({ queryKey: ['listening-stories'] });
+  });
+  expect(
+    await within(section).findByText('Updating your listening data…'),
+  ).toBeInTheDocument();
+  expect(position()).toHaveValue('2');
+  await act(async () => {
+    resolve(
+      new Response(JSON.stringify({ error: 'Not ready' }), { status: 503 }),
+    );
+  });
+  expect(await within(section).findByRole('alert')).toHaveTextContent(
+    "Couldn't update. Showing previous results.",
+  );
+  expect(position()).toHaveValue('2');
+  expect(within(section).getAllByRole('row')).toHaveLength(3);
+  await user.click(within(section).getByRole('button', { name: 'Try again' }));
+  await act(async () => {
+    resolve(new Response(JSON.stringify(favoritesPart('artist', 'events', 4))));
+  });
+  await waitFor(() =>
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument(),
+  );
+  expect(position()).toHaveValue('2');
   view.unmount();
   client.clear();
 });

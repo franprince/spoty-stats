@@ -2,6 +2,12 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Stories opens faster: the favorites timelines are no longer part of the first answer. Each one (artists or tracks, by events or hours) is requested when its stage scrolls into view, in a compact form. On a 39,000-listen archive the first Stories answer fell from 422 kB to 60 kB compressed and its largest paint from 4.5 s to 2.3 s on a slow connection.
+
+- Explore no longer jumps when the dashboard report arrives; the placeholder above it now keeps the archive banner's place.
+
+- Built assets are served with Brotli to browsers that accept it (about 15% smaller than gzip), with gzip as the fallback.
+
 - Home: the month in focus can be saved as a 1080 × 1350 share card (leading artist and share of counted listens, next leaders, top songs, counted listens and measured time, in four palettes), and the timeline now shows your life chapters as numbered markers on month tiles and beside each year, with the month's chapters and era name listed in the month detail. Chapter notes stay private and nothing you named appears on the card.
 
 - Add **Favorites → Podcasts & audiobooks**: shows and books ranked by measured listening time (then recorded events), each with recorded events, distinct episodes or chapters, recorded days and first/last recorded day; expanding one pages through its episodes. A "Listening over time" list gives measured spoken time per local month with the leading show, and the latest ten recorded episodes are listed. The section always reads podcast and audiobook records whatever the Content filter says, follows Period, Timezone and the Count filter, and states what applies: the skip rule and exclusions are music-only, the archive holds no episode lengths so nothing claims an episode was finished, and several events for one episode are recorded events, not plays.

@@ -1,10 +1,11 @@
-import { gzip } from 'node:zlib';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { MemoryCache } from './analytics-cache/memory';
 
 const compress = promisify(gzip);
+const brotli = promisify(brotliCompress);
 
-export function acceptsGzip(header: string | null) {
+function accepts(header: string | null, encoding: string) {
   const encodings = new Map(
     (header || '')
       .toLowerCase()
@@ -18,11 +19,32 @@ export function acceptsGzip(header: string | null) {
         return [name.trim(), Number.isFinite(q) && q >= 0 && q <= 1 ? q : 0];
       }),
   );
-  return (encodings.get('gzip') ?? encodings.get('*') ?? 0) > 0;
+  return (encodings.get(encoding) ?? encodings.get('*') ?? 0) > 0;
 }
+export const acceptsGzip = (header: string | null) => accepts(header, 'gzip');
+export const acceptsBrotli = (header: string | null) => accepts(header, 'br');
+
+export const createGzipCache = () =>
+  createCompressionCache((bytes) => compress(bytes, { level: 4 }));
+/**
+ * Quality 5 costs about what gzip does and is ~15% smaller on the built app.
+ * Higher qualities take up to 50 times longer, and a hashed asset is mostly
+ * downloaded once, right after the restart that emptied this cache.
+ */
+export const createBrotliCache = () =>
+  createCompressionCache((bytes) =>
+    brotli(bytes, {
+      params: {
+        [constants.BROTLI_PARAM_QUALITY]: 5,
+        [constants.BROTLI_PARAM_SIZE_HINT]: bytes.byteLength,
+      },
+    }),
+  );
 
 /** Compress off the HTTP thread; retain only bounded encoded representations. */
-export function createGzipCache() {
+function createCompressionCache(
+  encode: (bytes: Uint8Array) => Promise<Uint8Array>,
+) {
   const cache = new MemoryCache<Uint8Array>(8 * 1024 * 1024, 32);
   const pending = new Map<string, Promise<Uint8Array | undefined>>();
   let pendingBytes = 0;
@@ -40,7 +62,7 @@ export function createGzipCache() {
       )
         return;
       pendingBytes += bytes.byteLength;
-      const work = compress(bytes, { level: 4 })
+      const work = encode(bytes)
         .then((result) => {
           if (result.byteLength >= bytes.byteLength) return;
           if (!closed) cache.set(key, result, result.byteLength);

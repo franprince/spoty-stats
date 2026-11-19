@@ -23,6 +23,8 @@ export function createWarmup(options: {
         '/api/report?insights=0',
         '/api/listening-stories',
         '/api/report',
+        // The timeline Stories requests as soon as its favorites stage is shown.
+        '/api/listening-stories/favorites',
       ].map((path) => {
         const url = new URL(path, 'http://analytics.local');
         url.searchParams.set('timezone', options.timezone!);

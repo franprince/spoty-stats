@@ -130,6 +130,7 @@ export interface EraName {
   name: string;
   updated_at: string;
 }
+/** The favorites timelines are requested separately: see listening-stories-favorites.ts. */
 export interface ListeningStories {
   /** Keys are artist:${canonicalKey}, track:${canonicalKey}, album:${albumDetailKey}. */
   media?: Record<string, StoryMedia>;
@@ -144,7 +145,6 @@ export interface ListeningStories {
   artist_categories: StoryValue[];
   genre_categories: StoryValue[];
   turning_points: TurningPoint[];
-  favorites: FavoriteTimeline[];
   origins: {
     entries: ArtistOrigin[];
     artists: {

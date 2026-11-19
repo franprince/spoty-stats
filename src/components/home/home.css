@@ -219,12 +219,13 @@
   line-height: 1.5;
 }
 
-/* Cards: a square picture and a caption under it. Each caption line holds
-   one line of text, so rank, name and figures sit on the same lines across a
-   row and the figures follow the name directly. */
+/* Cards: a square picture and a caption under it. A row fills the page's
+   width (one column per card, see cardColumns). Each caption line holds one
+   line of text, so rank, name and figures sit on the same lines across a row
+   and the figures follow the name directly. */
 .home-cards {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cards, 6), minmax(0, 1fr));
   gap: 28px var(--home-gap);
   margin: 0;
   padding: 0;
@@ -296,9 +297,9 @@
   content: '· ';
 }
 
-/* Your week on repeat: the shareable weekly card beside its facts. The card
-   column holds the card's 4:5 shape from the start, so nothing moves when
-   it arrives. */
+/* Your weeks on repeat: the shareable weekly cards, three across on the page
+   grid. Each column holds the card's 4:5 shape, so nothing moves when they
+   arrive. */
 .home-week {
   display: flex;
   flex-direction: column;
@@ -306,41 +307,28 @@
   min-width: 0;
   min-height: 560px;
 }
-.home-week-body {
+.home-week .home-section-head {
+  align-items: flex-end;
+}
+.home-week-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-week-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: var(--home-gap);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px var(--home-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-week-cards > li {
+  display: flex;
   min-width: 0;
 }
 .home-week .weekly-poster-card {
-  justify-self: start;
-  max-width: 480px;
-}
-.home-week-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-}
-.home-week-text p {
-  margin: 0;
-}
-.home-week-title {
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: clamp(32px, 4vw, 56px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  overflow-wrap: anywhere;
-}
-.home-week-artist {
-  color: color-mix(in srgb, var(--home-accent) 76%, var(--text));
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 800;
+  max-width: none;
 }
 
 /* Top songs: two even columns of rows. */
@@ -599,6 +587,9 @@
   .home-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .home-week-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 750px) {
   .home {
@@ -628,7 +619,7 @@
   .home-week {
     min-height: 0;
   }
-  .home-week-body {
+  .home-week-cards {
     grid-template-columns: minmax(0, 1fr);
   }
   .home-songs li {

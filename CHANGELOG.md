@@ -2,6 +2,8 @@
 
 ## [Unreleased] - 2026-09-09
 
+- Favorites → Top lists opens on an artist mosaic: the most recorded artist in a double frame, eight more around it, each portrait with a plate giving events, share of all counted events, measured hours and a bar against the leader. Missing portraits show initials on the artist's colour.
+
 - Redesign the interface around artwork (**Gallery**). Saved artist portraits and album covers fill large, sharp-edged frames with the figures on solid caption plates; a slim top bar replaces the sidebar, sections become underlined tabs, and one control names and opens the period and filters. Home leads with the selected month's leading artist at full size, then the next three leaders, the month's albums as a cover mosaic beside its top songs, and a contact-sheet timeline with one portrait per month. Dark is the default theme, with a paper light theme on the switch; a saved choice is honoured. Missing artwork shows initials on the artist's colour. Layout shift on page load drops to near zero, and images download at the size each frame shows.
 
 - Stories opens faster: the favorites timelines are no longer part of the first answer. Each one (artists or tracks, by events or hours) is requested when its stage scrolls into view, in a compact form. On a 39,000-listen archive the first Stories answer fell from 422 kB to 60 kB compressed and its largest paint from 4.5 s to 2.3 s on a slow connection.

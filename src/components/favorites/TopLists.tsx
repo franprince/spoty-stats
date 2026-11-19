@@ -1,8 +1,10 @@
-import { lazy, Suspense, useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import type { CatalogKind, Ranking, DashboardReport } from '../../shared/types';
-import { number } from '../../api';
+import { hours, number } from '../../api';
 import { Artwork } from '../Artwork';
+import { Frame } from '../home/Frame';
+import { identityColor } from '../motion/identityColor';
+import type { StoryMedia } from '../../shared/listening-stories';
 import './favorites.css';
 
 const EntityDetails = lazy(() =>
@@ -21,48 +23,79 @@ export function TopLists({ report }: { report: DashboardReport }) {
   ).toString();
   const songLabel = report.filters.content === 'music' ? 'songs' : 'tracks';
   const open = (kind: CatalogKind, item: Ranking) => setDetail({ kind, item });
+  // The leader takes a double frame; eight more fill the mosaic around it.
+  const artists = report.artists.slice(0, 9);
+  const leader = artists[0]?.count || 1;
+  const share = (count: number) =>
+    report.summary.events
+      ? `${((count / report.summary.events) * 100).toFixed(1)}%`
+      : '–';
   return (
     <div className="top-lists">
-      <section className="portrait-section">
+      <section className="portrait-section" aria-labelledby="top-artists">
         <div className="section-heading">
           <div>
-            <span className="eyebrow">THE FAMILIAR FACES</span>
-            <h2>Top artists</h2>
+            <span className="eyebrow">THE FACES OF YOUR ARCHIVE</span>
+            <h2 id="top-artists">Top artists</h2>
           </div>
         </div>
-        <div className="portrait-grid">
-          {report.artists.slice(0, 6).map((artist) => (
-            <article className="portrait-card" key={artist.key}>
-              <button
-                className="portrait-image"
-                aria-label={`View ${artist.name}`}
-                onClick={() => open('artist', artist)}
+        <ol className="artist-mosaic" aria-labelledby="top-artists">
+          {artists.map((artist, index) => {
+            const lead = index === 0;
+            return (
+              <li
+                key={artist.key}
+                className={`artist-tile${lead ? ' artist-tile-lead' : ''}`}
               >
-                <Artwork
-                  item={artist.catalog}
+                <Frame
+                  className="artist-tile-art"
+                  media={portrait(artist)}
                   name={artist.name}
-                  artist
-                  linked={false}
+                  identity={artist.key}
+                  width={lead ? '640px' : '320px'}
                 />
-                <span className="portrait-number">
-                  {String(
-                    1 +
-                      report.artists.filter((item) => item.count > artist.count)
-                        .length,
-                  ).padStart(2, '0')}
-                </span>
-              </button>
-              <button
-                className="portrait-name"
-                onClick={() => open('artist', artist)}
-              >
-                {artist.name}
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </button>
-              <span>{number(artist.count)} events</span>
-            </article>
-          ))}
-        </div>
+                <div className="artist-plate">
+                  <span className="artist-rank">
+                    {lead
+                      ? 'No. 01 · Most recorded artist'
+                      : String(rankOf(report.artists, artist)).padStart(2, '0')}
+                  </span>
+                  <button
+                    className="name-button artist-name"
+                    onClick={() => open('artist', artist)}
+                  >
+                    {artist.name}
+                  </button>
+                  <span className="artist-figures">
+                    {number(artist.count)} events · {share(artist.count)}
+                    {artist.measured_events > 0 &&
+                      ` · ${hours(artist.measured_ms)} h measured`}
+                  </span>
+                  <span className="artist-bar" aria-hidden="true">
+                    <span
+                      style={
+                        {
+                          width: `${(artist.count / leader) * 100}%`,
+                          '--frame-color': identityColor(artist.key),
+                        } as CSSProperties
+                      }
+                    />
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        {artists.length > 0 && (
+          <p className="muted artist-mosaic-note">
+            Share is each artist’s events out of all{' '}
+            {number(report.summary.events)} counted events in this selection;
+            the bar compares them with the leader.
+          </p>
+        )}
+        {!artists.length && (
+          <p className="muted">No artist names recorded in this selection.</p>
+        )}
       </section>
       <div className="overview-library-grid">
         <section className="panel overview-songs">
@@ -163,4 +196,20 @@ export function TopLists({ report }: { report: DashboardReport }) {
       )}
     </div>
   );
+}
+
+/** Competition rank: ties share the better position. */
+function rankOf(rows: Ranking[], item: Ranking) {
+  return 1 + rows.filter((row) => row.count > item.count).length;
+}
+
+/** The saved portrait, honouring an owner's override that hides artwork. */
+function portrait(artist: Ranking): StoryMedia {
+  const hidden = artist.catalog?.overrides?.image === null;
+  return {
+    image: hidden ? null : (artist.catalog?.image ?? null),
+    kind: 'artist',
+    name: artist.name,
+    artwork_kind: 'artist',
+  };
 }

@@ -309,7 +309,6 @@ html .entity-dialog .artwork,
 html .story-artwork,
 html .favorites-cover,
 html .favorites-cover.is-portrait,
-html .portrait-image,
 html .sleeve-cover,
 html .ranking-highlight .artwork,
 html .overview-track-list .artwork,
@@ -328,55 +327,6 @@ html .explore-journey-portrait > .artwork {
 }
 
 /* Favorites, Top lists: portraits with a plate, songs and albums on surfaces. */
-html .portrait-grid {
-  gap: 12px;
-}
-html .portrait-card {
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 0;
-  overflow: hidden;
-  padding: 0;
-}
-html .portrait-image {
-  flex-shrink: 0;
-}
-html .portrait-number {
-  left: 0;
-  bottom: 0;
-  border-radius: 0;
-  padding: 5px 9px;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 400;
-}
-html .portrait-name {
-  flex: 1;
-  align-items: flex-start;
-  min-height: 48px;
-  padding: 12px 12px 8px;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 16px;
-  letter-spacing: -0.02em;
-}
-html .portrait-name:hover {
-  background: transparent;
-  color: var(--accent);
-}
-html .portrait-card > span {
-  display: block;
-  margin: 0;
-  padding: 0 12px 12px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-}
 html .overview-songs .section-heading h2 {
   font-size: 32px;
 }
@@ -496,17 +446,6 @@ html .login > .brand-mark {
   html .section-heading h2 {
     font-size: 25px;
   }
-  html .portrait-grid {
-    gap: 10px;
-  }
-  html .portrait-name {
-    font-size: 14px;
-    padding: 10px 10px 6px;
-  }
-  html .portrait-card > span {
-    padding: 0 10px 10px;
-    font-size: 11px;
-  }
   html .overview-track-list .artwork {
     width: 44px;
     height: 44px;
@@ -547,7 +486,6 @@ html .login > .brand-mark {
 html
   :is(.main, .entity-dialog)
   :is(
-    .portrait-image,
     .sleeve-cover,
     .rhythm-bars button,
     .shift-column,

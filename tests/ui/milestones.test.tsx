@@ -161,9 +161,14 @@ it('lists every reached milestone newest first as facts about the recorded archi
       .getAllByRole('listitem')
       .map((item) => item.textContent),
   ).toEqual([
-    '23,750listens until 50,000Under way · 5%',
-    '765.5hours until 2,000Under way · 23%',
+    'listens until 50,0005%23,750to goUnder way',
+    'hours until 2,00023%765.5to goUnder way',
   ]);
+  // The totals are drawn as widgets beside the sentence that reads them.
+  const widgets = region.querySelector('.ms-widgets');
+  expect(widgets).toHaveAttribute('aria-hidden', 'true');
+  expect(widgets).toHaveTextContent('26,250');
+  expect(widgets).toHaveTextContent('about 51 days of nonstop music');
   // Years newest first, each counted as badges and songs.
   const [y2026, y2025, y2024] = within(region).getAllByRole('article');
   expect(
@@ -224,16 +229,22 @@ it('words anniversaries as a first recorded listen and states who is considered'
   expect(
     items.map((item) => within(item).getByRole('button').textContent),
   ).toEqual(['Gamma', 'Delta']);
-  expect(items[0].querySelector('.ms-badge')).toHaveClass('tier-plain');
-  expect(items[0]).toHaveTextContent(
-    '7 years7 years since your first recorded listen on Nov 18, 2019GammaToday',
-  );
-  expect(items[1]).toHaveTextContent(
-    '1 year1 year since your first recorded listen on Dec 1, 2025DeltaIn 13 days',
-  );
+  for (const [item, phrases] of [
+    [items[0], ['7 years since Nov 18, 2019', 'Today']],
+    [items[1], ['1 year since Dec 1, 2025', 'In 13 days']],
+  ] as const)
+    for (const phrase of phrases) expect(item).toHaveTextContent(phrase);
+  // The days left flip in on the arrivals board.
+  expect(
+    [...items[1].querySelectorAll('.ms-flap')].map((flap) =>
+      flap.getAttribute('data-char'),
+    ),
+  ).toEqual(['1', '3']);
+  expect(items[0].querySelector('.ms-flap')).toBeNull();
   expect(region).toHaveTextContent(
     'Anniversaries in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
   );
+  expect(region).toHaveTextContent('first recorded listens · next 30 days');
   expect(region).not.toHaveTextContent(/first heard/i);
 });
 
@@ -419,19 +430,21 @@ it('fills each Next bar from the previous mark', async () => {
   const [listens, measured] = within(
     await within(region).findByRole('list', { name: 'Next' }),
   ).getAllByRole('listitem');
-  expect(listens.querySelector('.ms-meter > span')).toHaveStyle({
-    width: '34.7%',
-  });
-  expect(measured.querySelector('.ms-meter > span')).toHaveStyle({
-    width: '84.6%',
-  });
+  // The equalizer lights up to the share of the way from the previous mark,
+  // ending in a bright head bar.
+  const lit = (goal: HTMLElement) => goal.querySelectorAll('.ms-eq > .is-lit');
+  expect(lit(listens)).toHaveLength(11);
+  expect(lit(measured)).toHaveLength(27);
+  expect([...lit(measured)].at(-1)).toHaveClass('is-head');
   // What is left leads, and a goal within a quarter of its mark says so.
   expect(listens.querySelector('.ms-goal-left')).toHaveTextContent('32,639');
-  expect(listens).toHaveAttribute('data-percent', '34%');
   expect(listens).toHaveTextContent('listens until 200,000');
-  expect(listens).toHaveTextContent('Under way · 34%');
+  expect(listens.querySelector('.ms-goal-pct')).toHaveTextContent('34%');
+  expect(listens.querySelector('.ms-goal-mood')).toHaveTextContent('Under way');
   expect(listens).not.toHaveClass('is-near');
-  expect(measured).toHaveTextContent('Almost there · 84%');
+  expect(measured.querySelector('.ms-goal-mood')).toHaveTextContent(
+    'Almost there',
+  );
   expect(measured).toHaveClass('ms-goal-hours', 'is-near');
 });
 
@@ -477,6 +490,10 @@ it('counts within the selection and says where the totals start', async () => {
     ),
   ).toBeInTheDocument();
   expect(within(region).getByText('2023 · Music')).toBeInTheDocument();
+  // The calendar page shows where counting starts.
+  expect(region.querySelector('.ms-widget-cal')).toHaveTextContent(
+    'Jan 20231Counting from',
+  );
 });
 
 it('names the selection when it reached no milestones', async () => {
@@ -512,7 +529,7 @@ it('explains empty states and never reports unknown measured time as zero', asyn
     within(within(region).getByRole('list', { name: 'Next' }))
       .getAllByRole('listitem')
       .map((item) => item.textContent),
-  ).toEqual(['1,000listens until 1,000Under way · 0%']);
+  ).toEqual(['listens until 1,0000%1,000to goUnder way']);
   expect(region).not.toHaveTextContent('measured hours');
   cleanup();
   mount(

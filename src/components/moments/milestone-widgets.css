@@ -1,0 +1,395 @@
+/* Milestones as objects you could hold: a counter, a calendar page, a clock,
+   equalizers for the next goals, an arrivals board for anniversaries. Each is
+   a rounded widget tile; the motion runs once on arrival, except the dancing
+   bars and the live dot, and stops entirely under reduced motion. */
+.milestones {
+  --widget: var(--surface-soft);
+  --widget-radius: 22px;
+  /* The board and flaps are physical: dark in both themes. */
+  --flap-bg: #141215;
+  --flap-ink: #f5f3ee;
+}
+
+/* Rolling digits: each column is drawn from its value and rolls into place. */
+.ms-odo {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+.ms-odo-roll {
+  display: inline-flex;
+  height: 1em;
+  overflow: hidden;
+  line-height: 1;
+}
+.ms-odo-digit::before {
+  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9';
+  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9' / '';
+  display: block;
+  transform: translateY(calc(var(--n) * -1em));
+  white-space: pre;
+  animation: ms-odo-roll 1.6s cubic-bezier(0.15, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+.ms-odo-sep::before {
+  content: attr(data-char);
+  content: attr(data-char) / '';
+}
+
+/* The selection's totals. */
+.ms-widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+.ms-widget {
+  display: grid;
+  align-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 150px;
+  padding: 18px 20px;
+  border-radius: var(--widget-radius);
+  background: var(--widget);
+  container-type: inline-size;
+}
+.ms-widget-label,
+.ms-widget-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ms-widget-count .ms-odo,
+.ms-clock {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 22cqi, 64px);
+  font-weight: 400;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.ms-clock small {
+  margin-left: 4px;
+  color: var(--purple);
+  font-size: 0.45em;
+  letter-spacing: 0;
+}
+.ms-widget-count .ms-odo {
+  color: var(--accent);
+}
+/* A tear-off calendar page. */
+.ms-widget-cal {
+  justify-items: start;
+  align-content: start;
+  padding: 0;
+  overflow: hidden;
+}
+.ms-cal-top {
+  justify-self: stretch;
+  padding: 8px 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.ms-cal-day {
+  padding: 4px 20px 0;
+  font-family: var(--font-display);
+  font-size: 64px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.ms-widget-cal .ms-widget-note {
+  padding: 0 20px 16px;
+}
+
+/* Next goals: an equalizer each. */
+.ms-meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ms-meters li:only-child {
+  grid-column: 1 / -1;
+}
+.ms-goal {
+  --goal-a: var(--accent);
+  --goal-b: var(--peach);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px 22px;
+  border-radius: var(--widget-radius);
+  background: var(--widget);
+  container-type: inline-size;
+}
+.ms-goal-hours {
+  --goal-a: var(--purple);
+  --goal-b: var(--blue);
+}
+.ms-goal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ms-goal-target {
+  color: var(--muted);
+  font-size: 15px;
+}
+.ms-goal-target b {
+  color: var(--text);
+  font-weight: 600;
+}
+.ms-goal-pct {
+  color: var(--goal-a);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+.ms-goal-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ms-goal-left .ms-odo {
+  font-family: var(--font-display);
+  font-size: clamp(56px, 18cqi, 92px);
+  font-weight: 400;
+  letter-spacing: -0.05em;
+}
+.ms-goal-togo {
+  color: var(--muted);
+  font-size: 15px;
+}
+.ms-eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 84px;
+}
+.ms-eq > span {
+  flex: 1;
+  height: calc(var(--h) * 1%);
+  border-radius: 4px 4px 2px 2px;
+  background: var(--line);
+  transform-origin: bottom;
+}
+.ms-eq > .is-lit {
+  background: linear-gradient(to top, var(--goal-a), var(--goal-b));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--goal-a) 45%, transparent);
+  animation:
+    ms-eq-rise 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    ms-eq-dance calc(var(--tempo) * 1ms) ease-in-out 900ms infinite alternate;
+}
+.ms-eq > .is-head {
+  background: var(--text);
+  box-shadow:
+    0 0 14px var(--text),
+    0 0 28px var(--goal-b);
+}
+.ms-goal.is-near .ms-eq > .is-lit {
+  animation-duration: 900ms, calc(var(--tempo) * 0.55ms);
+}
+.ms-goal-mood {
+  justify-self: start;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ms-goal.is-near .ms-goal-mood {
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: var(--goal-a);
+  color: var(--on-accent);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+/* Coming up: an arrivals board. */
+.ms-board {
+  overflow: hidden;
+  border-radius: var(--widget-radius);
+  background: var(--widget);
+}
+.ms-board-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+}
+.ms-board-sub {
+  color: var(--muted);
+  font-family: var(--font-body, inherit);
+  font-size: 13px;
+  font-weight: 400;
+}
+.ms-board-live {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: ms-blink 1.4s ease-in-out infinite;
+}
+.milestones .ms-board-rows {
+  display: grid;
+}
+.ms-board-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px;
+}
+.ms-board-row + .ms-board-row {
+  border-top: 1px solid var(--line);
+}
+.ms-board-pic,
+.ms-board-pic > .frame {
+  display: block;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.ms-board-who {
+  display: grid;
+  min-width: 0;
+}
+.ms-board-who .name-button {
+  font-size: 15px;
+  font-weight: 650;
+}
+.ms-board-who small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ms-board-when {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ms-board-when small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ms-flaps {
+  display: flex;
+  gap: 3px;
+}
+.ms-flap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--flap-bg);
+  color: var(--flap-ink);
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  perspective: 200px;
+}
+.ms-flap::before {
+  content: attr(data-char);
+  content: attr(data-char) / '';
+  animation: ms-flip 800ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  animation-delay: calc(400ms + var(--i) * 120ms);
+}
+/* The hinge across the middle of each tile. */
+.ms-flap::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 2px;
+  background: rgb(0 0 0 / 60%);
+}
+.ms-board-today {
+  padding: 6px 14px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  animation: ms-glow-pill 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes ms-odo-roll {
+  from {
+    transform: translateY(-9em);
+  }
+}
+@keyframes ms-eq-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes ms-eq-dance {
+  to {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes ms-flip {
+  from {
+    opacity: 0;
+    transform: translateY(-100%) rotateX(80deg);
+  }
+}
+@keyframes ms-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes ms-glow-pill {
+  to {
+    box-shadow: 0 0 18px var(--accent);
+  }
+}
+@media (max-width: 520px) {
+  /* The counter spans the row; the calendar and clock share the next. */
+  .ms-widgets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ms-widget-count {
+    grid-column: 1 / -1;
+  }
+  .ms-widget {
+    min-height: 120px;
+    padding: 16px;
+  }
+  .ms-widget-cal {
+    padding: 0;
+  }
+  .ms-cal-top,
+  .ms-cal-day,
+  .ms-widget-cal .ms-widget-note {
+    padding-inline: 16px;
+  }
+  .ms-cal-day {
+    font-size: 48px;
+  }
+  .ms-meters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-board-row {
+    padding: 12px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-odo-digit::before,
+  .ms-eq > .is-lit,
+  .ms-flap::before,
+  .ms-board-live,
+  .ms-board-today {
+    animation: none;
+  }
+}

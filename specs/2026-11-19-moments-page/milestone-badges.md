@@ -56,18 +56,25 @@ today. Songs that reached 500 or 1,000 are rare, so each gets its own badge.
 are no holes beside short years. The heading reads "2025" plus "9 badges ·
 19 songs".
 
-**Next.** Two posters side by side (stacked on phones), each in its own
-colour: coral to peach for counted listens, violet to blue for measured hours.
-What is left leads in huge type ("35,582"), with "listens until 200,000" under
-it and a mood line ("Under way", "Past halfway", "Almost there", "So close")
-with the percent. A giant outlined percent sits cropped in the corner, and a
-heavy track runs along the bottom edge to a chequered finish line, filling from
-the previous mark. From 75% the poster glows, the finish line waves and the
-mood becomes a stamp. Motion stops under reduced motion. (Revised after the
-owner asked for more colour and emotion.)
+**Widgets.** After two rounds the owner asked for more excitement, pointing
+at paisanos.io, and picked the equalizer from three moving mockups, asking for
+the others to be used elsewhere. Milestones is now a set of rounded widget
+tiles:
 
-**Coming up.** A row of small badges, each with the artist's picture, a
-"11 years" pill, the name, and "In 5 days".
+- **Totals:** an odometer counter of counted listens, a tear-off calendar page
+  for the day counting starts, and a clock of measured hours with "about N days
+  of nonstop music". They are drawn for the eye; a hidden sentence reads the
+  same totals.
+- **Next:** an equalizer per goal. What is left rolls in like an odometer, 32
+  bars light up to the share of the way from the previous mark and keep
+  dancing (faster from 75%), and a mood line ("Under way" … "So close")
+  becomes a pill when close.
+- **Coming up:** an arrivals board. Each row is the artist, "N years since
+  <date>", and the days left on split-flap tiles ("Today" as a glowing pill).
+- **Year headline:** a record on the turntable. Grooves surround the picture,
+  which turns slowly as the label, inside the tier ring.
+
+Motion stops under reduced motion.
 
 **Type.** Nothing in the section goes below 13px. The year heading is 22px.
 

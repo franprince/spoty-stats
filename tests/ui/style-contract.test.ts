@@ -273,6 +273,7 @@ it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
 // One CSS file per part: a part's file names only its own kit classes.
 // Each new part registers its prefix here.
 const PREFIX: Record<string, string> = {
+  countdown: 'kit-countdown',
   equalizer: 'kit-eq',
   flaps: 'kit-flap',
   odometer: 'kit-odo',

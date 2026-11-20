@@ -45,6 +45,8 @@ export function NowPlayingDeck({
   onStep,
   onBack,
   moment,
+  paused,
+  onPause,
   since,
   children,
 }: {
@@ -71,14 +73,18 @@ export function NowPlayingDeck({
   later: string | null;
   onStep: (month: string) => void;
   onBack: () => void;
+  /** The page's moment; its replay also ends a pause. */
   moment: Moment;
+  /** The viewer paused the page's loops (Home holds the pause). */
+  paused: boolean;
+  /** Pause motion, or play it again. */
+  onPause: () => void;
   /** The first year: "Replay since 2015". */
   since: string;
   /** The scrubber, drawn inside the tile. */
   children: ReactNode;
 }) {
   const { reducedMotion } = useMotionPreference();
-  const [paused, setPaused] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const lead = counts.leaders[0];
   // A new leader drops its picture in; the first one, on page open, does not.
@@ -91,15 +97,18 @@ export function NowPlayingDeck({
   const fit = lead ? nameFit(lead.name) : null;
   const sentence = deckSentence(counts, month);
   const unknownTime = counts.measured_events === 0;
+  // A step changes the deck away from the focus, so it is announced; a bar
+  // chosen on the waveform says so itself.
+  const [stepped, setStepped] = useState<string | null>(null);
+  // Any other way off the stepped month ends its announcement.
+  if (stepped !== null && stepped !== month) setStepped(null);
   const step = (target: string | null) => {
-    if (target) onStep(target);
+    if (!target) return;
+    setStepped(target);
+    onStep(target);
   };
   return (
-    <div
-      className="home-deck"
-      data-view={month ? 'month' : 'summary'}
-      data-paused={paused ? '' : undefined}
-    >
+    <div className="home-deck" data-view={month ? 'month' : 'summary'}>
       <div className="home-deck-amb" aria-hidden="true">
         {glow && <DeckGlow key={glow} src={glow} />}
       </div>
@@ -247,7 +256,7 @@ export function NowPlayingDeck({
               <button
                 type="button"
                 className="home-deck-pill home-deck-pause"
-                onClick={() => setPaused((was) => !was)}
+                onClick={onPause}
               >
                 {paused ? (
                   <Play aria-hidden="true" fill="currentColor" />
@@ -258,6 +267,9 @@ export function NowPlayingDeck({
               </button>
             )}
           </div>
+          <p className="sr-only" role="status">
+            {stepped ? `On the deck: ${monthName(stepped)}` : ''}
+          </p>
         </div>
       </div>
       {children}

@@ -40,6 +40,9 @@ const WeekFavorite = lazy(() =>
   })),
 );
 
+/** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
+const HEADING_ROOM = 32;
+
 type Props = {
   query: string;
   timezone: string;
@@ -79,6 +82,18 @@ function HomeView({
   // The page's one moment: the timeline rises and its clock rolls in, once a
   // session. It starts with the timeline's first drawing, not before.
   const moment = useMoment('home', top, { ready: shown });
+  // Pause motion holds every loop on the page, from the deck's bars to the
+  // spinning record, across months. It waits for a playing moment to land,
+  // so no entrance is frozen half way, and Replay ends it.
+  const [paused, setPaused] = useState(false);
+  const held = paused && moment.state === 'still';
+  const deckMoment = {
+    ...moment,
+    replay: () => {
+      setPaused(false);
+      moment.replay();
+    },
+  };
   // Until a month is picked, the view is the summary of the whole selection.
   const selected = listened.find((m) => m.month === picked);
   const label = selectionLabel(query);
@@ -105,18 +120,36 @@ function HomeView({
     };
   }, [accent]);
   const select = (month: string, how: 'pointer' | 'keys') => {
-    setPicked(month);
-    // A clicked bar opens its month: bring the timeline and the month below
-    // it into view. Arrow keys and drags browse in place, so the page stays
-    // where the focus is.
-    if (how === 'pointer')
-      top.current?.scrollIntoView?.({
+    // Arrow keys, drags and the deck's steps browse in place.
+    if (how !== 'pointer') {
+      setPicked(month);
+      return;
+    }
+    // A clicked bar puts its month on the deck. When the deck's words have
+    // scrolled away above, they come back into view, but only if the
+    // waveform still fits under them: on a phone the deck is taller than the
+    // screen, and the bar stays under the finger. Measured once the month is
+    // drawn, since a month's deck is taller than the summary's.
+    const wave = top.current?.querySelector('.home-wave');
+    const was = wave?.getBoundingClientRect().top ?? 0;
+    flushSync(() => setPicked(month));
+    const heading = deckHeading.current;
+    if (!heading || !wave) return;
+    const above = heading.getBoundingClientRect().top;
+    if (above >= 0) return;
+    const box = wave.getBoundingClientRect();
+    if (box.bottom - above + HEADING_ROOM <= window.innerHeight)
+      heading.scrollIntoView?.({
         block: 'start',
         behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')
           .matches
           ? 'auto'
           : 'smooth',
       });
+    // The month's words above it run longer than the summary's: hold the
+    // waveform where it was.
+    else if (box.top !== was)
+      window.scrollBy({ top: box.top - was, behavior: 'instant' });
   };
   const back = () => {
     // Back leaves the month on the deck, so focus moves to the deck's heading.
@@ -128,6 +161,7 @@ function HomeView({
       className="home"
       ref={top}
       data-moment={moment.state}
+      data-paused={held ? '' : undefined}
       style={
         accent ? ({ '--view-accent': accent } as CSSProperties) : undefined
       }
@@ -179,7 +213,9 @@ function HomeView({
             later={later}
             onStep={(m) => select(m, 'keys')}
             onBack={back}
-            moment={moment}
+            moment={deckMoment}
+            paused={paused}
+            onPause={() => setPaused((was) => !was)}
             since={data.from!.slice(0, 4)}
           >
             <MonthScrubber

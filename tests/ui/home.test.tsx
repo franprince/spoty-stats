@@ -764,6 +764,8 @@ it('a month goes on the deck in place: the waveform stays, with focus on its bar
   expect(view).toContainElement(strip());
   expect(within(strip()).getByRole('group')).toBe(group);
   expect(screen.getByRole('button', { name: /^January 2025/ })).toHaveFocus();
+  // A bar says which month it is itself: the deck announces only its steps.
+  expect(within(deck()).getByRole('status')).toBeEmptyDOMElement();
   expect(view.querySelector('.home-deck-sub')).toHaveTextContent(
     'The leading artist of January 2025, 10 listens ahead of BETA. Most played song: Song one, 7 listens.',
   );
@@ -785,10 +787,14 @@ it('steps through listened months in place, skipping gaps, and keeps focus at th
   const later = within(view).getByRole('button', { name: 'Later month' });
   expect(later).toHaveAttribute('aria-disabled', 'true');
   const earlier = within(view).getByRole('button', { name: 'Latest month' });
+  const status = within(deck()).getByRole('status');
+  expect(status).toBeEmptyDOMElement();
   await user.click(earlier);
   expect(
     screen.getByRole('region', { name: 'February 2025' }),
   ).toBeInTheDocument();
+  // The step moved the deck away from the focus, so it is announced.
+  expect(status).toHaveTextContent(/^On the deck: February 2025$/);
   expect(earlier).toHaveAccessibleName('Earlier month');
   expect(earlier).toHaveFocus();
   expect(pressed()).toEqual([
@@ -799,6 +805,7 @@ it('steps through listened months in place, skipping gaps, and keeps focus at th
   expect(
     screen.getByRole('region', { name: 'January 2025' }),
   ).toBeInTheDocument();
+  expect(status).toHaveTextContent(/^On the deck: January 2025$/);
   expect(later).toHaveAttribute('aria-disabled', 'false');
   await user.click(earlier);
   expect(
@@ -819,28 +826,64 @@ it('steps through listened months in place, skipping gaps, and keeps focus at th
   delete Element.prototype.scrollIntoView;
 });
 
-it('Pause motion holds the tile’s loops until Play motion', async () => {
+it('Pause motion holds the page’s loops, across months, until Play motion', async () => {
   const user = userEvent.setup();
+  // The moment has played this session, so the page is at rest.
+  sessionStorage.setItem('spotystats-moment:home', '1');
   mount();
   await screen.findByRole('region', { name: 'All history' });
+  const home = document.querySelector<HTMLElement>('.home')!;
   const pause = within(deck()).getByRole('button', { name: 'Pause motion' });
-  expect(deck()).not.toHaveAttribute('data-paused');
-  // The loops it holds are inside the tile: the kicker's bars and the live month.
-  expect(deck()).toContainElement(
-    document.querySelector('.home-kicker .kit-eq'),
+  expect(home).not.toHaveAttribute('data-paused');
+  // It holds the page, not only the tile: the kicker's bars, the live month,
+  // and below the tile Up next's bars.
+  expect(home).toContainElement(document.querySelector('.home-kicker .kit-eq'));
+  expect(home).toContainElement(
+    document.querySelector('.home-queue-gap .kit-eq'),
   );
-  expect(deck()).toContainElement(
-    screen.getByRole('button', { name: /^February 2025/ }),
+  expect(deck()).not.toContainElement(
+    document.querySelector('.home-queue-gap .kit-eq'),
   );
   expect(
     screen.getByRole('button', { name: /^February 2025/ }),
   ).toHaveAttribute('data-live');
   await user.click(pause);
-  expect(deck()).toHaveAttribute('data-paused');
+  expect(home).toHaveAttribute('data-paused');
+  expect(deck()).not.toHaveAttribute('data-paused');
   expect(pause).toHaveAccessibleName('Play motion');
   expect(pause).toHaveFocus();
+  // A month on the deck keeps the pause.
+  await user.click(screen.getByRole('button', { name: /^January 2025/ }));
+  expect(home).toHaveAttribute('data-paused');
+  expect(pause).toHaveAccessibleName('Play motion');
   await user.click(pause);
-  expect(deck()).not.toHaveAttribute('data-paused');
+  expect(home).not.toHaveAttribute('data-paused');
+});
+
+it('Replay ends a pause, and a pause during the moment waits for it to land', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem('spotystats-moment:home', '1');
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  const home = document.querySelector<HTMLElement>('.home')!;
+  const pause = within(deck()).getByRole('button', { name: 'Pause motion' });
+  await user.click(pause);
+  expect(home).toHaveAttribute('data-paused');
+  await user.click(
+    within(deck()).getByRole('button', { name: 'Replay since 2024' }),
+  );
+  expect(home).toHaveAttribute('data-moment', 'play');
+  expect(home).not.toHaveAttribute('data-paused');
+  expect(pause).toHaveAccessibleName('Pause motion');
+  // Paused mid-moment, the entrances still land; the loops pause after.
+  await user.click(pause);
+  expect(pause).toHaveAccessibleName('Play motion');
+  expect(home).toHaveAttribute('data-moment', 'play');
+  expect(home).not.toHaveAttribute('data-paused');
+  await vi.waitFor(() => expect(home).toHaveAttribute('data-moment', 'still'), {
+    timeout: 3000,
+  });
+  expect(home).toHaveAttribute('data-paused');
 });
 
 it('drops a new leader’s picture in, never on page open or while paused', async () => {

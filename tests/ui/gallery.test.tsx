@@ -576,18 +576,38 @@ it('keeps a month without artist names honest', async () => {
   );
 });
 
-it('opens a clicked month at the portrait but lets arrow keys browse in place', async () => {
+it('brings the deck’s words back on a click only when they are above the screen and the waveform fits under them, and lets arrow keys browse in place', async () => {
   const user = userEvent.setup();
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
   mountHome();
   const january = await screen.findByRole('button', { name: /^January 2025/ });
+  const heading = screen.getByRole('heading', { name: /^Now playing/ });
+  const top = vi.spyOn(heading, 'getBoundingClientRect');
+  // The deck's heading is on screen: a click leaves the page where it is,
+  // so the bar stays under the finger.
+  top.mockReturnValue({ top: 120 } as DOMRect);
   await user.click(january);
-  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll).not.toHaveBeenCalled();
   expect(
     screen.getByRole('region', { name: 'January 2025' }),
   ).toHaveTextContent('50.0%');
-  await user.keyboard('{ArrowRight}');
+  // Scrolled down past it: the heading comes back into view.
+  top.mockReturnValue({ top: -300 } as DOMRect);
+  await user.click(screen.getByRole('button', { name: /^March 2025/ }));
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll.mock.contexts[0]).toBe(heading);
+  // On a phone the deck is taller than the screen: bringing its words back
+  // would push the waveform away, so the bar stays under the finger.
+  expect(window.innerHeight).toBeLessThan(900);
+  top.mockReturnValue({ top: -900 } as DOMRect);
+  await user.click(screen.getByRole('button', { name: /^January 2025/ }));
+  expect(
+    screen.getByRole('region', { name: 'January 2025' }),
+  ).toBeInTheDocument();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: /^March 2025/ }));
+  await user.keyboard('{ArrowLeft}');
   expect(screen.getByRole('button', { name: /^February 2025/ })).toHaveFocus();
   expect(
     screen.getByRole('region', { name: 'February 2025' }),

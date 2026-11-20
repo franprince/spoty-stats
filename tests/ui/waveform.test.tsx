@@ -728,7 +728,8 @@ it('names the playhead in a tag that stays inside the wave', () => {
   );
   const tag = wave().querySelector<HTMLElement>('.kit-wave-tag')!;
   expect(wave()).toHaveClass('has-tag');
-  expect(tag).not.toHaveAttribute('aria-hidden');
+  // The page says it in words (the deck's heading and the bars' labels).
+  expect(tag).toHaveAttribute('aria-hidden', 'true');
   expect(tag).toHaveTextContent('Last listen Feb 14, 2025');
   // Placed and anchored at the playhead's share of the width: bar D's middle is 3.5 of 4.
   expect(tag.style.getPropertyValue('--tag-at')).toBe('0.875');

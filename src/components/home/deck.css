@@ -76,6 +76,14 @@
   object-fit: cover;
   filter: blur(80px) saturate(1.5);
   opacity: var(--deck-art);
+  /* A transition, not an animation, so a paused page still shows it. */
+  transition: opacity 600ms ease;
+}
+/* Each new picture fades into the light, as in 01. */
+@starting-style {
+  .home-deck-amb img {
+    opacity: 0;
+  }
 }
 
 .home-deck-top {
@@ -83,6 +91,11 @@
   grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
   gap: 40px;
   align-items: end;
+}
+/* A month's words run longer than the picture is tall (its run and note),
+   so the picture stays level with the kicker. */
+.home-deck[data-view='month'] .home-deck-top {
+  align-items: start;
 }
 .home-deck-art > .frame {
   width: 100%;
@@ -120,6 +133,8 @@
   align-items: center;
   gap: 10px;
   margin: 0;
+  /* A clicked bar may bring the heading back into view: keep room above. */
+  scroll-margin-top: 32px;
   color: var(--muted);
   font-family: inherit;
   font-size: 15px;
@@ -439,10 +454,16 @@
   .home .home-deck-play {
     transition: none;
   }
+  .home-deck-amb img {
+    transition: none;
+  }
 }
 :root[data-reduce-motion] .home-deck {
   transition: none;
 }
 :root[data-reduce-motion] .home .home-deck-play {
+  transition: none;
+}
+:root[data-reduce-motion] .home-deck-amb img {
   transition: none;
 }

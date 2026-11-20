@@ -124,6 +124,24 @@ it('draws the mirrored wave as proposal 01 does', () => {
     expect(rule).toContain(declaration);
 });
 
+it("lines a month's picture up with its kicker and fades the blurred copy in", () => {
+  const css = read('src/components/home/deck.css');
+  expect(rules(css, ".home-deck[data-view='month'] .home-deck-top")).toEqual([
+    'align-items: start;',
+  ]);
+  // A transition from a starting style, not an animation: a paused page
+  // still shows the picture.
+  expect(rules(css, '.home-deck-amb img').join(' ')).toContain(
+    'transition: opacity 600ms ease;',
+  );
+  expect(css).toMatch(
+    /@starting-style \{\s*\.home-deck-amb img \{\s*opacity: 0;/,
+  );
+  expect(rules(css, ':root[data-reduce-motion] .home-deck-amb img')).toEqual([
+    'transition: none;',
+  ]);
+});
+
 it('defines the shape tokens in poster-ui.css', () => {
   const css = read('src/poster-ui.css');
   for (const token of [

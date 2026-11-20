@@ -53,7 +53,7 @@ export type WaveBand = {
  */
 export type WaveGoal = { from: number; at: number; label: string };
 
-/** Text over the playhead: `title` in bold, then `text`, with a swatch when `color` is set. Real text, read before the bars. */
+/** Text over the playhead: `title` in bold, then `text`, with a swatch when `color` is set. Decorative: the page says the same in words. */
 export type WaveTag = { title: string; text?: string; color?: string };
 
 /** Past this many bars, they touch. */
@@ -321,6 +321,7 @@ export function Waveform({
         // the same share of its own, so it never leaves the wave.
         <span
           className="kit-wave-tag"
+          aria-hidden="true"
           style={{ '--tag-at': String((at + 0.5) / slots) } as CSSProperties}
         >
           <b>{tag.title}</b>

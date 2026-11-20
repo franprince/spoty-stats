@@ -15,6 +15,7 @@ const OWNED = () => [
   'src/components/moments/unlock.css',
   'src/components/home/home.css',
   'src/components/home/deck.css',
+  'src/components/details/details.css',
   'src/components/home/home-names.css',
   'src/components/home/month-card.css',
   'src/components/explore/discography/discography.css',

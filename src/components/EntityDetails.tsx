@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
@@ -14,6 +15,12 @@ import { MetadataControls } from './MetadataControls';
 import { TrackGrouping } from './TrackGrouping';
 import { ExcludeButton } from './ExcludeButton';
 import { ArtistOptions } from './ArtistOptions';
+import { DetailsDeck } from './details/DetailsDeck';
+import { DetailsEras } from './details/DetailsEras';
+import { DetailsOnThisDay } from './details/DetailsOnThisDay';
+import { identityColor } from './motion/identityColor';
+import { isAllHistory } from './filters/selection-label';
+import './details/details.css';
 
 export function EntityDetails({
   kind,
@@ -60,248 +67,265 @@ export function EntityDetails({
       timeZone: timezone,
       dateStyle: 'medium',
     }).format(new Date(s));
-  return (
+  // Portalled out of the page (R18): a moment root or a paused page around
+  // the opener never reaches the dialog's own entrance or loops.
+  return createPortal(
     <dialog
       ref={dialog}
-      className="entity-dialog"
+      className="entity-dialog details-dialog"
       aria-labelledby="entity-title"
       onCancel={(event) => {
         event.preventDefault();
         dismiss();
       }}
     >
-      <button
-        className="dialog-close"
-        onClick={dismiss}
-        aria-label="Close details"
-      >
-        <X size={20} />
-      </button>
-      <div className="entity-hero">
-        <Artwork
-          item={catalog}
-          fallbackImage={albumArtwork?.image}
-          name={data?.name ?? item.name}
-          artist={kind === 'artist'}
-          large
-        />
-        <div>
-          <span className="eyebrow">{kind} · YOUR HISTORY</span>
-          <h2 id="entity-title">{data?.name ?? item.name}</h2>
-          {kind !== 'artist' && <p>{item.artist}</p>}
-          {catalog?.album && kind === 'track' && <p>{catalog.album}</p>}
-          <SpotifyLink
-            item={catalog}
-            uri={kind === 'track' ? item.uri : null}
-          />
-        </div>
+      <div className="details-close-row">
+        <button
+          className="dialog-close"
+          onClick={dismiss}
+          aria-label="Close details"
+        >
+          <X size={20} />
+        </button>
       </div>
+      <DetailsDeck
+        kind={kind}
+        item={item}
+        data={data}
+        catalog={catalog}
+        albumArtwork={albumArtwork}
+        query={query}
+        timezone={timezone}
+        allHistory={isAllHistory(query)}
+      />
       <QueryFeedback
         query={detail}
         label="Loading listening details…"
         layout="cards"
       />
-      {data && (
-        <>
-          <p>Listening statistics for your current filters.</p>
-          {kind === 'track' && !item.uri && (
-            <p className="muted">
-              This history identity uses source names. A catalog match supplies
-              display information; records with a Spotify URI remain a separate
-              history identity.
-            </p>
-          )}
-          <div className="coverage-grid entity-metrics">
-            <div>
-              <strong>{number(data.events)}</strong>
-              <span>Recorded events</span>
-            </div>
-            <div>
-              <strong>
-                {data.measured_events
-                  ? hours(data.measured_ms) + ' hrs'
-                  : 'Unknown'}
-              </strong>
-              <span>
-                Measured listening · {number(data.measured_events)} events
-              </span>
-            </div>
-          </div>
-          <p>
-            First recorded {date(data.first)} · Last recorded {date(data.last)}
-          </p>
-          {data.grouping && (
-            <p className="notice">
-              These statistics combine {data.grouping.members.length} Spotify
-              IDs. Review the group below to see each release or undo the join.
-            </p>
-          )}
-        </>
-      )}
-      {data &&
-        ((kind === 'track' && data.music_track) ||
-          (kind === 'artist' && data.music_artist)) && (
-          <ExcludeButton
-            kind={kind as 'track' | 'artist'}
-            identity={data.key}
+      <div className="details-tiles">
+        {data && ((kind === 'track' && !item.uri) || data.grouping) && (
+          <section className="details-notes" aria-label="About these figures">
+            {kind === 'track' && !item.uri && (
+              <p>
+                This history identity uses source names. A catalog match
+                supplies display information; records with a Spotify URI remain
+                a separate history identity.
+              </p>
+            )}
+            {data.grouping && (
+              <p className="notice">
+                These statistics combine {data.grouping.members.length} Spotify
+                IDs. Review the group below to see each release or undo the
+                join.
+              </p>
+            )}
+          </section>
+        )}
+        {data && kind === 'artist' && (
+          <DetailsEras
+            artistKey={data.key}
             name={data.name}
-            excluded={dismiss}
+            query={query}
+            color={identityColor(data.key)}
           />
         )}
-      <section className="catalog-note">
-        <h3>Saved catalog data</h3>
-        {albumArtwork && !catalog?.image && (
-          <p className="muted">
-            Representative cover from a saved track on this album.
-          </p>
+        {data && kind !== 'album' && (
+          <DetailsOnThisDay
+            kind={kind}
+            entityKey={data.key}
+            name={data.name}
+            query={query}
+          />
         )}
-        {catalog ? (
-          <>
-            {catalog.genres.length > 0 && (
-              <p className="genre-list">
-                {catalog.genres.map((genre) => (
-                  <span className="badge" key={genre}>
-                    {genre}
-                  </span>
-                ))}
-              </p>
+        {data && kind !== 'track' && (
+          <div className="details-lists">
+            <section>
+              <h3>Tracks in this selection</h3>
+              <p>Up to 50 tracks, ranked within this {kind}.</p>
+              <DetailList items={data.tracks} noun="tracks" />
+            </section>
+            {kind === 'artist' && (
+              <section>
+                <h3>Albums in your history</h3>
+                <p>
+                  Up to 50 albums identified by your source records. This is not
+                  a full discography.
+                </p>
+                <DetailList items={data.albums} noun="albums" />
+                {!data.albums.length && (
+                  <p>No album names recorded for this selection.</p>
+                )}
+              </section>
             )}
-            {kind === 'artist' && !catalog.genres.length && (
-              <p>No genres saved.</p>
-            )}
-            {kind !== 'artist' && (
-              <p>Release date: {catalog.release_date || 'Not saved'}</p>
-            )}
-            {!catalog.image && !albumArtwork && <p>No artwork URL saved.</p>}
-            {catalog.source === 'owner-selection' ? (
-              <p className="muted">
-                Profile selected by you. Spotify metadata has not been fetched
-                for this identity.
-              </p>
-            ) : catalog.source === 'legacy-cache' ? (
-              <p className="muted">
-                Recovered from your previous Spotify cache. Original fetch date
-                is unknown; this information may be outdated.
-              </p>
-            ) : (
-              <p className="muted">
-                Last metadata lookup:{' '}
-                {catalog.fetched_at ? date(catalog.fetched_at) : 'Unknown'}.
-                Sources are recorded per field.
-              </p>
-            )}
-            {catalog.fields && (
-              <details>
-                <summary>Metadata sources and missing fields</summary>
-                <ul className="results">
-                  {Object.entries(catalog.fields).map(([field, evidence]) => (
-                    <li key={field}>
-                      {field.replaceAll('_', ' ')} · {evidence.status} ·{' '}
-                      {evidence.source}
-                      {evidence.fetched_at
-                        ? ' · ' + date(evidence.fetched_at)
-                        : evidence.source === 'owner-selection'
-                          ? ' · selected by you'
-                          : ' · original date unknown'}
-                    </li>
+          </div>
+        )}
+        <section className="catalog-note">
+          <h3>Saved catalog data</h3>
+          {albumArtwork && !catalog?.image && (
+            <p className="muted">
+              Representative cover from a saved track on this album.
+            </p>
+          )}
+          {catalog ? (
+            <>
+              {catalog.genres.length > 0 && (
+                <p className="genre-list">
+                  {catalog.genres.map((genre) => (
+                    <span className="badge" key={genre}>
+                      {genre}
+                    </span>
                   ))}
-                </ul>
-              </details>
-            )}
-            {catalog.overrides && <p>Artwork has a manual override.</p>}
-            {!!catalog.artists?.length && (
-              <p>
-                Credited artists:{' '}
-                {catalog.artists.map((a) => a.name).join(', ')}
-              </p>
-            )}
-          </>
-        ) : (
-          <p>
-            No unambiguous catalog match is saved. Your listening history is
-            still available.
-          </p>
-        )}
-      </section>
-      {kind === 'track' && /^spotify:track:[a-zA-Z0-9]{22}$/.test(item.key) && (
-        <TrackGrouping uri={item.key} />
-      )}
-      {data && kind === 'track' && item.key.startsWith('local:music:') && (
-        <EditionChooser
-          name={data.name}
-          artist={data.artist}
-          candidates={data.candidates || []}
-          selected={data.association?.track_id}
-        />
-      )}
-      {data?.artist_config && (
-        <ArtistOptions
-          key={`${data.artist_config.key}:${data.artist_config.revision}`}
-          config={data.artist_config}
-          changed={(key, undone) => (undone ? dismiss() : setTargetKey(key))}
-        />
-      )}
-      {spotifyId ? (
-        <MetadataControls
-          key={`${kind}:${spotifyId}`}
-          kind={kind}
-          id={spotifyId}
-          catalog={catalog}
-        />
-      ) : (
-        <p className="muted">
-          An exact Spotify ID is needed before fetching metadata. This name-only
-          entry remains unmatched.
-        </p>
-      )}
-      {data && kind !== 'track' && (
-        <section>
-          <h3>Tracks in this selection</h3>
-          <p>Up to 50 tracks, ranked within this {kind}.</p>
-          <DetailList items={data.tracks} />
-        </section>
-      )}
-      {data && kind === 'artist' && (
-        <section>
-          <h3>Albums in your history</h3>
-          <p>
-            Up to 50 albums identified by your source records. This is not a
-            full discography.
-          </p>
-          <DetailList items={data.albums} />
-          {!data.albums.length && (
-            <p>No album names recorded for this selection.</p>
+                </p>
+              )}
+              {kind === 'artist' && !catalog.genres.length && (
+                <p>No genres saved.</p>
+              )}
+              {kind !== 'artist' && (
+                <p>Release date: {catalog.release_date || 'Not saved'}</p>
+              )}
+              {!catalog.image && !albumArtwork && <p>No artwork URL saved.</p>}
+              {catalog.source === 'owner-selection' ? (
+                <p className="muted">
+                  Profile selected by you. Spotify metadata has not been fetched
+                  for this identity.
+                </p>
+              ) : catalog.source === 'legacy-cache' ? (
+                <p className="muted">
+                  Recovered from your previous Spotify cache. Original fetch
+                  date is unknown; this information may be outdated.
+                </p>
+              ) : (
+                <p className="muted">
+                  Last metadata lookup:{' '}
+                  {catalog.fetched_at ? date(catalog.fetched_at) : 'Unknown'}.
+                  Sources are recorded per field.
+                </p>
+              )}
+              {catalog.fields && (
+                <details>
+                  <summary>Metadata sources and missing fields</summary>
+                  <ul className="results">
+                    {Object.entries(catalog.fields).map(([field, evidence]) => (
+                      <li key={field}>
+                        {field.replaceAll('_', ' ')} · {evidence.status} ·{' '}
+                        {evidence.source}
+                        {evidence.fetched_at
+                          ? ' · ' + date(evidence.fetched_at)
+                          : evidence.source === 'owner-selection'
+                            ? ' · selected by you'
+                            : ' · original date unknown'}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {catalog.overrides && <p>Artwork has a manual override.</p>}
+              {!!catalog.artists?.length && (
+                <p>
+                  Credited artists:{' '}
+                  {catalog.artists.map((a) => a.name).join(', ')}
+                </p>
+              )}
+            </>
+          ) : (
+            <p>
+              No unambiguous catalog match is saved. Your listening history is
+              still available.
+            </p>
           )}
         </section>
-      )}
-    </dialog>
+        {data &&
+          ((kind === 'track' && data.music_track) ||
+            (kind === 'artist' && data.music_artist)) && (
+            <ExcludeButton
+              kind={kind as 'track' | 'artist'}
+              identity={data.key}
+              name={data.name}
+              excluded={dismiss}
+            />
+          )}
+        {kind === 'track' &&
+          /^spotify:track:[a-zA-Z0-9]{22}$/.test(item.key) && (
+            <TrackGrouping uri={item.key} />
+          )}
+        {data && kind === 'track' && item.key.startsWith('local:music:') && (
+          <EditionChooser
+            name={data.name}
+            artist={data.artist}
+            candidates={data.candidates || []}
+            selected={data.association?.track_id}
+          />
+        )}
+        {data?.artist_config && (
+          <ArtistOptions
+            key={`${data.artist_config.key}:${data.artist_config.revision}`}
+            config={data.artist_config}
+            changed={(key, undone) => (undone ? dismiss() : setTargetKey(key))}
+          />
+        )}
+        {spotifyId ? (
+          <MetadataControls
+            key={`${kind}:${spotifyId}`}
+            kind={kind}
+            id={spotifyId}
+            catalog={catalog}
+          />
+        ) : (
+          <section className="details-unmatched">
+            <p className="muted">
+              An exact Spotify ID is needed before fetching metadata. This
+              name-only entry remains unmatched.
+            </p>
+          </section>
+        )}
+      </div>
+    </dialog>,
+    document.body,
   );
 }
-function DetailList({ items }: { items: Ranking[] }) {
+/** How many of a list show before "Show all". */
+const FIRST = 10;
+
+function DetailList({ items, noun }: { items: Ranking[]; noun: string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, FIRST);
   return (
-    <ul className="entity-list">
-      {items.map((item) => (
-        <li key={item.key}>
-          <Artwork
-            item={item.catalog}
-            fallbackImage={item.album_artwork?.image}
-            name={item.name}
-          />
-          <div className="entity-list-name">
-            <strong>{item.name}</strong>
-            <span className="subtext">{item.artist}</span>
-            <SpotifyLink item={item.catalog} />
-          </div>
-          <div className="entity-list-count">
-            {number(item.count)} events
-            <span className="subtext">
-              {item.measured_events
-                ? hours(item.measured_ms) + ' hrs'
-                : 'Unknown time'}
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="entity-list">
+        {shown.map((item) => (
+          <li key={item.key}>
+            <Artwork
+              item={item.catalog}
+              fallbackImage={item.album_artwork?.image}
+              name={item.name}
+            />
+            <div className="entity-list-name">
+              <strong>{item.name}</strong>
+              <span className="subtext">{item.artist}</span>
+              <SpotifyLink item={item.catalog} />
+            </div>
+            <div className="entity-list-count">
+              {number(item.count)} events
+              <span className="subtext">
+                {item.measured_events
+                  ? hours(item.measured_ms) + ' hrs'
+                  : 'Unknown time'}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {items.length > FIRST && (
+        <button
+          type="button"
+          className="details-more"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+        >
+          {all ? `Show the first ${FIRST}` : `Show all ${items.length} ${noun}`}
+        </button>
+      )}
+    </>
   );
 }

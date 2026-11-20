@@ -64,6 +64,7 @@
 }
 .unlock .unlock-count {
   flex: 1;
+  color: var(--text);
   min-width: 0;
   margin: 0;
   font-family: var(--font-display);
@@ -218,39 +219,6 @@
     grid-column: 1 / -1;
     margin-left: 0;
   }
-}
-
-/* Milestones: each year's record replays its certification, and this
-   visit's new milestones wear a pill. */
-.ms-headline {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 10px;
-}
-.moments-panel .ms-replay {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  font-size: 13px;
-}
-.moments-panel .ms-replay svg {
-  width: 12px;
-  height: 12px;
-}
-.ms-new {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 1px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 13px;
-  font-weight: 700;
-}
-.ms-replay-page {
-  margin-left: auto;
 }
 
 @keyframes unlock-glow {

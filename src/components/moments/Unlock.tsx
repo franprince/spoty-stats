@@ -52,7 +52,7 @@ const reachedLine = (item: Milestone) =>
  * `onShown` hears each milestone as its card first shows, and `onClose` how
  * the dialog closed and on which milestone.
  */
-export function Unlock({
+export default function Unlock({
   list,
   replay = false,
   reached,

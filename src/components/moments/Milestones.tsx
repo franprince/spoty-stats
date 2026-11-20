@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -18,7 +18,7 @@ import type { Open } from './Badge';
 import { MilestoneYear } from './MilestoneYear';
 import { ArchiveWidgets, ArrivalBoard, GoalCard } from './MilestoneWidgets';
 import { PanelDetails } from './PanelDetails';
-import { Unlock, type CloseHow } from './Unlock';
+import type { CloseHow } from './Unlock';
 import { planUnlocks, readSeen, writeSeen } from './unlock-seen';
 import {
   contentLabel,
@@ -44,6 +44,8 @@ const load = (params: string) => async () => {
 /** How far along from the previous mark to the next one; the meter clamps it. */
 const fill = (from: number, threshold: number, remaining: number) =>
   (threshold - from - remaining) / (threshold - from);
+// The celebration and its turntable, medal and plaque load only when one opens.
+const Unlock = lazy(() => import('./Unlock'));
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
 
 /** The celebration open now: the visit's new milestones, or one replayed. */
@@ -276,18 +278,20 @@ export function Milestones({ query, timezone }: PanelProps) {
         close={() => setDetail(null)}
       />
       {celebration && data && (
-        <Unlock
-          key={celebration.list.map((item) => item.id).join()}
-          list={celebration.list}
-          replay={celebration.replay}
-          reached={data.reached}
-          media={data.media}
-          firstDay={data.first_day}
-          onShown={(id) => {
-            if (!celebration.replay) writeSeen(content, [id]);
-          }}
-          onClose={finish}
-        />
+        <Suspense fallback={null}>
+          <Unlock
+            key={celebration.list.map((item) => item.id).join()}
+            list={celebration.list}
+            replay={celebration.replay}
+            reached={data.reached}
+            media={data.media}
+            firstDay={data.first_day}
+            onShown={(id) => {
+              if (!celebration.replay) writeSeen(content, [id]);
+            }}
+            onClose={finish}
+          />
+        </Suspense>
       )}
     </section>
   );

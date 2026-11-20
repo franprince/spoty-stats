@@ -843,6 +843,35 @@ it('Pause motion holds the tile’s loops until Play motion', async () => {
   expect(deck()).not.toHaveAttribute('data-paused');
 });
 
+it('drops a new leader’s picture in, never on page open or while paused', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  const art = () => deck().querySelector('.home-deck-art')!;
+  expect(art()).not.toHaveClass('is-swapped');
+  // February is GAMMA's: its picture drops in.
+  await user.click(
+    within(deck()).getByRole('button', { name: 'Latest month' }),
+  );
+  expect(art()).toHaveClass('is-swapped');
+  // January is ALPHA's: while motion is paused, it simply appears, and
+  // playing motion again drops nothing.
+  await user.click(
+    within(deck()).getByRole('button', { name: 'Pause motion' }),
+  );
+  await user.click(
+    within(deck()).getByRole('button', { name: 'Earlier month' }),
+  );
+  expect(
+    screen.getByRole('region', { name: 'January 2025' }),
+  ).toBeInTheDocument();
+  expect(art()).not.toHaveClass('is-swapped');
+  await user.click(within(deck()).getByRole('button', { name: 'Play motion' }));
+  expect(art()).not.toHaveClass('is-swapped');
+  await user.click(within(deck()).getByRole('button', { name: 'Later month' }));
+  expect(art()).toHaveClass('is-swapped');
+});
+
 it('sets a CJK leader in its own spacing', async () => {
   mount(vi.fn(), {
     ...timeline,

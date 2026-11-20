@@ -26,6 +26,9 @@ const OWNED = () => [
   'src/components/favorites/favorites.css',
   'src/components/weekly-favorites.css',
   'src/components/on-repeat.css',
+  'src/components/archive/import-tape.css',
+  'src/components/archive/import-summary.css',
+  'src/components/explore/coverage-tape.css',
 ];
 
 /** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */

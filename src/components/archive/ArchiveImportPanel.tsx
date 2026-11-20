@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
 import { ExportControls } from '../ExportControls';
 
@@ -8,6 +9,10 @@ export function ArchiveImportPanel({
 }: {
   busy: string;
   error?: string;
+  /** The app's filters, for the summary's milestones. */
+  query?: string;
+  /** The archive's coverage, compared before and after an import. */
+  coverage?: Coverage;
 }) {
   return (
     <section className="panel import-panel archive-wide">

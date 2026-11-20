@@ -208,16 +208,44 @@ function mount(
   );
   return { ...view, client, requests };
 }
-const tower = () =>
-  screen.findByRole('list', { name: 'Every year on the tape' });
+// The month tapes hold about 370 day buttons, and a role query over the
+// whole page checks every one of them, so queries are scoped to a part (the
+// tower, the transport keys, the header), and named things are found by
+// their label, which needs no role computation.
+const TOWER = 'Every year on the tape';
+/** Waits for the tower: the ordered list named "Every year on the tape". */
+const tower = async () => {
+  const list = await screen.findByLabelText(TOWER);
+  expect(list.tagName).toBe('OL');
+  return list;
+};
 const yearButton = (year: number) =>
-  screen.getByRole('button', { name: new RegExp(`^${year} `) });
+  within(screen.getByLabelText(TOWER)).getByRole('button', {
+    name: new RegExp(`^${year} `),
+  });
+const key = (name: 'Earlier' | 'Later') =>
+  within(screen.getByLabelText('Transport')).getByRole('button', { name });
+const replay = () =>
+  within(document.querySelector<HTMLElement>('.cov-head')!).queryByRole(
+    'button',
+    { name: 'Replay' },
+  );
+/** The h3 over the loaded year's months. */
+const monthsHeading = (year: number) => {
+  const heading = screen.getByText(`In the deck: ${year}, month by month`);
+  expect(heading.tagName).toBe('H3');
+  return heading;
+};
+/** A day button, by its accessible name (its aria-label). */
+const dayButton = (name: string) => {
+  const button = screen.getByLabelText(name);
+  expect(button.tagName).toBe('BUTTON');
+  return button;
+};
 const monthTape = (name: string) =>
-  screen
-    .getAllByRole('listitem')
-    .find((item) =>
-      item.querySelector('.kit-spine-title')?.textContent?.startsWith(name),
-    )!;
+  [...document.querySelectorAll<HTMLElement>('.cov-months > li')].find((item) =>
+    item.querySelector('.kit-spine-title')?.textContent?.startsWith(name),
+  )!;
 const deck = () => document.querySelector('.kit-deck')!;
 
 beforeEach(() => {
@@ -265,12 +293,7 @@ describe('Coverage as tape', () => {
     await user.click(yearButton(2024));
     expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
     expect(yearButton(2026)).toHaveAttribute('aria-pressed', 'false');
-    expect(
-      screen.getByRole('heading', {
-        level: 3,
-        name: 'In the deck: 2024, month by month',
-      }),
-    ).toBeInTheDocument();
+    expect(monthsHeading(2024)).toBeInTheDocument();
     expect(document.querySelector('.kit-deck-title')).toHaveTextContent('2024');
     expect(screen.getByText(/active days?/).closest('span')).toHaveTextContent(
       '2 active days in 2024',
@@ -278,52 +301,41 @@ describe('Coverage as tape', () => {
   });
 
   it('steps a year at a time, winding the reels, and stops at the ends', async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mount();
     await tower();
-    const keys = screen.getByRole('group', { name: 'Transport' });
-    const earlier = within(keys).getByRole('button', { name: 'Earlier' });
-    const later = within(keys).getByRole('button', { name: 'Later' });
+    const keys = screen.getByLabelText('Transport');
+    expect(keys).toHaveAttribute('role', 'group');
+    const earlier = key('Earlier');
+    const later = key('Later');
     expect(later).toBeDisabled();
     await user.click(earlier);
     expect(deck()).toHaveAttribute('data-reels', 'rewind');
-    expect(
-      screen.getByRole('heading', {
-        name: 'In the deck: 2025, month by month',
-      }),
-    ).toBeInTheDocument();
+    expect(monthsHeading(2025)).toBeInTheDocument();
     await user.click(earlier);
-    expect(
-      screen.getByRole('heading', {
-        name: 'In the deck: 2024, month by month',
-      }),
-    ).toBeInTheDocument();
+    expect(monthsHeading(2024)).toBeInTheDocument();
     expect(earlier).toBeDisabled();
     // The key that disabled itself handed focus to the other one.
     expect(later).toHaveFocus();
     await user.click(later);
     expect(deck()).toHaveAttribute('data-reels', 'wind');
-    expect(
-      screen.getByRole('heading', {
-        name: 'In the deck: 2025, month by month',
-      }),
-    ).toBeInTheDocument();
-    await waitFor(() => expect(deck()).toHaveAttribute('data-reels', 'still'));
+    expect(monthsHeading(2025)).toBeInTheDocument();
+    // The reels wind for 600ms after a change, then rest.
+    act(() => vi.advanceTimersByTime(600));
+    expect(deck()).toHaveAttribute('data-reels', 'still');
     await user.keyboard('{Enter}');
     expect(later).toBeDisabled();
     expect(earlier).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(
-      screen.getByRole('heading', {
-        name: 'In the deck: 2025, month by month',
-      }),
-    ).toBeInTheDocument();
+    expect(monthsHeading(2025)).toBeInTheDocument();
   });
 
   it('winds straight to a year on the scrub', async () => {
     mount();
     await tower();
-    const scrub = screen.getByRole('slider', { name: 'Wind to a year' });
+    const scrub = screen.getByLabelText('Wind to a year');
+    expect(scrub).toHaveAttribute('type', 'range');
     expect(scrub).toHaveAttribute('aria-valuetext', '2026: 3 recorded days');
     fireEvent.change(scrub, { target: { value: '0' } });
     expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
@@ -336,7 +348,7 @@ describe('Coverage as tape', () => {
     const user = userEvent.setup();
     mount();
     await tower();
-    const day = screen.getByRole('button', { name: '2026-01-04: 2 records' });
+    const day = dayButton('2026-01-04: 2 records');
     expect(day).toHaveAttribute('title', '2026-01-04: 2 records');
     expect(day).toHaveClass('recorded', 'level-2');
     await user.click(day);
@@ -353,17 +365,15 @@ describe('Coverage as tape', () => {
     expect(
       monthTape('February').querySelector('.coverage-selection'),
     ).toBeNull();
-    const gap = screen.getByRole('button', { name: '2026-01-05: 0 records' });
+    const gap = dayButton('2026-01-05: 0 records');
     expect(gap).toHaveAttribute('data-gap');
     expect(gap).not.toHaveAttribute('data-off');
     await user.click(gap);
     expect(line).toHaveTextContent('2026-01-05: No recorded effective events');
-    const off = screen.getByRole('button', { name: '2026-01-11: 0 records' });
+    const off = dayButton('2026-01-11: 0 records');
     expect(off).toHaveAttribute('data-off');
     expect(off).not.toHaveAttribute('data-gap');
-    expect(
-      screen.getByRole('button', { name: '2026-01-10: 8 records' }),
-    ).toHaveClass('level-4');
+    expect(dayButton('2026-01-10: 8 records')).toHaveClass('level-4');
   });
 
   it('says the blank stretches in words, in the tower and the months', async () => {
@@ -389,7 +399,8 @@ describe('Coverage as tape', () => {
   it('lists the sources on the tape', async () => {
     mount();
     await tower();
-    const sources = screen.getByRole('list', { name: 'Sources on the tape' });
+    const sources = screen.getByLabelText('Sources on the tape');
+    expect(sources.tagName).toBe('UL');
     const rows = within(sources).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent(
       /extended.*12.*Mar 1, 2024.*Jan 10, 2026/,
@@ -409,7 +420,7 @@ describe('Coverage as tape', () => {
     mount();
     await tower();
     expect(root()).toHaveAttribute('data-moment', 'still');
-    expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();
+    expect(replay()).toBeInTheDocument();
   });
 
   it('shows final states under reduced motion', async () => {
@@ -421,10 +432,8 @@ describe('Coverage as tape', () => {
       'data-moment',
       'still',
     );
-    expect(
-      screen.queryByRole('button', { name: 'Replay' }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Earlier' }));
+    expect(replay()).not.toBeInTheDocument();
+    await user.click(key('Earlier'));
     expect(deck()).toHaveAttribute('data-reels', 'still');
     expect(yearButton(2025)).toHaveAttribute('aria-pressed', 'true');
   });
@@ -434,9 +443,7 @@ describe('Coverage as tape', () => {
     let hold: ((response: Response) => void) | null = null;
     const { client } = mount();
     await tower();
-    await user.click(
-      screen.getByRole('button', { name: '2026-01-04: 2 records' }),
-    );
+    await user.click(dayButton('2026-01-04: 2 records'));
     vi.stubGlobal(
       'fetch',
       vi.fn((input: string) =>
@@ -451,9 +458,10 @@ describe('Coverage as tape', () => {
       void client.invalidateQueries({ queryKey: ['explore-coverage'] });
     });
     await screen.findByText('Updating your listening data…');
-    expect(
-      screen.getByRole('button', { name: '2026-01-04: 2 records' }),
-    ).toHaveAttribute('aria-pressed', 'true');
+    expect(dayButton('2026-01-04: 2 records')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await act(async () => {
       hold!(
         json(
@@ -464,7 +472,7 @@ describe('Coverage as tape', () => {
       );
     });
     expect(
-      await screen.findByRole('button', { name: '2026-01-04: 3 records' }),
+      await screen.findByLabelText('2026-01-04: 3 records'),
     ).toHaveAttribute('aria-pressed', 'true');
     expect(document.querySelector('.coverage-selection')).toHaveTextContent(
       '2026-01-04: 3 records (extended 3)',
@@ -601,7 +609,7 @@ describe('Coverage across time zones', () => {
     expect(await towerYears()).toEqual(['2016', '2015']);
     expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
     expect(yearButton(2016)).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Later' })).toBeDisabled();
+    expect(key('Later')).toBeDisabled();
     expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
       'Dec 31, 2015 – Dec 31, 2016',
     );
@@ -662,9 +670,10 @@ describe('Coverage for keyboards and screen readers', () => {
     await tower();
     const live = document.querySelector('[aria-live="polite"]')!;
     expect(live).toHaveTextContent(/^$/);
-    await user.click(screen.getByRole('button', { name: 'Earlier' }));
+    await user.click(key('Earlier'));
     expect(live).toHaveTextContent('In the deck: 2025, no records');
-    const scrub = screen.getByRole('slider', { name: 'Wind to a year' });
+    const scrub = screen.getByLabelText('Wind to a year');
+    expect(scrub).toHaveAttribute('type', 'range');
     fireEvent.change(scrub, { target: { value: '0' } });
     expect(scrub).toHaveAttribute('aria-valuetext', '2024: 2 recorded days');
     expect(live).toHaveTextContent(/^$/);

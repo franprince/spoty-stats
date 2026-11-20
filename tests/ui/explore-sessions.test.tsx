@@ -532,8 +532,12 @@ it('racks each long session as a tape with its running time', async () => {
   expect(first.querySelector('.kit-spine-title')).toHaveTextContent(
     '2026-01-03 · started 23:50',
   );
-  expect(first.querySelector('.kit-spine-body')).toHaveTextContent(
+  // The running time stands at the tape's right end, the artists in its body.
+  expect(first.querySelector('.kit-spine-side')).toHaveTextContent(
     '3 h 5 minmeasured',
+  );
+  expect(first.querySelector('.kit-spine-body')).toHaveTextContent(
+    'Alpha (7), Beta (3)',
   );
   // The rack is the section's moment, and its names still open details.
   expect(rack.closest('[data-moment]')).toHaveClass('session-rack');

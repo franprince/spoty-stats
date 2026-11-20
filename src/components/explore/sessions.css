@@ -130,7 +130,6 @@ html .explore-sessions .session-hour-highlight > strong span {
 }
 .session-value {
   display: block;
-  margin-top: 2px;
   color: var(--text);
   font-family: var(--font-display);
   font-size: 22px;

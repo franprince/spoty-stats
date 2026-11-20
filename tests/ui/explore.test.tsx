@@ -417,6 +417,11 @@ it('plays each era on its own turntable, a groove per top artist', async () => {
   // The later number one isn't listed, so nobody is named on top.
   expect(decks[1]).not.toHaveTextContent('On top');
   expect(decks[1].querySelector('.duo-label-plain')).not.toBeNull();
+  const duo = document.querySelector('.duo') as HTMLElement;
+  expect(duo.style.getPropertyValue('--duo-later')).toBe('var(--text)');
+  expect(duo.style.getPropertyValue('--duo-earlier')).not.toBe(
+    duo.style.getPropertyValue('--duo-later'),
+  );
   expect(
     within(decks[0] as HTMLElement).getByRole('group', { name: 'Earlier era' }),
   ).toBeInTheDocument();

@@ -71,7 +71,10 @@ Branch `site-motion-explore`, cut from `feat/site-motion-kit-2` with the final k
 - `bun run lint`, `npx tsc -b`, `bun run format:check` and `npx vitest run` pass: 591 tests.
 - **Headless Chromium at 1280px and 375px, in dark and light:** Discography beside mockup 05, then Compare, Rediscovery and Sessions. No sideways scroll anywhere.
   - The crate's flip-in had widened a 375px page to 443px. The crate and deck now clip their flipping sleeves.
-- Reduced motion is covered in tests (no needle, no Play, finished record) and in a 375px reduced-motion capture of Rediscovery.
+- **Reduced motion and Replay, in the running app (headless Chromium):**
+  - Under reduced motion the Discography opens finished: the moment is still, there is no Play button, every groove is lit and no animation runs.
+  - Replay plays the moment again: the spines rise, the sleeve flips, the record drops and the arm swings on, then the needle runs.
+- **Sessions:** the tapes' running time sits in the kit's new `side` slot, at the right end.
 
 ## Bundle (kB gzip)
 

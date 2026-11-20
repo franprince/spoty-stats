@@ -100,9 +100,13 @@ export function CompareEras({
   };
   const colorOf = (which: Which) => {
     const first = tops[which][0];
+    // Without its number one, an era keeps a colour of its own: the two
+    // eras still read apart.
     return first?.[`${which}_rank`] === 1
       ? identityColor(first.key)
-      : 'var(--line)';
+      : which === 'earlier'
+        ? 'var(--muted)'
+        : 'var(--text)';
   };
   if (!active) return null;
   return (

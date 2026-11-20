@@ -390,6 +390,12 @@ it('edits and deletes a chapter from its record', async () => {
     to_day: '2025-03-31',
   });
   expect(screen.queryByLabelText('Chapter name')).not.toBeInTheDocument();
+  // Saved in place, the record keeps its id, and focus still returns.
+  await waitFor(() =>
+    expect(
+      within(liner()).getByRole('heading', { name: 'Road trip' }),
+    ).toHaveFocus(),
+  );
   await user.click(screen.getByRole('button', { name: 'Delete chapter' }));
   await waitFor(() => expect(spines()).resolves.toHaveLength(3));
   await waitFor(() =>
@@ -509,6 +515,9 @@ it('edits and deletes a chapter that is not on the shelf', async () => {
   );
   await waitFor(() =>
     expect(screen.queryByText(/Not on this shelf/)).not.toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(within(liner()).getByRole('heading')).toHaveFocus(),
   );
   expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({
     id: 'gone',

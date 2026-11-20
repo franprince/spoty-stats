@@ -379,6 +379,12 @@ function TapeRack({
               }
               title={`${session.day} · ${session.start_derived ? 'started' : 'first recorded at'} ${startTime(session.start)}`}
               sub={`${sentence(session.events, 'event')}${session.measured_events < session.events ? ` · ${number(session.measured_events)} with measured time` : ''}`}
+              side={
+                <strong className="session-value">
+                  {duration(session.measured_ms)}
+                  <small>measured</small>
+                </strong>
+              }
             >
               <span className="session-artists">
                 {session.artists.length
@@ -390,10 +396,6 @@ function TapeRack({
                     ))
                   : 'No identified artist'}
               </span>
-              <strong className="session-value">
-                {duration(session.measured_ms)}
-                <small>measured</small>
-              </strong>
             </TapeSpine>
           </li>
         ))}

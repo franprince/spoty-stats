@@ -46,7 +46,7 @@ export default function ImportSummary({
   onDone: () => void;
 }) {
   const client = useQueryClient();
-  const content = new URLSearchParams(query).get('content') || 'music';
+  const content = new URLSearchParams(query).get('content') ?? 'music';
   const update = useEffectEvent(onChange);
   const needsAfter = summary.after === undefined;
   const needsUnlocks = summary.unlocked === undefined;
@@ -139,7 +139,7 @@ export default function ImportSummary({
     .join(' · ');
   const years =
     after?.first && after.last
-      ? `${after.first.slice(0, 4)} – ${after.last.slice(0, 4)}`
+      ? `${after.first.slice(0, 4)}–${after.last.slice(0, 4)}`
       : 'Your archive';
 
   return (

@@ -51,6 +51,13 @@
   width: clamp(210px, 26vw, 290px);
   margin: 0 8% 12% 0;
 }
+/* Stacked over the words (a plaque under 560px), the tape takes more room. */
+@container (max-width: 559px) {
+  .import-summary-art {
+    width: min(290px, 84%);
+    margin-bottom: 16%;
+  }
+}
 .import-summary-medal {
   position: absolute;
   right: -8%;
@@ -97,11 +104,14 @@
   list-style: none;
 }
 .import-summary-unlocks li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
   gap: 8px;
   color: var(--text);
+}
+.import-summary-unlocks li > span:last-child {
+  overflow-wrap: anywhere;
 }
 
 .import-summary-actions {

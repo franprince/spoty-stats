@@ -284,6 +284,21 @@ const PREFIX: Record<string, string> = {
   vinyl: 'kit-vinyl',
   waveform: 'kit-wave',
 };
+// Public class names that predate the dash rule; pages use them, so they
+// stay, and each is named here rather than let a prefix match pass.
+const PUBLIC: Record<string, string[]> = { flaps: ['kit-flaps'] };
+// A part owns its prefix, or the prefix and a dash: `kit-decks` and
+// `kit-flip` are not kit-deck's or kit-flap's.
+const owns = (prefix: string, name: string) =>
+  name === prefix || name.startsWith(`${prefix}-`);
+
+it('owns a name only at a dash boundary', () => {
+  expect(owns('kit-flap', 'kit-flap')).toBe(true);
+  expect(owns('kit-flap', 'kit-flap-hinge')).toBe(true);
+  expect(owns('kit-flap', 'kit-flaps')).toBe(false);
+  expect(owns('kit-deck', 'kit-decks')).toBe(false);
+});
+
 it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
   '%s names only its own kit classes and keyframes',
   (path) => {
@@ -291,15 +306,15 @@ it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
     const prefix = PREFIX[part];
     expect(prefix, `register ${part}'s prefix`).toBeDefined();
     const css = read(path);
+    const allowed = PUBLIC[part] ?? [];
     const foreign = [...css.matchAll(/\.(kit-[a-z0-9-]+)/g)]
       .map((m) => m[1])
-      .filter((name) => !name.startsWith(prefix));
+      .filter((name) => !owns(prefix, name) && !allowed.includes(name));
     expect(foreign).toEqual([]);
-    // Keyframes share one global namespace: a part's are its prefix, or the
-    // prefix and a dash, so `kit-flip` can't pass for a flap's.
+    // Keyframes share one global namespace, so they get no exceptions.
     const keyframes = [...css.matchAll(/@keyframes\s+(kit-[a-z0-9-]+)/g)]
       .map((m) => m[1])
-      .filter((name) => name !== prefix && !name.startsWith(`${prefix}-`));
+      .filter((name) => !owns(prefix, name));
     expect(keyframes).toEqual([]);
   },
 );

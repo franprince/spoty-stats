@@ -225,11 +225,18 @@
   border-radius: 1.4cqw;
   background: var(--object-paper);
   color: var(--object-paper-ink);
+  /* Rules on the paper (a stripe with no colour, a blank tape's dashes): the
+     label's own ink, as the paper is the same in both themes. */
+  --deck-rule: color-mix(
+    in srgb,
+    var(--object-paper-ink) 50%,
+    var(--object-paper)
+  );
 }
 .kit-deck-stripe {
   grid-column: 1 / -1;
   margin: 0 -3cqw;
-  background: var(--deck-color, var(--line));
+  background: var(--deck-color, var(--deck-rule));
 }
 .kit-deck-photo {
   display: block;
@@ -281,12 +288,12 @@
 .kit-deck[data-blank] .kit-deck-stripe {
   background: repeating-linear-gradient(
     90deg,
-    var(--line) 0 6px,
+    var(--deck-rule) 0 6px,
     transparent 6px 12px
   );
 }
 .kit-deck[data-blank] .kit-deck-photo {
-  border: 1.5px dashed var(--line);
+  border: 1.5px dashed var(--deck-rule);
   background: transparent;
 }
 

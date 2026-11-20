@@ -187,3 +187,32 @@ it('TapeSpine marks blanks, keeps long names whole, and 300 spines observe nothi
     /\.kit-spine\[data-blank\] \.kit-spine-stripe \{[^}]*repeating-linear-gradient/,
   );
 });
+
+it('TapeSpine slides in from the left, so a rack needs no clip', () => {
+  const css = readFileSync('src/components/motion/tape-spine.css', 'utf8');
+  expect(css).toMatch(
+    /@keyframes kit-spine-in \{\s*from \{\s*opacity: 0;\s*translate: -24px 0;/,
+  );
+});
+
+it("TapeDeck draws a blank tape's rules in the label's ink, in both themes", () => {
+  const css = readFileSync('src/components/motion/tape-deck.css', 'utf8');
+  // The label is paper in both themes, so the theme's --line can vanish on it.
+  expect(css).not.toContain('var(--line)');
+  const rule = (selector: string) =>
+    css.match(
+      new RegExp(`\\n${selector.replace(/[.[\]]/g, '\\$&')} \\{([^}]*)\\}`),
+    )?.[1] ?? '';
+  expect(rule('.kit-deck-label')).toMatch(
+    /--deck-rule: color-mix\(\s*in srgb,\s*var\(--object-paper-ink\) \d+%,\s*var\(--object-paper\)\s*\);/,
+  );
+  expect(rule('.kit-deck-stripe')).toContain(
+    'background: var(--deck-color, var(--deck-rule));',
+  );
+  expect(rule('.kit-deck[data-blank] .kit-deck-stripe')).toContain(
+    'var(--deck-rule) 0 6px',
+  );
+  expect(rule('.kit-deck[data-blank] .kit-deck-photo')).toContain(
+    'border: 1.5px dashed var(--deck-rule);',
+  );
+});

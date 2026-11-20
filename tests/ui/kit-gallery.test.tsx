@@ -19,6 +19,7 @@ const KIT = [
   'Sleeve',
   'Medal',
   'Plaque',
+  'Shelf',
 ];
 
 afterEach(() => {

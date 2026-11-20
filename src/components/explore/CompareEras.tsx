@@ -1,33 +1,76 @@
 import { QueryFeedback } from '../QueryFeedback';
-import { useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
 import { Artwork } from '../Artwork';
+import { Frame } from '../home/Frame';
+import { identityColor } from '../motion/identityColor';
+import { MomentReplay } from '../motion/MomentReplay';
+import { Turntable } from '../motion/Turntable';
+import { useMoment } from '../motion/useMoment';
 import type { DashboardReport } from '../../shared/types';
 import type { EraSummary } from '../../shared/explore';
+import type { ComparePeriods } from './discography/Liner';
 import { date, measured, sentence, yearOf } from './format';
+import './compare.css';
 
+type Which = 'earlier' | 'later';
+type Leader = EraSummary['leaders'][number];
+/** A deck's grooves: its era's top artists, eight at most. */
+const GROOVES = 8;
+
+/**
+ * The era's top artists by its own rank, first first. The comparison lists
+ * the artists that changed most, so an era's top artist may be missing:
+ * only ranks the payload carries are drawn.
+ */
+const topOf = (leaders: Leader[], which: Which) => {
+  const rank = (item: Leader) => item[`${which}_rank`];
+  return leaders
+    .filter((item) => {
+      const r = rank(item);
+      return r !== null && r <= GROOVES && item[which] > 0;
+    })
+    .sort((a, b) => rank(a)! - rank(b)!);
+};
+const pictureOf = (item: Leader) =>
+  item.catalog?.overrides?.image === null
+    ? null
+    : (item.catalog?.image ?? null);
+
+/**
+ * Explore › Compare eras on twin turntables: each era plays its own record,
+ * a groove per top artist as long as that artist's share of the era, under
+ * the era's own date pickers and figures. The thread between them and the
+ * artists that changed most follow.
+ */
 export function CompareEras({
   active,
   report,
   query,
+  seed,
   onArtistJourney,
 }: {
   active: boolean;
   report: DashboardReport;
   query: string;
+  /** Both periods, as handed over by a Discography record. */
+  seed?: ComparePeriods;
   onArtistJourney: (key: string) => void;
 }) {
   const archiveYear = yearOf(report.coverage.last);
   const last = date(report.coverage.last);
   const [showAll, setShowAll] = useState(false);
-  const [periods, setPeriods] = useState({
-    earlier_from: `${archiveYear - 1}-01-01`,
-    earlier_to: `${archiveYear - 1}-12-31`,
-    later_from: `${archiveYear}-01-01`,
-    later_to: last || `${archiveYear}-12-31`,
-  });
+  const [periods, setPeriods] = useState<ComparePeriods>(
+    () =>
+      seed ?? {
+        earlier_from: `${archiveYear - 1}-01-01`,
+        earlier_to: `${archiveYear - 1}-12-31`,
+        later_from: `${archiveYear}-01-01`,
+        later_to: last || `${archiveYear}-12-31`,
+      },
+  );
   const compareQuery = new URLSearchParams(query);
   for (const [key, value] of Object.entries(periods))
     compareQuery.set(key, value);
@@ -42,11 +85,29 @@ export function CompareEras({
     queryFn: () => api<EraSummary>('/api/explore/compare?' + compareQuery),
     enabled: active && validPeriods,
   });
+  const root = useRef<HTMLElement>(null);
+  const moment = useMoment('explore-compare', root, {
+    ready: active && !!comparison.data,
+  });
   const leaders = comparison.data?.leaders ?? [];
   const maxCount = Math.max(
     1,
     ...leaders.map((item) => Math.max(item.earlier, item.later)),
   );
+  const tops = {
+    earlier: topOf(leaders, 'earlier'),
+    later: topOf(leaders, 'later'),
+  };
+  const colorOf = (which: Which) => {
+    const first = tops[which][0];
+    // Without its number one, an era keeps a colour of its own: the two
+    // eras still read apart.
+    return first?.[`${which}_rank`] === 1
+      ? identityColor(first.key)
+      : which === 'earlier'
+        ? 'var(--muted)'
+        : 'var(--text)';
+  };
   if (!active) return null;
   return (
     <>
@@ -56,70 +117,103 @@ export function CompareEras({
         layout="table"
         enabled={validPeriods}
       />
-      <section className="panel explore-panel explore-compare">
-        <header className="explore-panel-heading">
-          <span className="explore-kicker">01 / THEN & NOW</span>
-          <h2>Two eras, one listening story.</h2>
-          <p>
-            Choose inclusive local dates to see which artists stayed with you
-            and which ones defined a new chapter. Measured hours include only
-            source supplied listening time.
-          </p>
-        </header>
-        <div className="explore-periods">
-          {(['earlier', 'later'] as const).map((which) => (
-            <fieldset
-              key={which}
-              className={`explore-period explore-period-${which}`}
-            >
-              <legend>
-                {which === 'earlier' ? 'Earlier era' : 'Later era'}
-              </legend>
-              <div className="explore-period-inputs">
-                <label>
-                  From{' '}
-                  <input
-                    type="date"
-                    value={periods[`${which}_from`]}
-                    onChange={(event) =>
-                      setPeriods({
-                        ...periods,
-                        [`${which}_from`]: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Through{' '}
-                  <input
-                    type="date"
-                    value={periods[`${which}_to`]}
-                    onChange={(event) =>
-                      setPeriods({
-                        ...periods,
-                        [`${which}_to`]: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            </fieldset>
-          ))}
+      <section
+        ref={root}
+        className="duo"
+        aria-labelledby="duo-title"
+        data-moment={moment.state}
+        style={
+          {
+            '--duo-earlier': colorOf('earlier'),
+            '--duo-later': colorOf('later'),
+          } as CSSProperties
+        }
+      >
+        <div className="duo-head">
+          <h2 id="duo-title">Two eras, side by side.</h2>
+          <div className="duo-lede">
+            <p>
+              Choose inclusive local dates to see which artists stayed with you
+              and which ones defined a new chapter. Each era plays its own
+              record: a groove per top artist, as long as their share of the
+              era. Measured hours include only source supplied listening time.
+            </p>
+            {comparison.data && <MomentReplay moment={moment} />}
+          </div>
         </div>
-        {!validPeriods && (
-          <p role="alert">Choose valid start and end dates for both eras.</p>
-        )}
-        {comparison.data && (
-          <>
-            <div className="explore-summary explore-era-summary">
-              {[comparison.data.earlier, comparison.data.later].map(
-                (era, index) => (
-                  <article
-                    key={index}
-                    className={index ? 'era-later' : 'era-earlier'}
-                  >
+        <div className="duo-decks">
+          {(['earlier', 'later'] as const).map((which) => {
+            const era = comparison.data?.[which];
+            const top = tops[which];
+            // Named on top only when the era's own number one is listed.
+            const lead = top[0]?.[`${which}_rank`] === 1 ? top[0] : undefined;
+            return (
+              <article
+                key={which}
+                className={`duo-deck duo-deck-${which}`}
+                style={{ '--c': colorOf(which) } as CSSProperties}
+              >
+                <div className="duo-stage">
+                  <Turntable
+                    className="duo-tt"
+                    label={
+                      lead ? (
+                        <Frame
+                          image={pictureOf(lead)}
+                          name={lead.name}
+                          identity={lead.key}
+                          width="120px"
+                        />
+                      ) : top.length ? (
+                        <span className="duo-label-plain" />
+                      ) : undefined
+                    }
+                    grooves={top.map((item) => ({
+                      share: era?.events ? item[which] / era.events : 0,
+                      color: identityColor(item.key),
+                    }))}
+                    progress={1}
+                    playing={top.length > 0}
+                  />
+                </div>
+                <fieldset className={`explore-period explore-period-${which}`}>
+                  <legend>
+                    {which === 'earlier' ? 'Earlier era' : 'Later era'}
+                  </legend>
+                  <div className="explore-period-inputs">
+                    <label>
+                      From{' '}
+                      <input
+                        type="date"
+                        value={periods[`${which}_from`]}
+                        onChange={(event) =>
+                          setPeriods({
+                            ...periods,
+                            [`${which}_from`]: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Through{' '}
+                      <input
+                        type="date"
+                        value={periods[`${which}_to`]}
+                        onChange={(event) =>
+                          setPeriods({
+                            ...periods,
+                            [`${which}_to`]: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                </fieldset>
+                {era && (
+                  <div className="duo-readout">
                     <span className="explore-card-label">
-                      {index ? 'LATER' : 'EARLIER'} · {era.from} to {era.to}
+                      {which === 'later' ? 'LATER' : 'EARLIER'} · {era.from} to{' '}
+                      {era.to}
                     </span>
                     <strong>
                       {number(era.events)} <small>events</small>
@@ -129,13 +223,25 @@ export function CompareEras({
                       {sentence(era.measured_events, 'event')} with measured
                       time · {sentence(era.active_days, 'recorded day')}
                     </small>
-                  </article>
-                ),
-              )}
-            </div>
+                    {lead && (
+                      <small>
+                        On top: <b>{lead.name}</b>
+                      </small>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+        {!validPeriods && (
+          <p role="alert">Choose valid start and end dates for both eras.</p>
+        )}
+        {comparison.data && (
+          <>
             {comparison.data.relationship && (
               <div
-                className="explore-relationship"
+                className="explore-relationship duo-thread"
                 aria-label="Artist overlap between eras"
               >
                 <div className="explore-relationship-art" aria-hidden="true">
@@ -189,7 +295,11 @@ export function CompareEras({
             {leaders.length ? (
               <div className="explore-leader-grid">
                 {leaders.slice(0, showAll ? undefined : 8).map((item) => (
-                  <article className="explore-leader" key={item.key}>
+                  <article
+                    className="explore-leader duo-leader"
+                    key={item.key}
+                    style={{ '--c': identityColor(item.key) } as CSSProperties}
+                  >
                     <Artwork item={item.catalog} name={item.name} artist />
                     <div className="explore-leader-content">
                       <button

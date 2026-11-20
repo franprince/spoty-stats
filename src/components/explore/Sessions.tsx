@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -15,6 +16,10 @@ import type {
   SessionOpener,
   SessionSummary,
 } from '../../shared/explore';
+import { identityColor } from '../motion/identityColor';
+import { MomentReplay } from '../motion/MomentReplay';
+import { TapeSpine } from '../motion/TapeSpine';
+import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
 import { AlbumRuns } from './AlbumRuns';
 import { sentence } from './format';
@@ -96,7 +101,6 @@ export function Sessions({
       >
         <header className="explore-panel-heading explore-heading-action">
           <div>
-            <span className="explore-kicker">07 / SITTING BY SITTING</span>
             <h2 id="sessions-title">Estimated sessions</h2>
             <p>
               Your counted events grouped into sittings. A new estimated session
@@ -254,42 +258,7 @@ function SessionsBody({
         <span>By measured time</span>
       </div>
       {data.longest.length ? (
-        <ol className="session-longest" aria-label="Longest estimated sessions">
-          {data.longest.map((session, index) => (
-            <li key={session.start + ':' + index}>
-              <span className="session-rank" aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <div>
-                <h4>
-                  {session.day} ·{' '}
-                  {session.start_derived ? 'started' : 'first recorded at'}{' '}
-                  {startTime(session.start)}
-                </h4>
-                <p>
-                  {sentence(session.events, 'event')}
-                  {session.measured_events < session.events &&
-                    ` · ${number(session.measured_events)} with measured time`}
-                </p>
-                <p className="session-artists">
-                  {session.artists.length
-                    ? session.artists.map((artist, i) => (
-                        <span key={artist.entity.key}>
-                          {i > 0 && ', '}
-                          {name(artist.entity, 'artist')} (
-                          {number(artist.count)})
-                        </span>
-                      ))
-                    : 'No identified artist'}
-                </p>
-              </div>
-              <strong className="session-value">
-                {duration(session.measured_ms)}
-                <small>measured</small>
-              </strong>
-            </li>
-          ))}
-        </ol>
+        <TapeRack data={data} startTime={startTime} name={name} />
       ) : (
         <p className="explore-footnote">
           No estimated session in this selection has measured listening time, so
@@ -375,6 +344,63 @@ function SessionsBody({
         </p>
       </details>
     </>
+  );
+}
+
+/**
+ * The longest sittings as a rack of tapes, one per session, each labelled
+ * with its day and start and showing its running time. The rack is the
+ * section's moment: the tapes slide in once a visit.
+ */
+function TapeRack({
+  data,
+  startTime,
+  name,
+}: {
+  data: SessionSummary;
+  startTime: (value: string) => string;
+  name: SessionName;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const moment = useMoment('explore-sessions', root);
+  return (
+    <div ref={root} className="session-rack" data-moment={moment.state}>
+      <MomentReplay moment={moment} className="session-replay" />
+      <ol className="session-tapes" aria-label="Longest estimated sessions">
+        {data.longest.map((session, index) => (
+          <li key={session.start + ':' + index}>
+            <TapeSpine
+              className="session-tape"
+              index={index}
+              color={
+                session.artists[0]
+                  ? identityColor(session.artists[0].entity.key)
+                  : undefined
+              }
+              title={`${session.day} · ${session.start_derived ? 'started' : 'first recorded at'} ${startTime(session.start)}`}
+              sub={`${sentence(session.events, 'event')}${session.measured_events < session.events ? ` · ${number(session.measured_events)} with measured time` : ''}`}
+              side={
+                <strong className="session-value">
+                  {duration(session.measured_ms)}
+                  <small>measured</small>
+                </strong>
+              }
+            >
+              <span className="session-artists">
+                {session.artists.length
+                  ? session.artists.map((artist, i) => (
+                      <span key={artist.entity.key}>
+                        {i > 0 && ', '}
+                        {name(artist.entity, 'artist')} ({number(artist.count)})
+                      </span>
+                    ))
+                  : 'No identified artist'}
+              </span>
+            </TapeSpine>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

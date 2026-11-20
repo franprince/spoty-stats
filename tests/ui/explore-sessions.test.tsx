@@ -12,6 +12,7 @@ import type {
   SessionSummary,
 } from '../../src/shared/explore';
 import { Explore } from '../../src/components/Explore';
+import { identityColor } from '../../src/components/motion/identityColor';
 import App from '../../src/App';
 import { report } from './fixtures/report';
 
@@ -510,4 +511,36 @@ it('deep links to Sessions through the app', async () => {
       url.startsWith('/api/explore/sessions?'),
     ),
   ).toBe(true);
+});
+
+it('racks each long session as a tape with its running time', async () => {
+  const user = userEvent.setup();
+  mount({ sessions }, 'sessions');
+  const rack = await screen.findByRole('list', {
+    name: 'Longest estimated sessions',
+  });
+  const tapes = within(rack).getAllByRole('listitem');
+  expect(tapes).toHaveLength(2);
+  const [first, second] = tapes.map(
+    (tape) => tape.querySelector('.kit-spine') as HTMLElement,
+  );
+  // One tape per session, striped in its first artist's colour.
+  expect(first.style.getPropertyValue('--spine-color')).toBe(
+    identityColor(alpha.key),
+  );
+  expect(second.style.getPropertyValue('--spine-color')).toBe('');
+  expect(first.querySelector('.kit-spine-title')).toHaveTextContent(
+    '2026-01-03 · started 23:50',
+  );
+  // The running time stands at the tape's right end, the artists in its body.
+  expect(first.querySelector('.kit-spine-side')).toHaveTextContent(
+    '3 h 5 minmeasured',
+  );
+  expect(first.querySelector('.kit-spine-body')).toHaveTextContent(
+    'Alpha (7), Beta (3)',
+  );
+  // The rack is the section's moment, and its names still open details.
+  expect(rack.closest('[data-moment]')).toHaveClass('session-rack');
+  await user.click(within(first).getByRole('button', { name: 'Beta' }));
+  expect(await screen.findByRole('dialog', { name: 'Beta' })).toBeVisible();
 });

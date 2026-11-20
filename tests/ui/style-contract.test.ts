@@ -17,6 +17,10 @@ const OWNED = () => [
   'src/components/home/deck.css',
   'src/components/home/home-names.css',
   'src/components/home/month-card.css',
+  'src/components/explore/discography/discography.css',
+  'src/components/explore/compare.css',
+  'src/components/explore/crate.css',
+  'src/components/explore/sessions.css',
   'src/dev/kit-gallery/kit-gallery.css',
 ];
 
@@ -322,6 +326,7 @@ const PREFIX: Record<string, string> = {
   medal: 'kit-medal',
   odometer: 'kit-odo',
   plaque: 'kit-plaque',
+  shelf: 'kit-shelf',
   sleeve: 'kit-sleeve',
   'tape-deck': 'kit-deck',
   'tape-spine': 'kit-spine',

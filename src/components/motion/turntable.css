@@ -1,0 +1,207 @@
+/* A turntable: a plinth 5 wide by 4 high in the object colours (the same in
+   both themes), a platter on its left, and a tonearm pivoting near the top
+   right. The record nearly fills the platter. Positions are shares of the
+   plinth, so the deck scales with --tt-size. */
+.kit-tt {
+  /* The arm's angle: at rest, over the outermost groove (a reach of 0) and
+     over radius 27 of the record (a reach of 1). Measured in the gallery. */
+  --tt-arm-rest: 4deg;
+  --tt-arm-out: 25deg;
+  --tt-arm-in: 41.5deg;
+  position: relative;
+  display: block;
+  width: var(--tt-size);
+  aspect-ratio: 5 / 4;
+  /* The arm's z-index stays inside the deck. */
+  isolation: isolate;
+  border-radius: var(--poster-radius-card);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--object-shell) 88%, var(--object-metal)),
+    var(--object-shell) 40%,
+    color-mix(in srgb, var(--object-shell) 60%, var(--object-platter))
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 16%, transparent),
+    0 24px 48px -24px var(--object-shadow);
+}
+/* The running light, lit while a record plays. */
+.kit-tt::after {
+  content: '';
+  position: absolute;
+  right: 6%;
+  bottom: 7%;
+  width: 2.6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--object-metal) 22%, var(--object-shell));
+}
+.kit-tt[data-playing]::after {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+/* The platter: a rubber mat with strobe dots round its rim, and the spindle
+   at its centre for an empty deck. */
+.kit-tt-platter {
+  position: absolute;
+  top: 6.25%;
+  left: 5%;
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle closest-side,
+      var(--object-metal) 0 2.5%,
+      transparent 3%
+    ),
+    repeating-radial-gradient(
+      circle closest-side,
+      transparent 0 5.5%,
+      color-mix(in srgb, var(--object-metal) 6%, transparent) 5.5% 6%
+    ),
+    var(--object-platter);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--object-metal) 10%, transparent),
+    0 6px 18px -8px var(--object-shadow);
+}
+.kit-tt-platter::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    color-mix(in srgb, var(--object-metal) 30%, var(--object-platter)) 0 1.5deg,
+    transparent 1.5deg 6deg
+  );
+  mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - 3px),
+    black calc(100% - 3px)
+  );
+}
+.kit-tt-record {
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+  box-shadow: 0 8px 20px -6px var(--object-shadow);
+}
+/* The month grooves, drawn on the record's face so they turn with it; the
+   arcs start at 12 o'clock. */
+.kit-tt-grooves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  rotate: -90deg;
+}
+.kit-tt-groove {
+  fill: none;
+  stroke: var(--groove);
+  opacity: 0.35;
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+.kit-tt-groove[data-lit] {
+  opacity: 1;
+}
+/* The tonearm: a rod hanging from its pivot, swung by rotate, with a round
+   base over the pivot and the head at its end. */
+.kit-tt-arm {
+  position: absolute;
+  top: 17.5%;
+  left: 86%;
+  z-index: 1;
+  width: 2.2%;
+  height: 57.5%;
+  margin-left: -1.1%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--object-metal) 55%, var(--object-shell)),
+    var(--object-metal) 45%,
+    color-mix(in srgb, var(--object-metal) 55%, var(--object-shell))
+  );
+  filter: drop-shadow(0 6px 6px var(--object-shadow));
+  transform-origin: 50% 0;
+  rotate: var(--tt-arm-rest);
+  transition: rotate var(--motion-base) var(--ease-out);
+}
+.kit-tt[data-playing] .kit-tt-arm {
+  rotate: calc(
+    var(--tt-arm-out) + var(--tt-reach) * (var(--tt-arm-in) - var(--tt-arm-out))
+  );
+}
+.kit-tt-arm::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 640%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--object-metal) 45%, var(--object-shell)) 0 30%,
+    var(--object-platter) 34% 44%,
+    color-mix(in srgb, var(--object-metal) 30%, var(--object-shell)) 48% 100%
+  );
+  box-shadow: 0 4px 10px var(--object-shadow);
+  translate: -50% -50%;
+}
+.kit-tt-head {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 300%;
+  height: 15%;
+  border-radius: 2px;
+  background: linear-gradient(
+    var(--object-metal) 0 68%,
+    var(--object-shell) 68% 100%
+  );
+  translate: -50% -50%;
+  rotate: 20deg;
+}
+
+/* The drop: the record falls onto the platter, then the arm swings on. */
+[data-moment='play'] .kit-tt-record,
+.kit-tt[data-enter] .kit-tt-record {
+  animation: kit-tt-drop calc(2 * var(--motion-base)) var(--ease-out) both;
+}
+[data-moment='play'] .kit-tt[data-playing] .kit-tt-arm,
+.kit-tt[data-enter][data-playing] .kit-tt-arm {
+  animation: kit-tt-arm calc(var(--motion-moment) - 2 * var(--motion-base))
+    var(--ease-spring) calc(2 * var(--motion-base)) both;
+}
+
+@keyframes kit-tt-drop {
+  from {
+    opacity: 0;
+    translate: 0 -12%;
+    scale: 1.08;
+  }
+}
+@keyframes kit-tt-arm {
+  from {
+    rotate: var(--tt-arm-rest);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-tt[data-enter] .kit-tt-record,
+  .kit-tt[data-enter][data-playing] .kit-tt-arm {
+    animation: none;
+  }
+  .kit-tt-arm,
+  .kit-tt-groove {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .kit-tt[data-enter] .kit-tt-record,
+:root[data-reduce-motion] .kit-tt[data-enter][data-playing] .kit-tt-arm {
+  animation: none;
+}
+:root[data-reduce-motion] .kit-tt-arm,
+:root[data-reduce-motion] .kit-tt-groove {
+  transition: none;
+}

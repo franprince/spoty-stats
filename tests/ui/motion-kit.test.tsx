@@ -61,8 +61,8 @@ it('Odometer reads its value once and draws digits from their values', () => {
   );
 });
 
-it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', () => {
-  for (const file of ['flaps', 'odometer']) {
+it('staggered parts cap their stagger, so a moment ends within MOMENT_MS', () => {
+  for (const file of ['flaps', 'odometer', 'tape-spine', 'sleeve']) {
     const css = readFileSync(`src/components/motion/${file}.css`, 'utf8');
     const delays = [...css.matchAll(/animation-delay:([^;]+);/g)].map(
       (m) => m[1],
@@ -71,6 +71,21 @@ it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', ()
     for (const delay of delays)
       expect(delay).toMatch(/min\(var\(--i\) \* \d+ms, 800ms\)/);
   }
+});
+
+it('Odometer rolls a changed value in place only when asked', () => {
+  const { container, rerender } = render(<Odometer value="2016" roll />);
+  expect(container.firstElementChild).toHaveAttribute('data-roll');
+  const before = container.querySelectorAll('.kit-odo-digit')[3];
+  rerender(<Odometer value="2015" roll />);
+  const after = container.querySelectorAll('.kit-odo-digit')[3] as HTMLElement;
+  expect(after).toBe(before);
+  expect(after.style.getPropertyValue('--n')).toBe('5');
+  const { container: home } = render(<Odometer value="12" />);
+  expect(home.firstElementChild).not.toHaveAttribute('data-roll');
+  expect(readFileSync('src/components/motion/odometer.css', 'utf8')).toMatch(
+    /\.kit-odo\[data-roll\] \.kit-odo-digit::before \{\s*transition: transform var\(--motion-base\) var\(--ease-roll\);\s*\}/,
+  );
 });
 
 it('Flaps are decorative tiles, one per character', () => {
@@ -173,6 +188,32 @@ it('Vinyl carries its label, tier, progress and spin', () => {
   expect(plain.querySelector('.kit-vinyl-progress')).toBeNull();
   expect(plain.style.getPropertyValue('--vinyl-tier')).toBe('');
   expect(plain.style.getPropertyValue('--vinyl-size')).toBe('100%');
+});
+
+it('Vinyl turns its face, label and all, at its own speed', () => {
+  const { container } = render(
+    <Vinyl label="L" spin turn="1800ms" face={<svg data-testid="face" />} />,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  expect(root.style.getPropertyValue('--vinyl-turn')).toBe('1800ms');
+  const face = root.querySelector('.kit-vinyl-disc > .kit-vinyl-face')!;
+  expect(face.querySelector('[data-testid="face"]')).not.toBeNull();
+  expect(face.querySelector('.kit-vinyl-label')).toHaveTextContent('L');
+  const css = readFileSync('src/components/motion/vinyl.css', 'utf8');
+  expect(css).toMatch(/\.kit-vinyl \{[^}]*--vinyl-turn: 12s;/);
+  expect(css).toMatch(
+    /\.kit-vinyl\[data-spin\] \.kit-vinyl-face \{\s*animation: kit-vinyl-spin var\(--vinyl-turn\) linear infinite;/,
+  );
+  expect(css).not.toMatch(/\[data-spin\] \.kit-vinyl-label/);
+  // The label stays above the sheen while it turns: the z-index is on the turning layer.
+  expect(css).toMatch(/\.kit-vinyl-face \{[^}]*z-index: 1;/);
+  expect(css).not.toMatch(/\.kit-vinyl-label \{[^}]*z-index/);
+  const { container: still } = render(<Vinyl label="L" />);
+  expect(
+    (still.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--vinyl-turn',
+    ),
+  ).toBe('');
 });
 
 it('Vinyl holds room for a band without drawing one', () => {

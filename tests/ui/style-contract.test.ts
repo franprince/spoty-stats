@@ -15,6 +15,7 @@ const OWNED = () => [
   'src/components/home/deck.css',
   'src/components/home/home-names.css',
   'src/components/home/month-card.css',
+  'src/dev/kit-gallery/kit-gallery.css',
 ];
 
 /** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */
@@ -165,6 +166,16 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-flap-hinge: rgb(0 0 0 / 60%);',
     '--object-sheen: rgb(255 255 255 / 13%);',
     '--object-sheen-soft: rgb(255 255 255 / 9%);',
+    '--object-shell: #26232b;',
+    '--object-platter: #19171b;',
+    '--object-metal: #c9c3ba;',
+    '--object-shadow: rgb(0 0 0 / 55%);',
+    '--object-tape: #3d2a1f;',
+    '--object-tape-groove: #4c3527;',
+    '--object-paper: #f1ece2;',
+    '--object-paper-ink: #17151a;',
+    '--object-meter: #f7c178;',
+    '--object-meter-ink: #3a2414;',
     '--tier-bronze: #9a5a2a;',
     '--tier-silver: #66707c;',
     '--tier-gold: #8a6a00;',
@@ -183,6 +194,16 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-vinyl:',
     '--object-sheen:',
     '--object-flap-hinge:',
+    '--object-shell:',
+    '--object-platter:',
+    '--object-metal:',
+    '--object-shadow:',
+    '--object-tape:',
+    '--object-tape-groove:',
+    '--object-paper:',
+    '--object-paper-ink:',
+    '--object-meter:',
+    '--object-meter-ink:',
   ])
     expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
   expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
@@ -255,19 +276,31 @@ const PREFIX: Record<string, string> = {
   equalizer: 'kit-eq',
   flaps: 'kit-flap',
   odometer: 'kit-odo',
+  sleeve: 'kit-sleeve',
+  'tape-deck': 'kit-deck',
+  'tape-spine': 'kit-spine',
   'tier-pill': 'kit-pill',
+  turntable: 'kit-tt',
   vinyl: 'kit-vinyl',
   waveform: 'kit-wave',
 };
 it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
-  '%s names only its own kit classes',
+  '%s names only its own kit classes and keyframes',
   (path) => {
     const part = path.slice(path.lastIndexOf('/') + 1, -'.css'.length);
-    expect(PREFIX[part], `register ${part}'s prefix`).toBeDefined();
-    const foreign = [...read(path).matchAll(/\.(kit-[a-z0-9-]+)/g)]
+    const prefix = PREFIX[part];
+    expect(prefix, `register ${part}'s prefix`).toBeDefined();
+    const css = read(path);
+    const foreign = [...css.matchAll(/\.(kit-[a-z0-9-]+)/g)]
       .map((m) => m[1])
-      .filter((name) => !name.startsWith(PREFIX[part]));
+      .filter((name) => !name.startsWith(prefix));
     expect(foreign).toEqual([]);
+    // Keyframes share one global namespace: a part's are its prefix, or the
+    // prefix and a dash, so `kit-flip` can't pass for a flap's.
+    const keyframes = [...css.matchAll(/@keyframes\s+(kit-[a-z0-9-]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => name !== prefix && !name.startsWith(`${prefix}-`));
+    expect(keyframes).toEqual([]);
   },
 );
 

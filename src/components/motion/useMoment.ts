@@ -94,6 +94,10 @@ const fresh = (id: string, scope: MomentScope): Run => ({
  * nothing is marked seen, so turning motion back on while mounted plays the
  * moment, and marks it then. When storage throws, played moments are
  * remembered in memory for the rest of the page load.
+ *
+ * `root` must be the element that carries `data-moment`: a restart and a
+ * replay rewrite and flush that element, so a ref to anything else would
+ * leave the entrances where they were.
  */
 export function useMoment(
   id: string,
@@ -135,6 +139,8 @@ export function useMoment(
     const node = root.current;
     if (!node) return;
     node.setAttribute('data-moment', 'still');
+    // Load-bearing: reading layout flushes style while the root is 'still'.
+    // Without it the two writes coalesce into no change and nothing restarts.
     node.getBoundingClientRect();
     node.setAttribute('data-moment', 'play');
   }, [id, scope, shown, root]);

@@ -170,14 +170,16 @@ html
   :where(button, .button):not(.name-button):not(.text-button) {
   border-radius: var(--radius-pill);
 }
+/* The details dialog is portalled to <body> (R18); :is() keeps #root's
+   weight for both. */
 html
-  #root
+  :is(#root, body)
   :is(.main, .period-panel, .entity-dialog, .login)
   :is(input, select, textarea) {
   border-radius: var(--radius-pill);
   accent-color: var(--accent);
 }
-html #root :is(.main, .entity-dialog, .login) textarea {
+html :is(#root, body) :is(.main, .entity-dialog, .login) textarea {
   border-radius: 14px;
 }
 html

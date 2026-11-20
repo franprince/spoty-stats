@@ -86,10 +86,34 @@ function Scrubber() {
   );
 }
 
+// The busiest month, where a read-only wave's playhead rests.
+const PEAK = BARS.reduce((top, bar) => (bar.value > top.value ? bar : top));
+
+function ReadOnly() {
+  return (
+    <div className="kit-gallery-wide kit-gallery-span">
+      <Waveform
+        readOnly
+        look="mirrored"
+        bars={BARS}
+        bands={BANDS}
+        selected={PEAK.key}
+        tag={{ title: 'Most listens', text: PEAK.label.split(':')[0] }}
+        label={`Listens per month, Jan 2023 to Dec 2025. Most in ${PEAK.label.split(':')[0]}.`}
+      />
+    </div>
+  );
+}
+
 export function Section() {
   return (
-    <Tile title="Scrubber" moment="waveform-scrubber">
-      <Scrubber />
-    </Tile>
+    <>
+      <Tile title="Scrubber" moment="waveform-scrubber">
+        <Scrubber />
+      </Tile>
+      <Tile title="Read-only" moment="waveform-read-only">
+        <ReadOnly />
+      </Tile>
+    </>
   );
 }

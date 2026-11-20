@@ -1,0 +1,494 @@
+/* An artist's, song's or album's details as Home's Now playing deck at a
+   dialog's scale: the dialog is the page (--bg), the deck a lit tile
+   (--surface) washed in the entity's colour (--deck-color) with a blurred
+   copy of its picture, then the kept sections as tiles. Sized from the
+   dialog's own width (a container), so it reads the same opened from any
+   page. Text never sits on a picture. */
+html .entity-dialog.details-dialog {
+  width: min(1040px, calc(100% - 32px));
+  padding: 12px;
+  border: 0;
+  border-radius: var(--poster-radius-panel);
+  background: var(--bg);
+  container: details / inline-size;
+}
+
+/* The close button stays at hand while the dialog scrolls, over the deck's
+   corner. */
+.details-close-row {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+}
+html .details-dialog .dialog-close {
+  margin: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.details-deck {
+  --deck-wash: 34%;
+  --deck-art: 0.5;
+  --deck-glow: 1;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--poster-radius-panel);
+  background: var(--surface);
+  padding: 32px 32px 28px;
+}
+:root[data-theme='light'] .details-deck {
+  --deck-wash: 16%;
+  --deck-art: 0.2;
+  --deck-glow: 0;
+}
+/* Two washes of the colour: one behind the picture, one rising from the far
+   corner, as on Home. */
+.details-deck::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      55% 75% at 16% 26%,
+      color-mix(in srgb, var(--deck-color) var(--deck-wash), transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      45% 55% at 96% 108%,
+      color-mix(
+        in srgb,
+        var(--deck-color) calc(var(--deck-wash) * 0.6),
+        transparent
+      ),
+      transparent 70%
+    );
+}
+.details-deck-amb {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  overflow: hidden;
+}
+.details-deck-amb img {
+  position: absolute;
+  left: -8%;
+  top: -18%;
+  width: 62%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  filter: blur(80px) saturate(1.5);
+  opacity: var(--deck-art);
+}
+
+.details-deck-top {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 36px;
+  align-items: end;
+}
+/* The picture fills its column, square, glowing in the colour beneath. */
+html .details-art .artwork {
+  display: flex;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  flex-basis: auto;
+  border: 0;
+  border-radius: var(--radius-art);
+  box-shadow: 0 40px 80px -36px
+    color-mix(
+      in srgb,
+      var(--deck-color) calc(var(--deck-glow) * 70%),
+      transparent
+    );
+}
+html .details-art .frame {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-art);
+  box-shadow: 0 40px 80px -36px
+    color-mix(
+      in srgb,
+      var(--deck-color) calc(var(--deck-glow) * 70%),
+      transparent
+    );
+}
+html .details-art .artwork img {
+  object-fit: cover;
+}
+html .details-art .artwork-placeholder {
+  background: color-mix(in srgb, var(--deck-color) 30%, var(--surface-soft));
+  color: var(--text);
+}
+html .details-art .artwork-placeholder svg {
+  width: 30%;
+  height: 30%;
+}
+
+.details-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  /* Clear of the close button in the corner. */
+  padding: 0 40px 4px 0;
+}
+.entity-dialog .details-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.details-kicker strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.details-kicker .kit-eq {
+  --eq-a: var(--deck-color);
+  --eq-b: var(--deck-color);
+  flex: 0 0 18px;
+  height: 16px;
+}
+.entity-dialog .details-name {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(40px, 7.4cqi, 84px);
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+  font-variation-settings: 'opsz' 96;
+}
+.entity-dialog .details-name[data-cjk] {
+  letter-spacing: 0;
+  line-height: 1.02;
+}
+.entity-dialog .details-name[data-long] {
+  font-size: clamp(32px, 5.4cqi, 60px);
+}
+.entity-dialog .details-by {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* The share is the hero figure; the others sit beside it, smaller. */
+.details-figs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 36px;
+  margin: 0;
+}
+.details-figs > div {
+  display: flex;
+  flex-direction: column-reverse;
+  /* Figures level at the top, whatever their labels' length. */
+  justify-content: flex-end;
+  min-width: 0;
+}
+.details-figs dt {
+  margin-top: 6px;
+  max-width: 20ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.details-figs dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.details-share dd {
+  font-size: clamp(48px, 7.6cqi, 80px);
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+/* The certification: its record, ringed in its tier and turning, beside
+   the pill and the way to the next mark. */
+.details-cert {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.details-vinyl {
+  display: block;
+  flex: 0 0 auto;
+}
+.entity-dialog .details-cert-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.details-cert-words b {
+  color: var(--text);
+  font-weight: 600;
+}
+.details-cert-rule {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+/* The months across the bottom of the tile, then its clock and key. */
+.details-wave {
+  margin-top: 32px;
+  min-width: 0;
+}
+.details-wave-bars {
+  --wave-accent: var(--deck-color);
+}
+.details-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 40px;
+  margin-top: 18px;
+}
+.entity-dialog .details-clock p {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.entity-dialog .details-clock .details-clock-peak {
+  margin-left: auto;
+  max-width: 30ch;
+  text-align: right;
+  align-items: flex-end;
+}
+.details-clock-figure {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 3.4cqi, 36px);
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.details-clock-peak .details-clock-figure {
+  color: var(--deck-color);
+}
+:root[data-theme='light'] .details-clock-peak .details-clock-figure {
+  color: var(--text);
+}
+.entity-dialog .details-wave-key {
+  margin: 14px 0 0;
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* The kept sections, each a tile under the deck. */
+.details-tiles {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.details-tiles:empty {
+  display: none;
+}
+.details-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+html .details-tiles > section,
+html .details-lists > section {
+  min-width: 0;
+  margin: 0;
+  padding: 20px 24px;
+  border: 0;
+  border-radius: var(--poster-radius-card);
+  background: var(--surface);
+}
+.details-tiles h3,
+.details-lists h3 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* The eras it led, as spines in its colour with their catalogue numbers,
+   and the years it placed on this date. */
+.details-era-list,
+.details-day-list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.details-era-list li {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  min-width: 0;
+}
+.details-era-spine {
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  min-height: 52px;
+  border-radius: 4px;
+  background: var(--spine-color);
+  color: var(--on-accent);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  writing-mode: vertical-rl;
+  box-shadow: inset -4px 0 0
+    color-mix(in srgb, var(--object-vinyl) 22%, transparent);
+}
+.details-era-words {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.details-era-words strong {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.details-day-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.details-day-year {
+  min-width: 3.2ch;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A list shows its first ten until asked for the rest. */
+html .details-more {
+  margin-top: 12px;
+}
+
+/* The tile rises and the months unroll from the left when the dialog opens:
+   an answer to the open, not a page moment. */
+.details-deck-top {
+  animation: details-rise var(--motion-base) var(--ease-out) both;
+}
+.details-wave {
+  animation: details-unroll 900ms var(--ease-roll) 120ms backwards;
+}
+@keyframes details-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes details-unroll {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/* A narrow dialog: the picture above the words, as on a phone's deck. */
+@container details (max-width: 720px) {
+  .details-deck-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .details-art {
+    max-width: 420px;
+  }
+  .details-meta {
+    padding-right: 0;
+  }
+}
+@container details (max-width: 520px) {
+  .details-deck {
+    padding: 18px 16px 20px;
+  }
+  .details-figs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 20px;
+    /* Figures level at the top of their row, whatever their labels. */
+    align-items: start;
+  }
+  .details-share {
+    grid-column: 1 / -1;
+  }
+  .details-figs > :not(.details-share) dd {
+    font-size: 24px;
+  }
+  .details-clock {
+    gap: 14px 24px;
+  }
+  .entity-dialog .details-clock .details-clock-peak {
+    margin-left: 0;
+    text-align: left;
+    align-items: flex-start;
+  }
+  html .details-tiles > section,
+  html .details-lists > section {
+    padding: 16px;
+  }
+}
+@media (max-width: 600px) {
+  html .entity-dialog.details-dialog {
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .details-deck-top,
+  .details-wave {
+    animation: none;
+  }
+}
+:root[data-reduce-motion] .details-deck-top,
+:root[data-reduce-motion] .details-wave {
+  animation: none;
+}

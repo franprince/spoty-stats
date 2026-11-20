@@ -839,3 +839,61 @@ it('a live bar breathes, and the wave watches the screen only while one does', (
   );
   expect(io.observe).toHaveBeenCalledWith(wave());
 });
+
+it('a read-only wave is one described picture: no buttons, no tab stop, same marks', async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <p id="key">Counted listens per month.</p>
+      <Waveform
+        readOnly
+        look="mirrored"
+        bars={BARS}
+        bands={[{ start: 2, span: 2, color: 'blue', label: 'Number one' }]}
+        selected="c"
+        tag={{ title: 'Most listens', text: 'C' }}
+        label="Listens per month, A to D. Most in A."
+        describedBy="key"
+      />
+    </>,
+  );
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+  expect(screen.queryByRole('group')).not.toBeInTheDocument();
+  const picture = screen.getByRole('img', {
+    name: 'Listens per month, A to D. Most in A.',
+  });
+  expect(picture).toHaveAccessibleDescription('Counted listens per month.');
+  expect(wave()).toHaveClass('kit-wave', 'is-readonly', 'is-mirrored');
+  // Every bar is still drawn, sized and coloured; the gap is marked as one.
+  const drawn = [...picture.querySelectorAll('.kit-wave-bar')];
+  expect(drawn.map((bar) => bar.tagName)).toEqual([
+    'SPAN',
+    'SPAN',
+    'SPAN',
+    'SPAN',
+  ]);
+  expect(vars(drawn, '--h')).toEqual(['1', '0', '0.5', '0.2']);
+  expect(vars(drawn, '--bar-color')).toEqual(['red', '', 'blue', '']);
+  expect(drawn.map((bar) => bar.hasAttribute('data-gap'))).toEqual([
+    false,
+    true,
+    false,
+    false,
+  ]);
+  expect(drawn[2]).toHaveClass('is-hollow');
+  expect(drawn[3]).toHaveClass('is-faded');
+  // `selected` only places the playhead and its tag.
+  expect(wave().style.getPropertyValue('--at')).toBe('2');
+  expect(wave().querySelector('.kit-wave-playhead')).toBeInTheDocument();
+  expect(wave().querySelector('.kit-wave-tag')).toHaveTextContent(
+    'Most listens C',
+  );
+  // Ticks and bands still draw, out of the reading order.
+  expect(wave().querySelector('.kit-wave-ticks')).toHaveTextContent('20242025');
+  expect(wave().querySelector('.kit-wave-band')).toHaveTextContent(
+    'Number one',
+  );
+  // Nothing on it takes focus.
+  await user.tab();
+  expect(document.body).toHaveFocus();
+});

@@ -1,0 +1,778 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { EntityDetails } from '../../src/components/EntityDetails';
+import type {
+  CatalogKind,
+  EntityDetails as Detail,
+  EntityMonth,
+  Ranking,
+} from '../../src/shared/types';
+
+const ALL = 'timezone=UTC&range=all&content=music&minimum_ms=0';
+const RECENT = 'timezone=UTC&range=28d&content=music&minimum_ms=0';
+
+beforeEach(() => {
+  // jsdom has no top layer: open and close set the attribute.
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    },
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  for (const name of ['showModal', 'close'])
+    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+});
+
+const month = (
+  m: string,
+  events: number,
+  rank: number | null,
+): EntityMonth => ({
+  month: m,
+  events,
+  measured_ms: events * 60000,
+  rank,
+});
+const ranking = (n: number): Ranking => ({
+  key: `spotify:track:${String(n).padStart(22, '0')}`,
+  name: `Song ${n}`,
+  artist: 'Beta',
+  uri: null,
+  count: 100 - n,
+  measured_ms: 60000,
+  measured_events: 1,
+  first_observed: '2025-01-01',
+});
+const ARTIST: Detail = {
+  kind: 'artist',
+  key: 'beta',
+  name: 'Beta',
+  artist: 'Beta',
+  music_artist: true,
+  catalog: null,
+  events: 6200,
+  measured_ms: 6200 * 60000,
+  measured_events: 6100,
+  first: '2025-01-03T12:00:00Z',
+  last: '2026-02-20T12:00:00Z',
+  tracks: Array.from({ length: 14 }, (_, i) => ranking(i + 1)),
+  albums: [],
+  selection_events: 62000,
+  months: [
+    month('2025-01', 100, 3),
+    month('2025-02', 0, null),
+    month('2025-03', 900, 1),
+    month('2025-04', 700, 1),
+  ],
+};
+const item = (kind: CatalogKind, key: string, name: string): Ranking => ({
+  key,
+  name,
+  artist: 'Beta',
+  uri: null,
+  count: 1,
+  measured_ms: 0,
+  measured_events: 0,
+  first_observed: '',
+});
+
+const leader = (key: string, events: number) => ({
+  key,
+  name: key[0].toUpperCase() + key.slice(1),
+  events,
+  measured_ms: events * 60000,
+  share: 0.4,
+  time_share: 0.4,
+});
+/** Alpha leads January to May, Beta June to October, then Gamma. */
+const STORIES = {
+  from: '2025-01-03',
+  to: '2026-02-20',
+  months: Array.from({ length: 14 }, (_, k) => ({
+    month: new Date(Date.UTC(2025, k, 1)).toISOString().slice(0, 7),
+    events: 100,
+    measured_ms: 6000000,
+    leaders: [leader(k < 5 ? 'alpha' : k < 10 ? 'beta' : 'gamma', 40)],
+  })),
+  turning_points: [{ month: '2025-06' }, { month: '2025-11' }],
+  era_names: [{ month: '2025-11', name: 'Winter tapes', updated_at: '' }],
+  media: {},
+};
+const DAY = {
+  day: '2026-11-20',
+  today: true,
+  content: 'music',
+  first_day: '2015-09-06',
+  media: {},
+  years: [
+    {
+      year: 2025,
+      day: '2025-11-20',
+      events: 50,
+      measured_ms: 0,
+      measured_events: 0,
+      artists: [
+        {
+          key: 'alpha',
+          name: 'Alpha',
+          events: 20,
+          measured_ms: 0,
+          measured_events: 0,
+        },
+        {
+          key: 'beta',
+          name: 'Beta',
+          events: 12,
+          measured_ms: 0,
+          measured_events: 0,
+        },
+      ],
+      songs: [],
+    },
+    {
+      year: 2019,
+      day: '2019-11-20',
+      events: 70,
+      measured_ms: 0,
+      measured_events: 0,
+      artists: [
+        {
+          key: 'beta',
+          name: 'Beta',
+          events: 34,
+          measured_ms: 0,
+          measured_events: 0,
+        },
+      ],
+      songs: [],
+    },
+    {
+      year: 2018,
+      day: '2018-11-20',
+      events: 9,
+      measured_ms: 0,
+      measured_events: 0,
+      artists: [
+        {
+          key: 'gamma',
+          name: 'Gamma',
+          events: 9,
+          measured_ms: 0,
+          measured_events: 0,
+        },
+      ],
+      songs: [],
+    },
+  ],
+};
+
+type Routes = Partial<Record<string, unknown | Error>>;
+/** Answers each API path from `routes`; anything else is an unexpected request. */
+function serve(routes: Routes) {
+  const fetcher = vi.fn(async (input: string) => {
+    const path = input.split('?')[0];
+    const body = routes[path];
+    if (body === undefined || body instanceof Error)
+      return new Response(JSON.stringify({ error: 'Unavailable' }), {
+        status: 500,
+      });
+    return new Response(JSON.stringify(body));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  return fetcher;
+}
+function open({
+  kind = 'artist' as CatalogKind,
+  entity = item('artist', 'beta', 'Beta'),
+  query = ALL,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  wrap = (node: React.ReactNode) => node,
+} = {}) {
+  const close = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      {wrap(
+        <EntityDetails
+          kind={kind}
+          item={entity}
+          query={query}
+          timezone="UTC"
+          close={close}
+        />,
+      )}
+    </QueryClientProvider>,
+  );
+  return { close, client };
+}
+
+it('portals the dialog out of a playing, paused moment root (R18)', async () => {
+  serve({ '/api/entity': ARTIST });
+  open({
+    wrap: (node) => (
+      <div className="home" data-moment="play" data-paused="">
+        <div className="home-deck">{node}</div>
+      </div>
+    ),
+  });
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  expect(dialog.parentElement).toBe(document.body);
+  expect(dialog.closest('[data-moment], [data-paused], .home')).toBeNull();
+  expect(document.querySelector('.home')).not.toContainElement(dialog);
+});
+
+it('heads the dialog as a deck: kind, selection, name, share and figures', async () => {
+  const fetcher = serve({ '/api/entity': ARTIST });
+  open();
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  expect(
+    within(dialog).getByRole('heading', { level: 2, name: 'Beta' }),
+  ).toBeInTheDocument();
+  expect(await within(dialog).findByText('10.0%')).toBeInTheDocument();
+  expect(
+    within(dialog).getByText('of your 62,000 counted listens'),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText('6,200')).toBeInTheDocument();
+  expect(within(dialog).getByText('103')).toBeInTheDocument();
+  expect(
+    within(dialog).getByText('measured hours over 6,100 timed listens'),
+  ).toBeInTheDocument();
+  expect(dialog.querySelector('.details-kicker')).toHaveTextContent(
+    'Artist · All history',
+  );
+  // The entity is asked for first, within the selection.
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    `/api/entity?${ALL}&kind=artist&key=beta`,
+  );
+});
+
+it('draws its months as a read-only waveform with its peak and number-one runs', async () => {
+  serve({ '/api/entity': ARTIST });
+  open();
+  const wave = await screen.findByRole('img', {
+    name: 'Counted listens per month, January 2025 to April 2025. Most in March 2025: 900.',
+  });
+  expect(wave).toHaveAccessibleDescription(/Each bar is one month/);
+  expect(within(wave.parentElement!).queryAllByRole('button')).toHaveLength(0);
+  expect(wave.querySelectorAll('.kit-wave-bar')).toHaveLength(4);
+  expect(wave.querySelectorAll('[data-gap]')).toHaveLength(1);
+  const deck = wave.closest('.details-deck')!;
+  expect(deck.querySelector('.kit-wave-tag')).toHaveTextContent(
+    'Most listens Mar 2025 · 900',
+  );
+  expect(deck.querySelector('.kit-wave-band')).toHaveTextContent(
+    'Number one, 2 months',
+  );
+  expect(deck.querySelector('.details-clock-peak')).toHaveTextContent(
+    '#1chart peak among your artists, first in March 2025; 2 months at #1',
+  );
+  expect(screen.getByText('first recorded')).toBeInTheDocument();
+  expect(screen.getByText('last recorded')).toBeInTheDocument();
+});
+
+it('certifies within the selection, with the next mark over All history only (R16)', async () => {
+  serve({ '/api/entity': ARTIST });
+  open();
+  const cert = (
+    await screen.findByText('Certified silver at 5,000 counted listens')
+  ).closest('.details-cert')!;
+  expect(cert.querySelector('.kit-pill')).toHaveTextContent('5K');
+  expect(cert).toHaveTextContent('Silver');
+  expect(cert).toHaveTextContent('3,800 more to 10,000 counted listens');
+  expect(cert.querySelector('.kit-vinyl')).toHaveAttribute(
+    'data-tier',
+    'silver',
+  );
+  expect(cert.querySelector('.kit-vinyl-progress')).toBeInTheDocument();
+  cleanup();
+
+  serve({ '/api/entity': ARTIST });
+  open({ query: RECENT });
+  const recent = (
+    await screen.findByText('Certified silver at 5,000 counted listens')
+  ).closest('.details-cert')!;
+  expect(recent).not.toHaveTextContent(/more to/);
+  expect(recent.querySelector('.kit-vinyl-progress')).toBeNull();
+  expect(screen.getByText(/Last 28 days/)).toBeInTheDocument();
+});
+
+it('certifies songs at the song marks', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: 'spotify:track:' + 'b'.repeat(22),
+      name: 'Gold song',
+      music_track: true,
+      music_artist: undefined,
+      events: 300,
+    },
+  });
+  open({
+    kind: 'track',
+    entity: item('track', 'spotify:track:' + 'b'.repeat(22), 'Gold song'),
+  });
+  expect(
+    await screen.findByText('Certified bronze at 250 counted listens'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/200 more to 500 counted listens/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/A song is certified at 250, 500 and 1,000/),
+  ).toBeInTheDocument();
+  // A song leads no era: the shelf is never asked about.
+  expect(
+    screen.queryByText('Eras it led on the shelf'),
+  ).not.toBeInTheDocument();
+});
+
+it('lists the eras it led at once when the shelf is already loaded', async () => {
+  const fetcher = serve({
+    '/api/entity': ARTIST,
+    '/api/chapters': { chapters: [] },
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(['listening-stories', ALL], STORIES);
+  open({ client });
+  const eras = (
+    await screen.findByRole('heading', { name: 'Eras it led on the shelf' })
+  ).closest('section')!;
+  expect(
+    await within(eras).findByText('Beta led 1 record of the shelf’s 3.'),
+  ).toBeInTheDocument();
+  // An unnamed era, titled by this artist, leads with its months.
+  const [era] = within(eras).getAllByRole('listitem');
+  expect(era).toHaveTextContent('02June to October 2025EP · led 5 of 5 months');
+  expect(
+    fetcher.mock.calls.some(([url]) =>
+      url.startsWith('/api/listening-stories'),
+    ),
+  ).toBe(false);
+});
+
+it('asks before loading the shelf, and says so when the artist led none', async () => {
+  const user = userEvent.setup();
+  const fetcher = serve({
+    '/api/entity': { ...ARTIST, key: 'delta', name: 'Delta' },
+    '/api/listening-stories': STORIES,
+    '/api/chapters': { chapters: [] },
+  });
+  open({ entity: item('artist', 'delta', 'Delta') });
+  const find = await screen.findByRole('button', {
+    name: 'Find its eras on the shelf',
+  });
+  expect(
+    fetcher.mock.calls.some(([url]) =>
+      url.startsWith('/api/listening-stories'),
+    ),
+  ).toBe(false);
+  await user.click(find);
+  expect(
+    await screen.findByText('Delta led none of the shelf’s 3 records.'),
+  ).toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledWith(
+    `/api/listening-stories?${ALL}`,
+    expect.anything(),
+  );
+});
+
+it('says the eras could not load, never that there are none, and retries', async () => {
+  const user = userEvent.setup();
+  const routes: Routes = {
+    '/api/entity': ARTIST,
+    '/api/listening-stories': new Error('down'),
+    '/api/chapters': { chapters: [] },
+  };
+  serve(routes);
+  open();
+  await user.click(
+    await screen.findByRole('button', { name: 'Find its eras on the shelf' }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Couldn’t load the eras.',
+  );
+  expect(screen.queryByText(/led none/)).not.toBeInTheDocument();
+  routes['/api/listening-stories'] = STORIES;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(
+    await screen.findByText('Beta led 1 record of the shelf’s 3.'),
+  ).toBeInTheDocument();
+});
+
+it('shows the years it was in the top three on this date', async () => {
+  serve({ '/api/entity': ARTIST, '/api/on-this-day': DAY });
+  open();
+  const day = (
+    await screen.findByRole('heading', { name: 'On this day' })
+  ).closest('section')!;
+  expect(day).toHaveTextContent(
+    'On November 20 in past years, Beta was in your top three artists:',
+  );
+  expect(
+    within(day)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent),
+  ).toEqual(['2025number 2 · 12 listens', '2019number 1 · 34 listens']);
+});
+
+it('leaves on this day out when it never placed or the request fails, and still opens', async () => {
+  serve({
+    '/api/entity': { ...ARTIST, key: 'delta', name: 'Delta' },
+    '/api/on-this-day': DAY,
+  });
+  open({ entity: item('artist', 'delta', 'Delta') });
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'On this day' }),
+  ).not.toBeInTheDocument();
+  cleanup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'On this day' }),
+  ).not.toBeInTheDocument();
+});
+
+it('keeps the lists, notes and close, showing ten tracks until asked for all', async () => {
+  const user = userEvent.setup();
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      grouping: {
+        key: 'g',
+        name: 'Beta',
+        artist: 'Beta',
+        album: null,
+        members: [ranking(1), ranking(2)],
+      },
+    },
+  });
+  const { close } = open();
+  const tracks = (
+    await screen.findByRole('heading', { name: 'Tracks in this selection' })
+  ).closest('section')!;
+  expect(within(tracks).getAllByRole('listitem')).toHaveLength(10);
+  await user.click(
+    within(tracks).getByRole('button', { name: 'Show all 14 tracks' }),
+  );
+  expect(within(tracks).getAllByRole('listitem')).toHaveLength(14);
+  expect(
+    within(tracks).getByRole('button', { name: 'Show the first 10' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  expect(
+    screen.getByRole('heading', { name: 'Albums in your history' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('No album names recorded for this selection.'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/These statistics combine 2 Spotify IDs/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'Saved catalog data' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Exclude artist Beta' }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('names an unmatched song’s identity, and draws from older payloads without months', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: 'local:music:beta:song',
+      name: 'Song',
+      months: undefined,
+      selection_events: undefined,
+    },
+  });
+  open({
+    kind: 'track',
+    entity: item('track', 'local:music:beta:song', 'Song'),
+  });
+  expect(
+    await screen.findByText(/This history identity uses source names/),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('img', { name: /Counted listens per month/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('counted listens')).toBeInTheDocument();
+  expect(screen.queryByText(/^of your/)).not.toBeInTheDocument();
+  expect(screen.getByText('first recorded')).toBeInTheDocument();
+});
+
+it('draws no wave for fewer than three months, and initials without a picture', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      events: 197,
+      months: [month('2026-09', 197, 1)],
+      selection_events: 697,
+    },
+  });
+  open({ query: 'timezone=UTC&range=custom&from=2026-09-01&to=2026-09-30' });
+  expect(await screen.findByText('28.3%')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('img', { name: /Counted listens/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('first recorded')).toBeInTheDocument();
+  expect(screen.getByText(/chart peak among your artists/)).toBeInTheDocument();
+  // No saved picture: the deck shows the initials on the artist's colour.
+  // The record's label repeats it, hidden: the picture is read once.
+  const art = screen.getByRole('img', { name: 'No saved artwork for Beta' });
+  expect(art).toHaveTextContent('BE');
+  expect(document.querySelector('.details-art')).toContainElement(art);
+  expect(document.querySelector('.details-vinyl')).toHaveAttribute(
+    'aria-hidden',
+    'true',
+  );
+  expect(screen.getByText(/2026-09-01 – 2026-09-30/)).toBeInTheDocument();
+  expect(
+    screen.getByText('Not certified in this selection'),
+  ).toBeInTheDocument();
+});
+
+it('keeps the deck in place when Artist options moves it to a new key', async () => {
+  const user = userEvent.setup();
+  let release: (body: Detail) => void = () => {};
+  const candidate = {
+    kind: 'artist' as const,
+    id: 'c'.repeat(22),
+    name: 'Beta',
+    artist: 'Beta',
+    image: null,
+    album: null,
+    album_id: null,
+    genres: [],
+    release_date: null,
+    source: 'spotify-api' as const,
+    recovered_at: '2026-01-01T00:00:00Z',
+  };
+  const fetcher = vi.fn(async (input: string) => {
+    if (input.startsWith('/api/artists/profile'))
+      return new Response(JSON.stringify({ key: 'beta group' }));
+    if (input.includes('key=beta%20group'))
+      return new Promise<Response>((resolve) => {
+        release = (body) => resolve(new Response(JSON.stringify(body)));
+      });
+    if (input.startsWith('/api/entity'))
+      return new Response(
+        JSON.stringify({
+          ...ARTIST,
+          artist_config: {
+            key: 'beta',
+            name: 'Beta',
+            revision: 7,
+            group: null,
+            profile: null,
+            members: [
+              { key: 'beta', name: 'Beta', count: 6200, group_key: null },
+            ],
+            candidates: [candidate],
+          },
+        }),
+      );
+    return new Response('{}', { status: 500 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+  const wave = document.querySelector('.details-wave');
+  await user.click(screen.getByRole('button', { name: 'Use this profile' }));
+  await vi.waitFor(() =>
+    expect(
+      fetcher.mock.calls.some(([url]) => url.includes('key=beta%20group')),
+    ).toBe(true),
+  );
+  // While the new key loads, the last details stay: nothing empties, and
+  // the months are the same element, so their entrance does not play again.
+  expect(screen.getByText('6,200')).toBeInTheDocument();
+  expect(document.querySelector('.details-wave')).toBe(wave);
+  release({ ...ARTIST, key: 'beta group', name: 'Beta', events: 7000 });
+  expect(await screen.findByText('7,000')).toBeInTheDocument();
+  expect(document.querySelector('.details-wave')).toBe(wave);
+});
+
+it('details an album: its marks and its chart, with no eras and no date', async () => {
+  const fetcher = serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'album',
+      key: 'beta:first',
+      name: 'First',
+      music_artist: undefined,
+      events: 1200,
+    },
+  });
+  open({ kind: 'album', entity: item('album', 'beta:first', 'First') });
+  expect(
+    await screen.findByText('Certified bronze at 1,000 counted listens'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/An album is certified at 1,000, 5,000 and 10,000/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/chart peak among your albums/)).toBeInTheDocument();
+  expect(document.querySelector('.details-kicker')).toHaveTextContent(
+    'Album · All history',
+  );
+  expect(
+    screen.getByText('Beta', { selector: '.details-by' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText('Eras it led on the shelf'),
+  ).not.toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.some(([url]) => url.startsWith('/api/on-this-day')),
+  ).toBe(false);
+});
+
+it('fits CJK and long names, and a single listen is the whole selection', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      key: 'ueda',
+      name: '植田真梨恵',
+      events: 1,
+      selection_events: 1,
+      measured_events: 0,
+      months: [month('2025-01', 1, 1)],
+    },
+  });
+  open({ entity: item('artist', 'ueda', '植田真梨恵') });
+  const name = await screen.findByRole('heading', {
+    level: 2,
+    name: '植田真梨恵',
+  });
+  expect(name).toHaveAttribute('data-cjk');
+  expect(name).not.toHaveAttribute('data-long');
+  expect(await screen.findByText('100.0%')).toBeInTheDocument();
+  expect(screen.getByText('unknown')).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/NaN|Infinity/);
+  cleanup();
+  serve({
+    '/api/entity': { ...ARTIST, name: 'The Artist Formerly Known As Beta' },
+  });
+  open();
+  expect(
+    await screen.findByRole('heading', {
+      level: 2,
+      name: 'The Artist Formerly Known As Beta',
+    }),
+  ).toHaveAttribute('data-long');
+});
+
+it('presses the eras alone when the chapters fail', async () => {
+  const user = userEvent.setup();
+  serve({
+    '/api/entity': ARTIST,
+    '/api/listening-stories': STORIES,
+    '/api/chapters': new Error('down'),
+  });
+  open();
+  await user.click(
+    await screen.findByRole('button', { name: 'Find its eras on the shelf' }),
+  );
+  expect(
+    await screen.findByText('Beta led 1 record of the shelf’s 3.'),
+  ).toBeInTheDocument();
+});
+
+it('gives tied years on this day the same place', async () => {
+  const tied = {
+    ...DAY,
+    years: [
+      {
+        ...DAY.years[0],
+        artists: [
+          {
+            key: 'alpha',
+            name: 'Alpha',
+            events: 12,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+          {
+            key: 'beta',
+            name: 'Beta',
+            events: 12,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+        ],
+      },
+    ],
+  };
+  serve({ '/api/entity': ARTIST, '/api/on-this-day': tied });
+  open();
+  const day = (
+    await screen.findByRole('heading', { name: 'On this day' })
+  ).closest('section')!;
+  expect(within(day).getByRole('listitem')).toHaveTextContent(
+    '2025number 1 · 12 listens',
+  );
+});
+
+it('leads a named era with its name, and folds a long run of eras', async () => {
+  const user = userEvent.setup();
+  // Gamma leads the named era; then eight more of its own, one a month.
+  const months = [
+    ...STORIES.months,
+    ...Array.from({ length: 8 }, (_, k) => ({
+      month: new Date(Date.UTC(2026, 2 + k, 1)).toISOString().slice(0, 7),
+      events: 100,
+      measured_ms: 6000000,
+      leaders: [leader('gamma', 40)],
+    })),
+  ];
+  serve({
+    '/api/entity': { ...ARTIST, key: 'gamma', name: 'Gamma' },
+    '/api/listening-stories': {
+      ...STORIES,
+      months,
+      turning_points: [
+        ...STORIES.turning_points,
+        ...months.slice(14).map((m) => ({ month: m.month })),
+      ],
+    },
+    '/api/chapters': { chapters: [] },
+  });
+  open({ entity: item('artist', 'gamma', 'Gamma') });
+  await user.click(
+    await screen.findByRole('button', { name: 'Find its eras on the shelf' }),
+  );
+  expect(
+    await screen.findByText('Gamma led 9 records of the shelf’s 11.'),
+  ).toBeInTheDocument();
+  const eras = screen
+    .getByRole('heading', { name: 'Eras it led on the shelf' })
+    .closest('section')!;
+  const items = within(eras).getAllByRole('listitem');
+  expect(items).toHaveLength(6);
+  expect(items[0]).toHaveTextContent(
+    'Winter tapesEP · November 2025 to February 2026 · led 4 of 4 months',
+  );
+  await user.click(
+    within(eras).getByRole('button', { name: 'Show all 9 records' }),
+  );
+  expect(within(eras).getAllByRole('listitem')).toHaveLength(9);
+});

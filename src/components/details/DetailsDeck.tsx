@@ -1,0 +1,328 @@
+import { useId, useState, type CSSProperties } from 'react';
+import { hours, number } from '../../api';
+import type {
+  AlbumArtwork,
+  CatalogItem,
+  CatalogKind,
+  EntityDetails as Detail,
+  Ranking,
+} from '../../shared/types';
+import { Artwork, SpotifyLink } from '../Artwork';
+import { selectionLabel } from '../filters/selection-label';
+import { nameFit } from '../home/deck-copy';
+import { Frame } from '../home/Frame';
+import { monthName, shareText, shortMonthName } from '../home/format';
+import { pillText } from '../motion/certification';
+import { Equalizer } from '../motion/Equalizer';
+import { identityColor } from '../motion/identityColor';
+import { Odometer } from '../motion/Odometer';
+import { TierPill } from '../motion/TierPill';
+import { Vinyl } from '../motion/Vinyl';
+import { Waveform } from '../motion/Waveform';
+import { spotifySrcSet } from '../spotify-image';
+import {
+  busiestMonth,
+  certification,
+  chartPeak,
+  detailsIdentity,
+  monthBars,
+  numberOneRuns,
+  waveSummary,
+} from './deck-model';
+
+const KIND_NAME: Record<CatalogKind, string> = {
+  artist: 'Artist',
+  track: 'Song',
+  album: 'Album',
+};
+const KIND_PLURAL: Record<CatalogKind, string> = {
+  artist: 'artists',
+  track: 'songs',
+  album: 'albums',
+};
+const TIER_NAME = {
+  bronze: 'Bronze',
+  silver: 'Silver',
+  gold: 'Gold',
+  archive: 'Archive',
+} as const;
+
+/** Fewer months than this draw no wave: a bar or two is a block, not a
+ * shape, and the figures above already say it. */
+const WAVE_MONTHS = 3;
+
+/** Under ten hours keeps a decimal; past that, whole hours, as on Home. */
+const measuredHours = (ms: number) =>
+  ms < 36_000_000 ? hours(ms) : number(Math.round(ms / 3_600_000));
+const ordinal = (rank: number) => `#${number(rank)}`;
+
+/**
+ * The details' head as Home's Now playing deck: one tile lit in the entity's
+ * colour, its picture beside the name, the share and figures, its
+ * certification, then its own waveform of months across the bottom with the
+ * first and last listens and its chart peak. Before the details arrive it
+ * shows what the opener already knows: the picture and the name.
+ */
+export function DetailsDeck({
+  kind,
+  item,
+  data,
+  catalog,
+  albumArtwork,
+  query,
+  timezone,
+  allHistory,
+}: {
+  kind: CatalogKind;
+  item: Ranking;
+  data: Detail | undefined;
+  catalog: CatalogItem | null | undefined;
+  albumArtwork: AlbumArtwork | null | undefined;
+  query: string;
+  timezone: string;
+  allHistory: boolean;
+}) {
+  const keyId = useId();
+  const name = data?.name ?? item.name;
+  const artist = data?.artist ?? item.artist;
+  const identity = detailsIdentity(kind, {
+    key: data?.key ?? item.key,
+    artist,
+  });
+  const color = identityColor(identity);
+  const fit = nameFit(name);
+  const image =
+    catalog?.overrides?.image === null
+      ? null
+      : catalog?.image || albumArtwork?.image || null;
+  const months = data?.months ?? [];
+  const busiest = busiestMonth(months);
+  const peak = chartPeak(months);
+  const cert = data && certification(kind, data.events, allHistory);
+  const date = (s: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      timeZone: timezone,
+      dateStyle: 'medium',
+    }).format(new Date(s));
+  return (
+    <div
+      className="details-deck"
+      style={{ '--deck-color': color } as CSSProperties}
+    >
+      <div className="details-deck-amb" aria-hidden="true">
+        {image && <DeckGlow key={image} src={image} />}
+      </div>
+      <div className="details-deck-top">
+        <div className="details-art">
+          {image ? (
+            <Artwork
+              item={catalog}
+              fallbackImage={albumArtwork?.image}
+              name={name}
+              artist={kind === 'artist'}
+              large
+            />
+          ) : (
+            // No saved picture: the initials on its colour, as Home's deck.
+            <Frame image={null} name={name} identity={identity} width="320px" />
+          )}
+        </div>
+        <div className="details-meta">
+          <p className="details-kicker">
+            <Equalizer share={1} bars={4} /> <strong>{KIND_NAME[kind]}</strong>{' '}
+            · <span>{selectionLabel(query)}</span>
+          </p>
+          <h2
+            id="entity-title"
+            className="details-name"
+            data-cjk={fit.cjk ? '' : undefined}
+            data-long={fit.long ? '' : undefined}
+          >
+            {name}
+          </h2>
+          {kind !== 'artist' && (
+            <p className="details-by">
+              {artist}
+              {kind === 'track' && catalog?.album && (
+                <>
+                  {' '}
+                  · <span>{catalog.album}</span>
+                </>
+              )}
+            </p>
+          )}
+          {data && (
+            <dl className="details-figs">
+              {!!data.selection_events && (
+                <div className="details-share">
+                  <dt>
+                    of your {number(data.selection_events)} counted listens
+                  </dt>
+                  <dd>
+                    <Odometer
+                      value={shareText(data.events / data.selection_events)}
+                    />
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>counted listens</dt>
+                <dd>{number(data.events)}</dd>
+              </div>
+              <div>
+                <dt>
+                  measured hours
+                  {data.measured_events > 0 &&
+                    ` over ${number(data.measured_events)} timed listens`}
+                </dt>
+                <dd>
+                  {data.measured_events
+                    ? measuredHours(data.measured_ms)
+                    : 'unknown'}
+                </dd>
+              </div>
+            </dl>
+          )}
+          {data && cert && (
+            <div className="details-cert">
+              {/* The record repeats the picture: the words beside it are read. */}
+              <span className="details-vinyl" aria-hidden="true">
+                <Vinyl
+                  size="76px"
+                  tier={cert.tier ?? undefined}
+                  progress={cert.progress}
+                  spin={cert.tier !== null}
+                  turn="4800ms"
+                  label={
+                    <Frame
+                      image={image}
+                      name={name}
+                      identity={identity}
+                      width="40px"
+                    />
+                  }
+                />
+              </span>
+              <p className="details-cert-words">
+                {cert.tier && cert.mark !== null ? (
+                  <>
+                    <TierPill
+                      tier={cert.tier}
+                      text={pillText({ kind: cert.rule, threshold: cert.mark })}
+                      spoken={`Certified ${TIER_NAME[cert.tier].toLowerCase()} at ${number(cert.mark)} counted listens`}
+                    />{' '}
+                    <b aria-hidden="true">{TIER_NAME[cert.tier]}</b>
+                  </>
+                ) : (
+                  <b>
+                    {cert.next === null
+                      ? 'Not certified in this selection'
+                      : 'Not certified yet'}
+                  </b>
+                )}
+                {cert.next !== null && (
+                  <span className="details-cert-next">
+                    <span aria-hidden="true">
+                      {number(cert.next - data.events)} more to{' '}
+                      {pillText({ kind: cert.rule, threshold: cert.next })}
+                    </span>
+                    <span className="sr-only">
+                      {number(cert.next - data.events)} more to{' '}
+                      {number(cert.next)} counted listens
+                    </span>
+                  </span>
+                )}
+                <span className="details-cert-rule">
+                  {kind === 'track' ? 'A song' : `An ${kind}`} is certified at{' '}
+                  {kind === 'track'
+                    ? '250, 500 and 1,000'
+                    : '1,000, 5,000 and 10,000'}{' '}
+                  counted listens.
+                </span>
+              </p>
+            </div>
+          )}
+          <SpotifyLink
+            item={catalog}
+            uri={kind === 'track' ? item.uri : null}
+          />
+        </div>
+      </div>
+      {data && (
+        <div className="details-wave">
+          {months.length >= WAVE_MONTHS && (
+            <>
+              <h3 className="sr-only">Counted listens per month</h3>
+              <Waveform
+                readOnly
+                look="mirrored"
+                className="details-wave-bars"
+                bars={monthBars(months, color)}
+                bands={numberOneRuns(months, color)}
+                selected={busiest?.month ?? null}
+                tag={
+                  busiest
+                    ? {
+                        title: 'Most listens',
+                        text: `${shortMonthName(busiest.month)} · ${number(busiest.events)}`,
+                      }
+                    : undefined
+                }
+                label={waveSummary(months)}
+                describedBy={keyId}
+              />
+            </>
+          )}
+          <div className="details-clock">
+            <p>
+              <span className="details-clock-figure">{date(data.first)}</span>
+              <span>first recorded</span>
+            </p>
+            <p>
+              <span className="details-clock-figure">{date(data.last)}</span>
+              <span>last recorded</span>
+            </p>
+            {peak && (
+              <p className="details-clock-peak">
+                <span className="details-clock-figure">
+                  {ordinal(peak.rank)}
+                </span>
+                <span>
+                  chart peak among your {KIND_PLURAL[kind]}, first in{' '}
+                  {monthName(peak.first)}
+                  {peak.months > 1 &&
+                    `; ${number(peak.months)} months at ${ordinal(peak.rank)}`}
+                </span>
+              </p>
+            )}
+          </div>
+          {months.length >= WAVE_MONTHS && (
+            <p id={keyId} className="details-wave-key">
+              Each bar is one month, as tall as its counted listens; a gap had
+              none. A band runs under its months at number one among your{' '}
+              {KIND_PLURAL[kind]}.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The picture again, blurred into the tile's light; gone if it fails. */
+function DeckGlow({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      sizes="auto, 640px"
+      srcSet={spotifySrcSet(src)}
+      onError={() => setFailed(true)}
+    />
+  );
+}

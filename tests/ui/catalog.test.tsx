@@ -127,7 +127,9 @@ it('loads details with the current filters, shows cache provenance and unknown t
       />
     </QueryClientProvider>,
   );
-  expect(await screen.findByText('Unknown')).toBeInTheDocument();
+  // No listen has a measured duration: the deck says its hours are unknown.
+  expect(await screen.findByText('unknown')).toBeInTheDocument();
+  expect(screen.getByText('measured hours')).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Artist' })).toBeInTheDocument();
   expect(screen.getByText('rock')).toBeInTheDocument();
   expect(

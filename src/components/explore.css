@@ -522,99 +522,6 @@
   font-size: 13px;
 }
 
-.explore-coverage > label {
-  max-width: 170px;
-}
-.explore-coverage-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 22px;
-  padding: 15px;
-  border-radius: 14px;
-  background: var(--surface-soft);
-  font-size: 13px;
-}
-.explore-coverage-summary > span {
-  color: var(--muted);
-}
-.explore-coverage-summary strong {
-  color: var(--text);
-}
-.explore-coverage-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 13px;
-}
-.explore-coverage-legend i {
-  width: 13px;
-  height: 13px;
-  border-radius: 3px;
-}
-.explore-coverage-legend i.level-1,
-.coverage-days .level-1 {
-  background: color-mix(in srgb, var(--accent) 23%, var(--surface));
-}
-.explore-coverage-legend i.level-2,
-.coverage-days .level-2 {
-  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
-}
-.explore-coverage-legend i.level-3,
-.coverage-days .level-3 {
-  background: color-mix(in srgb, var(--accent) 68%, var(--surface));
-}
-.explore-coverage-legend i.level-4,
-.coverage-days .level-4 {
-  background: var(--accent);
-}
-.coverage-months {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.coverage-month {
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-}
-.coverage-month h3 {
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-.coverage-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 3px;
-}
-.coverage-days button {
-  min-width: 0;
-  min-height: 27px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--surface-soft);
-  font-size: 13px;
-  font-weight: 500;
-}
-.coverage-days button.recorded {
-  color: var(--hero-ink);
-  font-weight: 700;
-}
-.coverage-days button.level-4 {
-  color: var(--surface);
-}
-.coverage-days button:hover {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.coverage-days button[aria-pressed='true'] {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .coverage-selection {
   display: flex;
   flex-wrap: wrap;
@@ -884,9 +791,6 @@
   }
 }
 @media (max-width: 800px) {
-  .coverage-months {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .explore-relationship {
     grid-template-columns: 100px 1fr;
   }
@@ -906,7 +810,6 @@
   .explore-periods,
   .explore-leader-grid,
   .explore-rediscovery-grid,
-  .coverage-months,
   .context-grid,
   .explore-journey-controls {
     grid-template-columns: 1fr;

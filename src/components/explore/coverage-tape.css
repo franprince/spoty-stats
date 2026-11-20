@@ -1,3 +1,660 @@
 /* Your data › Coverage: the archive as a tape. A deck holds the loaded year,
    a tower holds one tape per year, and the loaded year's months are tapes
-   whose blank stretches are the days with no records. */
+   whose blank stretches are the days with no records.
+
+   Buttons inside .main get a pill and a surface from poster-ui.css (0,2,1)
+   and index.css, so this page's buttons are reset with `html` and three
+   names (0,2,2 or more). */
+.explore-coverage {
+  /* A day's colour by its records, shared by the legend, the days and the
+     year strips. */
+  --cov-level-1: color-mix(in srgb, var(--accent) 23%, var(--surface));
+  --cov-level-2: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  --cov-level-3: color-mix(in srgb, var(--accent) 68%, var(--surface));
+  --cov-level-4: var(--accent);
+  --cov-blank: color-mix(in srgb, var(--muted) 80%, transparent);
+}
+/* The section is the moment's root, and a root never animates: the tapes
+   sliding in are the entrance. */
+.explore-panel.explore-coverage {
+  animation: none;
+}
+.explore-coverage .cov-head {
+  flex-wrap: wrap;
+  align-items: start;
+}
+.explore-coverage .cov-head > div {
+  flex: 1 1 auto;
+}
+.explore-coverage .cov-replay {
+  align-self: flex-start;
+}
+
+/* The machine: the deck on the left, sticky on a wide screen, and the tower
+   of tapes on the right; one column below that, the deck first. */
+.cov-machine {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+}
+@media (min-width: 1000px) {
+  .cov-machine {
+    grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+    align-items: start;
+    gap: 36px;
+  }
+  .cov-deck-col {
+    position: sticky;
+    top: 16px;
+  }
+}
+/* The picked day is said once: under the sticky deck where the window is
+   tall enough to show it there (its line ends about 810px down the stuck
+   column), else under the day's month, near the days. */
+@media (width >= 1000px) and (height >= 840px) {
+  .cov-months .cov-selection-near {
+    display: none;
+  }
+}
+@media (width < 1000px), (height < 840px) {
+  .cov-deck-col .coverage-selection {
+    display: none;
+  }
+  .cov-months .cov-selection-near {
+    margin-top: 6px;
+  }
+}
+.cov-deck-col,
+.cov-tower-col {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The deck: the kit's cassette deck with the page's plate in its header and
+   the transport in its controls row, on the deck's own dark shell in both
+   themes, so its inks come from the object tokens. */
+.cov-deck {
+  --cov-ink: var(--object-flap-ink);
+  --cov-muted: color-mix(
+    in srgb,
+    var(--object-flap-ink) 66%,
+    var(--object-shell)
+  );
+  scroll-margin-top: 16px;
+}
+.cov-plate-name {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-stretch: 75%;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.cov-plate-model {
+  color: var(--cov-muted);
+  font-size: 13px;
+}
+/* The label's picture: the year's twelve months, by the share of their days
+   on the tape that have records, on the label's own paper. */
+.cov-deck .cov-photo {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0.8cqw;
+  padding: 1.6cqw;
+  background: var(--object-paper);
+}
+.cov-photo > span {
+  border-radius: 0.6cqw;
+  background: color-mix(
+    in srgb,
+    var(--object-paper-ink) 7%,
+    var(--object-paper)
+  );
+}
+.cov-photo > [data-state='blank'] {
+  border: 1.5px dashed
+    color-mix(in srgb, var(--object-paper-ink) 45%, var(--object-paper));
+  background: transparent;
+}
+.cov-photo > [data-state='1'] {
+  background: color-mix(in srgb, var(--accent) 30%, var(--object-paper));
+}
+.cov-photo > [data-state='2'] {
+  background: color-mix(in srgb, var(--accent) 52%, var(--object-paper));
+}
+.cov-photo > [data-state='3'] {
+  background: color-mix(in srgb, var(--accent) 76%, var(--object-paper));
+}
+.cov-photo > [data-state='4'] {
+  background: var(--accent);
+}
+.cov-meter-read {
+  display: grid;
+  flex: 0 0 auto;
+  color: var(--cov-muted);
+  font-size: 13px;
+  line-height: 1.2;
+}
+.cov-meter-read b {
+  color: var(--cov-ink);
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Transport keys: Earlier and Later, dark raised keys that press down. */
+.cov-keys {
+  display: grid;
+  flex: 1 1 200px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+html .explore-coverage button.cov-key {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  margin-bottom: 5px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: linear-gradient(
+    color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
+    color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
+  );
+  color: var(--cov-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.15;
+  box-shadow:
+    0 5px 0 var(--object-vinyl),
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 22%, transparent);
+  cursor: pointer;
+  transition:
+    translate var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out);
+}
+html .explore-coverage button.cov-key:hover:not(:disabled) {
+  background: linear-gradient(
+    color-mix(in srgb, var(--object-shell) 70%, var(--object-metal)),
+    color-mix(in srgb, var(--object-shell) 86%, var(--object-metal))
+  );
+}
+html .explore-coverage button.cov-key:active:not(:disabled) {
+  translate: 0 4px;
+  box-shadow:
+    0 1px 0 var(--object-vinyl),
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
+}
+html .explore-coverage button.cov-key:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+html .explore-coverage button.cov-key:focus-visible {
+  outline: 2px solid var(--cov-ink);
+  outline-offset: 3px;
+}
+
+/* Scrub: wind straight to a year. Dots under the track mark the years with
+   records (filled) and the blank ones (rings), oldest on the left. */
+.cov-scrub {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 6px;
+}
+.explore-coverage .cov-scrub label {
+  display: block;
+  color: var(--cov-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+html .explore-coverage .cov-scrub input {
+  width: 100%;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+.cov-scrub input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--object-vinyl);
+  box-shadow: inset 0 1px 3px var(--object-shadow);
+}
+.cov-scrub input::-webkit-slider-thumb {
+  width: 22px;
+  height: 30px;
+  margin-top: -11px;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(
+    var(--object-paper),
+    color-mix(in srgb, var(--object-paper) 80%, var(--object-metal))
+  );
+  box-shadow: 0 2px 4px var(--object-shadow);
+  appearance: none;
+}
+.cov-scrub input::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--object-vinyl);
+}
+.cov-scrub input::-moz-range-thumb {
+  width: 22px;
+  height: 30px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--object-paper);
+}
+html .explore-coverage .cov-scrub input:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+html .explore-coverage .cov-scrub input:focus-visible {
+  outline: 2px solid var(--cov-ink);
+  outline-offset: 2px;
+}
+.cov-scrub-dots {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 11px;
+}
+.cov-scrub-dots > span {
+  position: relative;
+  width: 0;
+  height: 9px;
+}
+.cov-scrub-dots > span::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cov-muted);
+}
+.cov-scrub-dots > span[data-blank]::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--cov-muted);
+}
+.cov-scrub-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--cov-muted);
+  font-size: 13px;
+}
+
+/* Under the deck: the year in figures with the legend, the picked day, and
+   the sources on the tape. */
+.cov-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 14px 16px;
+  border-radius: var(--poster-radius-card);
+  background: var(--surface-soft);
+  font-size: 13px;
+}
+.cov-summary > span {
+  color: var(--muted);
+}
+.cov-summary strong {
+  color: var(--text);
+}
+.cov-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cov-legend-keys {
+  gap: 4px 12px;
+}
+.cov-legend i {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+}
+.cov-legend i.level-1 {
+  background: var(--cov-level-1);
+}
+.cov-legend i.level-2 {
+  background: var(--cov-level-2);
+}
+.cov-legend i.level-3 {
+  background: var(--cov-level-3);
+}
+.cov-legend i.level-4 {
+  background: var(--cov-level-4);
+}
+.cov-legend-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cov-legend i[data-gap] {
+  border: 1.5px dashed var(--cov-blank);
+}
+.cov-legend i[data-off] {
+  border: 1px solid var(--line);
+}
+.cov-sources {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--poster-radius-card);
+  background: var(--surface-soft);
+}
+.explore-coverage .cov-sources h3 {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.cov-sources ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cov-sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cov-source-name {
+  color: var(--text);
+  font-weight: 650;
+}
+.cov-source-count {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cov-source-span {
+  margin-left: auto;
+}
+.explore-coverage .cov-sources-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The tower: one tape per year, newest on top. The tape is the button: no
+   chrome of its own. The start padding leaves room for the tape in the
+   deck, which the kit pulls out 8px. */
+.explore-coverage .cov-tower-sum {
+  color: var(--muted);
+  font-size: 14px;
+}
+.cov-tower-sum strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.cov-tower,
+.cov-months {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cov-tower {
+  padding-left: 8px;
+}
+.cov-tower > li,
+.cov-months > li {
+  min-width: 0;
+}
+html .explore-coverage .cov-tower button.cov-year {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+html .explore-coverage .cov-tower button.cov-year:hover {
+  background: none;
+}
+/* A hover wash laid over the tape, which keeps its own look. */
+.cov-tower .cov-year::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.cov-tower .cov-year:hover::after {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+html .explore-coverage .cov-tower button.cov-year:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+/* A year's months as a strip of twelve cells, by the share of their days on
+   the tape that have records; drawn only, the words follow it. */
+.cov-strip {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  max-width: 300px;
+  height: 12px;
+  margin: 2px 0 6px;
+}
+.cov-strip > span {
+  border-radius: 2px;
+}
+.cov-strip > [data-state='off'] {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cov-strip > [data-state='blank'] {
+  border: 1.5px dashed var(--cov-blank);
+}
+.cov-strip > [data-state='1'] {
+  background: var(--cov-level-1);
+}
+.cov-strip > [data-state='2'] {
+  background: var(--cov-level-2);
+}
+.cov-strip > [data-state='3'] {
+  background: var(--cov-level-3);
+}
+.cov-strip > [data-state='4'] {
+  background: var(--cov-level-4);
+}
+.cov-words {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.cov-count {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.cov-count b {
+  display: block;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+.cov-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cov-tag svg {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+}
+
+/* The loaded year, month by month: each month a tape of day buttons. */
+.cov-loaded {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 14px;
+}
+.explore-coverage .cov-loaded h3 {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.cov-months {
+  container: cov-months / inline-size;
+}
+/* Every month's count takes the same room, so every month's days get the
+   same width and the same columns. Where a month's tape is too narrow for
+   the count beside its days, the count takes a line of its own, so the days
+   keep the width. */
+.cov-months .cov-count {
+  min-width: 72px;
+  text-align: end;
+}
+@container cov-months (max-width: 599px) {
+  .cov-months .cov-count {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 6px;
+    min-width: calc(100cqw - 40px);
+  }
+  .cov-months .cov-count b {
+    display: inline;
+    font-size: 18px;
+  }
+}
+
+/* The day strip: a size container, so its columns follow its own width and
+   every day stays at least 24px square: 31 to a row, then 16, 11, 8 and 7
+   (24px a column and 1.5px between). */
+.cov-days {
+  display: block;
+  container-type: inline-size;
+  width: 100%;
+  margin: 4px 0 8px;
+}
+.cov-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px 1.5px;
+}
+@container (min-width: 203px) {
+  .cov-days-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+@container (min-width: 279px) {
+  .cov-days-grid {
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+  }
+}
+@container (min-width: 407px) {
+  .cov-days-grid {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+  }
+}
+@container (min-width: 789px) {
+  .cov-days-grid {
+    grid-template-columns: repeat(31, minmax(0, 1fr));
+  }
+}
+html .explore-coverage .cov-days button {
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background var(--motion-quick) var(--ease-out),
+    outline-color var(--motion-quick) var(--ease-out);
+}
+html .explore-coverage .cov-days button.recorded {
+  color: var(--hero-ink);
+  font-weight: 700;
+}
+html .explore-coverage .cov-days button.level-1 {
+  background: var(--cov-level-1);
+}
+html .explore-coverage .cov-days button.level-2 {
+  background: var(--cov-level-2);
+}
+html .explore-coverage .cov-days button.level-3 {
+  background: var(--cov-level-3);
+}
+html .explore-coverage .cov-days button.level-4 {
+  background: var(--cov-level-4);
+  color: var(--surface);
+}
+/* A blank day on the tape is dashed; a day off the tape is faint. */
+html .explore-coverage .cov-days button[data-gap] {
+  border: 1.5px dashed var(--cov-blank);
+  background: transparent;
+  color: var(--muted);
+}
+html .explore-coverage .cov-days button[data-off] {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+html .explore-coverage .cov-days button:hover,
+html .explore-coverage .cov-days button[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html .explore-coverage button.cov-key,
+  html .explore-coverage .cov-days button {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .explore-coverage button.cov-key,
+:root[data-reduce-motion] .explore-coverage .cov-days button {
+  transition: none;
+}

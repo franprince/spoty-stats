@@ -205,7 +205,11 @@ it('flips the board again for each week picked', async () => {
   act(() => vi.advanceTimersByTime(MOMENT_MS));
   expect(root).toHaveAttribute('data-moment', 'still');
   await user.click(screen.getByRole('button', { name: 'Earlier week' }));
-  expect(root).toHaveAttribute('data-moment', 'play');
+  // Picking a week flips the new title in on its own; the moment stays put.
+  expect(root).toHaveAttribute('data-moment', 'still');
+  const flaps = [...root.querySelectorAll('.kit-flaps')];
+  expect(flaps.length).toBeGreaterThan(0);
+  for (const row of flaps) expect(row).toHaveAttribute('data-enter');
   // Only the board is the moment: the poster card sits outside it.
   expect(root.querySelector('svg[role="img"]')).toBeNull();
   expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();

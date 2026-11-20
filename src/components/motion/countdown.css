@@ -78,6 +78,7 @@
   rotate: -16deg;
   opacity: 0.9;
   animation: kit-countdown-sweep-l 7s ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
 }
 .kit-countdown-beam.is-right {
   left: 30%;
@@ -96,20 +97,24 @@
 }
 .kit-countdown[data-phase='roll'] .kit-countdown-beam {
   animation: kit-countdown-roll-l 420ms ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
 }
 .kit-countdown[data-phase='roll'] .kit-countdown-beam.is-right {
   animation: kit-countdown-roll-r 380ms ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
 }
 /* Number one's flare: the beams straighten and widen, then settle. */
 .kit-countdown[data-live][data-phase='one'] .kit-countdown-beam {
   animation:
     kit-countdown-flare 1600ms var(--ease-out) both,
     kit-countdown-sweep-l 7s ease-in-out 1600ms infinite alternate;
+  animation-play-state: running, var(--kit-loop, running);
 }
 .kit-countdown[data-live][data-phase='one'] .kit-countdown-beam.is-right {
   animation:
     kit-countdown-flare 1600ms var(--ease-out) both,
     kit-countdown-sweep-r 8s ease-in-out 1600ms infinite alternate;
+  animation-play-state: running, var(--kit-loop, running);
 }
 
 /* The podium and the callout side by side; stacked on a narrower stage.
@@ -165,6 +170,7 @@
 .kit-countdown[data-phase='roll'] .kit-countdown-digits {
   filter: blur(3px);
   animation: kit-countdown-spin 160ms linear infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 
 /* The sleeve's slot leaves room for number one's record. */
@@ -182,6 +188,7 @@
 }
 .kit-countdown-shake {
   animation: kit-countdown-shake 90ms linear infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 .kit-countdown-drop[data-drop] {
   animation: kit-countdown-drop 900ms var(--ease-out) both;
@@ -262,6 +269,10 @@
 .kit-countdown-tracks > span {
   border-radius: 6px 6px 2px 2px;
   background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.kit-countdown-eq {
+  display: block;
+  height: 100%;
 }
 .kit-countdown-cover {
   position: absolute;

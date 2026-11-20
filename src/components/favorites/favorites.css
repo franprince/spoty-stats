@@ -140,6 +140,7 @@
 /* The drum roll: the kicker pulses and three dots bounce for the name. */
 .top-countdown [data-phase='roll'] .countdown-kicker {
   animation: countdown-pulse 500ms ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
 }
 .countdown-dots {
   display: inline-flex;
@@ -151,6 +152,7 @@
   border-radius: 50%;
   background: var(--countdown-a);
   animation: countdown-dot 600ms ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
 }
 .countdown-dots i:nth-child(2) {
   animation-delay: 150ms;

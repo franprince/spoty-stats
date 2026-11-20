@@ -26,10 +26,6 @@
 .repeat-deck figcaption strong {
   color: var(--text);
 }
-/* The reels' pace, set per song by the page. */
-.repeat-deck .kit-deck[data-reels='play'] .kit-deck-hub {
-  animation-duration: var(--repeat-turn, 2400ms);
-}
 .repeat-rack {
   display: grid;
   gap: 8px;

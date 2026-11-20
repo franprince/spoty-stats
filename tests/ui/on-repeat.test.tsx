@@ -135,7 +135,12 @@ it('turns a more-played tape faster', async () => {
   const user = userEvent.setup();
   render(<OnRepeat report={{ ...report, tracks: songs(10) }} />);
   const turn = () =>
-    parseInt(deck().style.getPropertyValue('--repeat-turn'), 10);
+    parseInt(
+      deck()
+        .querySelector<HTMLElement>('.kit-deck')!
+        .style.getPropertyValue('--deck-turn'),
+      10,
+    );
   expect(turn()).toBe(800);
   const tapes = within(
     screen.getByRole('list', { name: 'Songs on repeat' }),

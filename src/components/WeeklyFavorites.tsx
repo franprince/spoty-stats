@@ -152,6 +152,9 @@ function WeeksAtNumberOne({
   // The page's one moment is the board alone: the poster card sits beside it.
   const moment = useMoment('favorites-weekly', flap);
   const [picked, setPicked] = useState(0);
+  // Once a week is picked, the board flips each new title in (Flaps enter);
+  // the moment plays only on the first arrival.
+  const [stepped, setStepped] = useState(false);
   const total = weeks.length;
   // `weeks` is newest first, so index 0 is the latest week.
   const index = Math.min(picked, total - 1);
@@ -171,8 +174,7 @@ function WeeksAtNumberOne({
   const pick = (next: number) => {
     if (next === index || next < 0 || next >= total) return;
     setPicked(next);
-    // The flaps flip in under the moment, so each new week replays it.
-    if (moment.canReplay) moment.replay();
+    setStepped(true);
   };
   return (
     <section className="weeks" aria-labelledby={`${id}-heading`}>
@@ -200,7 +202,7 @@ function WeeksAtNumberOne({
           </div>
           <div className="weeks-board" aria-hidden="true">
             {flapWords(week.title).map((word, i) => (
-              <Flaps key={i} text={word} />
+              <Flaps key={`${week.week}:${i}`} text={word} enter={stepped} />
             ))}
           </div>
           <p className="weeks-flap-artist" aria-hidden="true">

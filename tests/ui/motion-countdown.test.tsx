@@ -162,6 +162,15 @@ it('shows the entry on the podium, and reveals the rack from the bottom', () => 
     true,
   ]);
   expect(cols[2]).toHaveAttribute('data-current');
+  // The bars run from the last entry: two are lit, the newest the head.
+  const bars = [...root.querySelectorAll('.kit-eq > span')];
+  expect(bars.map((bar) => bar.className)).toEqual([
+    'is-lit',
+    'is-lit is-head',
+    '',
+    '',
+  ]);
+  expect(root.querySelector('.kit-countdown-eq')).toHaveAttribute('dir', 'rtl');
   // Readers get the head, the callout and the controls; the stage is shown.
   expect(root).toHaveTextContent('Head');
   expect(root).toHaveTextContent('Callout');
@@ -182,9 +191,10 @@ it('shakes a blank sleeve in the roll, then drops number one with its record out
     'data-drop',
   );
   expect(slot().querySelector('.kit-countdown-burst')).not.toBeNull();
+  // The record waits in the sleeve, then slides out.
   expect(slot().querySelector('.kit-sleeve')).toHaveAttribute(
     'data-record',
-    'peek',
+    'in',
   );
   act(() => vi.advanceTimersByTime(PULL_MS));
   expect(slot().querySelector('.kit-sleeve')).toHaveAttribute(

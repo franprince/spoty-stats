@@ -1,10 +1,4 @@
-import {
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import type { DashboardReport, Ranking } from '../shared/types';
 import { number } from '../api';
@@ -176,14 +170,7 @@ function RepeatTapes({
       </div>
       {song ? (
         <div className="repeat-tapes-layout">
-          <figure
-            className="repeat-deck"
-            style={
-              {
-                '--repeat-turn': `${reelTurn(song.count, top)}ms`,
-              } as CSSProperties
-            }
-          >
+          <figure className="repeat-deck">
             <TapeDeck
               title={song.name}
               subtitle={song.artist || 'Unknown artist'}
@@ -198,6 +185,7 @@ function RepeatTapes({
               color={color(song)}
               counter={number(song.count)}
               reels="play"
+              turn={`${reelTurn(song.count, top)}ms`}
               level={song.count / top}
             />
             <figcaption>
@@ -222,9 +210,9 @@ function RepeatTapes({
                     color={color(item)}
                     current={index === at}
                     index={index}
-                  >
-                    {listens(item.count)}
-                  </TapeSpine>
+                    side={listens(item.count)}
+                    level={item.count / top}
+                  />
                 </button>
               </li>
             ))}

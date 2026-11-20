@@ -61,7 +61,8 @@ export function Countdown({
   const at = phase === 'count' ? Math.min(state.at, length - 1) : 0;
   // Entries from `lit` on are revealed: the podium's and the ones before it.
   const lit = phase === 'count' ? at : phase === 'roll' ? 1 : 0;
-  // Number one's record slides out a beat after it drops in.
+  // Number one's record waits in its sleeve, then slides out a beat after it
+  // drops in.
   const [pulled, setPulled] = useState(reveal);
   useEffect(() => {
     if (pulled === reveal) return;
@@ -102,7 +103,7 @@ export function Countdown({
                 key={`${run}:${at}`}
                 art={shown.art}
                 enter={playing}
-                size="calc(100% * 2 / 3)"
+                size="var(--countdown-case)"
               />
             ) : phase === 'roll' ? (
               <span className="kit-countdown-shake">
@@ -110,7 +111,7 @@ export function Countdown({
                   key={`${run}:roll`}
                   art={<span className="kit-countdown-blank">?</span>}
                   enter
-                  size="calc(100% * 2 / 3)"
+                  size="var(--countdown-case)"
                 />
               </span>
             ) : (
@@ -121,9 +122,9 @@ export function Countdown({
               >
                 <Sleeve
                   art={entries[0].art}
-                  record={pulled === reveal ? 'out' : 'peek'}
+                  record={pulled === reveal ? 'out' : 'in'}
                   label={entries[0].art}
-                  size="100%"
+                  size="var(--countdown-case)"
                 />
               </span>
             )}
@@ -144,7 +145,15 @@ export function Countdown({
               <span key={entry.key} />
             ))}
           </span>
-          <Equalizer values={entries.map((entry) => entry.value)} />
+          {/* The bars run from the last entry, lit as they are revealed,
+              and are laid out right to left, so number one stands at the
+              left as in the chart. */}
+          <span className="kit-countdown-eq" dir="rtl">
+            <Equalizer
+              values={entries.map((entry) => entry.value).reverse()}
+              lit={phase === 'one' ? undefined : length - lit}
+            />
+          </span>
           <span className="kit-countdown-cover" />
         </span>
         <span className="kit-countdown-cols">

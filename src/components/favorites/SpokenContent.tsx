@@ -193,6 +193,8 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
   const shelf = useRef<HTMLElement>(null);
   const moment = useMoment('favorites-spoken', shelf);
   // Newest month first; the bar scale is the busiest month in the selection.
+  // Each tape's bar is its share of the longest show's measured time.
+  const longest = Math.max(1, ...side.shows.map((show) => show.measured_ms));
   const months = [...side.months].reverse();
   const peak = Math.max(1, ...months.map((month) => month.measured_ms));
   const visibleMonths = allMonths ? months : months.slice(0, MONTH_STEP);
@@ -267,17 +269,23 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                       color={identityColor('spoken:' + show.key)}
                       current={expanded}
                       index={index}
-                    >
-                      <strong className="spoken-time">
-                        {time(show.measured_ms, show.measured_events)}
-                      </strong>{' '}
-                      measured time{' '}
-                      <ChevronDown
-                        className="spoken-chevron"
-                        size={14}
-                        aria-hidden="true"
-                      />
-                    </TapeSpine>
+                      side={
+                        <>
+                          <strong className="spoken-time">
+                            {time(show.measured_ms, show.measured_events)}
+                          </strong>{' '}
+                          <span>
+                            measured time{' '}
+                            <ChevronDown
+                              className="spoken-chevron"
+                              size={14}
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </>
+                      }
+                      level={show.measured_ms / longest}
+                    />
                   </span>
                 </button>
                 <p className="spoken-dates">

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, hours, number } from '../api';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
+import { sentence } from './explore/format';
 
 const PAGE_SIZE = 20;
 export function TrackGrouping({ uri }: { uri?: string }) {
@@ -279,13 +280,13 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                     </h3>
                   )}
                   <span>
-                    {number(
+                    {sentence(
                       group.members.reduce(
                         (sum, member) => sum + member.count,
                         0,
                       ),
-                    )}{' '}
-                    combined events
+                      'combined event',
+                    )}
                   </span>
                 </div>
                 <p className="muted">
@@ -306,7 +307,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                           {member.album || 'Album not recorded'}
                         </p>
                         <p>
-                          {number(member.count)} events ·{' '}
+                          {sentence(member.count, 'event')} ·{' '}
                           {member.measured_events
                             ? `${hours(member.measured_ms)} hrs measured`
                             : 'Unknown listening time'}

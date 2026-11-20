@@ -8,6 +8,7 @@ import type {
   Ranking,
 } from '../../shared/types';
 import { Artwork, SpotifyLink } from '../Artwork';
+import { sentence } from '../explore/format';
 import { selectionLabel } from '../filters/selection-label';
 import { nameFit } from '../home/deck-copy';
 import { Frame } from '../home/Frame';
@@ -156,7 +157,7 @@ export function DetailsDeck({
               {!!data.selection_events && (
                 <div className="details-share">
                   <dt>
-                    of your {number(data.selection_events)} counted listens
+                    of your {sentence(data.selection_events, 'counted listen')}
                   </dt>
                   <dd>
                     <Odometer
@@ -173,7 +174,7 @@ export function DetailsDeck({
                 <dt>
                   measured hours
                   {data.measured_events > 0 &&
-                    ` over ${number(data.measured_events)} timed listens`}
+                    ` over ${sentence(data.measured_events, 'timed listen')}`}
                 </dt>
                 <dd>
                   {data.measured_events

@@ -231,3 +231,30 @@ it('keeps failed decisions reviewable and supports undo of the configured group'
     }),
   ]);
 });
+
+it('says one event for an entry recorded once', async () => {
+  const user = userEvent.setup();
+  const once = { key: 'alpha', name: 'Alpha', count: 1, group_key: null };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            total: 2,
+            entries: [
+              once,
+              { key: 'alias', name: 'Alias', count: 1, group_key: null },
+            ],
+          }),
+        ),
+    ),
+  );
+  mount({ ...config, members: [once] });
+  await openGroup(user);
+  expect(
+    screen.getByRole('heading', { name: 'Selected entries · 1 event' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Alpha · 1 event')).toBeInTheDocument();
+  expect(await screen.findByText('Alias · 1 event')).toBeInTheDocument();
+});

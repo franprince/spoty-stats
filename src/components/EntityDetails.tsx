@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
-import { api, hours, number } from '../api';
+import { api, hours } from '../api';
 import type {
   CatalogKind,
   EntityDetails as Detail,
@@ -18,6 +18,7 @@ import { ArtistOptions } from './ArtistOptions';
 import { DetailsDeck } from './details/DetailsDeck';
 import { DetailsEras } from './details/DetailsEras';
 import { DetailsOnThisDay } from './details/DetailsOnThisDay';
+import { listens } from './home/format';
 import { identityColor } from './motion/identityColor';
 import { isAllHistory } from './filters/selection-label';
 import './details/details.css';
@@ -310,7 +311,7 @@ function DetailList({ items, noun }: { items: Ranking[]; noun: string }) {
               <SpotifyLink item={item.catalog} />
             </div>
             <div className="entity-list-count">
-              {number(item.count)} events
+              {listens(item.count)}
               <span className="subtext">
                 {item.measured_events
                   ? hours(item.measured_ms) + ' hrs'

@@ -495,6 +495,48 @@ it('keeps the lists, notes and close, showing ten tracks until asked for all', a
   expect(close).toHaveBeenCalledOnce();
 });
 
+it('counts each listed track in listens, as the deck does, and one as a listen', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      tracks: [
+        { ...ranking(1), name: 'Played twice', count: 2 },
+        { ...ranking(2), name: 'Played once', count: 1 },
+      ],
+    },
+  });
+  open();
+  const tracks = (
+    await screen.findByRole('heading', { name: 'Tracks in this selection' })
+  ).closest('section')!;
+  const [twice, once] = within(tracks).getAllByRole('listitem');
+  expect(twice).toHaveTextContent('Played twice');
+  expect(within(twice).getByText('2 listens')).toBeInTheDocument();
+  expect(once).toHaveTextContent('Played once');
+  expect(within(once).getByText('1 listen')).toBeInTheDocument();
+});
+
+it('says one counted listen and one timed listen for a single play', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      events: 1,
+      selection_events: 1,
+      measured_events: 1,
+      measured_ms: 60000,
+      months: [month('2025-01', 1, 1)],
+    },
+  });
+  open();
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  expect(
+    await within(dialog).findByText('of your 1 counted listen'),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText('measured hours over 1 timed listen'),
+  ).toBeInTheDocument();
+});
+
 it('names an unmatched song’s identity, and draws from older payloads without months', async () => {
   serve({
     '/api/entity': {

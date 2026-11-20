@@ -8,13 +8,29 @@ import './shell.css';
 import './poster-ui.css';
 import './components/motion/motion.css';
 
-const client = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
-});
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+// The kit gallery, in development only: the production build replaces DEV
+// with false and drops this branch, and its chunk with it.
+if (
+  import.meta.env.DEV &&
+  new URLSearchParams(location.search).get('kit') === 'gallery'
+) {
+  void import('./dev/kit-gallery/KitGallery').then(({ KitGallery }) =>
+    root.render(
+      <StrictMode>
+        <KitGallery />
+      </StrictMode>,
+    ),
+  );
+} else {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
+  });
+  root.render(
+    <StrictMode>
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}

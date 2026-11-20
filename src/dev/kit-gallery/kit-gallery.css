@@ -1,0 +1,163 @@
+/* The kit gallery (development only): every part in its states, one tile
+   each, on the page's own tokens. */
+.kit-gallery {
+  display: grid;
+  gap: 32px;
+  min-height: 100vh;
+  padding: 24px 16px 48px;
+  background: var(--bg);
+  color: var(--text);
+}
+@media (min-width: 768px) {
+  .kit-gallery {
+    padding-inline: 24px;
+  }
+}
+.kit-gallery-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.kit-gallery-header h1 {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1;
+}
+.kit-gallery-header p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.kit-gallery-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.kit-gallery-controls .motion-preference {
+  flex-direction: row;
+}
+.kit-gallery section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.kit-gallery h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.kit-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.kit-gallery-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--surface);
+}
+/* A tile holding a full-width piece takes the whole row. */
+.kit-gallery-tile:has(.kit-gallery-span) {
+  grid-column: 1 / -1;
+}
+.kit-gallery-tile h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.kit-gallery-tile .kit-replay {
+  min-height: 32px;
+}
+.kit-gallery-stage {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+/* Pieces of a stage. */
+.kit-gallery-number {
+  font-family: var(--font-display);
+  font-size: 48px;
+  line-height: 1;
+}
+.kit-gallery-box {
+  display: block;
+  width: 100%;
+  height: 64px;
+}
+.kit-gallery-figure {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.kit-gallery-wide {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.kit-gallery-pair {
+  display: grid;
+  flex: 1 1 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.kit-gallery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.kit-gallery-note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.kit-gallery-range {
+  display: grid;
+  flex: 1 1 120px;
+  gap: 4px;
+  font-size: 13px;
+}
+/* A list of buttons that are each a whole part, such as a tape spine. */
+.kit-gallery-list {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kit-gallery-list button {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+/* A picture's own width, unless a slot that sizes its child (a record's
+   label, a sleeve) says otherwise: zero specificity lets the slot win. */
+:where(.kit-gallery-picture) {
+  display: block;
+  width: var(--picture-size);
+  aspect-ratio: 1;
+}
+:where(.kit-gallery-picture) > .frame {
+  width: 100%;
+  height: 100%;
+}

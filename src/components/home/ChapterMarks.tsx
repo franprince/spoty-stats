@@ -1,10 +1,5 @@
 import { identityColor } from '../motion/identityColor';
-import {
-  TILE_MARKERS,
-  YEAR_CHAPTERS,
-  chaptersInMonth,
-  chaptersInMonths,
-} from './names-data';
+import { YEAR_CHAPTERS, chaptersInMonths } from './names-data';
 import type { HomeChapter, NamesData } from './names-types';
 import './home-names.css';
 
@@ -21,32 +16,7 @@ export function ChapterMark({ chapter }: { chapter: HomeChapter }) {
   );
 }
 
-/** Markers inside a month tile. The tile's own label names the chapters. */
-export function TileChapters({
-  names,
-  month,
-}: {
-  names: NamesData;
-  month: string;
-}) {
-  const chapters = chaptersInMonth(names.chapters, month);
-  if (!chapters.length) return null;
-  const more = chapters.length - TILE_MARKERS;
-  return (
-    <span
-      className="home-tile-chapters"
-      aria-hidden="true"
-      title={chapters.map((item) => item.title).join(' · ')}
-    >
-      {chapters.slice(0, TILE_MARKERS).map((item) => (
-        <ChapterMark key={item.id} chapter={item} />
-      ))}
-      {more > 0 && <span className="home-chapter-more">+{more}</span>}
-    </span>
-  );
-}
-
-/** The chapters behind one year's markers, by number and title. */
+/** One year's life chapters under the timeline, by number and title. */
 export function YearChapters({
   names,
   year,

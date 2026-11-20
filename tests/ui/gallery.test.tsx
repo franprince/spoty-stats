@@ -444,18 +444,13 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
   const others = [...document.querySelectorAll('img')].filter(
     (img) => img !== hero,
   );
-  expect(others.length).toBeGreaterThan(1);
+  expect(others.length).toBeGreaterThan(0);
   for (const img of others) {
     expect(img).toHaveAttribute('loading', 'lazy');
     expect(img).toHaveAttribute('decoding', 'async');
     expect(img.getAttribute('sizes')).toMatch(/^auto, \d+px$/);
     expect(img).not.toHaveAttribute('fetchpriority');
   }
-  // The small frames of the timeline never ask for the hero's width.
-  const frame = screen
-    .getByRole('button', { name: /^February 2025/ })
-    .querySelector('img')!;
-  expect(frame).toHaveAttribute('sizes', 'auto, 110px');
 });
 
 it('shows every next leader as a card and keeps the songs reachable', async () => {

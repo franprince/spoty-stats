@@ -10,13 +10,19 @@ import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
-import { selectionLabel } from '../filters/selection-label';
+import {
+  isAllHistory,
+  selectionLabel,
+  selectionPhrase,
+} from '../filters/selection-label';
+import { dayName } from '../moments/panel-query';
 import { identityColor } from '../motion/identityColor';
+import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
 import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
 import { MonthDetail } from './MonthDetail';
-import { MonthStrip } from './MonthStrip';
+import { MonthScrubber } from './MonthScrubber';
 import { useTimelineNames } from './timeline-names';
 import './home.css';
 
@@ -62,6 +68,9 @@ function HomeView({
   const { names, loader } = useTimelineNames(!!data);
   const listened = data?.months.filter((m) => m.events > 0) ?? [];
   const shown = !!data && listened.length > 0;
+  // The page's one moment: the timeline rises and its clock rolls in, once a
+  // session. It starts with the timeline's first drawing, not before.
+  const moment = useMoment('home', top, shown);
   // Until a month is picked, the view is the summary of the whole selection.
   const selected = listened.find((m) => m.month === picked);
   const label = selectionLabel(query);
@@ -79,8 +88,9 @@ function HomeView({
   }, [accent]);
   const select = (month: string, how: 'pointer' | 'keys') => {
     setPicked(month);
-    // A clicked frame opens its month: bring the portrait back into view.
-    // Arrow keys browse the sheet, so the page stays where the focus is.
+    // A clicked bar opens its month: bring the timeline and the month below
+    // it into view. Arrow keys and drags browse in place, so the page stays
+    // where the focus is.
     if (how === 'pointer')
       top.current?.scrollIntoView?.({
         block: 'start',
@@ -99,6 +109,7 @@ function HomeView({
     <div
       className="home"
       ref={top}
+      data-moment={moment.state}
       style={
         accent ? ({ '--view-accent': accent } as CSSProperties) : undefined
       }
@@ -125,6 +136,21 @@ function HomeView({
         <p className="home-notice" role="note">
           The timeline shows the latest 240 months.
         </p>
+      )}
+      {shown && (
+        <MonthScrubber
+          months={data.months}
+          selected={selected?.month ?? null}
+          onSelect={select}
+          names={names}
+          total={data.summary.events}
+          since={
+            isAllHistory(query) && data.from
+              ? `counted listens since ${dayName(data.from)}`
+              : `counted listens in ${selectionPhrase(query)}`
+          }
+          moment={moment}
+        />
       )}
       {shown &&
         (selected ? (
@@ -163,15 +189,6 @@ function HomeView({
             onOpenWeekly={onOpenWeekly}
           />
         </Suspense>
-      )}
-      {shown && (
-        <MonthStrip
-          months={data.months}
-          media={data.media}
-          selected={selected?.month ?? null}
-          onSelect={select}
-          names={names}
-        />
       )}
       {shown && (
         <p className="home-footnote">

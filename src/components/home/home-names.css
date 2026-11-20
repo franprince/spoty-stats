@@ -1,5 +1,5 @@
 /* Life chapters and era names on Home. Markers read as a number first; the
-   color underneath only helps the eye follow one chapter across months. */
+   color underneath only helps the eye follow one chapter from list to list. */
 .home-chapter-mark {
   flex: 0 0 auto;
   display: inline-flex;
@@ -20,31 +20,10 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-/* Markers sit in a line held under each month's label, never on the picture,
-   so nothing moves when they load. */
-.home-tile-chapters {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.home-tile-chapters .home-chapter-mark {
-  min-width: 14px;
-  height: 15px;
-  padding: 0 2px;
-  border-bottom-width: 3px;
-  font-size: 9px;
-}
 .home-chapter-more {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1;
-}
-.home-tile-chapters .home-chapter-more {
-  font-size: 9px;
 }
 .home-year-chapters {
   display: flex;
@@ -55,7 +34,7 @@
   padding: 0;
   list-style: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .home-year-chapters li {
   display: flex;

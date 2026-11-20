@@ -5,8 +5,8 @@ import type { EraName } from '../../shared/listening-stories';
 import { api } from '../../api';
 import type { HomeChapter, NamesData } from './names-types';
 
-/** Markers shown on one month tile before "+N". */
-export const TILE_MARKERS = 2;
+/** Chapters named in one month's label before "and N more". */
+const LABEL_CHAPTERS = 2;
 /** Chapters named beside one year before "+N more". */
 export const YEAR_CHAPTERS = 6;
 
@@ -91,10 +91,10 @@ export const chapterRange = (chapter: HomeChapter) =>
   chapter.from_day === chapter.to_day
     ? dayName(chapter.from_day)
     : `${dayName(chapter.from_day)} – ${dayName(chapter.to_day)}`;
-/** The tile's spoken suffix: the same cap as the visible markers. */
+/** A month bar's spoken suffix, naming at most LABEL_CHAPTERS chapters. */
 export function chapterLabel(chapters: HomeChapter[]) {
   if (!chapters.length) return '';
-  const shown = chapters.slice(0, TILE_MARKERS).map((item) => item.title);
+  const shown = chapters.slice(0, LABEL_CHAPTERS).map((item) => item.title);
   const more = chapters.length - shown.length;
   return `, ${chapters.length === 1 ? 'chapter' : 'chapters'}: ${shown.join(', ')}${more ? ` and ${more} more` : ''}`;
 }

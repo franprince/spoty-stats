@@ -85,6 +85,7 @@ const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
   HTMLDialogElement.prototype.showModal = showModal;
   HTMLDialogElement.prototype.close = closeDialog;
 });
@@ -128,8 +129,8 @@ it('selects a month on request, groups by year and loads only the timeline', asy
     name: /February 2025: GAMMA 60%/,
   });
   expect(latest).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.getByRole('heading', { name: '2025' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '2024' })).toBeInTheDocument();
+  expect(within(strip()).getByText('2025')).toBeInTheDocument();
+  expect(within(strip()).getByText('2024')).toBeInTheDocument();
   // Life chapters and era names ask for their own data once it has answered.
   expect(calls[0]).toBe('/api/home-timeline?range=all&timezone=UTC');
   expect(
@@ -476,32 +477,114 @@ it('reports truncation, unknown measured time and empty selections', async () =>
     await screen.findByText('No listening in this selection.'),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole('heading', { name: '2025' }),
-  ).not.toBeInTheDocument();
+    screen.queryByRole('region', { name: 'Who led each month' }),
+  ).toBeNull();
 });
 
-it('names each run of months under the timeline, without text on the pictures', async () => {
+it("draws each month as a bar in its leader's colour, with a band under each run", async () => {
   mount();
   expect(
     await screen.findByRole('heading', { name: 'Who led each month' }),
   ).toBeInTheDocument();
-  const year = (name: string) =>
-    screen.getByRole('heading', { name }).closest('section')!;
-  const bands = (name: string) =>
-    [...year(name).querySelectorAll<HTMLElement>('.home-reign')].map((band) => [
-      band.textContent,
-      band.style.gridColumn,
-    ]);
   // The recorded gap in December ends the run: January starts a new band.
-  expect(bands('2024')).toEqual([['ALPHA', '11 / span 1']]);
-  expect(bands('2025')).toEqual([
-    ['ALPHA', '1 / span 1'],
-    ['GAMMA', '2 / span 1'],
+  expect(
+    [...strip().querySelectorAll<HTMLElement>('.kit-wave-band')].map((b) => [
+      b.textContent,
+      b.style.getPropertyValue('--start'),
+      b.style.getPropertyValue('--span'),
+    ]),
+  ).toEqual([
+    ['ALPHA', '0', '1'],
+    ['ALPHA', '2', '1'],
+    ['GAMMA', '3', '1'],
   ]);
-  // Month and share sit in their own line under the picture.
-  const tile = screen.getByRole('button', { name: /^February 2025/ });
-  expect(tile.querySelector('.home-tile-frame')!.textContent).toBe('GA');
-  expect(tile.querySelector('.home-tile-edge')).toHaveTextContent('Feb60%');
+  // Bars carry no text: their labels say it all.
+  const february = screen.getByRole('button', { name: /^February 2025/ });
+  expect(february.style.getPropertyValue('--bar-color')).toBe(
+    identityColor('gamma'),
+  );
+  expect(february.style.getPropertyValue('--h')).toBe('1');
+  expect(february.textContent).toBe('');
+  expect(
+    screen
+      .getByRole('button', { name: /^January 2025/ })
+      .style.getPropertyValue('--h'),
+  ).toBe('0.24');
+});
+
+it('puts the timeline above the summary and counts the selection on the clock', async () => {
+  const { rerender } = mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  expect(
+    strip().compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(document.querySelector('.home-clock')).toHaveTextContent(
+    '112 counted listens since Nov 3, 2024',
+  );
+  expect(within(strip()).queryByRole('button', { name: 'Replay' })).toBeNull();
+  expect(
+    within(document.querySelector<HTMLElement>('.home-clock')!).getByRole(
+      'button',
+      { name: 'Replay' },
+    ),
+  ).toBeInTheDocument();
+  rerender('range=12m&timezone=UTC');
+  await screen.findByRole('heading', {
+    name: 'Last 12 months · Your leading artist',
+  });
+  expect(document.querySelector('.home-clock')).toHaveTextContent(
+    '112 counted listens in the last 12 months',
+  );
+});
+
+it('plays the timeline once per session and replays it on request', async () => {
+  const user = userEvent.setup();
+  sessionStorage.clear();
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'play',
+  );
+  expect(sessionStorage.getItem('spotystats-moment:home')).toBe('1');
+  cleanup();
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'still',
+  );
+  await user.click(screen.getByRole('button', { name: 'Replay' }));
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'play',
+  );
+});
+
+it('a new selection opens on the finished timeline', async () => {
+  sessionStorage.clear();
+  const { rerender } = mount();
+  await screen.findByRole('region', { name: 'All history' });
+  rerender('range=12m&timezone=UTC');
+  await screen.findByRole('heading', {
+    name: 'Last 12 months · Your leading artist',
+  });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'still',
+  );
+});
+
+it('reduced motion shows the finished timeline with no replay', async () => {
+  sessionStorage.clear();
+  localStorage.setItem('spotystats-reduced-motion', 'true');
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'still',
+  );
+  expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();
 });
 
 it('names the selection mid-sentence', () => {

@@ -20,12 +20,20 @@ type Leader = EraSummary['leaders'][number];
 /** A deck's grooves: its era's top artists, eight at most. */
 const GROOVES = 8;
 
-/** The era's artists by its own listens, most first. */
-const topOf = (leaders: Leader[], which: Which) =>
-  leaders
-    .filter((item) => item[which] > 0)
-    .sort((a, b) => b[which] - a[which])
-    .slice(0, GROOVES);
+/**
+ * The era's top artists by its own rank, first first. The comparison lists
+ * the artists that changed most, so an era's top artist may be missing:
+ * only ranks the payload carries are drawn.
+ */
+const topOf = (leaders: Leader[], which: Which) => {
+  const rank = (item: Leader) => item[`${which}_rank`];
+  return leaders
+    .filter((item) => {
+      const r = rank(item);
+      return r !== null && r <= GROOVES && item[which] > 0;
+    })
+    .sort((a, b) => rank(a)! - rank(b)!);
+};
 const pictureOf = (item: Leader) =>
   item.catalog?.overrides?.image === null
     ? null
@@ -90,8 +98,12 @@ export function CompareEras({
     earlier: topOf(leaders, 'earlier'),
     later: topOf(leaders, 'later'),
   };
-  const colorOf = (which: Which) =>
-    tops[which][0] ? identityColor(tops[which][0].key) : 'var(--line)';
+  const colorOf = (which: Which) => {
+    const first = tops[which][0];
+    return first?.[`${which}_rank`] === 1
+      ? identityColor(first.key)
+      : 'var(--line)';
+  };
   if (!active) return null;
   return (
     <>
@@ -129,7 +141,8 @@ export function CompareEras({
           {(['earlier', 'later'] as const).map((which) => {
             const era = comparison.data?.[which];
             const top = tops[which];
-            const lead = top[0];
+            // Named on top only when the era's own number one is listed.
+            const lead = top[0]?.[`${which}_rank`] === 1 ? top[0] : undefined;
             return (
               <article
                 key={which}
@@ -147,6 +160,8 @@ export function CompareEras({
                           identity={lead.key}
                           width="120px"
                         />
+                      ) : top.length ? (
+                        <span className="duo-label-plain" />
                       ) : undefined
                     }
                     grooves={top.map((item) => ({
@@ -154,7 +169,7 @@ export function CompareEras({
                       color: identityColor(item.key),
                     }))}
                     progress={1}
-                    playing={!!lead}
+                    playing={top.length > 0}
                   />
                 </div>
                 <fieldset className={`explore-period explore-period-${which}`}>

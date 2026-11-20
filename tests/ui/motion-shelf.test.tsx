@@ -113,6 +113,24 @@ it('arrow keys move focus without pulling; Enter and clicks pull', async () => {
   expect(pulls).toEqual(['1', '3']);
 });
 
+it('in the pile, up is the newer record', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<Pull />);
+  // The pile's CSS stands the list on its head.
+  (
+    container.querySelector('.kit-shelf-spines') as HTMLElement
+  ).style.flexDirection = 'column-reverse';
+  const buttons = screen.getAllByRole('button');
+  await user.tab();
+  expect(buttons[1]).toHaveFocus();
+  await user.keyboard('{ArrowUp}');
+  expect(buttons[2]).toHaveFocus();
+  await user.keyboard('{ArrowDown}{ArrowDown}');
+  expect(buttons[0]).toHaveFocus();
+  await user.keyboard('{ArrowRight}');
+  expect(buttons[1]).toHaveFocus();
+});
+
 it('sizes the unit from the total thickness', () => {
   const { container } = render(<Pull />);
   const shelf = container.querySelector('.kit-shelf') as HTMLElement;

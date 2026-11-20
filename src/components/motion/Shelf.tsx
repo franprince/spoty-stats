@@ -88,8 +88,14 @@ export function Shelf({
     const at = ids.indexOf((event.target as HTMLElement).dataset.spine ?? '');
     if (at < 0) return;
     let next: number | null = null;
-    if (event.key in STEPS)
-      next = Math.min(ids.length - 1, Math.max(0, at + STEPS[event.key]));
+    // In the pile the newest is on top, so up is the newer record.
+    const pile =
+      getComputedStyle(event.currentTarget).flexDirection === 'column-reverse';
+    const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    if (event.key in STEPS) {
+      const step = STEPS[event.key] * (pile && vertical ? -1 : 1);
+      next = Math.min(ids.length - 1, Math.max(0, at + step));
+    }
     if (event.key === 'Home') next = 0;
     if (event.key === 'End') next = ids.length - 1;
     if (next === null) return;

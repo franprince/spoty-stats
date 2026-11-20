@@ -353,14 +353,20 @@ const ERA = (from: string, to: string, events: number) => ({
   measured_events: events,
   active_days: 3,
 });
-const LEADER = (key: string, earlier: number, later: number) => ({
+const LEADER = (
+  key: string,
+  earlier: number,
+  later: number,
+  earlier_rank: number | null = null,
+  later_rank: number | null = null,
+) => ({
   key,
   name: key.toUpperCase(),
   earlier,
   later,
   change: later - earlier,
-  earlier_rank: null,
-  later_rank: null,
+  earlier_rank,
+  later_rank,
   music_artist: true,
 });
 
@@ -381,10 +387,13 @@ it('plays each era on its own turntable, a groove per top artist', async () => {
               past_artists: 1,
               overlap_percent: 50,
             },
+            // Listed by change, not by rank; Delta, earlier's tenth, and
+            // the later number one are left out of the list.
             leaders: [
-              LEADER('alpha', 60, 0),
-              LEADER('beta', 30, 20),
-              LEADER('gamma', 0, 25),
+              LEADER('gamma', 0, 25, null, 2),
+              LEADER('alpha', 60, 0, 1, null),
+              LEADER('beta', 30, 20, 2, 3),
+              LEADER('delta', 5, 1, 10, 9),
             ],
           }),
         ),
@@ -398,13 +407,16 @@ it('plays each era on its own turntable, a groove per top artist', async () => {
     [...deck.querySelectorAll<SVGElement>('.kit-tt-groove')].map((g) =>
       g.getAttribute('stroke-dasharray'),
     );
-  // Alpha 60 and Beta 30 of 100 earlier; Gamma 25 and Beta 20 of 50 later.
+  // By each era's rank: Alpha 60 then Beta 30 of 100 earlier; later,
+  // Gamma (2nd) 25 then Beta (3rd) 20 of 50. Delta ranks past eight.
   expect(grooves(decks[0])).toEqual(['0.6 1', '0.3 1']);
   expect(grooves(decks[1])).toEqual(['0.5 1', '0.4 1']);
   for (const deck of decks)
     expect(deck.querySelector('.kit-tt')).toHaveAttribute('data-playing');
   expect(decks[0]).toHaveTextContent('On top: ALPHA');
-  expect(decks[1]).toHaveTextContent('On top: GAMMA');
+  // The later number one isn't listed, so nobody is named on top.
+  expect(decks[1]).not.toHaveTextContent('On top');
+  expect(decks[1].querySelector('.duo-label-plain')).not.toBeNull();
   expect(
     within(decks[0] as HTMLElement).getByRole('group', { name: 'Earlier era' }),
   ).toBeInTheDocument();

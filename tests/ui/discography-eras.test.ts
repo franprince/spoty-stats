@@ -152,7 +152,22 @@ describe('pressRecords', () => {
     expect(records.map((r) => [r.id, r.first, r.last, r.title])).toEqual([
       ['era:2024-01', '2024-01', '2024-02', 'A'],
       ['chapter:c', '2024-03', '2024-04', 'Trip'],
-      ['era:2024-05', '2024-05', '2024-06', 'Spring'],
+      // The chapter took the named month: the rest goes by its leader.
+      ['era:2024-05', '2024-05', '2024-06', 'B'],
+    ]);
+  });
+
+  it('names only the piece of a split era that holds the named month', () => {
+    const { records } = pressRecords({
+      ...none,
+      months: months('2024-01', ['a', 'a', 'a', 'a', 'a', 'a']),
+      names: { '2024-01': 'Berlin' },
+      chapters: [chapter('c', '2024-03-01', '2024-03-31', 'Trip')],
+    });
+    expect(records.map((r) => [r.id, r.title, r.named])).toEqual([
+      ['era:2024-01', 'Berlin', true],
+      ['chapter:c', 'Trip', true],
+      ['era:2024-04', 'A', false],
     ]);
   });
 

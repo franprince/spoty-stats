@@ -24,6 +24,7 @@ import {
   readChapters,
   readStories,
   spineUnits,
+  type ShelfChapter,
 } from './discography/eras';
 import { Liner, type ComparePeriods } from './discography/Liner';
 import { useNeedle } from './discography/useNeedle';
@@ -90,11 +91,17 @@ export function LifeChapters({
   const settled =
     (stories.isFetched || stories.isError) &&
     (chapters.isFetched || chapters.isError);
-  // The open record: the one reaching the latest month, over All history only.
-  const latest = records.reduce<(typeof records)[number] | null>(
-    (best, r) => (!best || r.last >= best.last ? r : best),
-    null,
-  );
+  // The open record, over All history only: the latest era, or a chapter
+  // still open on the archive's last day.
+  const latest = records
+    .filter(
+      (r) =>
+        !r.chapter || (!!read?.to && r.chapter.to_day.slice(0, 10) >= read.to),
+    )
+    .reduce<(typeof records)[number] | null>(
+      (best, r) => (!best || r.last >= best.last ? r : best),
+      null,
+    );
   const nowId =
     isAllHistory(query) && read?.months.length ? (latest?.id ?? null) : null;
   const [pulled, setPulled] = useState<string | null>(null);
@@ -106,7 +113,9 @@ export function LifeChapters({
   const at = current ? records.indexOf(current) : -1;
   const [entered, setEntered] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The record's form and the add form each show their own failure.
   const [error, setError] = useState('');
+  const [addError, setAddError] = useState('');
   // Drafts live here, so they survive switching tools: one for a new
   // chapter on any days, one for the form open on a record.
   const [adding, setAdding] = useState(false);
@@ -117,11 +126,17 @@ export function LifeChapters({
   } | null>(null);
   const needle = useNeedle();
   const root = useRef<HTMLElement>(null);
+  // Where focus goes once a save or delete has redrawn the shelf: the
+  // record's title, or '*' for whichever record is then on the deck.
+  const focusNext = useRef<string | null>(null);
+  // The moment waits for both requests, so it never plays a shelf of
+  // chapters that the eras then rearrange.
   const moment = useMoment('explore-discography', root, {
-    ready: active && records.length > 0,
+    ready: active && settled && records.length > 0,
   });
   // The moment plays the open record once; Replay plays it again.
-  const autoId = active && moment.state === 'play' ? current?.id : undefined;
+  const autoId =
+    active && settled && moment.state === 'play' ? current?.id : undefined;
   const autoCount = current?.months.length ?? 0;
   const play = needle.play;
   useEffect(() => {
@@ -135,14 +150,33 @@ export function LifeChapters({
     if (!active) return;
     return () => lift();
   }, [active, lift]);
+  // So does its record leaving the deck: a new period, a deleted chapter.
+  const shownId = current?.id;
+  const needleRecord = needle.record;
+  useEffect(() => {
+    if (needleRecord && needleRecord !== shownId) lift();
+  }, [needleRecord, shownId, lift]);
+  useEffect(() => {
+    const want = focusNext.current;
+    if (!want || (want !== '*' && shownId !== want)) return;
+    focusNext.current = null;
+    root.current
+      ?.querySelector<HTMLElement>(
+        shownId ? '.disco-liner:not(.disco-add) h3' : '.disco-add h3',
+      )
+      ?.focus();
+  }, [shownId, records]);
 
   const chapter = current?.chapter ?? null;
   const chapterQuery = new URLSearchParams(query);
+  // A chapter's own report, on its days within the selection's counted
+  // days. Records are shelved by month, so those days can miss each other.
+  let reportable = !!chapter;
   if (chapter) {
-    // A chapter's own report, within the picked period.
     const from =
       read?.from && read.from > chapter.from_day ? read.from : chapter.from_day;
     const to = read?.to && read.to < chapter.to_day ? read.to : chapter.to_day;
+    reportable = from <= to;
     chapterQuery.set('range', 'custom');
     chapterQuery.set('from', from);
     chapterQuery.set('to', to);
@@ -151,26 +185,29 @@ export function LifeChapters({
     queryKey: ['chapter-report', chapterQuery.toString()],
     queryFn: () =>
       api<DashboardReport>('/api/report?' + chapterQuery + '&insights=0'),
-    enabled: active && !!chapter,
+    enabled: active && reportable,
   });
 
   async function save(draft: ChapterDraft, from: 'add' | 'record') {
+    const fail = from === 'add' ? setAddError : setError;
     setSaving(true);
-    setError('');
+    fail('');
     try {
       const saved = await api<LifeChapter>('/api/chapters', {
         method: 'POST',
         body: JSON.stringify({ ...draft, id: draft.id || undefined }),
       });
+      await client.invalidateQueries({ queryKey: ['chapters'] });
+      // Pulled once the shelf has it, then its title takes the focus.
       setPulled(`chapter:${saved.id}`);
+      focusNext.current = `chapter:${saved.id}`;
       if (from === 'add') {
         setAddDraft(NEW_CHAPTER);
         setAdding(false);
       } else setEdit(null);
-      await client.invalidateQueries({ queryKey: ['chapters'] });
       return true;
     } catch (problem) {
-      setError(
+      fail(
         problem instanceof Error ? problem.message : 'Could not save chapter.',
       );
       return false;
@@ -178,19 +215,25 @@ export function LifeChapters({
       setSaving(false);
     }
   }
-  async function remove(id: string) {
+  async function remove(id: string, from: 'add' | 'record') {
+    const fail = from === 'add' ? setAddError : setError;
     setSaving(true);
-    setError('');
+    fail('');
     try {
       await api('/api/chapters', {
         method: 'DELETE',
         body: JSON.stringify({ id }),
       });
+      await client.invalidateQueries({ queryKey: ['chapters'] });
       setPulled(null);
       setEdit(null);
-      await client.invalidateQueries({ queryKey: ['chapters'] });
+      if (from === 'add') {
+        setAddDraft(NEW_CHAPTER);
+        setAdding(false);
+      }
+      focusNext.current = '*';
     } catch (problem) {
-      setError(
+      fail(
         problem instanceof Error
           ? problem.message
           : 'Could not delete chapter.',
@@ -198,6 +241,12 @@ export function LifeChapters({
     } finally {
       setSaving(false);
     }
+  }
+  /** A chapter off the shelf opens in the add panel, to edit or delete. */
+  function editOutside(item: ShelfChapter) {
+    setAddDraft({ ...item });
+    setAddError('');
+    setAdding(true);
   }
   function pull(id: string) {
     const record = records.find((r) => r.id === id);
@@ -231,6 +280,9 @@ export function LifeChapters({
         label="Reading your archive…"
         layout="cards"
       />
+      {chapters.isError && (
+        <QueryFeedback query={chapters} label="Reading your chapters…" />
+      )}
       <section
         ref={root}
         className="disco"
@@ -256,14 +308,26 @@ export function LifeChapters({
               ) : (
                 'Pressing your records…'
               )}
-              {chapters.isFetched && !chapterList.length && (
+              {chapters.isSuccess && !chapterList.length && (
                 <> No chapters yet: name a record to keep it as one.</>
               )}
             </p>
             {outside.length > 0 && (
-              <p>
-                Outside this period:{' '}
-                {outside.map((item) => item.title).join(', ')}.
+              <p className="disco-outside">
+                Not on this shelf, outside these months:{' '}
+                {outside.map((item, k) => (
+                  <span key={item.id}>
+                    {k > 0 && ', '}
+                    <button
+                      type="button"
+                      className="name-button"
+                      onClick={() => editOutside(item)}
+                    >
+                      {item.title}
+                    </button>
+                  </span>
+                ))}
+                .
               </p>
             )}
             <div className="disco-head-actions">
@@ -271,8 +335,15 @@ export function LifeChapters({
                 <button
                   type="button"
                   className="disco-button"
-                  aria-expanded={adding}
-                  onClick={() => setAdding((open) => !open)}
+                  aria-expanded={adding && !addDraft.id}
+                  onClick={() => {
+                    // From an outside chapter's edit, start a new one.
+                    if (addDraft.id) {
+                      setAddDraft(NEW_CHAPTER);
+                      setAdding(true);
+                    } else setAdding((open) => !open);
+                    setAddError('');
+                  }}
                 >
                   Add a chapter
                 </button>
@@ -282,7 +353,7 @@ export function LifeChapters({
           </div>
         </div>
 
-        {records.length > 0 && (
+        {settled && records.length > 0 && (
           <Shelf
             className="disco-shelf"
             spines={records.map((record) => ({
@@ -332,29 +403,44 @@ export function LifeChapters({
 
         {(adding || empty) && (
           <article className="disco-liner disco-add">
-            <h3>Add a chapter</h3>
+            <h3 tabIndex={-1}>
+              {addDraft.id ? 'Edit chapter' : 'Add a chapter'}
+            </h3>
             <p className="disco-liner-sub">
               Name a period of your life, on any days, and its music becomes a
               record on this shelf. Notes are private and kept in full archive
               backups.
             </p>
             <ChapterForm
+              key={addDraft.id}
               draft={addDraft}
               onChange={setAddDraft}
-              submitLabel="Add chapter"
+              submitLabel={addDraft.id ? 'Save changes' : 'Add chapter'}
               saving={saving}
               onSubmit={(draft) => void save(draft, 'add')}
               onCancel={empty ? undefined : () => setAdding(false)}
             />
-            {error && !current && (
+            {addDraft.id && (
+              <div className="disco-liner-actions">
+                <button
+                  type="button"
+                  className="disco-button"
+                  disabled={saving}
+                  onClick={() => void remove(addDraft.id, 'add')}
+                >
+                  Delete chapter
+                </button>
+              </div>
+            )}
+            {addError && (
               <p role="alert" className="error">
-                {error}
+                {addError}
               </p>
             )}
           </article>
         )}
 
-        {current && (
+        {settled && current && (
           <>
             <Deck
               record={current}
@@ -369,6 +455,7 @@ export function LifeChapters({
               onPlay={() => play(current.id, current.months.length)}
               onLift={lift}
               status={`On the deck: ${spineLabel(current, pressing)}.`}
+              exact={chapter ? chapterReport.data?.summary : undefined}
             />
             <Liner
               key={current.id}
@@ -379,7 +466,7 @@ export function LifeChapters({
               index={needle.record === current.id ? needle.index : -1}
               running={needle.running && needle.record === current.id}
               previous={at > 0 ? records[at - 1] : null}
-              report={chapter ? chapterReport.data : undefined}
+              report={chapter && reportable ? chapterReport : null}
               saving={saving}
               error={error}
               draft={edit?.record === current.id ? edit.draft : null}
@@ -387,7 +474,7 @@ export function LifeChapters({
               onDraft={(draft) => setEdit({ record: current.id, draft })}
               onCancel={() => setEdit(null)}
               onSave={(draft) => void save(draft, 'record')}
-              onDelete={(id) => void remove(id)}
+              onDelete={(id) => void remove(id, 'record')}
               onCompare={(periods) => onCompare?.(periods)}
             />
           </>

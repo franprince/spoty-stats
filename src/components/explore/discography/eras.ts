@@ -226,11 +226,12 @@ export function pressRecords({
     if (!eras.length || cuts.has(month)) eras.push([month]);
     else eras[eras.length - 1].push(month);
   for (const era of eras) {
-    // Its start month's name, else the first name inside it: a name saved on
-    // a month that is no boundary in this selection still titles its era.
-    const name = era.map((m) => names[m]).find(Boolean) ?? null;
     let piece: string[] = [];
     const flush = () => {
+      // The first name saved on one of the piece's months, so a name on a
+      // month that is no boundary in this selection still titles its era,
+      // and a chapter splitting an era leaves the name on one piece only.
+      const name = piece.map((m) => names[m]).find(Boolean) ?? null;
       if (piece.length)
         records.push(
           press(`era:${piece[0]}`, 'era', null, piece, byMonth, name),

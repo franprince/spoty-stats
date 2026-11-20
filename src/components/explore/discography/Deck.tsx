@@ -36,6 +36,7 @@ export function Deck({
   onPlay,
   onLift,
   status,
+  exact,
   children,
 }: {
   record: PressedRecord;
@@ -52,6 +53,8 @@ export function Deck({
   onPlay: () => void;
   onLift: () => void;
   status: string;
+  /** A chapter's exact figures, on its own days, once its report is in. */
+  exact?: { events: number; measured_ms: number };
   children?: ReactNode;
 }) {
   const count = record.months.length;
@@ -132,9 +135,9 @@ export function Deck({
           <>
             <p className="disco-readout-big">{plural(count, 'month')}</p>
             <p className="disco-readout-line">
-              <b>{number(record.events)}</b> listens and{' '}
-              <b>{wholeHours(record.measured_ms)}</b> hours,{' '}
-              {span(record.first, record.last)}
+              <b>{number(exact?.events ?? record.events)}</b> listens and{' '}
+              <b>{wholeHours(exact?.measured_ms ?? record.measured_ms)}</b>{' '}
+              hours, {span(record.first, record.last)}
             </p>
             <p className="disco-readout-track">
               {record.leader

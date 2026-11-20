@@ -2,6 +2,7 @@ import { useId, useState, type CSSProperties } from 'react';
 import { number } from '../../../api';
 import type { DashboardReport } from '../../../shared/types';
 import { Artwork } from '../../Artwork';
+import { QueryFeedback } from '../../QueryFeedback';
 import { Equalizer } from '../../motion/Equalizer';
 import { measured, sentence } from '../format';
 import { ChapterForm } from './ChapterForm';
@@ -20,6 +21,15 @@ import {
   wholeHours,
 } from './copy';
 import { recordDays, type PressedRecord } from './eras';
+
+/** The page's report query, as far as the liner reads it. */
+export type ChapterReport = {
+  data: DashboardReport | undefined;
+  error: Error | null;
+  isFetching: boolean;
+  isPaused: boolean;
+  refetch: () => unknown;
+};
 
 export type ComparePeriods = {
   earlier_from: string;
@@ -77,8 +87,11 @@ export function Liner({
   index: number;
   running: boolean;
   previous: PressedRecord | null;
-  /** A chapter's own report; undefined while loading. */
-  report?: DashboardReport;
+  /**
+   * A chapter's own report query; null when the chapter's days fall outside
+   * the selection's counted days, so there is nothing to ask for.
+   */
+  report: ChapterReport | null;
   saving: boolean;
   error: string;
   /** The open form's draft, held by the page; null while closed. */
@@ -93,16 +106,21 @@ export function Liner({
 }) {
   const titleId = useId();
   const [chosen, setChosen] = useState(0);
+  // A side picked by hand stays, even while the needle plays another.
+  const [picked, setPicked] = useState(false);
   const sides = sidesOf(record);
-  const playingSide = running
-    ? sides.findIndex((s) => s.tracks.some((t) => t.index === index))
-    : -1;
+  const playingSide =
+    running && !picked
+      ? sides.findIndex((s) => s.tracks.some((t) => t.index === index))
+      : -1;
   const shown = sides[playingSide >= 0 ? playingSide : chosen] ?? sides[0];
   const count = record.months.length;
   const share = leadShare(record);
   const chapter = record.chapter;
   const days = recordDays(record);
   const what = chapter ? 'chapter' : 'era';
+  // A chapter's own days give its exact figures; its months, the rest.
+  const exact = chapter ? report?.data?.summary : undefined;
   const initial: ChapterDraft = chapter
     ? { ...chapter }
     : { id: '', title: '', note: '', from_day: days.from, to_day: days.to };
@@ -113,7 +131,9 @@ export function Liner({
       style={{ '--c': color } as CSSProperties}
     >
       <header>
-        <h3 id={titleId}>{record.title}</h3>
+        <h3 id={titleId} tabIndex={-1}>
+          {record.title}
+        </h3>
         {record.named && record.leader && (
           <p className="disco-liner-by">{record.leader.name}</p>
         )}
@@ -135,24 +155,48 @@ export function Liner({
         {chapter?.note && <p className="disco-liner-note">{chapter.note}</p>}
       </header>
       <dl className="disco-facts">
-        <div>
-          <dt>Listens in this {what}</dt>
-          <dd>
-            <b>{number(record.events)}</b>
-            <small>
-              all artists, {number(Math.round(record.events / count))} a month
-            </small>
-          </dd>
-        </div>
-        <div>
-          <dt>Hours</dt>
-          <dd>
-            <b>{wholeHours(record.measured_ms)}</b>
-            <small>
-              {wholeHours(record.measured_ms / count)} a month, measured
-            </small>
-          </dd>
-        </div>
+        {exact ? (
+          <>
+            <div>
+              <dt>Listens in this chapter</dt>
+              <dd>
+                <b>{number(exact.events)}</b>
+                <small>
+                  on its own days; {number(record.events)} in its months
+                </small>
+              </dd>
+            </div>
+            <div>
+              <dt>Hours</dt>
+              <dd>
+                <b>{wholeHours(exact.measured_ms)}</b>
+                <small>measured, on its own days</small>
+              </dd>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <dt>Listens in {chapter ? 'its months' : `this ${what}`}</dt>
+              <dd>
+                <b>{number(record.events)}</b>
+                <small>
+                  all artists, {number(Math.round(record.events / count))} a
+                  month
+                </small>
+              </dd>
+            </div>
+            <div>
+              <dt>Hours</dt>
+              <dd>
+                <b>{wholeHours(record.measured_ms)}</b>
+                <small>
+                  {wholeHours(record.measured_ms / count)} a month, measured
+                </small>
+              </dd>
+            </div>
+          </>
+        )}
         {record.leader ? (
           <>
             <div>
@@ -163,7 +207,7 @@ export function Liner({
                 </b>
                 <small>
                   {record.leader.name}: {number(record.leaderEvents)} listens
-                  across the {what}
+                  across its months
                 </small>
               </dd>
             </div>
@@ -192,26 +236,32 @@ export function Liner({
       {chapter && (
         <div className="disco-sound">
           <p className="disco-kicker">A chapter in sound</p>
-          {report ? (
+          {!report ? (
+            <p>
+              No listening recorded on this chapter’s days in this selection.
+            </p>
+          ) : !report.data ? (
+            <QueryFeedback query={report} label="Calculating chapter…" />
+          ) : (
             <>
               <p>
-                {sentence(report.summary.events, 'event')} ·{' '}
-                {measured(report.summary.measured_ms)}, {chapter.from_day} to{' '}
-                {chapter.to_day}
+                {sentence(report.data.summary.events, 'event')} ·{' '}
+                {measured(report.data.summary.measured_ms)}, {chapter.from_day}{' '}
+                to {chapter.to_day}
               </p>
               <p>
                 Leading artists:{' '}
-                {report.artists
+                {report.data.artists
                   .slice(0, 5)
                   .map((artist) => artist.name)
                   .join(', ') || 'None recorded'}
               </p>
-              {!!report.artists?.length && (
+              {!!report.data.artists?.length && (
                 <div
                   className="disco-artists"
                   aria-label="Leading artists in this chapter"
                 >
-                  {report.artists.slice(0, 5).map((artist) => (
+                  {report.data.artists.slice(0, 5).map((artist) => (
                     <div key={artist.key ?? artist.name}>
                       <Artwork
                         item={artist.catalog}
@@ -224,8 +274,6 @@ export function Liner({
                 </div>
               )}
             </>
-          ) : (
-            <p role="status">Calculating chapter…</p>
           )}
         </div>
       )}
@@ -249,7 +297,10 @@ export function Liner({
               type="button"
               className="disco-side"
               aria-pressed={s === shown}
-              onClick={() => setChosen(k)}
+              onClick={() => {
+                setChosen(k);
+                setPicked(true);
+              }}
             >
               Side {s.letter}, {s.year}
             </button>

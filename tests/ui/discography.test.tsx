@@ -56,6 +56,8 @@ type Call = { url: string; method: string; body?: unknown };
 function stub({
   chapters = [] as LifeChapter[],
   stories = STORIES as unknown,
+  failChapters = false,
+  failPost = false,
 } = {}) {
   const calls: Call[] = [];
   let list = [...chapters];
@@ -66,6 +68,13 @@ function stub({
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ url: input, method, body });
       let value: unknown;
+      if (
+        (failChapters && input === '/api/chapters' && method === 'GET') ||
+        (failPost && method === 'POST')
+      )
+        return new Response(JSON.stringify({ error: 'Archive is busy.' }), {
+          status: 500,
+        });
       if (input.startsWith('/api/listening-stories')) value = stories;
       else if (input === '/api/chapters' && method === 'POST') {
         const saved = {
@@ -105,7 +114,11 @@ const spines = async () =>
   within(
     await screen.findByRole('list', { name: 'Records, oldest first' }),
   ).getAllByRole('button');
-const liner = () => screen.getByRole('article');
+/** The record's liner notes, not the add panel. */
+const liner = () =>
+  screen
+    .getAllByRole('article')
+    .find((a) => !a.classList.contains('disco-add'))!;
 /** The tracklist's months, as printed. */
 const tracks = () =>
   within(within(liner()).getByRole('table', { name: /^Side/ }))
@@ -312,6 +325,10 @@ it('naming a record posts a chapter with its days and shelves it as one', async 
   });
   expect(liner()).toHaveTextContent('A life chapter you named.');
   expect(liner()).toHaveTextContent('Boxes everywhere');
+  // Focus lands on the new record's title.
+  expect(
+    within(liner()).getByRole('heading', { name: 'First flat' }),
+  ).toHaveFocus();
   const labels = (await spines()).map((b) => b.getAttribute('aria-label'));
   expect(labels[0]).toBe(
     'First flat, Alpha, a life chapter, an EP, January to May 2025',
@@ -329,6 +346,13 @@ it('naming a record posts a chapter with its days and shelves it as one', async 
     ).toBe(true),
   );
   expect(await within(liner()).findByText(/321 events/)).toBeInTheDocument();
+  // Its facts are its own days', its months' only beside them.
+  expect(liner()).toHaveTextContent(
+    'Listens in this chapter321on its own days',
+  );
+  expect(screen.getByRole('region', { name: 'Turntable' })).toHaveTextContent(
+    '321 listens',
+  );
   expect(
     within(liner()).getByLabelText('Leading artists in this chapter'),
   ).toBeInTheDocument();
@@ -368,6 +392,9 @@ it('edits and deletes a chapter from its record', async () => {
   expect(screen.queryByLabelText('Chapter name')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Delete chapter' }));
   await waitFor(() => expect(spines()).resolves.toHaveLength(3));
+  await waitFor(() =>
+    expect(within(liner()).getByRole('heading')).toHaveFocus(),
+  );
   expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({
     id: 'trip',
   });
@@ -428,4 +455,176 @@ it('refuses a chapter that ends before it starts', async () => {
     'Choose a start date on or before the end date.',
   );
   expect(calls.some((c) => c.method === 'POST')).toBe(false);
+});
+
+it('edits and deletes a chapter that is not on the shelf', async () => {
+  const user = userEvent.setup();
+  const typo: LifeChapter = {
+    ...TRIP,
+    id: 'typo',
+    title: 'Typo year',
+    from_day: '2052-02-01',
+    to_day: '2052-03-31',
+  };
+  const calls = stub({
+    chapters: [
+      typo,
+      {
+        ...TRIP,
+        id: 'gone',
+        title: 'Gone',
+        from_day: '2001-01-01',
+        to_day: '2001-01-02',
+      },
+    ],
+  });
+  mount();
+  await spines();
+  expect(screen.getByText(/Not on this shelf/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Typo year' }));
+  const panel = screen
+    .getByRole('heading', { name: 'Edit chapter' })
+    .closest('article')!;
+  expect(within(panel).getByLabelText('Chapter name')).toHaveValue('Typo year');
+  await user.clear(within(panel).getByLabelText('From'));
+  await user.type(within(panel).getByLabelText('From'), '2025-02-01');
+  await user.clear(within(panel).getByLabelText('Through'));
+  await user.type(within(panel).getByLabelText('Through'), '2025-03-31');
+  await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
+  await waitFor(() =>
+    expect(
+      within(liner()).getByRole('heading', { name: 'Typo year' }),
+    ).toHaveFocus(),
+  );
+  expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+    id: 'typo',
+    from_day: '2025-02-01',
+  });
+  await user.click(screen.getByRole('button', { name: 'Gone' }));
+  const gone = screen
+    .getByRole('heading', { name: 'Edit chapter' })
+    .closest('article')!;
+  await user.click(
+    within(gone).getByRole('button', { name: 'Delete chapter' }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText(/Not on this shelf/)).not.toBeInTheDocument(),
+  );
+  expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({
+    id: 'gone',
+  });
+});
+
+it('asks for no report when a chapter’s days miss the counted days', async () => {
+  const user = userEvent.setup();
+  // The archive's last counted day is 20 February; this chapter starts after.
+  const calls = stub({
+    chapters: [
+      {
+        ...TRIP,
+        id: 'late',
+        title: 'Late',
+        from_day: '2026-02-21',
+        to_day: '2026-02-28',
+      },
+    ],
+  });
+  mount();
+  const buttons = await spines();
+  await user.click(buttons[buttons.length - 1]);
+  expect(within(liner()).getByRole('heading', { name: 'Late' })).toBeVisible();
+  expect(liner()).toHaveTextContent(
+    'No listening recorded on this chapter’s days in this selection.',
+  );
+  expect(calls.some((c) => c.url.startsWith('/api/report'))).toBe(false);
+});
+
+it('never presses a closed chapter as the open record', async () => {
+  stub({
+    chapters: [
+      {
+        ...TRIP,
+        id: 'short',
+        title: 'Short stay',
+        from_day: '2026-02-01',
+        to_day: '2026-02-03',
+      },
+    ],
+  });
+  mount();
+  const labels = (await spines()).map((b) => b.getAttribute('aria-label'));
+  expect(labels.find((l) => l?.startsWith('Short stay'))).not.toMatch(
+    /now pressing/,
+  );
+  expect(labels.find((l) => l?.startsWith('Winter tapes'))).toMatch(
+    /now pressing/,
+  );
+});
+
+it('says when the chapters could not be read', async () => {
+  stub({ failChapters: true });
+  mount();
+  await spines();
+  expect(await screen.findByText('Archive is busy.')).toBeInTheDocument();
+  expect(screen.queryByText(/No chapters yet/)).not.toBeInTheDocument();
+});
+
+it('shows a failed add in the add panel, not on the record', async () => {
+  const user = userEvent.setup();
+  stub({ failPost: true });
+  mount();
+  await spines();
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
+  const panel = screen
+    .getByRole('heading', { name: 'Add a chapter' })
+    .closest('article')!;
+  await user.type(within(panel).getByLabelText('Chapter name'), 'Trip');
+  await user.type(within(panel).getByLabelText('From'), '2025-02-01');
+  await user.type(within(panel).getByLabelText('Through'), '2025-02-10');
+  await user.click(within(panel).getByRole('button', { name: 'Add chapter' }));
+  expect(await within(panel).findByRole('alert')).toHaveTextContent(
+    'Archive is busy.',
+  );
+  expect(within(liner()).queryByRole('alert')).toBeNull();
+});
+
+it('keeps a side picked by hand while the needle plays', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  stub();
+  mount();
+  const buttons = await spines();
+  await user.click(buttons[2]);
+  act(() => vi.advanceTimersByTime(DROP_MS));
+  const sides = within(liner()).getByRole('group', {
+    name: 'Sides of the record',
+  });
+  const [a, b] = within(sides).getAllByRole('button');
+  expect(a).toHaveAttribute('aria-pressed', 'true');
+  await user.click(b);
+  expect(b).toHaveAttribute('aria-pressed', 'true');
+  act(() => vi.advanceTimersByTime(650));
+  expect(b).toHaveAttribute('aria-pressed', 'true');
+  expect(tracks()).toEqual(['January', 'February']);
+});
+
+it('draws the shelf only once both requests are in', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) =>
+      input === '/api/chapters'
+        ? Promise.resolve(new Response(JSON.stringify({ chapters: [TRIP] })))
+        : new Promise<Response>(() => {}),
+    ),
+  );
+  mount();
+  // Chapters alone never start the moment on a half-pressed shelf.
+  const add = await screen.findByRole('button', { name: 'Add a chapter' });
+  expect(
+    screen.queryByRole('list', { name: 'Records, oldest first' }),
+  ).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Turntable' })).toBeNull();
+  await user.click(add);
+  expect(screen.getByLabelText('Chapter name')).toBeInTheDocument();
 });

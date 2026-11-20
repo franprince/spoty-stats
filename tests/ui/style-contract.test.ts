@@ -242,14 +242,22 @@ const PREFIX: Record<string, string> = {
   waveform: 'kit-wave',
 };
 it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
-  '%s names only its own kit classes',
+  '%s names only its own kit classes and keyframes',
   (path) => {
     const part = path.slice(path.lastIndexOf('/') + 1, -'.css'.length);
-    expect(PREFIX[part], `register ${part}'s prefix`).toBeDefined();
-    const foreign = [...read(path).matchAll(/\.(kit-[a-z0-9-]+)/g)]
+    const prefix = PREFIX[part];
+    expect(prefix, `register ${part}'s prefix`).toBeDefined();
+    const css = read(path);
+    const foreign = [...css.matchAll(/\.(kit-[a-z0-9-]+)/g)]
       .map((m) => m[1])
-      .filter((name) => !name.startsWith(PREFIX[part]));
+      .filter((name) => !name.startsWith(prefix));
     expect(foreign).toEqual([]);
+    // Keyframes share one global namespace: a part's are its prefix, or the
+    // prefix and a dash, so `kit-flip` can't pass for a flap's.
+    const keyframes = [...css.matchAll(/@keyframes\s+(kit-[a-z0-9-]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => name !== prefix && !name.startsWith(`${prefix}-`));
+    expect(keyframes).toEqual([]);
   },
 );
 

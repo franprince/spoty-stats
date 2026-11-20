@@ -25,7 +25,7 @@
   content: attr(data-char) / '';
 }
 [data-moment='play'] .kit-flap::before {
-  animation: kit-flip calc(2 * var(--motion-base)) var(--ease-spring) both;
+  animation: kit-flap-flip calc(2 * var(--motion-base)) var(--ease-spring) both;
   animation-delay: calc(var(--motion-base) + min(var(--i) * 120ms, 800ms));
 }
 /* The hinge across the middle of each tile. */
@@ -37,7 +37,7 @@
   background: var(--object-flap-hinge);
 }
 
-@keyframes kit-flip {
+@keyframes kit-flap-flip {
   from {
     opacity: 0;
     transform: translateY(-100%) rotateX(80deg);

@@ -96,6 +96,7 @@
 }
 .kit-vinyl[data-spin] .kit-vinyl-face {
   animation: kit-vinyl-spin var(--vinyl-turn) linear infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 
 @keyframes kit-vinyl-spin {

@@ -24,6 +24,11 @@ export function litBars(share: number, count = EQUALIZER_BARS) {
   return done === 1 ? count : Math.min(Math.round(done * count), count - 1);
 }
 
+/** How many of `count` sized bars a caller's `lit` lights: whole, 0 to `count`. */
+export function litValues(lit: number, count: number) {
+  return Number.isNaN(lit) ? 0 : Math.min(Math.max(Math.round(lit), 0), count);
+}
+
 /** Bar heights (in %) proportional to the values, never below a 4% stub. */
 export function sizedHeights(values: readonly number[]): number[] {
   const max = Math.max(0, ...values);

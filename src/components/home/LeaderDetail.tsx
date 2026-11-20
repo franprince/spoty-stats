@@ -12,12 +12,12 @@ import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind, Ranking } from '../../shared/types';
 import { hours, number } from '../../api';
 import { selectionPhrase } from '../filters/selection-label';
-import { albumCertification, pillText } from '../moments/milestone-badges';
+import { albumCertification, pillText } from '../motion/certification';
 import { Equalizer } from '../motion/Equalizer';
 import { identityColor } from '../motion/identityColor';
 import { Odometer } from '../motion/Odometer';
-// Aliased: `Record` here is also TypeScript's own record type.
-import { Record as Vinyl } from '../motion/Record';
+import { TierPill } from '../motion/TierPill';
+import { Vinyl } from '../motion/Vinyl';
 import { Frame } from './Frame';
 
 const EntityDetails = lazy(() =>
@@ -144,6 +144,13 @@ export function LeaderDetail({
   const joint = !!lead && others[0]?.events === lead.events;
   const cover = (item: (typeof counts.albums)[number]) =>
     item.image ?? media['album:' + item.key]?.image;
+  const albums = counts.albums.map((item) => ({
+    item,
+    ...certified(item.events, !oneMonth),
+  }));
+  // Once any record in the row has a band, every disc leaves room for one,
+  // so the discs line up.
+  const band = albums.some(({ props }) => 'progress' in props);
   return (
     <section className="home-month" aria-labelledby={headingId}>
       <div className="home-hero">
@@ -292,65 +299,60 @@ export function LeaderDetail({
             aria-label="Top albums"
             style={cardColumns(counts.albums.length)}
           >
-            {counts.albums.map((item, index) => {
-              const { cert, props } = certified(item.events, !oneMonth);
-              return (
-                <li key={item.key} className="home-card home-cover">
-                  <Vinyl
-                    className="home-card-art"
-                    label={
-                      <Frame
-                        media={media['album:' + item.key]}
-                        image={cover(item)}
-                        name={item.name}
-                        identity={item.key}
-                        width="120px"
-                      />
-                    }
-                    spin={index === 0}
-                    {...props}
-                  />
-                  <span className="home-card-text">
-                    <span className="home-rank">
-                      {rank(counts.albums, item.events)} ·{' '}
-                      {listens(item.events)}
-                    </span>
-                    <button
-                      type="button"
-                      className="name-button home-card-title"
-                      title={item.name}
-                      onClick={() => open('album', item)}
-                    >
-                      {item.name}
-                    </button>
-                    <small className="home-card-sub">{item.artist}</small>
-                    {cert && (
-                      <span className="home-cert-line">
-                        {cert.tier && cert.mark !== null && (
-                          <span className={`home-cert tier-${cert.tier}`}>
-                            <span aria-hidden="true">
-                              {pillText({
-                                kind: 'artist',
-                                threshold: cert.mark,
-                              })}
-                            </span>
-                            <span className="sr-only">
-                              Certified at {number(cert.mark)} counted listens
-                            </span>
-                          </span>
-                        )}
-                        {cert.next !== null && (
-                          <small className="home-cert-next">
-                            {number(cert.next - item.events)} to{' '}
-                            {pillText({ kind: 'artist', threshold: cert.next })}
-                          </small>
-                        )}
-                      </span>
-                    )}
+            {albums.map(({ item, cert, props }, index) => (
+              <li key={item.key} className="home-card home-cover">
+                <Vinyl
+                  className="home-card-art"
+                  label={
+                    <Frame
+                      media={media['album:' + item.key]}
+                      image={cover(item)}
+                      name={item.name}
+                      identity={item.key}
+                      width="120px"
+                    />
+                  }
+                  spin={index === 0}
+                  band={band}
+                  {...props}
+                />
+                <span className="home-card-text">
+                  <span className="home-rank">
+                    {rank(counts.albums, item.events)} · {listens(item.events)}
                   </span>
-                </li>
-              );
-            })}
+                  <button
+                    type="button"
+                    className="name-button home-card-title"
+                    title={item.name}
+                    onClick={() => open('album', item)}
+                  >
+                    {item.name}
+                  </button>
+                  <small className="home-card-sub">{item.artist}</small>
+                  {cert && (
+                    <span className="home-cert-line">
+                      {cert.tier && cert.mark !== null && (
+                        <TierPill
+                          className="home-cert"
+                          tier={cert.tier}
+                          text={pillText({
+                            kind: 'artist',
+                            threshold: cert.mark,
+                          })}
+                          spoken={`Certified at ${number(cert.mark)} counted listens`}
+                        />
+                      )}
+                      {cert.next !== null && (
+                        <small className="home-cert-next">
+                          {number(cert.next - item.events)} to{' '}
+                          {pillText({ kind: 'artist', threshold: cert.next })}
+                        </small>
+                      )}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
           </ol>
         ) : (
           <p className="muted">Album names aren’t available for this {noun}.</p>

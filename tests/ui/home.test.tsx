@@ -276,17 +276,15 @@ it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async 
   ];
   expect(
     items.map((li) => ({
-      tiers: [...li.querySelector('.kit-record')!.classList].filter((name) =>
-        name.startsWith('tier-'),
-      ),
+      tier: li.querySelector('.kit-vinyl')!.getAttribute('data-tier'),
       pill: li.querySelector('.home-cert [aria-hidden]')?.textContent ?? null,
       next: li.querySelector('.home-cert-next')?.textContent ?? null,
     })),
   ).toEqual([
-    { tiers: ['tier-gold'], pill: '10K', next: null },
-    { tiers: ['tier-silver'], pill: '5K', next: '5,000 to 10K' },
-    { tiers: ['tier-bronze'], pill: '1K', next: '2,500 to 5K' },
-    { tiers: [], pill: null, next: '600 to 1K' },
+    { tier: 'gold', pill: '10K', next: null },
+    { tier: 'silver', pill: '5K', next: '5,000 to 10K' },
+    { tier: 'bronze', pill: '1K', next: '2,500 to 5K' },
+    { tier: null, pill: null, next: '600 to 1K' },
   ]);
   expect(items[3].querySelector('.home-cert')).toBeNull();
   expect(
@@ -294,9 +292,15 @@ it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async 
   ).toHaveClass('sr-only');
   expect(
     items.map((li) =>
-      li.querySelector('.kit-record')!.hasAttribute('data-spin'),
+      li.querySelector('.kit-vinyl')!.hasAttribute('data-spin'),
     ),
   ).toEqual([true, false, false, false]);
+  // With bands in the row, every disc holds room for one, so they line up.
+  expect(
+    items.map((li) =>
+      li.querySelector('.kit-vinyl')!.hasAttribute('data-band'),
+    ),
+  ).toEqual([true, true, true, true]);
   expect(
     within(view).getByText(
       'An album is certified at 1,000, 5,000 and 10,000 counted listens, the marks an artist passes.',
@@ -306,9 +310,11 @@ it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async 
   // Months are not certified.
   await user.click(screen.getByRole('button', { name: /^February 2025/ }));
   const february = screen.getByRole('region', { name: 'February 2025' });
-  expect(february.querySelector('.kit-record')).not.toBeNull();
+  expect(february.querySelector('.kit-vinyl')).not.toBeNull();
   expect(
-    february.querySelector('.home-cert, .home-cert-next, .kit-record-progress'),
+    february.querySelector(
+      '.home-cert, .home-cert-next, .kit-vinyl-progress, [data-band]',
+    ),
   ).toBeNull();
   expect(within(february).queryByText(/An album is certified/)).toBeNull();
 });

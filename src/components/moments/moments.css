@@ -276,7 +276,7 @@
 }
 /* Milestone badges: a tier is a ring colour and a pill, and the pill always
    carries the number, so colour is never the only signal. Tier tokens and
-   .tier-* classes live in index.css. */
+   .tier-* classes live in index.css; the pill and the record are the kit's. */
 /* Reached: one full-width card per year, so a short year leaves no hole
    beside it. */
 .ms-years {
@@ -364,30 +364,18 @@
   width: 44%;
   height: 44%;
 }
-/* Positioned, so it paints over the picture it overlaps; a cut-out in the
-   card's colour keeps it apart from the picture. */
+/* The pill is the kit's TierPill. Here it is positioned, so it paints over
+   the picture it overlaps, with a cut-out in the card's colour that keeps it
+   apart from the picture. */
 .ms-pill {
   position: relative;
   margin-top: -11px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--tier);
   box-shadow: 0 0 0 2px var(--surface);
-  color: var(--tier-ink);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .ms-badge-large .ms-pill {
   margin-top: -13px;
   padding: 3px 10px;
   font-size: 15px;
-}
-.tier-plain .ms-pill {
-  background: var(--surface-soft);
-  color: var(--text);
 }
 /* Two lines at most. A button doesn't pass the clamp on to its text, so a
    name button gets the same clamp. */

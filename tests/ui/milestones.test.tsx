@@ -195,10 +195,10 @@ it('lists every reached milestone newest first as facts about the recorded archi
     name: 'More milestones in 2026',
   });
   // Only the headline is a spinning record, ringed in its tier.
-  const record = y2026.querySelector('.ms-headline .kit-record');
-  expect(record).toHaveClass('tier-archive');
+  const record = y2026.querySelector('.ms-headline .kit-vinyl');
+  expect(record).toHaveAttribute('data-tier', 'archive');
   expect(record).toHaveAttribute('data-spin');
-  expect(more.querySelector('.kit-record')).toBeNull();
+  expect(more.querySelector('.kit-vinyl')).toBeNull();
   const [alpha] = within(more).getAllByRole('listitem');
   expect(alpha.querySelector('.ms-badge')).toHaveClass(
     'ms-badge-small',
@@ -211,7 +211,7 @@ it('lists every reached milestone newest first as facts about the recorded archi
   );
   expect(y2025.querySelector('.ms-headline .ms-ring-icon svg')).not.toBeNull();
   // Only artwork turns as a label; the clock stays still.
-  expect(y2025.querySelector('.ms-headline .kit-record')).not.toHaveAttribute(
+  expect(y2025.querySelector('.ms-headline .kit-vinyl')).not.toHaveAttribute(
     'data-spin',
   );
   expect(within(y2025).queryByRole('list')).not.toBeInTheDocument();

@@ -512,7 +512,7 @@ it('shows the albums as equal cover cards with their figures underneath', async 
   for (const album of albums) {
     expect(album).toHaveClass('home-card');
     expect(album.firstElementChild).toHaveClass('home-card-art');
-    expect(album.firstElementChild).toHaveClass('kit-record');
+    expect(album.firstElementChild).toHaveClass('kit-vinyl');
   }
   expect(albums[0]).toHaveTextContent('01 · 12 listens');
   expect(

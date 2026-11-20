@@ -120,6 +120,32 @@ it('keeps the motion tokens in motion.css and loads it on every page', () => {
   );
 });
 
+it('keeps the kit free of page modules, and Home off Moments', () => {
+  // useMoment stands alone; Home's certification comes from the kit.
+  expect(read('src/components/motion/useMoment.ts')).not.toMatch(
+    /useStoryPlayback/,
+  );
+  expect(read('src/components/home/LeaderDetail.tsx')).not.toMatch(
+    /from '\.\.\/moments\//,
+  );
+  for (const file of readdirSync('src/components/motion'))
+    expect(read(`src/components/motion/${file}`), file).not.toMatch(
+      /from '\.\.\/(home|moments)\//,
+    );
+});
+
+it('keeps the pill look and record internals in the kit', () => {
+  const pages =
+    read('src/components/moments/moments.css') +
+    read('src/components/home/home.css');
+  // Pages place the kit's parts; they never restyle a record's inside.
+  expect(pages).not.toMatch(/kit-vinyl|kit-record|--vinyl-|--record-/);
+  // One pill look: the kit's. Pages keep only where a pill sits.
+  expect(pages).not.toMatch(/\.home-cert \{/);
+  const pill = block(pages, /\n\.ms-pill \{([^}]*)\}/);
+  expect(pill).not.toMatch(/background|color|border-radius|font-weight/);
+});
+
 it('leaves no tier, radius or flap definitions in Milestones', () => {
   const css =
     read('src/components/moments/moments.css') +

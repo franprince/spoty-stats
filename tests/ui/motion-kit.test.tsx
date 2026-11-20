@@ -10,7 +10,8 @@ import {
 } from '../../src/components/motion/equalizer-bars';
 import { Flaps } from '../../src/components/motion/Flaps';
 import { Odometer } from '../../src/components/motion/Odometer';
-import { Record } from '../../src/components/motion/Record';
+import { TierPill } from '../../src/components/motion/TierPill';
+import { Vinyl } from '../../src/components/motion/Vinyl';
 
 const vars = (nodes: Iterable<Element>, name: string) =>
   [...nodes].map((node) => (node as HTMLElement).style.getPropertyValue(name));
@@ -167,35 +168,90 @@ it('Equalizer sizes bars by values', () => {
   expect(vars(bars, '--h')).toEqual(['4', '50', '100']);
 });
 
-it('Record carries its label, tier, progress and spin', () => {
+it('Vinyl carries its label, tier, progress and spin', () => {
   const { container } = render(
-    <Record label={<span>L</span>} tier="gold" progress={1.4} spin />,
+    <Vinyl label={<span>L</span>} tier="gold" progress={1.4} spin />,
   );
   const root = container.firstElementChild as HTMLElement;
-  expect(root).toHaveClass('kit-record', 'tier-gold');
+  expect(root).toHaveClass('kit-vinyl');
+  expect(root).toHaveAttribute('data-tier', 'gold');
+  // The tier is the record's own, set on it rather than inherited.
+  expect(root.style.getPropertyValue('--vinyl-tier')).toBe('var(--tier-gold)');
+  expect(root.className).not.toMatch(/tier-/);
   expect(root).not.toHaveAttribute('aria-hidden');
   expect(root).toHaveAttribute('data-spin');
+  expect(root).toHaveAttribute('data-band');
   expect(root.style.getPropertyValue('--progress')).toBe('1');
-  expect(root.querySelector('.kit-record-progress')).not.toBeNull();
-  expect(root.querySelector('.kit-record-label')).toHaveTextContent('L');
+  expect(root.querySelector('.kit-vinyl-progress')).not.toBeNull();
+  expect(root.querySelector('.kit-vinyl-label')).toHaveTextContent('L');
   expect(root.querySelectorAll('*:not(span)')).toHaveLength(0);
 
-  const { container: other } = render(<Record label="L" />);
+  const { container: other } = render(<Vinyl label="L" />);
   const plain = other.firstElementChild as HTMLElement;
-  expect(plain).toHaveClass('kit-record');
+  expect(plain).toHaveClass('kit-vinyl');
   expect(plain).not.toHaveAttribute('data-spin');
-  expect(plain.querySelector('.kit-record-progress')).toBeNull();
-  expect(plain.className).not.toMatch(/tier-/);
-  expect(plain.style.getPropertyValue('--record-size')).toBe('100%');
+  expect(plain).not.toHaveAttribute('data-tier');
+  expect(plain).not.toHaveAttribute('data-band');
+  expect(plain.querySelector('.kit-vinyl-progress')).toBeNull();
+  expect(plain.style.getPropertyValue('--vinyl-tier')).toBe('');
+  expect(plain.style.getPropertyValue('--vinyl-size')).toBe('100%');
 });
 
-it('Record pauses its spin off-screen', () => {
+it('Vinyl holds room for a band without drawing one', () => {
+  const { container } = render(<Vinyl label="L" band />);
+  const root = container.firstElementChild as HTMLElement;
+  expect(root).toHaveAttribute('data-band');
+  expect(root.querySelector('.kit-vinyl-progress')).toBeNull();
+});
+
+it('Vinyl keys its ring and band on its own tier', () => {
+  const css = readFileSync('src/components/motion/vinyl.css', 'utf8');
+  // No hard-coded tier list, and nothing read from an ancestor's --tier.
+  expect(css).not.toMatch(/\.tier-/);
+  expect(css).not.toMatch(/var\(--tier[,)]/);
+  expect(css).toMatch(/\.kit-vinyl\[data-tier\] > \.kit-vinyl-disc \{/);
+  expect(css).toMatch(/\.kit-vinyl\[data-band\] \{\s*--vinyl-inset: 8px;/);
+  // An untiered band is the accent, set on the record itself.
+  expect(css).toMatch(/\.kit-vinyl \{[^}]*--vinyl-band: var\(--accent\);/);
+  expect(css).toMatch(
+    /\.kit-vinyl\[data-tier\] \{\s*--vinyl-band: var\(--vinyl-tier\);/,
+  );
+});
+
+it('Vinyl pauses its spin off-screen', () => {
   const io = stubObserver();
-  const { container } = render(<Record label="L" spin />);
-  const root = container.querySelector('.kit-record')!;
+  const { container } = render(<Vinyl label="L" spin />);
+  const root = container.querySelector('.kit-vinyl')!;
   expect(io.observe).toHaveBeenCalledWith(root);
   leaveView(io);
   expect(root).toHaveAttribute('data-offscreen');
+});
+
+it('TierPill shows its short text and speaks its words', () => {
+  const { container } = render(
+    <TierPill
+      tier="silver"
+      text="5K"
+      spoken="Certified at 5,000 counted listens"
+      className="here"
+    />,
+  );
+  const pill = container.firstElementChild as HTMLElement;
+  expect(pill).toHaveClass('kit-pill', 'here');
+  expect(pill).toHaveAttribute('data-tier', 'silver');
+  expect(pill.style.getPropertyValue('--pill-tier')).toBe('var(--tier-silver)');
+  expect(pill.querySelector('[aria-hidden="true"]')).toHaveTextContent('5K');
+  expect(pill.querySelector('.sr-only')).toHaveTextContent(
+    'Certified at 5,000 counted listens',
+  );
+  expect(pill.querySelectorAll('*:not(span)')).toHaveLength(0);
+
+  const { container: bare } = render(<TierPill tier="plain" text="250" />);
+  const plain = bare.firstElementChild as HTMLElement;
+  expect(plain).toHaveAttribute('data-tier', 'plain');
+  expect(plain.style.getPropertyValue('--pill-tier')).toBe('');
+  expect(plain.querySelector('.sr-only')).toBeNull();
+  expect(plain).toHaveTextContent('250');
 });
 
 it('Equalizer pauses its dance off-screen', () => {

@@ -773,17 +773,88 @@ it('celebrates only under All history', async () => {
   expect(celebration()).not.toBeInTheDocument();
 });
 
-it('keeps the queue when the answer refetches while open', async () => {
+it('keeps the queue when the answer changes while open', async () => {
   stubDialogs();
   seenAllBut('artist:1000:alpha', 'listens:25000');
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  mount(() => undefined, undefined, client);
+  let calls = 0;
+  const newer: Milestone = {
+    id: 'artist:5000:alpha',
+    kind: 'artist',
+    threshold: 5000,
+    day: '2026-11-01',
+    artist: { key: 'alpha', name: 'Alpha' },
+  };
+  mount(
+    (url) =>
+      url.startsWith('/api/milestones')
+        ? response(panel(calls++ ? { reached: [newer, ...reached] } : {}))
+        : undefined,
+    undefined,
+    client,
+  );
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('1 of 2');
+  // A refetch brings a different answer: the open queue is not planned again.
   await act(() => client.refetchQueries());
+  await waitFor(() => expect(calls).toBe(2));
   expect(screen.getByRole('dialog')).toHaveTextContent('1 of 2');
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    '1 more since your last visit: Alpha reached 1,000.',
+  );
+});
+
+it('celebrates the very first milestone after a visit with none', async () => {
+  stubDialogs();
+  mount(only(panel({ reached: [], total: 0 })));
+  await within(await milestones()).findByText('No milestones recorded yet.');
+  await waitFor(() => expect(readSeen('music')).toEqual(new Set()));
+  cleanup();
+  seenAllBut('listens:25000');
+  localStorage.setItem(seenKey('music'), '[]');
+  mount(only(panel({ reached: [reached[1]] })));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('New milestone');
+});
+
+it('moves focus from Skip to Done when the show ends on its own', async () => {
+  stubDialogs();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    seenAllBut('listens:25000');
+    mount();
+    const dialog = await screen.findByRole('dialog');
+    const skip = within(dialog).getByRole('button', {
+      name: 'Skip to the card',
+    });
+    skip.focus();
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(skip).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Done' })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the New pills and a still page for the rest of the visit', async () => {
+  stubDialogs();
+  const user = userEvent.setup();
+  seenAllBut('listens:25000');
+  mount();
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Done',
+    }),
+  );
+  // Another tab or period remounts the page: no new celebration, no arrival.
+  cleanup();
+  mount();
+  const again = await milestones();
+  await within(again).findByRole('list', { name: 'Reached' });
+  expect(celebration()).not.toBeInTheDocument();
+  expect(again).toHaveAttribute('data-moment', 'still');
+  expect(within(again).getAllByText('New')).toHaveLength(1);
 });
 
 it('plays the page arrival once per visit, and not behind a celebration', async () => {

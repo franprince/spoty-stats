@@ -53,7 +53,7 @@
   pointer-events: none;
 }
 [data-moment='play'] .unlock-glow {
-  animation: unlock-glow 1600ms var(--ease-out) 900ms both;
+  animation: unlock-glow 1100ms var(--ease-out) 900ms both;
 }
 .unlock-top {
   position: relative;

@@ -66,6 +66,7 @@ export function TimeMachine({
   tapes,
   wholeHistory,
   period,
+  thisYear,
   playing,
   rewind,
   open,
@@ -75,13 +76,17 @@ export function TimeMachine({
   tapes: Tape[];
   wholeHistory: boolean;
   period: string;
+  /**
+   * Today's year, which the rewind starts from and "years ago" counts from;
+   * 29 February is asked for in the next leap year, so not the date's year.
+   */
+  thisYear: number;
   playing: boolean;
   /** Replay the moment, or undefined when it cannot play. */
   rewind?: () => void;
   open: OpenEntry;
 }) {
   const { reducedMotion } = useMotionPreference();
-  const thisYear = Number(data.day.slice(0, 4));
   const date = monthDayName(data.day.slice(5));
   const landing = landingYear(tapes) ?? tapes[0].year;
   const first = tapes.at(-1)!.year;
@@ -136,7 +141,8 @@ export function TimeMachine({
           shown.record ? names(shown) : 'No records on this date'
         }`
       : 'Today';
-  const settled = tapeOf(wind.settled) ?? tapes[0];
+  // Until the first rewind rests, the card already shows where it stops.
+  const settled = tapeOf(wind.settled) ?? tapeOf(landing) ?? tapes[0];
   const recorded = tapes.filter((tape) => tape.record).length;
   const valueText = (tape: Tape) =>
     tape.record

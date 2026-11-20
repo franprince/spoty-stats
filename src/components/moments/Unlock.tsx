@@ -156,13 +156,18 @@ function Stage({
   const [state, setState] = useState<'play' | 'still'>(
     full && !reducedMotion ? 'play' : 'still',
   );
+  const done = useRef<HTMLButtonElement>(null);
+  const skipButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (state !== 'play') return;
-    const timer = setTimeout(() => setState('still'), MOMENT_MS);
+    const timer = setTimeout(() => {
+      // Skip leaves with the stage: focus moves on to Done, never to the page.
+      if (skipButton.current === document.activeElement) done.current?.focus();
+      setState('still');
+    }, MOMENT_MS);
     return () => clearTimeout(timer);
   }, [state]);
   const moment = reducedMotion ? 'still' : state;
-  const done = useRef<HTMLButtonElement>(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const tier = tierOf(item);
@@ -237,6 +242,7 @@ function Stage({
         </p>
         {moment === 'play' && (
           <button
+            ref={skipButton}
             type="button"
             className="unlock-text-button"
             onClick={skip}

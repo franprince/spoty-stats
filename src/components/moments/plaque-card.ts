@@ -24,6 +24,8 @@ const GROOVE = '#211e24';
 const INK = '#f5f3ee';
 const MUTED = '#a8a4ab';
 const SVG = 'http://www.w3.org/2000/svg';
+/** The words' column, from x=72 to x=648. */
+const COLUMN = 576;
 
 type Attributes = Record<string, string | number>;
 function node(
@@ -204,7 +206,7 @@ export function plaqueSvg({
         x: 72,
         y: 620,
         fill: metal,
-        'font-size': Math.min(120, 1100 / figure.length),
+        'font-size': Math.min(120, COLUMN / (figure.length * 0.62)),
         'font-weight': 800,
         'letter-spacing': -2,
       },
@@ -214,7 +216,7 @@ export function plaqueSvg({
   );
   let y = 664;
   if (story.name)
-    for (const line of posterLines(story.name, 22))
+    for (const line of posterLines(story.name, COLUMN / 44))
       svg.append(
         node(
           'text',
@@ -236,10 +238,13 @@ export function plaqueSvg({
         story.by,
       ),
     );
-  for (const line of posterLines(story.line, 40, 3))
+  // The line takes what room is left above the foot's rule.
+  for (const line of posterLines(story.line, COLUMN / 22, 3)) {
+    if (y + 34 > 790) break;
     svg.append(
       node('text', { x: 72, y: (y += 34), fill: INK, 'font-size': 22 }, line),
     );
+  }
   svg.append(
     node('path', { d: 'M72 812H648', stroke: INK, 'stroke-opacity': 0.12 }),
     node(

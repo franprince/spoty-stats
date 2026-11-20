@@ -266,6 +266,69 @@ it('rewinds from today once per visit, year by year, and replays', async () => {
   }
 });
 
+it('lets a visitor take over a running rewind, and stops winding when it leaves', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const error = vi.spyOn(console, 'error');
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    const region = await onThisDay();
+    await tower(region);
+    const counter = () =>
+      region.querySelector('.kit-deck-counter .sr-only')?.textContent;
+    await act(() => vi.advanceTimersByTimeAsync(300 + 240));
+    expect(counter()).toBe('2024');
+    // Mid-rewind, a spine winds from where the tape is to its year.
+    await user.click(spine(region, 2025));
+    await act(() => vi.advanceTimersByTimeAsync(240));
+    expect(counter()).toBe('2025');
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(spine(region, 2025)).toHaveAttribute('aria-current', 'true');
+    expect(spine(region, 2022)).not.toHaveAttribute('aria-current');
+    // Leaving mid-wind leaves nothing running behind.
+    await user.click(spine(region, 2019));
+    cleanup();
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('counts years ago from today, not from the leap year asked for 29 February', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  mount((url) => {
+    if (!url.startsWith('/api/on-this-day')) return undefined;
+    const day = new URL(url, 'http://local').searchParams.get('day');
+    return response(
+      day === '2028-02-29'
+        ? panel({
+            day,
+            today: false,
+            first_day: '2015-01-01',
+            years: [year(2024, { day: '2024-02-29' })],
+          })
+        : panel({ day: '2026-02-28' }),
+    );
+  });
+  const region = await onThisDay();
+  await within(region).findByText('February 28');
+  await user.click(within(region).getByRole('button', { name: 'Next day' }));
+  const list = await within(region).findByRole('list', {
+    name: 'Every February 29 since 2016',
+  });
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((row) => row.textContent?.match(/^\d{4} \w+, [^L]+/)?.[0].trim()),
+  ).toEqual([
+    '2024 Thursday, 2 years ago',
+    '2020 Saturday, 6 years ago',
+    '2016 Monday, 10 years ago',
+  ]);
+});
+
 it('sends the whole selection and names it in the heading line', async () => {
   reduceMotion();
   const query =

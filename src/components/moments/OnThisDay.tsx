@@ -127,6 +127,7 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           tapes={tapes}
           wholeHistory={wholeHistory}
           period={period}
+          thisYear={Number((todayDay ?? data.day).slice(0, 4))}
           playing={moment.state === 'play'}
           rewind={moment.canReplay ? moment.replay : undefined}
           open={open}

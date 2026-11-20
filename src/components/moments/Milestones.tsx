@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -46,6 +55,49 @@ const fill = (from: number, threshold: number, remaining: number) =>
   (threshold - from - remaining) / (threshold - from);
 // The celebration and its turntable, medal and plaque load only when one opens.
 const Unlock = lazy(() => import('./Unlock'));
+
+/**
+ * A celebration that cannot load (a stale chunk after a deploy) is skipped,
+ * never the page: it opens on its own, so its failure is the page's to hide.
+ */
+class Skippable extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+// This session's new milestones, kept for the visit: they keep their New
+// pill, and the page's arrival stays still, across tabs and periods.
+const freshKey = (content: string) => `spotystats-milestones-fresh:${content}`;
+function readFresh(content: string): string[] {
+  try {
+    const value: unknown = JSON.parse(
+      sessionStorage.getItem(freshKey(content)) ?? '[]',
+    );
+    return Array.isArray(value)
+      ? value.filter((id): id is string => typeof id === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+function writeFresh(content: string, ids: string[]) {
+  try {
+    sessionStorage.setItem(
+      freshKey(content),
+      JSON.stringify([...new Set([...readFresh(content), ...ids])]),
+    );
+  } catch {
+    /* The pills last for this mount only. */
+  }
+}
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
 
 /** The celebration open now: the visit's new milestones, or one replayed. */
@@ -81,9 +133,18 @@ export function Milestones({ query, timezone }: PanelProps) {
     const next = planUnlocks(data.reached, readSeen(content));
     setPlan({ query, ...next });
   }
+  // A first run writes its key even with nothing reached yet, so the first
+  // milestone ever is celebrated.
   useEffect(() => {
-    if (plan?.seed.length) writeSeen(content, plan.seed);
+    if (!plan) return;
+    writeSeen(content, plan.seed);
+    if (plan.queue.length)
+      writeFresh(
+        content,
+        plan.queue.map((item) => item.id),
+      );
   }, [plan, content]);
+  const [earlier] = useState(() => readFresh(content));
   const [closed, setClosed] = useState<string | null>(null);
   const [replayed, setReplayed] = useState<Celebration | null>(null);
   const queued =
@@ -92,13 +153,16 @@ export function Milestones({ query, timezone }: PanelProps) {
     replayed ??
     (queued ? { list: queued.queue, replay: false, opener: null } : null);
   // This visit's new milestones keep a New pill on the page.
-  const fresh = new Set(plan?.queue.map((item) => item.id));
+  const fresh = new Set([
+    ...earlier,
+    ...(plan?.queue.map((item) => item.id) ?? []),
+  ]);
 
   // The page's own moment plays once per visit, and never behind a
   // celebration: after one, the page rests until it is replayed.
   const root = useRef<HTMLElement>(null);
   const [loud, setLoud] = useState(false);
-  const quiet = !!plan?.queue.length && !loud;
+  const quiet = fresh.size > 0 && !loud;
   const moment = useMoment('milestones', root, { ready: !!data && !quiet });
   const pageMoment = {
     ...moment,
@@ -248,7 +312,7 @@ export function Milestones({ query, timezone }: PanelProps) {
                       items={items}
                       media={data.media}
                       open={open}
-                      fresh={fresh}
+                      fresh={wholeHistory ? fresh : undefined}
                       onReplay={(item, opener) =>
                         setReplayed({ list: [item], replay: true, opener })
                       }
@@ -278,20 +342,22 @@ export function Milestones({ query, timezone }: PanelProps) {
         close={() => setDetail(null)}
       />
       {celebration && data && (
-        <Suspense fallback={null}>
-          <Unlock
-            key={celebration.list.map((item) => item.id).join()}
-            list={celebration.list}
-            replay={celebration.replay}
-            reached={data.reached}
-            media={data.media}
-            firstDay={data.first_day}
-            onShown={(id) => {
-              if (!celebration.replay) writeSeen(content, [id]);
-            }}
-            onClose={finish}
-          />
-        </Suspense>
+        <Skippable>
+          <Suspense fallback={null}>
+            <Unlock
+              key={celebration.list.map((item) => item.id).join()}
+              list={celebration.list}
+              replay={celebration.replay}
+              reached={data.reached}
+              media={data.media}
+              firstDay={data.first_day}
+              onShown={(id) => {
+                if (!celebration.replay) writeSeen(content, [id]);
+              }}
+              onClose={finish}
+            />
+          </Suspense>
+        </Skippable>
       )}
     </section>
   );

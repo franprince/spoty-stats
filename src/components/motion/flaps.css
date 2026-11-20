@@ -34,7 +34,7 @@
   position: absolute;
   inset: 50% 0 auto;
   height: 2px;
-  background: rgb(0 0 0 / 60%);
+  background: var(--object-flap-hinge);
 }
 
 @keyframes kit-flip {

@@ -86,6 +86,9 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-groove: #211e24;',
     '--object-flap: #141215;',
     '--object-flap-ink: #f5f3ee;',
+    '--object-flap-hinge: rgb(0 0 0 / 60%);',
+    '--object-sheen: rgb(255 255 255 / 13%);',
+    '--object-sheen-soft: rgb(255 255 255 / 9%);',
     '--tier-bronze: #9a5a2a;',
     '--tier-silver: #66707c;',
     '--tier-gold: #8a6a00;',
@@ -100,7 +103,12 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--tier-ink: #0c0b0d;',
   ])
     expect(dark).toContain(token);
-  expect(css.match(/--object-vinyl:/g)).toHaveLength(1);
+  for (const token of [
+    '--object-vinyl:',
+    '--object-sheen:',
+    '--object-flap-hinge:',
+  ])
+    expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
   expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
 });
 
@@ -162,10 +170,11 @@ it('sets no shared label under 13px in poster-ui.css', () => {
 });
 
 it.each(OWNED())(
-  '%s: no hex colour, no tile-sized literal radius, no text under 13px',
+  '%s: no colour literal, no tile-sized literal radius, no text under 13px',
   (path) => {
     const css = read(path);
     expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    expect(css.match(/(?<![\w-])(?:rgba?|hsla?)\(/g) ?? []).toEqual([]);
     const radii = [...css.matchAll(/border-radius:\s*([^;]+);/g)]
       .flatMap((m) => m[1].trim().split(/\s+/))
       .filter((v) => /^\d+(\.\d+)?px$/.test(v) && parseFloat(v) >= 8);

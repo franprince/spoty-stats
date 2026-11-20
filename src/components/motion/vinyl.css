@@ -61,9 +61,9 @@
   background: conic-gradient(
     from 20deg,
     transparent 0 14%,
-    rgb(255 255 255 / 13%) 21%,
+    var(--object-sheen) 21%,
     transparent 28% 64%,
-    rgb(255 255 255 / 9%) 71%,
+    var(--object-sheen-soft) 71%,
     transparent 78%
   );
   pointer-events: none;

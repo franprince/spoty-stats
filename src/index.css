@@ -16,6 +16,9 @@
   --object-groove: #211e24;
   --object-flap: #141215;
   --object-flap-ink: #f5f3ee;
+  --object-flap-hinge: rgb(0 0 0 / 60%);
+  --object-sheen: rgb(255 255 255 / 13%);
+  --object-sheen-soft: rgb(255 255 255 / 9%);
   --tier-bronze: #9a5a2a;
   --tier-silver: #66707c;
   --tier-gold: #8a6a00;

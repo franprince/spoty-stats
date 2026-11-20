@@ -28,6 +28,7 @@ Branch `site-motion-details`, cut from `main` at `deace22`. The plan is `phase-5
 - **P5a-R5, on this day** reads Moments' `/api/on-this-day` (15 kB), which keeps each year's top three. The copy therefore says "in your top three on this date". It shows for artists and songs, and only when the entity placed. A failed request hides the section.
 - **P5a-R6, the portal target is `<body>`,** as `Unlock`'s is.
 - **P5a-R7, no wave under three months.** One or two bars make a block, not a shape, and the figures already say it. This replaces the plan's Review Focus 2 ("draws one bar").
+- **P5a-R10, an unnamed era leads with its months.** On the shelf an unnamed era is titled by its leader, which in this list is always the artist itself. So an unnamed era leads with its months, and a named one with its name. The list shows six until "Show all".
 - **P5a-R9, a key change keeps the deck.** When Artist options moves the details to a new key, the last details stay on screen until the new ones arrive. Nothing empties, and the entrance doesn't play again.
 - **P5a-R8, no picture:** the initials on the entity's colour, as Home's frames. The deck, the picture and the record label share one identity: the artist's key, or a song's or album's artist's.
 
@@ -65,7 +66,7 @@ Pages that import the dialog grew by about 0.1–0.2 each.
 
 ## Verification
 
-- Gate: lint, types, format, 715 UI tests, 387 server tests.
+- Gate: lint, types, format, 716 UI tests, 387 server tests.
 - Headless Chromium against a scratch copy of the archive, at 1280px and 375px, dark and light. The views checked were:
   - Pearl Jam (gold, 36 months at number one);
   - 植田真梨恵 (CJK name, no picture);
@@ -74,4 +75,8 @@ Pages that import the dialog grew by about 0.1–0.2 each.
   - one month from Home's deck (a dated selection).
 - No sideways scroll in any view.
 - Motion: the entrance runs with motion on. Under the OS setting and under the app's choice, nothing runs in the dialog.
-- The dialog's parent is `<body>`, never inside `.home[data-moment]`.
+- The dialog's parent is `<body>`, never inside `.home[data-moment]`. Viewport shots show it reads as a dialog over the dimmed page.
+- On the real archive, Pearl Jam's eras list the same 12 records Life chapters' shelf shows for it, out of 20.
+- Artist options' fields keep their pill shape and accent colour after the portal.
+- Escape and Close both return focus to the name that opened the dialog, at both widths and in both themes.
+- The scratch copy's server tried a Spotify sync on its first starts, using the authorization copied with the archive. Every attempt was rejected: the last success was 2026-09-12. Sync was then switched off in the copy only.

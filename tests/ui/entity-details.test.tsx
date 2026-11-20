@@ -356,12 +356,9 @@ it('lists the eras it led at once when the shelf is already loaded', async () =>
   expect(
     await within(eras).findByText('Beta led 1 record of the shelf’s 3.'),
   ).toBeInTheDocument();
-  const list = within(eras).getByRole('list');
-  expect(list).toHaveTextContent('02');
-  expect(list).toHaveTextContent('Beta');
-  expect(list).toHaveTextContent(
-    'EP · June to October 2025 · led 5 of 5 months',
-  );
+  // An unnamed era, titled by this artist, leads with its months.
+  const [era] = within(eras).getAllByRole('listitem');
+  expect(era).toHaveTextContent('02June to October 2025EP · led 5 of 5 months');
   expect(
     fetcher.mock.calls.some(([url]) =>
       url.startsWith('/api/listening-stories'),
@@ -733,4 +730,49 @@ it('gives tied years on this day the same place', async () => {
   expect(within(day).getByRole('listitem')).toHaveTextContent(
     '2025number 1 · 12 listens',
   );
+});
+
+it('leads a named era with its name, and folds a long run of eras', async () => {
+  const user = userEvent.setup();
+  // Gamma leads the named era; then eight more of its own, one a month.
+  const months = [
+    ...STORIES.months,
+    ...Array.from({ length: 8 }, (_, k) => ({
+      month: new Date(Date.UTC(2026, 2 + k, 1)).toISOString().slice(0, 7),
+      events: 100,
+      measured_ms: 6000000,
+      leaders: [leader('gamma', 40)],
+    })),
+  ];
+  serve({
+    '/api/entity': { ...ARTIST, key: 'gamma', name: 'Gamma' },
+    '/api/listening-stories': {
+      ...STORIES,
+      months,
+      turning_points: [
+        ...STORIES.turning_points,
+        ...months.slice(14).map((m) => ({ month: m.month })),
+      ],
+    },
+    '/api/chapters': { chapters: [] },
+  });
+  open({ entity: item('artist', 'gamma', 'Gamma') });
+  await user.click(
+    await screen.findByRole('button', { name: 'Find its eras on the shelf' }),
+  );
+  expect(
+    await screen.findByText('Gamma led 9 records of the shelf’s 11.'),
+  ).toBeInTheDocument();
+  const eras = screen
+    .getByRole('heading', { name: 'Eras it led on the shelf' })
+    .closest('section')!;
+  const items = within(eras).getAllByRole('listitem');
+  expect(items).toHaveLength(6);
+  expect(items[0]).toHaveTextContent(
+    'Winter tapesEP · November 2025 to February 2026 · led 4 of 4 months',
+  );
+  await user.click(
+    within(eras).getByRole('button', { name: 'Show all 9 records' }),
+  );
+  expect(within(eras).getAllByRole('listitem')).toHaveLength(9);
 });

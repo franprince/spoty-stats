@@ -9,6 +9,9 @@ import {
   readStories,
 } from '../explore/discography/eras';
 
+/** How many eras show before "Show all". */
+const FIRST = 6;
+
 /**
  * The eras an artist led on Life chapters' Discography shelf, pressed from
  * the same request and the same rules (P4-R1), so the two always agree.
@@ -28,6 +31,7 @@ export function DetailsEras({
 }) {
   const headingId = useId();
   const client = useQueryClient();
+  const [all, setAll] = useState(false);
   const key = ['listening-stories', query];
   const [asked, setAsked] = useState(
     () => client.getQueryData(key) !== undefined,
@@ -109,7 +113,7 @@ export function DetailsEras({
             {number(shelf.length)}.
           </p>
           <ol className="details-era-list">
-            {led.map((record) => (
+            {(all ? led : led.slice(0, FIRST)).map((record) => (
               <li key={record.id}>
                 <span
                   className="details-era-spine"
@@ -118,17 +122,35 @@ export function DetailsEras({
                 >
                   {record.cat}
                 </span>
+                {/* An era the owner named leads with its name; the others,
+                    titled by this very artist, lead with their months. */}
                 <span className="details-era-words">
-                  <strong>{record.title}</strong>
+                  <strong>
+                    {record.named
+                      ? record.title
+                      : span(record.first, record.last)}
+                  </strong>
                   <span>
                     {FORMAT_NAME[record.format]} ·{' '}
-                    {span(record.first, record.last)} · led {record.led} of{' '}
-                    {plural(record.months.length, 'month')}
+                    {record.named && `${span(record.first, record.last)} · `}
+                    led {record.led} of {plural(record.months.length, 'month')}
                   </span>
                 </span>
               </li>
             ))}
           </ol>
+          {led.length > FIRST && (
+            <button
+              type="button"
+              className="details-more"
+              aria-expanded={all}
+              onClick={() => setAll(!all)}
+            >
+              {all
+                ? `Show the first ${FIRST}`
+                : `Show all ${led.length} records`}
+            </button>
+          )}
         </>
       )}
     </section>

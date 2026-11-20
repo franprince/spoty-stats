@@ -1,0 +1,373 @@
+/* On this day as a time machine (proposal 02): the deck on the left, sticky
+   on a wide screen, and the tower of tapes on the right; one column on a
+   phone, the deck first. */
+.on-this-day .moments-panel-head h2 {
+  font-size: clamp(34px, 4vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+}
+.otd-machine {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+  margin-top: 10px;
+}
+@media (min-width: 1000px) {
+  .otd-machine {
+    grid-template-columns: minmax(0, 540px) minmax(0, 1fr);
+    align-items: start;
+    gap: 36px;
+  }
+  .otd-deck-col {
+    position: sticky;
+    top: 16px;
+  }
+}
+.otd-deck-col,
+.otd-tower-col {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The deck: the kit's cassette deck, and under it the transport unit in the
+   same object colours, stacked as hi-fi units are. */
+.otd-deck {
+  display: grid;
+  gap: 6px;
+  scroll-margin-top: 16px;
+}
+.otd-transport {
+  --transport-ink: var(--object-flap-ink);
+  --transport-muted: color-mix(
+    in srgb,
+    var(--object-flap-ink) 66%,
+    var(--object-shell)
+  );
+  container-type: inline-size;
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 18px;
+  border-radius: var(--poster-radius-card);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--object-metal) 3%, transparent) 0 1px,
+      transparent 1px 3px
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--object-shell) 90%, var(--object-metal)),
+      var(--object-shell) 34%,
+      color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl))
+    );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 14%, transparent),
+    0 24px 48px -24px var(--object-shadow);
+  color: var(--transport-ink);
+}
+.moments-panel .otd-plate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+}
+.otd-plate-name {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-stretch: 75%;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.otd-plate-model {
+  color: var(--transport-muted);
+  font-size: 13px;
+}
+
+/* Transport keys: Earlier and Later side by side, Rewind from today across. */
+.otd-keys {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+.otd-key {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: linear-gradient(
+    color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
+    color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
+  );
+  color: var(--transport-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.15;
+  box-shadow:
+    0 5px 0 var(--object-vinyl),
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 22%, transparent);
+  cursor: pointer;
+  transition:
+    translate var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out);
+}
+.otd-key:hover:not(:disabled) {
+  background: linear-gradient(
+    color-mix(in srgb, var(--object-shell) 70%, var(--object-metal)),
+    color-mix(in srgb, var(--object-shell) 86%, var(--object-metal))
+  );
+}
+.otd-key:active:not(:disabled) {
+  translate: 0 4px;
+  box-shadow:
+    0 1px 0 var(--object-vinyl),
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
+}
+.otd-key:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.otd-key-rewind {
+  grid-column: 1 / -1;
+  background: linear-gradient(
+    color-mix(in srgb, var(--accent) 82%, var(--object-paper)),
+    var(--accent)
+  );
+  color: var(--on-accent);
+  box-shadow:
+    0 5px 0 color-mix(in srgb, var(--accent) 50%, var(--object-vinyl)),
+    inset 0 1px 0 color-mix(in srgb, var(--object-paper) 30%, transparent);
+}
+.otd-key-rewind:hover:not(:disabled) {
+  background: var(--accent);
+}
+.otd-key-rewind:active:not(:disabled) {
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--accent) 50%, var(--object-vinyl)),
+    inset 0 1px 0 color-mix(in srgb, var(--object-paper) 20%, transparent);
+}
+
+/* Scrub: wind straight to a year. Dots under the track mark the years with
+   records (filled) and the blank ones (rings), oldest on the left. */
+.otd-scrub {
+  display: grid;
+  gap: 6px;
+}
+.otd-scrub label {
+  color: var(--transport-muted);
+  font-size: 13px;
+}
+.otd-scrub input {
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+.otd-scrub input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--object-vinyl);
+  box-shadow: inset 0 1px 3px var(--object-shadow);
+}
+.otd-scrub input::-webkit-slider-thumb {
+  width: 22px;
+  height: 30px;
+  margin-top: -11px;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(
+    var(--object-paper),
+    color-mix(in srgb, var(--object-paper) 80%, var(--object-metal))
+  );
+  box-shadow: 0 2px 4px var(--object-shadow);
+  appearance: none;
+}
+.otd-scrub input::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--object-vinyl);
+}
+.otd-scrub input::-moz-range-thumb {
+  width: 22px;
+  height: 30px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--object-paper);
+}
+.otd-scrub input:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.otd-scrub-dots {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 11px;
+}
+.otd-scrub-dots > span {
+  position: relative;
+  width: 0;
+  height: 9px;
+}
+.otd-scrub-dots > span::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--transport-muted);
+}
+.otd-scrub-dots > span[data-blank]::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--transport-muted);
+}
+.otd-scrub-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--transport-muted);
+  font-size: 13px;
+}
+
+/* What is in the deck, in words. */
+.otd-loaded {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: var(--poster-radius-card);
+  background: var(--surface-soft);
+}
+.otd-loaded h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.moments-panel .otd-loaded-line {
+  color: var(--muted);
+  font-size: 13px;
+}
+.otd-loaded .otd-art {
+  width: 28px;
+  border-radius: var(--radius-art);
+}
+
+/* The tower: one tape per year, newest on top. The rack clips its sides, so
+   a tape sliding in from the right never widens the page; its start padding
+   leaves room for the current tape, pulled out to the left, and its ring. */
+.moments-panel .otd-tower-sum {
+  color: var(--muted);
+  font-size: 14px;
+}
+.otd-tower-sum strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.moments-panel .otd-tower {
+  display: grid;
+  gap: 6px;
+  margin: 0 -4px 0 -12px;
+  padding: 4px 4px 4px 12px;
+  overflow-x: clip;
+}
+.otd-spine {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.otd-spine:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.otd-spine-names {
+  display: inline-block;
+  max-width: 100%;
+  margin-right: 14px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-stretch: 85%;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.otd-spine-count {
+  display: inline-grid;
+  justify-items: end;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.1;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.otd-spine-count b {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+/* On a narrow tape the count follows the names on one line. */
+@container (max-width: 360px) {
+  .otd-spine-count {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+}
+/* Each day's listens against the busiest, along the tape's foot. */
+.otd-spine-level {
+  position: absolute;
+  bottom: 0;
+  left: 10px;
+  width: calc((100% - 10px) * var(--level, 0));
+  height: 4px;
+  border-radius: 0 2px 0 0;
+  background: var(--spine-color, var(--line));
+  pointer-events: none;
+}
+.moments-panel .otd-tower-foot {
+  max-width: 64ch;
+  color: var(--muted);
+  font-size: 13px;
+}
+.otd-tower-foot strong {
+  color: var(--text);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .on-this-day .otd-transport {
+    padding: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .otd-key {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .otd-key {
+  transition: none;
+}

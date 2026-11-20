@@ -11,6 +11,7 @@ const OWNED = () => [
   ...motion(),
   'src/components/moments/moments.css',
   'src/components/moments/milestone-widgets.css',
+  'src/components/moments/time-machine.css',
   'src/components/home/home.css',
   'src/components/home/deck.css',
   'src/components/home/home-names.css',

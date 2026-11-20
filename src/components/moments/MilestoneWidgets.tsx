@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import {
   MILESTONE_RULES as RULES,
   type Anniversary,
@@ -7,59 +6,14 @@ import {
 import type { StoryMedia } from '../../shared/listening-stories';
 import { hours, number } from '../../api';
 import { Frame } from '../home/Frame';
+import { Equalizer } from '../motion/Equalizer';
+import { Flaps } from '../motion/Flaps';
+import { Odometer } from '../motion/Odometer';
+import { useInView } from '../motion/useInView';
 import { NameButton, type Open } from './Badge';
-import { EQUALIZER_BARS, goalMood, litBars } from './milestone-badges';
+import { goalMood } from './milestone-badges';
 import { dayName } from './panel-query';
 import './milestone-widgets.css';
-
-type Vars = CSSProperties & Record<`--${string}`, string | number>;
-
-/**
- * A number that rolls into place digit by digit. The rolling digits are drawn
- * by CSS from their values, so the number is read once, from the hidden copy.
- */
-export function Odometer({ value }: { value: string }) {
-  return (
-    <span className="ms-odo">
-      <span className="ms-odo-roll" aria-hidden="true">
-        {[...value].map((char, i) =>
-          /\d/.test(char) ? (
-            <span
-              key={i}
-              className="ms-odo-digit"
-              style={{ '--n': Number(char), '--i': i } as Vars}
-            />
-          ) : (
-            <span key={i} className="ms-odo-sep" data-char={char} />
-          ),
-        )}
-      </span>
-      <span className="sr-only">{value}</span>
-    </span>
-  );
-}
-
-/** Split-flap tiles that flip in one after another; decorative. */
-function Flaps({ text }: { text: string }) {
-  return (
-    <span className="ms-flaps" aria-hidden="true">
-      {[...text].map((char, i) => (
-        <span
-          key={i}
-          className="ms-flap"
-          data-char={char}
-          style={{ '--i': i } as Vars}
-        />
-      ))}
-    </span>
-  );
-}
-
-// Fixed, uneven heights and tempos, so the bars look like music, not a chart.
-const bars = Array.from({ length: EQUALIZER_BARS }, (_, i) => ({
-  height: 30 + Math.round(70 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))),
-  tempo: 380 + ((i * 137) % 420),
-}));
 
 /**
  * One Next goal as an equalizer: what is left rolls in like an odometer, and
@@ -78,7 +32,6 @@ export function GoalCard({
   share: number;
 }) {
   const done = Math.min(Math.max(share, 0), 1);
-  const lit = litBars(done);
   const near = done >= 0.75;
   return (
     <li className={`ms-goal ms-goal-${kind}${near ? ' is-near' : ''}`}>
@@ -92,17 +45,7 @@ export function GoalCard({
         <Odometer value={left} />
         <span className="ms-goal-togo">to go</span>
       </span>
-      <span className="ms-eq" aria-hidden="true">
-        {bars.map((bar, i) => (
-          <span
-            key={i}
-            className={
-              i < lit ? (i === lit - 1 ? 'is-lit is-head' : 'is-lit') : ''
-            }
-            style={{ '--h': bar.height, '--tempo': bar.tempo } as Vars}
-          />
-        ))}
-      </span>
+      <Equalizer share={done} fast={near} />
       <span className="ms-goal-mood">{goalMood(done)}</span>
     </li>
   );
@@ -121,8 +64,10 @@ export function ArrivalBoard({
   media: Record<string, StoryMedia>;
   open: Open;
 }) {
+  // The live dot and the Today pill pause while the board is off-screen.
+  const board = useInView<HTMLDivElement>();
   return (
-    <div className="ms-board">
+    <div className="ms-board" ref={board}>
       <div className="ms-board-head">
         <span className="ms-board-live" aria-hidden="true" />
         Arrivals

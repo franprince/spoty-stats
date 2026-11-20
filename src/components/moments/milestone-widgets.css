@@ -1,34 +1,10 @@
 /* Milestones as objects you could hold: a counter, a calendar page, a clock,
    equalizers for the next goals, an arrivals board for anniversaries. Each is
-   a rounded widget tile; the motion runs once on arrival, except the dancing
-   bars and the live dot, and stops entirely under reduced motion. */
+   a rounded widget tile; the odometer, equalizers and flaps come from the
+   motion kit. The motion runs once on arrival, except the dancing bars and
+   the live dot, and stops entirely under reduced motion. */
 .milestones {
   --widget: var(--surface-soft);
-}
-
-/* Rolling digits: each column is drawn from its value and rolls into place. */
-.ms-odo {
-  display: inline-flex;
-  font-variant-numeric: tabular-nums;
-}
-.ms-odo-roll {
-  display: inline-flex;
-  height: 1em;
-  overflow: hidden;
-  line-height: 1;
-}
-.ms-odo-digit::before {
-  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9';
-  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9' / '';
-  display: block;
-  transform: translateY(calc(var(--n) * -1em));
-  white-space: pre;
-  animation: ms-odo-roll 1.6s cubic-bezier(0.15, 0.8, 0.2, 1) both;
-  animation-delay: calc(var(--i) * 70ms);
-}
-.ms-odo-sep::before {
-  content: attr(data-char);
-  content: attr(data-char) / '';
 }
 
 /* The selection's totals. */
@@ -54,7 +30,7 @@
   color: var(--muted);
   font-size: 13px;
 }
-.ms-widget-count .ms-odo,
+.ms-widget-count .kit-odo,
 .ms-clock {
   font-family: var(--font-display);
   font-size: clamp(30px, 22cqi, 64px);
@@ -68,7 +44,7 @@
   font-size: 0.45em;
   letter-spacing: 0;
 }
-.ms-widget-count .ms-odo {
+.ms-widget-count .kit-odo {
   color: var(--accent);
 }
 /* A tear-off calendar page. */
@@ -110,6 +86,8 @@
 .ms-goal {
   --goal-a: var(--accent);
   --goal-b: var(--peach);
+  --eq-a: var(--goal-a);
+  --eq-b: var(--goal-b);
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -149,7 +127,7 @@
   align-items: baseline;
   gap: 4px 10px;
 }
-.ms-goal-left .ms-odo {
+.ms-goal-left .kit-odo {
   font-family: var(--font-display);
   font-size: clamp(56px, 18cqi, 92px);
   font-weight: 400;
@@ -159,34 +137,8 @@
   color: var(--muted);
   font-size: 15px;
 }
-.ms-eq {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
+.ms-goal .kit-eq {
   height: 84px;
-}
-.ms-eq > span {
-  flex: 1;
-  height: calc(var(--h) * 1%);
-  border-radius: 4px 4px 2px 2px;
-  background: var(--line);
-  transform-origin: bottom;
-}
-.ms-eq > .is-lit {
-  background: linear-gradient(to top, var(--goal-a), var(--goal-b));
-  box-shadow: 0 0 12px color-mix(in srgb, var(--goal-a) 45%, transparent);
-  animation:
-    ms-eq-rise 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both,
-    ms-eq-dance calc(var(--tempo) * 1ms) ease-in-out 900ms infinite alternate;
-}
-.ms-eq > .is-head {
-  background: var(--text);
-  box-shadow:
-    0 0 14px var(--text),
-    0 0 28px var(--goal-b);
-}
-.ms-goal.is-near .ms-eq > .is-lit {
-  animation-duration: 900ms, calc(var(--tempo) * 0.55ms);
 }
 .ms-goal-mood {
   justify-self: start;
@@ -275,39 +227,6 @@
   color: var(--muted);
   font-size: 13px;
 }
-.ms-flaps {
-  display: flex;
-  gap: 3px;
-}
-.ms-flap {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 40px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--object-flap);
-  color: var(--object-flap-ink);
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-variant-numeric: tabular-nums;
-  perspective: 200px;
-}
-.ms-flap::before {
-  content: attr(data-char);
-  content: attr(data-char) / '';
-  animation: ms-flip 800ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
-  animation-delay: calc(400ms + var(--i) * 120ms);
-}
-/* The hinge across the middle of each tile. */
-.ms-flap::after {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  height: 2px;
-  background: rgb(0 0 0 / 60%);
-}
 .ms-board-today {
   padding: 6px 14px;
   border-radius: var(--radius-pill);
@@ -319,27 +238,6 @@
   animation: ms-glow-pill 1.6s ease-in-out infinite alternate;
 }
 
-@keyframes ms-odo-roll {
-  from {
-    transform: translateY(-9em);
-  }
-}
-@keyframes ms-eq-rise {
-  from {
-    transform: scaleY(0);
-  }
-}
-@keyframes ms-eq-dance {
-  to {
-    transform: scaleY(0.7);
-  }
-}
-@keyframes ms-flip {
-  from {
-    opacity: 0;
-    transform: translateY(-100%) rotateX(80deg);
-  }
-}
 @keyframes ms-blink {
   50% {
     opacity: 0.25;
@@ -381,9 +279,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ms-odo-digit::before,
-  .ms-eq > .is-lit,
-  .ms-flap::before,
   .ms-board-live,
   .ms-board-today {
     animation: none;

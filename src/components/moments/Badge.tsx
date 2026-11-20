@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { CatalogKind } from '../../shared/types';
-import type { Tier } from './milestone-badges';
+import { Record, type Tier } from '../motion/Record';
 
 export type Open = (
   kind: CatalogKind,
@@ -30,8 +30,9 @@ export function NameButton({
 
 /**
  * A milestone as a badge: a picture in its tier's ring, the pill that carries
- * the number, then the name and one line. Every element is a span, so a badge
- * can sit inside a button.
+ * the number, then the name and one line. A large badge puts the picture on a
+ * spinning record as its label. Every element is a span, so a badge can sit
+ * inside a button.
  */
 export function Badge({
   size,
@@ -55,7 +56,16 @@ export function Badge({
   return (
     <span className={`ms-badge ms-badge-${size} tier-${tier}`}>
       <span className="ms-ring" aria-hidden="true">
-        {picture}
+        {size === 'large' ? (
+          <Record
+            label={picture}
+            tier={tier === 'plain' ? undefined : tier}
+            size="132px"
+            spin
+          />
+        ) : (
+          picture
+        )}
       </span>
       <span className="ms-pill">
         <span aria-hidden="true">{pill}</span>

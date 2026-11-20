@@ -331,8 +331,8 @@
   text-align: center;
 }
 /* Round, a deliberate exception to the square frames. The ring sits outside
-   the picture, so the picture keeps the 56px (112px) its Frame is told. */
-.ms-ring {
+   the picture, so the picture keeps the 56px its Frame is told. */
+.ms-badge-small .ms-ring {
   flex: none;
   box-sizing: content-box;
   width: 56px;
@@ -342,56 +342,11 @@
   border-radius: 50%;
   background: var(--surface-soft);
 }
-/* The year's headline is a record on the turntable: grooves around the
-   picture, which turns slowly as the label. */
+/* The year's headline is a record from the motion kit, with the picture
+   turning slowly as its label. */
 .ms-badge-large .ms-ring {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  padding: 30px;
-  border-width: 4px;
-  background: repeating-radial-gradient(
-    circle,
-    var(--object-vinyl) 0 2px,
-    var(--object-groove) 2px 4px
-  );
-  box-shadow: 0 10px 30px -12px var(--tier);
-}
-/* Light catching the grooves; it stays put while the label turns. */
-.ms-badge-large .ms-ring::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 20deg,
-    transparent 0 14%,
-    rgb(255 255 255 / 13%) 21%,
-    transparent 28% 64%,
-    rgb(255 255 255 / 9%) 71%,
-    transparent 78%
-  );
-  pointer-events: none;
-}
-.ms-badge-large .ms-ring > .frame,
-.ms-badge-large .ms-ring > .ms-ring-icon {
-  position: relative;
-  z-index: 1;
-  overflow: hidden;
-  border-radius: 50%;
-}
-.ms-badge-large .ms-ring > .frame {
-  animation: ms-record-spin 12s linear infinite;
-}
-@keyframes ms-record-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ms-badge-large .ms-ring > .frame {
-    animation: none;
-  }
+  display: block;
+  flex: none;
 }
 .ms-ring > .frame {
   width: 100%;

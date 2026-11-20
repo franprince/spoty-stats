@@ -1,0 +1,97 @@
+/* A vinyl record: grooves in the object colours (the same in both themes), a
+   round picture label at the centre, and a sheen that stays put while the
+   label turns. A tier rings the disc in its colour; progress adds an outer
+   band. The record is as wide as --record-size and always round. */
+.kit-record {
+  --record-inset: 0px;
+  position: relative;
+  display: block;
+  width: var(--record-size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  isolation: isolate;
+}
+/* With a progress band, the disc sits inside it, past a 4px gap. */
+.kit-record:has(> .kit-record-progress) {
+  --record-inset: 8px;
+}
+.kit-record-disc,
+.kit-record-sheen,
+.kit-record-progress {
+  position: absolute;
+  border-radius: 50%;
+}
+.kit-record-disc,
+.kit-record-sheen {
+  inset: var(--record-inset);
+}
+.kit-record-disc {
+  background: repeating-radial-gradient(
+    circle,
+    var(--object-vinyl) 0 2px,
+    var(--object-groove) 2px 4px
+  );
+}
+/* The tier ring is drawn inside the disc, so the label keeps its size. Only
+   the record's own tier draws it, not one inherited from a badge. */
+.kit-record:is(.tier-bronze, .tier-silver, .tier-gold, .tier-archive)
+  > .kit-record-disc {
+  box-shadow:
+    inset 0 0 0 4px var(--tier),
+    0 10px 30px -12px var(--tier);
+}
+/* The label is about half the disc; whatever it holds fills it. */
+.kit-record-label {
+  position: absolute;
+  inset: 26%;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.kit-record-label > * {
+  width: 100%;
+  height: 100%;
+}
+/* Light catching the grooves, inside the tier ring and under the label. */
+.kit-record-sheen {
+  background: conic-gradient(
+    from 20deg,
+    transparent 0 14%,
+    rgb(255 255 255 / 13%) 21%,
+    transparent 28% 64%,
+    rgb(255 255 255 / 9%) 71%,
+    transparent 78%
+  );
+  pointer-events: none;
+}
+.kit-record:is(.tier-bronze, .tier-silver, .tier-gold, .tier-archive)
+  > .kit-record-sheen {
+  inset: calc(var(--record-inset) + 4px);
+}
+/* The way to the next mark, as a 4px band around the disc. */
+.kit-record-progress {
+  inset: 0;
+  background: conic-gradient(
+    var(--tier, var(--accent)) calc(var(--progress) * 1turn),
+    var(--line) 0
+  );
+  mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - 4px),
+    black calc(100% - 4px)
+  );
+}
+.kit-record[data-spin] .kit-record-label {
+  animation: kit-record-spin 12s linear infinite;
+}
+
+@keyframes kit-record-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-record[data-spin] .kit-record-label {
+    animation: none;
+  }
+}

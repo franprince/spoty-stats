@@ -151,6 +151,8 @@ it('lists every reached milestone newest first as facts about the recorded archi
   expect(
     await within(region).findByText(/26,250 counted listens recorded/),
   ).toBeInTheDocument();
+  // Milestones plays its arrival on every visit until it moves to useMoment.
+  expect(region).toHaveAttribute('data-moment', 'play');
   expect(within(region).getByText('All history · Music')).toBeInTheDocument();
   expect(region).not.toHaveTextContent(/Counted within/);
   expect(within(region).getByText(/1,234.5 measured hours/)).toBeVisible();
@@ -192,6 +194,11 @@ it('lists every reached milestone newest first as facts about the recorded archi
   const more = within(y2026).getByRole('list', {
     name: 'More milestones in 2026',
   });
+  // Only the headline is a spinning record, ringed in its tier.
+  const record = y2026.querySelector('.ms-headline .kit-record');
+  expect(record).toHaveClass('tier-archive');
+  expect(record).toHaveAttribute('data-spin');
+  expect(more.querySelector('.kit-record')).toBeNull();
   const [alpha] = within(more).getAllByRole('listitem');
   expect(alpha.querySelector('.ms-badge')).toHaveClass(
     'ms-badge-small',
@@ -236,11 +243,11 @@ it('words anniversaries as a first recorded listen and states who is considered'
     for (const phrase of phrases) expect(item).toHaveTextContent(phrase);
   // The days left flip in on the arrivals board.
   expect(
-    [...items[1].querySelectorAll('.ms-flap')].map((flap) =>
+    [...items[1].querySelectorAll('.kit-flap')].map((flap) =>
       flap.getAttribute('data-char'),
     ),
   ).toEqual(['1', '3']);
-  expect(items[0].querySelector('.ms-flap')).toBeNull();
+  expect(items[0].querySelector('.kit-flap')).toBeNull();
   expect(region).toHaveTextContent(
     'Anniversaries in the next 30 days among your 50 most-recorded artists with 20 or more counted listens.',
   );
@@ -432,7 +439,7 @@ it('fills each Next bar from the previous mark', async () => {
   ).getAllByRole('listitem');
   // The equalizer lights up to the share of the way from the previous mark,
   // ending in a bright head bar.
-  const lit = (goal: HTMLElement) => goal.querySelectorAll('.ms-eq > .is-lit');
+  const lit = (goal: HTMLElement) => goal.querySelectorAll('.kit-eq > .is-lit');
   expect(lit(listens)).toHaveLength(11);
   expect(lit(measured)).toHaveLength(27);
   expect([...lit(measured)].at(-1)).toHaveClass('is-head');

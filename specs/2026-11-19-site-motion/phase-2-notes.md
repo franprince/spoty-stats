@@ -50,6 +50,19 @@ What phase 2 built, decided and left different from mockups 02 and 07. The plan 
 - P2-R16: a song's place among peers is dropped from its plaque when `reached` holds the capped 100 song marks, since older peers may be missing. Peers are matched by key, not name.
 - P2-R17: the unlock is a lazy chunk (bundle).
 
+## Review
+
+One whole-phase review (Opus) found 8 issues. All 8 are fixed in `265e0d6`, each with a test where one fits:
+
+- focus dropping to the page when the show ended
+- 29 February's "years ago"
+- the glow outliving `MOMENT_MS`
+- Save image text overflow
+- New pills and the still arrival not lasting the session
+- the first milestone ever being seeded silently
+- a failed chunk taking the page down
+- two tests that didn't test what they claimed
+
 ## Still different from the mockups, and why
 
 **02 Time Machine**

@@ -63,6 +63,12 @@ it('barShapes, litBars and sizedHeights', () => {
   expect(litBars(0.75, 12)).toBe(9);
   expect(litBars(-1)).toBe(0);
   expect(litBars(2)).toBe(32);
+  // Every bar only at a whole share; short of it, one stays dark.
+  expect(litBars(1)).toBe(32);
+  expect(litBars(1, 12)).toBe(12);
+  expect(litBars(0.99)).toBe(31);
+  expect(litBars(0.99, 4)).toBe(3);
+  expect(litBars(0.999, 12)).toBe(11);
   expect(sizedHeights([0, 5, 10])).toEqual([4, 50, 100]);
   expect(sizedHeights([0, 0])).toEqual([4, 4]);
 });

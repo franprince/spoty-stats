@@ -14,9 +14,15 @@ export const barShapes = (count: number) =>
     tempo: 380 + ((i * 137) % 420),
   }));
 
-/** How many of `count` bars light up for a share of the way. */
-export const litBars = (share: number, count = EQUALIZER_BARS) =>
-  Math.round(clamp01(share) * count);
+/**
+ * How many of `count` bars light up for a share of the way. Every bar lights
+ * only when the share is whole (1); short of it, one bar at least stays dark,
+ * so a meter never looks full before it is.
+ */
+export function litBars(share: number, count = EQUALIZER_BARS) {
+  const done = clamp01(share);
+  return done === 1 ? count : Math.min(Math.round(done * count), count - 1);
+}
 
 /** Bar heights (in %) proportional to the values, never below a 4% stub. */
 export function sizedHeights(values: readonly number[]): number[] {

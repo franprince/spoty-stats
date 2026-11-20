@@ -81,16 +81,21 @@ Every page builds from its own API.
   - `--ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1)`
   - `--ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1)`
 - **One big moment per page per visit.**
-  - `useMoment(id)` plays a page's signature animation once per browser
-    session (sessionStorage).
+  - `useMoment(id, root, { ready, scope })` plays a page's signature animation
+    once per browser session (`scope: 'session'`, the default) or once per
+    device (`scope: 'local'`, for "once per import" and seen marks). If storage
+    is blocked, it falls back to memory for the page load.
+  - Moment roots never nest, and the root itself never animates; only its
+    descendants do. Dialogs are portalled out of page roots.
   - After that the page opens in its finished state, and a standard
     `MomentReplay` button replays the moment.
   - Moments are pure CSS, gated by `data-moment="play"` on their root.
 - **Loops pause when off-screen.** `useInView` sets `data-offscreen` and CSS
   pauses `animation-play-state`. This covers dancing bars, spinning records
   and live dots.
-- `prefers-reduced-motion: reduce` shows final states, with no loops and no
-  moments.
+- `prefers-reduced-motion: reduce`, and the in-app "Reduce graph motion"
+  choice (`data-reduce-motion` on `<html>`), show final states, with no loops
+  and no moments.
 
 ### One of each part (the kit)
 
@@ -98,18 +103,19 @@ The parts live in `src/components/motion/`. Each one exists once, and pages
 compose them. A phase that needs a new part adds it to the kit; no part is
 copied into a page.
 
-| Part                    | First phase                | What it is                                                                                |
-| ----------------------- | -------------------------- | ----------------------------------------------------------------------------------------- |
-| `Odometer`              | 1 (moved from Milestones)  | Digits drawn by CSS from their values that roll into place; the value is read once        |
-| `Flaps`                 | 1 (moved)                  | Split-flap tiles that flip in                                                             |
-| `Equalizer`             | 1 (from the goal cards)    | Bars lit to a share or sized by values, dancing while in view                             |
-| `Record`                | 1 (from the year headline) | Vinyl with a picture label, an optional tier ring and an optional progress ring; spins    |
-| `Waveform`              | 1 (from 01)                | A timeline of bars coloured by identity, with a playhead and selection; keyboard-operable |
-| `Turntable`             | 2                          | Record on a platter with a tonearm and a drop                                             |
-| `TapeDeck`, `TapeSpine` | 2                          | Counter, reels and labelled spines; blank tapes for gaps                                  |
-| `Plaque`, `Medal`       | 2                          | Certification card and tier medal                                                         |
-| `Sleeve`, `Countdown`   | 3                          | Artwork sleeve that flips in; list revealed bottom-up to #1                               |
-| `Shelf`                 | 4                          | Spines on a shelf, pulled to play                                                         |
+| Part                    | First phase                | What it is                                                                                                      |
+| ----------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `Odometer`              | 1 (moved from Milestones)  | Digits drawn by CSS from their values that roll into place; the value is read once                              |
+| `Flaps`                 | 1 (moved)                  | Split-flap tiles that flip in                                                                                   |
+| `Equalizer`             | 1 (from the goal cards)    | Bars lit to a share or sized by values, dancing while in view                                                   |
+| `Vinyl`                 | 1 (from the year headline) | Record with a picture label, an optional tier ring, an optional progress band (`band` reserves its room); spins |
+| `TierPill`              | 1                          | The certification pill: short text shown, the full phrase spoken                                                |
+| `Waveform`              | 1 (from 01)                | A timeline of bars coloured by identity, with a playhead and selection; keyboard-operable                       |
+| `Turntable`             | 2                          | Record on a platter with a tonearm and a drop                                                                   |
+| `TapeDeck`, `TapeSpine` | 2                          | Counter, reels and labelled spines; blank tapes for gaps                                                        |
+| `Plaque`, `Medal`       | 2                          | Certification card and tier medal                                                                               |
+| `Sleeve`, `Countdown`   | 3                          | Artwork sleeve that flips in; list revealed bottom-up to #1                                                     |
+| `Shelf`                 | 4                          | Spines on a shelf, pulled to play                                                                               |
 
 ## Rules that carry over
 
@@ -131,7 +137,7 @@ copied into a page.
 
 1. **Kit and Home:**
    - tokens (shape, objects, tiers, motion)
-   - `Odometer`, `Flaps`, `Equalizer`, `Record`, `Waveform`, `useMoment`,
+   - `Odometer`, `Flaps`, `Equalizer`, `Vinyl`, `TierPill`, `Waveform`, `useMoment`,
      `useInView` and `MomentReplay`
    - Milestones moved onto the kit
    - Home as Now Playing: the leader on the deck, a waveform month scrubber,

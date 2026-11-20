@@ -3,6 +3,7 @@ import { ArrowLeft, Download, Play } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
+import { monthNote } from './deck-copy';
 import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
 import { leadRun } from './lead-run';
@@ -53,11 +54,7 @@ export function MonthDetail({
   const cardId = useId();
   const [card, setCard] = useState(false);
   const name = monthName(month.month);
-  const note = month.partial
-    ? 'Partial month: the selection or archive starts or ends inside it.'
-    : !month.supported
-      ? 'Fewer than 40 listens on 7 days: shares can swing on a few plays.'
-      : null;
+  const note = monthNote(month);
   const run = leadRun(months, month.month);
   const atLeast = !!run && run.open && bounded;
   return (

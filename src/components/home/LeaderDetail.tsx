@@ -19,6 +19,7 @@ import { Odometer } from '../motion/Odometer';
 import { TierPill } from '../motion/TierPill';
 import { Vinyl } from '../motion/Vinyl';
 import { Frame } from './Frame';
+import { listens, shareText } from './format';
 
 const EntityDetails = lazy(() =>
   import('../EntityDetails').then((module) => ({
@@ -46,8 +47,6 @@ type Entity = {
   measured_ms: number;
 };
 
-const share = (value: number) => (value * 100).toFixed(1) + '%';
-const listens = (n: number) => `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 const rank = (rows: { events: number }[], events: number) =>
   String(1 + rows.filter((row) => row.events > events).length).padStart(2, '0');
 /**
@@ -205,7 +204,7 @@ export function LeaderDetail({
               <div className="home-figure-lead">
                 <dt>of the {noun}’s counted listens</dt>
                 <dd className="home-figure-share">
-                  <Odometer value={share(lead.share)} />
+                  <Odometer value={shareText(lead.share)} />
                 </dd>
               </div>
               <div>
@@ -269,7 +268,7 @@ export function LeaderDetail({
                       {item.name}
                     </span>
                     <span className="home-card-figures">
-                      <span>{share(item.share)}</span>
+                      <span>{shareText(item.share)}</span>
                       <span>{listens(item.events)}</span>
                     </span>
                   </span>

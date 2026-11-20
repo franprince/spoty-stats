@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
-import { tileLabel } from '../../src/components/home/format';
-import { monthBars, monthReigns } from '../../src/components/home/month-wave';
+import { shortMonthName, tileLabel } from '../../src/components/home/format';
+import {
+  monthBars,
+  monthReigns,
+  monthTag,
+  restTag,
+} from '../../src/components/home/month-wave';
 import type { TimelineNames } from '../../src/components/home/names-types';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type { HomeMonth } from '../../src/shared/home-timeline';
@@ -136,7 +141,13 @@ it('runs a band under the months one artist kept the lead, broken by gaps', () =
     { start: 0, span: 1, label: 'ALPHA', color: identityColor('alpha') },
     { start: 2, span: 1, label: 'ALPHA', color: identityColor('alpha') },
     { start: 3, span: 1, label: 'GAMMA', color: identityColor('gamma') },
-    { start: 4, span: 2, label: 'ALPHA', color: identityColor('alpha') },
+    {
+      start: 4,
+      span: 2,
+      label: 'ALPHA',
+      color: identityColor('alpha'),
+      detail: ', 2 months in a row',
+    },
   ]);
   expect(
     monthReigns([month('2025-01'), month('2025-02')]).map((band) => band.span),
@@ -153,4 +164,26 @@ it('runs a band under the months one artist kept the lead, broken by gaps', () =
     { start: 2, span: 1, label: 'ALPHA', color: identityColor('alpha') },
   ]);
   expect(monthReigns(oneMonthTimeline.months)).toEqual([]);
+});
+
+it('marks the latest month live and tags the playhead', () => {
+  expect(monthBars(months).map((bar) => !!bar.live)).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ]);
+  expect(restTag('2025-02-14')).toEqual({
+    title: 'Last listen',
+    text: 'Feb 14, 2025',
+  });
+  expect(monthTag(months[3])).toEqual({
+    title: 'Feb 2025',
+    text: 'GAMMA 60%',
+    color: identityColor('gamma'),
+  });
+  expect(monthTag(month('2025-03', { leaders: [] }))).toEqual({
+    title: 'Mar 2025',
+  });
+  expect(shortMonthName('2025-02')).toBe('Feb 2025');
 });

@@ -164,15 +164,17 @@
   rotate: 20deg;
 }
 
-/* The drop: the record falls onto the platter, then the arm swings on. */
+/* The drop: the record falls onto the platter, then the arm swings on. Each
+   fills backwards only, holding its start through its delay but not its end,
+   so once the drop is over the arm's rotate transition glides it again. */
 [data-moment='play'] .kit-tt-record,
 .kit-tt[data-enter] .kit-tt-record {
-  animation: kit-tt-drop calc(2 * var(--motion-base)) var(--ease-out) both;
+  animation: kit-tt-drop calc(2 * var(--motion-base)) var(--ease-out) backwards;
 }
 [data-moment='play'] .kit-tt[data-playing] .kit-tt-arm,
 .kit-tt[data-enter][data-playing] .kit-tt-arm {
   animation: kit-tt-arm calc(var(--motion-moment) - 2 * var(--motion-base))
-    var(--ease-spring) calc(2 * var(--motion-base)) both;
+    var(--ease-spring) calc(2 * var(--motion-base)) backwards;
 }
 
 @keyframes kit-tt-drop {

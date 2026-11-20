@@ -72,11 +72,53 @@ it('stops every moment under the in-app motion preference', () => {
   );
 });
 
-it('pauses every loop under [data-paused] as under [data-offscreen]', () => {
-  expect(read('src/components/motion/motion.css')).toMatch(
-    /\[data-paused\],\s*\[data-paused\] \*,\s*\[data-paused\] \*::before,\s*\[data-paused\] \*::after \{\s*animation-play-state: paused !important;/,
+it('pauses loops off-screen, and only loops under [data-paused]', () => {
+  const css = read('src/components/motion/motion.css').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
   );
+  // Off-screen (set by useInView on a loop's own node) pauses everything.
+  expect(css).toMatch(
+    /\[data-offscreen\],\s*\[data-offscreen\] \*,\s*\[data-offscreen\] \*::before,\s*\[data-offscreen\] \*::after \{\s*animation-play-state: paused !important;/,
+  );
+  // A page's pause reaches the loops alone, through --kit-loop, so an
+  // entrance under it (a moment, an enter) still finishes.
+  expect(css).toMatch(/\[data-paused\] \{\s*--kit-loop: paused;\s*\}/);
+  expect(css).not.toMatch(/\[data-paused\] \*/);
 });
+
+/** Splits a declaration's value at its top-level commas. */
+const layers = (value: string) => {
+  const out = [''];
+  let depth = 0;
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) out.push('');
+    else out[out.length - 1] += ch;
+  }
+  return out.map((part) => part.trim());
+};
+
+it.each(motion())(
+  '%s: every loop reads its play state from --kit-loop',
+  (path) => {
+    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const body = rule[2].replace(/\s+/g, ' ');
+      const animation = body.match(/(?:^|;)\s*animation:([^;]+);/)?.[1];
+      if (!animation?.includes('infinite')) continue;
+      const selector = rule[1].trim().replace(/\s+/g, ' ');
+      // A loop, an infinite animation, pauses under [data-paused]; the
+      // entrances declared with it don't.
+      const want = layers(animation).map((layer) =>
+        / infinite\b/.test(layer) ? 'var(--kit-loop, running)' : 'running',
+      );
+      const state = body.match(/animation-play-state:([^;]+);/)?.[1];
+      expect(state && layers(state), selector).toEqual(want);
+    }
+  },
+);
 
 /** Every rule body for exactly `selector`, comments dropped, spaces collapsed. */
 const rules = (css: string, selector: string) =>
@@ -289,6 +331,21 @@ const PREFIX: Record<string, string> = {
   vinyl: 'kit-vinyl',
   waveform: 'kit-wave',
 };
+// Public class names that predate the dash rule; pages use them, so they
+// stay, and each is named here rather than let a prefix match pass.
+const PUBLIC: Record<string, string[]> = { flaps: ['kit-flaps'] };
+// A part owns its prefix, or the prefix and a dash: `kit-decks` and
+// `kit-flip` are not kit-deck's or kit-flap's.
+const owns = (prefix: string, name: string) =>
+  name === prefix || name.startsWith(`${prefix}-`);
+
+it('owns a name only at a dash boundary', () => {
+  expect(owns('kit-flap', 'kit-flap')).toBe(true);
+  expect(owns('kit-flap', 'kit-flap-hinge')).toBe(true);
+  expect(owns('kit-flap', 'kit-flaps')).toBe(false);
+  expect(owns('kit-deck', 'kit-decks')).toBe(false);
+});
+
 it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
   '%s names only its own kit classes and keyframes',
   (path) => {
@@ -296,15 +353,15 @@ it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
     const prefix = PREFIX[part];
     expect(prefix, `register ${part}'s prefix`).toBeDefined();
     const css = read(path);
+    const allowed = PUBLIC[part] ?? [];
     const foreign = [...css.matchAll(/\.(kit-[a-z0-9-]+)/g)]
       .map((m) => m[1])
-      .filter((name) => !name.startsWith(prefix));
+      .filter((name) => !owns(prefix, name) && !allowed.includes(name));
     expect(foreign).toEqual([]);
-    // Keyframes share one global namespace: a part's are its prefix, or the
-    // prefix and a dash, so `kit-flip` can't pass for a flap's.
+    // Keyframes share one global namespace, so they get no exceptions.
     const keyframes = [...css.matchAll(/@keyframes\s+(kit-[a-z0-9-]+)/g)]
       .map((m) => m[1])
-      .filter((name) => name !== prefix && !name.startsWith(`${prefix}-`));
+      .filter((name) => !owns(prefix, name));
     expect(keyframes).toEqual([]);
   },
 );

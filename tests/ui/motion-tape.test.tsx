@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TapeDeck } from '../../src/components/motion/TapeDeck';
 import { TapeSpine } from '../../src/components/motion/TapeSpine';
@@ -29,7 +30,14 @@ it('TapeDeck draws a counter, a labelled cassette, reels and a level', () => {
   const root = container.firstElementChild as HTMLElement;
   const v = (name: string) => root.style.getPropertyValue(name);
   expect(root).toHaveClass('kit-deck');
-  expect(root).toHaveAttribute('aria-hidden', 'true');
+  // The drawn parts are hidden one by one, so slot content stays read.
+  expect(root).not.toHaveAttribute('aria-hidden');
+  for (const part of [
+    '.kit-deck-counter',
+    '.kit-deck-cassette',
+    '.kit-deck-meter',
+  ])
+    expect(root.querySelector(part)).toHaveAttribute('aria-hidden', 'true');
   expect(root).toHaveAttribute('data-reels', 'rewind');
   expect(root).not.toHaveAttribute('data-blank');
   expect([
@@ -80,14 +88,121 @@ it("TapeDeck keeps a blank tape's slots and clamps its numbers", () => {
   expect(root.style.getPropertyValue('--deck-right')).toBe('0');
   expect(root.style.getPropertyValue('--deck-level')).toBe('1');
   expect(root.querySelector('.kit-deck-counter')).toBeNull();
+  // Nothing for the header or the controls row: neither is drawn.
+  expect(root.querySelector('.kit-deck-head')).toBeNull();
+  expect(root.querySelector('.kit-deck-meter')).not.toBeNull();
   expect(io.instances).toBe(0);
   const { container: bare } = render(<TapeDeck title="Import" reels="wind" />);
   expect(bare.querySelector('.kit-deck-meter')).toBeNull();
+  expect(bare.querySelector('.kit-deck-head')).toBeNull();
+  expect(bare.querySelector('.kit-deck-controls')).toBeNull();
+  expect(
+    (bare.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--deck-turn',
+    ),
+  ).toBe('');
   expect(
     (bare.firstElementChild as HTMLElement).style.getPropertyValue(
       '--deck-right',
     ),
   ).toBe('0.5');
+});
+
+it("TapeDeck holds a name plate and a row of the page's controls", async () => {
+  const user = userEvent.setup();
+  const earlier = vi.fn();
+  const { container } = render(
+    <TapeDeck
+      title="2016"
+      counter="2016"
+      level={0.5}
+      plate={
+        <>
+          <span>Time machine</span>
+          <span>19 November, every year</span>
+        </>
+      }
+    >
+      <span role="group" aria-label="Transport">
+        <button type="button" onClick={earlier}>
+          Earlier
+        </button>
+        <button type="button">Later</button>
+      </span>
+    </TapeDeck>,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  // Header (plate opposite the counter), cassette, then the controls row
+  // with the meter first: the order they are seen and tabbed in.
+  expect([...root.children].map((el) => el.className)).toEqual([
+    'kit-deck-head',
+    'kit-deck-cassette',
+    'kit-deck-controls',
+  ]);
+  const head = root.querySelector('.kit-deck-head')!;
+  expect([...head.children].map((el) => el.className)).toEqual([
+    'kit-deck-plate',
+    'kit-deck-counter',
+  ]);
+  expect(head.querySelector('.kit-deck-plate')).toHaveTextContent(
+    'Time machine19 November, every year',
+  );
+  expect(head.querySelector('.kit-deck-plate')).not.toHaveAttribute(
+    'aria-hidden',
+  );
+  const controls = root.querySelector('.kit-deck-controls')!;
+  expect(controls.firstElementChild).toHaveClass('kit-deck-meter');
+  // The slots are read and operable; the drawn parts stay hidden.
+  expect(screen.getByText('Time machine').closest('[aria-hidden]')).toBeNull();
+  expect(screen.getByRole('group', { name: 'Transport' })).toBe(
+    controls.lastElementChild,
+  );
+  await user.click(screen.getByRole('button', { name: 'Earlier' }));
+  expect(earlier).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole('button')).toHaveLength(2);
+  for (const part of [
+    '.kit-deck-counter',
+    '.kit-deck-cassette',
+    '.kit-deck-meter',
+  ])
+    expect(root.querySelector(part)).toHaveAttribute('aria-hidden', 'true');
+
+  // Controls without a level: the row holds only the page's.
+  const { container: keys } = render(
+    <TapeDeck title="Import">
+      <button type="button">Stop</button>
+    </TapeDeck>,
+  );
+  const row = keys.querySelector('.kit-deck-controls')!;
+  expect(row.children).toHaveLength(1);
+  expect(row.firstElementChild).toHaveTextContent('Stop');
+  expect(keys.querySelector('.kit-deck-head')).toBeNull();
+});
+
+it('TapeDeck plays at its own turn and fills its host', () => {
+  const { container } = render(
+    <TapeDeck title="On repeat" reels="play" turn="1800ms" />,
+  );
+  expect(
+    (container.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--deck-turn',
+    ),
+  ).toBe('1800ms');
+  const css = readFileSync('src/components/motion/tape-deck.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  const deck = css.match(/(?:^| )\.kit-deck \{([^}]*)\}/)?.[1] ?? '';
+  // 2400ms unless the page sets a turn; winding keeps its own pace.
+  expect(deck).toContain('--deck-turn: 2400ms;');
+  // A size container, so its insides scale with it; it fills its host's
+  // width rather than shrinking to its contained (zero) content, and never
+  // goes under the cassette's smallest size in a shrink-to-fit host.
+  expect(deck).toContain('container-type: inline-size;');
+  expect(deck).toContain('width: 100%;');
+  expect(deck).toMatch(/min-width: 180px;/);
+  expect(css).toContain(
+    '.kit-deck-cassette { container-type: inline-size; position: relative; display: block; width: 100%; max-width: 470px;',
+  );
 });
 
 it('TapeDeck turns its hubs by mode and wraps long names', () => {
@@ -96,10 +211,10 @@ it('TapeDeck turns its hubs by mode and wraps long names', () => {
     'utf8',
   ).replace(/\s+/g, ' ');
   expect(css).toContain(
-    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn 2400ms linear infinite; }",
+    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn var(--deck-turn) linear infinite; animation-play-state: var(--kit-loop, running); }",
   );
   expect(css).toContain(
-    ".kit-deck[data-reels='wind'] .kit-deck-hub, .kit-deck[data-reels='rewind'] .kit-deck-hub { animation: kit-deck-turn 480ms linear infinite; }",
+    ".kit-deck[data-reels='wind'] .kit-deck-hub, .kit-deck[data-reels='rewind'] .kit-deck-hub { animation: kit-deck-turn 480ms linear infinite; animation-play-state: var(--kit-loop, running); }",
   );
   expect(css).toContain(
     ".kit-deck[data-reels='rewind'] .kit-deck-hub { animation-direction: reverse; }",
@@ -185,5 +300,151 @@ it('TapeSpine marks blanks, keeps long names whole, and 300 spines observe nothi
   expect(css).toMatch(/\.kit-spine-title \{[^}]*-webkit-line-clamp: 2;/);
   expect(css).toMatch(
     /\.kit-spine\[data-blank\] \.kit-spine-stripe \{[^}]*repeating-linear-gradient/,
+  );
+});
+
+it("TapeSpine draws 02's tower: a large year, a side and a level", () => {
+  render(
+    <button type="button">
+      <TapeSpine
+        title="2016"
+        sub="Saturday, 10 years ago"
+        color="var(--identity-3)"
+        size="large"
+        level={0.42}
+        side={<span>97 listens</span>}
+      >
+        Pearl Jam
+      </TapeSpine>
+    </button>,
+  );
+  // Read in order: title, sub, body, side.
+  const button = screen.getByRole('button', {
+    name: '2016 Saturday, 10 years ago Pearl Jam 97 listens',
+  });
+  const spine = button.firstElementChild as HTMLElement;
+  expect(spine).toHaveAttribute('data-size', 'large');
+  expect(spine.querySelector('.kit-spine-side')).toHaveTextContent(
+    '97 listens',
+  );
+  const level = spine.querySelector('.kit-spine-level') as HTMLElement;
+  expect(level).toHaveAttribute('aria-hidden', 'true');
+  expect(level.style.getPropertyValue('--level')).toBe('0.42');
+  expect(spine.querySelectorAll('*:not(span)')).toHaveLength(0);
+
+  // Small by default; no side, no level: neither is drawn.
+  const { container } = render(<TapeSpine title="2019" level={7} />);
+  const small = container.firstElementChild as HTMLElement;
+  expect(small).not.toHaveAttribute('data-size');
+  expect(small.querySelector('.kit-spine-side')).toBeNull();
+  expect(
+    (
+      small.querySelector('.kit-spine-level') as HTMLElement
+    ).style.getPropertyValue('--level'),
+  ).toBe('1');
+  const { container: none } = render(<TapeSpine title="2018" />);
+  expect(none.querySelector('.kit-spine-level')).toBeNull();
+
+  const css = readFileSync('src/components/motion/tape-spine.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  expect(css).toMatch(
+    /\.kit-spine\[data-size='large'\] \.kit-spine-title \{[^}]*font-size: 28px; font-weight: 800;/,
+  );
+  expect(css).toMatch(
+    /\.kit-spine-level \{[^}]*bottom: 0;[^}]*width: calc\(\(100% - 10px\) \* var\(--level\)\);/,
+  );
+  expect(css).toContain(
+    ".kit-spine[data-size='large'] { min-height: 68px; padding: 10px 14px 12px 26px; }",
+  );
+  expect(css).toContain(
+    ".kit-spine[data-size='large'] .kit-spine-label { flex: 0 0 148px; }",
+  );
+  // From 361px of content the body sits beside the label, names from its
+  // start; under that it takes the next line (with room for the side).
+  expect(css).toContain(
+    ".kit-spine[data-size='large'] .kit-spine-body { flex: 1 1 0; min-width: min(calc(100% - 163px), calc((361px - 100%) * 999)); text-align: start; }",
+  );
+  expect(css).toMatch(
+    /\.kit-spine-body \{ flex: 0 1 auto; min-width: min\(100%, calc\(\(361px - 100%\) \* 999\)\);/,
+  );
+  expect(css).toMatch(/\.kit-spine-side \{[^}]*margin-left: auto;/);
+});
+
+it('TapeSpine sizes to its content, so a plain button host keeps it whole', () => {
+  // A size container has no width of its own content, so in a shrink-to-fit
+  // host (a default button) it folds to its padding. The spine wraps by
+  // flex instead.
+  const css = readFileSync('src/components/motion/tape-spine.css', 'utf8');
+  expect(css).not.toMatch(/container-type|@container/);
+  expect(css).toMatch(/\.kit-spine \{[^}]*flex-wrap: wrap;/);
+  // Its own z-index (an overlaid load button, names over it) stays inside.
+  expect(css).toMatch(/\.kit-spine \{[^}]*isolation: isolate;/);
+});
+
+it('TapeSpine holds name buttons under an overlaid load button', async () => {
+  const user = userEvent.setup();
+  const load = vi.fn();
+  const open = vi.fn();
+  render(
+    <ol>
+      <li>
+        <TapeSpine
+          title="2016"
+          sub="Saturday, 10 years ago"
+          size="large"
+          current
+          side={<span>In the deck</span>}
+        >
+          <button type="button" aria-current="true" onClick={load}>
+            Load 2016 into the deck
+          </button>
+          <button type="button" onClick={() => open('Pearl Jam')}>
+            Pearl Jam
+          </button>
+        </TapeSpine>
+      </li>
+    </ol>,
+  );
+  // The spine is in no button: each name is its own, beside the load button.
+  await user.click(screen.getByRole('button', { name: 'Pearl Jam' }));
+  expect(open).toHaveBeenCalledWith('Pearl Jam');
+  expect(load).not.toHaveBeenCalled();
+  await user.click(
+    screen.getByRole('button', { name: 'Load 2016 into the deck' }),
+  );
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole('button', { name: 'Load 2016 into the deck' }),
+  ).toHaveAttribute('aria-current', 'true');
+  expect(screen.getByRole('listitem')).toHaveTextContent(/^2016/);
+});
+
+it('TapeSpine slides in from the left, so a rack needs no clip', () => {
+  const css = readFileSync('src/components/motion/tape-spine.css', 'utf8');
+  expect(css).toMatch(
+    /@keyframes kit-spine-in \{\s*from \{\s*opacity: 0;\s*translate: -24px 0;/,
+  );
+});
+
+it("TapeDeck draws a blank tape's rules in the label's ink, in both themes", () => {
+  const css = readFileSync('src/components/motion/tape-deck.css', 'utf8');
+  // The label is paper in both themes, so the theme's --line can vanish on it.
+  expect(css).not.toContain('var(--line)');
+  const rule = (selector: string) =>
+    css.match(
+      new RegExp(`\\n${selector.replace(/[.[\]]/g, '\\$&')} \\{([^}]*)\\}`),
+    )?.[1] ?? '';
+  expect(rule('.kit-deck-label')).toMatch(
+    /--deck-rule: color-mix\(\s*in srgb,\s*var\(--object-paper-ink\) \d+%,\s*var\(--object-paper\)\s*\);/,
+  );
+  expect(rule('.kit-deck-stripe')).toContain(
+    'background: var(--deck-color, var(--deck-rule));',
+  );
+  expect(rule('.kit-deck[data-blank] .kit-deck-stripe')).toContain(
+    'var(--deck-rule) 0 6px',
+  );
+  expect(rule('.kit-deck[data-blank] .kit-deck-photo')).toContain(
+    'border: 1.5px dashed var(--deck-rule);',
   );
 });

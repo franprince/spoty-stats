@@ -36,6 +36,7 @@ function Rewinding() {
   };
   const blank = BLANK.has(year);
   const leader = LEADERS[year % LEADERS.length];
+  // The plate and the keys are the page's, read and operable inside the deck.
   return (
     <>
       <span className="kit-gallery-wide">
@@ -53,14 +54,37 @@ function Rewinding() {
           reels={reels}
           progress={tape}
           level={level}
-        />
+          plate={
+            <>
+              <span className="kit-gallery-plate-name">Time machine</span>
+              <span className="kit-gallery-plate-model">
+                19 November, every year
+              </span>
+            </>
+          }
+        >
+          <span
+            className="kit-gallery-keys"
+            role="group"
+            aria-label="Transport"
+          >
+            <button
+              type="button"
+              disabled={year === FIRST}
+              onClick={() => step(-1)}
+            >
+              Earlier
+            </button>
+            <button
+              type="button"
+              disabled={year === LAST}
+              onClick={() => step(1)}
+            >
+              Later
+            </button>
+          </span>
+        </TapeDeck>
       </span>
-      <button type="button" disabled={year === FIRST} onClick={() => step(-1)}>
-        Earlier
-      </button>
-      <button type="button" disabled={year === LAST} onClick={() => step(1)}>
-        Later
-      </button>
       <label className="kit-gallery-range">
         Level
         <input
@@ -117,6 +141,32 @@ export function Section() {
             progress={0.42}
           />
         </span>
+      </Tile>
+      <Tile title="A slow turn">
+        <span className="kit-gallery-wide">
+          <TapeDeck
+            title="On repeat"
+            subtitle={NAMES.cjk}
+            picture={<Picture name={NAMES.cjk} />}
+            color={identityColor(NAMES.cjk)}
+            reels="play"
+            turn="6s"
+            progress={0.3}
+          />
+        </span>
+      </Tile>
+      <Tile title="Shrink-to-fit host">
+        <span className="kit-gallery-shrink">
+          <TapeDeck
+            title="2018"
+            subtitle={NAMES.short}
+            picture={<Picture name={NAMES.short} />}
+            color={identityColor(NAMES.short)}
+          />
+        </span>
+        <p className="kit-gallery-note">
+          An inline-block host with no width: the deck keeps its 180px floor.
+        </p>
       </Tile>
       <Tile title="Cassette only">
         <span className="kit-gallery-narrow">

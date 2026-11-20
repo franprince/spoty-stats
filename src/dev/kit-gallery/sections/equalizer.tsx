@@ -27,6 +27,11 @@ export function Section() {
           <Equalizer values={[3, 9, 4, 12, 7]} />
         </span>
       </Tile>
+      <Tile title="Values, four lit">
+        <span className="kit-gallery-box">
+          <Equalizer values={[3, 9, 4, 12, 7, 5, 10]} lit={4} />
+        </span>
+      </Tile>
     </>
   );
 }

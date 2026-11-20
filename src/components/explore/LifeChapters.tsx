@@ -248,21 +248,18 @@ export function LifeChapters({
                   {months.length
                     ? `${plural(months.length, 'month')} of listening, ${monthLong(months[0].month)} to ${monthLong(months[months.length - 1].month)}`
                     : 'your life chapters'}
-                  . Each is an era the app observed or a chapter you named. Pull
-                  a record off the shelf to play it: every groove is a month.
+                  . Pull a record off the shelf to play it: every groove is a
+                  month.
                 </>
               ) : settled ? (
                 'No records yet: there is no listening in this selection.'
               ) : (
                 'Pressing your records…'
               )}
+              {chapters.isFetched && !chapterList.length && (
+                <> No chapters yet: name a record to keep it as one.</>
+              )}
             </p>
-            {chapters.isFetched && !chapterList.length && (
-              <p>
-                No chapters yet. Name a record to keep it as a life chapter,
-                with its dates and a private note.
-              </p>
-            )}
             {outside.length > 0 && (
               <p>
                 Outside this period:{' '}

@@ -95,7 +95,9 @@
 }
 
 /* The deck: the sleeve leans on the turntable, the readout below. */
+/* Clipped, so a sleeve flipping in toward the viewer never widens the page. */
 .disco-deck {
+  overflow: clip;
   position: sticky;
   top: 16px;
   grid-area: deck;

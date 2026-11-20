@@ -47,8 +47,10 @@
   gap: 22px;
   align-items: start;
 }
+/* Clipped, so a sleeve flipping in toward the viewer never widens the page. */
 .crate-box {
   display: grid;
+  overflow: clip;
   gap: 18px;
   padding: 30px 26px 20px;
   border-radius: var(--poster-radius-panel);

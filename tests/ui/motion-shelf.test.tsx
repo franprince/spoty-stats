@@ -9,6 +9,7 @@ import {
   SHELF_GAP,
   type ShelfSpine,
 } from '../../src/components/motion/Shelf';
+import { nameLength } from '../../src/components/motion/shelf-name';
 import { leaveView, stubObserver } from './fixtures/observer';
 
 afterEach(() => {
@@ -78,6 +79,10 @@ it('names each spine and marks the pulled one', () => {
     'var(--identity-2)',
   );
   expect(buttons[0].style.getPropertyValue('--units')).toBe('4');
+  // 'Record 1' runs 8 letters down the spine; a CJK name, about twice its count.
+  expect(buttons[0].style.getPropertyValue('--len')).toBe('8');
+  expect(nameLength('植田真梨恵')).toBeCloseTo(9);
+  expect(nameLength('Leo')).toBe(3);
   expect(screen.getByText('Thicker spine, longer era')).toBeInTheDocument();
   expect(screen.getByText('LP, 6–23 months')).toBeInTheDocument();
 });
@@ -143,7 +148,9 @@ it('styles the shelf from tokens and guards its motion', () => {
   expect(css).toMatch(
     /--u: min\(\s*10px,\s*calc\(\(100cqi - 2 \* var\(--shelf-pad\)\) \/ var\(--shelf-units, 1\)\)\s*\)/,
   );
-  expect(css).toContain('font-size: max(13px, calc(var(--u) * 1.75));');
+  expect(css).toMatch(
+    /font-size: max\( 13px, min\( calc\(var\(--u\) \* var\(--units\) \* 0\.6\), calc\(var\(--room\) \/ \(var\(--len, 10\) \* 0\.6\)\), 28px \) \);/,
+  );
   expect(css).toContain('@container kit-shelf (max-width: 600px)');
   expect(css).toContain(
     "[data-moment='play'] .kit-shelf-spine { animation: kit-shelf-in",

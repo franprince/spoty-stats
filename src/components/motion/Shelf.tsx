@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from 'react';
+import { nameLength } from './shelf-name';
 import { useInView } from './useInView';
 import './shelf.css';
 
@@ -124,6 +125,7 @@ export function Shelf({
                     {
                       '--spine': spine.color,
                       '--units': spine.units,
+                      '--len': Math.max(4, nameLength(spine.title)),
                     } as CSSProperties
                   }
                   onFocus={() => setFocused(spine.id)}

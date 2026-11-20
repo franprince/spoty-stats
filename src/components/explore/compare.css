@@ -83,14 +83,16 @@
   color: var(--text);
   font-weight: 600;
 }
+/* The earlier era is always the lighter tint, so the two read apart even
+   when one artist tops both eras. */
 .duo .explore-relationship-art span {
-  background: color-mix(in srgb, var(--duo-earlier) 60%, transparent);
+  background: color-mix(in srgb, var(--duo-earlier) 35%, transparent);
 }
 .duo .explore-relationship-art span + span {
-  background: color-mix(in srgb, var(--duo-later) 60%, transparent);
+  background: color-mix(in srgb, var(--duo-later) 70%, transparent);
 }
 .duo .explore-bar-earlier {
-  background: var(--duo-earlier);
+  background: color-mix(in srgb, var(--duo-earlier) 45%, var(--line));
 }
 .duo .explore-bar-later {
   background: var(--duo-later);

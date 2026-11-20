@@ -95,6 +95,14 @@ export function TimeMachine({
   // The year a visitor asked for, announced once the tape rests there.
   const [asked, setAsked] = useState<number | null>(null);
   const deck = useRef<HTMLDivElement>(null);
+  const earlier = useRef<HTMLButtonElement>(null);
+  const later = useRef<HTMLButtonElement>(null);
+  // A key that disables itself hands focus to the other one, after render.
+  const refocus = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    refocus.current?.focus();
+    refocus.current = null;
+  });
 
   const startRewind = useEffectEvent(() =>
     wind.goTo(landing, {
@@ -115,6 +123,13 @@ export function TimeMachine({
   const load = (year: number) => {
     setAsked(year);
     wind.goTo(year);
+  };
+  // Newest first: Earlier steps down the list, Later up it.
+  const step = (by: -1 | 1) => {
+    const next = index + by;
+    load(tapes[next].year);
+    if (next >= tapes.length - 1) refocus.current = later.current;
+    if (next <= 0) refocus.current = earlier.current;
   };
   const pick = (year: number) => {
     load(year);
@@ -192,19 +207,21 @@ export function TimeMachine({
             </span>
             <span className="otd-keys" role="group" aria-label="Transport">
               <button
+                ref={earlier}
                 type="button"
                 className="otd-key"
                 disabled={index >= tapes.length - 1}
-                onClick={() => load(tapes[index + 1].year)}
+                onClick={() => step(1)}
               >
                 <ChevronsLeft size={18} aria-hidden="true" />
                 Earlier
               </button>
               <button
+                ref={later}
                 type="button"
                 className="otd-key"
                 disabled={index <= 0}
-                onClick={() => load(tapes[index - 1].year)}
+                onClick={() => step(-1)}
               >
                 Later
                 <ChevronsRight size={18} aria-hidden="true" />

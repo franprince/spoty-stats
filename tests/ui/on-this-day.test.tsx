@@ -220,6 +220,35 @@ it('loads a year from its spine, the keys and the slider, and announces it', asy
   expect(spine(region, 2022)).toHaveAttribute('aria-current', 'true');
 });
 
+it('hands focus to the other key when Earlier or Later reaches an end', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  mount();
+  const region = await onThisDay();
+  await tower(region);
+  const keys = within(region).getByRole('group', { name: 'Transport' });
+  const earlier = within(keys).getByRole('button', { name: 'Earlier' });
+  const later = within(keys).getByRole('button', { name: 'Later' });
+  // The deck rests on 2022; the tower runs from 2019 to 2025.
+  for (let i = 0; i < 3; i++) await user.click(earlier);
+  expect(spine(region, 2019)).toHaveAttribute('aria-current', 'true');
+  expect(earlier).toBeDisabled();
+  expect(later).toHaveFocus();
+  for (let i = 0; i < 6; i++) await user.keyboard('{Enter}');
+  expect(spine(region, 2025)).toHaveAttribute('aria-current', 'true');
+  expect(later).toBeDisabled();
+  expect(earlier).toHaveFocus();
+  for (let i = 0; i < 6; i++) await user.keyboard('{Enter}');
+  expect(spine(region, 2019)).toHaveAttribute('aria-current', 'true');
+  expect(later).toHaveFocus();
+  for (let i = 0; i < 6; i++) await user.click(later);
+  expect(spine(region, 2025)).toHaveAttribute('aria-current', 'true');
+  expect(earlier).toHaveFocus();
+  // Focus is live on the key, not merely set: Enter loads the next year.
+  await user.keyboard('{Enter}');
+  expect(spine(region, 2024)).toHaveAttribute('aria-current', 'true');
+});
+
 it('rewinds from today once per visit, year by year, and replays', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

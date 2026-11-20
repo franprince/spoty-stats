@@ -16,6 +16,7 @@ const KIT = [
   'Turntable',
   'TapeDeck',
   'TapeSpine',
+  'Sleeve',
 ];
 
 afterEach(() => {

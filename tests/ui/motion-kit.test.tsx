@@ -62,7 +62,7 @@ it('Odometer reads its value once and draws digits from their values', () => {
 });
 
 it('staggered parts cap their stagger, so a moment ends within MOMENT_MS', () => {
-  for (const file of ['flaps', 'odometer', 'tape-spine']) {
+  for (const file of ['flaps', 'odometer', 'tape-spine', 'sleeve']) {
     const css = readFileSync(`src/components/motion/${file}.css`, 'utf8');
     const delays = [...css.matchAll(/animation-delay:([^;]+);/g)].map(
       (m) => m[1],

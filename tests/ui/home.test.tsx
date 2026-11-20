@@ -215,6 +215,104 @@ it('opens on a summary of the selection with no month selected', async () => {
   expect(accent()).toBe(identityColor('alpha'));
 });
 
+it('puts the leader on the deck with Up next behind it', async () => {
+  mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  const share = within(view)
+    .getByText('of the selection’s counted listens')
+    .parentElement!.querySelector('dd')!;
+  // The share rolls in on an odometer and is read once.
+  expect(share.querySelector('.kit-odo')).not.toBeNull();
+  expect(share.textContent).toBe('35.7%');
+  expect(view.querySelector('.home-kicker .kit-eq')).not.toBeNull();
+  expect(
+    within(view).getByRole('heading', { name: 'Up next' }),
+  ).toBeInTheDocument();
+  // Each next leader is measured against the one above it.
+  const beta = within(
+    within(view).getByRole('list', {
+      name: 'Next leaders in your whole history',
+    }),
+  )
+    .getByRole('button', { name: /BETA/ })
+    .closest('li')!;
+  expect(beta.querySelector('.home-queue-gap')!.textContent).toBe(
+    '10 listens behind ALPHA',
+  );
+  expect(beta.querySelectorAll('.kit-eq .is-lit')).toHaveLength(9);
+});
+
+it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async () => {
+  const user = userEvent.setup();
+  const album = (key: string, name: string, events: number) => ({
+    key,
+    name,
+    artist: 'ALPHA',
+    image: null,
+    events,
+    measured_ms: 0,
+  });
+  mount(vi.fn(), {
+    ...timeline,
+    summary: summary({
+      albums: [
+        album('gold', 'Gold LP', 12000),
+        album('silver', 'Silver LP', 5000),
+        album('bronze', 'Bronze LP', 2500),
+        album('demo', 'Demo', 400),
+      ],
+    }),
+    months: timeline.months.map((m) =>
+      m.month === '2025-02'
+        ? { ...m, albums: [album('feb', 'Cold LP', 1200)] }
+        : m,
+    ),
+  });
+  const view = await screen.findByRole('region', { name: 'All history' });
+  const items = [
+    ...within(view)
+      .getByRole('list', { name: 'Top albums' })
+      .querySelectorAll('li'),
+  ];
+  expect(
+    items.map((li) => ({
+      tiers: [...li.querySelector('.kit-record')!.classList].filter((name) =>
+        name.startsWith('tier-'),
+      ),
+      pill: li.querySelector('.home-cert [aria-hidden]')?.textContent ?? null,
+      next: li.querySelector('.home-cert-next')?.textContent ?? null,
+    })),
+  ).toEqual([
+    { tiers: ['tier-gold'], pill: '10K', next: null },
+    { tiers: ['tier-silver'], pill: '5K', next: '5,000 to 10K' },
+    { tiers: ['tier-bronze'], pill: '1K', next: '2,500 to 5K' },
+    { tiers: [], pill: null, next: '600 to 1K' },
+  ]);
+  expect(items[3].querySelector('.home-cert')).toBeNull();
+  expect(
+    within(items[0]).getByText('Certified at 10,000 counted listens'),
+  ).toHaveClass('sr-only');
+  expect(
+    items.map((li) =>
+      li.querySelector('.kit-record')!.hasAttribute('data-spin'),
+    ),
+  ).toEqual([true, false, false, false]);
+  expect(
+    within(view).getByText(
+      'An album is certified at 1,000, 5,000 and 10,000 counted listens, the marks an artist passes.',
+    ),
+  ).toBeInTheDocument();
+  expect(view).not.toHaveTextContent(/month/i);
+  // Months are not certified.
+  await user.click(screen.getByRole('button', { name: /^February 2025/ }));
+  const february = screen.getByRole('region', { name: 'February 2025' });
+  expect(february.querySelector('.kit-record')).not.toBeNull();
+  expect(
+    february.querySelector('.home-cert, .home-cert-next, .kit-record-progress'),
+  ).toBeNull();
+  expect(within(february).queryByText(/An album is certified/)).toBeNull();
+});
+
 it('selecting a month opens it and Back returns to the summary', async () => {
   const user = userEvent.setup();
   mount();

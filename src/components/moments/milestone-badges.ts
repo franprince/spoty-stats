@@ -22,6 +22,29 @@ export function pillText(item: Marked): string {
   return number(threshold);
 }
 
+/**
+ * An album's certification: the highest artist mark its counted listens
+ * reached (1,000, 5,000 or 10,000), the next one, and the share of the way
+ * from the one to the other (1 past the last mark).
+ */
+export function albumCertification(events: number): {
+  tier: Tier | null;
+  mark: number | null;
+  next: number | null;
+  progress: number;
+} {
+  const marks: readonly number[] = MILESTONE_RULES.artist;
+  const mark = marks.filter((value) => events >= value).at(-1) ?? null;
+  const next = marks.find((value) => events < value) ?? null;
+  const from = mark ?? 0;
+  return {
+    tier: mark === null ? null : tierOf({ kind: 'artist', threshold: mark }),
+    mark,
+    next,
+    progress: next === null ? 1 : (events - from) / (next - from),
+  };
+}
+
 export const spokenAmount = (item: Marked) =>
   item.kind === 'hours'
     ? `${number(item.threshold)} measured hours`

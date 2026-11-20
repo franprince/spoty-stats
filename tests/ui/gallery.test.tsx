@@ -471,7 +471,23 @@ it('shows every next leader as a card and keeps the songs reachable', async () =
     'EP05EPSILON6.0%6 listens',
     'ZE05ZETA6.0%6 listens',
   ]);
-  // The caption sits under the picture, never on it.
+  // Each card says how far it trails the one above it.
+  expect(
+    within(leaders)
+      .getAllByRole('listitem')
+      .map((li) => li.querySelector('.home-queue-gap')!.textContent),
+  ).toEqual([
+    '20 listens behind ALPHA',
+    '8 listens behind BETA',
+    '3 listens behind GAMMA',
+    '3 listens behind DELTA',
+    'Level with EPSILON',
+  ]);
+  const zeta = within(leaders)
+    .getByRole('button', { name: /ZETA/ })
+    .closest('li')!;
+  expect(zeta.querySelectorAll('.kit-eq .is-lit')).toHaveLength(12);
+  // The caption sits beside the picture, never on it.
   const card = within(leaders).getAllByRole('listitem')[0];
   const [picture, caption] = card.querySelector('button')!.children;
   expect(picture).toHaveClass('home-card-art');
@@ -496,6 +512,7 @@ it('shows the albums as equal cover cards with their figures underneath', async 
   for (const album of albums) {
     expect(album).toHaveClass('home-card');
     expect(album.firstElementChild).toHaveClass('home-card-art');
+    expect(album.firstElementChild).toHaveClass('kit-record');
   }
   expect(albums[0]).toHaveTextContent('01 · 12 listens');
   expect(
@@ -503,7 +520,7 @@ it('shows the albums as equal cover cards with their figures underneath', async 
   ).toBeInTheDocument();
   expect(
     within(albums[0]).getByAltText('First LP · cover artwork'),
-  ).toHaveAttribute('sizes', 'auto, 200px');
+  ).toHaveAttribute('sizes', 'auto, 120px');
   expect(albums[1]).toHaveTextContent('02 · 5 listens');
   expect(
     within(albums[1]).getByRole('button', { name: 'Second LP' }),

@@ -129,6 +129,15 @@ html .kit-wave button.kit-wave-bar:focus-visible {
 .kit-wave-ticks > [data-skip] {
   visibility: hidden;
 }
+/* A last label too close to the edge to fit after its tick is anchored at
+   the edge, its rule on its right, instead of being cut. */
+.kit-wave-ticks > [data-end] {
+  left: 100%;
+  padding: 0 4px 0 0;
+  border-right: 1px solid var(--line);
+  border-left: 0;
+  transform: translateX(-100%);
+}
 .kit-wave-bands {
   height: 22px;
 }

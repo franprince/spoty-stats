@@ -93,23 +93,50 @@ it('wave geometry', () => {
   expect(keyTarget(edges, 2, 'End')).toBe(2);
   expect(keyTarget([true, true], 0, 'End')).toBeNull();
 
-  // Greedy from the first, `need` bars apart, and the last always shown.
+  // Labels `width` bars wide stay `gap` bars apart, greedily from the
+  // first. The last always shows; when it has less than `width` bars to the
+  // end it is anchored at the right edge, and the earlier ones are spaced
+  // from where it then starts.
+  const T = true;
+  const F = false;
   const years = [0, 5, 17, 29, 41, 53, 65, 77, 89];
-  expect(spacedTicks(years, 0)).toEqual(years.map(() => true));
-  expect(spacedTicks(years, 14.7)).toEqual([
-    true,
-    false,
-    true,
-    false,
-    true,
-    false,
-    true,
-    false,
-    true,
-  ]);
-  expect(spacedTicks([0, 12, 24, 30], 12)).toEqual([true, true, false, true]);
-  expect(spacedTicks([0, 3], 5)).toEqual([true, false]);
-  expect(spacedTicks([], 5)).toEqual([]);
+  expect(spacedTicks(years, 0, 0, 100)).toEqual({
+    shown: years.map(() => T),
+    end: F,
+  });
+  expect(spacedTicks(years, 12, 2.7, 110)).toEqual({
+    shown: [T, F, T, F, T, F, T, F, T],
+    end: F,
+  });
+  expect(spacedTicks(years, 12, 2.7, 100)).toEqual({
+    shown: [T, F, T, F, T, F, T, F, T],
+    end: T,
+  });
+  expect(spacedTicks([0, 12, 24, 30], 10, 2, 42)).toEqual({
+    shown: [T, T, F, T],
+    end: F,
+  });
+  // Near the end, as on a phone: 138 months from a September, with each
+  // January ticked and the last one 2 bars from the end. A 35px label at
+  // 311px is about 15.5 bars, and the 8px gap 3.5. The last year is
+  // anchored at the edge instead of cut, and 2024 still fits before it.
+  const januaries = [0, 4, 16, 28, 40, 52, 64, 76, 88, 100, 112, 124, 136];
+  const kept = [0, 28, 52, 76, 100, 136];
+  expect(spacedTicks(januaries, 15.5, 3.5, 138)).toEqual({
+    shown: januaries.map((start) => kept.includes(start)),
+    end: T,
+  });
+  // A label at the edge takes the room a tick before it would need.
+  expect(spacedTicks([0, 14, 20], 4, 2, 22)).toEqual({
+    shown: [T, F, T],
+    end: T,
+  });
+  // When only one of the first and last fits, the last (the latest) wins.
+  expect(spacedTicks([0, 3], 4, 1, 10)).toEqual({ shown: [F, T], end: F });
+  expect(spacedTicks([0, 8], 5, 2, 10)).toEqual({ shown: [F, T], end: T });
+  expect(spacedTicks([0, 8], 4, 2, 10)).toEqual({ shown: [T, T], end: T });
+  expect(spacedTicks([5], 10, 0, 8)).toEqual({ shown: [T], end: T });
+  expect(spacedTicks([], 5, 1, 10)).toEqual({ shown: [], end: F });
 });
 
 it('one pressable, text-free bar per item, sized and coloured', () => {
@@ -383,7 +410,7 @@ it('a press that moves less than 4px is a click on the bar it began on', async (
   expect(spy).toHaveBeenCalledTimes(2);
 });
 
-it('spaces year ticks so their labels never touch, keeping the first and last', () => {
+it('spaces year ticks so their labels never touch, the last one at the edge', () => {
   let resize: ResizeObserverCallback = () => {};
   const observe = vi.fn();
   vi.stubGlobal(
@@ -418,17 +445,24 @@ it('spaces year ticks so their labels never touch, keeping the first and last', 
     [...row.children]
       .filter((tick) => !tick.hasAttribute('data-skip'))
       .map((tick) => tick.textContent);
+  const anchored = () =>
+    [...row.children]
+      .filter((tick) => tick.hasAttribute('data-end'))
+      .map((tick) => tick.textContent);
   expect(observe).toHaveBeenCalledWith(row);
   for (const tick of row.children) expect(observe).toHaveBeenCalledWith(tick);
   expect(shown()).toHaveLength(9);
 
   // 300px for 100 bars: a 36px label and an 8px gap need about 15 bars.
+  // Only 11 bars follow the last tick, so its label sits at the right edge.
   act(() => resize([], {} as ResizeObserver));
   expect(shown()).toEqual(['2015', '2017', '2019', '2021', '2023']);
+  expect(anchored()).toEqual(['2023']);
 
   rowWidth = 1200;
   act(() => resize([], {} as ResizeObserver));
   expect(shown()).toHaveLength(9);
+  expect(anchored()).toEqual([]);
 });
 
 it('a single bar', () => {

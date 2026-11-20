@@ -97,8 +97,9 @@ export function Waveform({
     bar.tick ? [{ start: i, tick: bar.tick }] : [],
   );
   // Whenever the ticks row or a label changes size, mark `data-skip` on the
-  // labels that would touch a neighbour, so the rest stay TICK_GAP apart. It
-  // runs before paint; without ResizeObserver every label shows.
+  // labels that would touch a neighbour, so the rest stay TICK_GAP apart, and
+  // `data-end` on a last label too close to the edge to fit after its tick.
+  // It runs before paint; without ResizeObserver every label shows in place.
   const spaceTicks = useCallback(
     (row: HTMLDivElement | null) => {
       if (!row || typeof ResizeObserver === 'undefined') return;
@@ -112,11 +113,18 @@ export function Waveform({
           0,
           ...labels.map((tick) => tick.getBoundingClientRect().width),
         );
-        const need = width > 0 ? ((widest + TICK_GAP) / width) * count : 0;
-        const shown = spacedTicks(starts, need);
-        labels.forEach((tick, i) =>
-          tick.toggleAttribute('data-skip', !shown[i]),
+        // In bars: how wide a label is, and the gap after it.
+        const inBars = (px: number) => (width > 0 ? (px / width) * count : 0);
+        const { shown, end } = spacedTicks(
+          starts,
+          inBars(widest),
+          inBars(TICK_GAP),
+          count,
         );
+        labels.forEach((tick, i) => {
+          tick.toggleAttribute('data-skip', !shown[i]);
+          tick.toggleAttribute('data-end', end && i === labels.length - 1);
+        });
       });
       observer.observe(row);
       for (const tick of labels) observer.observe(tick);

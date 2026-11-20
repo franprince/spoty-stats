@@ -65,27 +65,31 @@ export function keyTarget(
 
 /**
  * Which ticks to show, given their bar indexes in ascending order, so that
- * shown ticks are at least `need` bars apart. The first is always shown and
- * the rest are taken greedily; the last is shown too, dropping the ticks it
- * would crowd, unless it would crowd the first.
+ * labels `width` bars wide stay at least `gap` bars apart in a row of `count`
+ * bars. The last tick always shows: with less than `width` bars after it, its
+ * label is anchored at the right edge (`end`) instead of being cut there.
+ * Earlier ticks are taken greedily from the first, wherever they fit before
+ * the last label, so the first gives way when only one of them fits.
  */
 export function spacedTicks(
   starts: readonly number[],
-  need: number,
-): boolean[] {
+  width: number,
+  gap: number,
+  count: number,
+): { shown: boolean[]; end: boolean } {
   const shown = starts.map(() => false);
-  if (starts.length === 0) return shown;
-  shown[0] = true;
-  let previous = 0;
-  for (let i = 1; i < starts.length; i++) {
-    if (starts[i] - starts[previous] < need) continue;
+  if (starts.length === 0) return { shown, end: false };
+  const last = starts.length - 1;
+  const end = count - starts[last] < width;
+  // Where the last label starts, at its tick or against the edge.
+  const edge = end ? count - width : starts[last];
+  const need = width + gap;
+  shown[last] = true;
+  let previous = -Infinity;
+  for (let i = 0; i < last; i++) {
+    if (starts[i] - previous < need || edge - starts[i] < need) continue;
     shown[i] = true;
-    previous = i;
+    previous = starts[i];
   }
-  const end = starts.length - 1;
-  if (shown[end]) return shown;
-  for (let i = end - 1; i > 0 && starts[end] - starts[i] < need; i--)
-    shown[i] = false;
-  shown[end] = starts[end] - starts[0] >= need;
-  return shown;
+  return { shown, end };
 }

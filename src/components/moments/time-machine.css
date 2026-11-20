@@ -32,48 +32,17 @@
   min-width: 0;
 }
 
-/* The deck: the kit's cassette deck, and under it the transport unit in the
-   same object colours, stacked as hi-fi units are. */
+/* The deck: the kit's cassette deck with the page's plate in its header and
+   the transport (the meter's reading, the keys, the scrub) in its controls
+   row, on the deck's own dark shell in both themes. */
 .otd-deck {
-  display: grid;
-  gap: 6px;
-  scroll-margin-top: 16px;
-}
-.otd-transport {
-  --transport-ink: var(--object-flap-ink);
-  --transport-muted: color-mix(
+  --otd-ink: var(--object-flap-ink);
+  --otd-muted: color-mix(
     in srgb,
     var(--object-flap-ink) 66%,
     var(--object-shell)
   );
-  container-type: inline-size;
-  display: grid;
-  gap: 14px;
-  padding: 16px 18px 18px;
-  border-radius: var(--poster-radius-card);
-  background:
-    repeating-linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--object-metal) 3%, transparent) 0 1px,
-      transparent 1px 3px
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--object-shell) 90%, var(--object-metal)),
-      var(--object-shell) 34%,
-      color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl))
-    );
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 14%, transparent),
-    0 24px 48px -24px var(--object-shadow);
-  color: var(--transport-ink);
-}
-.moments-panel .otd-plate {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  margin: 0;
+  scroll-margin-top: 16px;
 }
 .otd-plate-name {
   font-family: var(--font-display);
@@ -84,12 +53,28 @@
   line-height: 1;
 }
 .otd-plate-model {
-  color: var(--transport-muted);
+  color: var(--otd-muted);
   font-size: 13px;
+}
+.otd-meter-read {
+  display: grid;
+  flex: 0 0 auto;
+  color: var(--otd-muted);
+  font-size: 13px;
+  line-height: 1.2;
+}
+.otd-meter-read b {
+  color: var(--otd-ink);
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
 }
 
 /* Transport keys: Earlier and Later side by side, Rewind from today across. */
 .otd-keys {
+  flex: 1 1 220px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 8px;
@@ -107,7 +92,7 @@
     color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
     color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
   );
-  color: var(--transport-ink);
+  color: var(--otd-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 1.15;
@@ -159,16 +144,21 @@
    records (filled) and the blank ones (rings), oldest on the left. */
 .otd-scrub {
   display: grid;
+  flex: 1 1 100%;
   gap: 6px;
 }
 .otd-scrub label {
-  color: var(--transport-muted);
+  color: var(--otd-muted);
   font-size: 13px;
 }
-.otd-scrub input {
+.moments-panel .otd-scrub input {
   width: 100%;
   height: 30px;
+  min-height: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   cursor: pointer;
   appearance: none;
@@ -226,16 +216,16 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--transport-muted);
+  background: var(--otd-muted);
 }
 .otd-scrub-dots > span[data-blank]::before {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--transport-muted);
+  box-shadow: inset 0 0 0 1.5px var(--otd-muted);
 }
 .otd-scrub-ends {
   display: flex;
   justify-content: space-between;
-  color: var(--transport-muted);
+  color: var(--otd-muted);
   font-size: 13px;
 }
 
@@ -264,9 +254,8 @@
   border-radius: var(--radius-art);
 }
 
-/* The tower: one tape per year, newest on top. The rack clips its sides, so
-   a tape sliding in from the right never widens the page; its start padding
-   leaves room for the current tape, pulled out to the left, and its ring. */
+/* The tower: one tape per year, newest on top. Each tape is loaded by a
+   button laid over it, under its name buttons. */
 .moments-panel .otd-tower-sum {
   color: var(--muted);
   font-size: 14px;
@@ -278,51 +267,67 @@
 .moments-panel .otd-tower {
   display: grid;
   gap: 6px;
-  margin: 0 -4px 0 -12px;
-  padding: 4px 4px 4px 12px;
-  overflow-x: clip;
 }
-.otd-spine {
-  display: block;
-  width: 100%;
+.moments-panel .otd-spine-load {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--poster-radius-control);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
+  border-radius: inherit;
+  background: transparent;
 }
-.otd-spine:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.moments-panel .otd-spine-load:hover {
+  background: color-mix(
+    in srgb,
+    var(--spine-color, var(--line)) 10%,
+    transparent
+  );
+}
+.moments-panel .otd-spine-load:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
 }
 .otd-spine-names {
-  display: inline-block;
-  max-width: 100%;
-  margin-right: 14px;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 17px;
   font-stretch: 85%;
   font-weight: 600;
   line-height: 1.3;
-  text-align: start;
-  vertical-align: middle;
-  overflow-wrap: anywhere;
+}
+.moments-panel .otd-spine-names .name-button {
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline 1.5px transparent;
+  text-underline-offset: 3px;
+}
+.moments-panel .otd-spine-names .name-button:hover {
+  text-decoration-color: currentColor;
+}
+.otd-spine-slash {
+  color: var(--muted);
+  font-weight: 400;
+}
+.otd-spine-blank {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
 }
 .otd-spine-count {
-  display: inline-grid;
-  justify-items: end;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.1;
-  vertical-align: middle;
   white-space: nowrap;
 }
 .otd-spine-count b {
+  display: block;
   color: var(--text);
   font-family: var(--font-display);
   font-size: 24px;
@@ -330,24 +335,22 @@
   font-weight: 800;
   line-height: 1;
 }
-/* On a narrow tape the count follows the names on one line. */
-@container (max-width: 360px) {
-  .otd-spine-count {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 5px;
-  }
+.otd-spine-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-/* Each day's listens against the busiest, along the tape's foot. */
-.otd-spine-level {
-  position: absolute;
-  bottom: 0;
-  left: 10px;
-  width: calc((100% - 10px) * var(--level, 0));
-  height: 4px;
-  border-radius: 0 2px 0 0;
-  background: var(--spine-color, var(--line));
-  pointer-events: none;
+.otd-spine-tag svg {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
 }
 .moments-panel .otd-tower-foot {
   max-width: 64ch;
@@ -357,11 +360,6 @@
 .otd-tower-foot strong {
   color: var(--text);
   font-weight: 600;
-}
-@media (max-width: 640px) {
-  .on-this-day .otd-transport {
-    padding: 14px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .otd-key {

@@ -1,6 +1,12 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { ChevronsLeft, ChevronsRight, RotateCcw } from 'lucide-react';
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import { ChevronsLeft, ChevronsRight, Play, RotateCcw } from 'lucide-react';
 import type {
   OnThisDay as OnThisDayResult,
   OnThisDayEntry,
@@ -41,7 +47,7 @@ const leadOf = (tape: Tape | undefined) =>
   tape?.record?.artists[0] ?? tape?.record?.songs[0] ?? null;
 const names = (tape: Tape) =>
   tape.record?.artists.map((artist) => artist.name).join(' / ') ||
-  'No artist names recorded';
+  'no artist names recorded';
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /**
@@ -144,6 +150,12 @@ export function TimeMachine({
       <div className="otd-deck-col">
         <div className="otd-deck" ref={deck}>
           <TapeDeck
+            plate={
+              <>
+                <span className="otd-plate-name">Time machine</span>
+                <span className="otd-plate-model">{date}, every year</span>
+              </>
+            }
             title={String(wind.shown)}
             subtitle={subtitle}
             picture={
@@ -166,13 +178,13 @@ export function TimeMachine({
             reels={wind.reels}
             progress={woundShare(wind.shown, first, thisYear)}
             level={(shown?.record?.events ?? 0) / busiest}
-          />
-          <div className="otd-transport">
-            <p className="otd-plate">
-              <span className="otd-plate-name">Time machine</span>
-              <span className="otd-plate-model">{date}, every year</span>
-            </p>
-            <div className="otd-keys" role="group" aria-label="Transport">
+          >
+            {/* The meter's reading; the tower and the card say it in words. */}
+            <span className="otd-meter-read" aria-hidden="true">
+              <b>{number(shown?.record?.events ?? 0)}</b>
+              {shown?.record ? 'listens that day' : 'no records'}
+            </span>
+            <span className="otd-keys" role="group" aria-label="Transport">
               <button
                 type="button"
                 className="otd-key"
@@ -203,14 +215,14 @@ export function TimeMachine({
                 <RotateCcw size={18} aria-hidden="true" />
                 Rewind from today
               </button>
-            </div>
+            </span>
             <Scrub
               tapes={tapes}
               index={index}
               valueText={valueText}
               onPick={(i) => load(tapes[i].year)}
             />
-          </div>
+          </TapeDeck>
         </div>
         <Loaded tape={settled} data={data} date={date} open={open} />
       </div>
@@ -224,46 +236,82 @@ export function TimeMachine({
         </p>
         <ol className="otd-tower" aria-label={`Every ${date} since ${first}`}>
           {tapes.map((tape, i) => {
-            const current = tape.year === wind.settled;
+            const current = !moving && tape.year === wind.settled;
             const id = leadOf(tape);
+            const record = tape.record;
             return (
               <li key={tape.year}>
-                <button
-                  type="button"
-                  className="otd-spine"
-                  aria-current={current ? 'true' : undefined}
-                  onClick={() => pick(tape.year)}
-                >
-                  <TapeSpine
-                    title={String(tape.year)}
-                    sub={`${weekday(tape.day)}, ${yearsAgo(tape.year, thisYear)}`}
-                    color={id ? identityColor(id.key) : undefined}
-                    blank={!tape.record}
-                    current={current}
-                    index={i}
-                  >
-                    {tape.record ? (
-                      <>
-                        <span className="otd-spine-names">{names(tape)}</span>{' '}
+                <TapeSpine
+                  size="large"
+                  title={String(tape.year)}
+                  sub={`${weekday(tape.day)}, ${yearsAgo(tape.year, thisYear)}`}
+                  color={id ? identityColor(id.key) : undefined}
+                  blank={!record}
+                  current={current}
+                  index={i}
+                  level={record ? record.events / busiest : undefined}
+                  side={
+                    <>
+                      {record && (
                         <span className="otd-spine-count">
-                          <b>{number(tape.record.events)}</b>{' '}
-                          {tape.record.events === 1 ? 'listen' : 'listens'}
+                          <b>{number(record.events)}</b>{' '}
+                          {record.events === 1 ? 'listen' : 'listens'}
                         </span>
-                        <span
-                          className="otd-spine-level"
-                          aria-hidden="true"
-                          style={
-                            {
-                              '--level': tape.record.events / busiest,
-                            } as CSSProperties
-                          }
-                        />
-                      </>
-                    ) : (
-                      'No records on this date'
-                    )}
-                  </TapeSpine>
-                </button>
+                      )}
+                      {record && current && ' '}
+                      {current && (
+                        <span className="otd-spine-tag">
+                          <Play aria-hidden="true" />
+                          In the deck
+                        </span>
+                      )}
+                    </>
+                  }
+                >
+                  <button
+                    type="button"
+                    className="otd-spine-load"
+                    aria-current={
+                      tape.year === wind.settled ? 'true' : undefined
+                    }
+                    onClick={() => pick(tape.year)}
+                  >
+                    <span className="sr-only">
+                      Load {tape.year} into the deck
+                    </span>
+                  </button>{' '}
+                  {!record ? (
+                    <span className="otd-spine-blank">
+                      No records on this date.
+                    </span>
+                  ) : record.artists.length ? (
+                    <span className="otd-spine-names">
+                      {record.artists.map((artist, k) => (
+                        <Fragment key={artist.key}>
+                          {k > 0 && (
+                            <span
+                              className="otd-spine-slash"
+                              aria-hidden="true"
+                            >
+                              {' / '}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="name-button"
+                            onClick={() => open('artist', artist, tape.day)}
+                          >
+                            {artist.name}
+                          </button>
+                        </Fragment>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="otd-spine-blank">
+                      No artist names recorded.
+                    </span>
+                  )}
+                </TapeSpine>
               </li>
             );
           })}
@@ -307,7 +355,7 @@ function Scrub({
   const last = tapes.length - 1;
   const oldestFirst = [...tapes].reverse();
   return (
-    <div className="otd-scrub">
+    <span className="otd-scrub">
       <label htmlFor={id}>Wind to a year</label>
       <input
         id={id}
@@ -329,7 +377,7 @@ function Scrub({
         <span>{oldestFirst[0].year}</span>
         <span>{tapes[0].year}</span>
       </span>
-    </div>
+    </span>
   );
 }
 

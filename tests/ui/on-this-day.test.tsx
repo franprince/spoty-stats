@@ -113,7 +113,7 @@ const reduceMotion = () =>
 const tower = (region: HTMLElement) =>
   within(region).findByRole('list', { name: /^Every November 18 since/ });
 const spine = (region: HTMLElement, year: number) =>
-  within(region).getByRole('button', { name: new RegExp(`^${year} `) });
+  within(region).getByRole('button', { name: `Load ${year} into the deck` });
 const loaded = (region: HTMLElement, year: number) =>
   within(region).getByRole('region', { name: `In the deck: ${year}` });
 
@@ -124,18 +124,24 @@ it('reads the tower as a list of years, blank ones included', async () => {
   const list = await tower(region);
   // Last 28 days: the tower runs from the first day's year to the newest record.
   expect(list).toHaveAccessibleName('Every November 18 since 2019');
-  const names = within(list)
-    .getAllByRole('button')
-    .map((button) => button.textContent?.replace(/\s+/g, ' ').trim());
-  expect(names).toEqual([
-    '2025 Tuesday, a year ago Alpha 12 listens',
-    '2024 Monday, 2 years ago No records on this date',
-    '2023 Saturday, 3 years ago No records on this date',
-    '2022 Friday, 4 years ago Alpha 12 listens',
-    '2021 Thursday, 5 years ago No records on this date',
-    '2020 Wednesday, 6 years ago No records on this date',
-    '2019 Monday, 7 years ago No records on this date',
+  const rows = within(list)
+    .getAllByRole('listitem')
+    .map((row) => row.textContent?.replace(/\s+/g, ' ').trim());
+  expect(rows).toEqual([
+    '2025 Tuesday, a year ago Load 2025 into the deck Alpha 12 listens',
+    '2024 Monday, 2 years ago Load 2024 into the deck No records on this date.',
+    '2023 Saturday, 3 years ago Load 2023 into the deck No records on this date.',
+    '2022 Friday, 4 years ago Load 2022 into the deck Alpha 12 listens In the deck',
+    '2021 Thursday, 5 years ago Load 2021 into the deck No records on this date.',
+    '2020 Wednesday, 6 years ago Load 2020 into the deck No records on this date.',
+    '2019 Monday, 7 years ago Load 2019 into the deck No records on this date.',
   ]);
+  // Each year's artists open their details from the tape itself.
+  expect(
+    within(within(list).getAllByRole('listitem')[0]).getByRole('button', {
+      name: 'Alpha',
+    }),
+  ).toBeVisible();
   // The deck rests on the oldest year with records.
   expect(spine(region, 2022)).toHaveAttribute('aria-current', 'true');
   expect(spine(region, 2025)).not.toHaveAttribute('aria-current');
@@ -143,11 +149,17 @@ it('reads the tower as a list of years, blank ones included', async () => {
     '2 of 7 earlier years have records on November 18.',
   );
   expect(region).toHaveTextContent(/isn’t proof that nothing was played/);
-  // The deck says the same in pictures, hidden from assistive technology.
-  expect(region.querySelector('.kit-deck')).toHaveAttribute(
-    'aria-hidden',
-    'true',
-  );
+  // The deck draws the same, hidden from assistive technology; its plate and
+  // transport stay operable.
+  for (const part of [
+    '.kit-deck-counter',
+    '.kit-deck-cassette',
+    '.kit-deck-meter',
+  ])
+    expect(region.querySelector(part)).toHaveAttribute('aria-hidden', 'true');
+  expect(
+    within(region).getByRole('group', { name: 'Transport' }),
+  ).toBeVisible();
 });
 
 it('says in words what is in the deck, songs and unknown time included', async () => {

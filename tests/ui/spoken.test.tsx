@@ -220,12 +220,16 @@ function mount(element: ReactElement) {
   );
 }
 const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
+/** The rack of shows or books, named by its heading. */
+const rack = () =>
+  screen.getByRole('list', { name: /by measured listening time/ });
 afterEach(() => {
   cleanup();
   clients.forEach((client) => client.clear());
   clients.length = 0;
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
   history.replaceState(null, '', '/');
 });
 
@@ -238,9 +242,7 @@ it('ranks shows by measured time, keeps unknown time unknown and never sends the
     }),
   ).toBeInTheDocument();
   expect(calls).toEqual(['/api/spoken?timezone=UTC&range=all&minimum_ms=0']);
-  const shows = screen
-    .getAllByRole('heading', { level: 4 })
-    .map((heading) => heading.closest('li')!);
+  const shows = within(rack()).getAllByRole('listitem');
   expect(shows).toHaveLength(2);
   expect(within(shows[0]).getByText('Deep Talks')).toBeInTheDocument();
   expect(within(shows[0]).getByText(/1 h 30 min/)).toBeInTheDocument();
@@ -304,12 +306,8 @@ it('switches between podcasts and audiobooks', async () => {
   expect(
     screen.getByRole('heading', { name: 'Books by measured listening time' }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole('heading', { name: 'A Long Novel' }),
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByRole('heading', { name: 'Deep Talks' }),
-  ).not.toBeInTheDocument();
+  expect(within(rack()).getByText('A Long Novel')).toBeInTheDocument();
+  expect(within(rack()).queryByText('Deep Talks')).not.toBeInTheDocument();
   expect(
     screen.getByRole('heading', { name: 'Recently recorded chapters' }),
   ).toBeInTheDocument();
@@ -317,9 +315,7 @@ it('switches between podcasts and audiobooks', async () => {
     within(group).getByRole('button', { name: 'Audiobooks' }),
   ).toHaveAttribute('aria-pressed', 'true');
   await user.click(within(group).getByRole('button', { name: 'Podcasts' }));
-  expect(
-    screen.getByRole('heading', { name: 'Deep Talks' }),
-  ).toBeInTheDocument();
+  expect(within(rack()).getByText('Deep Talks')).toBeInTheDocument();
 });
 
 it('expands a show into its episodes and pages them', async () => {
@@ -371,6 +367,34 @@ it('expands a show into its episodes and pages them', async () => {
   ).not.toBeInTheDocument();
 });
 
+it('pulls the expanded show out of the rack', async () => {
+  const user = userEvent.setup();
+  serve(both);
+  mount(<SpokenContent query={query} />);
+  const toggle = await screen.findByRole('button', {
+    name: 'Show episodes of Deep Talks',
+  });
+  const spine = toggle.querySelector('.kit-spine')!;
+  expect(within(toggle).getByText('Deep Talks')).toBeInTheDocument();
+  expect(spine).not.toHaveAttribute('data-current');
+  await user.click(toggle);
+  const region = await screen.findByRole('region', {
+    name: 'episodes of Deep Talks',
+  });
+  expect(await within(region).findByText('Opening')).toBeInTheDocument();
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(spine).toHaveAttribute('data-current');
+  // Only the expanded tape is pulled out.
+  expect(
+    screen
+      .getByRole('button', { name: 'Show episodes of Quiet Hour' })
+      .querySelector('.kit-spine'),
+  ).not.toHaveAttribute('data-current');
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(spine).not.toHaveAttribute('data-current');
+});
+
 it('hides a side without records and names the missing one', async () => {
   serve({ ...both, audiobook: emptySide('audiobook') });
   mount(<SpokenContent query={query} />);
@@ -380,18 +404,14 @@ it('hides a side without records and names the missing one', async () => {
   expect(
     screen.queryByRole('group', { name: 'Spoken content type' }),
   ).not.toBeInTheDocument();
-  expect(
-    screen.getByRole('heading', { name: 'Deep Talks' }),
-  ).toBeInTheDocument();
+  expect(within(rack()).getByText('Deep Talks')).toBeInTheDocument();
   cleanup();
   serve({ ...both, podcast: emptySide('podcast') });
   mount(<SpokenContent query={query} />);
   expect(
     await screen.findByText(/No podcast records in this selection\./),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole('heading', { name: 'A Long Novel' }),
-  ).toBeInTheDocument();
+  expect(within(rack()).getByText('A Long Novel')).toBeInTheDocument();
 });
 
 it('explains an empty selection, its sources and the active Count filter', async () => {
@@ -465,7 +485,9 @@ it('opens from a deep link even when the Content filter selects no music', async
   );
   mount(<App />);
   expect(
-    await screen.findByRole('heading', { name: 'Deep Talks' }),
+    within(
+      await screen.findByRole('list', { name: /by measured listening time/ }),
+    ).getByText('Deep Talks'),
   ).toBeInTheDocument();
   expect(window.location.search).toBe('?tab=favorites&section=spoken');
   expect(document.title).toBe(

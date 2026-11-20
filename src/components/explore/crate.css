@@ -1,0 +1,243 @@
+/* Explore › Rediscovery as a crate of sleeves, in the Discography's
+   language: a big title, the crate against the shelf's wall with sleeves
+   standing behind the front one and a wooden lip across them, the front
+   record's liner notes beside it, and every record in the crate below. */
+.crate {
+  --crate-wall: color-mix(in srgb, var(--surface-soft) 75%, var(--line));
+  display: grid;
+  gap: 22px;
+}
+:root[data-theme='dark'] .crate {
+  --crate-wall: color-mix(in srgb, var(--bg) 70%, var(--surface-soft));
+}
+.crate-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 46ch);
+  gap: 12px 40px;
+  align-items: end;
+}
+.crate-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(40px, 5.6vw, 72px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
+}
+.crate-lede {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.crate-lede p {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.crate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.crate-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+/* Clipped, so a sleeve flipping in toward the viewer never widens the page. */
+.crate-box {
+  display: grid;
+  overflow: clip;
+  gap: 18px;
+  padding: 30px 26px 20px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--crate-wall);
+}
+/* The sleeves: the front one whole, the next ones' tops above it. */
+.crate-stack {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 340px);
+  margin-top: 54px;
+}
+.crate-behind {
+  position: absolute;
+  top: calc(var(--k) * -16px);
+  right: calc(var(--k) * 4%);
+  left: calc(var(--k) * 4%);
+  z-index: calc(4 - var(--k));
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-art);
+  box-shadow: 0 -2px 8px var(--object-shadow);
+  filter: brightness(calc(1 - var(--k) * 0.14));
+}
+.crate-behind > .frame {
+  width: 100%;
+  height: 100%;
+}
+.crate-stack .crate-front {
+  position: relative;
+  z-index: 5;
+}
+/* The crate's front board, across the foot of the sleeves. */
+.crate-lip {
+  position: absolute;
+  right: -8%;
+  bottom: -14px;
+  left: -8%;
+  z-index: 6;
+  height: 18%;
+  border-radius: 4px 4px var(--poster-radius-control)
+    var(--poster-radius-control);
+  background: linear-gradient(
+    var(--object-tape-groove),
+    var(--object-tape) 60%
+  );
+  box-shadow:
+    inset 0 2px 0 var(--object-sheen-soft),
+    0 10px 20px -10px var(--object-shadow);
+}
+.crate-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+.crate-flip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 9px 16px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.crate-count {
+  min-width: 64px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* The front record's liner notes: printed matter, square edges. */
+.crate-liner {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-top: 6px solid var(--c);
+  border-radius: 0;
+  background: var(--surface);
+}
+.crate-liner h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.2vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+.crate-liner h3 a {
+  color: inherit;
+}
+.crate-liner .name-button {
+  font-size: 16px;
+  font-weight: 600;
+}
+.crate-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  width: 100%;
+  margin: 8px 0 0;
+}
+.crate-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.crate-facts dd {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.crate-liner small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.crate-index h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.crate-index ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crate-index button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: start;
+  gap: 0 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: start;
+}
+.crate-index button[aria-current='true'] {
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.crate-index-number {
+  grid-row: span 2;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.crate-index-title,
+.crate-index small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crate-index small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+@media (max-width: 860px) {
+  .crate-head,
+  .crate-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .crate-head h2 {
+    font-size: 40px;
+  }
+  .crate-box {
+    padding: 22px 14px 16px;
+  }
+  .crate-liner {
+    padding: 20px 16px;
+  }
+}

@@ -503,6 +503,7 @@ it('refreshes its markers when a chapter is added in Explore', async () => {
   expect(
     screen.getByRole('button', { name: 'March 2025: ALPHA 40%, 50 listens' }),
   ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.type(screen.getByLabelText(/Chapter name/), 'Spring tour');
   await user.type(screen.getByLabelText(/^From/), '2025-03-10');
   await user.type(screen.getByLabelText(/^Through/), '2025-03-20');

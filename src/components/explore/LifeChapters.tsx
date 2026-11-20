@@ -1,266 +1,483 @@
-import { QueryFeedback } from '../QueryFeedback';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BookmarkPlus, Music2 } from 'lucide-react';
 import { api } from '../../api';
-import { Artwork } from '../Artwork';
 import type { DashboardReport } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
-import { measured, sentence } from './format';
+import { isAllHistory } from '../filters/selection-label';
+import { MomentReplay } from '../motion/MomentReplay';
+import { useMotionPreference } from '../motion/motion-preference';
+import { Shelf, type ShelfLegend } from '../motion/Shelf';
+import { useMoment } from '../motion/useMoment';
+import { QueryFeedback } from '../QueryFeedback';
+import { ChapterForm } from './discography/ChapterForm';
+import { NEW_CHAPTER, type ChapterDraft } from './discography/draft';
+import {
+  monthLong,
+  plural,
+  recordColor,
+  spineLabel,
+  spineYears,
+} from './discography/copy';
+import { Deck } from './discography/Deck';
+import {
+  pressRecords,
+  readChapters,
+  readStories,
+  spineUnits,
+  type ShelfChapter,
+} from './discography/eras';
+import { Liner, type ComparePeriods } from './discography/Liner';
+import { useNeedle } from './discography/useNeedle';
+import './discography/discography.css';
 
-const emptyDraft = { id: '', title: '', note: '', from_day: '', to_day: '' };
+export type { ComparePeriods } from './discography/Liner';
 
+const LEGEND: ShelfLegend = {
+  title: 'Thicker spine, longer era',
+  items: [
+    { label: 'Single, 1–2 months', units: spineUnits(2), short: true },
+    { label: 'EP, 3–5 months', units: spineUnits(4) },
+    { label: 'LP, 6–23 months', units: spineUnits(12) },
+    { label: 'Double LP, 24–35', units: spineUnits(30) },
+    { label: 'Box set, 36 or more', units: spineUnits(40) },
+  ],
+};
+
+/**
+ * Explore › Life chapters as the Discography (proposal 05): the selection's
+ * eras as records on a shelf, oldest first. Every life chapter is a record;
+ * the months no chapter covers are the eras Listening stories observed, cut
+ * at its turning points and titled by their era names. Pull a record and it
+ * plays on the deck, a groove per month, with its liner notes beside it,
+ * where a record is named, edited or deleted as a life chapter.
+ */
 export function LifeChapters({
   active,
   query,
+  onCompare,
 }: {
   active: boolean;
   query: string;
+  onCompare?: (periods: ComparePeriods) => void;
 }) {
   const client = useQueryClient();
-  const [draft, setDraft] = useState(emptyDraft);
-  const [selectedChapter, setSelectedChapter] = useState('');
-  const [chapterError, setChapterError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const { reducedMotion } = useMotionPreference();
+  // Stories' own key: one request gives months, eras, era names and media.
+  const stories = useQuery({
+    queryKey: ['listening-stories', query],
+    queryFn: () => api<unknown>('/api/listening-stories?' + query),
+    enabled: active,
+  });
   const chapters = useQuery({
     queryKey: ['chapters'],
     queryFn: () => api<{ chapters: LifeChapter[] }>('/api/chapters'),
     enabled: active,
   });
-  const activeChapter = chapters.data?.chapters.find(
-    (item) => item.id === selectedChapter,
+  const read = useMemo(() => readStories(stories.data), [stories.data]);
+  const chapterList = useMemo(
+    () => readChapters(chapters.data),
+    [chapters.data],
   );
+  const { records, outside } = useMemo(
+    () =>
+      pressRecords({
+        months: read?.months ?? [],
+        turns: read?.turns ?? [],
+        names: read?.names ?? {},
+        chapters: chapterList,
+      }),
+    [read, chapterList],
+  );
+  const settled =
+    (stories.isFetched || stories.isError) &&
+    (chapters.isFetched || chapters.isError);
+  // The open record, over All history only: the latest era, or a chapter
+  // still open on the archive's last day.
+  const latest = records
+    .filter(
+      (r) =>
+        !r.chapter || (!!read?.to && r.chapter.to_day.slice(0, 10) >= read.to),
+    )
+    .reduce<(typeof records)[number] | null>(
+      (best, r) => (!best || r.last >= best.last ? r : best),
+      null,
+    );
+  const nowId =
+    isAllHistory(query) && read?.months.length ? (latest?.id ?? null) : null;
+  const [pulled, setPulled] = useState<string | null>(null);
+  const current =
+    records.find((r) => r.id === pulled) ??
+    records.find((r) => r.id === nowId) ??
+    records[records.length - 1] ??
+    null;
+  const at = current ? records.indexOf(current) : -1;
+  const [entered, setEntered] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // The record's form and the add form each show their own failure.
+  const [error, setError] = useState('');
+  const [addError, setAddError] = useState('');
+  // Drafts live here, so they survive switching tools: one for a new
+  // chapter on any days, one for the form open on a record.
+  const [adding, setAdding] = useState(false);
+  const [addDraft, setAddDraft] = useState(NEW_CHAPTER);
+  const [edit, setEdit] = useState<{
+    record: string;
+    draft: ChapterDraft;
+  } | null>(null);
+  const needle = useNeedle();
+  const root = useRef<HTMLElement>(null);
+  // Where focus goes once a save or delete has redrawn the shelf: the
+  // record's title, or '*' for whichever record is then on the deck.
+  const focusNext = useRef<string | null>(null);
+  // The moment waits for both requests, so it never plays a shelf of
+  // chapters that the eras then rearrange.
+  const moment = useMoment('explore-discography', root, {
+    ready: active && settled && records.length > 0,
+  });
+  // The moment plays the open record once; Replay plays it again.
+  const autoId =
+    active && settled && moment.state === 'play' ? current?.id : undefined;
+  const autoCount = current?.months.length ?? 0;
+  const play = needle.play;
+  useEffect(() => {
+    if (!autoId) return;
+    const timer = window.setTimeout(() => play(autoId, autoCount), 0);
+    return () => window.clearTimeout(timer);
+  }, [autoId, autoCount, play]);
+  // Leaving the tab lifts the needle.
+  const lift = needle.lift;
+  useEffect(() => {
+    if (!active) return;
+    return () => lift();
+  }, [active, lift]);
+  // So does its record leaving the deck: a new period, a deleted chapter.
+  const shownId = current?.id;
+  const needleRecord = needle.record;
+  useEffect(() => {
+    if (needleRecord && needleRecord !== shownId) lift();
+  }, [needleRecord, shownId, lift]);
+  useEffect(() => {
+    const want = focusNext.current;
+    if (!want || (want !== '*' && shownId !== want)) return;
+    focusNext.current = null;
+    root.current
+      ?.querySelector<HTMLElement>(
+        shownId ? '.disco-liner:not(.disco-add) h3' : '.disco-add h3',
+      )
+      ?.focus();
+  }, [shownId, records]);
+
+  const chapter = current?.chapter ?? null;
   const chapterQuery = new URLSearchParams(query);
-  if (activeChapter) {
+  // A chapter's own report, on its days within the selection's counted
+  // days. Records are shelved by month, so those days can miss each other.
+  let reportable = !!chapter;
+  if (chapter) {
+    const from =
+      read?.from && read.from > chapter.from_day ? read.from : chapter.from_day;
+    const to = read?.to && read.to < chapter.to_day ? read.to : chapter.to_day;
+    reportable = from <= to;
     chapterQuery.set('range', 'custom');
-    chapterQuery.set('from', activeChapter.from_day);
-    chapterQuery.set('to', activeChapter.to_day);
+    chapterQuery.set('from', from);
+    chapterQuery.set('to', to);
   }
   const chapterReport = useQuery({
     queryKey: ['chapter-report', chapterQuery.toString()],
     queryFn: () =>
       api<DashboardReport>('/api/report?' + chapterQuery + '&insights=0'),
-    enabled: active && !!activeChapter,
+    enabled: active && reportable,
   });
-  async function saveChapter() {
+
+  async function save(draft: ChapterDraft, from: 'add' | 'record') {
+    const fail = from === 'add' ? setAddError : setError;
     setSaving(true);
-    setChapterError('');
+    fail('');
     try {
       const saved = await api<LifeChapter>('/api/chapters', {
         method: 'POST',
         body: JSON.stringify({ ...draft, id: draft.id || undefined }),
       });
-      setDraft(emptyDraft);
-      setSelectedChapter(saved.id);
       await client.invalidateQueries({ queryKey: ['chapters'] });
-    } catch (error) {
-      setChapterError(
-        error instanceof Error ? error.message : 'Could not save chapter.',
+      // Pulled once the shelf has it, then its title takes the focus.
+      setPulled(`chapter:${saved.id}`);
+      focusNext.current = `chapter:${saved.id}`;
+      if (from === 'add') {
+        setAddDraft(NEW_CHAPTER);
+        setAdding(false);
+      } else setEdit(null);
+      return true;
+    } catch (problem) {
+      fail(
+        problem instanceof Error ? problem.message : 'Could not save chapter.',
       );
+      return false;
     } finally {
       setSaving(false);
     }
   }
-  async function removeChapter(id: string) {
+  async function remove(id: string, from: 'add' | 'record') {
+    const fail = from === 'add' ? setAddError : setError;
     setSaving(true);
-    setChapterError('');
+    fail('');
     try {
       await api('/api/chapters', {
         method: 'DELETE',
         body: JSON.stringify({ id }),
       });
-      if (selectedChapter === id) setSelectedChapter('');
-      setDraft(emptyDraft);
       await client.invalidateQueries({ queryKey: ['chapters'] });
-    } catch (error) {
-      setChapterError(
-        error instanceof Error ? error.message : 'Could not delete chapter.',
+      setPulled(null);
+      setEdit(null);
+      if (from === 'add') {
+        setAddDraft(NEW_CHAPTER);
+        setAdding(false);
+      }
+      focusNext.current = '*';
+    } catch (problem) {
+      fail(
+        problem instanceof Error
+          ? problem.message
+          : 'Could not delete chapter.',
       );
     } finally {
       setSaving(false);
     }
   }
+  /** A chapter off the shelf opens in the add panel, to edit or delete. */
+  function editOutside(item: ShelfChapter) {
+    setAddDraft({ ...item });
+    setAddError('');
+    setAdding(true);
+  }
+  function pull(id: string) {
+    const record = records.find((r) => r.id === id);
+    if (!record) return;
+    setPulled(id);
+    setEntered(true);
+    setError('');
+    if (edit?.record !== id) setEdit(null);
+    play(id, record.months.length);
+    // The deck comes into view, above the shelf on a phone.
+    const stage = root.current?.querySelector('.disco-stage');
+    const box = stage?.getBoundingClientRect();
+    if (stage && box && (box.top < 0 || box.bottom > window.innerHeight))
+      stage.scrollIntoView?.({
+        block: 'nearest',
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+  }
+
   if (!active) return null;
+  const months = read?.months ?? [];
+  const most = Math.max(0, ...months.map((m) => m.events));
+  const color = current ? recordColor(current) : 'var(--line)';
+  const pressing = !!current && current.id === nowId;
+  // With nothing on the shelf, the way in is a chapter of your own.
+  const empty = settled && !records.length;
   return (
     <>
       <QueryFeedback
-        query={chapters}
+        query={stories}
         label="Reading your archive…"
         layout="cards"
       />
-      <section className="panel explore-panel explore-chapters">
-        <header className="explore-panel-heading">
-          <span className="explore-kicker">02 / PERSONAL TIMELINE</span>
-          <h2>Give an era a name.</h2>
-          <p>
-            Name a period of your life and revisit the artists that soundtracked
-            it. Notes are private and included in a full archive backup.
-          </p>
-        </header>
-        <div className="chapter-editor">
-          <div className="chapter-editor-title">
-            <BookmarkPlus size={19} aria-hidden="true" />
-            <strong>{draft.id ? 'Edit this chapter' : 'Add a chapter'}</strong>
-            <span>Your story, in your words</span>
-          </div>
-          <label>
-            Chapter name{' '}
-            <input
-              maxLength={100}
-              value={draft.title}
-              onChange={(event) =>
-                setDraft({ ...draft, title: event.target.value })
-              }
-              placeholder="A new city, a new soundtrack"
-            />
-          </label>
-          <label>
-            From{' '}
-            <input
-              type="date"
-              value={draft.from_day}
-              onChange={(event) =>
-                setDraft({ ...draft, from_day: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            Through{' '}
-            <input
-              type="date"
-              value={draft.to_day}
-              onChange={(event) =>
-                setDraft({ ...draft, to_day: event.target.value })
-              }
-            />
-          </label>
-          <label className="chapter-note">
-            Private note{' '}
-            <textarea
-              maxLength={2000}
-              rows={3}
-              value={draft.note}
-              onChange={(event) =>
-                setDraft({ ...draft, note: event.target.value })
-              }
-            />
-          </label>
-          <div className="actions">
-            <button
-              className="primary"
-              disabled={
-                saving ||
-                !draft.title.trim() ||
-                !draft.from_day ||
-                !draft.to_day
-              }
-              onClick={() => void saveChapter()}
-            >
-              {draft.id ? 'Save changes' : 'Add chapter'}
-            </button>
-            {draft.id && (
-              <button onClick={() => setDraft(emptyDraft)}>Cancel edit</button>
+      {chapters.isError && (
+        <QueryFeedback query={chapters} label="Reading your chapters…" />
+      )}
+      <section
+        ref={root}
+        className="disco"
+        aria-labelledby="disco-title"
+        data-moment={moment.state}
+      >
+        <div className="disco-head">
+          <h2 id="disco-title">Your discography</h2>
+          <div className="disco-lede">
+            <p>
+              {records.length ? (
+                <>
+                  <strong>{plural(records.length, 'record')}</strong> pressed
+                  from{' '}
+                  {months.length
+                    ? `${plural(months.length, 'month')} of listening, ${monthLong(months[0].month)} to ${monthLong(months[months.length - 1].month)}`
+                    : 'your life chapters'}
+                  . Pull a record off the shelf to play it: every groove is a
+                  month.
+                </>
+              ) : settled ? (
+                'No records yet: there is no listening in this selection.'
+              ) : (
+                'Pressing your records…'
+              )}
+              {chapters.isSuccess && !chapterList.length && (
+                <> No chapters yet: name a record to keep it as one.</>
+              )}
+            </p>
+            {outside.length > 0 && (
+              <p className="disco-outside">
+                Not on this shelf, outside these months:{' '}
+                {outside.map((item, k) => (
+                  <span key={item.id}>
+                    {k > 0 && ', '}
+                    <button
+                      type="button"
+                      className="name-button"
+                      onClick={() => editOutside(item)}
+                    >
+                      {item.title}
+                    </button>
+                  </span>
+                ))}
+                .
+              </p>
             )}
+            <div className="disco-head-actions">
+              {!empty && (
+                <button
+                  type="button"
+                  className="disco-button"
+                  aria-expanded={adding && !addDraft.id}
+                  onClick={() => {
+                    // From an outside chapter's edit, start a new one.
+                    if (addDraft.id) {
+                      setAddDraft(NEW_CHAPTER);
+                      setAdding(true);
+                    } else setAdding((open) => !open);
+                    setAddError('');
+                  }}
+                >
+                  Add a chapter
+                </button>
+              )}
+              {records.length > 0 && <MomentReplay moment={moment} />}
+            </div>
           </div>
         </div>
-        {chapterError && (
-          <p role="alert" className="error">
-            {chapterError}
-          </p>
+
+        {settled && records.length > 0 && (
+          <Shelf
+            className="disco-shelf"
+            spines={records.map((record) => ({
+              id: record.id,
+              cat: record.cat,
+              title: record.title,
+              years: spineYears(record.first, record.last),
+              label: spineLabel(record, record.id === nowId),
+              color: recordColor(record),
+              units: spineUnits(record.months.length),
+              short: record.format === 'single',
+              pressing: record.id === nowId,
+            }))}
+            pulled={current?.id ?? null}
+            onPull={pull}
+            label="Records, oldest first"
+            legend={LEGEND}
+          />
         )}
-        {chapters.data?.chapters.length === 0 && (
-          <p>No chapters yet. Add a period above to get started.</p>
-        )}
-        <div className="chapter-list">
-          {chapters.data?.chapters.map((item) => (
-            <article
-              key={item.id}
-              className={selectedChapter === item.id ? 'selected' : ''}
-            >
-              <span className="chapter-year">{item.from_day.slice(0, 4)}</span>
-              <button
-                className="name-button"
-                onClick={() => setSelectedChapter(item.id)}
-              >
-                {item.title}
-              </button>
-              <span className="chapter-dates">
-                {item.from_day} <ArrowRight size={13} aria-hidden="true" />{' '}
-                {item.to_day}
-              </span>
-              {item.note && <p>{item.note}</p>}
-              <div className="actions">
+
+        <details className="disco-rule">
+          <summary>How a record is pressed</summary>
+          <ol>
+            <li>
+              Every life chapter is a record, from its first day to its last.
+            </li>
+            <li>
+              The months no chapter covers are split where Listening stories
+              sees your listening turn. Each stretch between two turns is a
+              record.
+            </li>
+            <li>
+              A record takes the name you gave its era in Listening stories,
+              otherwise the artist you played most across it. Artists you
+              grouped count as one.
+            </li>
+            <li>
+              Every groove is a month, as long as that month’s top artist’s
+              share of your listens.
+            </li>
+            <li>
+              Length sets the format: single 1–2 months, EP 3–5, LP 6–23, double
+              LP 24–35, box set 36 or more.
+            </li>
+          </ol>
+        </details>
+
+        {(adding || empty) && (
+          <article className="disco-liner disco-add">
+            <h3 tabIndex={-1}>
+              {addDraft.id ? 'Edit chapter' : 'Add a chapter'}
+            </h3>
+            <p className="disco-liner-sub">
+              Name a period of your life, on any days, and its music becomes a
+              record on this shelf. Notes are private and kept in full archive
+              backups.
+            </p>
+            <ChapterForm
+              key={addDraft.id}
+              draft={addDraft}
+              onChange={setAddDraft}
+              submitLabel={addDraft.id ? 'Save changes' : 'Add chapter'}
+              saving={saving}
+              onSubmit={(draft) => void save(draft, 'add')}
+              onCancel={empty ? undefined : () => setAdding(false)}
+            />
+            {addDraft.id && (
+              <div className="disco-liner-actions">
                 <button
-                  onClick={() =>
-                    setDraft({
-                      id: item.id,
-                      title: item.title,
-                      note: item.note,
-                      from_day: item.from_day,
-                      to_day: item.to_day,
-                    })
-                  }
-                >
-                  Edit
-                </button>
-                <button
+                  type="button"
+                  className="disco-button"
                   disabled={saving}
-                  onClick={() => void removeChapter(item.id)}
+                  onClick={() => void remove(addDraft.id, 'add')}
                 >
-                  Delete
+                  Delete chapter
                 </button>
               </div>
-            </article>
-          ))}
-        </div>
-        {activeChapter && (
-          <div className="chapter-detail">
-            <span className="explore-kicker">A CHAPTER IN SOUND</span>
-            <h3>{activeChapter.title} in your archive</h3>
-            <QueryFeedback
-              query={chapterReport}
-              label="Calculating chapter…"
-              layout="cards"
-            />
-            {chapterReport.data && (
-              <>
-                <p>
-                  {sentence(chapterReport.data.summary.events, 'event')} ·{' '}
-                  {measured(chapterReport.data.summary.measured_ms)}
-                </p>
-                <p>
-                  Leading artists:{' '}
-                  {chapterReport.data.artists
-                    .slice(0, 5)
-                    .map((artist) => artist.name)
-                    .join(', ') || 'None recorded'}
-                </p>
-                {!!chapterReport.data.artists.length && (
-                  <div
-                    className="chapter-artists"
-                    aria-label="Leading artists in this chapter"
-                  >
-                    {chapterReport.data.artists.slice(0, 5).map((artist) => (
-                      <div key={artist.key ?? artist.name}>
-                        <Artwork
-                          item={artist.catalog}
-                          name={artist.name}
-                          artist
-                        />
-                        <span>{artist.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
             )}
-          </div>
+            {addError && (
+              <p role="alert" className="error">
+                {addError}
+              </p>
+            )}
+          </article>
         )}
-        {!activeChapter && !!chapters.data?.chapters.length && (
-          <p className="chapter-prompt">
-            <Music2 size={17} aria-hidden="true" /> Choose a chapter to see its
-            music.
-          </p>
+
+        {settled && current && (
+          <>
+            <Deck
+              record={current}
+              color={color}
+              media={read?.media ?? {}}
+              most={most}
+              pressing={pressing}
+              entered={entered}
+              index={needle.record === current.id ? needle.index : -1}
+              running={needle.running && needle.record === current.id}
+              canPlay={!reducedMotion}
+              onPlay={() => play(current.id, current.months.length)}
+              onLift={lift}
+              status={`On the deck: ${spineLabel(current, pressing)}.`}
+              exact={chapter ? chapterReport.data?.summary : undefined}
+            />
+            <Liner
+              key={current.id}
+              record={current}
+              color={color}
+              pressing={pressing}
+              archiveEnd={read?.to ?? null}
+              index={needle.record === current.id ? needle.index : -1}
+              running={needle.running && needle.record === current.id}
+              previous={at > 0 ? records[at - 1] : null}
+              report={chapter && reportable ? chapterReport : null}
+              saving={saving}
+              error={error}
+              draft={edit?.record === current.id ? edit.draft : null}
+              onEdit={(draft) => setEdit({ record: current.id, draft })}
+              onDraft={(draft) => setEdit({ record: current.id, draft })}
+              onCancel={() => setEdit(null)}
+              onSave={(draft) => void save(draft, 'record')}
+              onDelete={(id) => void remove(id, 'record')}
+              onCompare={(periods) => onCompare?.(periods)}
+            />
+          </>
         )}
       </section>
     </>

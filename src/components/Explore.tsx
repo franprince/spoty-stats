@@ -4,6 +4,7 @@ import { Compass } from 'lucide-react';
 import type { DashboardReport, Report } from '../shared/types';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
+import type { ComparePeriods } from './explore/discography/Liner';
 const CompareEras = lazy(() =>
   import('./explore/CompareEras').then((module) => ({
     default: module.CompareEras,
@@ -74,6 +75,15 @@ export function Explore({
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
   const journeyQuery = new URLSearchParams(query);
   if (journeyContent) journeyQuery.set('content', journeyContent);
+  // A record's "Open in Compare eras" seeds both periods.
+  const [compareSeed, setCompareSeed] = useState<{
+    periods: ComparePeriods;
+    count: number;
+  } | null>(null);
+  function openCompare(periods: ComparePeriods) {
+    setCompareSeed((seed) => ({ periods, count: (seed?.count ?? 0) + 1 }));
+    onSection('compare');
+  }
   function openJourney(key: string, content?: 'music') {
     setJourneyContent(content);
     setJourneyKey(key);
@@ -114,6 +124,8 @@ export function Explore({
         )}
         {visited.has('compare') && report && (
           <CompareEras
+            key={compareSeed?.count ?? 0}
+            seed={compareSeed?.periods}
             active={section === 'compare'}
             report={report}
             query={query}
@@ -121,7 +133,11 @@ export function Explore({
           />
         )}
         {visited.has('chapters') && (
-          <LifeChapters active={section === 'chapters'} query={query} />
+          <LifeChapters
+            active={section === 'chapters'}
+            query={query}
+            onCompare={openCompare}
+          />
         )}
         {visited.has('rediscovery') && (
           <RediscoveryQueue

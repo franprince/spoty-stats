@@ -1,11 +1,30 @@
 import { QueryFeedback } from '../QueryFeedback';
-import type { CSSProperties } from 'react';
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Download, RotateCcw } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  RotateCcw,
+} from 'lucide-react';
 import { api, number } from '../../api';
-import { Artwork } from '../Artwork';
 import type { RediscoveryItem } from '../../shared/explore';
+import { Frame } from '../home/Frame';
+import { identityColor } from '../motion/identityColor';
+import { MomentReplay } from '../motion/MomentReplay';
+import { Sleeve } from '../motion/Sleeve';
+import { useMoment } from '../motion/useMoment';
 import { ArtworkLookup } from './ArtworkLookup';
+import './crate.css';
+
+/** Sleeves standing behind the front one. */
+const BEHIND = 3;
 
 function downloadUris(items: RediscoveryItem[]) {
   const uris = [
@@ -28,7 +47,33 @@ function downloadUris(items: RediscoveryItem[]) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
+const trackIdOf = (item: RediscoveryItem) =>
+  item.uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1] ?? null;
+const pictureOf = (item: RediscoveryItem) =>
+  item.catalog?.overrides?.image === null
+    ? null
+    : (item.catalog?.image ?? null);
+const pad = (n: number) => String(n).padStart(2, '0');
 
+/** A sleeve's art: the track's cover, or its artist's initials. */
+function Cover({ item, width }: { item: RediscoveryItem; width: string }) {
+  return (
+    <Frame
+      image={pictureOf(item)}
+      name={item.title}
+      identity={item.artist_key}
+      width={width}
+    />
+  );
+}
+
+/**
+ * Explore › Rediscovery as a crate of sleeves: former favorites you haven't
+ * pulled in a while, flipped through one at a time. The front sleeve flips
+ * in on every flip; its liner notes beside it keep the Spotify link, the
+ * artist's journey, the counts and the cover lookup. Every record in the
+ * crate is listed below it, and the URI download stays.
+ */
 export function RediscoveryQueue({
   active,
   query,
@@ -46,7 +91,28 @@ export function RediscoveryQueue({
       ),
     enabled: active,
   });
+  const [front, setFront] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const items = rediscovery.data?.items ?? [];
+  const moment = useMoment('explore-rediscovery', root, {
+    ready: active && items.length > 0,
+  });
   if (!active) return null;
+  const count = items.length;
+  const at = count ? ((front % count) + count) % count : 0;
+  const item = items[at];
+  const flip = (to: number) => {
+    setFront(((to % count) + count) % count);
+    setFlipped(true);
+  };
+  const keys = (event: KeyboardEvent) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    flip(at + step);
+  };
+  const trackId = item ? trackIdOf(item) : null;
   return (
     <>
       <QueryFeedback
@@ -54,89 +120,163 @@ export function RediscoveryQueue({
         label="Reading your archive…"
         layout="table"
       />
-      <section className="panel explore-panel explore-rediscovery">
-        <header className="explore-panel-heading explore-heading-action">
-          <div>
-            <span className="explore-kicker">03 / THE ONES YOU MISS</span>
-            <h2>Rediscovery queue</h2>
+      <section
+        ref={root}
+        className="crate"
+        aria-labelledby="crate-title"
+        data-moment={moment.state}
+      >
+        <div className="crate-head">
+          <h2 id="crate-title">Rediscovery queue</h2>
+          <div className="crate-lede">
             <p>
               Former favorites with at least three counted plays and no counted
               play in the 90 days before your latest recorded music day. This
               uses your full music archive.
             </p>
+            <div className="crate-actions">
+              {count > 0 && (
+                <button
+                  className="explore-download"
+                  onClick={() => downloadUris(items)}
+                >
+                  <Download size={16} aria-hidden="true" /> Download Spotify URI
+                  list
+                </button>
+              )}
+              {count > 0 && <MomentReplay moment={moment} />}
+            </div>
           </div>
-          {!!rediscovery.data?.items.length && (
-            <button
-              className="explore-download"
-              onClick={() => downloadUris(rediscovery.data!.items)}
-            >
-              <Download size={16} aria-hidden="true" /> Download Spotify URI
-              list
-            </button>
-          )}
-        </header>
+        </div>
         {rediscovery.data && (
           <>
             <div className="explore-reference">
               <RotateCcw size={16} aria-hidden="true" /> Reference day{' '}
               <strong>{rediscovery.data.anchor ?? 'No recorded music'}</strong>
             </div>
-            {rediscovery.data.items.length ? (
-              <div className="explore-rediscovery-grid">
-                {rediscovery.data.items.map((item, index) => {
-                  const trackId =
-                    item.uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1] ??
-                    null;
-                  return (
-                    <article
-                      className="explore-track-card"
-                      key={item.key}
-                      style={{ '--card-index': index } as CSSProperties}
-                    >
-                      <div className="explore-track-art">
-                        <Artwork item={item.catalog} name={item.title} />
-                        {!item.catalog?.image && (
-                          <ArtworkLookup kind="track" id={trackId} />
-                        )}
-                      </div>
-                      <div className="explore-track-body">
-                        <span className="explore-card-label">
-                          FORMER FAVORITE · {String(index + 1).padStart(2, '0')}
-                        </span>
-                        <h3>
-                          {trackId ? (
-                            <a
-                              href={`https://open.spotify.com/track/${trackId}`}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {item.title}{' '}
-                              <ArrowUpRight size={15} aria-hidden="true" />
-                            </a>
-                          ) : (
-                            item.title
-                          )}
-                        </h3>
-                        <button
-                          className="name-button"
-                          onClick={() => onArtistJourney(item.artist_key)}
+            {item ? (
+              <>
+                <div className="crate-body">
+                  <div
+                    className="crate-box"
+                    role="group"
+                    aria-label="The crate"
+                    onKeyDown={keys}
+                  >
+                    <div className="crate-stack">
+                      {Array.from(
+                        { length: Math.min(BEHIND, count - 1) },
+                        (_, k) => items[(at + k + 1) % count],
+                      ).map((behind, k) => (
+                        <span
+                          key={`${behind.key}:${k}`}
+                          className="crate-behind"
+                          aria-hidden="true"
+                          style={{ '--k': k + 1 } as CSSProperties}
                         >
-                          {item.artist}
-                        </button>
-                        <div className="explore-track-stats">
-                          <span>
-                            <strong>{number(item.plays)}</strong> recorded plays
-                          </span>
-                          <span>
-                            <strong>{number(item.days_away)}</strong> days away
-                          </span>
-                        </div>
-                        <small>Last heard {item.last_day}</small>
+                          <Cover item={behind} width="300px" />
+                        </span>
+                      ))}
+                      <Sleeve
+                        key={item.key}
+                        className="crate-front"
+                        size="100%"
+                        art={<Cover item={item} width="360px" />}
+                        enter={flipped}
+                      />
+                      <span className="crate-lip" aria-hidden="true" />
+                    </div>
+                    <div className="crate-controls">
+                      <button
+                        type="button"
+                        className="crate-flip"
+                        onClick={() => flip(at - 1)}
+                      >
+                        <ChevronLeft size={16} aria-hidden="true" /> Previous
+                      </button>
+                      <span className="crate-count" aria-live="polite">
+                        {at + 1} of {count}
+                      </span>
+                      <button
+                        type="button"
+                        className="crate-flip"
+                        onClick={() => flip(at + 1)}
+                      >
+                        Next <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <article
+                    className="crate-liner"
+                    aria-label="The record at the front"
+                    style={
+                      {
+                        '--c': identityColor(item.artist_key),
+                      } as CSSProperties
+                    }
+                  >
+                    <span className="explore-card-label">
+                      FORMER FAVORITE · {pad(at + 1)}
+                    </span>
+                    <h3>
+                      {trackId ? (
+                        <a
+                          href={`https://open.spotify.com/track/${trackId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {item.title}{' '}
+                          <ArrowUpRight size={15} aria-hidden="true" />
+                        </a>
+                      ) : (
+                        item.title
+                      )}
+                    </h3>
+                    <button
+                      className="name-button"
+                      onClick={() => onArtistJourney(item.artist_key)}
+                    >
+                      {item.artist}
+                    </button>
+                    <dl className="crate-facts">
+                      <div>
+                        <dt>Recorded plays</dt>
+                        <dd>{number(item.plays)}</dd>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
+                      <div>
+                        <dt>Days away</dt>
+                        <dd>{number(item.days_away)}</dd>
+                      </div>
+                    </dl>
+                    <small>Last heard {item.last_day}</small>
+                    {!item.catalog?.image && (
+                      <ArtworkLookup kind="track" id={trackId} />
+                    )}
+                  </article>
+                </div>
+                <div className="crate-index">
+                  <h3>In the crate</h3>
+                  <ol>
+                    {items.map((entry, k) => (
+                      <li key={entry.key}>
+                        <button
+                          type="button"
+                          aria-current={k === at ? 'true' : undefined}
+                          onClick={() => flip(k)}
+                        >
+                          <span className="crate-index-number">
+                            {pad(k + 1)}
+                          </span>
+                          <span className="crate-index-title">
+                            {entry.title}
+                          </span>
+                          <small>{entry.artist}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </>
             ) : (
               <div className="explore-empty">
                 <RotateCcw size={30} aria-hidden="true" />

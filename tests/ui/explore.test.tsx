@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
@@ -342,4 +343,156 @@ it('holds Compare eras in its own loading state until the report arrives', async
   );
   expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
   client.clear();
+});
+
+const ERA = (from: string, to: string, events: number) => ({
+  from,
+  to,
+  events,
+  measured_ms: events * 60000,
+  measured_events: events,
+  active_days: 3,
+});
+const LEADER = (
+  key: string,
+  earlier: number,
+  later: number,
+  earlier_rank: number | null = null,
+  later_rank: number | null = null,
+) => ({
+  key,
+  name: key.toUpperCase(),
+  earlier,
+  later,
+  change: later - earlier,
+  earlier_rank,
+  later_rank,
+  music_artist: true,
+});
+
+it('plays each era on its own turntable, a groove per top artist', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            earlier: ERA('2025-01-01', '2025-12-31', 100),
+            later: ERA('2026-01-01', '2026-06-01', 50),
+            relationship: {
+              earlier_artists: 2,
+              later_artists: 2,
+              shared_artists: 1,
+              new_artists: 1,
+              past_artists: 1,
+              overlap_percent: 50,
+            },
+            // Listed by change, not by rank; Delta, earlier's tenth, and
+            // the later number one are left out of the list.
+            leaders: [
+              LEADER('gamma', 0, 25, null, 2),
+              LEADER('alpha', 60, 0, 1, null),
+              LEADER('beta', 30, 20, 2, 3),
+              LEADER('delta', 5, 1, 10, 9),
+            ],
+          }),
+        ),
+    ),
+  );
+  mount();
+  expect(await screen.findByText('Artists that changed most')).toBeVisible();
+  const decks = document.querySelectorAll('.duo-deck');
+  expect(decks).toHaveLength(2);
+  const grooves = (deck: Element) =>
+    [...deck.querySelectorAll<SVGElement>('.kit-tt-groove')].map((g) =>
+      g.getAttribute('stroke-dasharray'),
+    );
+  // By each era's rank: Alpha 60 then Beta 30 of 100 earlier; later,
+  // Gamma (2nd) 25 then Beta (3rd) 20 of 50. Delta ranks past eight.
+  expect(grooves(decks[0])).toEqual(['0.6 1', '0.3 1']);
+  expect(grooves(decks[1])).toEqual(['0.5 1', '0.4 1']);
+  for (const deck of decks)
+    expect(deck.querySelector('.kit-tt')).toHaveAttribute('data-playing');
+  expect(decks[0]).toHaveTextContent('On top: ALPHA');
+  // The later number one isn't listed, so nobody is named on top.
+  expect(decks[1]).not.toHaveTextContent('On top');
+  expect(decks[1].querySelector('.duo-label-plain')).not.toBeNull();
+  const duo = document.querySelector('.duo') as HTMLElement;
+  expect(duo.style.getPropertyValue('--duo-later')).toBe('var(--text)');
+  expect(duo.style.getPropertyValue('--duo-earlier')).not.toBe(
+    duo.style.getPropertyValue('--duo-later'),
+  );
+  expect(
+    within(decks[0] as HTMLElement).getByRole('group', { name: 'Earlier era' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('50% artist overlap')).toBeInTheDocument();
+});
+
+it('opens a Discography record’s days in Compare eras', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem('spotystats-moment:explore-discography', '1');
+  const requests: string[] = [];
+  const months = Array.from({ length: 6 }, (_, k) => ({
+    month: `2025-0${k + 1}`,
+    events: 10,
+    measured_ms: 600000,
+    leaders: [
+      {
+        key: k < 3 ? 'alpha' : 'beta',
+        name: k < 3 ? 'Alpha' : 'Beta',
+        events: 5,
+        measured_ms: 0,
+        share: 0.5,
+        time_share: 0.5,
+      },
+    ],
+  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      requests.push(input);
+      const value = input.startsWith('/api/listening-stories')
+        ? {
+            months,
+            turning_points: [{ month: '2025-04' }],
+            era_names: [],
+            media: {},
+          }
+        : input === '/api/chapters'
+          ? { chapters: [] }
+          : {
+              earlier: ERA('2025-01-01', '2025-03-31', 30),
+              later: ERA('2025-04-01', '2025-06-30', 30),
+              leaders: [],
+            };
+      return new Response(JSON.stringify(value));
+    }),
+  );
+  mount();
+  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  const shelf = await screen.findByRole('list', {
+    name: 'Records, oldest first',
+  });
+  await user.click(within(shelf).getAllByRole('button')[1]);
+  await user.click(screen.getByText('Compare with the record before'));
+  await user.click(
+    screen.getByRole('button', { name: 'Open in Compare eras' }),
+  );
+  const earlier = await screen.findByRole('group', { name: 'Earlier era' });
+  expect(within(earlier).getByLabelText('From')).toHaveValue('2025-01-01');
+  expect(within(earlier).getByLabelText('Through')).toHaveValue('2025-03-31');
+  const later = screen.getByRole('group', { name: 'Later era' });
+  expect(within(later).getByLabelText('From')).toHaveValue('2025-04-01');
+  expect(within(later).getByLabelText('Through')).toHaveValue('2025-06-30');
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.startsWith('/api/explore/compare?') &&
+          url.includes('earlier_from=2025-01-01') &&
+          url.includes('later_to=2025-06-30'),
+      ),
+    ).toBe(true),
+  );
+  sessionStorage.clear();
 });

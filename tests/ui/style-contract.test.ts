@@ -276,6 +276,7 @@ const PREFIX: Record<string, string> = {
   equalizer: 'kit-eq',
   flaps: 'kit-flap',
   odometer: 'kit-odo',
+  shelf: 'kit-shelf',
   sleeve: 'kit-sleeve',
   'tape-deck': 'kit-deck',
   'tape-spine': 'kit-spine',

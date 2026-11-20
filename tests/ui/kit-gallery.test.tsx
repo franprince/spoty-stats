@@ -17,6 +17,7 @@ const KIT = [
   'TapeDeck',
   'TapeSpine',
   'Sleeve',
+  'Shelf',
 ];
 
 afterEach(() => {

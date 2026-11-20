@@ -121,6 +121,18 @@ export interface EntityDetails {
   last: string;
   tracks: Ranking[];
   albums: Ranking[];
+  /** The selection's counted listens: the share's denominator, as on Home. Absent from older cached payloads. */
+  selection_events?: number;
+  /** Every local month of the selection, oldest first. Absent from older cached payloads. */
+  months?: EntityMonth[];
+}
+/** One month of an entity's details: its listens and its place among its kind. */
+export interface EntityMonth {
+  month: string; // YYYY-MM, local calendar
+  events: number;
+  measured_ms: number;
+  /** 1 + the entries of its kind with more listens that month; null without listens. */
+  rank: number | null;
 }
 export interface TrackGroupMember extends Ranking {
   album: string | null;

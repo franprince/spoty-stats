@@ -72,3 +72,16 @@ export function nameSize(name: string): 'xl' | 'l' | 'm' | 's' {
   const length = Array.from(name).length * (WIDE.test(name) ? 1.9 : 1);
   return length <= 9 ? 'xl' : length <= 15 ? 'l' : length <= 26 ? 'm' : 's';
 }
+
+/**
+ * A ranking entry's picture: its own, or for a song or album its album's,
+ * honouring an owner's override that hides it.
+ */
+export function cover(item: Ranking, kind: ChartKind): string | null {
+  if (item.catalog?.overrides?.image === null) return null;
+  return (
+    item.catalog?.image ??
+    (kind === 'artists' ? null : item.album_artwork?.image) ??
+    null
+  );
+}

@@ -94,7 +94,63 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
   history.replaceState(null, '', '/');
+});
+
+const songs = (count: number): Ranking[] =>
+  Array.from({ length: count }, (_, i) => ({
+    ...item,
+    key: `song-${i + 1}`,
+    name: `Song ${i + 1}`,
+    count: 120 - i * 10,
+  }));
+const deck = () => document.querySelector<HTMLElement>('.repeat-deck')!;
+
+it('loads the top song on the deck and swaps tapes from the rack', async () => {
+  const user = userEvent.setup();
+  render(<OnRepeat report={{ ...report, tracks: songs(12) }} />);
+  const rack = screen.getByRole('list', { name: 'Songs on repeat' });
+  const tapes = within(rack).getAllByRole('button');
+  // The rack holds the selection's ten most-played songs.
+  expect(tapes).toHaveLength(10);
+  expect(tapes[0]).toHaveAttribute('aria-current', 'true');
+  expect(deck()).toHaveTextContent(
+    'Song 1 by An artist: 120 listens, number 1 in this selection.',
+  );
+  await user.click(tapes[3]);
+  expect(tapes[3]).toHaveAttribute('aria-current', 'true');
+  expect(tapes[0]).not.toHaveAttribute('aria-current');
+  expect(tapes[3].querySelector('.kit-spine')).toHaveAttribute('data-current');
+  expect(deck()).toHaveTextContent(
+    'Song 4 by An artist: 90 listens, number 4 in this selection.',
+  );
+  expect(deck().querySelector('.kit-deck')).toHaveAttribute(
+    'data-reels',
+    'play',
+  );
+});
+
+it('turns a more-played tape faster', async () => {
+  const user = userEvent.setup();
+  render(<OnRepeat report={{ ...report, tracks: songs(10) }} />);
+  const turn = () =>
+    parseInt(deck().style.getPropertyValue('--repeat-turn'), 10);
+  expect(turn()).toBe(800);
+  const tapes = within(
+    screen.getByRole('list', { name: 'Songs on repeat' }),
+  ).getAllByRole('button');
+  await user.click(tapes[9]);
+  // 30 listens against the top's 120: a quarter of the way up.
+  expect(turn()).toBe(2900);
+});
+
+it('says so when the selection has no songs', () => {
+  render(<OnRepeat report={{ ...report, tracks: [] }} />);
+  expect(
+    screen.getByText('No songs recorded in this selection.'),
+  ).toBeInTheDocument();
+  expect(document.querySelector('.kit-deck')).toBeNull();
 });
 
 it('shows period totals, missing albums honestly and the soundtrack video', () => {
@@ -139,7 +195,11 @@ it('uses all four palette choices and shows the same filtered rankings in the tr
       }}
     />,
   );
-  expect(screen.getAllByText('New filtered song')).toHaveLength(2);
+  expect(
+    within(screen.getByRole('article', { name: 'Trio recap' })).getAllByText(
+      'New filtered song',
+    ),
+  ).toHaveLength(2);
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
 });
 

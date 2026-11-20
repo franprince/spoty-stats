@@ -1,11 +1,34 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import type { DashboardReport, Ranking } from '../shared/types';
 import { number } from '../api';
 import { Artwork } from './Artwork';
+import { cover, listens } from './favorites/countdown-copy';
+import { Frame } from './home/Frame';
+import { identityColor } from './motion/identityColor';
+import { MomentReplay } from './motion/MomentReplay';
+import { TapeDeck } from './motion/TapeDeck';
+import { TapeSpine } from './motion/TapeSpine';
+import { useMoment } from './motion/useMoment';
 import { SoundtrackStudio } from './SoundtrackStudio';
 import { favoritePng, posterLines } from './weekly-favorites';
 import './on-repeat.css';
+
+/** Songs on the rack: the selection's most-played. */
+const RACK = 10;
+
+/**
+ * One reel turn, in ms: the most-played song turns fastest (800ms), and a
+ * song turns more slowly the fewer times it was played (up to 3.6s).
+ */
+const reelTurn = (count: number, top: number) =>
+  Math.round(3600 - (2800 * count) / Math.max(1, top));
 
 const palettes = {
   Lavender: '#d4bdff',
@@ -55,13 +78,15 @@ export function OnRepeat({ report }: { report: DashboardReport }) {
           : 'All recorded history';
   return (
     <div className="on-repeat-page">
-      <section aria-labelledby="repeat-heading">
+      <RepeatTapes report={report} period={period} />
+      <section aria-labelledby="repeat-cards-heading">
         <div className="section-heading">
           <div>
-            <span className="eyebrow">YOUR MUSIC, COLLECTED</span>
-            <h2 id="repeat-heading">On repeat.</h2>
+            <span className="eyebrow">MADE TO SHARE</span>
+            <h2 id="repeat-cards-heading">Cards to share</h2>
             <p>
-              {period} · {report.filters.timezone}
+              Your top artists, {collections[1].label.toLowerCase()} and albums
+              as cards to save.
             </p>
           </div>
           <div className="segmented" aria-label="Recap layout">
@@ -105,6 +130,112 @@ export function OnRepeat({ report }: { report: DashboardReport }) {
         revision={report.coverage.revision}
       />
     </div>
+  );
+}
+
+function RepeatTapes({
+  report,
+  period,
+}: {
+  report: DashboardReport;
+  period: string;
+}) {
+  const songs = report.tracks.slice(0, RACK);
+  const [picked, setPicked] = useState(0);
+  const root = useRef<HTMLElement>(null);
+  // The page's one moment: the tapes slide into the rack.
+  const moment = useMoment('favorites-on-repeat', root, {
+    ready: songs.length > 0,
+  });
+  const noun = report.filters.content === 'music' ? 'Songs' : 'Tracks';
+  const keys = new Map(report.artists.map((a) => [a.name, a.key]));
+  const color = (item: Ranking) =>
+    identityColor(keys.get(item.artist) ?? item.artist);
+  const top = songs[0]?.count ?? 1;
+  const at = Math.min(picked, songs.length - 1);
+  const song = songs[at];
+  const rank = song
+    ? 1 + report.tracks.filter((other) => other.count > song.count).length
+    : 0;
+  return (
+    <section
+      ref={root}
+      className="repeat-tapes"
+      data-moment={moment.state}
+      aria-labelledby="repeat-heading"
+    >
+      <div className="section-heading">
+        <div>
+          <span className="eyebrow">YOUR MUSIC, ON A LOOP</span>
+          <h2 id="repeat-heading">On repeat.</h2>
+          <p>
+            {period} · {report.filters.timezone}
+          </p>
+        </div>
+        <MomentReplay moment={moment} label="Replay the tapes" />
+      </div>
+      {song ? (
+        <div className="repeat-tapes-layout">
+          <figure
+            className="repeat-deck"
+            style={
+              {
+                '--repeat-turn': `${reelTurn(song.count, top)}ms`,
+              } as CSSProperties
+            }
+          >
+            <TapeDeck
+              title={song.name}
+              subtitle={song.artist || 'Unknown artist'}
+              picture={
+                <Frame
+                  image={cover(song, 'tracks')}
+                  name={song.name}
+                  identity={keys.get(song.artist) ?? song.artist}
+                  width="96px"
+                />
+              }
+              color={color(song)}
+              counter={number(song.count)}
+              reels="play"
+              level={song.count / top}
+            />
+            <figcaption>
+              <strong>{song.name}</strong>
+              {song.artist && ` by ${song.artist}`}: {listens(song.count)},
+              number {rank} in this selection. The more you played a song, the
+              faster its reels turn.
+            </figcaption>
+          </figure>
+          <ol className="repeat-rack" aria-label={`${noun} on repeat`}>
+            {songs.map((item, index) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  className="repeat-tape"
+                  aria-current={index === at ? 'true' : undefined}
+                  onClick={() => setPicked(index)}
+                >
+                  <TapeSpine
+                    title={item.name}
+                    sub={item.artist || 'Unknown artist'}
+                    color={color(item)}
+                    current={index === at}
+                    index={index}
+                  >
+                    {listens(item.count)}
+                  </TapeSpine>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <p className="repeat-empty">
+          No {noun.toLowerCase()} recorded in this selection.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -211,7 +342,7 @@ function ExportCard({
   );
 }
 
-function Sleeve({
+function PosterSleeve({
   item,
   accent,
   x,
@@ -333,7 +464,13 @@ function RankingCard({
             fill="#c2becb"
           />
           <path d="M0 104H720" stroke="#393640" />
-          <Sleeve item={winner} accent={accent} x={44} y={130} size={340} />
+          <PosterSleeve
+            item={winner}
+            accent={accent}
+            x={44}
+            y={130}
+            size={340}
+          />
           <text x="427" y="186" fill="#f6f2ff" fontSize="20" letterSpacing="2">
             MY TOP
           </text>
@@ -505,7 +642,13 @@ function TrioCard({
                 >
                   TOP {collection.label.toUpperCase()}
                 </text>
-                <Sleeve item={winner} accent={color} x={x} y={245} size={312} />
+                <PosterSleeve
+                  item={winner}
+                  accent={color}
+                  x={x}
+                  y={245}
+                  size={312}
+                />
                 <Lines
                   text={
                     winner?.name ||

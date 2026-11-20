@@ -19,6 +19,7 @@ const OWNED = () => [
   'src/components/favorites/spoken.css',
   'src/components/favorites/favorites.css',
   'src/components/weekly-favorites.css',
+  'src/components/on-repeat.css',
 ];
 
 /** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */

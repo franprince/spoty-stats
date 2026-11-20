@@ -28,6 +28,7 @@ import { useMoment } from '../motion/useMoment';
 import { artistRun } from '../weekly-runs';
 import {
   chartRows,
+  cover,
   gapText,
   listens,
   nameSize,
@@ -73,17 +74,6 @@ function periodPhrase(report: DashboardReport): string {
   return first
     ? `since ${monthYear.format(new Date(`${first}-15T12:00:00Z`))}`
     : 'in all your history';
-}
-
-/** A ranking entry's picture, honouring an owner's override that hides it. */
-function cover(item: Ranking, kind: ChartKind) {
-  const hidden = item.catalog?.overrides?.image === null;
-  const image = hidden
-    ? null
-    : (item.catalog?.image ??
-      (kind === 'artists' ? null : item.album_artwork?.image) ??
-      null);
-  return image;
 }
 
 function picture(row: ChartRow, kind: ChartKind, width: string) {

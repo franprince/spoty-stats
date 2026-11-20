@@ -260,6 +260,7 @@ html .kit-shelf button.kit-shelf-spine[data-pressing] {
     margin: 0 10px;
     overflow: hidden;
     font-size: 15px;
+    text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
     writing-mode: horizontal-tb;

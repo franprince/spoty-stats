@@ -105,6 +105,7 @@ describe('pressRecords', () => {
     const { records } = pressRecords({ ...none, months: list });
     expect(records[0].leader).toEqual({ key: 'b', name: 'B' });
     expect(records[0].led).toBe(1);
+    expect(records[0].leaderEvents).toBe(500);
     expect(records[0].guests).toEqual([
       { key: 'a', name: 'A', months: ['2024-01', '2024-02'] },
     ]);

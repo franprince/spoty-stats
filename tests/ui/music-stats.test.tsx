@@ -195,6 +195,10 @@ it('keeps Explore tools usable while the dashboard report is still loading', asy
   await user.click(
     await screen.findByRole('button', { name: /^Life chapters/ }),
   );
+  // The shelf waits for the archive; a chapter of your own does not.
+  await user.click(
+    await screen.findByRole('button', { name: 'Add a chapter' }),
+  );
   await user.clear(await screen.findByLabelText('Chapter name'));
   await user.type(await screen.findByLabelText('Chapter name'), 'A new city');
   await user.click(screen.getByRole('button', { name: /^Stories/ }));

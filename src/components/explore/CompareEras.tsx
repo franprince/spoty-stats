@@ -6,28 +6,35 @@ import { api, number } from '../../api';
 import { Artwork } from '../Artwork';
 import type { DashboardReport } from '../../shared/types';
 import type { EraSummary } from '../../shared/explore';
+import type { ComparePeriods } from './discography/Liner';
 import { date, measured, sentence, yearOf } from './format';
 
 export function CompareEras({
   active,
   report,
   query,
+  seed,
   onArtistJourney,
 }: {
   active: boolean;
   report: DashboardReport;
   query: string;
+  /** Both periods, as handed over by a Discography record. */
+  seed?: ComparePeriods;
   onArtistJourney: (key: string) => void;
 }) {
   const archiveYear = yearOf(report.coverage.last);
   const last = date(report.coverage.last);
   const [showAll, setShowAll] = useState(false);
-  const [periods, setPeriods] = useState({
-    earlier_from: `${archiveYear - 1}-01-01`,
-    earlier_to: `${archiveYear - 1}-12-31`,
-    later_from: `${archiveYear}-01-01`,
-    later_to: last || `${archiveYear}-12-31`,
-  });
+  const [periods, setPeriods] = useState<ComparePeriods>(
+    () =>
+      seed ?? {
+        earlier_from: `${archiveYear - 1}-01-01`,
+        earlier_to: `${archiveYear - 1}-12-31`,
+        later_from: `${archiveYear}-01-01`,
+        later_to: last || `${archiveYear}-12-31`,
+      },
+  );
   const compareQuery = new URLSearchParams(query);
   for (const [key, value] of Object.entries(periods))
     compareQuery.set(key, value);

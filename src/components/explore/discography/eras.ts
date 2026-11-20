@@ -46,6 +46,8 @@ export interface PressedRecord {
   leader: { key: string; name: string } | null;
   /** Months whose top artist is `leader`. */
   led: number;
+  /** The leader's listens across the record, from the months' leaders. */
+  leaderEvents: number;
   events: number;
   measured_ms: number;
   format: RecordFormat;
@@ -59,6 +61,9 @@ export interface MonthInput {
   leaders?: readonly StoryValue[];
 }
 export interface StoriesInput {
+  /** The selection's first and last counted days. */
+  from: string | null;
+  to: string | null;
   months: MonthInput[];
   turns: string[];
   names: Record<string, string>;
@@ -162,6 +167,7 @@ function press(
     months,
     leader,
     led: months.filter((m) => m.leader && m.leader.key === leader?.key).length,
+    leaderEvents: top ? top[1].events : 0,
     events: months.reduce((sum, m) => sum + m.events, 0),
     measured_ms: months.reduce((sum, m) => sum + m.measured_ms, 0),
     format: formatOf(list.length),
@@ -282,6 +288,8 @@ export function readChapters(body: unknown): ShelfChapter[] {
 export function readStories(body: unknown): StoriesInput | null {
   const data = body as
     | {
+        from?: unknown;
+        to?: unknown;
         months?: unknown;
         turning_points?: unknown;
         era_names?: unknown;
@@ -318,5 +326,16 @@ export function readStories(body: unknown): StoriesInput | null {
     data.media && typeof data.media === 'object'
       ? (data.media as Record<string, StoryMedia>)
       : {};
-  return { months, turns, names, media };
+  const day = (value: unknown) =>
+    typeof value === 'string' && DAY.test(value.slice(0, 10))
+      ? value.slice(0, 10)
+      : null;
+  return {
+    from: day(data.from),
+    to: day(data.to),
+    months,
+    turns,
+    names,
+    media,
+  };
 }

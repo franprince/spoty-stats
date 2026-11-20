@@ -102,6 +102,19 @@ What phase 5b built, what it ruled, and where it still differs from mockups 02 a
 - There is no "Rewind from today" key, and the counter rolls straight to the picked year rather than a year at a time.
 - The tower's tapes carry a month strip and blank-stretch words where 02 has artist names.
 
+## For the owner and the kit owner
+
+- **Coverage's first load after a data change is slower.** It measured about 3.7s cold for the 12 years in parallel on the archive copy (213,744 observations), about 0.4s for one year as before, and about 5ms per year once cached. The server's analytics cache keeps the answers until the next import or sync, and its warm-up doesn't precompute coverage. Options, none taken here:
+  - a `months` field in one request, which needs server work and an `ANALYTICS_VERSION` bump;
+  - adding coverage years to the warm-up;
+  - drawing the deck as soon as its own year arrives and filling the tower in after.
+- **Page CSS that reaches into kit internals.** A kit change to these would break these pages:
+  - `.import-rack .kit-spine` and `.import-rack .kit-spine-body` (`archive/import-tape.css`): job words get their own line.
+  - `.import-summary-plaque .kit-plaque-lines p` (`archive/import-summary.css`).
+  - `[data-moment='play'] .import-summary-art .kit-deck` (`archive/import-summary.css`): the tape's entrance, with both reduced-motion guards.
+- **"Listens added" is safe mid-batch.** An import's inserts and its reconciliation commit in one transaction (`importer/history.ts`), so a "before" taken while a file runs never includes part of that file.
+- **Follow-up:** Time Machine's Earlier and Later drop focus to the page at the ends, the issue fixed here for Coverage (`moments/TimeMachine.tsx`).
+
 ## Review
 
 One whole-phase Opus review of `origin/main..HEAD` found no high-severity issue: 2 medium and 11 low. All are fixed, each with a test where one fits.
@@ -125,11 +138,11 @@ One whole-phase Opus review of `origin/main..HEAD` found no high-severity issue:
     - "Wind to a year" isn't announced twice
     - dead CSS removed
 
-**Not changed here:** Time Machine's Earlier and Later have the same focus-at-the-ends issue (`TimeMachine.tsx`). That is Moments' code, so it's listed as a follow-up.
+**Not changed here:** the same focus issue in Time Machine (see the follow-up above).
 
 ## Verification
 
-- `bun run lint`, `npx tsc -b`, `bun run format:check` and `npx vitest run` pass: 744 tests. `tests/ui/import-controls.test.tsx` passes unedited.
+- `bun run lint`, `npx tsc -b`, `bun run format:check` and `npx vitest run` pass: 772 tests, after merging `origin/main` with phase 5a. `tests/ui/import-controls.test.tsx` passes unedited.
 - **Headless Chromium at 1280px and 375px, in dark and light,** on my own Vite (5186) and API (3016) against a copy of the archive:
   - Coverage, beside `reference/02-time-machine.html`.
   - The import deck, with job stages pinned through `page.route`.
@@ -139,6 +152,13 @@ One whole-phase Opus review of `origin/main..HEAD` found no high-severity issue:
   - The first summary certified "44,580 listens added from 4 files". Five were picked; one had already been imported by a probe.
   - The second certified "58,922 listens added from 5 files" and "It reaches back 3 years and 9 months further than before". It showed 3 milestones unlocked, with "44 more recorded quietly in Milestones".
   - Its moment was caught mid-play (figure rolling, medal flipping), and a new browser context opened it still, with Replay.
+  - After the review fixes, checked in the live app:
+    - 375px, dark and light: no sideways scroll.
+    - Reduced motion: still, with no Replay, and the deck's reels still.
+    - Replay plays, then settles.
+    - Done's focus ring sits inside the clip (ring at 344px, clip at 347px).
+    - "See them in Milestones" opens Milestones with no celebration dialog.
+  - New pills are covered by the Milestones unit test: they live in `sessionStorage`, which a fresh browser context doesn't carry.
 - **Reduced motion:** Coverage opens finished, with no Replay and still reels. The summary opens still.
 - **Seen in passing:** `explore-sessions.test.tsx` failed twice in about five full parallel runs. It passes alone and isn't touched here. The likely cause was `coverage-tape.test.tsx`, then the slowest suite (44s in a parallel run).
 - **`coverage-tape.test.tsx` sped up** from 25s to 5.4s alone, and to about 14s in a parallel run. Role queries now look only inside the tower, the deck or a month, and day buttons are found by label. The one real 600ms wait now uses fake timers. No assertion was weakened.

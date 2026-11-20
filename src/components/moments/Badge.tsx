@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactNode } from 'react';
 import type { CatalogKind } from '../../shared/types';
+import { Frame } from '../home/Frame';
 import { Record, type Tier } from '../motion/Record';
 
 export type Open = (
@@ -31,8 +32,9 @@ export function NameButton({
 /**
  * A milestone as a badge: a picture in its tier's ring, the pill that carries
  * the number, then the name and one line. A large badge puts the picture on a
- * spinning record as its label. Every element is a span, so a badge can sit
- * inside a button.
+ * record as its label, which turns only when it is artwork (a Frame), so an
+ * icon stays still. Every element is a span, so a badge can sit inside a
+ * button.
  */
 export function Badge({
   size,
@@ -61,7 +63,7 @@ export function Badge({
             label={picture}
             tier={tier === 'plain' ? undefined : tier}
             size="132px"
-            spin
+            spin={isValidElement(picture) && picture.type === Frame}
           />
         ) : (
           picture

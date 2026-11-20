@@ -210,6 +210,10 @@ it('lists every reached milestone newest first as facts about the recorded archi
     '1,000 h1,000 measured hoursMay 1',
   );
   expect(y2025.querySelector('.ms-headline .ms-ring-icon svg')).not.toBeNull();
+  // Only artwork turns as a label; the clock stays still.
+  expect(y2025.querySelector('.ms-headline .kit-record')).not.toHaveAttribute(
+    'data-spin',
+  );
   expect(within(y2025).queryByRole('list')).not.toBeInTheDocument();
   expect(y2024.querySelector('.ms-headline')).toHaveTextContent(
     '250AnthemDec 31 · 250 counted listens · Alpha',

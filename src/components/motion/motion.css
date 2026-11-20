@@ -6,6 +6,28 @@
   --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
   --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
 }
+[data-offscreen],
+[data-offscreen] *,
+[data-offscreen] *::before,
+[data-offscreen] *::after {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-moment] *,
+  [data-moment] *::before,
+  [data-moment] *::after {
+    animation: none !important;
+  }
+}
+.kit-replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+}
 .story-controls {
   display: flex;
   flex-wrap: wrap;

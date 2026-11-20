@@ -1,120 +1,389 @@
-/* Top lists: artist portraits, song list and album sleeves. */
+/* Top lists: the countdown stage, the latest week's number one and the full
+   chart, above the rankings. Each chart has its own lighting: artists in the
+   accent and peach, songs in purple and blue, albums in blue and green. */
 .top-lists {
   display: grid;
-  gap: 32px;
+  gap: 18px;
 }
-.overview-library-grid {
-  display: grid;
-  grid-template-columns: 1.12fr 1fr;
-  gap: 24px;
+.top-countdown,
+.countdown-chart {
+  --countdown-a: var(--accent);
+  --countdown-b: var(--peach);
 }
-.overview-track-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.top-countdown[data-kind='tracks'],
+.countdown-chart[data-kind='tracks'] {
+  --countdown-a: var(--purple);
+  --countdown-b: var(--blue);
 }
-.overview-track-list li {
+.top-countdown[data-kind='albums'],
+.countdown-chart[data-kind='albums'] {
+  --countdown-a: var(--blue);
+  --countdown-b: var(--chart-green);
+}
+
+/* The stage's head: its title and the chart switch. */
+.countdown-head {
   display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 24px;
 }
-.overview-track-list li:last-child {
+.countdown-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+.countdown-head p {
+  max-width: 46ch;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.countdown-kinds {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface-soft) 85%, transparent);
+}
+.countdown-kinds button {
+  min-height: 40px;
+  padding: 0 18px;
   border: 0;
-}
-.track-position {
+  border-radius: var(--radius-pill);
+  background: none;
   color: var(--muted);
-  font-size: 13px;
-  width: 20px;
-  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
-.overview-track-list .artwork {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: 8px;
+.countdown-kinds button:hover {
+  background: none;
+  color: var(--text);
 }
-.overview-track-list li > div {
-  flex: 1;
-  min-width: 0;
+.countdown-kinds button[aria-pressed='true'] {
+  background: var(--countdown-a);
+  color: var(--on-accent);
 }
-.overview-track-list .name-button {
-  font-size: 13px;
-  text-align: left;
+
+/* The callout: the place, the name in a size that fits, its artist or
+   measured hours, and a few facts as chips. */
+.countdown-kicker {
+  min-height: 24px;
+  margin: 0 0 6px;
+  color: var(--countdown-a);
+  font-size: 16px;
+  font-weight: 700;
 }
-.overview-track-list small {
-  display: block;
-  font-size: 13px;
+.countdown-name {
+  display: -webkit-box;
+  color: var(--text);
+  min-height: 1em;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.countdown-name[data-size='xl'] {
+  font-size: clamp(52px, 7vw, 100px);
+}
+.countdown-name[data-size='l'] {
+  font-size: clamp(42px, 5.4vw, 76px);
+}
+.countdown-name[data-size='m'] {
+  font-size: clamp(32px, 4.2vw, 56px);
+}
+.countdown-name[data-size='s'] {
+  font-size: clamp(26px, 3vw, 40px);
+}
+.countdown-by {
+  min-height: 27px;
+  margin: 10px 0 0;
   color: var(--muted);
-  margin-top: 3px;
+  font-size: 18px;
 }
-.track-count {
-  text-align: right;
+.countdown-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-height: 40px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.countdown-chips li {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--muted);
+  font-size: 14px;
+}
+.countdown-chips b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.countdown-chips li[data-hot] {
+  border-color: var(--countdown-a);
+  color: var(--text);
+}
+/* The drum roll: the kicker pulses and three dots bounce for the name. */
+.top-countdown [data-phase='roll'] .countdown-kicker {
+  animation: countdown-pulse 500ms ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
+}
+.countdown-dots {
+  display: inline-flex;
+  gap: 0.18em;
+}
+.countdown-dots i {
+  width: 0.22em;
+  height: 0.22em;
+  border-radius: 50%;
+  background: var(--countdown-a);
+  animation: countdown-dot 600ms ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
+}
+.countdown-dots i:nth-child(2) {
+  animation-delay: 150ms;
+}
+.countdown-dots i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+.countdown-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.countdown-controls .countdown-button,
+.week-teaser .countdown-button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.countdown-controls .countdown-button:hover,
+.week-teaser .countdown-button:hover {
+  background: none;
+  border-color: var(--muted);
+}
+.countdown-controls .countdown-button.is-primary {
+  border-color: var(--countdown-a);
+  background: var(--countdown-a);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.countdown-progress {
+  margin-left: auto;
+  color: var(--muted);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.sleeve-grid {
+.countdown-empty {
+  padding: 26px 32px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--surface);
+}
+
+/* The latest week's number one, on a single flap. */
+.week-teaser {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 18px 22px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--surface-soft);
 }
-.sleeve-card {
-  min-width: 0;
+.week-teaser-flag .kit-flap {
+  width: 48px;
+  height: 56px;
+  border-radius: var(--poster-radius-control);
+  font-size: 32px;
+  font-weight: 800;
 }
-.sleeve-cover {
-  width: 100%;
-  aspect-ratio: 1;
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  margin-bottom: 10px;
+.week-teaser p {
+  margin: 0;
 }
-.sleeve-cover .artwork {
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  display: block;
-}
-.sleeve-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.sleeve-card .name-button {
-  text-align: left;
-  font-size: 13px;
-}
-.sleeve-card p,
-.sleeve-card small {
-  font-size: 13px;
+.week-teaser-label {
   color: var(--muted);
-  margin: 5px 0;
+  font-size: 14px;
 }
-.album-empty {
-  border: 1px dashed var(--line);
-  padding: 24px;
-  border-radius: 12px;
+.week-teaser-title {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.week-teaser-note {
+  color: var(--muted);
+  font-size: 15px;
+}
+.week-teaser-note b {
+  color: var(--text);
+}
+
+/* The full chart: two columns read down, each row opening its details. Rows
+   the countdown has not reached yet are blurred, not hidden. */
+.countdown-chart {
+  margin-top: 30px;
+}
+.countdown-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--text);
+}
+.countdown-chart-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.countdown-chart-head p {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.countdown-chart-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), auto);
+  column-gap: 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.countdown-row {
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+/* Three classes: square rows, above the shared pill buttons. */
+.countdown-chart .countdown-row .countdown-row-main {
+  border-radius: 0;
+}
+.countdown-row-main {
+  --row-sleeve: 56px;
+  display: grid;
+  grid-template-columns: 76px var(--row-sleeve) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 80px;
+  padding: 12px 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  transition:
+    opacity 450ms var(--ease-out),
+    background var(--motion-quick) var(--ease-out);
+}
+.countdown-row-main:hover {
+  border: 0;
+  background: color-mix(in srgb, var(--surface-soft) 60%, transparent);
+}
+.countdown-row-rank {
+  font-family: var(--font-display);
+  font-size: 52px;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: var(--w, 600);
+  letter-spacing: -0.04em;
+  line-height: 0.9;
+}
+.countdown-row[data-first] .countdown-row-rank {
+  color: var(--countdown-a);
+}
+.countdown-row-sleeve {
+  display: block;
+  transition: filter 450ms var(--ease-out);
+}
+.countdown-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  transition: filter 450ms var(--ease-out);
+}
+.countdown-row-name {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.countdown-row-by {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.countdown-row-count {
+  display: grid;
+  justify-items: end;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: right;
+  transition: filter 450ms var(--ease-out);
+}
+.countdown-row-count b {
+  display: block;
+  color: var(--text);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.countdown-tie {
+  margin-top: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
   font-size: 13px;
 }
-.overview-albums > .muted {
-  font-size: 13px;
-  margin: 18px 0 0;
+.countdown-row[data-pending] .countdown-row-main {
+  opacity: 0.2;
 }
-@media (max-width: 1100px) {
-  .overview-library-grid {
-    grid-template-columns: 1fr;
-  }
+.countdown-row[data-pending] .countdown-row-sleeve,
+.countdown-row[data-pending] .countdown-row-text,
+.countdown-row[data-pending] .countdown-row-count {
+  filter: blur(7px);
 }
-@media (max-width: 370px) {
-  .sleeve-grid {
-    gap: 8px;
-  }
-  .overview-track-list li {
-    gap: 8px;
-  }
+.countdown-chart-note {
+  max-width: 70ch;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 /* Five ranking kinds wrap instead of overflowing a narrow panel. */
@@ -122,111 +391,117 @@
   flex-wrap: wrap;
 }
 
-/* Top artists: the leader as a square portrait beside its figures, then eight
-   cards with the caption under each picture. Text never sits on a picture,
-   and no portrait is drawn larger than the 640px Spotify serves. */
-.artist-mosaic {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 32px 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.artist-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-.artist-tile-lead {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: 20px;
-}
-.artist-tile-art {
-  width: 100%;
-  aspect-ratio: 1;
-}
-.artist-tile-lead .artist-tile-art {
-  max-width: 640px;
-}
-.artist-plate {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  color: var(--text);
-}
-.artist-tile-lead .artist-plate {
-  gap: 12px;
-}
-.artist-rank {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.artist-tile .artist-name {
-  min-height: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.artist-tile-lead .artist-name {
-  font-size: clamp(40px, 5vw, 80px);
-  letter-spacing: -0.04em;
-  line-height: 0.94;
-  white-space: normal;
-}
-.artist-figures {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.artist-tile-lead .artist-figures {
-  font-size: 16px;
-}
-.artist-bar {
-  display: block;
-  height: 4px;
-  margin-top: 4px;
-  background: var(--surface-soft);
-}
-.artist-tile-lead .artist-bar {
-  height: 6px;
-  max-width: 420px;
-}
-.artist-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--frame-color, var(--accent));
-}
-.artist-mosaic-note {
-  margin: 16px 0 0;
-  font-size: 13px;
-}
-@media (max-width: 900px) {
-  .artist-mosaic {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px 14px;
-  }
-}
-@media (max-width: 600px) {
-  .artist-tile-lead {
+@media (max-width: 1100px) {
+  .countdown-chart-list {
+    grid-auto-flow: row;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
   }
-  .artist-tile:not(.artist-tile-lead) .artist-name {
+}
+@media (max-width: 720px) {
+  .countdown-head h2 {
+    font-size: 26px;
+  }
+  .countdown-kinds {
+    width: 100%;
+  }
+  .countdown-kinds button {
+    flex: 1 1 0;
+    padding: 0 8px;
+  }
+  .countdown-by {
+    font-size: 16px;
+  }
+  .countdown-chips li {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .countdown-controls .countdown-button:first-child {
+    flex: 1 1 100%;
+  }
+  .countdown-progress {
+    margin-left: 0;
+  }
+  .week-teaser {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 16px;
+  }
+  .week-teaser .countdown-button {
+    grid-column: 1 / -1;
+  }
+  .week-teaser-title {
+    font-size: 21px;
+  }
+  .countdown-chart {
+    margin-top: 18px;
+  }
+  .countdown-chart-head h2 {
+    font-size: 30px;
+  }
+  .countdown-row-main {
+    --row-sleeve: 46px;
+    grid-template-columns: 50px var(--row-sleeve) minmax(0, 1fr) auto;
+    gap: 10px;
+    min-height: 70px;
+    padding: 10px 0;
+  }
+  .countdown-row-rank {
+    font-size: 40px;
+  }
+  .countdown-row-name {
     font-size: 17px;
   }
+  .countdown-row-count b {
+    font-size: 16px;
+  }
+  .countdown-empty {
+    padding: 20px 16px;
+  }
+}
+@media (max-width: 380px) {
+  .countdown-row-main {
+    --row-sleeve: 40px;
+    grid-template-columns: 44px var(--row-sleeve) minmax(0, 1fr) auto;
+  }
+  .countdown-row-rank {
+    font-size: 36px;
+  }
+}
+
+@keyframes countdown-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+@keyframes countdown-dot {
+  from {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-0.12em);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .top-countdown [data-phase='roll'] .countdown-kicker,
+  .countdown-dots i {
+    animation: none;
+  }
+  .countdown-row-main,
+  .countdown-row-sleeve,
+  .countdown-row-text,
+  .countdown-row-count {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .top-countdown [data-phase='roll'] .countdown-kicker,
+:root[data-reduce-motion] .countdown-dots i {
+  animation: none;
+}
+:root[data-reduce-motion] .countdown-row-main,
+:root[data-reduce-motion] .countdown-row-sleeve,
+:root[data-reduce-motion] .countdown-row-text,
+:root[data-reduce-motion] .countdown-row-count {
+  transition: none;
 }

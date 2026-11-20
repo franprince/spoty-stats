@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
 import { navigation, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
@@ -35,6 +35,7 @@ export function Favorites({
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
 }) {
+  const [arrived, setArrived] = useState<string | null>(null);
   return (
     // `explore-layout` reuses the Explore tab styles scoped to that wrapper.
     <div className="explore-layout favorites-layout">
@@ -45,7 +46,16 @@ export function Favorites({
         onSelect={onSection}
       />
       {/* Top lists render immediately; only the lazy sections wait. */}
-      {section === 'top' && <TopLists report={report} />}
+      {section === 'top' && (
+        <TopLists
+          report={report}
+          onSection={(id) => {
+            // Arriving from Top lists' teaser, focus lands on the heading.
+            setArrived(id);
+            onSection(id);
+          }}
+        />
+      )}
       <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
         {section === 'top' && (
           <Rankings
@@ -61,6 +71,7 @@ export function Favorites({
           <WeeklyFavorites
             weeks={report.weekly}
             timezone={report.filters.timezone}
+            focusHeading={arrived === 'weekly'}
           />
         )}
         {section === 'spoken' && <SpokenContent query={query} />}

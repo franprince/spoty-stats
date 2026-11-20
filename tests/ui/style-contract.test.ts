@@ -22,6 +22,10 @@ const OWNED = () => [
   'src/components/explore/crate.css',
   'src/components/explore/sessions.css',
   'src/dev/kit-gallery/kit-gallery.css',
+  'src/components/favorites/spoken.css',
+  'src/components/favorites/favorites.css',
+  'src/components/weekly-favorites.css',
+  'src/components/on-repeat.css',
 ];
 
 /** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */
@@ -321,6 +325,7 @@ it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
 // One CSS file per part: a part's file names only its own kit classes.
 // Each new part registers its prefix here.
 const PREFIX: Record<string, string> = {
+  countdown: 'kit-countdown',
   equalizer: 'kit-eq',
   flaps: 'kit-flap',
   medal: 'kit-medal',

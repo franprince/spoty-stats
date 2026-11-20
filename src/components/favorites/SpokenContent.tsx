@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Podcast } from 'lucide-react';
 import { api, number } from '../../api';
@@ -11,6 +11,10 @@ import type {
 } from '../../shared/spoken';
 import { QueryFeedback } from '../QueryFeedback';
 import { sentence } from '../explore/format';
+import { identityColor } from '../motion/identityColor';
+import { MomentReplay } from '../motion/MomentReplay';
+import { TapeSpine } from '../motion/TapeSpine';
+import { useMoment } from '../motion/useMoment';
 import './spoken.css';
 
 const SHOW_STEP = 20,
@@ -185,7 +189,12 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [allMonths, setAllMonths] = useState(false);
   const id = useId();
+  // The page's one moment: the tapes slide into the rack once per session.
+  const shelf = useRef<HTMLElement>(null);
+  const moment = useMoment('favorites-spoken', shelf);
   // Newest month first; the bar scale is the busiest month in the selection.
+  // Each tape's bar is its share of the longest show's measured time.
+  const longest = Math.max(1, ...side.shows.map((show) => show.measured_ms));
   const months = [...side.months].reverse();
   const peak = Math.max(1, ...months.map((month) => month.measured_ms));
   const visibleMonths = allMonths ? months : months.slice(0, MONTH_STEP);
@@ -218,53 +227,72 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
         </article>
       </div>
 
-      <section className="spoken-block" aria-labelledby={id + '-shows'}>
-        <h3 id={id + '-shows'}>
-          {kind === 'podcast' ? 'Shows' : 'Books'} by measured listening time
-        </h3>
+      <section
+        ref={shelf}
+        className="spoken-block"
+        aria-labelledby={id + '-shows'}
+        data-moment={moment.state}
+      >
+        <div className="spoken-block-head">
+          <h3 id={id + '-shows'}>
+            {kind === 'podcast' ? 'Shows' : 'Books'} by measured listening time
+          </h3>
+          <MomentReplay moment={moment} label="Replay the rack" />
+        </div>
         <p className="muted">
           Most measured time first, then recorded events.
           {side.shows_total > side.shows.length &&
             ` Showing the top ${number(side.shows.length)} of ${number(side.shows_total)} ${noun.show}s.`}
         </p>
-        <ol className="spoken-shows">
+        <ol className="spoken-rack" aria-labelledby={id + '-shows'}>
           {side.shows.slice(0, shown).map((show, index) => {
             const expanded = open === show.key;
             const panel = `${id}-episodes-${index}`;
             const name = credit(show.name, kind);
             return (
               <li key={show.key}>
-                <span className="spoken-rank" aria-hidden="true">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <div className="spoken-show-copy">
-                  <h4>{name}</h4>
-                  <p>
-                    {sentence(show.events, 'recorded event')} ·{' '}
-                    {sentence(show.episodes, noun.episode)} ·{' '}
-                    {sentence(show.days, 'recorded day')}
-                    {partly(show.measured_events, show.events)}
-                  </p>
-                  <p>
-                    First recorded {day(show.first_day)} · last recorded{' '}
-                    {day(show.last_day)}
-                  </p>
-                </div>
-                <strong className="spoken-time">
-                  {time(show.measured_ms, show.measured_events)}
-                  <small>measured time</small>
-                </strong>
                 <button
                   type="button"
-                  className="spoken-expand"
+                  className="spoken-tape"
                   aria-expanded={expanded}
                   aria-controls={panel}
                   aria-label={`${expanded ? 'Hide' : 'Show'} ${noun.episode}s of ${name}`}
+                  // The label names the action; the tape itself is read as
+                  // its description, counts and time included.
+                  aria-describedby={`${panel}-tape`}
                   onClick={() => setOpen(expanded ? null : show.key)}
                 >
-                  <ChevronDown size={14} aria-hidden="true" />
-                  {expanded ? 'Hide' : 'Show'} {noun.episode}s
+                  <span id={`${panel}-tape`} className="spoken-tape-body">
+                    <TapeSpine
+                      title={name}
+                      sub={`${sentence(show.events, 'recorded event')} · ${sentence(show.episodes, noun.episode)} · ${sentence(show.days, 'recorded day')}`}
+                      color={identityColor('spoken:' + show.key)}
+                      current={expanded}
+                      index={index}
+                      side={
+                        <>
+                          <strong className="spoken-time">
+                            {time(show.measured_ms, show.measured_events)}
+                          </strong>{' '}
+                          <span>
+                            measured time{' '}
+                            <ChevronDown
+                              className="spoken-chevron"
+                              size={14}
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </>
+                      }
+                      level={show.measured_ms / longest}
+                    />
+                  </span>
                 </button>
+                <p className="spoken-dates">
+                  First recorded {day(show.first_day)} · last recorded{' '}
+                  {day(show.last_day)}
+                  {partly(show.measured_events, show.events)}
+                </p>
                 {expanded && (
                   <Episodes id={panel} show={show} kind={kind} query={query} />
                 )}

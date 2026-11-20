@@ -23,13 +23,24 @@ export function buildEntityDetails(
   if (kind === 'track') key = aliases.get(key) ?? key;
   if (kind === 'artist' && filters.content === 'music')
     key = resolveArtist({ artist: key, content_type: 'music' }).key;
+  // Album keys repeat across a selection's rows: normalize each artist and
+  // album pair once, not once per row.
+  const albumKeys = new Map<string, Map<string, string>>();
+  const albumKey = (artist: string, album: string) => {
+    let byAlbum = albumKeys.get(artist);
+    if (!byAlbum) albumKeys.set(artist, (byAlbum = new Map()));
+    let entry = byAlbum.get(album);
+    if (entry === undefined)
+      byAlbum.set(album, (entry = `${normalize(artist)}:${normalize(album)}`));
+    return entry;
+  };
   const keyOf = (row: Observation) =>
     kind === 'track'
       ? keyForTrack(row)
       : kind === 'artist'
         ? resolveArtist(row).key
         : row.album
-          ? `${normalize(row.artist)}:${normalize(row.album)}`
+          ? albumKey(row.artist, row.album)
           : null;
   // One pass: the entity's rows, and every entry's listens per local month,
   // so the entity's monthly chart place costs no second scan.
@@ -70,13 +81,7 @@ export function buildEntityDetails(
   };
   for (const row of rows) {
     add(tracks, keyForTrack(row), row.title, row);
-    if (row.album)
-      add(
-        albums,
-        `${normalize(row.artist)}:${normalize(row.album)}`,
-        row.album,
-        row,
-      );
+    if (row.album) add(albums, albumKey(row.artist, row.album), row.album, row);
   }
   const top = (map: Map<string, Ranking>) =>
     [...map.values()]

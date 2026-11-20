@@ -303,6 +303,123 @@ it('TapeSpine marks blanks, keeps long names whole, and 300 spines observe nothi
   );
 });
 
+it("TapeSpine draws 02's tower: a large year, a side and a level", () => {
+  render(
+    <button type="button">
+      <TapeSpine
+        title="2016"
+        sub="Saturday, 10 years ago"
+        color="var(--identity-3)"
+        size="large"
+        level={0.42}
+        side={<span>97 listens</span>}
+      >
+        Pearl Jam
+      </TapeSpine>
+    </button>,
+  );
+  // Read in order: title, sub, body, side.
+  const button = screen.getByRole('button', {
+    name: '2016 Saturday, 10 years ago Pearl Jam 97 listens',
+  });
+  const spine = button.firstElementChild as HTMLElement;
+  expect(spine).toHaveAttribute('data-size', 'large');
+  expect(spine.querySelector('.kit-spine-side')).toHaveTextContent(
+    '97 listens',
+  );
+  const level = spine.querySelector('.kit-spine-level') as HTMLElement;
+  expect(level).toHaveAttribute('aria-hidden', 'true');
+  expect(level.style.getPropertyValue('--level')).toBe('0.42');
+  expect(spine.querySelectorAll('*:not(span)')).toHaveLength(0);
+
+  // Small by default; no side, no level: neither is drawn.
+  const { container } = render(<TapeSpine title="2019" level={7} />);
+  const small = container.firstElementChild as HTMLElement;
+  expect(small).not.toHaveAttribute('data-size');
+  expect(small.querySelector('.kit-spine-side')).toBeNull();
+  expect(
+    (
+      small.querySelector('.kit-spine-level') as HTMLElement
+    ).style.getPropertyValue('--level'),
+  ).toBe('1');
+  const { container: none } = render(<TapeSpine title="2018" />);
+  expect(none.querySelector('.kit-spine-level')).toBeNull();
+
+  const css = readFileSync('src/components/motion/tape-spine.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  expect(css).toMatch(
+    /\.kit-spine\[data-size='large'\] \.kit-spine-title \{[^}]*font-size: 28px; font-weight: 800;/,
+  );
+  expect(css).toMatch(
+    /\.kit-spine-level \{[^}]*bottom: 0;[^}]*width: calc\(\(100% - 10px\) \* var\(--level\)\);/,
+  );
+  expect(css).toContain(
+    ".kit-spine[data-size='large'] { min-height: 68px; padding: 10px 14px 12px 26px; }",
+  );
+  expect(css).toContain(
+    ".kit-spine[data-size='large'] .kit-spine-label { flex: 0 0 148px; }",
+  );
+  // From 361px of content the body sits beside the label, names from its
+  // start; under that it takes the next line (with room for the side).
+  expect(css).toContain(
+    ".kit-spine[data-size='large'] .kit-spine-body { flex: 1 1 0; min-width: min(calc(100% - 163px), calc((361px - 100%) * 999)); text-align: start; }",
+  );
+  expect(css).toMatch(
+    /\.kit-spine-body \{ flex: 0 1 auto; min-width: min\(100%, calc\(\(361px - 100%\) \* 999\)\);/,
+  );
+  expect(css).toMatch(/\.kit-spine-side \{[^}]*margin-left: auto;/);
+});
+
+it('TapeSpine sizes to its content, so a plain button host keeps it whole', () => {
+  // A size container has no width of its own content, so in a shrink-to-fit
+  // host (a default button) it folds to its padding. The spine wraps by
+  // flex instead.
+  const css = readFileSync('src/components/motion/tape-spine.css', 'utf8');
+  expect(css).not.toMatch(/container-type|@container/);
+  expect(css).toMatch(/\.kit-spine \{[^}]*flex-wrap: wrap;/);
+  // Its own z-index (an overlaid load button, names over it) stays inside.
+  expect(css).toMatch(/\.kit-spine \{[^}]*isolation: isolate;/);
+});
+
+it('TapeSpine holds name buttons under an overlaid load button', async () => {
+  const user = userEvent.setup();
+  const load = vi.fn();
+  const open = vi.fn();
+  render(
+    <ol>
+      <li>
+        <TapeSpine
+          title="2016"
+          sub="Saturday, 10 years ago"
+          size="large"
+          current
+          side={<span>In the deck</span>}
+        >
+          <button type="button" aria-current="true" onClick={load}>
+            Load 2016 into the deck
+          </button>
+          <button type="button" onClick={() => open('Pearl Jam')}>
+            Pearl Jam
+          </button>
+        </TapeSpine>
+      </li>
+    </ol>,
+  );
+  // The spine is in no button: each name is its own, beside the load button.
+  await user.click(screen.getByRole('button', { name: 'Pearl Jam' }));
+  expect(open).toHaveBeenCalledWith('Pearl Jam');
+  expect(load).not.toHaveBeenCalled();
+  await user.click(
+    screen.getByRole('button', { name: 'Load 2016 into the deck' }),
+  );
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole('button', { name: 'Load 2016 into the deck' }),
+  ).toHaveAttribute('aria-current', 'true');
+  expect(screen.getByRole('listitem')).toHaveTextContent(/^2016/);
+});
+
 it('TapeSpine slides in from the left, so a rack needs no clip', () => {
   const css = readFileSync('src/components/motion/tape-spine.css', 'utf8');
   expect(css).toMatch(

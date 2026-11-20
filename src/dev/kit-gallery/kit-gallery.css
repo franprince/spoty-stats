@@ -179,6 +179,81 @@
 .kit-gallery .kit-gallery-keys button:disabled {
   opacity: 0.42;
 }
+/* 02's tower: large spines, each loaded by a button laid over it, its names
+   buttons above that. The spine clips its corners, so the load button's
+   focus ring is drawn inside. */
+.kit-gallery-tower {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kit-gallery .kit-gallery-load {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+}
+.kit-gallery .kit-gallery-load:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+.kit-gallery-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8em;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+}
+.kit-gallery .kit-gallery-names button {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline 1.5px transparent;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.kit-gallery .kit-gallery-names button:hover {
+  text-decoration-color: currentColor;
+}
+.kit-gallery-count {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.kit-gallery-count strong {
+  display: block;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.kit-gallery-tag {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* A list of buttons that are each a whole part, such as a tape spine. */
 .kit-gallery-list {
   display: grid;

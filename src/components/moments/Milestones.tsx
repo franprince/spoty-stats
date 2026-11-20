@@ -28,7 +28,13 @@ import { MilestoneYear } from './MilestoneYear';
 import { ArchiveWidgets, ArrivalBoard, GoalCard } from './MilestoneWidgets';
 import { PanelDetails } from './PanelDetails';
 import type { CloseHow } from './Unlock';
-import { planUnlocks, readSeen, writeSeen } from './unlock-seen';
+import {
+  planUnlocks,
+  readFresh,
+  readSeen,
+  writeFresh,
+  writeSeen,
+} from './unlock-seen';
 import {
   contentLabel,
   dayName,
@@ -73,31 +79,6 @@ class Skippable extends Component<
   }
 }
 
-// This session's new milestones, kept for the visit: they keep their New
-// pill, and the page's arrival stays still, across tabs and periods.
-const freshKey = (content: string) => `spotystats-milestones-fresh:${content}`;
-function readFresh(content: string): string[] {
-  try {
-    const value: unknown = JSON.parse(
-      sessionStorage.getItem(freshKey(content)) ?? '[]',
-    );
-    return Array.isArray(value)
-      ? value.filter((id): id is string => typeof id === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-function writeFresh(content: string, ids: string[]) {
-  try {
-    sessionStorage.setItem(
-      freshKey(content),
-      JSON.stringify([...new Set([...readFresh(content), ...ids])]),
-    );
-  } catch {
-    /* The pills last for this mount only. */
-  }
-}
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
 
 /** The celebration open now: the visit's new milestones, or one replayed. */

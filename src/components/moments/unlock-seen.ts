@@ -65,6 +65,36 @@ export function writeSeen(content: string, ids: Iterable<string>): void {
   }
 }
 
+// This session's new milestones, kept for the visit: they keep their New
+// pill in Milestones, and its arrival stays still, across tabs and periods.
+const freshKey = (content: string) => `spotystats-milestones-fresh:${content}`;
+
+/** This session's newly celebrated milestones. Never throws. */
+export function readFresh(content: string): string[] {
+  try {
+    const value: unknown = JSON.parse(
+      sessionStorage.getItem(freshKey(content)) ?? '[]',
+    );
+    return Array.isArray(value)
+      ? value.filter((id): id is string => typeof id === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Add ids to this session's new milestones. Never throws. */
+export function writeFresh(content: string, ids: string[]) {
+  try {
+    sessionStorage.setItem(
+      freshKey(content),
+      JSON.stringify([...new Set([...readFresh(content), ...ids])]),
+    );
+  } catch {
+    /* The pills last for this mount only. */
+  }
+}
+
 /** How strongly an unlock leads: gold, the Nth listen, silver, hours, bronze. */
 export function unlockRank(item: Milestone): number {
   const tier = tierOf(item);

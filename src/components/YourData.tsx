@@ -52,7 +52,7 @@ export function YourData({
         {(section === 'import' ||
           section === 'library' ||
           section === 'connections' ||
-          section === 'access') && <Archive section={section} />}
+          section === 'access') && <Archive section={section} query={query} />}
       </Suspense>
     </div>
   );

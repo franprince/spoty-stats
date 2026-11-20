@@ -12,8 +12,11 @@ import { ScheduledBackups } from './archive/ScheduledBackups';
 
 export function Archive({
   section,
+  query = '',
 }: {
   section: 'import' | 'library' | 'connections' | 'access';
+  /** The app's filters, for the import summary's milestones. */
+  query?: string;
 }) {
   const {
     data,
@@ -36,6 +39,8 @@ export function Archive({
           <ArchiveImportPanel
             busy={busy}
             error={error || queryError?.message}
+            query={query}
+            coverage={data?.coverage}
           />
           <ScheduledBackups />
           {data?.coverage && (

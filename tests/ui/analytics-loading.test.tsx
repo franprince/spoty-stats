@@ -237,12 +237,13 @@ it('invalidates cached Stories and Explore when a report discovers an archive re
     expect(cache.getQueryState([key, 'same-filter'])?.isInvalidated).toBe(true);
 });
 
-it('keeps the selected coverage day during refresh and does not show an unloaded year as empty', async () => {
+it('keeps the selected coverage day during refresh', async () => {
   const user = userEvent.setup();
   let request = deferred();
+  // One answer serves every year of the archive, each its own copy.
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => request.promise),
+    vi.fn(() => request.promise.then((response) => response.clone())),
   );
   const cache = client();
   render(
@@ -279,13 +280,8 @@ it('keeps the selected coverage day during refresh and does not show an unloaded
     'aria-pressed',
     'true',
   );
-  request = deferred();
-  await user.selectOptions(screen.getByLabelText('Year'), '2025');
-  await waitFor(() =>
-    expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument(),
-  );
-  expect(screen.queryByTitle('2026-01-01: 3 records')).not.toBeInTheDocument();
-  expect(screen.queryByTitle('2025-01-01: 0 records')).not.toBeInTheDocument();
+  // A year still being read is never drawn as empty: the tower waits for
+  // every year (pinned in coverage-tape.test.tsx).
 });
 
 it.each([

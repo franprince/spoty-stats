@@ -1,0 +1,685 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { DashboardReport } from '../../src/shared/types';
+import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
+import {
+  dayLevel,
+  gapWords,
+  yearTape,
+  type CoverageDay,
+} from '../../src/components/explore/coverage-tape';
+import { MOMENT_MS } from '../../src/components/motion/useMoment';
+import { report } from './fixtures/report';
+
+const on = (day: string, total = 1): CoverageDay => ({
+  day,
+  total,
+  sources: { extended: total },
+});
+
+describe('yearTape', () => {
+  const days = [on('2015-09-06'), on('2015-09-07', 3), on('2015-09-10')];
+
+  it('counts only the days on the tape, from the first record on', () => {
+    const tape = yearTape(2015, days, '2015-09-06', '2016-01-10');
+    expect(tape).toMatchObject({
+      year: 2015,
+      onTape: 117,
+      recorded: 3,
+      records: 5,
+    });
+    for (const month of tape.months.slice(0, 8))
+      expect(month).toMatchObject({ onTape: 0, recorded: 0, gaps: [] });
+    expect(tape.months[8]).toMatchObject({
+      month: 8,
+      days: 30,
+      onTape: 25,
+      recorded: 3,
+      records: 5,
+      gaps: [
+        { from: '2015-09-08', to: '2015-09-09', days: 2 },
+        { from: '2015-09-11', to: '2015-09-30', days: 20 },
+      ],
+    });
+    expect(tape.months[9].gaps).toEqual([
+      { from: '2015-10-01', to: '2015-10-31', days: 31 },
+    ]);
+  });
+
+  it('keeps a blank stretch whole across months, clipped to the year', () => {
+    expect(yearTape(2015, days, '2015-09-06', '2016-01-10').gaps).toEqual([
+      { from: '2015-09-08', to: '2015-09-09', days: 2 },
+      { from: '2015-09-11', to: '2015-12-31', days: 112 },
+    ]);
+  });
+
+  it('ends the tape at the last record, with no gap after it', () => {
+    const tape = yearTape(2016, [on('2016-01-10')], '2015-09-06', '2016-01-10');
+    expect(tape).toMatchObject({ onTape: 10, recorded: 1, records: 1 });
+    expect(tape.gaps).toEqual([
+      { from: '2016-01-01', to: '2016-01-09', days: 9 },
+    ]);
+    expect(tape.months[1].days).toBe(29);
+    for (const month of tape.months.slice(1))
+      expect(month).toMatchObject({ onTape: 0, recorded: 0, gaps: [] });
+  });
+
+  it('has nothing on the tape for an empty archive', () => {
+    const tape = yearTape(2026, [], null, null);
+    expect(tape).toMatchObject({ onTape: 0, recorded: 0, records: 0 });
+    expect(tape.gaps).toEqual([]);
+    expect(tape.months).toHaveLength(12);
+  });
+});
+
+describe('dayLevel', () => {
+  it("keeps today's thresholds", () => {
+    expect([0, 1, 3, 7, 8].map(dayLevel)).toEqual([0, 1, 2, 3, 4]);
+  });
+});
+
+describe('gapWords', () => {
+  const gap = (from: string, to: string, days: number) => ({ from, to, days });
+  it('says the blank stretches in words', () => {
+    expect(gapWords({ gaps: [], recorded: 0, onTape: 0 })).toBe('No records');
+    expect(gapWords({ gaps: [], recorded: 0, onTape: 31 })).toBe('No records');
+    expect(gapWords({ gaps: [], recorded: 12, onTape: 12 })).toBe(
+      'No blank stretches',
+    );
+    expect(
+      gapWords({
+        gaps: [gap('2015-02-02', '2015-03-07', 34)],
+        recorded: 3,
+        onTape: 40,
+      }),
+    ).toBe('1 blank stretch, 34 days, Feb 2 – Mar 7');
+    expect(
+      gapWords({
+        gaps: [gap('2015-02-02', '2015-02-02', 1)],
+        recorded: 3,
+        onTape: 4,
+      }),
+    ).toBe('1 blank stretch, 1 day, Feb 2');
+    expect(
+      gapWords({
+        gaps: [
+          gap('2015-01-05', '2015-01-06', 2),
+          gap('2015-02-02', '2015-03-07', 34),
+          gap('2015-04-01', '2015-04-03', 3),
+        ],
+        recorded: 50,
+        onTape: 120,
+      }),
+    ).toBe('3 blank stretches, longest 34 days, Feb 2 – Mar 7');
+    expect(
+      gapWords({
+        gaps: [
+          gap('2015-01-05', '2015-01-05', 1),
+          gap('2015-01-09', '2015-01-09', 1),
+        ],
+        recorded: 7,
+        onTape: 9,
+      }),
+    ).toBe('2 blank stretches, longest 1 day, Jan 5');
+  });
+});
+
+// The archive runs from 1 March 2024 to 10 January 2026: 2024 has records,
+// 2025 has none, and 2026 has records with blank stretches between them.
+// The report's coverage gives UTC instants; the coverage API, local days.
+const FIRST = '2024-03-01';
+const LAST = '2026-01-10';
+const tapeReport: DashboardReport = {
+  ...report,
+  coverage: {
+    ...report.coverage,
+    first: '2024-03-01T09:00:00.000Z',
+    last: '2026-01-10T20:00:00.000Z',
+    sources: [
+      {
+        source: 'extended',
+        count: 12,
+        first: '2024-03-01T09:00:00.000Z',
+        last: '2026-01-10T20:00:00.000Z',
+      },
+      {
+        source: 'recent',
+        count: 1,
+        first: '2026-01-04T08:00:00.000Z',
+        last: '2026-01-04T08:00:00.000Z',
+      },
+    ],
+  },
+};
+const answers: Record<number, CoverageDay[]> = {
+  2024: [on('2024-03-01', 3), on('2024-03-02')],
+  2025: [],
+  2026: [
+    on('2026-01-01'),
+    { day: '2026-01-04', total: 2, sources: { extended: 1, recent: 1 } },
+    on('2026-01-10', 8),
+  ],
+};
+const answer = (year: number, days = answers[year] ?? []) => ({
+  year,
+  first: FIRST,
+  last: LAST,
+  days,
+});
+const json = (value: unknown) =>
+  new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+const yearOfRequest = (input: string) =>
+  Number(new URLSearchParams(input.split('?')[1]).get('year'));
+
+function mount(
+  respond: (year: number) => Promise<Response> = async (year) =>
+    json(answer(year)),
+  shown: DashboardReport = tapeReport,
+) {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      requests.push(input);
+      return respond(yearOfRequest(input));
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CoverageCalendar active report={shown} />
+    </QueryClientProvider>,
+  );
+  return { ...view, client, requests };
+}
+// The month tapes hold about 370 day buttons, and a role query over the
+// whole page checks every one of them, so queries are scoped to a part (the
+// tower, the transport keys, the header), and named things are found by
+// their label, which needs no role computation.
+const TOWER = 'Every year on the tape';
+/** Waits for the tower: the ordered list named "Every year on the tape". */
+const tower = async () => {
+  const list = await screen.findByLabelText(TOWER);
+  expect(list.tagName).toBe('OL');
+  return list;
+};
+const yearButton = (year: number) =>
+  within(screen.getByLabelText(TOWER)).getByRole('button', {
+    name: new RegExp(`^${year} `),
+  });
+const key = (name: 'Earlier' | 'Later') =>
+  within(screen.getByLabelText('Transport')).getByRole('button', { name });
+const replay = () =>
+  within(document.querySelector<HTMLElement>('.cov-head')!).queryByRole(
+    'button',
+    { name: 'Replay' },
+  );
+/** The h3 over the loaded year's months. */
+const monthsHeading = (year: number) => {
+  const heading = screen.getByText(`In the deck: ${year}, month by month`);
+  expect(heading.tagName).toBe('H3');
+  return heading;
+};
+/** A day button, by its accessible name (its aria-label). */
+const dayButton = (name: string) => {
+  const button = screen.getByLabelText(name);
+  expect(button.tagName).toBe('BUTTON');
+  return button;
+};
+const monthTape = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('.cov-months > li')].find((item) =>
+    item.querySelector('.kit-spine-title')?.textContent?.startsWith(name),
+  )!;
+const deck = () => document.querySelector('.kit-deck')!;
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe('Coverage as tape', () => {
+  it('asks for every year once and stacks them newest first', async () => {
+    const { requests } = mount();
+    expect(
+      screen.getByRole('heading', { name: 'A year, day by day.' }),
+    ).toBeInTheDocument();
+    const list = await tower();
+    const years = within(list)
+      .getAllByRole('button')
+      .map((button) => button.textContent?.slice(0, 4));
+    expect(years).toEqual(['2026', '2025', '2024']);
+    expect(yearButton(2025)).toHaveTextContent('No records');
+    expect(yearButton(2026)).toHaveAttribute('aria-pressed', 'true');
+    expect(requests.map(yearOfRequest).sort()).toEqual([2024, 2025, 2026]);
+    for (const url of requests)
+      expect(url).toMatch(
+        /^\/api\/explore\/coverage\?timezone=UTC&year=\d{4}$/,
+      );
+    // The honesty sentence stays, word for word.
+    expect(
+      screen.getByText(
+        'Each colored day has a retained effective record. An uncolored day means no record here; it does not prove you did not listen.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('loads a year from the tower into the deck', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    await user.click(yearButton(2024));
+    expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
+    expect(yearButton(2026)).toHaveAttribute('aria-pressed', 'false');
+    expect(monthsHeading(2024)).toBeInTheDocument();
+    expect(document.querySelector('.kit-deck-title')).toHaveTextContent('2024');
+    expect(screen.getByText(/active days?/).closest('span')).toHaveTextContent(
+      '2 active days in 2024',
+    );
+  });
+
+  it('steps a year at a time, winding the reels, and stops at the ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await tower();
+    const keys = screen.getByLabelText('Transport');
+    expect(keys).toHaveAttribute('role', 'group');
+    const earlier = key('Earlier');
+    const later = key('Later');
+    expect(later).toBeDisabled();
+    await user.click(earlier);
+    expect(deck()).toHaveAttribute('data-reels', 'rewind');
+    expect(monthsHeading(2025)).toBeInTheDocument();
+    await user.click(earlier);
+    expect(monthsHeading(2024)).toBeInTheDocument();
+    expect(earlier).toBeDisabled();
+    // The key that disabled itself handed focus to the other one.
+    expect(later).toHaveFocus();
+    await user.click(later);
+    expect(deck()).toHaveAttribute('data-reels', 'wind');
+    expect(monthsHeading(2025)).toBeInTheDocument();
+    // The reels wind for 600ms after a change, then rest.
+    act(() => vi.advanceTimersByTime(600));
+    expect(deck()).toHaveAttribute('data-reels', 'still');
+    await user.keyboard('{Enter}');
+    expect(later).toBeDisabled();
+    expect(earlier).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(monthsHeading(2025)).toBeInTheDocument();
+  });
+
+  it('winds straight to a year on the scrub', async () => {
+    mount();
+    await tower();
+    const scrub = screen.getByLabelText('Wind to a year');
+    expect(scrub).toHaveAttribute('type', 'range');
+    expect(scrub).toHaveAttribute('aria-valuetext', '2026: 3 recorded days');
+    fireEvent.change(scrub, { target: { value: '0' } });
+    expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
+    expect(scrub).toHaveAttribute('aria-valuetext', '2024: 2 recorded days');
+    fireEvent.change(scrub, { target: { value: '1' } });
+    expect(scrub).toHaveAttribute('aria-valuetext', '2025: no records');
+  });
+
+  it('says what a picked day holds, and marks blank and off-tape days', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    const day = dayButton('2026-01-04: 2 records');
+    expect(day).toHaveAttribute('title', '2026-01-04: 2 records');
+    expect(day).toHaveClass('recorded', 'level-2');
+    await user.click(day);
+    expect(day).toHaveAttribute('aria-pressed', 'true');
+    const line = document.querySelector('.coverage-selection')!;
+    expect(line).toHaveTextContent('SELECTED DAY');
+    expect(line).toHaveTextContent(
+      '2026-01-04: 2 records (extended 1, recent 1)',
+    );
+    // In one column the same line sits under the day's month instead.
+    expect(
+      monthTape('January').querySelector('.cov-selection-near'),
+    ).toHaveTextContent('2026-01-04: 2 records (extended 1, recent 1)');
+    expect(
+      monthTape('February').querySelector('.coverage-selection'),
+    ).toBeNull();
+    const gap = dayButton('2026-01-05: 0 records');
+    expect(gap).toHaveAttribute('data-gap');
+    expect(gap).not.toHaveAttribute('data-off');
+    await user.click(gap);
+    expect(line).toHaveTextContent('2026-01-05: No recorded effective events');
+    const off = dayButton('2026-01-11: 0 records');
+    expect(off).toHaveAttribute('data-off');
+    expect(off).not.toHaveAttribute('data-gap');
+    expect(dayButton('2026-01-10: 8 records')).toHaveClass('level-4');
+  });
+
+  it('says the blank stretches in words, in the tower and the months', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    expect(monthTape('January')).toHaveTextContent(
+      '2 blank stretches, longest 5 days, Jan 5 – Jan 9',
+    );
+    expect(monthTape('February')).toHaveTextContent('Not on the tape');
+    expect(yearButton(2026)).toHaveTextContent('3 of 10 days');
+    expect(yearButton(2024)).toHaveTextContent(
+      '1 blank stretch, 304 days, Mar 3 – Dec 31',
+    );
+    await user.click(yearButton(2024));
+    expect(monthTape('January')).toHaveTextContent('Not on the tape');
+    expect(monthTape('March')).toHaveTextContent('2 of 31 days');
+    expect(monthTape('March')).toHaveTextContent(
+      '1 blank stretch, 29 days, Mar 3 – Mar 31',
+    );
+  });
+
+  it('lists the sources on the tape', async () => {
+    mount();
+    await tower();
+    const sources = screen.getByLabelText('Sources on the tape');
+    expect(sources.tagName).toBe('UL');
+    const rows = within(sources).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(
+      /extended.*12.*Mar 1, 2024.*Jan 10, 2026/,
+    );
+    expect(rows[1]).toHaveTextContent(/recent.*1.*Jan 4, 2026.*Jan 4, 2026/);
+  });
+
+  it('plays the tape arriving once, then opens finished', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const first = mount();
+    await tower();
+    const root = () => document.querySelector('.explore-coverage')!;
+    expect(root()).toHaveAttribute('data-moment', 'play');
+    act(() => vi.advanceTimersByTime(MOMENT_MS));
+    expect(root()).toHaveAttribute('data-moment', 'still');
+    first.unmount();
+    mount();
+    await tower();
+    expect(root()).toHaveAttribute('data-moment', 'still');
+    expect(replay()).toBeInTheDocument();
+  });
+
+  it('shows final states under reduced motion', async () => {
+    localStorage.setItem('spotystats-reduced-motion', 'true');
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    expect(document.querySelector('.explore-coverage')).toHaveAttribute(
+      'data-moment',
+      'still',
+    );
+    expect(replay()).not.toBeInTheDocument();
+    await user.click(key('Earlier'));
+    expect(deck()).toHaveAttribute('data-reels', 'still');
+    expect(yearButton(2025)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the picked day through a refresh', async () => {
+    const user = userEvent.setup();
+    let hold: ((response: Response) => void) | null = null;
+    const { client } = mount();
+    await tower();
+    await user.click(dayButton('2026-01-04: 2 records'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string) =>
+        yearOfRequest(input) === 2026
+          ? new Promise<Response>((resolve) => {
+              hold = resolve;
+            })
+          : Promise.resolve(json(answer(yearOfRequest(input)))),
+      ),
+    );
+    act(() => {
+      void client.invalidateQueries({ queryKey: ['explore-coverage'] });
+    });
+    await screen.findByText('Updating your listening data…');
+    expect(dayButton('2026-01-04: 2 records')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await act(async () => {
+      hold!(
+        json(
+          answer(2026, [
+            { day: '2026-01-04', total: 3, sources: { extended: 3 } },
+          ]),
+        ),
+      );
+    });
+    expect(
+      await screen.findByLabelText('2026-01-04: 3 records'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(document.querySelector('.coverage-selection')).toHaveTextContent(
+      '2026-01-04: 3 records (extended 3)',
+    );
+  });
+
+  it('never calls a year blank before it is read', async () => {
+    mount((year) =>
+      year === 2025
+        ? new Promise<Response>(() => {})
+        : Promise.resolve(json(answer(year))),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument(),
+    );
+    // 2024 and 2026 are in, 2025 is not: no tower and no day yet.
+    await act(async () => {});
+    expect(
+      screen.queryByRole('list', { name: 'Every year on the tape' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/No records/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^2026-01-01/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('draws a year that failed to load as unread, never as blank', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    mount((year) =>
+      year === 2025 && fail
+        ? Promise.resolve(
+            new Response(JSON.stringify({ error: 'Boom.' }), { status: 500 }),
+          )
+        : year === 2025
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(json(answer(year))),
+    );
+    await tower();
+    expect(yearButton(2025)).not.toHaveTextContent('No records');
+    expect(yearButton(2025)).toHaveTextContent("Couldn't read this year");
+    // Only the years read are counted, and the unread one is neither a dot
+    // with records nor a blank ring on the scrub.
+    expect(document.querySelector('.cov-tower-sum')).toHaveTextContent(
+      '2 of 2 years on the tape have records. 1 year not read yet. Pick one to load it into the deck.',
+    );
+    expect(
+      [...document.querySelectorAll('.cov-scrub-dots > span')].map((dot) =>
+        dot.getAttribute('data-state'),
+      ),
+    ).toEqual(['recorded', 'unread', 'recorded']);
+    await user.click(yearButton(2025));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load these results.",
+    );
+    expect(
+      screen.queryByRole('heading', { name: /month by month/ }),
+    ).not.toBeInTheDocument();
+    // Asked again, the tower stays drawn and the year reads as being read.
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await tower()).toBeInTheDocument();
+    expect(yearButton(2025)).toHaveTextContent('Reading this year…');
+    expect(yearButton(2025)).not.toHaveTextContent('No records');
+    expect(yearButton(2024)).toHaveTextContent('2 of 306 days');
+  });
+});
+
+describe('Coverage across time zones', () => {
+  // A local archive whose UTC instants fall in other years than its days.
+  const zoned = (
+    timezone: string,
+    first: string,
+    last: string,
+  ): DashboardReport => ({
+    ...tapeReport,
+    filters: { ...tapeReport.filters, timezone },
+    coverage: { ...tapeReport.coverage, first, last, sources: [] },
+  });
+  const local =
+    (first: string, last: string, days: Record<number, CoverageDay[]>) =>
+    async (year: number) =>
+      json({ year, first, last, days: days[year] ?? [] });
+  const towerYears = async () =>
+    within(await tower())
+      .getAllByRole('button')
+      .map((button) => button.textContent?.slice(0, 4));
+
+  it('leaves out a UTC year with no local day on the tape (Tokyo)', async () => {
+    // 2015-12-31T18:00Z is 1 January 2016 in Tokyo; 2016-12-31T18:00Z is
+    // 1 January 2017.
+    const { requests } = mount(
+      local('2016-01-01', '2017-01-01', {
+        2016: [on('2016-01-01'), on('2016-06-01')],
+        2017: [on('2017-01-01')],
+      }),
+      zoned(
+        'Asia/Tokyo',
+        '2015-12-31T18:00:00.000Z',
+        '2016-12-31T18:00:00.000Z',
+      ),
+    );
+    expect(await towerYears()).toEqual(['2017', '2016']);
+    // No year of the tower is a blank tape.
+    const list = await tower();
+    expect(within(list).queryByText(/No records/)).not.toBeInTheDocument();
+    expect(list.querySelector('.kit-spine[data-blank]')).toBeNull();
+    expect(yearButton(2017)).toHaveAttribute('aria-pressed', 'true');
+    expect(yearButton(2017)).toHaveTextContent('1 of 1 days');
+    expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
+      'Jan 1, 2016 – Jan 1, 2017',
+    );
+    for (const url of requests) expect(url).toContain('timezone=Asia%2FTokyo');
+  });
+
+  it('asks for the local year before a UTC first and after none (New York)', async () => {
+    // 2016-01-01T02:00Z is 31 December 2015 in New York; 2017-01-01T02:00Z
+    // is 31 December 2016.
+    const { requests } = mount(
+      local('2015-12-31', '2016-12-31', {
+        2015: [on('2015-12-31')],
+        2016: [on('2016-01-15'), on('2016-12-31')],
+      }),
+      zoned(
+        'America/New_York',
+        '2016-01-01T02:00:00.000Z',
+        '2017-01-01T02:00:00.000Z',
+      ),
+    );
+    // The local years are asked for at once, before any answer.
+    expect(requests.map(yearOfRequest)).toEqual(
+      expect.arrayContaining([2015, 2016]),
+    );
+    expect(await towerYears()).toEqual(['2016', '2015']);
+    expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
+    expect(yearButton(2016)).toHaveAttribute('aria-pressed', 'true');
+    expect(key('Later')).toBeDisabled();
+    expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
+      'Dec 31, 2015 – Dec 31, 2016',
+    );
+  });
+
+  it("follows the archive's own first day when the report's year differs", async () => {
+    const { requests } = mount(
+      local('2015-12-31', '2016-02-01', {
+        2015: [on('2015-12-31')],
+        2016: [on('2016-02-01')],
+      }),
+      zoned('UTC', '2016-01-01T02:00:00.000Z', '2016-02-01T12:00:00.000Z'),
+    );
+    await waitFor(() => expect(yearButton(2015)).toBeInTheDocument());
+    expect(await towerYears()).toEqual(['2016', '2015']);
+    expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
+    expect(requests.map(yearOfRequest).sort()).toEqual([2015, 2016]);
+  });
+});
+
+describe('Coverage for keyboards and screen readers', () => {
+  it('scrolls the deck into view for a pointer, never for a keyboard', async () => {
+    const user = userEvent.setup();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const box = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.classList.contains('cov-deck') ? -600 : 0;
+        return {
+          top,
+          bottom: top,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+        } as DOMRect;
+      });
+    try {
+      mount();
+      await tower();
+      yearButton(2024).focus();
+      await user.keyboard('{Enter}');
+      expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
+      expect(yearButton(2024)).toHaveFocus();
+      expect(scroll).not.toHaveBeenCalled();
+      await user.click(yearButton(2025));
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      box.mockRestore();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('announces a year loaded by the keys or the tower, not by the scrub', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    const live = document.querySelector('[aria-live="polite"]')!;
+    expect(live).toHaveTextContent(/^$/);
+    await user.click(key('Earlier'));
+    expect(live).toHaveTextContent('In the deck: 2025, no records');
+    const scrub = screen.getByLabelText('Wind to a year');
+    expect(scrub).toHaveAttribute('type', 'range');
+    fireEvent.change(scrub, { target: { value: '0' } });
+    expect(scrub).toHaveAttribute('aria-valuetext', '2024: 2 recorded days');
+    expect(live).toHaveTextContent(/^$/);
+    await user.click(yearButton(2026));
+    expect(live).toHaveTextContent(
+      'In the deck: 2026, 3 of 10 days recorded, 2 blank stretches, longest 5 days, Jan 5 – Jan 9',
+    );
+  });
+});

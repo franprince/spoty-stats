@@ -283,6 +283,10 @@
   min-width: 0;
   border-bottom: 1px solid var(--line);
 }
+/* Three classes: square rows, above the shared pill buttons. */
+.countdown-chart .countdown-row .countdown-row-main {
+  border-radius: 0;
+}
 .countdown-row-main {
   --row-sleeve: 56px;
   display: grid;
@@ -293,7 +297,6 @@
   min-height: 80px;
   padding: 12px 4px;
   border: 0;
-  border-radius: 0;
   background: none;
   color: var(--text);
   text-align: left;

@@ -255,29 +255,35 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                   aria-expanded={expanded}
                   aria-controls={panel}
                   aria-label={`${expanded ? 'Hide' : 'Show'} ${noun.episode}s of ${name}`}
+                  // The label names the action; the tape itself is read as
+                  // its description, counts and time included.
+                  aria-describedby={`${panel}-tape`}
                   onClick={() => setOpen(expanded ? null : show.key)}
                 >
-                  <TapeSpine
-                    title={name}
-                    sub={`${sentence(show.events, 'recorded event')} · ${sentence(show.episodes, noun.episode)} · ${sentence(show.days, 'recorded day')}${partly(show.measured_events, show.events)}`}
-                    color={identityColor('spoken:' + show.key)}
-                    current={expanded}
-                    index={index}
-                  >
-                    <strong className="spoken-time">
-                      {time(show.measured_ms, show.measured_events)}
-                    </strong>{' '}
-                    measured time{' '}
-                    <ChevronDown
-                      className="spoken-chevron"
-                      size={14}
-                      aria-hidden="true"
-                    />
-                  </TapeSpine>
+                  <span id={`${panel}-tape`} className="spoken-tape-body">
+                    <TapeSpine
+                      title={name}
+                      sub={`${sentence(show.events, 'recorded event')} · ${sentence(show.episodes, noun.episode)} · ${sentence(show.days, 'recorded day')}`}
+                      color={identityColor('spoken:' + show.key)}
+                      current={expanded}
+                      index={index}
+                    >
+                      <strong className="spoken-time">
+                        {time(show.measured_ms, show.measured_events)}
+                      </strong>{' '}
+                      measured time{' '}
+                      <ChevronDown
+                        className="spoken-chevron"
+                        size={14}
+                        aria-hidden="true"
+                      />
+                    </TapeSpine>
+                  </span>
                 </button>
                 <p className="spoken-dates">
                   First recorded {day(show.first_day)} · last recorded{' '}
                   {day(show.last_day)}
+                  {partly(show.measured_events, show.events)}
                 </p>
                 {expanded && (
                   <Episodes id={panel} show={show} kind={kind} query={query} />

@@ -273,3 +273,6 @@ html .spoken-rack button.spoken-tape:focus-visible {
 :root[data-reduce-motion] .spoken-chevron {
   transition: none;
 }
+.spoken-tape-body {
+  display: block;
+}

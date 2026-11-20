@@ -231,8 +231,8 @@
     transform var(--motion-quick) var(--ease-out),
     border-color var(--motion-quick);
 }
-/* Two classes, so the shared button hover keeps off the stripe. */
-.weeks-run-grid .weeks-tile {
+/* Three classes: above the shared button hover and the pill shape. */
+.weeks-run .weeks-run-grid .weeks-tile {
   border: 1px solid var(--edge);
   border-top: 5px solid var(--c);
   border-radius: var(--poster-radius-control) var(--poster-radius-control)

@@ -80,3 +80,67 @@ test('ties share a place, and songs and albums rank among their own kind', () =>
     db.close();
   }
 });
+
+test('months are local: a listen late on January 31 in UTC is February in Tokyo', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'a.json', [
+      { ...event('2025-01-10', 'Alpha'), ts: '2025-01-10T10:00:00Z' },
+      { ...event('2025-01-31', 'Alpha'), ts: '2025-01-31T23:30:00Z' },
+    ]);
+    const analytics = createAnalytics(db);
+    const at = (timezone: string) =>
+      analytics
+        .details(
+          parseFilters(new URLSearchParams(`range=all&timezone=${timezone}`)),
+          'artist',
+          'alpha',
+        )!
+        .months?.map((m) => [m.month, m.events]);
+    expect(at('UTC')).toEqual([['2025-01', 2]]);
+    expect(at('Asia/Tokyo')).toEqual([
+      ['2025-01', 1],
+      ['2025-02', 1],
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('songs chart among songs: an episode neither takes a place nor gets one', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const episode = (day: string) => ({
+      ts: day + 'T12:00:00Z',
+      ms_played: 120000,
+      episode_name: 'Episode',
+      episode_show_name: 'Show',
+      spotify_episode_uri: 'spotify:episode:' + 'P'.repeat(22),
+    });
+    importHistory(db, 'a.json', [
+      ...times(2, '2025-01-01', 'Alpha', 'One'),
+      episode('2025-01-05'),
+      episode('2025-01-06'),
+      episode('2025-01-07'),
+    ]);
+    const analytics = createAnalytics(db);
+    const all = parseFilters(
+      new URLSearchParams('range=all&timezone=UTC&content=all'),
+    );
+    const song = analytics.details(
+      all,
+      'track',
+      'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
+    )!;
+    expect(song.months).toEqual([
+      { month: '2025-01', events: 2, measured_ms: 120000, rank: 1 },
+    ]);
+    const show = analytics.history(all, 0, 1).items[0];
+    const id = analytics.details(all, 'track', show.uri!);
+    expect(id?.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 360000, rank: null },
+    ]);
+  } finally {
+    db.close();
+  }
+});

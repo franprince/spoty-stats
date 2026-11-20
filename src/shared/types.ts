@@ -131,7 +131,7 @@ export interface EntityMonth {
   month: string; // YYYY-MM, local calendar
   events: number;
   measured_ms: number;
-  /** 1 + the entries of its kind with more listens that month; null without listens. */
+  /** 1 + the entries of its kind with more listens that month; null without listens, or for an episode or chapter (songs chart among songs). */
   rank: number | null;
 }
 export interface TrackGroupMember extends Ranking {

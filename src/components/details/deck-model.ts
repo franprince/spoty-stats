@@ -28,9 +28,11 @@ export function monthBars(months: EntityMonth[], color: string): WaveBar[] {
   return months.map((m, i) => ({
     key: m.month,
     value: m.events,
-    label: m.events
-      ? `${monthName(m.month)}: ${listens(m.events)}, number ${m.rank} that month`
-      : `${monthName(m.month)}: no listens`,
+    label: !m.events
+      ? `${monthName(m.month)}: no listens`
+      : m.rank === null
+        ? `${monthName(m.month)}: ${listens(m.events)}`
+        : `${monthName(m.month)}: ${listens(m.events)}, number ${m.rank} that month`,
     color,
     ...(m.events === 0 && { disabled: true }),
     ...((i === 0 || m.month.endsWith('-01')) && { tick: m.month.slice(0, 4) }),

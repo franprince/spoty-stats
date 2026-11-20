@@ -41,8 +41,11 @@ export function DetailsOnThisDay({
   if (!data) return null;
   const places = data.years.flatMap((year) => {
     const list = kind === 'artist' ? year.artists : year.songs;
-    const at = list.findIndex((entry) => entry.key === entityKey);
-    return at < 0 ? [] : [{ year: year.year, place: at + 1, ...list[at] }];
+    const entry = list.find((other) => other.key === entityKey);
+    // Ties share a place, as the chart's places do.
+    const place =
+      entry && 1 + list.filter((other) => other.events > entry.events).length;
+    return entry && place ? [{ year: year.year, place, ...entry }] : [];
   });
   if (!places.length) return null;
   const day = dayName.format(new Date(data.day + 'T00:00:00Z'));

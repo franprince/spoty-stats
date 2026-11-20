@@ -48,6 +48,10 @@ it('draws a bar per month: gaps disabled, years ticked, places spoken', () => {
   ]);
   expect(bars[0].label).toBe('November 2018: 4 listens, number 3 that month');
   expect(bars[1].label).toBe('December 2018: no listens');
+  // An episode has listens but no chart place.
+  expect(monthBars([month('2019-05', 3, null)], 'red')[0].label).toBe(
+    'May 2019: 3 listens',
+  );
   expect(bars.every((b) => b.color === 'red')).toBe(true);
 });
 

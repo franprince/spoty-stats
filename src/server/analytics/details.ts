@@ -49,7 +49,9 @@ export function buildEntityDetails(
   for (const row of selectedRows) {
     const entry = keyOf(row);
     if (entry === key) rows.push(row);
-    if (!entry) continue;
+    // Songs chart among songs, as Home's months list them: episodes and
+    // chapters have no place there.
+    if (!entry || (kind === 'track' && row.content_type !== 'music')) continue;
     const month = local(row.occurred_at).day.slice(0, 7);
     let chart = charts.get(month);
     if (!chart) charts.set(month, (chart = new Map()));
@@ -126,7 +128,8 @@ export function buildEntityDetails(
  * Every local month of the selection, from its first to its last listen (the
  * latest 240 at most, as Home's timeline), with the entity's listens and its
  * place among its kind that month: one more than the entries with more
- * listens, so ties share a place; null in a month without its listens.
+ * listens, so ties share a place; null in a month without its listens, or
+ * for an entry with no chart (an episode).
  */
 function entityMonths(
   rows: Observation[],
@@ -141,23 +144,27 @@ function entityMonths(
   );
   if (!start) return [];
   const end = local(selectedRows.at(-1)!.occurred_at).day.slice(0, 7);
-  const measured = new Map<string, number>();
+  const own = new Map<string, { events: number; ms: number }>();
   for (const row of rows) {
     const month = local(row.occurred_at).day.slice(0, 7);
-    measured.set(month, (measured.get(month) ?? 0) + (row.ms_played ?? 0));
+    const tally = own.get(month) ?? { events: 0, ms: 0 };
+    tally.events++;
+    tally.ms += row.ms_played ?? 0;
+    own.set(month, tally);
   }
   const months: EntityMonth[] = [];
   for (let month = start; month <= end; month = nextMonth(month)) {
+    const { events, ms } = own.get(month) ?? { events: 0, ms: 0 };
     const chart = charts.get(month);
-    const events = chart?.get(key) ?? 0;
+    const charted = chart?.get(key) ?? 0;
     let above = 0;
-    if (events && chart)
-      for (const count of chart.values()) above += +(count > events);
+    if (charted && chart)
+      for (const count of chart.values()) above += +(count > charted);
     months.push({
       month,
       events,
-      measured_ms: measured.get(month) ?? 0,
-      rank: events ? above + 1 : null,
+      measured_ms: ms,
+      rank: charted ? above + 1 : null,
     });
   }
   return months;

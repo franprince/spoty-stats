@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours, number } from '../api';
@@ -53,6 +53,10 @@ export function EntityDetails({
       api<Detail>(
         `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(targetKey)}`,
       ),
+    // When Artist options moves the details to a new key, the deck keeps
+    // showing the last details until the new ones arrive, rather than
+    // emptying and playing its entrance again.
+    placeholderData: keepPreviousData,
   });
   const { data } = detail;
   const catalog = data ? data.catalog : item.catalog;

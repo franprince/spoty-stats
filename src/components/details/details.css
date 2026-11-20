@@ -230,6 +230,7 @@ html .details-art .artwork-placeholder svg {
   gap: 16px;
 }
 .details-vinyl {
+  display: block;
   flex: 0 0 auto;
 }
 .entity-dialog .details-cert-words {
@@ -451,6 +452,8 @@ html .details-more {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 20px;
+    /* Figures level at the top of their row, whatever their labels. */
+    align-items: start;
   }
   .details-share {
     grid-column: 1 / -1;

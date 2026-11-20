@@ -185,22 +185,24 @@ export function DetailsDeck({
           )}
           {data && cert && (
             <div className="details-cert">
-              <Vinyl
-                className="details-vinyl"
-                size="76px"
-                tier={cert.tier ?? undefined}
-                progress={cert.progress}
-                spin={cert.tier !== null}
-                turn="4800ms"
-                label={
-                  <Frame
-                    image={image}
-                    name={name}
-                    identity={identity}
-                    width="40px"
-                  />
-                }
-              />
+              {/* The record repeats the picture: the words beside it are read. */}
+              <span className="details-vinyl" aria-hidden="true">
+                <Vinyl
+                  size="76px"
+                  tier={cert.tier ?? undefined}
+                  progress={cert.progress}
+                  spin={cert.tier !== null}
+                  turn="4800ms"
+                  label={
+                    <Frame
+                      image={image}
+                      name={name}
+                      identity={identity}
+                      width="40px"
+                    />
+                  }
+                />
+              </span>
               <p className="details-cert-words">
                 {cert.tier && cert.mark !== null ? (
                   <>
@@ -248,26 +250,28 @@ export function DetailsDeck({
       </div>
       {data && (
         <div className="details-wave">
-          <h3 className="sr-only">Counted listens per month</h3>
           {months.length >= WAVE_MONTHS && (
-            <Waveform
-              readOnly
-              look="mirrored"
-              className="details-wave-bars"
-              bars={monthBars(months, color)}
-              bands={numberOneRuns(months, color)}
-              selected={busiest?.month ?? null}
-              tag={
-                busiest
-                  ? {
-                      title: 'Most listens',
-                      text: `${shortMonthName(busiest.month)} · ${number(busiest.events)}`,
-                    }
-                  : undefined
-              }
-              label={waveSummary(months)}
-              describedBy={keyId}
-            />
+            <>
+              <h3 className="sr-only">Counted listens per month</h3>
+              <Waveform
+                readOnly
+                look="mirrored"
+                className="details-wave-bars"
+                bars={monthBars(months, color)}
+                bands={numberOneRuns(months, color)}
+                selected={busiest?.month ?? null}
+                tag={
+                  busiest
+                    ? {
+                        title: 'Most listens',
+                        text: `${shortMonthName(busiest.month)} · ${number(busiest.events)}`,
+                      }
+                    : undefined
+                }
+                label={waveSummary(months)}
+                describedBy={keyId}
+              />
+            </>
           )}
           <div className="details-clock">
             <p>

@@ -86,61 +86,63 @@ html .explore-sessions .session-hour-highlight > strong span {
   margin-top: 22px;
 }
 
-.session-longest {
+.explore-sessions .explore-panel-heading h2 {
+  font-family: var(--font-display);
+  font-size: clamp(40px, 5.6vw, 72px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
+}
+/* The longest sittings: a rack of tapes against the shelf's wall, each
+   tape's running time at its right. */
+.session-rack {
+  --rack-wall: color-mix(in srgb, var(--surface-soft) 75%, var(--line));
   display: grid;
+  gap: 12px;
+  padding: 20px 22px 22px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--rack-wall);
+}
+:root[data-theme='dark'] .session-rack {
+  --rack-wall: color-mix(in srgb, var(--bg) 70%, var(--surface-soft));
+}
+.session-rack .session-replay {
+  justify-self: end;
+}
+.session-tapes {
+  display: grid;
+  gap: 6px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 8px;
   list-style: none;
 }
-.session-longest li {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
+.session-tape {
+  min-height: 64px;
 }
-.session-longest li > div {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.session-rank {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-}
-.session-longest h4 {
-  font-size: 14px;
-  line-height: 1.4;
-}
-.session-longest p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.session-longest .session-artists {
+.session-artists {
   color: var(--text);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 /* Inline names wrap as text; keep a 24px target without stretching lines. */
 .session-artists .name-button {
   min-height: 24px;
 }
 .session-value {
-  flex: 0 0 auto;
-  font-size: 20px;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  text-align: right;
+  display: block;
+  margin-top: 2px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
 }
 .session-value small {
-  display: block;
+  margin-left: 6px;
   color: var(--muted);
+  font-family: inherit;
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
@@ -277,19 +279,10 @@ html .explore-sessions .session-hour-highlight > strong span {
   .session-openers > article {
     padding: 15px;
   }
-  .session-longest li {
-    flex-wrap: wrap;
-    gap: 8px 12px;
+  .session-rack {
+    padding: 14px 10px 16px;
   }
-  .session-longest li > div {
-    flex-basis: calc(100% - 40px);
-  }
-  .session-value {
-    margin-left: 28px;
-    text-align: left;
-  }
-  .session-value small {
-    display: inline;
-    margin-left: 5px;
+  .session-tapes {
+    padding-left: 8px;
   }
 }

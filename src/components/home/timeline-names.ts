@@ -16,7 +16,7 @@ export function useTimelineNames(ready: boolean) {
       (module) => {
         if (current) setLoader(() => module.TimelineNamesLoader);
       },
-      // A chunk that cannot be fetched only costs the markers.
+      // A chunk that cannot be fetched only costs the chapters and era names.
       () => undefined,
     );
     return () => {

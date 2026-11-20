@@ -518,6 +518,9 @@ it('puts the timeline above the summary and counts the selection on the clock', 
   expect(
     strip().compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  // The years' chapters hold their line under the bars, even with none to
+  // show, so the summary never moves when they arrive.
+  expect(strip().querySelector('.home-wave-chapters')).toBeEmptyDOMElement();
   expect(document.querySelector('.home-clock')).toHaveTextContent(
     '112 counted listens since Nov 3, 2024',
   );

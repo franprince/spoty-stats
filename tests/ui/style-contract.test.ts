@@ -318,7 +318,9 @@ it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
 const PREFIX: Record<string, string> = {
   equalizer: 'kit-eq',
   flaps: 'kit-flap',
+  medal: 'kit-medal',
   odometer: 'kit-odo',
+  plaque: 'kit-plaque',
   sleeve: 'kit-sleeve',
   'tape-deck': 'kit-deck',
   'tape-spine': 'kit-spine',

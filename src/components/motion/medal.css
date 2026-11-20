@@ -1,0 +1,224 @@
+/* A certification medal: a coin in its tier's foil (the tier mixed toward
+   paper for the highlight and toward vinyl for the edge), struck with a short
+   number and ringed inside its rim, with the tier's pill across its lower
+   rim. Without a tier it is plain metal. The medal is a container, so the
+   coin's type, rings and notes scale with it, whatever its size. */
+.kit-medal {
+  --medal-metal: var(--object-metal);
+  --medal-ink: var(--object-paper-ink);
+  --medal-edge: color-mix(in srgb, var(--medal-metal) 55%, var(--object-vinyl));
+  position: relative;
+  display: block;
+  width: var(--medal-size);
+  aspect-ratio: 1;
+  container-type: inline-size;
+  perspective: 700px;
+}
+.kit-medal[data-tier] {
+  --medal-metal: var(--medal-tier);
+  --medal-ink: var(--tier-ink);
+}
+.kit-medal-coin {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform-style: preserve-3d;
+}
+/* Both faces of the coin; the back shows only while it turns. */
+.kit-medal-face,
+.kit-medal-back {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  backface-visibility: hidden;
+  background: radial-gradient(
+    circle at 34% 28%,
+    color-mix(in srgb, var(--medal-metal) 45%, var(--object-paper)),
+    var(--medal-metal) 40%,
+    var(--medal-edge)
+  );
+  color: var(--medal-ink);
+  box-shadow:
+    0 6cqi 14cqi -4cqi var(--object-shadow),
+    inset 0 0 0 2.5cqi var(--medal-edge),
+    inset 0 0 0 6cqi color-mix(in srgb, var(--object-paper) 28%, transparent);
+}
+.kit-medal-back {
+  rotate: y 180deg;
+}
+.kit-medal-back > svg {
+  width: 42%;
+  height: 42%;
+  opacity: 0.55;
+}
+/* The number, sized to the coin and smaller the longer it is. */
+.kit-medal-text {
+  margin-top: -4cqi;
+  font-family: var(--font-display);
+  font-size: max(13px, min(30cqi, calc(140cqi / var(--medal-chars))));
+  font-weight: 800;
+  font-stretch: 75%;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+/* Light across the face, waiting off the coin until it glints. */
+.kit-medal-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(
+      115deg,
+      transparent 38%,
+      color-mix(in srgb, var(--object-paper) 70%, transparent) 50%,
+      transparent 62%
+    )
+    140% 0 / 260% 100% no-repeat;
+  pointer-events: none;
+}
+/* The pill sits across the lower rim, edged like the coin. */
+.kit-medal-pill {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  z-index: 1;
+  translate: -50% 40%;
+  box-shadow:
+    0 0 0 2px var(--medal-edge),
+    0 4px 10px -4px var(--object-shadow);
+}
+/* The notes: each starts behind the coin's centre and rests unseen there. */
+.kit-medal-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.kit-medal-note {
+  position: absolute;
+  inset: 0;
+  width: calc(var(--note-size) * 100cqi);
+  height: calc(var(--note-size) * 100cqi);
+  margin: auto;
+  opacity: 0;
+}
+.kit-medal-note > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.kit-medal-note:nth-child(4n + 1) {
+  color: var(--medal-metal);
+}
+.kit-medal-note:nth-child(4n + 2) {
+  color: color-mix(in srgb, var(--medal-metal) 50%, var(--object-paper));
+}
+.kit-medal-note:nth-child(4n + 3) {
+  color: var(--peach);
+}
+.kit-medal-note:nth-child(4n + 4) {
+  color: color-mix(in srgb, var(--medal-metal) 70%, var(--object-vinyl));
+}
+
+/* The show, from --medal-delay: the coin flips in (800ms), the pill pops on
+   as it lands, light glints across it (to 1200ms), and the notes fly from
+   200ms to 1360ms. Each delay is capped, so nothing ends after 2000ms. */
+[data-moment='play'] .kit-medal-coin,
+.kit-medal[data-enter] .kit-medal-coin {
+  animation: kit-medal-flip calc(2.5 * var(--motion-base)) var(--ease-roll) both;
+  animation-delay: min(
+    var(--medal-delay, 0ms),
+    calc(2000ms - 2.5 * var(--motion-base))
+  );
+}
+[data-moment='play'] .kit-medal-pill,
+.kit-medal[data-enter] .kit-medal-pill {
+  animation: kit-medal-pop var(--motion-base) var(--ease-spring) both;
+  animation-delay: min(
+    calc(var(--medal-delay, 0ms) + 2 * var(--motion-base)),
+    calc(2000ms - var(--motion-base))
+  );
+}
+[data-moment='play'] .kit-medal-face::after,
+.kit-medal[data-enter] .kit-medal-face::after {
+  animation: kit-medal-glint calc(var(--motion-moment) - 2 * var(--motion-base))
+    ease-out both;
+  animation-delay: min(
+    calc(var(--medal-delay, 0ms) + 2 * var(--motion-base)),
+    calc(2000ms + 2 * var(--motion-base) - var(--motion-moment))
+  );
+}
+[data-moment='play'] .kit-medal-note,
+.kit-medal[data-enter] .kit-medal-note {
+  animation: kit-medal-note 1000ms cubic-bezier(0.15, 0.6, 0.35, 1) backwards;
+  animation-delay: min(
+    calc(var(--medal-delay, 0ms) + var(--note-delay)),
+    1000ms
+  );
+}
+
+/* The coin grows from nothing rather than fading in: an opacity animation on
+   it would flatten its 3D, and its back would never show. */
+@keyframes kit-medal-flip {
+  from {
+    translate: 0 -30%;
+    rotate: y -540deg;
+    scale: 0;
+  }
+  80% {
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1.08;
+  }
+}
+@keyframes kit-medal-pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+@keyframes kit-medal-glint {
+  to {
+    background-position: -40% 0;
+  }
+}
+@keyframes kit-medal-note {
+  from {
+    opacity: 0;
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 0.2;
+  }
+  10% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 1;
+    translate: calc(var(--note-dx) * 78cqi) calc(var(--note-dy) * 78cqi);
+    rotate: calc(var(--note-r) * 0.7);
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    translate: calc(var(--note-dx) * 100cqi)
+      calc(var(--note-dy) * 100cqi + 30cqi);
+    rotate: var(--note-r);
+    scale: 0.85;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-medal[data-enter] .kit-medal-coin,
+  .kit-medal[data-enter] .kit-medal-pill,
+  .kit-medal[data-enter] .kit-medal-face::after,
+  .kit-medal[data-enter] .kit-medal-note {
+    animation: none;
+  }
+}
+:root[data-reduce-motion] .kit-medal[data-enter] .kit-medal-coin,
+:root[data-reduce-motion] .kit-medal[data-enter] .kit-medal-pill,
+:root[data-reduce-motion] .kit-medal[data-enter] .kit-medal-face::after,
+:root[data-reduce-motion] .kit-medal[data-enter] .kit-medal-note {
+  animation: none;
+}

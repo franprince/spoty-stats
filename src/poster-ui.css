@@ -123,8 +123,6 @@ html
     .explore-summary article,
     .explore-relationship,
     .explore-leader,
-    .chapter-editor,
-    .chapter-list article,
     .explore-track-card,
     .coverage-month,
     .coverage-selection,
@@ -149,7 +147,6 @@ html
     .metric,
     .coverage-grid > div,
     .ranking-highlight,
-    .chapter-detail,
     .entity-dialog,
     .entity-hero,
     .login
@@ -158,9 +155,6 @@ html
   box-shadow: none;
 }
 html .explore-relationship,
-html .chapter-detail,
-html .chapter-list article,
-html .chapter-list article:nth-child(n),
 html .context-grid article,
 html .shared-days-story,
 html .favorites-stage,

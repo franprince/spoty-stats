@@ -1,0 +1,117 @@
+/* Explore › Compare eras on twin turntables, in the Discography's language:
+   a big title, two deck tiles side by side (stacked on narrow screens), each
+   era's record in its top artist's colour (--c), then the thread and the
+   artists that changed most in the two eras' colours. */
+.duo {
+  display: grid;
+  gap: 22px;
+}
+.duo-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 46ch);
+  gap: 12px 40px;
+  align-items: end;
+}
+.duo-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(40px, 5.6vw, 72px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
+}
+.duo-lede {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.duo-lede p {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.duo-decks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.duo-deck {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-width: 0;
+  padding: 22px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--surface-soft);
+}
+.duo-stage {
+  justify-self: center;
+  width: min(100%, 440px);
+}
+.duo .explore-period {
+  border-top-color: var(--c);
+  background: var(--surface);
+}
+.duo-readout {
+  display: grid;
+  gap: 6px;
+}
+.duo-readout > strong {
+  font-family: var(--font-display);
+  font-size: clamp(34px, 4vw, 52px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.duo-readout > strong small {
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.duo-readout > span:not(.explore-card-label) {
+  font-size: 14px;
+}
+.duo-readout > small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.duo-readout b {
+  color: var(--text);
+  font-weight: 600;
+}
+.duo .explore-relationship-art span {
+  background: color-mix(in srgb, var(--duo-earlier) 60%, transparent);
+}
+.duo .explore-relationship-art span + span {
+  background: color-mix(in srgb, var(--duo-later) 60%, transparent);
+}
+.duo .explore-bar-earlier {
+  background: var(--duo-earlier);
+}
+.duo .explore-bar-later {
+  background: var(--duo-later);
+}
+.duo-leader {
+  box-shadow: inset 4px 0 0 var(--c);
+}
+
+@media (max-width: 760px) {
+  .duo-decks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .duo-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .duo-head h2 {
+    font-size: 40px;
+  }
+  .duo-deck {
+    padding: 16px 14px;
+  }
+}

@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
@@ -342,4 +343,139 @@ it('holds Compare eras in its own loading state until the report arrives', async
   );
   expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
   client.clear();
+});
+
+const ERA = (from: string, to: string, events: number) => ({
+  from,
+  to,
+  events,
+  measured_ms: events * 60000,
+  measured_events: events,
+  active_days: 3,
+});
+const LEADER = (key: string, earlier: number, later: number) => ({
+  key,
+  name: key.toUpperCase(),
+  earlier,
+  later,
+  change: later - earlier,
+  earlier_rank: null,
+  later_rank: null,
+  music_artist: true,
+});
+
+it('plays each era on its own turntable, a groove per top artist', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            earlier: ERA('2025-01-01', '2025-12-31', 100),
+            later: ERA('2026-01-01', '2026-06-01', 50),
+            relationship: {
+              earlier_artists: 2,
+              later_artists: 2,
+              shared_artists: 1,
+              new_artists: 1,
+              past_artists: 1,
+              overlap_percent: 50,
+            },
+            leaders: [
+              LEADER('alpha', 60, 0),
+              LEADER('beta', 30, 20),
+              LEADER('gamma', 0, 25),
+            ],
+          }),
+        ),
+    ),
+  );
+  mount();
+  expect(await screen.findByText('Artists that changed most')).toBeVisible();
+  const decks = document.querySelectorAll('.duo-deck');
+  expect(decks).toHaveLength(2);
+  const grooves = (deck: Element) =>
+    [...deck.querySelectorAll<SVGElement>('.kit-tt-groove')].map((g) =>
+      g.getAttribute('stroke-dasharray'),
+    );
+  // Alpha 60 and Beta 30 of 100 earlier; Gamma 25 and Beta 20 of 50 later.
+  expect(grooves(decks[0])).toEqual(['0.6 1', '0.3 1']);
+  expect(grooves(decks[1])).toEqual(['0.5 1', '0.4 1']);
+  for (const deck of decks)
+    expect(deck.querySelector('.kit-tt')).toHaveAttribute('data-playing');
+  expect(decks[0]).toHaveTextContent('On top: ALPHA');
+  expect(decks[1]).toHaveTextContent('On top: GAMMA');
+  expect(
+    within(decks[0] as HTMLElement).getByRole('group', { name: 'Earlier era' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('50% artist overlap')).toBeInTheDocument();
+});
+
+it('opens a Discography record’s days in Compare eras', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem('spotystats-moment:explore-discography', '1');
+  const requests: string[] = [];
+  const months = Array.from({ length: 6 }, (_, k) => ({
+    month: `2025-0${k + 1}`,
+    events: 10,
+    measured_ms: 600000,
+    leaders: [
+      {
+        key: k < 3 ? 'alpha' : 'beta',
+        name: k < 3 ? 'Alpha' : 'Beta',
+        events: 5,
+        measured_ms: 0,
+        share: 0.5,
+        time_share: 0.5,
+      },
+    ],
+  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      requests.push(input);
+      const value = input.startsWith('/api/listening-stories')
+        ? {
+            months,
+            turning_points: [{ month: '2025-04' }],
+            era_names: [],
+            media: {},
+          }
+        : input === '/api/chapters'
+          ? { chapters: [] }
+          : {
+              earlier: ERA('2025-01-01', '2025-03-31', 30),
+              later: ERA('2025-04-01', '2025-06-30', 30),
+              leaders: [],
+            };
+      return new Response(JSON.stringify(value));
+    }),
+  );
+  mount();
+  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  const shelf = await screen.findByRole('list', {
+    name: 'Records, oldest first',
+  });
+  await user.click(within(shelf).getAllByRole('button')[1]);
+  await user.click(screen.getByText('Compare with the record before'));
+  await user.click(
+    screen.getByRole('button', { name: 'Open in Compare eras' }),
+  );
+  const earlier = await screen.findByRole('group', { name: 'Earlier era' });
+  expect(within(earlier).getByLabelText('From')).toHaveValue('2025-01-01');
+  expect(within(earlier).getByLabelText('Through')).toHaveValue('2025-03-31');
+  const later = screen.getByRole('group', { name: 'Later era' });
+  expect(within(later).getByLabelText('From')).toHaveValue('2025-04-01');
+  expect(within(later).getByLabelText('Through')).toHaveValue('2025-06-30');
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.startsWith('/api/explore/compare?') &&
+          url.includes('earlier_from=2025-01-01') &&
+          url.includes('later_to=2025-06-30'),
+      ),
+    ).toBe(true),
+  );
+  sessionStorage.clear();
 });

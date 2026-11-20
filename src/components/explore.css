@@ -403,159 +403,6 @@
   color: var(--accent);
 }
 
-.explore-chapters .chapter-editor {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface-soft);
-}
-.chapter-editor-title {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  gap: 8px;
-}
-.chapter-editor-title svg {
-  color: var(--accent);
-}
-.chapter-editor-title strong {
-  font-size: 14px;
-}
-.chapter-editor-title span {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 13px;
-}
-.chapter-editor .chapter-note,
-.chapter-editor .actions {
-  grid-column: 1 / -1;
-}
-.chapter-editor textarea {
-  resize: vertical;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px;
-  color: var(--text);
-  font: inherit;
-}
-.chapter-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-}
-.chapter-list article {
-  display: grid;
-  align-content: start;
-  gap: 9px;
-  min-height: 183px;
-  padding: 17px;
-  border: 1px solid var(--line);
-  border-radius: 17px;
-  background: linear-gradient(145deg, var(--surface), var(--surface-soft));
-  transition:
-    border-color 180ms,
-    transform 180ms;
-}
-.chapter-list article:nth-child(3n + 2) {
-  background: linear-gradient(145deg, var(--surface), var(--purple-soft));
-}
-.chapter-list article:nth-child(3n + 3) {
-  background: linear-gradient(145deg, var(--surface), var(--peach-soft));
-}
-.chapter-list article:hover {
-  transform: translateY(-2px);
-}
-.chapter-list article.selected {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.chapter-list .chapter-year {
-  font-family: Georgia, serif;
-  color: var(--accent);
-  font-size: 30px;
-  line-height: 1;
-}
-.chapter-list .name-button {
-  justify-self: start;
-  text-align: left;
-  font-size: 16px;
-  font-weight: 700;
-}
-.chapter-dates {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.chapter-list article > p {
-  white-space: pre-wrap;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.chapter-list .actions {
-  align-self: end;
-  margin-top: auto;
-}
-.chapter-list .actions button {
-  padding: 5px 9px;
-  font-size: 13px;
-}
-.chapter-detail {
-  display: grid;
-  gap: 10px;
-  padding: 22px;
-  border-radius: 18px;
-  background: linear-gradient(130deg, var(--accent-soft), var(--surface));
-}
-.chapter-detail h3 {
-  font-size: 21px;
-}
-.chapter-detail > p {
-  color: var(--muted);
-  font-size: 13px;
-}
-.chapter-artists {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding-top: 5px;
-}
-.chapter-artists > div {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  width: 74px;
-  text-align: center;
-}
-.chapter-artists .artwork {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-}
-.chapter-artists .artwork img {
-  object-fit: cover;
-}
-.chapter-artists span {
-  overflow: hidden;
-  width: 100%;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chapter-prompt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .explore-download {
   flex: 0 0 auto;
   color: var(--accent);
@@ -1064,8 +911,7 @@
   .explore-journey-controls {
     grid-template-columns: 1fr;
   }
-  .explore-period-inputs,
-  .chapter-editor {
+  .explore-period-inputs {
     grid-template-columns: 1fr;
   }
   .explore-relationship {
@@ -1076,12 +922,6 @@
   }
   .explore-relationship-detail {
     grid-column: 1;
-  }
-  .explore-chapters .chapter-editor {
-    grid-template-columns: 1fr;
-  }
-  .chapter-editor-title span {
-    display: none;
   }
   .explore-download {
     align-self: start;

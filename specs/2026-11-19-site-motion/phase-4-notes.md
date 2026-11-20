@@ -1,6 +1,6 @@
 # Site motion: phase 4 notes (Explore)
 
-Branch `site-motion-explore`, cut from `feat/site-motion-kit-2` with the final kit (`a468097`) merged in. Neither branch is on GitHub.
+Branch `site-motion-explore`, cut from `feat/site-motion-kit-2` with the final kit (`a468097`) merged in. The kit branch is on GitHub at `a468097`; this branch is not pushed.
 
 ## Rulings
 

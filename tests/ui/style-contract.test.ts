@@ -17,6 +17,7 @@ const OWNED = () => [
   'src/components/home/month-card.css',
   'src/components/explore/discography/discography.css',
   'src/components/explore/compare.css',
+  'src/components/explore/crate.css',
   'src/dev/kit-gallery/kit-gallery.css',
 ];
 

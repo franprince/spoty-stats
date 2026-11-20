@@ -1,10 +1,39 @@
-import { lazy, Suspense, useState, type CSSProperties } from 'react';
-import type { CatalogKind, Ranking, DashboardReport } from '../../shared/types';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { flushSync } from 'react-dom';
+import type {
+  CatalogKind,
+  DashboardReport,
+  Ranking,
+  WeeklyFavorite,
+} from '../../shared/types';
 import { hours, number } from '../../api';
-import { Artwork } from '../Artwork';
 import { Frame } from '../home/Frame';
-import { identityColor } from '../motion/identityColor';
-import type { StoryMedia } from '../../shared/listening-stories';
+import { Countdown, type CountdownEntry } from '../motion/Countdown';
+import { drum } from '../motion/countdown-sound';
+import { rankWeight } from '../motion/countdown-timing';
+import { Flaps } from '../motion/Flaps';
+import { MomentReplay } from '../motion/MomentReplay';
+import { Sleeve } from '../motion/Sleeve';
+import { useCountdown, type CountdownState } from '../motion/useCountdown';
+import { useMoment } from '../motion/useMoment';
+import { artistRun } from '../weekly-runs';
+import {
+  chartRows,
+  gapText,
+  listens,
+  nameSize,
+  type ChartKind,
+  type ChartRow,
+} from './countdown-copy';
 import './favorites.css';
 
 const EntityDetails = lazy(() =>
@@ -13,177 +42,326 @@ const EntityDetails = lazy(() =>
   })),
 );
 
-export function TopLists({ report }: { report: DashboardReport }) {
+const KINDS: ChartKind[] = ['artists', 'tracks', 'albums'];
+const ENTITY: Record<ChartKind, CatalogKind> = {
+  artists: 'artist',
+  tracks: 'track',
+  albums: 'album',
+};
+
+const monthYear = new Intl.DateTimeFormat('en', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const longDay = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+// Report days are local calendar labels: format them without shifting.
+const day = (value: string) => longDay.format(new Date(`${value}T12:00:00Z`));
+
+/** "since September 2015", "from Sep 1, 2026 to Sep 28, 2026", and so on. */
+function periodPhrase(report: DashboardReport): string {
+  const { from, to } = report.period;
+  if (from && to) return `from ${day(from)} to ${day(to)}`;
+  if (from) return `since ${day(from)}`;
+  if (to) return `through ${day(to)}`;
+  const first = report.coverage.first?.slice(0, 7);
+  return first
+    ? `since ${monthYear.format(new Date(`${first}-15T12:00:00Z`))}`
+    : 'in all your history';
+}
+
+/** A ranking entry's picture, honouring an owner's override that hides it. */
+function cover(item: Ranking, kind: ChartKind) {
+  const hidden = item.catalog?.overrides?.image === null;
+  const image = hidden
+    ? null
+    : (item.catalog?.image ??
+      (kind === 'artists' ? null : item.album_artwork?.image) ??
+      null);
+  return image;
+}
+
+function picture(row: ChartRow, kind: ChartKind, width: string) {
+  return (
+    <Frame
+      image={cover(row.item, kind)}
+      media={{
+        image: cover(row.item, kind),
+        kind: ENTITY[kind],
+        name: row.item.name,
+        artwork_kind: kind === 'artists' ? 'artist' : 'album',
+      }}
+      name={row.item.name}
+      identity={kind === 'artists' ? row.item.key : row.artistKey}
+      width={width}
+    />
+  );
+}
+
+export function TopLists({
+  report,
+  onSection,
+}: {
+  report: DashboardReport;
+  onSection?: (id: string) => void;
+}) {
   const [detail, setDetail] = useState<{
     kind: CatalogKind;
     item: Ranking;
   } | null>(null);
+  const [kind, setKind] = useState<ChartKind>('artists');
+  const [sound, setSound] = useState(false);
   const query = new URLSearchParams(
     Object.entries(report.filters).map(([k, v]) => [k, String(v)]),
   ).toString();
-  const songLabel = report.filters.content === 'music' ? 'songs' : 'tracks';
-  const open = (kind: CatalogKind, item: Ranking) => setDetail({ kind, item });
-  // The leader takes a double frame; eight more fill the mosaic around it.
-  const artists = report.artists.slice(0, 9);
-  const leader = artists[0]?.count || 1;
-  const share = (count: number) =>
-    report.summary.events
-      ? `${((count / report.summary.events) * 100).toFixed(1)}%`
-      : '–';
+  const music = report.filters.content === 'music';
+  const nouns: Record<ChartKind, { label: string; noun: string }> = {
+    artists: { label: 'Artists', noun: 'artists' },
+    tracks: music
+      ? { label: 'Songs', noun: 'songs' }
+      : { label: 'Tracks', noun: 'tracks' },
+    albums: { label: 'Albums', noun: 'albums' },
+  };
+  const rows = chartRows(report[kind], report.artists, kind);
+  const { noun } = nouns[kind];
+  const allTime = !report.period.from && !report.period.to;
+  const period = periodPhrase(report);
+
+  // The page's one moment plays the countdown once per import: the archive's
+  // revision names it, read once, so a change made while the page is open
+  // (an exclusion, say) never starts it under the visitor.
+  const [revision] = useState(report.coverage.revision);
+  const root = useRef<HTMLElement>(null);
+  const moment = useMoment(`favorites-countdown:${revision}`, root, {
+    ready: rows.length > 0,
+    scope: 'local',
+  });
+  const countdown = useCountdown(rows.length, { sound });
+  const { play, finish } = countdown;
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || moment.state !== 'play' || !rows.length) return;
+    started.current = true;
+    play();
+  }, [moment.state, rows.length, play]);
+  const replay = {
+    ...moment,
+    replay: () => {
+      moment.replay();
+      play();
+    },
+  };
+  const skip = () => {
+    flushSync(() => finish());
+    root.current?.querySelector<HTMLElement>('.kit-replay')?.focus();
+  };
+  const switchKind = (next: ChartKind) => {
+    if (next === kind) return;
+    setKind(next);
+    // The new chart shows finished, its number one dropping in.
+    finish();
+  };
+
+  const headingId = useId();
+  const chartId = useId();
+  const length = rows.length;
+  const pendingFrom = countdown.playing
+    ? countdown.phase === 'count'
+      ? countdown.at
+      : 1
+    : 0;
+  const entries: CountdownEntry[] = rows.map((row) => ({
+    key: row.item.key,
+    rank: row.rank,
+    value: row.item.count,
+    art: picture(row, kind, '220px'),
+    thumb: picture(row, kind, '44px'),
+  }));
+  const leader = rows[0];
+  const status = countdown.playing
+    ? `Counting down your top ${length} ${noun}. The full chart is listed below.`
+    : countdown.reveal > 0 && leader
+      ? `Number one: ${leader.item.name}${kind === 'artists' ? '' : ` by ${leader.item.artist}`}, ${listens(leader.item.count)}.`
+      : '';
+  const progress =
+    countdown.playing && countdown.phase === 'count'
+      ? `${length - countdown.at} of ${length}`
+      : `${length} of ${length}`;
+
   return (
     <div className="top-lists">
-      <section className="portrait-section" aria-labelledby="top-artists">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">THE FACES OF YOUR ARCHIVE</span>
-            <h2 id="top-artists">Top artists</h2>
-          </div>
-        </div>
-        <ol className="artist-mosaic" aria-labelledby="top-artists">
-          {artists.map((artist, index) => {
-            const lead = index === 0;
-            return (
-              <li
-                key={artist.key}
-                className={`artist-tile${lead ? ' artist-tile-lead' : ''}`}
-              >
-                <Frame
-                  className="artist-tile-art"
-                  media={portrait(artist)}
-                  name={artist.name}
-                  identity={artist.key}
-                  width={lead ? '640px' : '320px'}
-                  sizes={lead ? '(max-width: 600px) 100vw, 50vw' : undefined}
-                />
-                <div className="artist-plate">
-                  <span className="artist-rank">
-                    {lead
-                      ? 'No. 01 · Most recorded artist'
-                      : String(rankOf(report.artists, artist)).padStart(2, '0')}
-                  </span>
+      <section
+        ref={root}
+        className="top-countdown"
+        data-moment={moment.state}
+        data-kind={kind}
+        aria-labelledby={headingId}
+      >
+        {length ? (
+          <Countdown
+            entries={entries}
+            state={countdown}
+            head={
+              <Head
+                id={headingId}
+                title={allTime ? 'The all-time countdown' : 'The countdown'}
+                sub={`Your ${length} most-played ${noun} ${period}, counted down to number one.`}
+                kind={kind}
+                nouns={nouns}
+                onKind={switchKind}
+              />
+            }
+            callout={
+              <Callout
+                rows={rows}
+                state={countdown}
+                kind={kind}
+                allTime={allTime}
+                events={report.summary.events}
+              />
+            }
+            controls={
+              <div className="countdown-controls">
+                {countdown.playing ? (
                   <button
-                    className="name-button artist-name"
-                    onClick={() => open('artist', artist)}
+                    type="button"
+                    className="countdown-button"
+                    onClick={skip}
                   >
-                    {artist.name}
+                    Skip to number one
                   </button>
-                  <span className="artist-figures">
-                    {number(artist.count)} events · {share(artist.count)}
-                    {artist.measured_events > 0 &&
-                      ` · ${hours(artist.measured_ms)} h measured`}
-                  </span>
-                  <span className="artist-bar" aria-hidden="true">
-                    <span
-                      style={
-                        {
-                          width: `${(artist.count / leader) * 100}%`,
-                          '--frame-color': identityColor(artist.key),
-                        } as CSSProperties
-                      }
+                ) : (
+                  <MomentReplay
+                    moment={replay}
+                    label="Replay the countdown"
+                    className="countdown-button is-primary"
+                  />
+                )}
+                <button
+                  type="button"
+                  className="countdown-button"
+                  aria-pressed={sound}
+                  onClick={() => {
+                    if (!sound) drum.prime();
+                    setSound(!sound);
+                  }}
+                >
+                  Drum roll: {sound ? 'on' : 'off'}
+                </button>
+                <span className="countdown-progress" aria-hidden="true">
+                  {progress}
+                </span>
+              </div>
+            }
+          />
+        ) : (
+          <div className="countdown-empty">
+            <Head
+              id={headingId}
+              title={allTime ? 'The all-time countdown' : 'The countdown'}
+              sub={
+                kind === 'albums'
+                  ? 'Album names aren’t available in this selection. Your song and artist rankings still include every eligible event.'
+                  : `No ${noun} recorded in this selection.`
+              }
+              kind={kind}
+              nouns={nouns}
+              onKind={switchKind}
+            />
+          </div>
+        )}
+        <p className="sr-only" role="status">
+          {status}
+        </p>
+      </section>
+      {report.weekly.length > 0 && (
+        <WeekTeaser
+          weeks={report.weekly}
+          onOpen={onSection && (() => onSection('weekly'))}
+        />
+      )}
+      {length > 0 && (
+        <section
+          className="countdown-chart"
+          data-kind={kind}
+          aria-labelledby={chartId}
+        >
+          <div className="countdown-chart-head">
+            <h2 id={chartId}>The full chart</h2>
+            <p>
+              Your top {length} {noun} by listens, {period}. Select a row for
+              its details.
+            </p>
+          </div>
+          <ol
+            className="countdown-chart-list"
+            style={{ '--rows': Math.ceil(length / 2) } as CSSProperties}
+          >
+            {rows.map((row) => (
+              <li
+                key={row.item.key}
+                className="countdown-row"
+                data-first={row.rank === 1 ? '' : undefined}
+                data-pending={row.index < pendingFrom ? '' : undefined}
+              >
+                <button
+                  type="button"
+                  className="countdown-row-main"
+                  onClick={() =>
+                    setDetail({ kind: ENTITY[kind], item: row.item })
+                  }
+                >
+                  {/* Words are spaced, so the row is read as words. */}
+                  <span
+                    className="countdown-row-rank"
+                    style={
+                      { '--w': rankWeight(row.rank, length) } as CSSProperties
+                    }
+                  >
+                    <span className="sr-only">Number {row.rank}</span>
+                    <span aria-hidden="true">{row.rank}</span>
+                  </span>{' '}
+                  <span className="countdown-row-sleeve" aria-hidden="true">
+                    <Sleeve
+                      art={picture(row, kind, '56px')}
+                      size="var(--row-sleeve)"
                     />
                   </span>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-        {artists.length > 0 && (
-          <p className="muted artist-mosaic-note">
-            Share is each artist’s events out of all{' '}
-            {number(report.summary.events)} counted events in this selection;
-            the bar compares them with the leader.
-          </p>
-        )}
-        {!artists.length && (
-          <p className="muted">No artist names recorded in this selection.</p>
-        )}
-      </section>
-      <div className="overview-library-grid">
-        <section className="panel overview-songs">
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">THE REPEAT FAVORITES</span>
-              <h2>Top {songLabel}</h2>
-            </div>
-          </div>
-          <ol className="overview-track-list">
-            {report.tracks.slice(0, 5).map((item) => (
-              <li key={item.key}>
-                <span className="track-position">
-                  {String(
-                    1 +
-                      report.tracks.filter((row) => row.count > item.count)
-                        .length,
-                  ).padStart(2, '0')}
-                </span>
-                <Artwork
-                  item={item.catalog}
-                  fallbackImage={item.album_artwork?.image}
-                  name={item.name}
-                  linked={false}
-                />
-                <div>
-                  <button
-                    className="name-button"
-                    onClick={() => open('track', item)}
-                  >
-                    {item.name}
-                  </button>
-                  <small>{item.artist || 'Unknown artist'}</small>
-                </div>
-                <span className="track-count">
-                  {number(item.count)}
-                  <small>events</small>
-                </span>
+                  <span className="countdown-row-text">
+                    <span className="countdown-row-name">{row.item.name}</span>{' '}
+                    <span className="countdown-row-by">
+                      {byline(row, kind)}
+                    </span>
+                  </span>{' '}
+                  <span className="countdown-row-count">
+                    <b>{number(row.item.count)}</b>{' '}
+                    {row.item.count === 1 ? 'listen' : 'listens'}
+                    {row.level && (
+                      <>
+                        {' '}
+                        <span className="countdown-tie">Tied</span>
+                      </>
+                    )}
+                  </span>
+                </button>
               </li>
             ))}
           </ol>
-          {!report.tracks.length && (
-            <p className="muted">No track names recorded in this selection.</p>
-          )}
+          <p className="countdown-chart-note">
+            {kind === 'albums'
+              ? 'Ranked from records that identify an album. '
+              : ''}
+            Listens are the events your Count filter keeps; ties share the
+            higher place. Share is out of all {number(report.summary.events)}{' '}
+            counted events in this selection.
+          </p>
         </section>
-        <section className="panel overview-albums">
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">THE RECORD COLLECTION</span>
-              <h2>Top albums</h2>
-            </div>
-          </div>
-          <div className="sleeve-grid">
-            {report.albums.slice(0, 3).map((item) => (
-              <article className="sleeve-card" key={item.key}>
-                <button
-                  className="sleeve-cover"
-                  aria-label={`View ${item.name}`}
-                  onClick={() => open('album', item)}
-                >
-                  <Artwork
-                    item={item.catalog}
-                    fallbackImage={item.album_artwork?.image}
-                    name={item.name}
-                    linked={false}
-                  />
-                </button>
-                <button
-                  className="name-button"
-                  onClick={() => open('album', item)}
-                >
-                  {item.name}
-                </button>
-                <p>{item.artist}</p>
-                <small>{number(item.count)} events</small>
-              </article>
-            ))}
-          </div>
-          {!report.albums.length && (
-            <p className="album-empty">
-              Album names aren’t available in this selection. Your song and
-              artist rankings still include every eligible event.
-            </p>
-          )}
-          <p className="muted">Ranked from records that identify an album.</p>
-        </section>
-      </div>
+      )}
       {detail && (
         <Suspense fallback={<p role="status">Loading listening details…</p>}>
           <EntityDetails
@@ -199,18 +377,174 @@ export function TopLists({ report }: { report: DashboardReport }) {
   );
 }
 
-/** Competition rank: ties share the better position. */
-function rankOf(rows: Ranking[], item: Ranking) {
-  return 1 + rows.filter((row) => row.count > item.count).length;
+function byline(row: ChartRow, kind: ChartKind) {
+  if (kind !== 'artists') return row.item.artist || 'Unknown artist';
+  return row.item.measured_events > 0
+    ? `${hours(row.item.measured_ms)} h measured`
+    : '';
 }
 
-/** The saved portrait, honouring an owner's override that hides artwork. */
-function portrait(artist: Ranking): StoryMedia {
-  const hidden = artist.catalog?.overrides?.image === null;
-  return {
-    image: hidden ? null : (artist.catalog?.image ?? null),
-    kind: 'artist',
-    name: artist.name,
-    artwork_kind: 'artist',
-  };
+function Head({
+  id,
+  title,
+  sub,
+  kind,
+  nouns,
+  onKind,
+}: {
+  id: string;
+  title: string;
+  sub: string;
+  kind: ChartKind;
+  nouns: Record<ChartKind, { label: string }>;
+  onKind: (kind: ChartKind) => void;
+}) {
+  return (
+    <div className="countdown-head">
+      <div>
+        <h2 id={id}>{title}</h2>
+        <p>{sub}</p>
+      </div>
+      <div
+        className="countdown-kinds"
+        role="group"
+        aria-label="Chart to count down"
+      >
+        {KINDS.map((option) => (
+          <button
+            type="button"
+            key={option}
+            aria-pressed={kind === option}
+            onClick={() => onKind(option)}
+          >
+            {nouns[option].label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Callout({
+  rows,
+  state,
+  kind,
+  allTime,
+  events,
+}: {
+  rows: ChartRow[];
+  state: CountdownState;
+  kind: ChartKind;
+  allTime: boolean;
+  events: number;
+}) {
+  if (state.phase === 'roll')
+    return (
+      <>
+        <p className="countdown-kicker">And at number one…</p>
+        <p className="countdown-name" data-size="l">
+          <span className="countdown-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        </p>
+      </>
+    );
+  const row = rows[state.phase === 'count' ? state.at : 0];
+  if (!row) return null;
+  const kicker =
+    state.phase === 'one'
+      ? `${row.level ? 'Tied at number one' : 'Number one'}${allTime ? ', all time' : ''}`
+      : `${row.level ? 'Tied at number' : 'At number'} ${row.rank}`;
+  const chips: { text: ReactNode; hot?: boolean }[] = [
+    {
+      text: (
+        <>
+          <b>{number(row.item.count)}</b>{' '}
+          {row.item.count === 1 ? 'listen' : 'listens'}
+        </>
+      ),
+    },
+  ];
+  const gap = gapText(row);
+  if (gap) chips.push({ text: gap });
+  if (kind === 'artists' && row.rank === 1 && events > 0)
+    chips.push({
+      text: (
+        <>
+          <b>{((row.item.count / events) * 100).toFixed(1)}%</b> of everything
+          in this selection
+        </>
+      ),
+      hot: true,
+    });
+  if (kind !== 'artists' && row.rank <= 2) {
+    const same = rows.filter((other) => other.artistKey === row.artistKey);
+    if (same.length > 1)
+      chips.push({
+        text: (
+          <>
+            {row.item.artist} has <b>{same.length}</b> of these {rows.length}
+          </>
+        ),
+        hot: true,
+      });
+  }
+  return (
+    <>
+      <p className="countdown-kicker">{kicker}</p>
+      <p className="countdown-name" data-size={nameSize(row.item.name)}>
+        {row.item.name}
+      </p>
+      <p className="countdown-by">{byline(row, kind)}</p>
+      <ul className="countdown-chips">
+        {chips.map((chip, i) => (
+          <li key={i} data-hot={chip.hot ? '' : undefined}>
+            {chip.text}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function WeekTeaser({
+  weeks,
+  onOpen,
+}: {
+  weeks: WeeklyFavorite[];
+  onOpen?: () => void;
+}) {
+  const latest = weeks[0];
+  const run = artistRun(weeks, 0);
+  return (
+    <aside className="week-teaser" aria-labelledby="week-teaser-title">
+      <span className="week-teaser-flag">
+        <Flaps text="1" />
+      </span>
+      <div>
+        <p className="week-teaser-label">Latest week at number one</p>
+        <p className="week-teaser-title" id="week-teaser-title">
+          {latest.title}, {latest.artist}
+        </p>
+        <p className="week-teaser-note">
+          {run > 1 ? (
+            <>
+              {latest.artist} has had your top song <b>{run} weeks in a row</b>.
+            </>
+          ) : (
+            <>
+              <b>{listens(latest.count)}</b> that week.
+            </>
+          )}
+        </p>
+      </div>
+      {onOpen && (
+        <button type="button" className="countdown-button" onClick={onOpen}>
+          See weeks at number one
+        </button>
+      )}
+    </aside>
+  );
 }

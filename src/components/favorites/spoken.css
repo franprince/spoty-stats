@@ -1,6 +1,6 @@
-/* Podcasts & audiobooks: text-first lists. Loaded with the lazy Favorites section. */
-.spoken h3,
-.spoken h4 {
+/* Podcasts & audiobooks: shows and books as a tape rack, then text-first
+   lists. Loaded with the lazy Favorites section. */
+.spoken h3 {
   margin: 0;
 }
 .spoken-period,
@@ -19,7 +19,7 @@
   max-width: 100%;
 }
 .spoken-summary article {
-  border-radius: var(--poster-radius-card, 16px);
+  border-radius: var(--poster-radius-card);
 }
 .spoken-summary article > strong {
   font-size: clamp(24px, 3vw, 34px);
@@ -38,16 +38,28 @@
   gap: 10px;
   min-width: 0;
 }
-.spoken-block > h3 {
+.spoken-block > h3,
+.spoken-block-head h3 {
   font-size: 18px;
   letter-spacing: -0.02em;
+}
+.spoken-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+.spoken-block-head h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .spoken-block > .muted {
   max-width: 700px;
   color: var(--muted);
   line-height: 1.6;
 }
-.spoken-shows,
 .spoken-months,
 .spoken-recent,
 .spoken-episodes ul,
@@ -56,52 +68,66 @@
   padding: 0;
   list-style: none;
 }
-.spoken-shows > li {
+/* The rack: one tape per show, stacked like tapes on a shelf. The left
+   padding leaves room for the expanded tape, which the kit pulls out 8px. */
+.spoken-rack {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 6px 16px;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 8px;
+  list-style: none;
 }
-.spoken-rank {
-  padding-top: 3px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-}
-.spoken-show-copy {
+.spoken-rack > li {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
-.spoken-show-copy h4 {
-  font-size: 15px;
-  line-height: 1.35;
+/* The toggle is the tape itself: no button chrome of its own. */
+html .spoken-rack button.spoken-tape {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: none;
+  color: inherit;
+  text-align: start;
 }
-.spoken-show-copy p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.55;
+html .spoken-rack button.spoken-tape:hover {
+  background: none;
+}
+html .spoken-rack button.spoken-tape:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 .spoken-time {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  font-size: 16px;
+  display: block;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  text-align: right;
   white-space: nowrap;
 }
-.spoken-time small {
+.spoken-chevron {
+  vertical-align: -2px;
+  transition: rotate var(--motion-quick) var(--ease-out);
+}
+.spoken-tape[aria-expanded='true'] .spoken-chevron {
+  rotate: 180deg;
+}
+.spoken-dates {
+  margin: 0;
+  padding-left: 24px;
   color: var(--muted);
   font-size: 13px;
-  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.spoken-expand,
 .spoken-more,
 .spoken-pager button {
   display: inline-flex;
@@ -110,26 +136,15 @@
   min-height: 36px;
   font-size: 13px;
 }
-.spoken-expand {
-  grid-column: 2 / -1;
-  justify-self: start;
-}
-.spoken-expand svg {
-  transition: transform 160ms ease;
-}
-.spoken-expand[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
 .spoken-more {
   justify-self: start;
 }
 .spoken-episodes {
-  grid-column: 1 / -1;
   display: grid;
   gap: 10px;
   min-width: 0;
   padding: 16px;
-  border-radius: var(--poster-radius-card, 16px);
+  border-radius: var(--poster-radius-card);
   background: var(--surface-soft);
 }
 .spoken-episodes .muted {
@@ -212,7 +227,7 @@
   gap: 8px;
   padding: 18px 20px;
   border: 1px dashed var(--line);
-  border-radius: var(--poster-radius-card, 16px);
+  border-radius: var(--poster-radius-card);
 }
 .spoken-rules h3 {
   font-size: 13px;
@@ -230,13 +245,11 @@
   line-height: 1.6;
 }
 @media (max-width: 560px) {
-  .spoken-shows > li {
-    grid-template-columns: auto minmax(0, 1fr);
+  .spoken-dates {
+    padding-left: 0;
   }
-  .spoken-time {
-    grid-column: 2;
-    justify-items: start;
-    text-align: left;
+  .spoken-episodes {
+    padding: 12px;
   }
   .spoken-recent li {
     flex-wrap: wrap;
@@ -253,7 +266,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .spoken-expand svg {
+  .spoken-chevron {
     transition: none;
   }
+}
+:root[data-reduce-motion] .spoken-chevron {
+  transition: none;
 }

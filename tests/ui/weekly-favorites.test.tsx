@@ -1,8 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { WeeklyFavorites } from '../../src/components/WeeklyFavorites';
+import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import {
   favoriteWeekLabel,
   posterLines,
@@ -27,10 +35,49 @@ const week: WeeklyFavorite = {
     in_period: i < 5,
   })),
 };
+
+/** A full week in the selection, by `artist`, with one song per `key`. */
+const at = (
+  start: string,
+  title: string,
+  artist: string,
+  extra: Partial<WeeklyFavorite> = {},
+): WeeklyFavorite => ({
+  week: start,
+  key: title.toLowerCase(),
+  title,
+  artist,
+  artist_key: artist.toLowerCase(),
+  album: null,
+  music: true,
+  count: 9,
+  tied_tracks: 1,
+  daily: Array.from({ length: 7 }, (_, i) => ({
+    date: `${start}+${i}`,
+    count: 1,
+    in_period: true,
+  })),
+  ...extra,
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
+
+/** The words on the flap board, each read from its tiles' characters. */
+const board = (container: HTMLElement) =>
+  [...container.querySelectorAll('.weeks-board .kit-flaps')]
+    .map((word) =>
+      [...word.querySelectorAll('.kit-flap[data-char]')]
+        .map((tile) => tile.getAttribute('data-char'))
+        .join(''),
+    )
+    .join(' ');
+const spoken = (container: HTMLElement) =>
+  container.querySelector('.weeks-flap [aria-live="polite"]');
 
 it('shows accessible daily values, ties and partial weeks and survives missing artwork', () => {
   const { container } = render(
@@ -47,6 +94,10 @@ it('shows accessible daily values, ties and partial weeks and survives missing a
   expect(container.querySelector('image')).toBeNull();
   expect(screen.getByText('15')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Save card/ })).toBeEnabled();
+  // The board says the same in words, ties and partial weeks included.
+  expect(spoken(container)).toHaveTextContent(
+    'Week of Sep 21 – Sep 27, 2026: NO PLAN NOISE by wagamama. The oldest week shown here. Tied with 1 other song. Partial week.',
+  );
 });
 
 it('restores the save button and explains an artwork download failure', async () => {
@@ -75,4 +126,170 @@ it('formats cross-year weeks and fits long Latin and Japanese titles', () => {
   );
   expect(title).toHaveLength(2);
   expect(title[1]).toMatch(/…$/);
+});
+
+it('puts the latest week on the flap board and steps through weeks', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <WeeklyFavorites
+      weeks={[
+        at('2026-09-21', 'Alpha', 'One'),
+        at('2026-09-14', 'Beta', 'Two'),
+        at('2026-09-07', 'Gamma', 'Three'),
+      ]}
+      timezone="UTC"
+    />,
+  );
+  expect(
+    screen.getByRole('heading', { level: 2, name: 'Weeks at number one' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Your most-played song in each Monday to Sunday week, for the latest 3 weeks in this selection.',
+    ),
+  ).toBeInTheDocument();
+  const earlier = screen.getByRole('button', { name: 'Earlier week' });
+  const later = screen.getByRole('button', { name: 'Later week' });
+  const pressed = () => screen.getByRole('button', { pressed: true });
+  expect(board(container)).toBe('Alpha');
+  expect(spoken(container)).toHaveTextContent(
+    'Week of Sep 21 – Sep 27, 2026: Alpha by One. Took the top spot from Two.',
+  );
+  expect(screen.getByText('Latest week')).toBeInTheDocument();
+  expect(pressed()).toHaveTextContent(/Alpha.*Latest/);
+  expect(later).toBeDisabled();
+  expect(earlier).toBeEnabled();
+  expect(screen.getByRole('img', { name: /Alpha by One/ })).toBeInTheDocument();
+
+  await user.click(earlier);
+  expect(board(container)).toBe('Beta');
+  expect(spoken(container)).toHaveTextContent(
+    'Week of Sep 14 – Sep 20, 2026: Beta by Two. Took the top spot from Three.',
+  );
+  expect(screen.getByText('1 week before the latest')).toBeInTheDocument();
+  expect(pressed()).toHaveTextContent('Beta');
+  expect(screen.getByRole('img', { name: /Beta by Two/ })).toBeInTheDocument();
+  expect(later).toBeEnabled();
+
+  await user.click(earlier);
+  expect(spoken(container)).toHaveTextContent(
+    'Week of Sep 7 – Sep 13, 2026: Gamma by Three. The oldest week shown here.',
+  );
+  expect(screen.getByText('2 weeks before the latest')).toBeInTheDocument();
+  expect(earlier).toBeDisabled();
+
+  await user.click(later);
+  expect(pressed()).toHaveTextContent('Beta');
+  // A tile in the run picks its week too.
+  await user.click(
+    screen.getByRole('button', { name: /Alpha/, pressed: false }),
+  );
+  expect(pressed()).toHaveTextContent('Alpha');
+  expect(spoken(container)).toHaveTextContent(/^Week of Sep 21 – Sep 27, 2026/);
+});
+
+it('flips the board again for each week picked', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const { container } = render(
+    <WeeklyFavorites
+      weeks={[
+        at('2026-09-21', 'Alpha', 'One'),
+        at('2026-09-14', 'Beta', 'Two'),
+      ]}
+      timezone="UTC"
+    />,
+  );
+  const root = container.querySelector('.weeks-flap')!;
+  expect(root).toHaveAttribute('data-moment', 'play');
+  act(() => vi.advanceTimersByTime(MOMENT_MS));
+  expect(root).toHaveAttribute('data-moment', 'still');
+  await user.click(screen.getByRole('button', { name: 'Earlier week' }));
+  expect(root).toHaveAttribute('data-moment', 'play');
+  // Only the board is the moment: the poster card sits outside it.
+  expect(root.querySelector('svg[role="img"]')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();
+});
+
+it('counts runs only across consecutive weeks', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <WeeklyFavorites
+      weeks={[
+        at('2026-09-21', 'One', 'Same'),
+        at('2026-09-14', 'Two', 'Same'),
+        // No records in the week of Sep 7: the run starts again after it.
+        at('2026-08-31', 'Three', 'Same'),
+        at('2026-08-24', 'Four', 'Other'),
+      ]}
+      timezone="UTC"
+    />,
+  );
+  expect(screen.getByText('Same, 2 weeks in a row')).toBeInTheDocument();
+  expect(screen.queryByText(/3 weeks in a row/)).not.toBeInTheDocument();
+  expect(spoken(container)).toHaveTextContent(
+    'One by Same. Same’s 2nd week in a row.',
+  );
+  await user.click(screen.getByRole('button', { name: 'Earlier week' }));
+  // The week before Sep 14 had no records, so nobody handed it over.
+  expect(spoken(container)).toHaveTextContent(
+    'Two by Same. No recorded events the week before.',
+  );
+  await user.click(screen.getByRole('button', { name: 'Earlier week' }));
+  expect(spoken(container)).toHaveTextContent(
+    'Three by Same. Took the top spot from Other.',
+  );
+  expect(
+    screen.getByText('No song held the top spot twice in these 4 weeks.'),
+  ).toBeInTheDocument();
+});
+
+it('caps long flap titles at 40 characters', async () => {
+  const user = userEvent.setup();
+  const long = 'A favorite song with a very long title and many more words';
+  const japanese =
+    '夜明けの音楽をいつまでも聴いていたい夜明けの音楽をいつまでも聴いていたい夜明けの音楽';
+  const { container } = render(
+    <WeeklyFavorites
+      weeks={[
+        at('2026-09-21', long, 'One'),
+        at('2026-09-14', japanese, 'Two'),
+        at('2026-09-07', 'Short   and spaced ', 'Three'),
+      ]}
+      timezone="UTC"
+    />,
+  );
+  expect(board(container)).toBe('A favorite song with a very long title a…');
+  // The full title is still read out.
+  expect(spoken(container)).toHaveTextContent(`${long} by One.`);
+  await user.click(screen.getByRole('button', { name: 'Earlier week' }));
+  expect(board(container)).toBe(
+    `${Array.from(japanese).slice(0, 40).join('')}…`,
+  );
+  await user.click(screen.getByRole('button', { name: 'Earlier week' }));
+  expect(board(container)).toBe('Short and spaced');
+});
+
+it('tallies weeks by artist', () => {
+  render(
+    <WeeklyFavorites
+      weeks={[
+        at('2026-09-21', 'Again', 'Often'),
+        at('2026-09-14', 'Between', 'Often'),
+        at('2026-09-07', 'Once', 'Rarely'),
+        at('2026-08-31', 'Again', 'Often'),
+      ]}
+      timezone="UTC"
+    />,
+  );
+  const tallies = within(
+    screen.getByRole('list', { name: 'Weeks at the top, by artist' }),
+  ).getAllByRole('listitem');
+  expect(tallies).toHaveLength(2);
+  expect(tallies[0]).toHaveTextContent('Often3 of 4 weeks');
+  expect(tallies[1]).toHaveTextContent('Rarely1 of 4 weeks');
+  expect(screen.getByText('Again, 2 weeks')).toBeInTheDocument();
+  expect(
+    screen.getByText('Often, weeks of Aug 31 and Sep 21, never two in a row.'),
+  ).toBeInTheDocument();
 });

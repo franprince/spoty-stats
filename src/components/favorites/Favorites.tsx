@@ -45,7 +45,7 @@ export function Favorites({
         onSelect={onSection}
       />
       {/* Top lists render immediately; only the lazy sections wait. */}
-      {section === 'top' && <TopLists report={report} />}
+      {section === 'top' && <TopLists report={report} onSection={onSection} />}
       <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
         {section === 'top' && (
           <Rankings

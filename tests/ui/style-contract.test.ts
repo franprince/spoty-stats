@@ -148,6 +148,10 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-flap-hinge: rgb(0 0 0 / 60%);',
     '--object-sheen: rgb(255 255 255 / 13%);',
     '--object-sheen-soft: rgb(255 255 255 / 9%);',
+    '--object-shell: #26232b;',
+    '--object-platter: #19171b;',
+    '--object-metal: #c9c3ba;',
+    '--object-shadow: rgb(0 0 0 / 55%);',
     '--tier-bronze: #9a5a2a;',
     '--tier-silver: #66707c;',
     '--tier-gold: #8a6a00;',
@@ -166,6 +170,10 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-vinyl:',
     '--object-sheen:',
     '--object-flap-hinge:',
+    '--object-shell:',
+    '--object-platter:',
+    '--object-metal:',
+    '--object-shadow:',
   ])
     expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
   expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
@@ -239,6 +247,7 @@ const PREFIX: Record<string, string> = {
   flaps: 'kit-flap',
   odometer: 'kit-odo',
   'tier-pill': 'kit-pill',
+  turntable: 'kit-tt',
   vinyl: 'kit-vinyl',
   waveform: 'kit-wave',
 };

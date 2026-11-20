@@ -175,6 +175,32 @@ it('Vinyl carries its label, tier, progress and spin', () => {
   expect(plain.style.getPropertyValue('--vinyl-size')).toBe('100%');
 });
 
+it('Vinyl turns its face, label and all, at its own speed', () => {
+  const { container } = render(
+    <Vinyl label="L" spin turn="1800ms" face={<svg data-testid="face" />} />,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  expect(root.style.getPropertyValue('--vinyl-turn')).toBe('1800ms');
+  const face = root.querySelector('.kit-vinyl-disc > .kit-vinyl-face')!;
+  expect(face.querySelector('[data-testid="face"]')).not.toBeNull();
+  expect(face.querySelector('.kit-vinyl-label')).toHaveTextContent('L');
+  const css = readFileSync('src/components/motion/vinyl.css', 'utf8');
+  expect(css).toMatch(/\.kit-vinyl \{[^}]*--vinyl-turn: 12s;/);
+  expect(css).toMatch(
+    /\.kit-vinyl\[data-spin\] \.kit-vinyl-face \{\s*animation: kit-vinyl-spin var\(--vinyl-turn\) linear infinite;/,
+  );
+  expect(css).not.toMatch(/\[data-spin\] \.kit-vinyl-label/);
+  // The label stays above the sheen while it turns: the z-index is on the turning layer.
+  expect(css).toMatch(/\.kit-vinyl-face \{[^}]*z-index: 1;/);
+  expect(css).not.toMatch(/\.kit-vinyl-label \{[^}]*z-index/);
+  const { container: still } = render(<Vinyl label="L" />);
+  expect(
+    (still.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--vinyl-turn',
+    ),
+  ).toBe('');
+});
+
 it('Vinyl holds room for a band without drawing one', () => {
   const { container } = render(<Vinyl label="L" band />);
   const root = container.firstElementChild as HTMLElement;

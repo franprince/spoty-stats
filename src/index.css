@@ -19,6 +19,10 @@
   --object-flap-hinge: rgb(0 0 0 / 60%);
   --object-sheen: rgb(255 255 255 / 13%);
   --object-sheen-soft: rgb(255 255 255 / 9%);
+  --object-shell: #26232b;
+  --object-platter: #19171b;
+  --object-metal: #c9c3ba;
+  --object-shadow: rgb(0 0 0 / 55%);
   --tier-bronze: #9a5a2a;
   --tier-silver: #66707c;
   --tier-gold: #8a6a00;

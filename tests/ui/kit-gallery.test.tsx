@@ -6,7 +6,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { KitGallery } from '../../src/dev/kit-gallery/KitGallery';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 
-const KIT = ['Odometer', 'Flaps', 'Equalizer', 'Vinyl', 'TierPill', 'Waveform'];
+const KIT = [
+  'Odometer',
+  'Flaps',
+  'Equalizer',
+  'Vinyl',
+  'TierPill',
+  'Waveform',
+  'Turntable',
+];
 
 afterEach(() => {
   cleanup();

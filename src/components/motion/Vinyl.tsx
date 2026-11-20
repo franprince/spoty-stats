@@ -7,10 +7,12 @@ import './vinyl.css';
  * A vinyl record with a round picture label. A tier rings it in that tier's
  * colour, `progress` (0 to 1) draws an outer band of the way to the next
  * mark, and `band` leaves room for that band without drawing one, so a row of
- * records with and without progress lines up. `spin` turns the label while
- * the record is in view. The tier is the record's own (`data-tier`), never
- * one inherited from around it. Every element is a span, so a record can sit
- * inside a button; the caller decides whether it is read.
+ * records with and without progress lines up. `spin` turns the record's
+ * face (the label, and `face`, drawn on the record under it) while the record
+ * is in view, one turn per `turn`; the sheen and the tier's ring stay put.
+ * The tier is the record's own (`data-tier`), never one inherited from around
+ * it. Every element is a span (`face` may add an `aria-hidden` svg), so a
+ * record can sit inside a button; the caller decides whether it is read.
  */
 export function Vinyl({
   label,
@@ -19,6 +21,8 @@ export function Vinyl({
   progress,
   band = false,
   spin = false,
+  face,
+  turn,
   className = '',
 }: {
   label: ReactNode;
@@ -29,11 +33,16 @@ export function Vinyl({
   /** Reserve the progress band's room even without `progress`. */
   band?: boolean;
   spin?: boolean;
+  /** Drawn on the record, under the label, and turns with it. */
+  face?: ReactNode;
+  /** One turn's duration while spinning, such as '1800ms'; 12s by default. */
+  turn?: string;
   className?: string;
 }) {
   const inView = useInView<HTMLSpanElement>();
   const style = {
     '--vinyl-size': size,
+    ...(turn && { '--vinyl-turn': turn }),
     ...(tier && { '--vinyl-tier': `var(--tier-${tier})` }),
     ...(progress !== undefined && {
       '--progress': Math.min(Math.max(progress, 0), 1),
@@ -49,7 +58,10 @@ export function Vinyl({
       style={style}
     >
       <span className="kit-vinyl-disc">
-        <span className="kit-vinyl-label">{label}</span>
+        <span className="kit-vinyl-face">
+          {face}
+          <span className="kit-vinyl-label">{label}</span>
+        </span>
       </span>
       <span className="kit-vinyl-sheen" />
       {progress !== undefined && <span className="kit-vinyl-progress" />}

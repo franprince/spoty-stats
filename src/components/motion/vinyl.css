@@ -1,12 +1,14 @@
 /* A vinyl record: grooves in the object colours (the same in both themes), a
    round picture label at the centre, and a sheen that stays put while the
-   label turns. A tier rings the disc in its colour; progress adds an outer
-   band. The record is as wide as --vinyl-size and always round. */
+   face (the label and anything drawn on the record) turns. A tier rings the
+   disc in its colour; progress adds an outer band. The record is as wide as --vinyl-size and always round. */
 .kit-vinyl {
   /* The record's own colours: its tier (set on it from data-tier) or, for
      the band, the accent. Nothing is read from around it. */
   --vinyl-band: var(--accent);
   --vinyl-inset: 0px;
+  /* One turn while spinning; a caller sets its own, such as 33⅓ rpm. */
+  --vinyl-turn: 12s;
   position: relative;
   display: block;
   width: var(--vinyl-size);
@@ -44,11 +46,19 @@
     inset 0 0 0 4px var(--vinyl-tier),
     0 10px 30px -12px var(--vinyl-tier);
 }
+/* What turns: the label and anything drawn on the record. It sits above the
+   sheen; a turning face is its own stacking context, so the z-index is here
+   rather than on the label, where it would be trapped inside the face. */
+.kit-vinyl-face {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 50%;
+}
 /* The label is about half the disc; whatever it holds fills it. */
 .kit-vinyl-label {
   position: absolute;
   inset: 26%;
-  z-index: 1;
   overflow: hidden;
   border-radius: 50%;
 }
@@ -84,8 +94,8 @@
     black calc(100% - 4px)
   );
 }
-.kit-vinyl[data-spin] .kit-vinyl-label {
-  animation: kit-vinyl-spin 12s linear infinite;
+.kit-vinyl[data-spin] .kit-vinyl-face {
+  animation: kit-vinyl-spin var(--vinyl-turn) linear infinite;
 }
 
 @keyframes kit-vinyl-spin {
@@ -94,10 +104,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .kit-vinyl[data-spin] .kit-vinyl-label {
+  .kit-vinyl[data-spin] .kit-vinyl-face {
     animation: none;
   }
 }
-:root[data-reduce-motion] .kit-vinyl[data-spin] .kit-vinyl-label {
+:root[data-reduce-motion] .kit-vinyl[data-spin] .kit-vinyl-face {
   animation: none;
 }

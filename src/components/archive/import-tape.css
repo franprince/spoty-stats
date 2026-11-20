@@ -1,2 +1,146 @@
 /* Your data › Import: the import deck (a TapeDeck that fast-forwards while a
    file records) beside its words, and the rack of job tapes. */
+.import-tape {
+  --import-ink: var(--object-flap-ink);
+  --import-muted: color-mix(
+    in srgb,
+    var(--object-flap-ink) 62%,
+    var(--object-shell)
+  );
+  display: grid;
+  gap: 20px 32px;
+  align-items: start;
+  margin: 23px 0;
+}
+.import-deck {
+  min-width: 0;
+  max-width: 480px;
+}
+.import-words {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.import-words > p,
+.import-words .actions {
+  margin: 0;
+}
+/* The deck beside its words once both fit. */
+@media (min-width: 900px) {
+  .import-tape {
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  }
+}
+
+/* The plate, on the deck's dark shell in both themes. */
+.import-plate-name {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+/* A long file name wraps on the plate, so the counter keeps its place
+   beside it (the deck is a size container). */
+.import-plate-name,
+.import-plate-model {
+  max-width: 55cqw;
+}
+.import-plate-model {
+  color: var(--import-muted);
+  font-size: 13px;
+}
+
+/* The transport key: the accent key under the cassette, pressed in when
+   used, as 02's "Rewind from today". */
+.import-tape .import-deck .import-key {
+  display: inline-flex;
+  flex: 1 1 100%;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: linear-gradient(
+    color-mix(in srgb, var(--accent) 82%, var(--object-paper)),
+    var(--accent)
+  );
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow:
+    0 5px 0 color-mix(in srgb, var(--accent) 50%, var(--object-vinyl)),
+    inset 0 1px 0 color-mix(in srgb, var(--object-paper) 30%, transparent);
+  transition:
+    translate var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out);
+}
+.import-tape .import-deck .import-key:hover:not(:disabled) {
+  background: var(--accent);
+}
+.import-tape .import-deck .import-key:active:not(:disabled) {
+  translate: 0 4px;
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--accent) 50%, var(--object-vinyl)),
+    inset 0 1px 0 color-mix(in srgb, var(--object-paper) 20%, transparent);
+}
+.import-tape .import-deck .import-key:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The rack: one tape per job, newest last, as the server lists them. */
+.import-rack {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.import-rack .kit-spine {
+  width: 100%;
+}
+.import-line {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.import-rack .import-line.error {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--error-ink);
+}
+.import-rack button {
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-tape .import-deck .import-key {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .import-tape .import-deck .import-key {
+  transition: none;
+}
+
+/* The file on the label: a note on the paper, in the label's ink. */
+.import-file {
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--object-paper-ink) 70%, var(--object-paper));
+}
+.import-file svg {
+  width: 52%;
+  height: 52%;
+}
+/* Each job's words take their own line under its tape's title. */
+.import-rack .kit-spine-body {
+  flex-basis: 100%;
+}

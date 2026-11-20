@@ -23,17 +23,18 @@ export function ArchiveImportPanel({
         Music Stats archive backup. Extended and standard exports are supported.
         Reimporting files is safe.
       </p>
-      <ImportControls />
-      <div className="actions">
-        <a className="button" href="/api/export" download>
-          <Download size={18} /> Download archive backup
-        </a>
-      </div>
-      <p className="muted">
-        Choose files named Streaming_History_Audio… or StreamingHistory_music… /
-        podcast…. Account, payment and playlist files are unnecessary. Imports
-        stay on this server.
-      </p>
+      <ImportControls>
+        <p className="muted">
+          Choose files named Streaming_History_Audio… or StreamingHistory_music…
+          / podcast…. Account, payment and playlist files are unnecessary.
+          Imports stay on this server.
+        </p>
+        <div className="actions">
+          <a className="button" href="/api/export" download>
+            <Download size={18} /> Download archive backup
+          </a>
+        </div>
+      </ImportControls>
       {busy && <p role="status">{busy}</p>}
       {error && (
         <p className="error" role="alert">

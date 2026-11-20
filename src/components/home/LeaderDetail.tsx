@@ -11,7 +11,7 @@ import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind, Ranking } from '../../shared/types';
 import { hours, number } from '../../api';
-import { selectionPhrase } from '../filters/selection-label';
+import { isAllHistory, selectionPhrase } from '../filters/selection-label';
 import { albumCertification, pillText } from '../motion/certification';
 import { Equalizer } from '../motion/Equalizer';
 import { identityColor } from '../motion/identityColor';
@@ -60,17 +60,21 @@ const cardColumns = (count: number) =>
   }) as CSSProperties;
 /**
  * An album of the selection as a record: ringed in its certification tier
- * once it passes 1,000 counted listens, with a band of the way to the next
- * mark. A month's albums are plain records: months are not certified.
+ * once it passes 1,000 counted listens. Over the whole history it also shows
+ * the way to the next mark, as a band and a line; a period keeps only what
+ * it certified, since the next mark stays hidden outside All history. A
+ * month's albums are plain records: months are not certified.
  */
-const certified = (events: number, selection: boolean) => {
-  if (!selection) return { cert: null, props: {} };
+const certified = (events: number, selection: boolean, ahead: boolean) => {
+  if (!selection) return { cert: null, next: null, props: {} };
   const cert = albumCertification(events);
+  const next = ahead ? cert.next : null;
   return {
     cert,
+    next,
     props: {
       ...(cert.tier && { tier: cert.tier }),
-      ...(cert.next !== null && { progress: cert.progress }),
+      ...(next !== null && { progress: cert.progress }),
     },
   };
 };
@@ -146,7 +150,7 @@ export function LeaderDetail({
     item.image ?? media['album:' + item.key]?.image;
   const albums = counts.albums.map((item) => ({
     item,
-    ...certified(item.events, !oneMonth),
+    ...certified(item.events, !oneMonth, isAllHistory(query)),
   }));
   // Once any record in the row has a band, every disc leaves room for one,
   // so the discs line up.
@@ -299,7 +303,7 @@ export function LeaderDetail({
             aria-label="Top albums"
             style={cardColumns(counts.albums.length)}
           >
-            {albums.map(({ item, cert, props }, index) => (
+            {albums.map(({ item, cert, next, props }, index) => (
               <li key={item.key} className="home-card home-cover">
                 <Vinyl
                   className="home-card-art"
@@ -329,7 +333,7 @@ export function LeaderDetail({
                     {item.name}
                   </button>
                   <small className="home-card-sub">{item.artist}</small>
-                  {cert && (
+                  {cert && (cert.mark !== null || next !== null) && (
                     <span className="home-cert-line">
                       {cert.tier && cert.mark !== null && (
                         <TierPill
@@ -342,10 +346,16 @@ export function LeaderDetail({
                           spoken={`Certified at ${number(cert.mark)} counted listens`}
                         />
                       )}
-                      {cert.next !== null && (
+                      {next !== null && (
                         <small className="home-cert-next">
-                          {number(cert.next - item.events)} to{' '}
-                          {pillText({ kind: 'artist', threshold: cert.next })}
+                          <span aria-hidden="true">
+                            {number(next - item.events)} more to{' '}
+                            {pillText({ kind: 'artist', threshold: next })}
+                          </span>
+                          <span className="sr-only">
+                            {number(next - item.events)} more to {number(next)}{' '}
+                            counted listens
+                          </span>
                         </small>
                       )}
                     </span>

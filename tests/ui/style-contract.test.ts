@@ -142,6 +142,12 @@ it('keeps the kit free of page modules, and Home off Moments', () => {
     );
 });
 
+it("draws Home's empty hero frame on the soft surface", () => {
+  expect(read('src/components/home/home.css')).toMatch(
+    /\.home-hero-blank \{\s*background: var\(--surface-soft\);\s*\}/,
+  );
+});
+
 it('keeps the pill look and record internals in the kit', () => {
   const pages =
     read('src/components/moments/moments.css') +

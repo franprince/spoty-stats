@@ -242,49 +242,75 @@ it('puts the leader on the deck with Up next behind it', async () => {
   expect(beta.querySelectorAll('.kit-eq .is-lit')).toHaveLength(9);
 });
 
+const album = (key: string, name: string, events: number) => ({
+  key,
+  name,
+  artist: 'ALPHA',
+  image: null,
+  events,
+  measured_ms: 0,
+});
+/** A timeline whose selection has albums at and between the marks. */
+const certifiedTimeline: HomeTimeline = {
+  ...timeline,
+  summary: summary({
+    albums: [
+      album('gold', 'Gold LP', 12000),
+      album('silver', 'Silver LP', 5000),
+      album('bronze', 'Bronze LP', 2748),
+      album('demo', 'Demo', 400),
+    ],
+  }),
+  months: timeline.months.map((m) =>
+    m.month === '2025-02'
+      ? { ...m, albums: [album('feb', 'Cold LP', 1200)] }
+      : m,
+  ),
+};
+/** Each album's tier, pill and next mark (as shown, and as read). */
+const certifications = (view: HTMLElement) =>
+  [
+    ...within(view)
+      .getByRole('list', { name: 'Top albums' })
+      .querySelectorAll('li'),
+  ].map((li) => ({
+    tier: li.querySelector('.kit-vinyl')!.getAttribute('data-tier'),
+    pill: li.querySelector('.home-cert [aria-hidden]')?.textContent ?? null,
+    next:
+      li.querySelector('.home-cert-next [aria-hidden]')?.textContent ?? null,
+    spoken: li.querySelector('.home-cert-next .sr-only')?.textContent ?? null,
+  }));
+
 it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async () => {
   const user = userEvent.setup();
-  const album = (key: string, name: string, events: number) => ({
-    key,
-    name,
-    artist: 'ALPHA',
-    image: null,
-    events,
-    measured_ms: 0,
-  });
-  mount(vi.fn(), {
-    ...timeline,
-    summary: summary({
-      albums: [
-        album('gold', 'Gold LP', 12000),
-        album('silver', 'Silver LP', 5000),
-        album('bronze', 'Bronze LP', 2500),
-        album('demo', 'Demo', 400),
-      ],
-    }),
-    months: timeline.months.map((m) =>
-      m.month === '2025-02'
-        ? { ...m, albums: [album('feb', 'Cold LP', 1200)] }
-        : m,
-    ),
-  });
+  mount(vi.fn(), certifiedTimeline);
   const view = await screen.findByRole('region', { name: 'All history' });
   const items = [
     ...within(view)
       .getByRole('list', { name: 'Top albums' })
       .querySelectorAll('li'),
   ];
-  expect(
-    items.map((li) => ({
-      tier: li.querySelector('.kit-vinyl')!.getAttribute('data-tier'),
-      pill: li.querySelector('.home-cert [aria-hidden]')?.textContent ?? null,
-      next: li.querySelector('.home-cert-next')?.textContent ?? null,
-    })),
-  ).toEqual([
-    { tier: 'gold', pill: '10K', next: null },
-    { tier: 'silver', pill: '5K', next: '5,000 to 10K' },
-    { tier: 'bronze', pill: '1K', next: '2,500 to 5K' },
-    { tier: null, pill: null, next: '600 to 1K' },
+  // The next mark reads as what is left, never as a range.
+  expect(certifications(view)).toEqual([
+    { tier: 'gold', pill: '10K', next: null, spoken: null },
+    {
+      tier: 'silver',
+      pill: '5K',
+      next: '5,000 more to 10K',
+      spoken: '5,000 more to 10,000 counted listens',
+    },
+    {
+      tier: 'bronze',
+      pill: '1K',
+      next: '2,252 more to 5K',
+      spoken: '2,252 more to 5,000 counted listens',
+    },
+    {
+      tier: null,
+      pill: null,
+      next: '600 more to 1K',
+      spoken: '600 more to 1,000 counted listens',
+    },
   ]);
   expect(items[3].querySelector('.home-cert')).toBeNull();
   expect(
@@ -317,6 +343,29 @@ it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async 
     ),
   ).toBeNull();
   expect(within(february).queryByText(/An album is certified/)).toBeNull();
+});
+
+it('outside All history, albums keep their tier but show no next mark', async () => {
+  mount(vi.fn(), certifiedTimeline, 'range=12m&timezone=UTC');
+  const view = await screen.findByRole('region', { name: 'Last 12 months' });
+  // Certified within the period: ring and pill stay; no line, no band.
+  expect(certifications(view)).toEqual([
+    { tier: 'gold', pill: '10K', next: null, spoken: null },
+    { tier: 'silver', pill: '5K', next: null, spoken: null },
+    { tier: 'bronze', pill: '1K', next: null, spoken: null },
+    { tier: null, pill: null, next: null, spoken: null },
+  ]);
+  expect(
+    view.querySelector('.home-cert-next, .kit-vinyl-progress, [data-band]'),
+  ).toBeNull();
+  // An album with nothing to show holds no empty line.
+  const demo = within(view)
+    .getByRole('button', { name: 'Demo' })
+    .closest('li')!;
+  expect(demo.querySelector('.home-cert-line')).toBeNull();
+  expect(
+    within(view).getByText(/An album is certified at 1,000/),
+  ).toBeInTheDocument();
 });
 
 it('selecting a month opens it and Back returns to the summary', async () => {

@@ -174,6 +174,12 @@ describe('milestone badges', () => {
       next: 10000,
       progress: 0,
     });
+    expect(albumCertification(10000)).toEqual({
+      tier: 'gold',
+      mark: 10000,
+      next: null,
+      progress: 1,
+    });
     expect(albumCertification(12000)).toEqual({
       tier: 'gold',
       mark: 10000,

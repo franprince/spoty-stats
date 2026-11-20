@@ -101,6 +101,45 @@ it('Flaps are decorative tiles, one per character', () => {
   expect(container.textContent).toBe('');
 });
 
+it('Flaps re-flip on enter whenever the text changes, keyed on it', () => {
+  const { container, rerender } = render(<Flaps text="12" enter />);
+  const first = container.firstElementChild!;
+  expect(first).toHaveAttribute('data-enter');
+  rerender(<Flaps text="12" enter />);
+  // The same text keeps its tiles; a new one is a new row, flipped in anew.
+  expect(container.firstElementChild).toBe(first);
+  rerender(<Flaps text="13" enter />);
+  const second = container.firstElementChild!;
+  expect(second).not.toBe(first);
+  expect(second).toHaveAttribute('data-enter');
+  expect(
+    [...second.querySelectorAll('.kit-flap')].map((flap) =>
+      flap.getAttribute('data-char'),
+    ),
+  ).toEqual(['1', '3']);
+  // Without enter, tiles stay put: they flip only under the page's moment.
+  const { container: still, rerender: again } = render(<Flaps text="12" />);
+  const tiles = still.querySelector('.kit-flaps')!;
+  expect(tiles).not.toHaveAttribute('data-enter');
+  again(<Flaps text="13" />);
+  expect(still.querySelector('.kit-flaps')).toBe(tiles);
+
+  const css = readFileSync('src/components/motion/flaps.css', 'utf8').replace(
+    /\s+/g,
+    ' ',
+  );
+  expect(css).toContain(
+    "[data-moment='play'] .kit-flap::before, .kit-flaps[data-enter] .kit-flap::before { animation: kit-flap-flip calc(2 * var(--motion-base)) var(--ease-spring) both;",
+  );
+  // A flip that answers the user starts at once.
+  expect(css).toContain(
+    '.kit-flaps[data-enter] .kit-flap::before { animation-delay: min(var(--i) * 120ms, 800ms); }',
+  );
+  expect(css).toMatch(
+    /@media \(prefers-reduced-motion: reduce\) \{[^@]*\.kit-flaps\[data-enter\] \.kit-flap::before \{ animation: none; \}/,
+  );
+});
+
 it('Equalizer lights to a share and ends on a head bar', () => {
   const { container } = render(<Equalizer share={0.34} />);
   const root = container.firstElementChild!;
@@ -159,6 +198,38 @@ it('Equalizer sizes bars by values', () => {
   expect(container.querySelectorAll('.kit-eq > .is-lit')).toHaveLength(3);
   expect(container.querySelector('.is-head')).toBeNull();
   expect(vars(bars, '--h')).toEqual(['4', '50', '100']);
+});
+
+it('Equalizer lights only the first bars of values when told how many', () => {
+  const lit = (node: Element) =>
+    [...node.querySelectorAll('.kit-eq > span')].map((bar) => bar.className);
+  const { container } = render(<Equalizer values={[3, 9, 4, 12, 7]} lit={3} />);
+  expect(lit(container)).toEqual([
+    'is-lit',
+    'is-lit',
+    'is-lit is-head',
+    '',
+    '',
+  ]);
+  // Every bar keeps its height, lit or not.
+  expect(vars(container.querySelectorAll('.kit-eq > span'), '--h')).toEqual([
+    '25',
+    '75',
+    '33',
+    '100',
+    '58',
+  ]);
+  const { container: all } = render(<Equalizer values={[1, 2]} lit={2} />);
+  expect(lit(all)).toEqual(['is-lit', 'is-lit is-head']);
+  const { container: none } = render(<Equalizer values={[1, 2]} lit={0} />);
+  expect(lit(none)).toEqual(['', '']);
+  // Clamped and rounded; omitted, every bar is lit with no head, as before.
+  const { container: over } = render(<Equalizer values={[1, 2]} lit={9.4} />);
+  expect(lit(over)).toEqual(['is-lit', 'is-lit is-head']);
+  const { container: odd } = render(<Equalizer values={[1, 2]} lit={NaN} />);
+  expect(lit(odd)).toEqual(['', '']);
+  const { container: today } = render(<Equalizer values={[1, 2]} />);
+  expect(lit(today)).toEqual(['is-lit', 'is-lit']);
 });
 
 it('Vinyl carries its label, tier, progress and spin', () => {

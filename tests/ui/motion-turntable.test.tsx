@@ -136,12 +136,14 @@ it('Turntable drops the record, then swings the arm on, within MOMENT_MS', () =>
     'src/components/motion/turntable.css',
     'utf8',
   ).replace(/\s+/g, ' ');
-  // 640ms drop; the arm runs 560ms after it: 1200ms in all.
+  // 640ms drop; the arm runs 560ms after it: 1200ms in all. Neither holds its
+  // end (backwards, not both), so after an enter the arm's rotate transition
+  // still glides it to each new progress.
   expect(css).toContain(
-    "[data-moment='play'] .kit-tt-record, .kit-tt[data-enter] .kit-tt-record { animation: kit-tt-drop calc(2 * var(--motion-base)) var(--ease-out) both; }",
+    "[data-moment='play'] .kit-tt-record, .kit-tt[data-enter] .kit-tt-record { animation: kit-tt-drop calc(2 * var(--motion-base)) var(--ease-out) backwards; }",
   );
   expect(css).toContain(
-    "[data-moment='play'] .kit-tt[data-playing] .kit-tt-arm, .kit-tt[data-enter][data-playing] .kit-tt-arm { animation: kit-tt-arm calc(var(--motion-moment) - 2 * var(--motion-base)) var(--ease-spring) calc(2 * var(--motion-base)) both; }",
+    "[data-moment='play'] .kit-tt[data-playing] .kit-tt-arm, .kit-tt[data-enter][data-playing] .kit-tt-arm { animation: kit-tt-arm calc(var(--motion-moment) - 2 * var(--motion-base)) var(--ease-spring) calc(2 * var(--motion-base)) backwards; }",
   );
   expect(css).toMatch(
     /\.kit-tt-arm \{[^}]*transition: rotate var\(--motion-base\) var\(--ease-out\);/,

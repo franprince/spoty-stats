@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, number } from '../api';
+import { api } from '../api';
 import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import { Artwork, SpotifyLink } from './Artwork';
+import { sentence } from './explore/format';
 
 export function ArtistOptions({
   config,
@@ -154,8 +155,10 @@ export function ArtistOptions({
         </label>
         <h4>
           Selected entries ·{' '}
-          {number(members.reduce((sum, member) => sum + member.count, 0))}{' '}
-          events
+          {sentence(
+            members.reduce((sum, member) => sum + member.count, 0),
+            'event',
+          )}
         </h4>
         <p className="muted">
           Counts cover all recorded music, before date and duration filters.
@@ -165,7 +168,7 @@ export function ArtistOptions({
           {members.map((member) => (
             <li key={member.key}>
               <span>
-                {member.name} · {number(member.count)} events
+                {member.name} · {sentence(member.count, 'event')}
               </span>
               {!config.members.some((m) => m.key === member.key) && (
                 <button
@@ -197,7 +200,7 @@ export function ArtistOptions({
             .map((entry) => (
               <li key={entry.key}>
                 <span>
-                  {entry.name} · {number(entry.count)} events
+                  {entry.name} · {sentence(entry.count, 'event')}
                 </span>
                 <button
                   disabled={busy || !!entry.group_key || members.length >= 100}

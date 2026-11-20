@@ -229,3 +229,33 @@ it('loads only the requested track context and separates an individual member of
     uri: uri('a'),
   });
 });
+
+it('says one event for a song recorded once', async () => {
+  const once = group('once');
+  const review: TrackGroupReview = {
+    revision: 1,
+    suggestions: [
+      {
+        ...once,
+        members: once.members.map((member, i) => ({
+          ...member,
+          count: i ? 0 : 1,
+          measured_events: 0,
+        })),
+      },
+    ],
+    groups: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(review)),
+  );
+  await mount();
+  expect(await screen.findByText('1 combined event')).toBeInTheDocument();
+  expect(
+    screen.getByText('1 event · Unknown listening time'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('0 events · Unknown listening time'),
+  ).toBeInTheDocument();
+});

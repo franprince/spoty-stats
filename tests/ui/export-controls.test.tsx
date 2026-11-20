@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -402,4 +403,34 @@ it('retains a preview after capacity or discard errors, and clears it only after
     false,
   );
   expect(createObjectURL).not.toHaveBeenCalled();
+});
+
+it('draws the new-observations tick box at its own size, beside its label', () => {
+  // The app's global sheets, in the order main.tsx loads them.
+  const sheet = document.createElement('style');
+  sheet.textContent = ['index', 'music-stats', 'shell', 'poster-ui']
+    .map((name) => readFileSync(`src/${name}.css`, 'utf8'))
+    .join('\n');
+  document.head.append(sheet);
+  try {
+    render(
+      <main className="main">
+        <ExportControls />
+      </main>,
+    );
+    const field = getComputedStyle(screen.getByLabelText('From date (UTC)'));
+    const box = screen.getByRole('checkbox', {
+      name: /New observations since confirmed export/,
+    });
+    const drawn = getComputedStyle(box);
+    // A text field's chrome is in force here; the tick box takes none of it.
+    const minimum = /^[1-9]\d*px$/;
+    expect(field.minHeight).toMatch(minimum);
+    expect(drawn.minHeight).not.toMatch(minimum);
+    expect(drawn.paddingTop).toBe('0px');
+    expect(drawn.paddingLeft).toBe('0px');
+    expect(getComputedStyle(box.closest('label')!).flexDirection).toBe('row');
+  } finally {
+    sheet.remove();
+  }
 });

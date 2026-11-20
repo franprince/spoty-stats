@@ -9,6 +9,8 @@
   display: block;
   width: var(--sleeve-size);
   aspect-ratio: 1;
+  /* The case's z-index stays inside the sleeve. */
+  isolation: isolate;
   transform-origin: 50% 100%;
 }
 .kit-sleeve[data-record] {

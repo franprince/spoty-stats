@@ -12,6 +12,8 @@
   display: block;
   width: var(--tt-size);
   aspect-ratio: 5 / 4;
+  /* The arm's z-index stays inside the deck. */
+  isolation: isolate;
   border-radius: var(--poster-radius-card);
   background: linear-gradient(
     160deg,

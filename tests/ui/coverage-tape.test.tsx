@@ -683,3 +683,67 @@ describe('Coverage for keyboards and screen readers', () => {
     );
   });
 });
+
+describe('Coverage of a long archive', () => {
+  // Twelve years, 6 September 2015 to 20 November 2026, a record in each.
+  const longReport: DashboardReport = {
+    ...tapeReport,
+    coverage: {
+      ...tapeReport.coverage,
+      first: '2015-09-06T12:00:00.000Z',
+      last: '2026-11-20T12:00:00.000Z',
+    },
+  };
+  const longAnswer = (year: number) => ({
+    year,
+    first: '2015-09-06',
+    last: '2026-11-20',
+    days: [on(`${year}-10-01`)],
+  });
+
+  it('reads every year without overrunning the analytics service', async () => {
+    // The service takes nine calculations at a time and answers any more
+    // "busy" (analytics-cache/service.ts).
+    let calculating = 0;
+    const { requests } = mount((year) => {
+      if (calculating >= 9)
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ error: 'Analytics is busy. Retry shortly.' }),
+            { status: 503 },
+          ),
+        );
+      calculating++;
+      return new Promise<Response>((resolve) =>
+        setTimeout(() => {
+          calculating--;
+          resolve(json(longAnswer(year)));
+        }, 5),
+      );
+    }, longReport);
+    const rows = within(await tower()).getAllByRole('button');
+    expect(rows.map((row) => row.textContent?.slice(0, 4))).toEqual([
+      '2026',
+      '2025',
+      '2024',
+      '2023',
+      '2022',
+      '2021',
+      '2020',
+      '2019',
+      '2018',
+      '2017',
+      '2016',
+      '2015',
+    ]);
+    for (const row of rows)
+      expect(row).not.toHaveTextContent("Couldn't read this year");
+    expect(document.querySelector('.cov-tower-sum')).toHaveTextContent(
+      '12 of 12 years on the tape have records. Pick one to load it into the deck.',
+    );
+    // Each year is asked once: none came back busy and had to be asked again.
+    expect(requests.map(yearOfRequest).sort()).toEqual([
+      2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026,
+    ]);
+  });
+});

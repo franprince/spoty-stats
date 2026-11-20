@@ -98,7 +98,7 @@ html .explore-journey-hero h3 {
   font-weight: 800;
 }
 
-/* Surfaces: raised, sharp, without coloured top rules. */
+/* Surfaces: raised and rounded, without coloured top rules. */
 html .panel,
 html .main > .panel,
 html .explore-panel,

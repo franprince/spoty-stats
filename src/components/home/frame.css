@@ -1,4 +1,6 @@
-/* A picture slot: sharp edges, a fixed box, an intentional empty state. */
+/* A picture slot: a fixed box with an intentional empty state. Tiles are
+   rounded (--radius-art where they sit), and the slot clips its picture to
+   that shape. */
 .frame {
   position: relative;
   display: block;

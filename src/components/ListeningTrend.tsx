@@ -56,13 +56,13 @@ export default function ListeningTrend({
               dataKey="date"
               axisLine={false}
               tickLine={false}
-              tick={{ fill: 'var(--muted)', fontSize: 12 }}
+              tick={{ fill: 'var(--muted)', fontSize: 13 }}
               minTickGap={45}
             />
             <YAxis
               axisLine={false}
               tickLine={false}
-              tick={{ fill: 'var(--muted)', fontSize: 12 }}
+              tick={{ fill: 'var(--muted)', fontSize: 13 }}
               width={42}
             />
             <Tooltip

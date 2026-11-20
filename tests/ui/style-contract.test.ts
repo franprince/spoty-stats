@@ -224,3 +224,28 @@ it('no CSS file under src declares a text font-size under 13px', () => {
   }
   expect(offenders).toEqual([]);
 });
+
+const tsxFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return tsxFiles(path);
+    return entry.name.endsWith('.tsx') ? [path] : [];
+  });
+
+// Style and chart-tick objects (`fontSize: 12`) are drawn in CSS pixels.
+// Export cards' SVG attributes (`fontSize="12"`) are viewBox units of an
+// image scaled to fit, so they are not counted here.
+it('no component styles text under 13px, chart ticks included', () => {
+  const offenders = tsxFiles('src/components').flatMap((path) =>
+    [...read(path).matchAll(/fontSize:\s*(\d+(?:\.\d+)?)\b/g)]
+      .filter((m) => Number(m[1]) < 13)
+      .map((m) => `${path} :: ${m[0]}`),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it('keeps no legacy vinyl styles in index.css', () => {
+  expect(read('src/index.css')).not.toMatch(
+    /\.(record-sleeve|vinyl|vinyl-label|record-spark)\b/,
+  );
+});

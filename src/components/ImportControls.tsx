@@ -13,6 +13,8 @@ import { terminalImport, type ImportJob } from '../shared/import-jobs';
 import type { Coverage } from '../shared/types';
 import {
   deckReading,
+  holdBatch,
+  noteJobs,
   settleBatch,
   shareDone,
   stageWords,
@@ -156,6 +158,8 @@ export function ImportControls({
 
   useEffect(
     () => () => {
+      // A selection cut short never holds its batch open.
+      if (operation.current) holdBatch(false);
       operation.current?.abort();
       operation.current = null;
     },
@@ -191,13 +195,15 @@ export function ImportControls({
   const finished = useEffectEvent((batch: FinishedBatch) =>
     onFinished?.(batch),
   );
+  const listedAt = jobsQuery.dataUpdatedAt;
   useEffect(() => {
     if (!jobs) return;
     watch(jobs.filter((job) => !terminalImport(job)).map((job) => job.id));
+    noteJobs(jobs);
     if (activity || active) return;
-    const batch = settleBatch(jobs, new Date());
+    const batch = settleBatch(jobs, new Date(), listedAt);
     if (batch && batch !== 'pending') finished(batch);
-  }, [jobs, activity, active]);
+  }, [jobs, activity, active, listedAt]);
 
   async function remember(job: ImportJob, signal: AbortSignal, retry = false) {
     signal.throwIfAborted();
@@ -269,6 +275,7 @@ export function ImportControls({
   function finish(controller: AbortController) {
     if (controller.signal.aborted || operation.current !== controller) return;
     operation.current = null;
+    holdBatch(false);
     setActivity('');
     setLoading(null);
     if (input.current) input.current.value = '';
@@ -292,6 +299,7 @@ export function ImportControls({
         signal.throwIfAborted();
         setActivity(`Uploading ${file.name}…`);
         setLoading({ name: file.name, at: index, of: files.length });
+        holdBatch(true, coverage);
         const job = await api<ImportJob>(
           `/api/import-jobs?name=${encodeURIComponent(file.name)}`,
           {
@@ -327,6 +335,7 @@ export function ImportControls({
     const { signal } = controller;
     setActivity(`Retrying ${job.name}…`);
     setLoading({ name: job.name, at: 0, of: 1 });
+    holdBatch(true, coverage);
     try {
       const retried = await api<ImportJob>(
         `/api/import-jobs/${encodeURIComponent(job.id)}/retry`,

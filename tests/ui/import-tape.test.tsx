@@ -6,6 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportControls } from '../../src/components/ImportControls';
 import {
   deckReading,
+  holdBatch,
+  noteJobs,
+  settleBatch,
+  watchJobs,
   type FinishedBatch,
 } from '../../src/components/archive/import-tape';
 import type { ImportJob } from '../../src/shared/import-jobs';
@@ -116,6 +120,7 @@ async function select(names: string[]) {
 }
 
 const deck = () => document.querySelector<HTMLElement>('.kit-deck')!;
+const BATCH = 'spotystats-import-batch';
 
 describe('deckReading', () => {
   it('reads the stages honestly: a number only when the server gives one', () => {
@@ -272,7 +277,6 @@ describe('the finished batch', () => {
         first: coverage.first,
         last: coverage.last,
         effective: 1000,
-        revision: 7,
       },
     });
     expect(batch.key).toContain('job-2');
@@ -305,6 +309,7 @@ describe('the finished batch', () => {
     let current = job({ stage: 'importing', processed: 1, total: 4 });
     mockApi(() => ({ jobs: [current] }));
     const { onFinished } = await mount();
+    expect(localStorage.getItem(BATCH)).toContain('job-1');
     current = {
       ...current,
       stage: 'failed',
@@ -313,11 +318,14 @@ describe('the finished batch', () => {
     };
     await tick(31000);
     expect(onFinished).not.toHaveBeenCalled();
+    expect(localStorage.getItem(BATCH)).toBeNull();
   });
 
   it('never certifies jobs that were finished before the page saw them', async () => {
     mockApi(() => ({ jobs: [complete(job())] }));
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const { onFinished } = await mount();
+    expect(setItem.mock.calls.some(([key]) => key === BATCH)).toBe(false);
     await tick(31000);
     expect(onFinished).not.toHaveBeenCalled();
   });
@@ -336,5 +344,88 @@ describe('the finished batch', () => {
     second.unmount();
     const third = await mount();
     expect(third.onFinished).not.toHaveBeenCalled();
+  });
+
+  it('keeps a finished job that the server stops listing', async () => {
+    let jobs = [
+      job({ stage: 'importing', processed: 1, total: 4 }),
+      job({ id: 'job-2', name: 'b.json', stage: 'queued' }),
+    ];
+    mockApi(() => ({ jobs }));
+    const { onFinished } = await mount();
+    jobs = [
+      complete(jobs[0], { inserted: 3 }),
+      {
+        ...jobs[1],
+        stage: 'importing',
+        updated_at: '2026-09-12T12:11:00.000Z',
+      },
+    ];
+    await tick(1010);
+    // The server keeps a few jobs and evicts the oldest complete ones.
+    jobs = [jobs[1]];
+    await tick(1010);
+    jobs = [
+      {
+        ...complete(jobs[0], { inserted: 5 }),
+        updated_at: '2026-09-12T12:12:00.000Z',
+      },
+    ];
+    await tick(1010);
+    await tick(31000);
+    expect(onFinished).toHaveBeenCalledTimes(1);
+    expect(onFinished).toHaveBeenCalledWith(
+      expect.objectContaining({ files: 2, inserted: 8 }),
+    );
+  });
+});
+
+describe('settling a batch', () => {
+  const ended = complete(job());
+
+  it('never calls a job gone on a list older than its watch', () => {
+    watchJobs(['job-1'], undefined, 10_000);
+    expect(settleBatch([], new Date(12_000), 9_000)).toBe('pending');
+    expect(settleBatch([], new Date(12_000), 12_000)).toBe('pending');
+    // A list clearly newer than the watch proves it gone, without a result.
+    expect(settleBatch([], new Date(20_000), 16_000)).toBeNull();
+    expect(localStorage.getItem(BATCH)).toBeNull();
+  });
+
+  it('keeps how a watched job ended once seen', () => {
+    watchJobs(['job-1'], undefined, 10_000);
+    noteJobs([ended]);
+    expect(settleBatch([], new Date(12_000), 9_000)).toMatchObject({
+      files: 1,
+      inserted: 3,
+    });
+  });
+
+  it('stays open while a selection is between files, in any tab', () => {
+    holdBatch(true, undefined, 10_000);
+    watchJobs(['job-1'], undefined, 10_000);
+    expect(settleBatch([ended], new Date(11_000), 11_000)).toBe('pending');
+    holdBatch(false);
+    expect(settleBatch([ended], new Date(11_000), 11_000)).toMatchObject({
+      files: 1,
+    });
+  });
+
+  it('lets a hold lapse on its own', () => {
+    holdBatch(true, undefined, 10_000);
+    watchJobs(['job-1'], undefined, 10_000);
+    expect(
+      settleBatch([ended], new Date(10_000 + 11 * 60_000), 11_000),
+    ).toMatchObject({ files: 1 });
+  });
+
+  it('runs a retried job again', () => {
+    watchJobs(['job-1'], undefined, 10_000);
+    noteJobs([job({ stage: 'failed', retryable: true })]);
+    const again = job({
+      stage: 'queued',
+      updated_at: '2026-09-12T12:20:00.000Z',
+    });
+    expect(settleBatch([again], new Date(30_000), 30_000)).toBe('pending');
   });
 });

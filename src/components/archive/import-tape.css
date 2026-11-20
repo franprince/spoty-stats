@@ -1,7 +1,6 @@
 /* Your data › Import: the import deck (a TapeDeck that fast-forwards while a
    file records) beside its words, and the rack of job tapes. */
 .import-tape {
-  --import-ink: var(--object-flap-ink);
   --import-muted: color-mix(
     in srgb,
     var(--object-flap-ink) 62%,

@@ -12,6 +12,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Moments } from '../../src/components/moments/Moments';
 import { readSeen, seenKey } from '../../src/components/moments/unlock-seen';
+import { planImportUnlocks } from '../../src/components/archive/import-summary';
 import type { Milestone, Milestones } from '../../src/shared/milestones';
 import {
   emptyMilestones,
@@ -707,6 +708,23 @@ it('celebrates milestones new since the last visit, one after another', async ()
   mount();
   await within(await milestones()).findByRole('list', { name: 'Reached' });
   expect(celebration()).not.toBeInTheDocument();
+});
+
+it('never celebrates again what an import summary already certified', async () => {
+  stubDialogs();
+  seenAllBut('artist:1000:alpha', 'listens:25000');
+  // The import's summary takes the new milestones, as it lists them.
+  const { unlocked } = planImportUnlocks(reached, 'music');
+  expect(unlocked.map((item) => item.id)).toEqual([
+    'listens:25000',
+    'artist:1000:alpha',
+  ]);
+  mount();
+  const region = await milestones();
+  await within(region).findByRole('list', { name: 'Reached' });
+  expect(celebration()).not.toBeInTheDocument();
+  // They keep their New pill for the rest of the visit.
+  expect(within(region).getAllByText('New')).toHaveLength(2);
 });
 
 it('queues three at most and seeds the rest silently', async () => {

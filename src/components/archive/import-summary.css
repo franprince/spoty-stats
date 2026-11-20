@@ -6,8 +6,10 @@
   display: grid;
   gap: 14px;
   justify-items: start;
-  margin: 8px 0 23px;
-  /* The medal's notes fly out sideways; they never widen the page. */
+  margin: 8px -8px 23px;
+  padding-inline: 8px;
+  /* The medal's notes fly out sideways; they never widen the page. The
+     padding keeps the buttons' focus rings inside the clip. */
   overflow-x: clip;
 }
 .import-summary-wait {

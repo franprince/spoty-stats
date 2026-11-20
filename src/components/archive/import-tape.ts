@@ -4,20 +4,18 @@ import type { Coverage } from '../../shared/types';
 import type { Tier } from '../motion/certification';
 import type { Reels } from '../motion/TapeDeck';
 
-/** What the archive held at a moment: its range, its counted events and its
- * revision, to compare before and after an import. */
+/** What the archive held at a moment: its range and its counted events, to
+ * compare before and after an import. */
 export type CoverageSnapshot = {
   first: string | null;
   last: string | null;
   effective: number;
-  revision: number;
 };
 
 export const snapshot = (c: Coverage): CoverageSnapshot => ({
   first: c.first,
   last: c.last,
   effective: c.effective,
-  revision: c.revision,
 });
 
 /** A batch of imports that settled with something new on the tape. */
@@ -38,18 +36,37 @@ export type FinishedBatch = {
   at: string;
 };
 
-type Batch = { ids: string[]; before: CoverageSnapshot | null };
+/** A watched job as it ended, kept after the server stops listing it. */
+type Ended = Pick<ImportJob, 'id' | 'name' | 'stage' | 'updated_at' | 'result'>;
+
+type Batch = {
+  ids: string[];
+  before: CoverageSnapshot | null;
+  /** When each id joined the batch, in ms. */
+  since: Record<string, number>;
+  /** Watched jobs seen ended, by id. */
+  ended: Record<string, Ended>;
+  /** While a selection is between files: when that hold lapses, in ms. */
+  hold?: number;
+};
 
 const BATCH_KEY = 'spotystats-import-batch';
+/** A job the list doesn't show is gone only once a list this much newer than
+ * its watch says so; an older list may simply predate it (another tab). */
+const LIST_GRACE_MS = 5000;
+/** How long a selection between files holds its batch open. */
+const HOLD_MS = 10 * 60 * 1000;
 // The batch when storage refuses it, for the rest of the page load.
 let inMemory: Batch | null = null;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
 
 function isSnapshot(value: unknown): value is CoverageSnapshot {
   const s = value as CoverageSnapshot;
   return (
     !!s &&
     typeof s.effective === 'number' &&
-    typeof s.revision === 'number' &&
     (s.first === null || typeof s.first === 'string') &&
     (s.last === null || typeof s.last === 'string')
   );
@@ -59,12 +76,20 @@ function readBatch(): Batch | null {
   try {
     const raw = localStorage.getItem(BATCH_KEY);
     if (raw === null) return inMemory;
-    const value = JSON.parse(raw) as Batch;
-    return Array.isArray(value?.ids) &&
-      value.ids.every((id) => typeof id === 'string') &&
-      (value.before === null || isSnapshot(value.before))
-      ? value
-      : null;
+    const value = JSON.parse(raw) as Partial<Batch>;
+    if (
+      !Array.isArray(value?.ids) ||
+      !value.ids.every((id) => typeof id === 'string') ||
+      !(value.before === null || isSnapshot(value.before))
+    )
+      return null;
+    return {
+      ids: value.ids,
+      before: value.before,
+      since: isRecord(value.since) ? (value.since as Batch['since']) : {},
+      ended: isRecord(value.ended) ? (value.ended as Batch['ended']) : {},
+      ...(typeof value.hold === 'number' && { hold: value.hold }),
+    };
   } catch {
     return inMemory;
   }
@@ -81,40 +106,101 @@ function writeBatch(batch: Batch | null) {
   }
 }
 
+const newBatch = (coverage?: Coverage): Batch => ({
+  ids: [],
+  before: coverage ? snapshot(coverage) : null,
+  since: {},
+  ended: {},
+});
+
 /**
  * Remember jobs this page started or saw running, so their batch can be
  * certified when it settles, even after a reload. The first job of a batch
  * takes the archive's coverage as it was before.
  */
-export function watchJobs(ids: string[], coverage?: Coverage) {
-  if (!ids.length) return;
-  const batch = readBatch() ?? {
-    ids: [],
-    before: coverage ? snapshot(coverage) : null,
-  };
-  if (ids.every((id) => batch.ids.includes(id)) && batch.ids.length) return;
-  writeBatch({ ...batch, ids: [...new Set([...batch.ids, ...ids])] });
+export function watchJobs(
+  ids: string[],
+  coverage?: Coverage,
+  now = Date.now(),
+) {
+  const batch = readBatch() ?? newBatch(coverage);
+  const fresh = ids.filter((id) => !batch.ids.includes(id));
+  if (!fresh.length) return;
+  writeBatch({
+    ...batch,
+    ids: [...batch.ids, ...fresh],
+    since: {
+      ...batch.since,
+      ...Object.fromEntries(fresh.map((id) => [id, now])),
+    },
+  });
+}
+
+/**
+ * Hold the batch open while a selection is between files (`on`), so no page,
+ * in this tab or another, settles it before the next file is posted; release
+ * it when the selection ends. A hold lapses on its own after `HOLD_MS`.
+ */
+export function holdBatch(on: boolean, coverage?: Coverage, now = Date.now()) {
+  const batch = readBatch();
+  if (on) writeBatch({ ...(batch ?? newBatch(coverage)), hold: now + HOLD_MS });
+  else if (batch?.hold !== undefined) {
+    const released: Batch = { ...batch };
+    delete released.hold;
+    writeBatch(released);
+  }
+}
+
+/** Keep how each watched job ended, so a job the server later drops (it keeps
+ * a few, and evicts the oldest complete ones) still counts. */
+export function noteJobs(jobs: ImportJob[]) {
+  const batch = readBatch();
+  if (!batch) return;
+  const ended = { ...batch.ended };
+  let changed = false;
+  for (const job of jobs) {
+    if (!batch.ids.includes(job.id)) continue;
+    if (terminalImport(job)) {
+      if (ended[job.id]?.updated_at === job.updated_at) continue;
+      const { id, name, stage, updated_at, result } = job;
+      ended[job.id] = { id, name, stage, updated_at, result };
+      changed = true;
+    } else if (ended[job.id]) {
+      // Retried: it runs again.
+      delete ended[job.id];
+      changed = true;
+    }
+  }
+  if (changed) writeBatch({ ...batch, ended });
 }
 
 /**
  * The watched batch once every job in it has ended: 'pending' while one still
- * runs; else the batch is forgotten and its new records summed, or null when
- * nothing new came in (already imported, nothing inserted, or failed). A job
- * the server no longer lists has ended without a result.
+ * runs, while a selection holds it, or while a job is missing from a list too
+ * old to prove it gone. Else the batch is forgotten and its new records
+ * summed, or null when nothing new came in (already imported, nothing
+ * inserted, or failed). `listedAt` is when the job list was fetched, in ms.
  */
 export function settleBatch(
   jobs: ImportJob[],
   now: Date,
+  listedAt: number,
 ): FinishedBatch | null | 'pending' {
+  noteJobs(jobs);
   const batch = readBatch();
   if (!batch) return null;
-  const watched = batch.ids.flatMap((id) => {
-    const found = jobs.find((item) => item.id === id);
-    return found ? [found] : [];
-  });
-  if (watched.some((item) => !terminalImport(item))) return 'pending';
+  if (batch.hold !== undefined && batch.hold > now.getTime()) return 'pending';
+  const ended: Ended[] = [];
+  for (const id of batch.ids) {
+    const listed = jobs.find((item) => item.id === id);
+    if (listed && !terminalImport(listed)) return 'pending';
+    if (batch.ended[id]) ended.push(batch.ended[id]);
+    else if (listedAt < (batch.since[id] ?? 0) + LIST_GRACE_MS)
+      return 'pending';
+    // Else the server dropped it before this page saw it end: no result.
+  }
   writeBatch(null);
-  const done = watched.filter(
+  const done = ended.filter(
     (item) =>
       item.stage === 'complete' &&
       !!item.result &&

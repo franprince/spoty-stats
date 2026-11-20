@@ -101,9 +101,24 @@ export function rangeLines(
 
 /** A count for a medal's face: "999", "12K", "1.3M". */
 export function shortCount(n: number): string {
-  if (n >= 1e6) return `${Number((n / 1e6).toFixed(1))}M`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)}K`;
+  const thousands = Math.round(n / 1e3);
+  if (thousands >= 1000) return `${Number((n / 1e6).toFixed(1))}M`;
+  if (n >= 1e3) return `${thousands}K`;
   return number(n);
+}
+
+/** The day an import settled, in the app's timezone: "Nov 20, 2026". */
+export function importedOn(at: string, timeZone?: string): string {
+  const format = (zone?: string) =>
+    new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeZone: zone,
+    }).format(new Date(at));
+  try {
+    return format(timeZone);
+  } catch {
+    return format('UTC');
+  }
 }
 
 /** The app's filters over All history, as Milestones plans its unlocks. */

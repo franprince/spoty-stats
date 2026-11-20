@@ -9,10 +9,10 @@ import { Plaque } from '../motion/Plaque';
 import { TapeDeck } from '../motion/TapeDeck';
 import { TierPill } from '../motion/TierPill';
 import { useMoment } from '../motion/useMoment';
-import { dayName } from '../moments/panel-query';
 import type { ArchiveData } from './types';
 import {
   allHistoryQuery,
+  importedOn,
   planImportUnlocks,
   rangeLines,
   shortCount,
@@ -45,8 +45,11 @@ export default function ImportSummary({
   onDone: () => void;
 }) {
   const client = useQueryClient();
-  const content = new URLSearchParams(query).get('content') ?? 'music';
+  const params = new URLSearchParams(query);
+  const content = params.get('content') ?? 'music';
+  const timezone = params.get('timezone') || undefined;
   const update = useEffectEvent(onChange);
+  const key = summary.key;
   const needsAfter = summary.after === undefined;
   const needsUnlocks = summary.unlocked === undefined;
 
@@ -68,22 +71,25 @@ export default function ImportSummary({
         () => null,
       )
       .then((after) => {
-        if (alive) update((s) => (s.after === undefined ? { ...s, after } : s));
+        if (alive)
+          update((s) =>
+            s.key === key && s.after === undefined ? { ...s, after } : s,
+          );
       });
     return () => {
       alive = false;
     };
-  }, [client, needsAfter, summary.key]);
+  }, [client, needsAfter, key]);
 
   // What the import unlocked, from Milestones' own queue and seen set.
   useEffect(() => {
     if (!needsUnlocks) return;
     let alive = true;
-    const params = allHistoryQuery(query);
+    const history = allHistoryQuery(query);
     client
       .fetchQuery({
-        queryKey: ['milestones', params],
-        queryFn: () => api<Milestones>('/api/milestones?' + params),
+        queryKey: ['milestones', history],
+        queryFn: () => api<Milestones>('/api/milestones?' + history),
         staleTime: 0,
       })
       .then(
@@ -92,20 +98,24 @@ export default function ImportSummary({
           const plan = Array.isArray(data?.reached)
             ? planImportUnlocks(data.reached, content)
             : { unlocked: [], quiet: 0 };
-          update((s) => (s.unlocked === undefined ? { ...s, ...plan } : s));
+          update((s) =>
+            s.key === key && s.unlocked === undefined ? { ...s, ...plan } : s,
+          );
         },
         () => {
           // Unread: nothing is marked seen, so Milestones celebrates later.
           if (alive)
             update((s) =>
-              s.unlocked === undefined ? { ...s, unlocked: [], quiet: 0 } : s,
+              s.key === key && s.unlocked === undefined
+                ? { ...s, unlocked: [], quiet: 0 }
+                : s,
             );
         },
       );
     return () => {
       alive = false;
     };
-  }, [client, content, needsUnlocks, query, summary.key]);
+  }, [client, content, needsUnlocks, query, key]);
 
   const ready = !needsAfter && !needsUnlocks;
   const root = useRef<HTMLElement>(null);
@@ -165,7 +175,7 @@ export default function ImportSummary({
             ? `from ${summary.files} files`
             : `from ${summary.name}`
         }
-        foot={`Imported ${dayName(summary.at.slice(0, 10))}`}
+        foot={`Imported ${importedOn(summary.at, timezone)}`}
         art={
           <span className="import-summary-art">
             <TapeDeck

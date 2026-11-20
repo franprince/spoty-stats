@@ -5,6 +5,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArchiveImportPanel } from '../../src/components/archive/ArchiveImportPanel';
 import {
+  importedOn,
   rangeLines,
   shortCount,
 } from '../../src/components/archive/import-summary';
@@ -37,8 +38,7 @@ const snap = (
   first: string | null,
   last: string | null,
   effective = 1000,
-  revision = 7,
-): CoverageSnapshot => ({ first, last, effective, revision });
+): CoverageSnapshot => ({ first, last, effective });
 
 function finished(overrides: Partial<StoredSummary> = {}): StoredSummary {
   return {
@@ -140,11 +140,21 @@ describe('the summary copy', () => {
   });
 
   it('shortens a count for the medal', () => {
-    expect([999, 12_345, 1_250_000].map(shortCount)).toEqual([
+    expect([999, 12_345, 999_600, 1_250_000].map(shortCount)).toEqual([
       '999',
       '12K',
+      '1M',
       '1.3M',
     ]);
+  });
+
+  it("dates the import in the app's timezone", () => {
+    const late = '2026-11-21T00:30:00.000Z';
+    expect(importedOn(late, 'America/Argentina/Buenos_Aires')).toBe(
+      'Nov 20, 2026',
+    );
+    expect(importedOn(late, 'UTC')).toBe('Nov 21, 2026');
+    expect(importedOn(late, 'Not/AZone')).toBe('Nov 21, 2026');
   });
 });
 

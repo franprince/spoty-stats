@@ -23,6 +23,12 @@
   --object-platter: #19171b;
   --object-metal: #c9c3ba;
   --object-shadow: rgb(0 0 0 / 55%);
+  --object-tape: #3d2a1f;
+  --object-tape-groove: #4c3527;
+  --object-paper: #f1ece2;
+  --object-paper-ink: #17151a;
+  --object-meter: #f7c178;
+  --object-meter-ink: #3a2414;
   --tier-bronze: #9a5a2a;
   --tier-silver: #66707c;
   --tier-gold: #8a6a00;

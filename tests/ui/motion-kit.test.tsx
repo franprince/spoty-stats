@@ -61,8 +61,8 @@ it('Odometer reads its value once and draws digits from their values', () => {
   );
 });
 
-it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', () => {
-  for (const file of ['flaps', 'odometer']) {
+it('staggered parts cap their stagger, so a moment ends within MOMENT_MS', () => {
+  for (const file of ['flaps', 'odometer', 'tape-spine']) {
     const css = readFileSync(`src/components/motion/${file}.css`, 'utf8');
     const delays = [...css.matchAll(/animation-delay:([^;]+);/g)].map(
       (m) => m[1],
@@ -71,6 +71,21 @@ it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', ()
     for (const delay of delays)
       expect(delay).toMatch(/min\(var\(--i\) \* \d+ms, 800ms\)/);
   }
+});
+
+it('Odometer rolls a changed value in place only when asked', () => {
+  const { container, rerender } = render(<Odometer value="2016" roll />);
+  expect(container.firstElementChild).toHaveAttribute('data-roll');
+  const before = container.querySelectorAll('.kit-odo-digit')[3];
+  rerender(<Odometer value="2015" roll />);
+  const after = container.querySelectorAll('.kit-odo-digit')[3] as HTMLElement;
+  expect(after).toBe(before);
+  expect(after.style.getPropertyValue('--n')).toBe('5');
+  const { container: home } = render(<Odometer value="12" />);
+  expect(home.firstElementChild).not.toHaveAttribute('data-roll');
+  expect(readFileSync('src/components/motion/odometer.css', 'utf8')).toMatch(
+    /\.kit-odo\[data-roll\] \.kit-odo-digit::before \{\s*transition: transform var\(--motion-base\) var\(--ease-roll\);\s*\}/,
+  );
 });
 
 it('Flaps are decorative tiles, one per character', () => {

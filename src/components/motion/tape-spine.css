@@ -1,0 +1,114 @@
+/* A tape's spine in a rack: an identity stripe down its left edge, its name
+   and a sub line, and the page's body at the right (under the name when the
+   spine is narrow). The current tape is pulled out of the rack. Under a
+   playing moment the spines slide in one after another; the stagger stops at
+   800ms, so a tall rack still ends within MOMENT_MS. */
+.kit-spine {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 56px;
+  padding: 8px 14px 8px 24px;
+  overflow: hidden;
+  border-radius: var(--poster-radius-control);
+  background: var(--surface-soft);
+  color: var(--text);
+  /* Its own type, whatever the button round it sets. */
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: start;
+  transition: translate var(--motion-base) var(--ease-out);
+}
+.kit-spine-stripe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  background: var(--spine-color, var(--line));
+}
+.kit-spine-label {
+  display: grid;
+  flex: 1 1 0;
+  gap: 2px;
+  min-width: 0;
+}
+.kit-spine-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.kit-spine-sub {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.kit-spine-body {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: end;
+}
+/* A narrow spine puts the body under the name. */
+@container (max-width: 360px) {
+  .kit-spine-body {
+    flex-basis: 100%;
+    text-align: start;
+  }
+}
+/* A blank tape: no fill, a ring, a dashed stripe and a muted name. */
+.kit-spine[data-blank] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.kit-spine[data-blank] .kit-spine-stripe {
+  background: repeating-linear-gradient(
+    180deg,
+    var(--line) 0 6px,
+    transparent 6px 10px
+  );
+}
+.kit-spine[data-blank] .kit-spine-title {
+  color: var(--muted);
+}
+.kit-spine[data-current] {
+  box-shadow: inset 0 0 0 2px var(--text);
+  translate: -8px 0;
+}
+
+[data-moment='play'] .kit-spine {
+  animation: kit-spine-in calc(2 * var(--motion-base)) var(--ease-out) both;
+  animation-delay: min(var(--i) * 40ms, 800ms);
+}
+
+@keyframes kit-spine-in {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-spine {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .kit-spine {
+  transition: none;
+}

@@ -106,6 +106,14 @@
   flex: 1 1 100%;
   min-width: 0;
 }
+.kit-gallery-narrow {
+  flex: 0 1 180px;
+  min-width: 0;
+}
+.kit-gallery-column {
+  flex: 0 1 200px;
+  min-width: 0;
+}
 .kit-gallery-pair {
   display: grid;
   flex: 1 1 100%;

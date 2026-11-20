@@ -14,6 +14,8 @@ const KIT = [
   'TierPill',
   'Waveform',
   'Turntable',
+  'TapeDeck',
+  'TapeSpine',
 ];
 
 afterEach(() => {

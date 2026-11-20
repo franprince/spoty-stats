@@ -523,3 +523,32 @@ it('names an unmatched song’s identity, and draws from older payloads without 
   expect(screen.queryByText(/^of your/)).not.toBeInTheDocument();
   expect(screen.getByText('first recorded')).toBeInTheDocument();
 });
+
+it('draws no wave for fewer than three months, and initials without a picture', async () => {
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      events: 197,
+      months: [month('2026-09', 197, 1)],
+      selection_events: 697,
+    },
+  });
+  open({ query: 'timezone=UTC&range=custom&from=2026-09-01&to=2026-09-30' });
+  expect(await screen.findByText('28.3%')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('img', { name: /Counted listens/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('first recorded')).toBeInTheDocument();
+  expect(screen.getByText(/chart peak among your artists/)).toBeInTheDocument();
+  // No saved picture: the deck shows the initials on the artist's colour.
+  const art = document.querySelector('.details-art')!;
+  expect(
+    within(art as HTMLElement).getByRole('img', {
+      name: 'No saved artwork for Beta',
+    }),
+  ).toHaveTextContent('BE');
+  expect(screen.getByText(/2026-09-01 – 2026-09-30/)).toBeInTheDocument();
+  expect(
+    screen.getByText('Not certified in this selection'),
+  ).toBeInTheDocument();
+});

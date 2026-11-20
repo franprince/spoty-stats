@@ -14,6 +14,7 @@ import { Frame } from '../home/Frame';
 import { monthName, shareText, shortMonthName } from '../home/format';
 import { pillText } from '../motion/certification';
 import { Equalizer } from '../motion/Equalizer';
+import { identityColor } from '../motion/identityColor';
 import { Odometer } from '../motion/Odometer';
 import { TierPill } from '../motion/TierPill';
 import { Vinyl } from '../motion/Vinyl';
@@ -23,7 +24,7 @@ import {
   busiestMonth,
   certification,
   chartPeak,
-  detailsColor,
+  detailsIdentity,
   monthBars,
   numberOneRuns,
   waveSummary,
@@ -45,6 +46,10 @@ const TIER_NAME = {
   gold: 'Gold',
   archive: 'Archive',
 } as const;
+
+/** Fewer months than this draw no wave: a bar or two is a block, not a
+ * shape, and the figures above already say it. */
+const WAVE_MONTHS = 3;
 
 /** Under ten hours keeps a decimal; past that, whole hours, as on Home. */
 const measuredHours = (ms: number) =>
@@ -80,7 +85,11 @@ export function DetailsDeck({
   const keyId = useId();
   const name = data?.name ?? item.name;
   const artist = data?.artist ?? item.artist;
-  const color = detailsColor(kind, { key: data?.key ?? item.key, artist });
+  const identity = detailsIdentity(kind, {
+    key: data?.key ?? item.key,
+    artist,
+  });
+  const color = identityColor(identity);
   const fit = nameFit(name);
   const image =
     catalog?.overrides?.image === null
@@ -105,13 +114,18 @@ export function DetailsDeck({
       </div>
       <div className="details-deck-top">
         <div className="details-art">
-          <Artwork
-            item={catalog}
-            fallbackImage={albumArtwork?.image}
-            name={name}
-            artist={kind === 'artist'}
-            large
-          />
+          {image ? (
+            <Artwork
+              item={catalog}
+              fallbackImage={albumArtwork?.image}
+              name={name}
+              artist={kind === 'artist'}
+              large
+            />
+          ) : (
+            // No saved picture: the initials on its colour, as Home's deck.
+            <Frame image={null} name={name} identity={identity} width="320px" />
+          )}
         </div>
         <div className="details-meta">
           <p className="details-kicker">
@@ -182,7 +196,7 @@ export function DetailsDeck({
                   <Frame
                     image={image}
                     name={name}
-                    identity={kind === 'artist' ? data.key : undefined}
+                    identity={identity}
                     width="40px"
                   />
                 }
@@ -235,7 +249,7 @@ export function DetailsDeck({
       {data && (
         <div className="details-wave">
           <h3 className="sr-only">Counted listens per month</h3>
-          {months.length > 0 && (
+          {months.length >= WAVE_MONTHS && (
             <Waveform
               readOnly
               look="mirrored"
@@ -278,7 +292,7 @@ export function DetailsDeck({
               </p>
             )}
           </div>
-          {months.length > 0 && (
+          {months.length >= WAVE_MONTHS && (
             <p id={keyId} className="details-wave-key">
               Each bar is one month, as tall as its counted listens; a gap had
               none. A band runs under its months at number one among your{' '}

@@ -4,12 +4,11 @@ import {
   busiestMonth,
   certification,
   chartPeak,
-  detailsColor,
+  detailsIdentity,
   monthBars,
   numberOneRuns,
   waveSummary,
 } from '../../src/components/details/deck-model';
-import { identityColor } from '../../src/components/motion/identityColor';
 import type { EntityMonth } from '../../src/shared/types';
 
 const month = (
@@ -27,13 +26,13 @@ const MONTHS = [
   month('2019-04', 12, 1),
 ];
 
-it('lights an artist in its own colour, and a song in its artist’s', () => {
-  expect(detailsColor('artist', { key: 'pearl jam', artist: 'x' })).toBe(
-    identityColor('pearl jam'),
+it('lights an artist by its own key, and a song by its artist’s', () => {
+  expect(detailsIdentity('artist', { key: 'pearl jam', artist: 'x' })).toBe(
+    'pearl jam',
   );
   expect(
-    detailsColor('track', { key: 'spotify:track:1', artist: ' Pearl Jam' }),
-  ).toBe(identityColor('pearl jam'));
+    detailsIdentity('track', { key: 'spotify:track:1', artist: ' Pearl Jam' }),
+  ).toBe('pearl jam');
   expect(artistKeyOf('ＢＩＳＨ')).toBe('ｂｉｓｈ');
 });
 

@@ -109,6 +109,17 @@ html .details-art .artwork {
       transparent
     );
 }
+html .details-art .frame {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-art);
+  box-shadow: 0 40px 80px -36px
+    color-mix(
+      in srgb,
+      var(--deck-color) calc(var(--deck-glow) * 70%),
+      transparent
+    );
+}
 html .details-art .artwork img {
   object-fit: cover;
 }

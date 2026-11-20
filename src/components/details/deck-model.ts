@@ -3,7 +3,6 @@ import { MILESTONE_RULES } from '../../shared/milestones';
 import type { CatalogKind, EntityMonth } from '../../shared/types';
 import { listens, monthName } from '../home/format';
 import { tierOf, type Tier } from '../motion/certification';
-import { identityColor } from '../motion/identityColor';
 import type { WaveBand, WaveBar } from '../motion/Waveform';
 
 /** An artist's key as the server makes it for an ungrouped name. */
@@ -11,13 +10,14 @@ export const artistKeyOf = (name: string) =>
   name.normalize('NFC').trim().toLocaleLowerCase('en-US');
 
 /**
- * The deck's light: an artist's own identity colour, and a song's or an
- * album's artist's, so one artist is one colour everywhere.
+ * The identity the deck is lit by (`identityColor`) and its initials are
+ * drawn on: an artist's own key, and a song's or an album's artist's, so one
+ * artist is one colour everywhere.
  */
-export const detailsColor = (
+export const detailsIdentity = (
   kind: CatalogKind,
   data: { key: string; artist: string },
-) => identityColor(kind === 'artist' ? data.key : artistKeyOf(data.artist));
+) => (kind === 'artist' ? data.key : artistKeyOf(data.artist));
 
 /**
  * One bar per month in the deck's colour, as tall as its counted listens; a

@@ -15,6 +15,7 @@ const OWNED = () => [
   'src/components/moments/unlock.css',
   'src/components/home/home.css',
   'src/components/home/deck.css',
+  'src/components/details/details.css',
   'src/components/home/home-names.css',
   'src/components/home/month-card.css',
   'src/components/explore/discography/discography.css',
@@ -150,7 +151,10 @@ it('draws the mirrored wave as proposal 01 does', () => {
   // On a phone the bars stay a comb, dense or not, as 01's slots do.
   expect(css).not.toMatch(/\.is-mirrored\.is-dense/);
   expect(
-    rules(css, 'html .kit-wave.is-mirrored button.kit-wave-bar').join(' '),
+    rules(
+      css,
+      'html .kit-wave.is-mirrored :is(button, span).kit-wave-bar',
+    ).join(' '),
   ).toContain('padding: 0 0.5px;');
   // Focus outlines the bar, not its full-height column.
   expect(

@@ -165,7 +165,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
       close={vi.fn()}
     />,
   );
-  expect(await screen.findByText(/First recorded/)).toBeInTheDocument();
+  expect(await screen.findByText('first recorded')).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /Exclude song/ }),
   ).not.toBeInTheDocument();

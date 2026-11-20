@@ -40,10 +40,16 @@
 .kit-wave.is-dense .kit-wave-bars {
   gap: 0;
 }
+/* A read-only wave is a picture: nothing to press or scrub. */
+.kit-wave.is-readonly .kit-wave-bars {
+  touch-action: auto;
+  cursor: default;
+}
 
 /* The bars are buttons, often inside .main: this undoes the shared button
-   rule and the pill rule (0,2,1) at (0,2,2). */
-html .kit-wave button.kit-wave-bar {
+   rule and the pill rule (0,2,1) at (0,2,2). A read-only wave's bars are
+   spans, laid out the same. */
+html .kit-wave :is(button, span).kit-wave-bar {
   display: flex;
   flex: 1 1 0;
   align-items: flex-end;
@@ -81,7 +87,7 @@ html .kit-wave button.kit-wave-bar:focus-visible {
   background: var(--bar-color, var(--muted));
   transform-origin: bottom;
 }
-.kit-wave-bar:disabled > .kit-wave-fill {
+.kit-wave-bar:is(:disabled, [data-gap]) > .kit-wave-fill {
   height: 2px;
   background: var(--line);
 }
@@ -280,7 +286,7 @@ html .kit-wave button.kit-wave-bar:focus-visible {
      starts 14px under the bars, as 01's marks do. */
   margin-bottom: 8px;
 }
-html .kit-wave.is-mirrored button.kit-wave-bar {
+html .kit-wave.is-mirrored :is(button, span).kit-wave-bar {
   align-items: center;
   padding: 0 1px;
 }
@@ -303,7 +309,7 @@ html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill {
 .kit-wave.is-mirrored .kit-wave-bar.is-hollow > .kit-wave-fill {
   box-shadow: inset 0 0 0 1.5px var(--bar-color, var(--muted));
 }
-.kit-wave.is-mirrored .kit-wave-bar:disabled > .kit-wave-fill {
+.kit-wave.is-mirrored .kit-wave-bar:is(:disabled, [data-gap]) > .kit-wave-fill {
   height: 2px;
   box-shadow: none;
 }
@@ -458,7 +464,7 @@ html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill {
   }
   /* Half a pixel each side even when dense, so the bars stay a comb, as in
      01, and never merge into a block. */
-  html .kit-wave.is-mirrored button.kit-wave-bar {
+  html .kit-wave.is-mirrored :is(button, span).kit-wave-bar {
     padding: 0 0.5px;
   }
   .kit-wave.is-mirrored .kit-wave-fill {

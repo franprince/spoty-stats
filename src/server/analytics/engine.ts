@@ -248,6 +248,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         aliases,
         keyForTrack,
         resolveArtist,
+        selected.local,
       );
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {

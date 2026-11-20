@@ -284,9 +284,17 @@ html .explore-coverage .cov-scrub input:focus-visible {
   border-radius: 50%;
   background: var(--cov-muted);
 }
-.cov-scrub-dots > span[data-blank]::before {
+.cov-scrub-dots > span[data-state='blank']::before {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--cov-muted);
+}
+/* A year not read yet (or off the tape) is neither: a faint point. */
+.cov-scrub-dots > span:is([data-state='unread'], [data-state='off'])::before {
+  top: 2px;
+  left: -2px;
+  width: 4px;
+  height: 4px;
+  opacity: 0.6;
 }
 .cov-scrub-ends {
   display: flex;
@@ -604,7 +612,8 @@ html .explore-coverage .cov-days button {
   padding: 0;
   border: 0;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  /* Unrecorded days are blank (dashed) or off the tape (faint): no fill. */
+  background: transparent;
   color: var(--text);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -634,11 +643,9 @@ html .explore-coverage .cov-days button.level-4 {
 /* A blank day on the tape is dashed; a day off the tape is faint. */
 html .explore-coverage .cov-days button[data-gap] {
   border: 1.5px dashed var(--cov-blank);
-  background: transparent;
   color: var(--muted);
 }
 html .explore-coverage .cov-days button[data-off] {
-  background: transparent;
   color: var(--muted);
   font-weight: 400;
 }

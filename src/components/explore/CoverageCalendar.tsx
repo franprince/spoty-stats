@@ -46,6 +46,43 @@ const records = (n: number) => (
     <b>{number(n)}</b> {n === 1 ? 'record' : 'records'}
   </>
 );
+/** Every year from `last` down to `first`, newest first. */
+const span = (first: number, last: number) =>
+  Array.from({ length: Math.max(1, last - first + 1) }, (_, i) => last - i);
+/**
+ * The years an instant can fall in: its UTC year and its local year in
+ * `timezone`, the way the server counts days (or the years either side, if
+ * the zone can't be read here).
+ */
+function yearsOf(instant: string | null, timezone: string) {
+  const utc = yearOf(instant);
+  if (!instant) return [utc];
+  try {
+    const local = Number(
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+      }).format(new Date(instant)),
+    );
+    if (Number.isInteger(local)) return [utc, local];
+  } catch {
+    // An unknown zone: ask for the years either side as well.
+  }
+  return [utc - 1, utc, utc + 1];
+}
+/**
+ * How a year of the tower reads: not yet read (loading or failed), wholly
+ * off the tape, on the tape with no records, or recorded.
+ */
+type Status = 'unread' | 'off' | 'blank' | 'recorded';
+const statusOf = (tape: YearTape | null): Status =>
+  !tape
+    ? 'unread'
+    : !tape.onTape
+      ? 'off'
+      : tape.recorded
+        ? 'recorded'
+        : 'blank';
 
 /**
  * Coverage as tape (proposal 02's deck and tower): the deck holds the loaded
@@ -62,31 +99,42 @@ export function CoverageCalendar({
   active: boolean;
   report: DashboardReport;
 }) {
-  const firstYear = yearOf(report.coverage.first);
-  const lastYear = Math.max(firstYear, yearOf(report.coverage.last));
-  // Newest first, as the tower stacks them.
-  const years = Array.from(
-    { length: lastYear - firstYear + 1 },
-    (_, i) => lastYear - i,
+  const timezone = report.filters.timezone;
+  // The report's first and last are UTC instants; the tape runs between the
+  // archive's local days. Ask for every year either could fall in, and for
+  // the archive's own years once an answer says them.
+  const reportFirst = yearsOf(report.coverage.first, timezone);
+  const reportLast = yearsOf(report.coverage.last, timezone);
+  const [archive, setArchive] = useState<[number, number] | null>(null);
+  const asked = span(
+    Math.min(...reportFirst, archive?.[0] ?? Infinity),
+    Math.max(...reportLast, archive?.[1] ?? -Infinity),
   );
-  const [year, setYear] = useState(lastYear);
+  const [year, setYear] = useState(() => Math.max(...reportLast));
   const [selectedDay, setSelectedDay] = useState('');
   const [reels, setReels] = useState<Reels>('still');
-  const [told, setTold] = useState(false);
+  // The year the polite line announces: set by the keys and the tower, not
+  // by the scrub, which its own value text already says.
+  const [told, setTold] = useState<number | null>(null);
   const wind = useRef<ReturnType<typeof setTimeout>>(undefined);
   const root = useRef<HTMLElement>(null);
   const deck = useRef<HTMLDivElement>(null);
+  const earlier = useRef<HTMLButtonElement>(null);
+  const later = useRef<HTMLButtonElement>(null);
+  // A key that disables itself hands focus to the other one, after render.
+  const refocus = useRef<HTMLButtonElement | null>(null);
   const monthsId = useId();
   const sourcesId = useId();
   const { reducedMotion } = useMotionPreference();
   useEffect(() => () => clearTimeout(wind.current), []);
+  useEffect(() => {
+    refocus.current?.focus();
+    refocus.current = null;
+  });
 
   const queries = useQueries({
-    queries: years.map((item) => {
-      const params = new URLSearchParams({
-        timezone: report.filters.timezone,
-        year: String(item),
-      });
+    queries: asked.map((item) => {
+      const params = new URLSearchParams({ timezone, year: String(item) });
       return {
         queryKey: ['explore-coverage', params.toString()],
         queryFn: () => api<Coverage>('/api/explore/coverage?' + params),
@@ -94,35 +142,56 @@ export function CoverageCalendar({
       };
     }),
   });
+  const queryOf = (item: number) =>
+    queries[asked.indexOf(item)] as (typeof queries)[number] | undefined;
   // Every answer carries the archive's own first and last local days.
   const answered = queries.find((query) => query.data)?.data;
   const first = day10(answered ? answered.first : report.coverage.first);
   const last = day10(answered ? answered.last : report.coverage.last);
-  const tapes: (YearTape | null)[] = queries.map((query, i) =>
-    query.data ? yearTape(years[i], query.data.days, first, last) : null,
-  );
+  const own: [number, number] | null =
+    answered?.first && answered.last
+      ? [yearOf(answered.first), yearOf(answered.last)]
+      : null;
+  if (own && (own[0] !== archive?.[0] || own[1] !== archive?.[1]))
+    setArchive(own);
+  // The tower holds the archive's own years once known; until then, every
+  // year asked (none is drawn before its answer is in).
+  const firstYear = own?.[0] ?? asked.at(-1)!;
+  const lastYear = own?.[1] ?? asked[0];
+  const years = span(firstYear, lastYear);
+  const tapes: (YearTape | null)[] = years.map((item) => {
+    const data = queryOf(item)?.data;
+    return data ? yearTape(item, data.days, first, last) : null;
+  });
   // The tower is drawn once every year is read (or failed), so no year shows
   // blank before its answer is in. Once drawn it stays: a year asked again
   // (a retry, a new year after an import) reads as unread meanwhile.
-  const settled = queries.every(
-    (query) => query.data !== undefined || query.isError,
-  );
+  const settled = years.every((item) => {
+    const query = queryOf(item);
+    return !!query && (query.data !== undefined || query.isError);
+  });
   const [drawn, setDrawn] = useState(false);
   if (active && settled && !drawn) setDrawn(true);
   const ready = active && (drawn || settled);
   const moment = useMoment('coverage-tape', root, { ready });
 
   const shown = Math.min(lastYear, Math.max(firstYear, year));
-  const loaded = queries[lastYear - shown];
+  const loaded = queryOf(shown);
   const tape = tapes[lastYear - shown];
+  const shownStatus = statusOf(tape);
   /** What a year with no answer says: failed, or still being read. */
-  const unread = (index: number) =>
-    queries[index].isError ? "Couldn't read this year" : 'Reading this year…';
-  const dayDetails = loaded.data?.days.find((item) => item.day === selectedDay);
+  const unread = (item: number) =>
+    queryOf(item)?.isError ? "Couldn't read this year" : 'Reading this year…';
+  const dayDetails = loaded?.data?.days.find(
+    (item) => item.day === selectedDay,
+  );
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
 
-  const load = (next: number, fromTower = false) => {
+  const load = (
+    next: number,
+    { scroll = false, tell = true }: { scroll?: boolean; tell?: boolean } = {},
+  ) => {
     if (next !== shown) {
       clearTimeout(wind.current);
       if (!reducedMotion) {
@@ -131,35 +200,47 @@ export function CoverageCalendar({
       }
       setYear(next);
       setSelectedDay('');
-      setTold(true);
     }
-    // On a phone the deck sits above the tower: bring it into view.
-    const box = fromTower ? deck.current?.getBoundingClientRect() : null;
+    setTold(tell ? next : null);
+    // On a phone the deck sits above the tower: bring it into view, for a
+    // pointer only, so a keyboard's focus never stays behind off screen.
+    const box = scroll ? deck.current?.getBoundingClientRect() : null;
     if (box && (box.top < 0 || box.top > window.innerHeight * 0.5))
       deck.current?.scrollIntoView?.({
         behavior: reducedMotion ? 'auto' : 'smooth',
         block: 'start',
       });
   };
+  const step = (by: -1 | 1) => {
+    const next = shown + by;
+    load(next);
+    if (next <= firstYear) refocus.current = later.current;
+    if (next >= lastYear) refocus.current = earlier.current;
+  };
 
   if (!active) return null;
   const sources = report.coverage.sources ?? [];
-  const recordedYears = tapes.filter((item) => item?.recorded).length;
-  const said = (item: YearTape | null) =>
-    !item
-      ? unread(lastYear - shown)
-      : item.recorded
-        ? sentence(item.recorded, 'recorded day')
-        : 'no records';
+  // Only the years read count: one still loading or failed says so instead.
+  const onTape = tapes.filter((item) => item && item.onTape > 0);
+  const recordedYears = onTape.filter((item) => item!.recorded).length;
+  const unreadYears = tapes.filter((item) => !item).length;
+  const said = (status: Status, item: YearTape | null) =>
+    status === 'unread'
+      ? unread(shown)
+      : status === 'off'
+        ? 'not on the tape'
+        : status === 'blank'
+          ? 'no records'
+          : sentence(item!.recorded, 'recorded day');
   return (
     <>
       <QueryFeedback
         query={{
-          data: ready ? loaded.data : undefined,
-          error: loaded.error,
-          isFetching: loaded.isFetching,
-          isPaused: loaded.isPaused,
-          refetch: loaded.refetch,
+          data: ready ? loaded?.data : undefined,
+          error: loaded?.error ?? null,
+          isFetching: loaded?.isFetching ?? true,
+          isPaused: loaded?.isPaused ?? false,
+          refetch: () => loaded?.refetch(),
         }}
         label="Reading your archive…"
         layout="chart"
@@ -198,11 +279,13 @@ export function CoverageCalendar({
                   counter={String(shown)}
                   title={String(shown)}
                   subtitle={
-                    !tape
-                      ? unread(lastYear - shown)
-                      : tape.recorded
-                        ? `${sentence(tape.recorded, 'recorded day')} · ${sentence(tape.records, 'record')}`
-                        : 'No records this year'
+                    shownStatus === 'unread'
+                      ? unread(shown)
+                      : shownStatus === 'off'
+                        ? 'Not on the tape'
+                        : shownStatus === 'blank'
+                          ? 'No records this year'
+                          : `${sentence(tape!.recorded, 'recorded day')} · ${sentence(tape!.records, 'record')}`
                   }
                   picture={
                     tape && (
@@ -216,7 +299,7 @@ export function CoverageCalendar({
                       </span>
                     )
                   }
-                  blank={!!tape && !tape.recorded}
+                  blank={shownStatus === 'blank'}
                   color="var(--accent)"
                   progress={
                     (shown - firstYear) / Math.max(1, lastYear - firstYear)
@@ -237,19 +320,21 @@ export function CoverageCalendar({
                     aria-label="Transport"
                   >
                     <button
+                      ref={earlier}
                       type="button"
                       className="cov-key"
                       disabled={shown <= firstYear}
-                      onClick={() => load(shown - 1)}
+                      onClick={() => step(-1)}
                     >
                       <ChevronsLeft size={18} aria-hidden="true" />
                       Earlier
                     </button>
                     <button
+                      ref={later}
                       type="button"
                       className="cov-key"
                       disabled={shown >= lastYear}
-                      onClick={() => load(shown + 1)}
+                      onClick={() => step(1)}
                     >
                       Later
                       <ChevronsRight size={18} aria-hidden="true" />
@@ -257,14 +342,14 @@ export function CoverageCalendar({
                   </span>
                   <Scrub
                     years={years}
-                    tapes={tapes}
+                    statuses={tapes.map(statusOf)}
                     shown={shown}
-                    valueText={`${shown}: ${said(tape)}`}
-                    onPick={load}
+                    valueText={`${shown}: ${said(shownStatus, tape)}`}
+                    onPick={(next) => load(next, { tell: false })}
                   />
                 </TapeDeck>
               </div>
-              {tape && loaded.data && (
+              {tape && (
                 <div className="cov-summary">
                   <span>
                     <strong>{sentence(tape.recorded, 'active day')}</strong> in{' '}
@@ -295,7 +380,7 @@ export function CoverageCalendar({
                   </div>
                 </div>
               )}
-              {loaded.data && selectedDay && (
+              {tape && selectedDay && (
                 <Selection day={selectedDay} details={dayDetails} />
               )}
               {sources.length > 0 && (
@@ -321,16 +406,26 @@ export function CoverageCalendar({
             </div>
             <div className="cov-tower-col">
               <p className="cov-tower-sum">
-                <strong>
-                  {recordedYears} of {years.length}
-                </strong>{' '}
-                {years.length === 1 ? 'year' : 'years'} on the tape{' '}
-                {recordedYears === 1 ? 'has' : 'have'} records. Pick one to load
-                it into the deck.
+                {onTape.length > 0 && (
+                  <>
+                    <strong>
+                      {recordedYears} of {onTape.length}
+                    </strong>{' '}
+                    {onTape.length === 1 ? 'year' : 'years'} on the tape{' '}
+                    {recordedYears === 1 ? 'has' : 'have'} records.{' '}
+                  </>
+                )}
+                {unreadYears > 0 &&
+                  `${sentence(unreadYears, 'year')} not read yet. `}
+                {onTape.length || unreadYears
+                  ? 'Pick one to load it into the deck.'
+                  : 'Nothing is on the tape yet.'}
               </p>
               <ol className="cov-tower" aria-label="Every year on the tape">
                 {years.map((item, i) => {
                   const each = tapes[i];
+                  const status = statusOf(each);
+                  const read = status === 'recorded' || status === 'blank';
                   const current = !winding && item === shown;
                   return (
                     <li key={item}>
@@ -338,23 +433,27 @@ export function CoverageCalendar({
                         type="button"
                         className="cov-year"
                         aria-pressed={item === shown}
-                        onClick={() => load(item, true)}
+                        onClick={(event) =>
+                          load(item, { scroll: event.detail > 0 })
+                        }
                       >
                         <TapeSpine
                           size="large"
                           title={String(item)}
                           sub={
-                            !each
-                              ? unread(i)
-                              : each.recorded
-                                ? days(each)
-                                : 'No records'
+                            status === 'unread'
+                              ? unread(item)
+                              : status === 'off'
+                                ? 'Not on the tape'
+                                : status === 'blank'
+                                  ? 'No records'
+                                  : days(each!)
                           }
                           color="var(--accent)"
-                          blank={!!each && !each.recorded}
+                          blank={status === 'blank'}
                           current={current}
                           index={i}
-                          level={each ? tapeLevel(each) : undefined}
+                          level={read ? tapeLevel(each!) : undefined}
                           side={
                             each?.records || current ? (
                               <>
@@ -374,10 +473,10 @@ export function CoverageCalendar({
                             ) : undefined
                           }
                         >
-                          {each && (
+                          {read && (
                             <>
                               <span className="cov-strip" aria-hidden="true">
-                                {each.months.map((month) => (
+                                {each!.months.map((month) => (
                                   <span
                                     key={month.month}
                                     data-state={monthShare(month)}
@@ -385,7 +484,7 @@ export function CoverageCalendar({
                                 ))}
                               </span>{' '}
                               <span className="cov-words">
-                                {gapWords(each)}
+                                {gapWords(each!)}
                               </span>
                             </>
                           )}
@@ -395,7 +494,7 @@ export function CoverageCalendar({
                   );
                 })}
               </ol>
-              {tape && loaded.data && (
+              {tape && loaded?.data && (
                 <section className="cov-loaded" aria-labelledby={monthsId}>
                   <h3 id={monthsId}>In the deck: {shown}, month by month</h3>
                   <ol className="cov-months">
@@ -431,9 +530,9 @@ export function CoverageCalendar({
           </div>
         )}
         <p className="sr-only" aria-live="polite">
-          {told &&
+          {told === shown &&
             ready &&
-            `In the deck: ${shown}, ${tape ? (tape.recorded ? `${days(tape)} recorded, ${gapWords(tape)}` : 'no records') : unread(lastYear - shown).toLowerCase()}`}
+            `In the deck: ${shown}, ${shownStatus === 'recorded' ? `${days(tape!)} recorded, ${gapWords(tape!)}` : shownStatus === 'unread' ? unread(shown).toLowerCase() : said(shownStatus, tape)}`}
         </p>
       </section>
     </>
@@ -530,17 +629,20 @@ function Month({
   );
 }
 
-/** Wind straight to a year; dots mark the years with records, rings the blank ones. */
+/**
+ * Wind straight to a year; dots mark the years with records, rings the blank
+ * ones, and a faint point a year not read (or off the tape).
+ */
 function Scrub({
   years,
-  tapes,
+  statuses,
   shown,
   valueText,
   onPick,
 }: {
   /** Newest first. */
   years: number[];
-  tapes: (YearTape | null)[];
+  statuses: Status[];
   shown: number;
   valueText: string;
   onPick: (year: number) => void;
@@ -549,7 +651,7 @@ function Scrub({
   const oldest = years.at(-1)!;
   // Oldest on the left, as the counter runs.
   const oldestFirst = years
-    .map((item, i) => ({ item, tape: tapes[i] }))
+    .map((item, i) => ({ item, status: statuses[i] }))
     .reverse();
   return (
     <span className="cov-scrub">
@@ -566,8 +668,8 @@ function Scrub({
         onChange={(event) => onPick(oldest + Number(event.target.value))}
       />
       <span className="cov-scrub-dots" aria-hidden="true">
-        {oldestFirst.map(({ item, tape }) => (
-          <span key={item} data-blank={tape?.recorded ? undefined : ''} />
+        {oldestFirst.map(({ item, status }) => (
+          <span key={item} data-state={status} />
         ))}
       </span>
       <span className="cov-scrub-ends" aria-hidden="true">

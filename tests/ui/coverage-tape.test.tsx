@@ -137,14 +137,15 @@ describe('gapWords', () => {
 
 // The archive runs from 1 March 2024 to 10 January 2026: 2024 has records,
 // 2025 has none, and 2026 has records with blank stretches between them.
+// The report's coverage gives UTC instants; the coverage API, local days.
 const FIRST = '2024-03-01';
 const LAST = '2026-01-10';
 const tapeReport: DashboardReport = {
   ...report,
   coverage: {
     ...report.coverage,
-    first: FIRST,
-    last: LAST,
+    first: '2024-03-01T09:00:00.000Z',
+    last: '2026-01-10T20:00:00.000Z',
     sources: [
       {
         source: 'extended',
@@ -187,6 +188,7 @@ const yearOfRequest = (input: string) =>
 function mount(
   respond: (year: number) => Promise<Response> = async (year) =>
     json(answer(year)),
+  shown: DashboardReport = tapeReport,
 ) {
   const requests: string[] = [];
   vi.stubGlobal(
@@ -201,7 +203,7 @@ function mount(
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <CoverageCalendar active report={tapeReport} />
+      <CoverageCalendar active report={shown} />
     </QueryClientProvider>,
   );
   return { ...view, client, requests };
@@ -297,6 +299,8 @@ describe('Coverage as tape', () => {
       }),
     ).toBeInTheDocument();
     expect(earlier).toBeDisabled();
+    // The key that disabled itself handed focus to the other one.
+    expect(later).toHaveFocus();
     await user.click(later);
     expect(deck()).toHaveAttribute('data-reels', 'wind');
     expect(
@@ -305,6 +309,15 @@ describe('Coverage as tape', () => {
       }),
     ).toBeInTheDocument();
     await waitFor(() => expect(deck()).toHaveAttribute('data-reels', 'still'));
+    await user.keyboard('{Enter}');
+    expect(later).toBeDisabled();
+    expect(earlier).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(
+      screen.getByRole('heading', {
+        name: 'In the deck: 2025, month by month',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('winds straight to a year on the scrub', async () => {
@@ -493,6 +506,16 @@ describe('Coverage as tape', () => {
     await tower();
     expect(yearButton(2025)).not.toHaveTextContent('No records');
     expect(yearButton(2025)).toHaveTextContent("Couldn't read this year");
+    // Only the years read are counted, and the unread one is neither a dot
+    // with records nor a blank ring on the scrub.
+    expect(document.querySelector('.cov-tower-sum')).toHaveTextContent(
+      '2 of 2 years on the tape have records. 1 year not read yet. Pick one to load it into the deck.',
+    );
+    expect(
+      [...document.querySelectorAll('.cov-scrub-dots > span')].map((dot) =>
+        dot.getAttribute('data-state'),
+      ),
+    ).toEqual(['recorded', 'unread', 'recorded']);
     await user.click(yearButton(2025));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load these results.",
@@ -507,5 +530,147 @@ describe('Coverage as tape', () => {
     expect(yearButton(2025)).toHaveTextContent('Reading this year…');
     expect(yearButton(2025)).not.toHaveTextContent('No records');
     expect(yearButton(2024)).toHaveTextContent('2 of 306 days');
+  });
+});
+
+describe('Coverage across time zones', () => {
+  // A local archive whose UTC instants fall in other years than its days.
+  const zoned = (
+    timezone: string,
+    first: string,
+    last: string,
+  ): DashboardReport => ({
+    ...tapeReport,
+    filters: { ...tapeReport.filters, timezone },
+    coverage: { ...tapeReport.coverage, first, last, sources: [] },
+  });
+  const local =
+    (first: string, last: string, days: Record<number, CoverageDay[]>) =>
+    async (year: number) =>
+      json({ year, first, last, days: days[year] ?? [] });
+  const towerYears = async () =>
+    within(await tower())
+      .getAllByRole('button')
+      .map((button) => button.textContent?.slice(0, 4));
+
+  it('leaves out a UTC year with no local day on the tape (Tokyo)', async () => {
+    // 2015-12-31T18:00Z is 1 January 2016 in Tokyo; 2016-12-31T18:00Z is
+    // 1 January 2017.
+    const { requests } = mount(
+      local('2016-01-01', '2017-01-01', {
+        2016: [on('2016-01-01'), on('2016-06-01')],
+        2017: [on('2017-01-01')],
+      }),
+      zoned(
+        'Asia/Tokyo',
+        '2015-12-31T18:00:00.000Z',
+        '2016-12-31T18:00:00.000Z',
+      ),
+    );
+    expect(await towerYears()).toEqual(['2017', '2016']);
+    // No year of the tower is a blank tape.
+    const list = await tower();
+    expect(within(list).queryByText(/No records/)).not.toBeInTheDocument();
+    expect(list.querySelector('.kit-spine[data-blank]')).toBeNull();
+    expect(yearButton(2017)).toHaveAttribute('aria-pressed', 'true');
+    expect(yearButton(2017)).toHaveTextContent('1 of 1 days');
+    expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
+      'Jan 1, 2016 – Jan 1, 2017',
+    );
+    for (const url of requests) expect(url).toContain('timezone=Asia%2FTokyo');
+  });
+
+  it('asks for the local year before a UTC first and after none (New York)', async () => {
+    // 2016-01-01T02:00Z is 31 December 2015 in New York; 2017-01-01T02:00Z
+    // is 31 December 2016.
+    const { requests } = mount(
+      local('2015-12-31', '2016-12-31', {
+        2015: [on('2015-12-31')],
+        2016: [on('2016-01-15'), on('2016-12-31')],
+      }),
+      zoned(
+        'America/New_York',
+        '2016-01-01T02:00:00.000Z',
+        '2017-01-01T02:00:00.000Z',
+      ),
+    );
+    // The local years are asked for at once, before any answer.
+    expect(requests.map(yearOfRequest)).toEqual(
+      expect.arrayContaining([2015, 2016]),
+    );
+    expect(await towerYears()).toEqual(['2016', '2015']);
+    expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
+    expect(yearButton(2016)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Later' })).toBeDisabled();
+    expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
+      'Dec 31, 2015 – Dec 31, 2016',
+    );
+  });
+
+  it("follows the archive's own first day when the report's year differs", async () => {
+    const { requests } = mount(
+      local('2015-12-31', '2016-02-01', {
+        2015: [on('2015-12-31')],
+        2016: [on('2016-02-01')],
+      }),
+      zoned('UTC', '2016-01-01T02:00:00.000Z', '2016-02-01T12:00:00.000Z'),
+    );
+    await waitFor(() => expect(yearButton(2015)).toBeInTheDocument());
+    expect(await towerYears()).toEqual(['2016', '2015']);
+    expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
+    expect(requests.map(yearOfRequest).sort()).toEqual([2015, 2016]);
+  });
+});
+
+describe('Coverage for keyboards and screen readers', () => {
+  it('scrolls the deck into view for a pointer, never for a keyboard', async () => {
+    const user = userEvent.setup();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const box = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.classList.contains('cov-deck') ? -600 : 0;
+        return {
+          top,
+          bottom: top,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+        } as DOMRect;
+      });
+    try {
+      mount();
+      await tower();
+      yearButton(2024).focus();
+      await user.keyboard('{Enter}');
+      expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
+      expect(yearButton(2024)).toHaveFocus();
+      expect(scroll).not.toHaveBeenCalled();
+      await user.click(yearButton(2025));
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      box.mockRestore();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('announces a year loaded by the keys or the tower, not by the scrub', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    const live = document.querySelector('[aria-live="polite"]')!;
+    expect(live).toHaveTextContent(/^$/);
+    await user.click(screen.getByRole('button', { name: 'Earlier' }));
+    expect(live).toHaveTextContent('In the deck: 2025, no records');
+    const scrub = screen.getByRole('slider', { name: 'Wind to a year' });
+    fireEvent.change(scrub, { target: { value: '0' } });
+    expect(scrub).toHaveAttribute('aria-valuetext', '2024: 2 recorded days');
+    expect(live).toHaveTextContent(/^$/);
+    await user.click(yearButton(2026));
+    expect(live).toHaveTextContent(
+      'In the deck: 2026, 3 of 10 days recorded, 2 blank stretches, longest 5 days, Jan 5 – Jan 9',
+    );
   });
 });

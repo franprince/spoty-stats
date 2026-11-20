@@ -28,3 +28,18 @@ export function artistRun(
     run++;
   return run;
 }
+
+/** The report keeps this many of the latest weeks (`report.weekly`). */
+export const WEEKLY_LIMIT = 12;
+
+/**
+ * Whether a run of `run` weeks ending at `weeks[index]` may go back further
+ * than the list shows: it reaches the oldest week of a full list.
+ */
+export function runMayContinue(
+  weeks: readonly WeeklyFavorite[],
+  index: number,
+  run: number,
+): boolean {
+  return weeks.length >= WEEKLY_LIMIT && index + run === weeks.length;
+}

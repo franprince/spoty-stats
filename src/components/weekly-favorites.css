@@ -412,8 +412,8 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-  /* A row each, with the stripe down the left. */
-  .weeks-run-grid .weeks-tile {
+  /* A row each, with the stripe down the left (three classes, as above). */
+  .weeks-run .weeks-run-grid .weeks-tile {
     grid-template-columns: 64px minmax(0, 1fr);
     column-gap: 12px;
     min-height: 0;

@@ -3,12 +3,14 @@ import {
   Suspense,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { RotateCcw } from 'lucide-react';
 import type {
   CatalogKind,
   DashboardReport,
@@ -21,11 +23,10 @@ import { Countdown, type CountdownEntry } from '../motion/Countdown';
 import { drum } from '../motion/countdown-sound';
 import { rankWeight } from '../motion/countdown-timing';
 import { Flaps } from '../motion/Flaps';
-import { MomentReplay } from '../motion/MomentReplay';
 import { Sleeve } from '../motion/Sleeve';
 import { useCountdown, type CountdownState } from '../motion/useCountdown';
 import { useMoment } from '../motion/useMoment';
-import { artistRun } from '../weekly-runs';
+import { artistRun, runMayContinue } from '../weekly-runs';
 import {
   chartRows,
   cover,
@@ -134,27 +135,35 @@ export function TopLists({
   const countdown = useCountdown(rows.length, { sound });
   const { play, finish } = countdown;
   const started = useRef(false);
-  useEffect(() => {
+  // Started before the first paint, so number one never shows before the
+  // count does.
+  useLayoutEffect(() => {
     if (started.current || moment.state !== 'play' || !rows.length) return;
     started.current = true;
     play();
   }, [moment.state, rows.length, play]);
-  const replay = {
-    ...moment,
-    replay: () => {
-      moment.replay();
-      play();
-    },
-  };
-  const skip = () => {
-    flushSync(() => finish());
-    root.current?.querySelector<HTMLElement>('.kit-replay')?.focus();
+  // Motion turned off mid-count: land on number one at once.
+  const { playing } = countdown;
+  useEffect(() => {
+    if (playing && !moment.canReplay) finish(false);
+  }, [playing, moment.canReplay, finish]);
+  const replay = () => {
+    started.current = true;
+    moment.replay();
+    play();
   };
   const switchKind = (next: ChartKind) => {
     if (next === kind) return;
-    setKind(next);
-    // The new chart shows finished, its number one dropping in.
-    finish();
+    // The new chart shows finished, its number one dropping in. The switch
+    // can move between the stage and the empty notice, so focus follows the
+    // pressed button.
+    flushSync(() => {
+      setKind(next);
+      finish();
+    });
+    root.current
+      ?.querySelector<HTMLElement>(`.countdown-kinds [data-kind='${next}']`)
+      ?.focus();
   };
 
   const headingId = useId();
@@ -176,7 +185,7 @@ export function TopLists({
   const status = countdown.playing
     ? `Counting down your top ${length} ${noun}. The full chart is listed below.`
     : countdown.reveal > 0 && leader
-      ? `Number one: ${leader.item.name}${kind === 'artists' ? '' : ` by ${leader.item.artist}`}, ${listens(leader.item.count)}.`
+      ? `${leader.level ? 'Tied at number one' : 'Number one'}: ${leader.item.name}${kind === 'artists' ? '' : ` by ${artistOf(leader)}`}, ${listens(leader.item.count)}.`
       : '';
   const progress =
     countdown.playing && countdown.phase === 'count'
@@ -217,20 +226,24 @@ export function TopLists({
             }
             controls={
               <div className="countdown-controls">
-                {countdown.playing ? (
+                {/* One button, Skip while counting and Replay after, so focus
+                    stays on it as the countdown starts and ends. Replay is
+                    the kit's (kit-replay), and hidden while motion is off. */}
+                {(playing || moment.canReplay) && (
                   <button
                     type="button"
-                    className="countdown-button"
-                    onClick={skip}
+                    className={`kit-replay countdown-button${playing ? '' : ' is-primary'}`}
+                    onClick={playing ? () => finish() : replay}
                   >
-                    Skip to number one
+                    {playing ? (
+                      'Skip to number one'
+                    ) : (
+                      <>
+                        <RotateCcw aria-hidden size={14} />
+                        Replay the countdown
+                      </>
+                    )}
                   </button>
-                ) : (
-                  <MomentReplay
-                    moment={replay}
-                    label="Replay the countdown"
-                    className="countdown-button is-primary"
-                  />
                 )}
                 <button
                   type="button"
@@ -367,8 +380,10 @@ export function TopLists({
   );
 }
 
+const artistOf = (row: ChartRow) => row.item.artist || 'Unknown artist';
+
 function byline(row: ChartRow, kind: ChartKind) {
-  if (kind !== 'artists') return row.item.artist || 'Unknown artist';
+  if (kind !== 'artists') return artistOf(row);
   return row.item.measured_events > 0
     ? `${hours(row.item.measured_ms)} h measured`
     : '';
@@ -404,6 +419,7 @@ function Head({
           <button
             type="button"
             key={option}
+            data-kind={option}
             aria-pressed={kind === option}
             onClick={() => onKind(option)}
           >
@@ -475,7 +491,7 @@ function Callout({
       chips.push({
         text: (
           <>
-            {row.item.artist} has <b>{same.length}</b> of these {rows.length}
+            {artistOf(row)} has <b>{same.length}</b> of these {rows.length}
           </>
         ),
         hot: true,
@@ -507,7 +523,11 @@ function WeekTeaser({
   onOpen?: () => void;
 }) {
   const latest = weeks[0];
+  const artist = latest.artist || 'Unknown artist';
   const run = artistRun(weeks, 0);
+  // The report keeps the latest weeks only: a run back to the oldest of them
+  // may be longer still.
+  const atLeast = runMayContinue(weeks, 0, run);
   return (
     <aside className="week-teaser" aria-labelledby="week-teaser-title">
       <span className="week-teaser-flag">
@@ -516,12 +536,17 @@ function WeekTeaser({
       <div>
         <p className="week-teaser-label">Latest week at number one</p>
         <p className="week-teaser-title" id="week-teaser-title">
-          {latest.title}, {latest.artist}
+          {latest.title}, {artist}
         </p>
         <p className="week-teaser-note">
           {run > 1 ? (
             <>
-              {latest.artist} has had your top song <b>{run} weeks in a row</b>.
+              {artist} has had your top song{' '}
+              <b>
+                {atLeast && 'at least '}
+                {run} weeks in a row
+              </b>
+              .
             </>
           ) : (
             <>

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TopLists } from '../../src/components/favorites/TopLists';
+import { drum } from '../../src/components/motion/countdown-sound';
 import { stepMs } from '../../src/components/motion/countdown-timing';
 import type {
   DashboardReport,
@@ -111,6 +112,11 @@ it('does not replay when the archive changes while the page is open', async () =
     screen.queryByRole('button', { name: 'Skip to number one' }),
   ).not.toBeInTheDocument();
   expect(kicker()).toBe('Number one, all time');
+  // The new revision is not taken while open: it is still unseen, so the
+  // next visit plays it.
+  expect(
+    localStorage.getItem('spotystats-moment:favorites-countdown:9'),
+  ).toBeNull();
 });
 
 it('reveals from the last entry to number one', () => {
@@ -321,4 +327,94 @@ it('follows the period in its words', () => {
     ),
   ).toBeInTheDocument();
   expect(kicker()).toBe('Number one');
+});
+
+it('replays from inside the opening moment, keeping focus on its button', async () => {
+  const user = userEvent.setup();
+  mount(make(7));
+  // Within the first two seconds the page's moment is still playing.
+  const button = screen.getByRole('button', { name: 'Skip to number one' });
+  await user.click(button);
+  expect(button).toHaveAccessibleName('Replay the countdown');
+  expect(button).toHaveFocus();
+  await user.click(button);
+  expect(kicker()).toBe('At number 11');
+  // One button all along: Skip again, still focused.
+  expect(button).toHaveAccessibleName('Skip to number one');
+  expect(button).toHaveFocus();
+});
+
+it('starts the count once on the first Replay of a finished page', async () => {
+  const user = userEvent.setup();
+  const tick = vi.spyOn(drum, 'tick');
+  seen(7);
+  mount(make(7));
+  await user.click(screen.getByRole('button', { name: 'Drum roll: off' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Replay the countdown' }),
+  );
+  expect(kicker()).toBe('At number 11');
+  expect(tick).toHaveBeenCalledTimes(1);
+  tick.mockRestore();
+});
+
+it('lands a kind switch mid-count on the new chart’s number one', async () => {
+  const user = userEvent.setup();
+  mount(
+    make(7, {
+      tracks: [
+        artist(1, { key: 'song-a', name: 'Song A', artist: 'Artist 1' }),
+        artist(2, { key: 'song-b', name: 'Song B', artist: '' }),
+      ],
+    }),
+  );
+  expect(kicker()).toBe('At number 11');
+  const tracks = screen.getByRole('button', { name: 'Tracks' });
+  await user.click(tracks);
+  expect(
+    screen.queryByRole('button', { name: 'Skip to number one' }),
+  ).not.toBeInTheDocument();
+  expect(kicker()).toBe('Number one, all time');
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Number one: Song A by Artist 1, 95 listens.',
+  );
+  expect(screen.getByRole('button', { name: 'Tracks' })).toHaveFocus();
+  // A song without an artist name says so.
+  expect(screen.getByText('Unknown artist')).toBeInTheDocument();
+  // An empty chart moves the switch out of the stage; focus follows it.
+  await user.click(screen.getByRole('button', { name: 'Albums' }));
+  expect(screen.getByRole('button', { name: 'Albums' })).toHaveFocus();
+});
+
+it('lands on number one when motion is turned off mid-count', () => {
+  mount(make(7));
+  expect(kicker()).toBe('At number 11');
+  act(() => {
+    localStorage.setItem('spotystats-reduced-motion', 'true');
+    window.dispatchEvent(new Event('spotystats-motion-change'));
+  });
+  expect(kicker()).toBe('Number one, all time');
+  expect(
+    screen.queryByRole('button', { name: /Skip|Replay/ }),
+  ).not.toBeInTheDocument();
+});
+
+it('says "at least" for a run that reaches the oldest of the weeks kept', () => {
+  seen(7);
+  const weekly: WeeklyFavorite[] = Array.from({ length: 12 }, (_, i) => ({
+    week: new Date(Date.UTC(2026, 8, 21 - i * 7)).toISOString().slice(0, 10),
+    key: `song-${i}`,
+    title: `Song ${i}`,
+    artist: 'Leo Ieiri',
+    artist_key: 'leo',
+    album: null,
+    music: true,
+    count: 9,
+    tied_tracks: 1,
+    daily: [],
+  }));
+  mount(make(7, { weekly }));
+  expect(screen.getByRole('complementary')).toHaveTextContent(
+    'Leo Ieiri has had your top song at least 12 weeks in a row.',
+  );
 });

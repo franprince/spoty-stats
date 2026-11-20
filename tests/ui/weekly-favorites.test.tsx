@@ -297,3 +297,32 @@ it('tallies weeks by artist', () => {
     screen.getByText('Often, weeks of Aug 31 and Sep 21, never two in a row.'),
   ).toBeInTheDocument();
 });
+
+it('says "at least" for a run that reaches the oldest of the weeks kept', () => {
+  // Twelve weeks, the most the report keeps, all by one artist: the run may
+  // go back further than the list shows.
+  const weeks = Array.from({ length: 12 }, (_, i) =>
+    at(
+      new Date(Date.UTC(2026, 8, 21 - i * 7)).toISOString().slice(0, 10),
+      `Song ${i}`,
+      'Same',
+    ),
+  );
+  const { container } = render(
+    <WeeklyFavorites weeks={weeks} timezone="UTC" />,
+  );
+  expect(container.querySelector('.weeks-bracket')).toHaveTextContent(
+    'Same, at least 12 weeks in a row',
+  );
+  expect(container.querySelector('.weeks-flap-fact')).toHaveTextContent(
+    'At least Same’s 12th week in a row.',
+  );
+  // Fewer weeks than the report keeps: the list is whole, the run exact.
+  cleanup();
+  const { container: short } = render(
+    <WeeklyFavorites weeks={weeks.slice(0, 3)} timezone="UTC" />,
+  );
+  expect(short.querySelector('.weeks-bracket')).toHaveTextContent(
+    'Same, 3 weeks in a row',
+  );
+});

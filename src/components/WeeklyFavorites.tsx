@@ -1,11 +1,16 @@
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUpRight, Download, LoaderCircle } from 'lucide-react';
 import type { WeeklyFavorite } from '../shared/types';
 import { Flaps } from './motion/Flaps';
 import { MomentReplay } from './motion/MomentReplay';
 import { identityColor } from './motion/identityColor';
 import { useMoment } from './motion/useMoment';
-import { artistRun, consecutive } from './weekly-runs';
+import {
+  artistRun,
+  consecutive,
+  runMayContinue,
+  WEEKLY_LIMIT,
+} from './weekly-runs';
 import {
   favoriteAccents,
   favoritePng,
@@ -66,7 +71,13 @@ function weekFact(weeks: readonly WeeklyFavorite[], index: number): string {
       `This song’s ${ordinal(songWeeks)} week at number one in these ${weeks.length} weeks.`,
     );
   if (run > 1)
-    facts.push(`${artistName(week)}’s ${ordinal(run)} week in a row.`);
+    facts.push(
+      // The list holds the latest weeks only: a run back to the oldest of a
+      // full list may be longer still.
+      runMayContinue(weeks, index, run)
+        ? `At least ${artistName(week)}’s ${ordinal(run)} week in a row.`
+        : `${artistName(week)}’s ${ordinal(run)} week in a row.`,
+    );
   if (!facts.length)
     facts.push(
       !older
@@ -100,7 +111,7 @@ function artistRuns(oldest: readonly WeeklyFavorite[]) {
         from,
         to,
         key: oldest[from].artist_key,
-        text: `${artistName(oldest[to])}, ${to - from + 1} weeks in a row`,
+        text: `${artistName(oldest[to])}, ${from === 0 && oldest.length >= WEEKLY_LIMIT ? 'at least ' : ''}${to - from + 1} weeks in a row`,
       });
     from = to + 1;
   }
@@ -132,21 +143,36 @@ function topSong(weeks: readonly WeeklyFavorite[]) {
 export function WeeklyFavorites({
   weeks,
   timezone,
+  focusHeading = false,
 }: {
   weeks: WeeklyFavorite[];
   timezone: string;
+  /** Focus the heading on arrival, as when opened from Top lists. */
+  focusHeading?: boolean;
 }) {
   if (!weeks.length) return null;
-  return <WeeksAtNumberOne weeks={weeks} timezone={timezone} />;
+  return (
+    <WeeksAtNumberOne
+      weeks={weeks}
+      timezone={timezone}
+      focusHeading={focusHeading}
+    />
+  );
 }
 
 function WeeksAtNumberOne({
   weeks,
   timezone,
+  focusHeading,
 }: {
   weeks: WeeklyFavorite[];
   timezone: string;
+  focusHeading: boolean;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
   const id = useId();
   const flap = useRef<HTMLDivElement>(null);
   // The page's one moment is the board alone: the poster card sits beside it.
@@ -179,7 +205,7 @@ function WeeksAtNumberOne({
   return (
     <section className="weeks" aria-labelledby={`${id}-heading`}>
       <div className="weeks-head">
-        <h2 id={`${id}-heading`} tabIndex={-1}>
+        <h2 ref={heading} id={`${id}-heading`} tabIndex={-1}>
           Weeks at number one
         </h2>
         <p>

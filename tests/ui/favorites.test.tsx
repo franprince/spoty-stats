@@ -110,3 +110,31 @@ it('On repeat holds the soundtrack video; weekly favorites have their own tab', 
     screen.queryByText('Create a shareable video'),
   ).not.toBeInTheDocument();
 });
+
+it('focuses weeks at number one when opened from Top lists', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient();
+  const view = (section: string, onSection = vi.fn()) => (
+    <QueryClientProvider client={client}>
+      <Favorites
+        report={withWeek}
+        query="timezone=UTC"
+        section={section}
+        rankingKind="tracks"
+        onSection={onSection}
+        onKindChange={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+  const onSection = vi.fn();
+  const { rerender } = render(view('top', onSection));
+  await user.click(
+    screen.getByRole('button', { name: 'See weeks at number one' }),
+  );
+  expect(onSection).toHaveBeenCalledWith('weekly');
+  rerender(view('weekly', onSection));
+  const heading = await screen.findByRole('heading', {
+    name: 'Weeks at number one',
+  });
+  expect(heading).toHaveFocus();
+});

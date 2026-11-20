@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
@@ -7,6 +7,7 @@ import {
   barAt,
   keyTarget,
   nearestEnabled,
+  spacedTicks,
 } from '../../src/components/motion/wave-geometry';
 import {
   Waveform,
@@ -61,6 +62,7 @@ const stops = () =>
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it('wave geometry', () => {
@@ -86,10 +88,28 @@ it('wave geometry', () => {
   const edges = [true, false, false, true];
   expect(keyTarget(edges, 2, 'Home')).toBe(1);
   expect(keyTarget(edges, 1, 'End')).toBe(2);
-  // Already there: nothing to move to.
-  expect(keyTarget(edges, 1, 'Home')).toBeNull();
-  expect(keyTarget(edges, 2, 'End')).toBeNull();
+  // Already there: the key picks the bar it is on.
+  expect(keyTarget(edges, 1, 'Home')).toBe(1);
+  expect(keyTarget(edges, 2, 'End')).toBe(2);
   expect(keyTarget([true, true], 0, 'End')).toBeNull();
+
+  // Greedy from the first, `need` bars apart, and the last always shown.
+  const years = [0, 5, 17, 29, 41, 53, 65, 77, 89];
+  expect(spacedTicks(years, 0)).toEqual(years.map(() => true));
+  expect(spacedTicks(years, 14.7)).toEqual([
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
+  ]);
+  expect(spacedTicks([0, 12, 24, 30], 12)).toEqual([true, true, false, true]);
+  expect(spacedTicks([0, 3], 5)).toEqual([true, false]);
+  expect(spacedTicks([], 5)).toEqual([]);
 });
 
 it('one pressable, text-free bar per item, sized and coloured', () => {
@@ -173,8 +193,11 @@ it('arrows skip gaps, Home and End jump, focus follows', async () => {
   expect(screen.getByRole('button', { name: 'A' })).toHaveFocus();
 
   await user.keyboard('{ArrowLeft}');
-  await user.keyboard('{Home}');
   expect(spy).toHaveBeenCalledTimes(4);
+  // Home on the first bar picks it again, in place.
+  await user.keyboard('{Home}');
+  expect(spy).toHaveBeenCalledTimes(5);
+  expect(spy).toHaveBeenLastCalledWith('a', 'keys');
   expect(screen.getByRole('button', { name: 'A' })).toHaveFocus();
   // The four keys never scroll the page, even with nowhere to go.
   expect(prevented).toMatchObject({
@@ -187,6 +210,19 @@ it('arrows skip gaps, Home and End jump, focus follows', async () => {
   await user.keyboard('{Tab}');
   expect(prevented.Tab).toBe(false);
   window.removeEventListener('keydown', record);
+});
+
+it('End on the tab stop, with nothing selected, picks that bar in place', async () => {
+  const user = userEvent.setup();
+  const spy = vi.fn();
+  render(<Wave onSelect={spy} />);
+  await user.tab();
+  const d = screen.getByRole('button', { name: 'D' });
+  expect(d).toHaveFocus();
+  await user.keyboard('{End}');
+  expect(spy.mock.calls).toEqual([['d', 'keys']]);
+  expect(d).toHaveAttribute('aria-pressed', 'true');
+  expect(d).toHaveFocus();
 });
 
 it('ticks and bands are hidden from the reading order and placed by index', () => {
@@ -268,6 +304,131 @@ it('dragging selects the bar under the pointer without scrolling', async () => {
     ['d', 'keys'],
     ['c', 'keys'],
   ]);
+});
+
+it('a drag ends with focus on its bar and no trailing click', async () => {
+  const user = userEvent.setup();
+  const spy = vi.fn();
+  render(<Wave onSelect={spy} />);
+  vi.spyOn(group(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 400,
+  } as DOMRect);
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 10 } },
+    { coords: { clientX: 390 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  const d = screen.getByRole('button', { name: 'D' });
+  expect(d).toHaveFocus();
+  // The next arrow moves from the bar the drag chose.
+  await user.keyboard('{ArrowLeft}');
+  expect(spy).toHaveBeenLastCalledWith('c', 'keys');
+  expect(screen.getByRole('button', { name: 'C' })).toHaveFocus();
+  spy.mockClear();
+
+  // Out and back onto the pressed bar: its click is the drag's, not a pick.
+  const a = screen.getByRole('button', { name: 'A' });
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: a, coords: { clientX: 10 } },
+    { coords: { clientX: 390 } },
+    { coords: { clientX: 10 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy.mock.calls).toEqual([
+    ['d', 'keys'],
+    ['a', 'keys'],
+  ]);
+  expect(a).toHaveFocus();
+
+  // Keys still click a bar after a drag.
+  await user.keyboard('{Enter}');
+  expect(spy).toHaveBeenLastCalledWith('a', 'pointer');
+});
+
+it('a press that moves less than 4px is a click on the bar it began on', async () => {
+  const user = userEvent.setup();
+  const spy = vi.fn();
+  render(<Wave onSelect={spy} />);
+  // Dense bars: 2px each, so a small slip crosses into the next one.
+  vi.spyOn(group(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 8,
+  } as DOMRect);
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 1 } },
+    { coords: { clientX: 3 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy.mock.calls).toEqual([['a', 'pointer']]);
+
+  // Past 4px it is a drag, and the release adds nothing.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 1 } },
+    { coords: { clientX: 7 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy.mock.calls).toEqual([
+    ['a', 'pointer'],
+    ['d', 'keys'],
+  ]);
+
+  // A slip that starts on a gap picks nothing.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 3 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy).toHaveBeenCalledTimes(2);
+});
+
+it('spaces year ticks so their labels never touch, keeping the first and last', () => {
+  let resize: ResizeObserverCallback = () => {};
+  const observe = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let rowWidth = 300;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element) {
+      // Each label is 36px wide; the row is as wide as the waveform.
+      const width = this.classList.contains('kit-wave-ticks') ? rowWidth : 36;
+      return { left: 0, width } as DOMRect;
+    },
+  );
+  const starts = [0, 5, 17, 29, 41, 53, 65, 77, 89];
+  const many = Array.from({ length: 100 }, (_, i) => ({
+    key: String(i),
+    value: 1,
+    label: `Bar ${i}`,
+    tick: starts.includes(i) ? String(2015 + starts.indexOf(i)) : undefined,
+  }));
+  render(<Wave bars={many} />);
+  const row = wave().querySelector('.kit-wave-ticks') as HTMLElement;
+  const shown = () =>
+    [...row.children]
+      .filter((tick) => !tick.hasAttribute('data-skip'))
+      .map((tick) => tick.textContent);
+  expect(observe).toHaveBeenCalledWith(row);
+  for (const tick of row.children) expect(observe).toHaveBeenCalledWith(tick);
+  expect(shown()).toHaveLength(9);
+
+  // 300px for 100 bars: a 36px label and an 8px gap need about 15 bars.
+  act(() => resize([], {} as ResizeObserver));
+  expect(shown()).toEqual(['2015', '2017', '2019', '2021', '2023']);
+
+  rowWidth = 1200;
+  act(() => resize([], {} as ResizeObserver));
+  expect(shown()).toHaveLength(9);
 });
 
 it('a single bar', () => {

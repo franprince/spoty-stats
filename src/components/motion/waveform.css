@@ -125,6 +125,10 @@ html .kit-wave button.kit-wave-bar:focus-visible {
   border-left: 1px solid var(--line);
   white-space: nowrap;
 }
+/* Labels that would touch a neighbour step aside (set from the component). */
+.kit-wave-ticks > [data-skip] {
+  visibility: hidden;
+}
 .kit-wave-bands {
   height: 22px;
 }

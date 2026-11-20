@@ -41,8 +41,9 @@ function walk(disabled: readonly boolean[], start: number, step: 1 | -1) {
 
 /**
  * Where a key moves from `from`: the arrows to the previous or next enabled
- * index, Home and End to the first or last enabled. `null` for any other key,
- * or when there is nowhere else to go.
+ * index, Home and End to the first or last enabled, which may be `from` itself,
+ * so the key picks the bar it is on. `null` for any other key, or when there
+ * is nothing that way.
  */
 export function keyTarget(
   disabled: readonly boolean[],
@@ -59,5 +60,32 @@ export function keyTarget(
           : key === 'End'
             ? walk(disabled, disabled.length - 1, -1)
             : -1;
-  return target < 0 || target === from ? null : target;
+  return target < 0 ? null : target;
+}
+
+/**
+ * Which ticks to show, given their bar indexes in ascending order, so that
+ * shown ticks are at least `need` bars apart. The first is always shown and
+ * the rest are taken greedily; the last is shown too, dropping the ticks it
+ * would crowd, unless it would crowd the first.
+ */
+export function spacedTicks(
+  starts: readonly number[],
+  need: number,
+): boolean[] {
+  const shown = starts.map(() => false);
+  if (starts.length === 0) return shown;
+  shown[0] = true;
+  let previous = 0;
+  for (let i = 1; i < starts.length; i++) {
+    if (starts[i] - starts[previous] < need) continue;
+    shown[i] = true;
+    previous = i;
+  }
+  const end = starts.length - 1;
+  if (shown[end]) return shown;
+  for (let i = end - 1; i > 0 && starts[end] - starts[i] < need; i--)
+    shown[i] = false;
+  shown[end] = starts[end] - starts[0] >= need;
+  return shown;
 }

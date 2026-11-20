@@ -50,7 +50,7 @@
 }
 .story-stats span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
 }
 .story-stats strong {
@@ -69,7 +69,7 @@
 .story-era-markers button,
 .story-moments button,
 .story-legend button {
-  font-size: 12px;
+  font-size: 13px;
   white-space: normal;
   text-align: left;
 }
@@ -92,7 +92,7 @@
   overflow: visible;
 }
 .story-axis {
-  font-size: 12px;
+  font-size: 13px;
   fill: var(--muted);
 }
 .story-grid {
@@ -109,7 +109,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .story-legend i {
   display: inline-block;
@@ -187,7 +187,7 @@
   white-space: normal;
 }
 .story-checkpoints span {
-  font-size: 12px;
+  font-size: 13px;
 }
 .story-checkpoints meter {
   width: 100%;
@@ -247,7 +247,7 @@
   border-radius: 8px;
 }
 .story-footnote {
-  font-size: 11px;
+  font-size: 13px;
 }
 @media (max-width: 540px) {
   .story-chart svg {
@@ -255,7 +255,7 @@
   }
   .story-scroll-hint {
     display: block;
-    font-size: 12px;
+    font-size: 13px;
   }
   .story-fields {
     flex-direction: column;
@@ -301,9 +301,9 @@
 .story-eyebrow {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 750;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.1em;
   margin-bottom: 12px;
 }
 .story-premiere-heading h2 {
@@ -330,7 +330,7 @@
 }
 .story-premiere-date > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .story-artwork {
   display: block;
@@ -438,7 +438,7 @@
 }
 .month-spotlight > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .month-spotlight > strong {
   font-size: clamp(20px, 2.5vw, 29px);
@@ -450,8 +450,8 @@
   display: flex;
   justify-content: space-between;
   color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.1em;
   padding: 0 2px 15px;
 }
 .month-rank-stage {
@@ -481,7 +481,7 @@
 .month-rank-number {
   width: 20px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   flex-shrink: 0;
 }
 .month-rank-row .story-artwork {
@@ -506,7 +506,7 @@
   font-size: 13px;
 }
 .month-rank-copy > span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -525,7 +525,7 @@
 }
 .month-ranking-note {
   display: block;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 12px;
 }
@@ -546,7 +546,7 @@
 }
 .month-albums-heading > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .month-album-shelf {
   display: grid;
@@ -576,12 +576,12 @@
   white-space: nowrap;
 }
 .month-album-shelf strong {
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 9px;
 }
 .month-album-shelf button > span:last-child {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   margin-top: 4px;
 }
 .story-premiere-player {
@@ -604,7 +604,7 @@
   margin-top: 8px;
 }
 .story-fine-print > summary {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .story-section-title h2 {
@@ -615,7 +615,7 @@
 }
 .story-section-title > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   padding-bottom: 4px;
 }
 .genre-art-cards {
@@ -668,7 +668,7 @@
   text-transform: capitalize;
 }
 .genre-art-caption > span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .genre-contributor-chips {
@@ -689,7 +689,7 @@
 .genre-contributor-chips strong,
 .genre-contributor-chips small {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
 }
 .genre-contributor-chips small {
   color: var(--muted);
@@ -722,7 +722,7 @@
   min-width: 0;
 }
 .turning-art-cards small {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
 }
 .turning-art-cards strong {
@@ -731,7 +731,7 @@
 }
 .turning-art-cards em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--accent);
 }
 .turning-moment {
@@ -741,7 +741,7 @@
   margin: 18px 0;
 }
 .turning-moment > span {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .turning-moment > strong {
@@ -774,7 +774,7 @@
   margin-bottom: 6px;
 }
 .turning-share-cards article > div > span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .turning-share-track {
@@ -808,7 +808,7 @@
   color: var(--text);
 }
 .story-secondary > summary > small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .story-world-details > summary {

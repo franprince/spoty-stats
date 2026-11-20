@@ -25,7 +25,7 @@
 }
 .track-position {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   width: 20px;
   flex-shrink: 0;
 }
@@ -45,7 +45,7 @@
 }
 .overview-track-list small {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 3px;
 }
@@ -85,11 +85,11 @@
 }
 .sleeve-card .name-button {
   text-align: left;
-  font-size: 12px;
+  font-size: 13px;
 }
 .sleeve-card p,
 .sleeve-card small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   margin: 5px 0;
 }
@@ -100,7 +100,7 @@
   font-size: 13px;
 }
 .overview-albums > .muted {
-  font-size: 11px;
+  font-size: 13px;
   margin: 18px 0 0;
 }
 @media (max-width: 1100px) {
@@ -166,7 +166,7 @@
 .artist-rank {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }

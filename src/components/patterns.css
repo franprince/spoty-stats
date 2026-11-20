@@ -10,7 +10,7 @@
 }
 .pattern-heading p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.8;
 }
 .pattern-grid {
@@ -28,7 +28,7 @@
 }
 .pattern-panel > .eyebrow {
   color: var(--purple);
-  font-size: 8px;
+  font-size: 13px;
   margin-bottom: 12px;
 }
 .pattern-panel h2 {
@@ -50,7 +50,7 @@
 }
 .pattern-panel svg text {
   fill: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .pattern-panel .clock-graphic {
   max-width: 330px;
@@ -79,7 +79,7 @@
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px 18px;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
   margin: 4px 0 18px;
 }
@@ -109,17 +109,17 @@
   font-weight: 550;
 }
 .pattern-evidence > strong > span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   letter-spacing: 0;
   font-weight: 400;
 }
 .pattern-evidence p {
   margin: 12px 0 0;
-  font-size: 11px;
+  font-size: 13px;
 }
 .pattern-panel .pattern-method {
-  font-size: 10px;
+  font-size: 13px;
   margin: auto 0 0;
   padding-top: 18px;
 }
@@ -158,7 +158,7 @@
   gap: 24px;
   justify-content: space-between;
   margin: 0 0 12px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .attraction-names > div {
   flex: 1;
@@ -226,7 +226,7 @@
 }
 .shared-days-artist > div > span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .shared-days-plus {
   color: var(--muted);
@@ -250,9 +250,9 @@
 }
 .shared-days-kicker {
   color: var(--accent);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 750;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.1em;
 }
 .shared-days-result > div:first-child > strong {
   color: var(--text);
@@ -263,7 +263,7 @@
 }
 .shared-days-result > div:first-child > span:last-child {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .shared-days-lift {
   display: grid;
@@ -284,7 +284,7 @@
 }
 .shared-days-lift span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.3;
 }
 .shared-days-meter-label {
@@ -294,13 +294,13 @@
   gap: 12px;
   margin-bottom: -10px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.1em;
 }
 .shared-days-meter-label strong {
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0;
 }
 .shared-days-meter {
@@ -330,7 +330,7 @@
   gap: 7px 18px;
   margin-top: -8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .shared-days-legend span {
   display: inline-flex;
@@ -350,7 +350,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
 }
 @keyframes shared-days-reveal {
@@ -389,7 +389,7 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  font-size: 9px;
+  font-size: 13px;
   text-align: center;
   color: var(--muted);
   padding: 0;

@@ -5,7 +5,7 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-soft);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--muted);
 }
@@ -61,7 +61,7 @@
 }
 .metadata-detail h3 {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .metadata-detail h3:first-letter {
   text-transform: uppercase;
@@ -73,7 +73,7 @@
   margin: 8px 0 16px;
   padding: 0;
   list-style: none;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .metadata-years strong {
@@ -90,7 +90,7 @@
 }
 .metadata-leaders li::marker {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .metadata-leaders li > span {
   display: inline-block;

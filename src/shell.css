@@ -203,7 +203,7 @@
     padding: 6px 2px;
     border-bottom: 0;
     border-top: 2px solid transparent;
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.2;
   }
   .app-nav button[aria-current='page'] {
@@ -241,7 +241,7 @@
   right: 0;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.1em;
 }
 /* Nothing that is already on screen may move when later content arrives:

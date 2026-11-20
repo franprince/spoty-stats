@@ -31,7 +31,7 @@
 .context-empty {
   max-width: 700px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 .context-empty {
@@ -71,13 +71,13 @@
   font-size: 14px;
 }
 .context-split li > div > span {
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .context-split small,
 .context-start-lists small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -92,7 +92,7 @@
 }
 .context-start-lists article > p {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .context-start-lists article > p.context-empty {
@@ -112,14 +112,14 @@
   gap: 2px 8px;
   padding: 9px 0;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 13px;
   counter-increment: context-rank;
 }
 .context-start-lists li::before {
   content: counter(context-rank);
   grid-row: span 2;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   line-height: 1.7;
 }
@@ -143,7 +143,7 @@
 .context-evidence caption {
   padding: 10px 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   text-align: left;
 }
 .context-evidence th[scope='row'] {
@@ -152,7 +152,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -235,13 +235,13 @@
   font-size: 13px;
 }
 .context-series li > div > span {
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .context-series small,
 .context-month small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -270,7 +270,7 @@
 .context-months summary::before {
   content: '▸';
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .context-months details[open] > summary::before {
@@ -298,12 +298,12 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 2px 10px;
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .context-month-head > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .context-mix {
   display: flex;

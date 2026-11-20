@@ -29,8 +29,8 @@ p {
   margin: 6px 0 10px;
 }
 .page-heading .eyebrow {
-  font-size: 9px;
-  letter-spacing: 1.5px;
+  font-size: 13px;
+  letter-spacing: 1.2px;
   margin-bottom: 8px;
 }
 .page-heading p {
@@ -46,13 +46,13 @@ p {
   margin-bottom: 8px;
 }
 .filters label {
-  font-size: 10px;
+  font-size: 13px;
   min-width: 100px;
   max-width: none;
 }
 .filters select,
 .filters input {
-  font-size: 12px;
+  font-size: 13px;
   min-height: 36px;
   background: var(--surface-soft);
 }
@@ -60,13 +60,13 @@ p {
   min-width: 160px;
 }
 .coverage-banner {
-  font-size: 11px;
+  font-size: 13px;
   margin-bottom: 20px;
   padding: 5px 2px 8px;
   gap: 10px;
 }
 .coverage-banner button {
-  font-size: 11px;
+  font-size: 13px;
   min-height: 36px;
 }
 .panel {
@@ -83,16 +83,16 @@ p {
   letter-spacing: -0.5px;
 }
 .section-heading .eyebrow {
-  font-size: 9px;
+  font-size: 13px;
   letter-spacing: 1.3px;
   margin-bottom: 8px;
 }
 .section-heading p,
 .muted {
-  font-size: 12px;
+  font-size: 13px;
 }
 .text-button {
-  font-size: 12px;
+  font-size: 13px;
   gap: 6px;
 }
 .section-index {
@@ -103,7 +103,7 @@ p {
 }
 .section-index a {
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 9px 14px;
@@ -163,7 +163,7 @@ table {
   font-size: 13px;
 }
 th {
-  font-size: 10px;
+  font-size: 13px;
   letter-spacing: 0.5px;
 }
 td {
@@ -172,7 +172,7 @@ td {
 }
 .subtext,
 .catalog-cell .spotify-link {
-  font-size: 11px;
+  font-size: 13px;
 }
 .spotify-link {
   color: var(--muted);
@@ -187,7 +187,7 @@ footer {
   margin-top: 36px;
   padding: 22px 0;
   border-top: 1px solid var(--line);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.7;
 }
 .login {
@@ -212,7 +212,7 @@ footer {
     font-size: 29px;
   }
   .page-heading p {
-    font-size: 12px;
+    font-size: 13px;
   }
   .filters {
     gap: 13px;
@@ -226,7 +226,7 @@ footer {
   .coverage-banner {
     flex-wrap: wrap;
     gap: 5px;
-    font-size: 10px;
+    font-size: 13px;
     margin-bottom: 17px;
   }
   .coverage-banner > div {
@@ -235,7 +235,7 @@ footer {
   .coverage-banner button {
     margin-left: 14px;
     min-height: 28px;
-    font-size: 10px;
+    font-size: 13px;
   }
   .panel {
     padding: 20px;
@@ -244,10 +244,10 @@ footer {
     font-size: 18px;
   }
   .section-heading .eyebrow {
-    font-size: 8px;
+    font-size: 13px;
   }
   .text-button {
-    font-size: 11px;
+    font-size: 13px;
   }
   .ranking-highlights {
     gap: 8px;
@@ -256,11 +256,11 @@ footer {
     padding: 14px 10px;
   }
   .ranking-highlight .name-button {
-    font-size: 12px;
+    font-size: 13px;
   }
   .ranking-highlight p,
   .ranking-highlight .subtext {
-    font-size: 10px;
+    font-size: 13px;
   }
   .rankings-panel .section-heading {
     flex-wrap: wrap;
@@ -290,7 +290,7 @@ footer {
   align-items: center;
   gap: 16px;
   margin: 18px 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .journey-scrubber input {
   width: 100%;

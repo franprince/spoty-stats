@@ -259,7 +259,7 @@
 }
 .group-members code {
   display: block;
-  font-size: 0.75rem;
+  font-size: 13px;
   color: var(--muted);
 }
 .group-members button {
@@ -293,7 +293,7 @@ button,
   padding: 11px 16px;
   cursor: pointer;
   text-decoration: none;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
   transition:
@@ -350,7 +350,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   font-weight: 500;
 }
@@ -379,7 +379,7 @@ h3 {
 p {
   color: var(--muted);
   line-height: 1.75;
-  font-size: 12px;
+  font-size: 13px;
   margin: 10px 0;
 }
 a {
@@ -424,7 +424,7 @@ strong {
   background: transparent;
   color: var(--accent);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
 }
 .text-button:hover {
   background: transparent;
@@ -477,15 +477,15 @@ strong {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 9px;
-  letter-spacing: 1.8px;
+  font-size: 13px;
+  letter-spacing: 1.2px;
   color: var(--muted);
   font-weight: 600;
   margin-bottom: 11px;
 }
 .page-heading p {
   margin: 12px 0 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .badge {
   display: inline-flex;
@@ -495,7 +495,7 @@ strong {
   border: 1px solid transparent;
   border-radius: 20px;
   color: var(--accent);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.3;
   white-space: nowrap;
 }
@@ -515,14 +515,14 @@ strong {
   min-width: 120px;
   max-width: 260px;
   gap: 5px;
-  font-size: 9px;
+  font-size: 13px;
 }
 .filters label:last-child {
   min-width: 170px;
 }
 .filters select,
 .filters input {
-  font-size: 11px;
+  font-size: 13px;
   padding: 8px 10px;
   min-height: 36px;
   background: var(--surface-soft);
@@ -533,7 +533,7 @@ strong {
   align-items: center;
   gap: 9px;
   padding: 7px 3px 15px;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
   line-height: 1.6;
   margin-bottom: 13px;
@@ -542,7 +542,7 @@ strong {
   flex: 1;
 }
 .coverage-banner button {
-  font-size: 10px;
+  font-size: 13px;
   padding: 5px 0;
   border: 0;
   background: transparent;
@@ -571,7 +571,7 @@ strong {
 }
 .hero-copy .eyebrow {
   color: var(--hero-muted);
-  font-size: 8px;
+  font-size: 13px;
 }
 .hero-copy h2 {
   font-size: clamp(28px, 3vw, 43px);
@@ -586,7 +586,7 @@ strong {
 }
 .hero-copy p {
   color: var(--hero-muted);
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 15px;
 }
 .hero-link {
@@ -594,7 +594,7 @@ strong {
   border: 0;
   color: var(--hero-ink);
   padding: 8px 0 0;
-  font-size: 11px;
+  font-size: 13px;
 }
 .hero-link:hover {
   background: transparent;
@@ -642,7 +642,7 @@ strong {
 .record-sleeve small {
   display: block;
   margin-top: 27px;
-  font-size: 5px;
+  font-size: 13px;
   letter-spacing: 1px;
   font-weight: 650;
 }
@@ -671,7 +671,7 @@ strong {
   gap: 5px;
 }
 .vinyl-label span {
-  font-size: 6px;
+  font-size: 13px;
   letter-spacing: 1.5px;
 }
 .record-spark {
@@ -707,17 +707,17 @@ strong {
   flex-basis: 42px;
 }
 .hero-favorite .eyebrow {
-  font-size: 7px;
+  font-size: 13px;
   letter-spacing: 1.2px;
   margin-bottom: 5px;
 }
 .hero-favorite strong {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .hero-favorite .subtext {
-  font-size: 9px;
+  font-size: 13px;
 }
 .metric-grid {
   display: grid;
@@ -753,7 +753,7 @@ strong {
   justify-content: space-between;
   gap: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .metric-heading > svg {
   box-sizing: content-box;
@@ -764,7 +764,7 @@ strong {
   flex-shrink: 0;
 }
 .metric > span {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--metric-color);
 }
 .metric strong {
@@ -783,7 +783,7 @@ strong {
   color: var(--muted);
 }
 .metric p {
-  font-size: 10px;
+  font-size: 13px;
   margin: 0;
 }
 .panel {
@@ -804,10 +804,10 @@ strong {
 }
 .section-heading p {
   margin-bottom: 0;
-  font-size: 11px;
+  font-size: 13px;
 }
 .section-heading .eyebrow {
-  font-size: 8px;
+  font-size: 13px;
   margin-bottom: 9px;
 }
 .chart {
@@ -822,7 +822,7 @@ strong {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  font-size: 9px;
+  font-size: 13px;
   color: var(--muted);
 }
 .chart-legend i {
@@ -857,7 +857,7 @@ strong {
   border-bottom: 0;
 }
 .rotation-rank {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
 }
 .rotation-list .artwork {
@@ -871,11 +871,11 @@ strong {
 }
 .rotation-list strong {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .rotation-list .subtext {
-  font-size: 9px;
+  font-size: 13px;
 }
 .rotation-bar {
   height: 3px;
@@ -926,7 +926,7 @@ strong {
   border-top: 1px solid color-mix(in srgb, var(--purple) 18%, transparent);
 }
 .stat-definition summary {
-  font-size: 10px;
+  font-size: 13px;
 }
 .divider {
   height: 1px;
@@ -956,20 +956,20 @@ strong {
 }
 .week span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
 }
 .week h3 {
   margin-top: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 13px;
 }
 .week p {
-  font-size: 11px;
+  font-size: 13px;
 }
 .week strong {
   display: inline-block;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 550;
   color: var(--text);
   background: var(--surface);
@@ -994,11 +994,11 @@ strong {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
 }
 th {
   text-align: left;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 550;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -1022,13 +1022,13 @@ tbody tr:hover {
   background: color-mix(in srgb, var(--hover) 50%, transparent);
 }
 td strong {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 550;
   overflow-wrap: anywhere;
 }
 .subtext {
   display: block;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 5px;
   line-height: 1.5;
@@ -1051,7 +1051,7 @@ td strong {
   background: transparent;
   border: 0;
   text-transform: capitalize;
-  font-size: 11px;
+  font-size: 13px;
   padding: 9px 13px;
   color: var(--muted);
 }
@@ -1079,7 +1079,7 @@ td strong {
 .search-field input {
   width: 100%;
   padding-left: 39px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .ranking-highlights {
   display: grid;
@@ -1109,7 +1109,7 @@ td strong {
   align-items: center;
   gap: 6px;
   align-self: flex-start;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
   margin-bottom: 20px;
 }
@@ -1132,7 +1132,7 @@ td strong {
 }
 .ranking-highlight p {
   margin-bottom: 0;
-  font-size: 11px;
+  font-size: 13px;
 }
 .pagination {
   display: flex;
@@ -1140,12 +1140,12 @@ td strong {
   justify-content: space-between;
   gap: 12px;
   margin-top: 22px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .ranking-count {
   margin: -10px 0 18px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .ranking-table {
@@ -1176,7 +1176,7 @@ td strong {
 }
 .coverage-grid span {
   display: block;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 8px;
   line-height: 1.5;
@@ -1222,7 +1222,7 @@ td strong {
 }
 .muted {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.7;
 }
 .notice {
@@ -1231,7 +1231,7 @@ td strong {
   background: var(--warning-bg);
   padding: 14px 17px;
   color: var(--warning-ink);
-  font-size: 11px;
+  font-size: 13px;
   margin: 16px 0 24px;
 }
 .error {
@@ -1242,7 +1242,7 @@ td strong {
   border-radius: 11px;
 }
 .results {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.9;
   color: var(--muted);
   padding-left: 20px;
@@ -1276,7 +1276,7 @@ td strong {
 footer {
   border-top: 1px solid var(--line);
   padding: 24px 0;
-  font-size: 9px;
+  font-size: 13px;
   color: var(--muted);
   display: flex;
   justify-content: space-between;
@@ -1322,7 +1322,7 @@ footer {
 .login-divider {
   color: var(--muted);
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
 }
 .passkey-panel h2 {
   display: flex;
@@ -1355,7 +1355,7 @@ footer {
 }
 .passkey-list .muted {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 4px;
 }
 .catalog-cell {
@@ -1425,7 +1425,7 @@ footer {
   color: var(--accent);
   background: transparent;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 550;
   line-height: 1.5;
   text-decoration: none;
@@ -1436,7 +1436,7 @@ footer {
   text-underline-offset: 2px;
 }
 .spotify-link span {
-  font-size: 12px;
+  font-size: 13px;
 }
 .entity-dialog {
   width: min(820px, calc(100% - 32px));
@@ -1454,7 +1454,7 @@ footer {
 }
 .entity-dialog p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.75;
 }
 .dialog-close {
@@ -1520,11 +1520,11 @@ footer {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 13px;
 }
 .entity-list-count {
   text-align: right;
-  font-size: 11px;
+  font-size: 13px;
 }
 .metadata-controls {
   padding: 0 0 24px;
@@ -1556,7 +1556,7 @@ footer {
 summary {
   cursor: pointer;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 .edition-list {
@@ -1626,7 +1626,7 @@ summary {
 }
 .heatmap-hour,
 .heatmap-day {
-  font-size: 9px;
+  font-size: 13px;
   color: var(--muted);
   align-self: center;
 }
@@ -1673,7 +1673,7 @@ summary {
   margin-bottom: 0;
 }
 .daypart-artists li {
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 16px;
   padding-left: 3px;
 }
@@ -1709,7 +1709,7 @@ summary {
   align-items: center;
   gap: 12px;
   min-height: 42px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .connection-names button {
   flex: 1;
@@ -1721,7 +1721,7 @@ summary {
 }
 .connection-card p {
   margin: 12px 0 5px;
-  font-size: 10px;
+  font-size: 13px;
 }
 .connection-card strong {
   color: var(--text);
@@ -1769,7 +1769,7 @@ summary {
 }
 .insight-list p {
   margin: 5px 0;
-  font-size: 11px;
+  font-size: 13px;
 }
 .insight-value {
   font-size: 27px;
@@ -1780,7 +1780,7 @@ summary {
 }
 .insight-value small {
   display: block;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 400;
   color: var(--muted);
   white-space: nowrap;
@@ -1788,7 +1788,7 @@ summary {
 }
 .insight-empty {
   padding: 24px 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .insight-year {
   width: 120px;
@@ -1799,7 +1799,7 @@ summary {
   flex-wrap: wrap;
   gap: 16px;
   margin: 24px 0;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--muted);
 }
 .insight-legend > span {
@@ -1829,7 +1829,7 @@ summary {
   border-top: 1px solid var(--line);
 }
 .insight-month > strong {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text);
   font-weight: 500;
 }
@@ -1844,7 +1844,7 @@ summary {
   height: 100%;
 }
 .month-leader {
-  font-size: 11px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .insights-methods summary {
@@ -1937,7 +1937,7 @@ summary {
     padding: 10px;
   }
   .hero-favorite .eyebrow {
-    font-size: 6px;
+    font-size: 13px;
   }
   .hero-favorite .artwork {
     width: 32px;
@@ -1948,7 +1948,7 @@ summary {
     font-size: 30px;
   }
   .hero-copy p {
-    font-size: 10px;
+    font-size: 13px;
   }
   .daypart-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1969,7 +1969,7 @@ summary {
     letter-spacing: -1px;
   }
   .page-heading p {
-    font-size: 11px;
+    font-size: 13px;
   }
   .filters {
     gap: 12px;
@@ -1982,7 +1982,7 @@ summary {
   }
   .coverage-banner {
     align-items: flex-start;
-    font-size: 9px;
+    font-size: 13px;
     padding-top: 4px;
   }
   .coverage-banner .status-dot {
@@ -2024,17 +2024,17 @@ summary {
   }
   footer {
     flex-direction: column;
-    font-size: 9px;
+    font-size: 13px;
   }
   .pagination button {
-    font-size: 10px;
+    font-size: 13px;
     padding: 9px;
   }
   .pagination span {
-    font-size: 9px;
+    font-size: 13px;
   }
   .eyebrow {
-    font-size: 8px;
+    font-size: 13px;
     letter-spacing: 1.3px;
   }
   .login {
@@ -2054,10 +2054,10 @@ summary {
     flex-basis: 80px;
   }
   .ranking-highlight .name-button {
-    font-size: 12px;
+    font-size: 13px;
   }
   .ranking-highlight p {
-    font-size: 10px;
+    font-size: 13px;
   }
   .import-panel {
     padding: 26px;
@@ -2079,7 +2079,7 @@ summary {
     max-width: 210px;
   }
   .hero-copy .eyebrow {
-    font-size: 7px;
+    font-size: 13px;
     max-width: 220px;
   }
   .record-scene {
@@ -2101,7 +2101,7 @@ summary {
     flex-basis: 40px;
   }
   .hero-favorite .eyebrow {
-    font-size: 7px;
+    font-size: 13px;
   }
   .metric {
     padding: 16px 13px;
@@ -2110,7 +2110,7 @@ summary {
     font-size: 28px;
   }
   .metric-heading {
-    font-size: 9px;
+    font-size: 13px;
     gap: 5px;
   }
   .metric-heading > svg {
@@ -2120,7 +2120,7 @@ summary {
     border-radius: 7px;
   }
   .metric p {
-    font-size: 9px;
+    font-size: 13px;
   }
   .insights-metrics .metric strong {
     font-size: 25px;
@@ -2162,7 +2162,7 @@ summary {
   .podium-rank {
     grid-column: 2;
     margin: 0 0 6px;
-    font-size: 9px;
+    font-size: 13px;
   }
   .ranking-highlight .name-button {
     grid-column: 2;
@@ -2198,7 +2198,7 @@ summary {
     padding: 15px 12px;
   }
   .week h3 {
-    font-size: 11px;
+    font-size: 13px;
   }
   .week .week-number {
     display: none;
@@ -2220,7 +2220,7 @@ summary {
     font-size: 21px;
   }
   .entity-hero .eyebrow {
-    font-size: 7px;
+    font-size: 13px;
   }
   .entity-list .artwork {
     width: 40px;
@@ -2280,7 +2280,7 @@ summary {
 }
 .artist-candidates code {
   display: block;
-  font-size: 0.75rem;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .artist-search-results {

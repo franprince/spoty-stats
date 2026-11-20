@@ -100,3 +100,36 @@ it.each(OWNED())(
     expect(sizes.filter((n) => n < 13)).toEqual([]);
   },
 );
+
+const cssFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return cssFiles(path);
+    return entry.name.endsWith('.css') ? [path] : [];
+  });
+
+// Selectors allowed to stay under 13px: decorative, aria-hidden text that
+// scales with its container (ruling R4), or font-size on non-text. Format:
+// "path :: selector". None are needed today (the aria-hidden initials use
+// container-query units, which are not px and so are never flagged).
+const SMALL_TEXT_ALLOWED: string[] = [];
+
+it('no CSS file under src declares a text font-size under 13px', () => {
+  const offenders: string[] = [];
+  for (const path of cssFiles('src')) {
+    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = rule[1].trim().replace(/\s+/g, ' ');
+      for (const decl of rule[2].matchAll(
+        /font-size:\s*(\d+(?:\.\d+)?)(px|rem|em)/g,
+      )) {
+        const px = Number(decl[1]) * (decl[2] === 'px' ? 1 : 16);
+        if (decl[2] !== 'em' && px < 13) {
+          if (!SMALL_TEXT_ALLOWED.includes(`${path} :: ${selector}`))
+            offenders.push(`${path} :: ${selector} :: ${decl[0]}`);
+        }
+      }
+    }
+  }
+  expect(offenders).toEqual([]);
+});

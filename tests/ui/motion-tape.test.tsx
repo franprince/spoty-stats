@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TapeDeck } from '../../src/components/motion/TapeDeck';
 import { TapeSpine } from '../../src/components/motion/TapeSpine';
@@ -29,7 +30,14 @@ it('TapeDeck draws a counter, a labelled cassette, reels and a level', () => {
   const root = container.firstElementChild as HTMLElement;
   const v = (name: string) => root.style.getPropertyValue(name);
   expect(root).toHaveClass('kit-deck');
-  expect(root).toHaveAttribute('aria-hidden', 'true');
+  // The drawn parts are hidden one by one, so slot content stays read.
+  expect(root).not.toHaveAttribute('aria-hidden');
+  for (const part of [
+    '.kit-deck-counter',
+    '.kit-deck-cassette',
+    '.kit-deck-meter',
+  ])
+    expect(root.querySelector(part)).toHaveAttribute('aria-hidden', 'true');
   expect(root).toHaveAttribute('data-reels', 'rewind');
   expect(root).not.toHaveAttribute('data-blank');
   expect([
@@ -80,14 +88,121 @@ it("TapeDeck keeps a blank tape's slots and clamps its numbers", () => {
   expect(root.style.getPropertyValue('--deck-right')).toBe('0');
   expect(root.style.getPropertyValue('--deck-level')).toBe('1');
   expect(root.querySelector('.kit-deck-counter')).toBeNull();
+  // Nothing for the header or the controls row: neither is drawn.
+  expect(root.querySelector('.kit-deck-head')).toBeNull();
+  expect(root.querySelector('.kit-deck-meter')).not.toBeNull();
   expect(io.instances).toBe(0);
   const { container: bare } = render(<TapeDeck title="Import" reels="wind" />);
   expect(bare.querySelector('.kit-deck-meter')).toBeNull();
+  expect(bare.querySelector('.kit-deck-head')).toBeNull();
+  expect(bare.querySelector('.kit-deck-controls')).toBeNull();
+  expect(
+    (bare.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--deck-turn',
+    ),
+  ).toBe('');
   expect(
     (bare.firstElementChild as HTMLElement).style.getPropertyValue(
       '--deck-right',
     ),
   ).toBe('0.5');
+});
+
+it("TapeDeck holds a name plate and a row of the page's controls", async () => {
+  const user = userEvent.setup();
+  const earlier = vi.fn();
+  const { container } = render(
+    <TapeDeck
+      title="2016"
+      counter="2016"
+      level={0.5}
+      plate={
+        <>
+          <span>Time machine</span>
+          <span>19 November, every year</span>
+        </>
+      }
+    >
+      <span role="group" aria-label="Transport">
+        <button type="button" onClick={earlier}>
+          Earlier
+        </button>
+        <button type="button">Later</button>
+      </span>
+    </TapeDeck>,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  // Header (plate opposite the counter), cassette, then the controls row
+  // with the meter first: the order they are seen and tabbed in.
+  expect([...root.children].map((el) => el.className)).toEqual([
+    'kit-deck-head',
+    'kit-deck-cassette',
+    'kit-deck-controls',
+  ]);
+  const head = root.querySelector('.kit-deck-head')!;
+  expect([...head.children].map((el) => el.className)).toEqual([
+    'kit-deck-plate',
+    'kit-deck-counter',
+  ]);
+  expect(head.querySelector('.kit-deck-plate')).toHaveTextContent(
+    'Time machine19 November, every year',
+  );
+  expect(head.querySelector('.kit-deck-plate')).not.toHaveAttribute(
+    'aria-hidden',
+  );
+  const controls = root.querySelector('.kit-deck-controls')!;
+  expect(controls.firstElementChild).toHaveClass('kit-deck-meter');
+  // The slots are read and operable; the drawn parts stay hidden.
+  expect(screen.getByText('Time machine').closest('[aria-hidden]')).toBeNull();
+  expect(screen.getByRole('group', { name: 'Transport' })).toBe(
+    controls.lastElementChild,
+  );
+  await user.click(screen.getByRole('button', { name: 'Earlier' }));
+  expect(earlier).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole('button')).toHaveLength(2);
+  for (const part of [
+    '.kit-deck-counter',
+    '.kit-deck-cassette',
+    '.kit-deck-meter',
+  ])
+    expect(root.querySelector(part)).toHaveAttribute('aria-hidden', 'true');
+
+  // Controls without a level: the row holds only the page's.
+  const { container: keys } = render(
+    <TapeDeck title="Import">
+      <button type="button">Stop</button>
+    </TapeDeck>,
+  );
+  const row = keys.querySelector('.kit-deck-controls')!;
+  expect(row.children).toHaveLength(1);
+  expect(row.firstElementChild).toHaveTextContent('Stop');
+  expect(keys.querySelector('.kit-deck-head')).toBeNull();
+});
+
+it('TapeDeck plays at its own turn and fills its host', () => {
+  const { container } = render(
+    <TapeDeck title="On repeat" reels="play" turn="1800ms" />,
+  );
+  expect(
+    (container.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--deck-turn',
+    ),
+  ).toBe('1800ms');
+  const css = readFileSync('src/components/motion/tape-deck.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  const deck = css.match(/(?:^| )\.kit-deck \{([^}]*)\}/)?.[1] ?? '';
+  // 2400ms unless the page sets a turn; winding keeps its own pace.
+  expect(deck).toContain('--deck-turn: 2400ms;');
+  // A size container, so its insides scale with it; it fills its host's
+  // width rather than shrinking to its contained (zero) content, and never
+  // goes under the cassette's smallest size in a shrink-to-fit host.
+  expect(deck).toContain('container-type: inline-size;');
+  expect(deck).toContain('width: 100%;');
+  expect(deck).toMatch(/min-width: 180px;/);
+  expect(css).toContain(
+    '.kit-deck-cassette { container-type: inline-size; position: relative; display: block; width: 100%; max-width: 470px;',
+  );
 });
 
 it('TapeDeck turns its hubs by mode and wraps long names', () => {
@@ -96,7 +211,7 @@ it('TapeDeck turns its hubs by mode and wraps long names', () => {
     'utf8',
   ).replace(/\s+/g, ' ');
   expect(css).toContain(
-    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn 2400ms linear infinite; }",
+    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn var(--deck-turn) linear infinite; }",
   );
   expect(css).toContain(
     ".kit-deck[data-reels='wind'] .kit-deck-hub, .kit-deck[data-reels='rewind'] .kit-deck-hub { animation: kit-deck-turn 480ms linear infinite; }",

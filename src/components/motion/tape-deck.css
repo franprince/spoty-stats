@@ -1,16 +1,19 @@
-/* A cassette deck in the object colours (the same in both themes): a level
-   meter and a tape counter over a cassette in its door. The deck and the
-   cassette are size containers, so the cassette's insides scale with it, in
-   cqw, from about 160px to 470px. */
+/* A cassette deck in the object colours (the same in both themes): a header
+   (the page's name plate opposite a tape counter), a cassette in its door,
+   and a controls row (a level meter, then the page's controls). The deck and
+   the cassette are size containers, so the cassette's insides scale with it,
+   in cqw, from about 160px to 470px. As a container the deck has no width of
+   its own content, so it fills its host's, from 180px. */
 .kit-deck {
   /* The dark door round the cassette, drawn as a spread shadow. */
   --deck-door: clamp(6px, 3cqw, 14px);
+  /* One reel turn while playing; a page sets its own with `turn`. */
+  --deck-turn: 2400ms;
   container-type: inline-size;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 12px;
+  width: 100%;
+  min-width: 180px;
   padding: clamp(10px, 4%, 18px);
   border-radius: var(--poster-radius-card);
   background:
@@ -25,15 +28,40 @@
       var(--object-shell) 34%,
       color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl))
     );
+  /* The page's plate and controls sit on the dark shell in both themes. */
+  color: var(--object-flap-ink);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--object-metal) 14%, transparent),
     0 24px 48px -24px var(--object-shadow);
 }
 
+/* The header: the plate at the start, the counter at the end, even alone. */
+.kit-deck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.kit-deck-plate {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The controls row: the meter, then the page's controls, wrapping under it
+   when the deck is narrow. */
+.kit-deck-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
 /* The tape counter: drum digits in a dark window, shaded top and bottom. */
 .kit-deck-counter {
   position: relative;
-  order: 1;
   margin-left: auto;
   padding: 0.12em 0.22em;
   overflow: hidden;
@@ -64,7 +92,7 @@
 /* The level meter: an amber face with a scale and a needle, and no text. */
 .kit-deck-meter {
   position: relative;
-  order: 0;
+  flex: 0 0 auto;
   width: clamp(96px, 32cqw, 176px);
   aspect-ratio: 200 / 112;
   overflow: hidden;
@@ -141,9 +169,8 @@
 .kit-deck-cassette {
   container-type: inline-size;
   position: relative;
-  order: 2;
   display: block;
-  flex: 1 1 100%;
+  width: 100%;
   max-width: 470px;
   aspect-ratio: 100 / 64;
   margin: var(--deck-door) auto;
@@ -384,7 +411,7 @@
 }
 
 .kit-deck[data-reels='play'] .kit-deck-hub {
-  animation: kit-deck-turn 2400ms linear infinite;
+  animation: kit-deck-turn var(--deck-turn) linear infinite;
 }
 .kit-deck[data-reels='wind'] .kit-deck-hub,
 .kit-deck[data-reels='rewind'] .kit-deck-hub {

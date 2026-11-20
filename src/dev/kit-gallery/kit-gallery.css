@@ -138,6 +138,47 @@
   gap: 4px;
   font-size: 13px;
 }
+/* A host that sizes to its content (an inline-block with no width). */
+.kit-gallery-shrink {
+  display: inline-block;
+}
+/* A deck's name plate and transport keys, as a page draws them in its slots:
+   on the deck's dark shell in both themes. */
+.kit-gallery-plate-name {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  font-stretch: 75%;
+  line-height: 1;
+}
+.kit-gallery-plate-model {
+  color: color-mix(in srgb, var(--object-flap-ink) 62%, transparent);
+  font-size: 13px;
+}
+.kit-gallery-keys {
+  display: grid;
+  flex: 1 1 200px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.kit-gallery .kit-gallery-keys button {
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--poster-radius-control);
+  background: linear-gradient(
+    color-mix(in srgb, var(--object-shell) 80%, var(--object-metal)),
+    var(--object-shell)
+  );
+  color: var(--object-flap-ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow:
+    0 4px 0 var(--object-vinyl),
+    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 14%, transparent);
+}
+.kit-gallery .kit-gallery-keys button:disabled {
+  opacity: 0.42;
+}
 /* A list of buttons that are each a whole part, such as a tape spine. */
 .kit-gallery-list {
   display: grid;

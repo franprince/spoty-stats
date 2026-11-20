@@ -11,6 +11,8 @@ const OWNED = () => [
   ...motion(),
   'src/components/moments/moments.css',
   'src/components/moments/milestone-widgets.css',
+  'src/components/moments/time-machine.css',
+  'src/components/moments/unlock.css',
   'src/components/home/home.css',
   'src/components/home/deck.css',
   'src/components/home/home-names.css',
@@ -317,7 +319,9 @@ it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
 const PREFIX: Record<string, string> = {
   equalizer: 'kit-eq',
   flaps: 'kit-flap',
+  medal: 'kit-medal',
   odometer: 'kit-odo',
+  plaque: 'kit-plaque',
   sleeve: 'kit-sleeve',
   'tape-deck': 'kit-deck',
   'tape-spine': 'kit-spine',

@@ -1,0 +1,251 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const read = (path: string) => readFileSync(path, 'utf8');
+const block = (css: string, start: RegExp) => css.match(start)?.[1] ?? '';
+const motion = () =>
+  readdirSync('src/components/motion')
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => `src/components/motion/${file}`);
+const OWNED = () => [
+  ...motion(),
+  'src/components/moments/moments.css',
+  'src/components/moments/milestone-widgets.css',
+  'src/components/home/home.css',
+  'src/components/home/home-names.css',
+  'src/components/home/month-card.css',
+];
+
+/** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */
+const reducedMotionRules = (css: string) => {
+  const rules: { selectors: string[]; body: string }[] = [];
+  const opener = '@media (prefers-reduced-motion: reduce) {';
+  for (let at = css.indexOf(opener); at >= 0; at = css.indexOf(opener, at)) {
+    let depth = 1;
+    let end = at + opener.length;
+    while (depth > 0) {
+      if (css[end] === '{') depth++;
+      if (css[end] === '}') depth--;
+      end++;
+    }
+    const inner = css.slice(at + opener.length, end - 1);
+    for (const m of inner.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      rules.push({
+        selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+        body: m[2].replace(/\s+/g, ' ').trim(),
+      });
+    at = end;
+  }
+  return rules;
+};
+
+it.each(motion())(
+  '%s mirrors every reduced-motion guard under :root[data-reduce-motion]',
+  (path) => {
+    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+    const top = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+      body: m[2].replace(/\s+/g, ' ').trim(),
+    }));
+    for (const guard of reducedMotionRules(css))
+      for (const selector of guard.selectors)
+        expect(
+          top.some(
+            (rule) =>
+              rule.body === guard.body &&
+              rule.selectors.includes(`:root[data-reduce-motion] ${selector}`),
+          ),
+          `${selector} { ${guard.body} }`,
+        ).toBe(true);
+  },
+);
+
+it('stops every moment under the in-app motion preference', () => {
+  expect(read('src/components/motion/motion.css')).toMatch(
+    /:root\[data-reduce-motion\] \[data-moment\] \*,\s*:root\[data-reduce-motion\] \[data-moment\] \*::before,\s*:root\[data-reduce-motion\] \[data-moment\] \*::after \{\s*animation: none !important;/,
+  );
+});
+
+it('defines the shape tokens in poster-ui.css', () => {
+  const css = read('src/poster-ui.css');
+  for (const token of [
+    '--poster-radius-panel: 22px;',
+    '--poster-radius-card: 14px;',
+    '--poster-radius-control: 10px;',
+    '--radius-art: 10px;',
+  ])
+    expect(css).toContain(token);
+});
+
+it('defines object colours once and tiers for both themes in index.css', () => {
+  const css = read('src/index.css');
+  const light = block(css, /\n:root \{([^}]*)\}/);
+  const dark = block(css, /\n:root\[data-theme='dark'\] \{([^}]*)\}/);
+  for (const token of [
+    '--object-vinyl: #121014;',
+    '--object-groove: #211e24;',
+    '--object-flap: #141215;',
+    '--object-flap-ink: #f5f3ee;',
+    '--object-flap-hinge: rgb(0 0 0 / 60%);',
+    '--object-sheen: rgb(255 255 255 / 13%);',
+    '--object-sheen-soft: rgb(255 255 255 / 9%);',
+    '--tier-bronze: #9a5a2a;',
+    '--tier-silver: #66707c;',
+    '--tier-gold: #8a6a00;',
+    '--tier-archive: var(--accent);',
+    '--tier-ink: #fffdf9;',
+  ])
+    expect(light).toContain(token);
+  for (const token of [
+    '--tier-bronze: #d9925a;',
+    '--tier-silver: #b8c0ca;',
+    '--tier-gold: #e8c44f;',
+    '--tier-ink: #0c0b0d;',
+  ])
+    expect(dark).toContain(token);
+  for (const token of [
+    '--object-vinyl:',
+    '--object-sheen:',
+    '--object-flap-hinge:',
+  ])
+    expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
+  expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
+});
+
+it('keeps the motion tokens in motion.css and loads it on every page', () => {
+  const css = read('src/components/motion/motion.css');
+  for (const token of [
+    '--motion-quick: 160ms;',
+    '--motion-base: 320ms;',
+    '--motion-moment: 1200ms;',
+    '--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);',
+    '--ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);',
+    '--ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);',
+  ])
+    expect(css).toContain(token);
+  expect(read('src/main.tsx')).toContain(
+    "import './components/motion/motion.css';",
+  );
+});
+
+it('keeps the kit free of page modules, and Home off Moments', () => {
+  // useMoment stands alone; Home's certification comes from the kit.
+  expect(read('src/components/motion/useMoment.ts')).not.toMatch(
+    /useStoryPlayback/,
+  );
+  expect(read('src/components/home/LeaderDetail.tsx')).not.toMatch(
+    /from '\.\.\/moments\//,
+  );
+  for (const file of readdirSync('src/components/motion'))
+    expect(read(`src/components/motion/${file}`), file).not.toMatch(
+      /from '\.\.\/(home|moments)\//,
+    );
+});
+
+it("draws Home's empty hero frame on the soft surface", () => {
+  expect(read('src/components/home/home.css')).toMatch(
+    /\.home-hero-blank \{\s*background: var\(--surface-soft\);\s*\}/,
+  );
+});
+
+it('keeps the pill look and record internals in the kit', () => {
+  const pages =
+    read('src/components/moments/moments.css') +
+    read('src/components/home/home.css');
+  // Pages place the kit's parts; they never restyle a record's inside.
+  expect(pages).not.toMatch(/kit-vinyl|kit-record|--vinyl-|--record-/);
+  // One pill look: the kit's. Pages keep only where a pill sits.
+  expect(pages).not.toMatch(/\.home-cert \{/);
+  const pill = block(pages, /\n\.ms-pill \{([^}]*)\}/);
+  expect(pill).not.toMatch(/background|color|border-radius|font-weight/);
+});
+
+it('leaves no tier, radius or flap definitions in Milestones', () => {
+  const css =
+    read('src/components/moments/moments.css') +
+    read('src/components/moments/milestone-widgets.css');
+  expect(css).not.toMatch(/--tier-(bronze|silver|gold|archive|ink):/);
+  expect(css).not.toMatch(/--widget-radius|--flap-bg|--flap-ink/);
+});
+
+it('sets no shared label under 13px in poster-ui.css', () => {
+  const sizes = [
+    ...read('src/poster-ui.css').matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g),
+  ].map((m) => Number(m[1]));
+  expect(sizes.filter((n) => n < 13)).toEqual([]);
+});
+
+it.each(OWNED())(
+  '%s: no colour literal, no tile-sized literal radius, no text under 13px',
+  (path) => {
+    const css = read(path);
+    expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    expect(css.match(/(?<![\w-])(?:rgba?|hsla?)\(/g) ?? []).toEqual([]);
+    const radii = [...css.matchAll(/border-radius:\s*([^;]+);/g)]
+      .flatMap((m) => m[1].trim().split(/\s+/))
+      .filter((v) => /^\d+(\.\d+)?px$/.test(v) && parseFloat(v) >= 8);
+    expect(radii).toEqual([]);
+    const sizes = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map(
+      (m) => Number(m[1]),
+    );
+    expect(sizes.filter((n) => n < 13)).toEqual([]);
+  },
+);
+
+const cssFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return cssFiles(path);
+    return entry.name.endsWith('.css') ? [path] : [];
+  });
+
+// Selectors allowed to stay under 13px: decorative, aria-hidden text that
+// scales with its container (ruling R4), or font-size on non-text. Format:
+// "path :: selector". None are needed today (the aria-hidden initials use
+// container-query units, which are not px and so are never flagged).
+const SMALL_TEXT_ALLOWED: string[] = [];
+
+it('no CSS file under src declares a text font-size under 13px', () => {
+  const offenders: string[] = [];
+  for (const path of cssFiles('src')) {
+    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = rule[1].trim().replace(/\s+/g, ' ');
+      for (const decl of rule[2].matchAll(
+        /font-size:\s*(\d+(?:\.\d+)?)(px|rem|em)/g,
+      )) {
+        const px = Number(decl[1]) * (decl[2] === 'px' ? 1 : 16);
+        if (decl[2] !== 'em' && px < 13) {
+          if (!SMALL_TEXT_ALLOWED.includes(`${path} :: ${selector}`))
+            offenders.push(`${path} :: ${selector} :: ${decl[0]}`);
+        }
+      }
+    }
+  }
+  expect(offenders).toEqual([]);
+});
+
+const tsxFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return tsxFiles(path);
+    return entry.name.endsWith('.tsx') ? [path] : [];
+  });
+
+// Style and chart-tick objects (`fontSize: 12`) are drawn in CSS pixels.
+// Export cards' SVG attributes (`fontSize="12"`) are viewBox units of an
+// image scaled to fit, so they are not counted here.
+it('no component styles text under 13px, chart ticks included', () => {
+  const offenders = tsxFiles('src/components').flatMap((path) =>
+    [...read(path).matchAll(/fontSize:\s*(\d+(?:\.\d+)?)\b/g)]
+      .filter((m) => Number(m[1]) < 13)
+      .map((m) => `${path} :: ${m[0]}`),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it('keeps no legacy vinyl styles in index.css', () => {
+  expect(read('src/index.css')).not.toMatch(
+    /\.(record-sleeve|vinyl|vinyl-label|record-spark)\b/,
+  );
+});

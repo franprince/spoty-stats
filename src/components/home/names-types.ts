@@ -25,10 +25,10 @@ export interface NamesData {
  * knows this shape.
  */
 export interface TimelineNames extends NamesData {
-  /** Spoken suffix for a month tile, empty when no chapter covers it. */
+  /** Spoken suffix for a month's bar, empty when no chapter covers it. */
   label: (month: string) => string;
-  Tile: ComponentType<{ names: NamesData; month: string }>;
-  Year: ComponentType<{ names: NamesData; year: string; months: string[] }>;
+  /** The chapters reaching the timeline's months, by year; null if none. */
+  Chapters: ComponentType<{ names: NamesData; months: string[] }>;
   Detail: ComponentType<{
     names: NamesData;
     month: string;

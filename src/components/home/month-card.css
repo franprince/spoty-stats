@@ -7,7 +7,7 @@
   margin: 0 0 24px;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--poster-radius-card);
 }
 .month-card-poster {
   grid-row: span 3;
@@ -20,7 +20,7 @@
 }
 .month-card-actions small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   padding-bottom: 10px;
 }
 .month-card-actions button {

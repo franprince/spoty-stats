@@ -1,25 +1,15 @@
 import { MILESTONE_RULES, type Milestone } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
+import { tierOf, type Marked } from '../motion/certification';
 
-export type Tier = 'bronze' | 'silver' | 'gold' | 'archive';
-type Marked = Pick<Milestone, 'kind' | 'threshold'>;
-
-export function tierOf(item: Marked): Tier {
-  if (item.kind === 'listens' || item.kind === 'hours') return 'archive';
-  const marks: readonly number[] = MILESTONE_RULES[item.kind];
-  if (item.threshold >= marks[2]) return 'gold';
-  if (item.threshold >= marks[1]) return 'silver';
-  return 'bronze';
-}
-
-export function pillText(item: Marked): string {
-  const { kind, threshold } = item;
-  if (kind === 'hours') return `${number(threshold)} h`;
-  if (threshold >= 1000 && threshold % 1000 === 0)
-    return `${threshold / 1000}K`;
-  return number(threshold);
-}
+// The certification helpers live in the motion kit; Moments keeps its imports.
+export {
+  albumCertification,
+  pillText,
+  tierOf,
+  type Tier,
+} from '../motion/certification';
 
 export const spokenAmount = (item: Marked) =>
   item.kind === 'hours'
@@ -104,8 +94,3 @@ export const goalMood = (share: number) =>
       : share >= 0.5
         ? 'Past halfway'
         : 'Under way';
-
-/** Bars in a Next goal's equalizer, and how many light up for a share. */
-export const EQUALIZER_BARS = 32;
-export const litBars = (share: number) =>
-  Math.round(Math.min(Math.max(share, 0), 1) * EQUALIZER_BARS);

@@ -92,9 +92,9 @@
 .explore-kicker,
 .explore-card-label {
   color: var(--accent);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 750;
-  letter-spacing: 0.15em;
+  letter-spacing: 0.1em;
   line-height: 1.4;
 }
 .explore-panel label {
@@ -102,7 +102,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
 }
 .explore-panel input,
@@ -118,7 +118,7 @@
 }
 .explore-footnote {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
 }
 .explore-list-heading {
@@ -141,7 +141,7 @@
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .explore-empty {
@@ -162,7 +162,7 @@
 }
 .explore-empty p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .explore-reference {
   display: inline-flex;
@@ -170,7 +170,7 @@
   justify-self: start;
   gap: 7px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .explore-reference strong {
   color: var(--text);
@@ -235,16 +235,16 @@
 }
 .explore-era-summary article > strong small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
 }
 .explore-era-summary article > span:not(.explore-card-label) {
-  font-size: 12px;
+  font-size: 13px;
 }
 .explore-era-summary article > small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .explore-relationship {
@@ -284,7 +284,7 @@
 }
 .explore-relationship-main p {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .explore-relationship-detail {
   display: grid;
@@ -296,7 +296,7 @@
   align-items: baseline;
   gap: 7px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-relationship-detail strong {
   color: var(--text);
@@ -354,7 +354,7 @@
   align-items: center;
   gap: 3px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-pair-bars {
   display: grid;
@@ -377,7 +377,7 @@
 }
 .explore-leader-counts {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
 }
 .explore-change {
   display: inline-flex;
@@ -386,7 +386,7 @@
   align-self: flex-start;
   padding: 4px 6px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 750;
   white-space: nowrap;
 }
@@ -427,7 +427,7 @@
 .chapter-editor-title span {
   margin-left: auto;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .chapter-editor .chapter-note,
 .chapter-editor .actions {
@@ -490,12 +490,12 @@
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .chapter-list article > p {
   white-space: pre-wrap;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .chapter-list .actions {
@@ -504,7 +504,7 @@
 }
 .chapter-list .actions button {
   padding: 5px 9px;
-  font-size: 10px;
+  font-size: 13px;
 }
 .chapter-detail {
   display: grid;
@@ -518,7 +518,7 @@
 }
 .chapter-detail > p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .chapter-artists {
   display: flex;
@@ -544,7 +544,7 @@
 .chapter-artists span {
   overflow: hidden;
   width: 100%;
-  font-size: 10px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -553,7 +553,7 @@
   align-items: center;
   gap: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .explore-download {
@@ -619,14 +619,14 @@
   padding: 7px 9px;
   border-radius: 8px;
   background: var(--surface);
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-artwork-lookup > span {
   padding: 5px;
   border-radius: 5px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-track-body {
   display: grid;
@@ -652,7 +652,7 @@
 }
 .explore-track-body > .name-button {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .explore-track-stats {
   display: flex;
@@ -664,7 +664,7 @@
   display: grid;
   gap: 1px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-track-stats strong {
   color: var(--text);
@@ -672,7 +672,7 @@
 }
 .explore-track-body > small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .explore-coverage > label {
@@ -686,7 +686,7 @@
   padding: 15px;
   border-radius: 14px;
   background: var(--surface-soft);
-  font-size: 11px;
+  font-size: 13px;
 }
 .explore-coverage-summary > span {
   color: var(--muted);
@@ -700,7 +700,7 @@
   gap: 4px;
   margin-left: auto;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-coverage-legend i {
   width: 13px;
@@ -736,7 +736,7 @@
 }
 .coverage-month h3 {
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .coverage-days {
   display: grid;
@@ -750,7 +750,7 @@
   border: 0;
   border-radius: 6px;
   background: var(--surface-soft);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
 }
 .coverage-days button.recorded {
@@ -776,7 +776,7 @@
   padding: 15px;
   border-radius: 12px;
   background: var(--accent-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 .coverage-selection .explore-card-label {
   width: 100%;
@@ -814,7 +814,7 @@
   justify-content: start;
   padding: 5px 12px 5px 5px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .explore-artist-strip button.selected {
   border-color: var(--accent);
@@ -873,11 +873,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .explore-journey-hero > div:last-child > span:last-child {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .explore-journey-chart {
   display: flex;
@@ -900,12 +900,12 @@
   max-width: 78px;
 }
 .explore-journey-month > strong {
-  font-size: 10px;
+  font-size: 13px;
 }
 .explore-journey-month > small {
   align-self: center;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .explore-journey-bar-track {
@@ -943,7 +943,7 @@
 }
 .explore-return-grid span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .context-grid {
@@ -966,7 +966,7 @@
 .context-grid p {
   margin: 6px 0 14px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .context-grid ul {
@@ -985,7 +985,7 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 11px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .explore-context-track {

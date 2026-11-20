@@ -17,16 +17,16 @@
 .favorites-kicker {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 750;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.1em;
 }
 .favorites-window-badge {
   padding: 8px 12px;
   background: var(--accent-soft);
   color: var(--accent);
   border-radius: 30px;
-  font-size: 11px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .favorites-panel > .story-fields {
@@ -36,11 +36,11 @@
 .favorites-panel > .story-fields label {
   flex-direction: row;
   align-items: center;
-  font-size: 11px;
+  font-size: 13px;
 }
 .favorites-panel > .story-fields select {
   border-radius: 20px;
-  font-size: 12px;
+  font-size: 13px;
 }
 /* The timeline is requested when this stage is shown. Its placeholder stands
    about as tall as the opening chart, so the panels below barely move when it
@@ -76,13 +76,13 @@
 }
 .favorites-stage-heading > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   text-align: right;
 }
 .favorites-stage-heading small {
   display: block;
   margin-top: 6px;
-  font-size: 10px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .favorites-race {
@@ -195,7 +195,7 @@
 .favorites-racer-value small {
   margin-left: 4px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 400;
 }
 .favorites-racer-subtitle {
@@ -204,7 +204,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   margin-top: 3px;
 }
 .favorites-bar-track {
@@ -231,14 +231,14 @@
   gap: 6px;
   padding: 6px 4px 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .favorites-playback .story-controls {
   gap: 8px;
   margin: 16px 0 12px;
 }
 .favorites-playback .story-controls label {
-  font-size: 10px;
+  font-size: 13px;
   min-width: 120px;
 }
 .favorites-playback .story-controls > span:not(.story-announcement) {
@@ -246,7 +246,7 @@
 }
 .favorites-playback .story-controls button {
   border-radius: 24px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .favorites-playback .story-controls button:first-child {
   padding-inline: 22px;
@@ -260,12 +260,12 @@
   border-left: 3px solid var(--accent);
   background: var(--accent-soft);
   border-radius: 0 10px 10px 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .favorites-spotlight > span {
   display: block;
-  letter-spacing: 0.12em;
-  font-size: 9px;
+  letter-spacing: 0.1em;
+  font-size: 13px;
   margin-bottom: 4px;
   color: var(--accent);
 }
@@ -274,7 +274,7 @@
   border-top: 1px solid var(--line);
 }
 .favorites-analysis > summary {
-  font-size: 12px;
+  font-size: 13px;
 }
 .favorites-no-ranks {
   padding: 16px;
@@ -310,7 +310,7 @@
   }
   .favorites-stage-heading > span {
     max-width: 115px;
-    font-size: 10px;
+    font-size: 13px;
   }
   .favorites-racer {
     gap: 7px;
@@ -329,15 +329,15 @@
     font-size: 13px;
   }
   .favorites-racer-title > strong {
-    font-size: 12px;
+    font-size: 13px;
   }
   .favorites-racer-value {
-    font-size: 12px;
+    font-size: 13px;
   }
   .favorites-racer-value small {
     display: none;
   }
   .favorites-racer-subtitle {
-    font-size: 9px;
+    font-size: 13px;
   }
 }

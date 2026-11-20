@@ -444,18 +444,13 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
   const others = [...document.querySelectorAll('img')].filter(
     (img) => img !== hero,
   );
-  expect(others.length).toBeGreaterThan(1);
+  expect(others.length).toBeGreaterThan(0);
   for (const img of others) {
     expect(img).toHaveAttribute('loading', 'lazy');
     expect(img).toHaveAttribute('decoding', 'async');
     expect(img.getAttribute('sizes')).toMatch(/^auto, \d+px$/);
     expect(img).not.toHaveAttribute('fetchpriority');
   }
-  // The small frames of the timeline never ask for the hero's width.
-  const frame = screen
-    .getByRole('button', { name: /^February 2025/ })
-    .querySelector('img')!;
-  expect(frame).toHaveAttribute('sizes', 'auto, 110px');
 });
 
 it('shows every next leader as a card and keeps the songs reachable', async () => {
@@ -476,7 +471,23 @@ it('shows every next leader as a card and keeps the songs reachable', async () =
     'EP05EPSILON6.0%6 listens',
     'ZE05ZETA6.0%6 listens',
   ]);
-  // The caption sits under the picture, never on it.
+  // Each card says how far it trails the one above it.
+  expect(
+    within(leaders)
+      .getAllByRole('listitem')
+      .map((li) => li.querySelector('.home-queue-gap')!.textContent),
+  ).toEqual([
+    '20 listens behind ALPHA',
+    '8 listens behind BETA',
+    '3 listens behind GAMMA',
+    '3 listens behind DELTA',
+    'Level with EPSILON',
+  ]);
+  const zeta = within(leaders)
+    .getByRole('button', { name: /ZETA/ })
+    .closest('li')!;
+  expect(zeta.querySelectorAll('.kit-eq .is-lit')).toHaveLength(12);
+  // The caption sits beside the picture, never on it.
   const card = within(leaders).getAllByRole('listitem')[0];
   const [picture, caption] = card.querySelector('button')!.children;
   expect(picture).toHaveClass('home-card-art');
@@ -501,6 +512,7 @@ it('shows the albums as equal cover cards with their figures underneath', async 
   for (const album of albums) {
     expect(album).toHaveClass('home-card');
     expect(album.firstElementChild).toHaveClass('home-card-art');
+    expect(album.firstElementChild).toHaveClass('kit-vinyl');
   }
   expect(albums[0]).toHaveTextContent('01 · 12 listens');
   expect(
@@ -508,7 +520,7 @@ it('shows the albums as equal cover cards with their figures underneath', async 
   ).toBeInTheDocument();
   expect(
     within(albums[0]).getByAltText('First LP · cover artwork'),
-  ).toHaveAttribute('sizes', 'auto, 200px');
+  ).toHaveAttribute('sizes', 'auto, 120px');
   expect(albums[1]).toHaveTextContent('02 · 5 listens');
   expect(
     within(albums[1]).getByRole('button', { name: 'Second LP' }),

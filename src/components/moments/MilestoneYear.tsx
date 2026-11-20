@@ -143,7 +143,13 @@ function MilestoneBadge({
       width={large ? '112px' : '56px'}
     />
   );
-  const shared = { size, tier: tierOf(item), pill: pillText(item) };
+  // A large badge's artwork turns as its record's label; the clock does not.
+  const shared = {
+    size,
+    tier: tierOf(item),
+    pill: pillText(item),
+    spin: item.kind !== 'hours',
+  };
   if (item.kind === 'artist' && item.artist)
     return (
       <Badge

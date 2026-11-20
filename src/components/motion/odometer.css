@@ -1,0 +1,42 @@
+/* Rolling digits: each column is drawn from its value and, under a playing
+   moment, rolls into place one after another; the stagger stops at 800ms, so
+   a long number still ends within MOMENT_MS. */
+.kit-odo {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+.kit-odo-roll {
+  display: inline-flex;
+  height: 1em;
+  overflow: hidden;
+  line-height: 1;
+}
+.kit-odo-digit::before {
+  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9';
+  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9' / '';
+  display: block;
+  transform: translateY(calc(var(--n) * -1em));
+  white-space: pre;
+}
+[data-moment='play'] .kit-odo-digit::before {
+  animation: kit-odo-roll var(--motion-moment) var(--ease-roll) both;
+  animation-delay: min(var(--i) * 60ms, 800ms);
+}
+.kit-odo-sep::before {
+  content: attr(data-char);
+  content: attr(data-char) / '';
+}
+
+@keyframes kit-odo-roll {
+  from {
+    transform: translateY(-9em);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-moment='play'] .kit-odo-digit::before {
+    animation: none;
+  }
+}
+:root[data-reduce-motion] [data-moment='play'] .kit-odo-digit::before {
+  animation: none;
+}

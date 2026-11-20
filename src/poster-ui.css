@@ -1,5 +1,5 @@
 /* Gallery grammar shared by every screen: artwork carries the colour, figures
-   sit on solid surfaces, edges are sharp, rules are thin and buttons are pills.
+   sit on solid surfaces, tiles are rounded, rules are thin and buttons are pills.
    The html prefix also wins over lazy page styles. */
 :root {
   --poster-ink: #0c0b0d;
@@ -9,9 +9,10 @@
   --poster-lime: #687312;
   --poster-peach: #a34f00;
   --poster-blue: #2a62b8;
-  --poster-radius-control: 0px;
-  --poster-radius-card: 0px;
-  --poster-radius-panel: 0px;
+  --poster-radius-control: 10px;
+  --poster-radius-card: 14px;
+  --poster-radius-panel: 22px;
+  --radius-art: 10px;
   --radius-pill: 999px;
   --section-ink: var(--line);
 }
@@ -57,7 +58,7 @@ html
   text-transform: uppercase;
 }
 html .eyebrow {
-  font-size: 11px;
+  font-size: 13px;
 }
 html .page-heading {
   position: relative;
@@ -66,7 +67,7 @@ html .page-heading {
   padding-top: 8px;
 }
 html .page-heading .eyebrow {
-  font-size: 12px;
+  font-size: 13px;
   margin-bottom: 10px;
 }
 html .page-heading h1 {
@@ -97,7 +98,7 @@ html .explore-journey-hero h3 {
   font-weight: 800;
 }
 
-/* Surfaces: raised, sharp, without coloured top rules. */
+/* Surfaces: raised and rounded, without coloured top rules. */
 html .panel,
 html .main > .panel,
 html .explore-panel,
@@ -253,7 +254,7 @@ html :is(.metric, .coverage-grid > div):nth-child(4n + 4) {
 }
 html .metric > span {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -315,7 +316,7 @@ html .overview-track-list .artwork,
 html .story-premiere .story-artwork,
 html .month-cover-layer .story-artwork,
 html .month-portrait .story-artwork {
-  border-radius: 0;
+  border-radius: var(--radius-art);
 }
 html .sleeve-cover,
 html .ranking-highlight .artwork {
@@ -347,7 +348,7 @@ html .track-count {
 html .track-count small {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 400;
   letter-spacing: 0.06em;
 }
@@ -487,8 +488,6 @@ html
   :is(.main, .entity-dialog)
   :is(
     .sleeve-cover,
-    .rhythm-bars button,
-    .shift-column,
     .month-cover-layer,
     .month-portrait,
     .month-album-shelf button,
@@ -498,5 +497,9 @@ html
     .story-checkpoints button,
     .explore-track-card
   ) {
+  border-radius: var(--radius-art);
+}
+/* Chart marks stay square. */
+html :is(.main, .entity-dialog) :is(.rhythm-bars button, .shift-column) {
   border-radius: 0;
 }

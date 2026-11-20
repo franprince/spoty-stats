@@ -69,6 +69,13 @@ it('starts in dark mode and exposes an accessible keyboard-operated dark switch'
   expect(window.location.search).toBe('?tab=favorites&section=top');
 });
 
+it('marks <html> when the in-app motion preference is on', async () => {
+  localStorage.setItem('spotystats-reduced-motion', 'true');
+  mount();
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+  expect(document.documentElement).toHaveAttribute('data-reduce-motion');
+});
+
 it('applies a saved dark preference before React renders and keeps it across remounts', async () => {
   const user = userEvent.setup();
   localStorage.setItem('spotystats-theme', 'dark');

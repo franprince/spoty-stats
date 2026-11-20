@@ -24,7 +24,7 @@
 }
 .rhythm-highlight > div span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 3px;
 }
 .rhythm-bars {
@@ -56,14 +56,14 @@
 }
 .rhythm-bars button i {
   position: absolute;
-  font-size: 9px;
+  font-size: 13px;
   color: var(--muted);
   font-style: normal;
   top: calc(100% + 5px);
 }
 .rhythm-caption {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   margin: 28px 0 0;
 }
 .overview-details summary {
@@ -81,7 +81,7 @@
   content: '−';
 }
 .overview-details summary small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   font-weight: 400;
   margin-left: auto;
@@ -94,7 +94,7 @@
 }
 .overview-detail-stats span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .overview-detail-stats strong {
   display: block;

@@ -85,6 +85,7 @@ const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
   HTMLDialogElement.prototype.showModal = showModal;
   HTMLDialogElement.prototype.close = closeDialog;
 });
@@ -128,8 +129,8 @@ it('selects a month on request, groups by year and loads only the timeline', asy
     name: /February 2025: GAMMA 60%/,
   });
   expect(latest).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.getByRole('heading', { name: '2025' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '2024' })).toBeInTheDocument();
+  expect(within(strip()).getByText('2025')).toBeInTheDocument();
+  expect(within(strip()).getByText('2024')).toBeInTheDocument();
   // Life chapters and era names ask for their own data once it has answered.
   expect(calls[0]).toBe('/api/home-timeline?range=all&timezone=UTC');
   expect(
@@ -212,6 +213,159 @@ it('opens on a summary of the selection with no month selected', async () => {
   ).toBeInTheDocument();
   // The accent follows the summary's leading artist.
   expect(accent()).toBe(identityColor('alpha'));
+});
+
+it('puts the leader on the deck with Up next behind it', async () => {
+  mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  const share = within(view)
+    .getByText('of the selection’s counted listens')
+    .parentElement!.querySelector('dd')!;
+  // The share rolls in on an odometer and is read once.
+  expect(share.querySelector('.kit-odo')).not.toBeNull();
+  expect(share.textContent).toBe('35.7%');
+  expect(view.querySelector('.home-kicker .kit-eq')).not.toBeNull();
+  expect(
+    within(view).getByRole('heading', { name: 'Up next' }),
+  ).toBeInTheDocument();
+  // Each next leader is measured against the one above it.
+  const beta = within(
+    within(view).getByRole('list', {
+      name: 'Next leaders in your whole history',
+    }),
+  )
+    .getByRole('button', { name: /BETA/ })
+    .closest('li')!;
+  expect(beta.querySelector('.home-queue-gap')!.textContent).toBe(
+    '10 listens behind ALPHA',
+  );
+  expect(beta.querySelectorAll('.kit-eq .is-lit')).toHaveLength(9);
+});
+
+const album = (key: string, name: string, events: number) => ({
+  key,
+  name,
+  artist: 'ALPHA',
+  image: null,
+  events,
+  measured_ms: 0,
+});
+/** A timeline whose selection has albums at and between the marks. */
+const certifiedTimeline: HomeTimeline = {
+  ...timeline,
+  summary: summary({
+    albums: [
+      album('gold', 'Gold LP', 12000),
+      album('silver', 'Silver LP', 5000),
+      album('bronze', 'Bronze LP', 2748),
+      album('demo', 'Demo', 400),
+    ],
+  }),
+  months: timeline.months.map((m) =>
+    m.month === '2025-02'
+      ? { ...m, albums: [album('feb', 'Cold LP', 1200)] }
+      : m,
+  ),
+};
+/** Each album's tier, pill and next mark (as shown, and as read). */
+const certifications = (view: HTMLElement) =>
+  [
+    ...within(view)
+      .getByRole('list', { name: 'Top albums' })
+      .querySelectorAll('li'),
+  ].map((li) => ({
+    tier: li.querySelector('.kit-vinyl')!.getAttribute('data-tier'),
+    pill: li.querySelector('.home-cert [aria-hidden]')?.textContent ?? null,
+    next:
+      li.querySelector('.home-cert-next [aria-hidden]')?.textContent ?? null,
+    spoken: li.querySelector('.home-cert-next .sr-only')?.textContent ?? null,
+  }));
+
+it("certifies the selection's albums at 1,000, 5,000 and 10,000 listens", async () => {
+  const user = userEvent.setup();
+  mount(vi.fn(), certifiedTimeline);
+  const view = await screen.findByRole('region', { name: 'All history' });
+  const items = [
+    ...within(view)
+      .getByRole('list', { name: 'Top albums' })
+      .querySelectorAll('li'),
+  ];
+  // The next mark reads as what is left, never as a range.
+  expect(certifications(view)).toEqual([
+    { tier: 'gold', pill: '10K', next: null, spoken: null },
+    {
+      tier: 'silver',
+      pill: '5K',
+      next: '5,000 more to 10K',
+      spoken: '5,000 more to 10,000 counted listens',
+    },
+    {
+      tier: 'bronze',
+      pill: '1K',
+      next: '2,252 more to 5K',
+      spoken: '2,252 more to 5,000 counted listens',
+    },
+    {
+      tier: null,
+      pill: null,
+      next: '600 more to 1K',
+      spoken: '600 more to 1,000 counted listens',
+    },
+  ]);
+  expect(items[3].querySelector('.home-cert')).toBeNull();
+  expect(
+    within(items[0]).getByText('Certified at 10,000 counted listens'),
+  ).toHaveClass('sr-only');
+  expect(
+    items.map((li) =>
+      li.querySelector('.kit-vinyl')!.hasAttribute('data-spin'),
+    ),
+  ).toEqual([true, false, false, false]);
+  // With bands in the row, every disc holds room for one, so they line up.
+  expect(
+    items.map((li) =>
+      li.querySelector('.kit-vinyl')!.hasAttribute('data-band'),
+    ),
+  ).toEqual([true, true, true, true]);
+  expect(
+    within(view).getByText(
+      'An album is certified at 1,000, 5,000 and 10,000 counted listens, the marks an artist passes.',
+    ),
+  ).toBeInTheDocument();
+  expect(view).not.toHaveTextContent(/month/i);
+  // Months are not certified.
+  await user.click(screen.getByRole('button', { name: /^February 2025/ }));
+  const february = screen.getByRole('region', { name: 'February 2025' });
+  expect(february.querySelector('.kit-vinyl')).not.toBeNull();
+  expect(
+    february.querySelector(
+      '.home-cert, .home-cert-next, .kit-vinyl-progress, [data-band]',
+    ),
+  ).toBeNull();
+  expect(within(february).queryByText(/An album is certified/)).toBeNull();
+});
+
+it('outside All history, albums keep their tier but show no next mark', async () => {
+  mount(vi.fn(), certifiedTimeline, 'range=12m&timezone=UTC');
+  const view = await screen.findByRole('region', { name: 'Last 12 months' });
+  // Certified within the period: ring and pill stay; no line, no band.
+  expect(certifications(view)).toEqual([
+    { tier: 'gold', pill: '10K', next: null, spoken: null },
+    { tier: 'silver', pill: '5K', next: null, spoken: null },
+    { tier: 'bronze', pill: '1K', next: null, spoken: null },
+    { tier: null, pill: null, next: null, spoken: null },
+  ]);
+  expect(
+    view.querySelector('.home-cert-next, .kit-vinyl-progress, [data-band]'),
+  ).toBeNull();
+  // An album with nothing to show holds no empty line.
+  const demo = within(view)
+    .getByRole('button', { name: 'Demo' })
+    .closest('li')!;
+  expect(demo.querySelector('.home-cert-line')).toBeNull();
+  expect(
+    within(view).getByText(/An album is certified at 1,000/),
+  ).toBeInTheDocument();
 });
 
 it('selecting a month opens it and Back returns to the summary', async () => {
@@ -476,32 +630,122 @@ it('reports truncation, unknown measured time and empty selections', async () =>
     await screen.findByText('No listening in this selection.'),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole('heading', { name: '2025' }),
-  ).not.toBeInTheDocument();
+    screen.queryByRole('region', { name: 'Who led each month' }),
+  ).toBeNull();
 });
 
-it('names each run of months under the timeline, without text on the pictures', async () => {
+it("draws each month as a bar in its leader's colour, with a band under each run", async () => {
   mount();
   expect(
     await screen.findByRole('heading', { name: 'Who led each month' }),
   ).toBeInTheDocument();
-  const year = (name: string) =>
-    screen.getByRole('heading', { name }).closest('section')!;
-  const bands = (name: string) =>
-    [...year(name).querySelectorAll<HTMLElement>('.home-reign')].map((band) => [
-      band.textContent,
-      band.style.gridColumn,
-    ]);
   // The recorded gap in December ends the run: January starts a new band.
-  expect(bands('2024')).toEqual([['ALPHA', '11 / span 1']]);
-  expect(bands('2025')).toEqual([
-    ['ALPHA', '1 / span 1'],
-    ['GAMMA', '2 / span 1'],
+  expect(
+    [...strip().querySelectorAll<HTMLElement>('.kit-wave-band')].map((b) => [
+      b.textContent,
+      b.style.getPropertyValue('--start'),
+      b.style.getPropertyValue('--span'),
+    ]),
+  ).toEqual([
+    ['ALPHA', '0', '1'],
+    ['ALPHA', '2', '1'],
+    ['GAMMA', '3', '1'],
   ]);
-  // Month and share sit in their own line under the picture.
-  const tile = screen.getByRole('button', { name: /^February 2025/ });
-  expect(tile.querySelector('.home-tile-frame')!.textContent).toBe('GA');
-  expect(tile.querySelector('.home-tile-edge')).toHaveTextContent('Feb60%');
+  // Bars carry no text: their labels say it all.
+  const february = screen.getByRole('button', { name: /^February 2025/ });
+  expect(february.style.getPropertyValue('--bar-color')).toBe(
+    identityColor('gamma'),
+  );
+  expect(february.style.getPropertyValue('--h')).toBe('1');
+  expect(february.textContent).toBe('');
+  expect(
+    screen
+      .getByRole('button', { name: /^January 2025/ })
+      .style.getPropertyValue('--h'),
+  ).toBe('0.24');
+});
+
+it('puts the timeline above the summary and counts the selection on the clock', async () => {
+  const { calls, rerender } = mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  expect(
+    strip().compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // Chapters arrive late, so they never sit above the summary: the tile
+  // holds no line for them, and with none to show nothing is drawn.
+  expect(
+    strip().parentElement!.querySelector('.home-wave-chapters, .home-chapters'),
+  ).toBeNull();
+  await vi.waitFor(() => expect(calls).toContain('/api/chapters'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.querySelector('.home-chapters')).toBeNull();
+  expect(document.querySelector('.home-clock')).toHaveTextContent(
+    '112 counted listens since Nov 3, 2024',
+  );
+  expect(within(strip()).queryByRole('button', { name: 'Replay' })).toBeNull();
+  expect(
+    within(document.querySelector<HTMLElement>('.home-clock')!).getByRole(
+      'button',
+      { name: 'Replay' },
+    ),
+  ).toBeInTheDocument();
+  rerender('range=12m&timezone=UTC');
+  await screen.findByRole('heading', {
+    name: 'Last 12 months · Your leading artist',
+  });
+  expect(document.querySelector('.home-clock')).toHaveTextContent(
+    '112 counted listens in the last 12 months',
+  );
+});
+
+it('plays the timeline once per session and replays it on request', async () => {
+  const user = userEvent.setup();
+  sessionStorage.clear();
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'play',
+  );
+  expect(sessionStorage.getItem('spotystats-moment:home')).toBe('1');
+  cleanup();
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'still',
+  );
+  await user.click(screen.getByRole('button', { name: 'Replay' }));
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'play',
+  );
+});
+
+it('a new selection opens on the finished timeline', async () => {
+  sessionStorage.clear();
+  const { rerender } = mount();
+  await screen.findByRole('region', { name: 'All history' });
+  rerender('range=12m&timezone=UTC');
+  await screen.findByRole('heading', {
+    name: 'Last 12 months · Your leading artist',
+  });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'still',
+  );
+});
+
+it('reduced motion shows the finished timeline with no replay', async () => {
+  sessionStorage.clear();
+  localStorage.setItem('spotystats-reduced-motion', 'true');
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  expect(document.querySelector('.home')).toHaveAttribute(
+    'data-moment',
+    'still',
+  );
+  expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();
 });
 
 it('names the selection mid-sentence', () => {

@@ -6,7 +6,7 @@
 .spoken-period,
 .spoken-only {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -30,7 +30,7 @@
 }
 .spoken-summary article > small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .spoken-block {
@@ -67,7 +67,7 @@
 .spoken-rank {
   padding-top: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 750;
   letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
@@ -84,7 +84,7 @@
 }
 .spoken-show-copy p {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.55;
 }
 .spoken-time {
@@ -98,7 +98,7 @@
 }
 .spoken-time small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
 }
 .spoken-expand,
@@ -108,7 +108,7 @@
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .spoken-expand {
   grid-column: 2 / -1;
@@ -147,7 +147,7 @@
   min-width: 0;
   padding: 10px 0;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 13px;
 }
 .spoken-episodes li > div,
 .spoken-recent li > div {
@@ -160,13 +160,13 @@
 .spoken-episodes li small,
 .spoken-recent li small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .spoken-recent li > span:first-child {
   flex: 0 0 96px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .spoken-recent-time {
   flex: 0 0 auto;
@@ -185,11 +185,11 @@
   gap: 4px 12px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 13px;
 }
 .spoken-month-name {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .spoken-months strong {
@@ -199,7 +199,7 @@
 .spoken-months small {
   grid-column: 2 / -1;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -215,11 +215,11 @@
   border-radius: var(--poster-radius-card, 16px);
 }
 .spoken-rules h3 {
-  font-size: 12px;
+  font-size: 13px;
 }
 .spoken-rules li {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
 }
 .spoken-rules li + li {

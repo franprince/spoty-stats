@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Certified: unlock moments</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens: the app's own, plus the tier metals from moments.css ---------- */
+:root {
+  --font-display: "Bricolage Grotesque", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", system-ui, sans-serif;
+  --font-body: Inter, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", system-ui, sans-serif;
+  --radius-pill: 999px;
+  --widget-radius: 22px;
+  /* Physical objects (flap board, turntable, medal) look the same in both themes. */
+  --flap-bg: #141215;
+  --flap-ink: #f5f3ee;
+  --plinth-a: #25212a;
+  --plinth-b: #131115;
+}
+:root[data-theme="dark"] {
+  --bg: #0c0b0d; --surface: #1b181d; --surface-soft: #252128; --text: #f5f3ee; --muted: #a8a4ab; --line: #36323a;
+  --accent: #ff6a4d; --peach: #ff9838; --purple: #b79bff; --blue: #6aa9ff; --chart-green: #5fd6a2; --on-accent: #1a0d0a;
+  --tier-bronze: #d9925a; --tier-silver: #b8c0ca; --tier-gold: #e8c44f; --tier-ink: #0c0b0d;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f5f3ee; --surface: #fbfaf6; --surface-soft: #ebe7de; --text: #17151a; --muted: #5d5962; --line: #d3cec3;
+  --accent: #b3371c; --peach: #a34f00; --purple: #6b4fc4; --blue: #2a62b8; --chart-green: #1b7a54; --on-accent: #fffdf9;
+  --tier-bronze: #9a5a2a; --tier-silver: #66707c; --tier-gold: #8a6a00; --tier-ink: #fffdf9;
+  color-scheme: light;
+}
+/* A tier is a metal: a colour for rings and type, and a foil for the medal. */
+.tier-bronze { --tier: var(--tier-bronze); --foil-a: #ffdcbd; --foil-b: #d9925a; --foil-c: #7a4220; --foil-ink: #200f04; }
+.tier-silver { --tier: var(--tier-silver); --foil-a: #ffffff; --foil-b: #c3cad3; --foil-c: #687079; --foil-ink: #14171b; }
+.tier-gold { --tier: var(--tier-gold); --foil-a: #fff4c2; --foil-b: #e8c44f; --foil-c: #94740f; --foil-ink: #2a1f00; }
+.tier-archive { --tier: var(--accent); --foil-a: #ffd6cc; --foil-b: #ff6a4d; --foil-c: #a2301a; --foil-ink: #1a0d0a; }
+
+* { box-sizing: border-box; }
+html { background: var(--bg); scrollbar-gutter: stable; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+html.dialog-open { overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+h1, h2, h3, h4 { font-family: var(--font-display); }
+p { margin: 0; }
+ol, ul { margin: 0; padding: 0; list-style: none; }
+
+/* ---------- Mockup controls (not part of the product) ---------- */
+.mock-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  max-width: 1376px; margin: 0 auto; padding: 12px 28px;
+  border-bottom: 1px dashed var(--line);
+  color: var(--muted); font-size: 13px;
+}
+.mock-tag { padding: 2px 8px; border: 1px dashed var(--muted); border-radius: 6px; color: var(--text); font-weight: 600; }
+.mock-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.mock-picks button {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 40px; padding: 6px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-pill);
+  background: var(--surface); font-size: 13px; font-weight: 600;
+}
+.mock-picks button:hover { border-color: var(--tier, var(--muted)); }
+.mock-picks .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--tier, var(--blue)); flex: none; }
+.mock-picks small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.mock-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--text); }
+.mock-switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+/* ---------- App shell (as shipped, compact) ---------- */
+.app-bar, .main { width: 100%; max-width: 1376px; margin: 0 auto; padding-left: 28px; padding-right: 28px; min-width: 0; }
+.app-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 14px; }
+.app-brand { display: flex; align-items: center; min-height: 44px; margin-right: 16px; color: var(--text); font: 800 20px/1 var(--font-display); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+.app-nav { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 2px; }
+.app-nav button, .section-tabs button {
+  min-height: 44px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.app-nav button { padding: 0 14px; }
+.app-nav button:hover, .section-tabs button:hover { color: var(--text); }
+.app-nav button[aria-current="page"] { color: var(--text); font-weight: 700; border-bottom-color: var(--accent); }
+.theme-toggle { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
+.theme-toggle:hover { border-color: var(--muted); color: var(--text); }
+.section-tabs { flex: 1 1 100%; display: flex; gap: 22px; min-height: 46px; }
+.section-tabs button { padding: 0; }
+.section-tabs button[aria-current="page"] { color: var(--text); border-bottom-color: currentColor; }
+.main { padding-top: 24px; padding-bottom: 56px; }
+.page-heading h1 { margin: 0 0 14px; font-size: clamp(40px, 5.4vw, 72px); font-weight: 800; line-height: 0.94; letter-spacing: -0.04em; }
+.page-heading p { max-width: 60ch; color: var(--muted); font-size: 14px; }
+
+/* ---------- Milestones panel ---------- */
+.panel { display: grid; gap: 8px; min-width: 0; margin-top: 24px; padding: 20px 24px; background: var(--surface); }
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 44px; }
+.panel-head h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+.panel-sub { color: var(--muted); font-size: 13px; }
+.panel-head .celebrate-btn { margin-left: auto; }
+.panel-note { color: var(--muted); font-size: 13px; }
+.ms-group { display: grid; gap: 12px; margin-top: 20px; }
+.ms-group > h3 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+
+/* Celebrations control: a pill that opens the choices in place. */
+.celebrate-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--line); border-radius: var(--radius-pill);
+  background: transparent; font-size: 13px; font-weight: 600;
+}
+.celebrate-btn:hover { border-color: var(--muted); }
+.celebrate-btn svg { width: 18px; height: 18px; color: var(--tier-gold); }
+.celebrate-btn .state { color: var(--muted); font-weight: 500; }
+.celebrate-pop { display: grid; gap: 14px; padding: 18px 20px; border-radius: var(--widget-radius); background: var(--surface-soft); }
+.celebrate-pop[hidden] { display: none; }
+.choices { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.choices legend { padding: 0; margin-bottom: 6px; font: 800 17px/1.2 var(--font-display); }
+.choice { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.choice input, .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+.choice b { display: block; font-size: 15px; font-weight: 600; }
+.choice small { display: block; color: var(--muted); font-size: 13px; }
+.check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 15px; cursor: pointer; }
+.check input { margin: 0; }
+
+/* Archive widgets: counter, calendar page, clock. */
+.ms-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin-top: 4px; }
+.ms-widget { display: grid; align-content: space-between; gap: 6px; min-width: 0; min-height: 150px; padding: 18px 20px; border-radius: var(--widget-radius); background: var(--surface-soft); container-type: inline-size; }
+.ms-widget-label, .ms-widget-note { color: var(--muted); font-size: 13px; }
+.ms-widget-count .big, .ms-clock { font-family: var(--font-display); font-size: clamp(30px, 22cqi, 64px); font-weight: 400; letter-spacing: -0.05em; line-height: 1; }
+.ms-widget-count .big { color: var(--accent); }
+.ms-clock small { margin-left: 4px; color: var(--purple); font-size: 0.45em; letter-spacing: 0; }
+.ms-widget-cal { align-content: start; justify-items: start; padding: 0; overflow: hidden; }
+.ms-cal-top { justify-self: stretch; padding: 8px 20px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; }
+.ms-cal-day { padding: 4px 20px 0; font: 400 64px/1 var(--font-display); letter-spacing: -0.05em; }
+.ms-widget-cal .ms-widget-note { padding: 0 20px 16px; }
+
+/* Rolling digits (shared by the widgets and the plaque). */
+.odo { display: inline-flex; align-items: flex-start; line-height: 1; font-variant-numeric: tabular-nums; }
+.odo-col { display: inline-block; height: 1em; overflow: hidden; }
+.odo-strip { display: block; transform: translateY(calc((var(--n) + 20) * -1em)); }
+.odo-strip > span { display: block; height: 1em; line-height: 1em; }
+.odo-sep { display: inline-block; height: 1em; line-height: 1em; }
+.odo-suffix { display: inline-block; margin-left: 0.06em; font-size: 0.38em; line-height: 1.2; }
+.odo.rolling .odo-strip { animation: odo-roll 1.7s cubic-bezier(0.12, 0.7, 0.16, 1) both; animation-delay: calc(var(--i) * 110ms); }
+@keyframes odo-roll { from { transform: translateY(0); } }
+
+/* Next goals: equalizers. */
+.ms-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ms-goal { --goal-a: var(--accent); --goal-b: var(--peach); display: grid; gap: 14px; min-width: 0; padding: 20px 22px; border-radius: var(--widget-radius); background: var(--surface-soft); container-type: inline-size; }
+.ms-goal-hours { --goal-a: var(--purple); --goal-b: var(--blue); }
+.ms-goal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ms-goal-target { color: var(--muted); font-size: 15px; }
+.ms-goal-target b { color: var(--text); font-weight: 600; }
+.ms-goal-pct { color: var(--goal-a); font: 800 20px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.ms-goal-left { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ms-goal-left .num { font: 400 clamp(52px, 17cqi, 88px)/1 var(--font-display); letter-spacing: -0.05em; }
+.ms-goal-togo { color: var(--muted); font-size: 15px; }
+.ms-eq, .plaque-eq { display: flex; align-items: flex-end; gap: 3px; }
+.ms-eq { height: 84px; }
+.ms-eq > span, .plaque-eq > span { flex: 1; height: calc(var(--h) * 1%); border-radius: 4px 4px 2px 2px; background: var(--line); transform-origin: bottom; }
+.ms-eq > .is-lit { background: linear-gradient(to top, var(--goal-a), var(--goal-b)); box-shadow: 0 0 12px color-mix(in srgb, var(--goal-a) 45%, transparent); animation: eq-dance calc(var(--tempo) * 0.55ms) ease-in-out infinite alternate; }
+.ms-eq > .is-head { background: var(--text); box-shadow: 0 0 14px var(--text), 0 0 28px var(--goal-b); }
+@keyframes eq-dance { to { transform: scaleY(0.7); } }
+.ms-goal-mood { justify-self: start; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--goal-a); color: var(--on-accent); font: 800 15px/1.3 var(--font-display); }
+.ms-goal-hours .ms-goal-mood { color: #0c0b0d; }
+:root[data-theme="light"] .ms-goal-hours .ms-goal-mood { color: #fffdf9; }
+
+/* Coming up: arrivals board. */
+.ms-board { overflow: hidden; border-radius: var(--widget-radius); background: var(--surface-soft); }
+.ms-board-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); font: 800 20px/1.2 var(--font-display); }
+.ms-board-sub { color: var(--muted); font: 400 13px/1.3 var(--font-body); }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: blink 1.4s ease-in-out infinite; flex: none; }
+@keyframes blink { 50% { opacity: 0.25; } }
+.ms-board-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 20px; }
+.ms-board-row + .ms-board-row { border-top: 1px solid var(--line); }
+.ms-board-who { display: grid; min-width: 0; }
+.ms-board-who b { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.ms-board-who small, .ms-board-when small { color: var(--muted); font-size: 13px; }
+.ms-board-when { display: flex; align-items: center; gap: 8px; }
+.flaps { display: flex; gap: 3px; }
+.flap {
+  position: relative; display: grid; place-items: center;
+  width: 30px; height: 40px; overflow: hidden; border-radius: 6px;
+  background: var(--flap-bg); color: var(--flap-ink);
+  font: 400 26px/1 var(--font-display); font-variant-numeric: tabular-nums;
+}
+.flap > span { display: block; animation: flip 800ms cubic-bezier(0.3, 1.4, 0.5, 1) both; animation-delay: calc(var(--d, 400ms) + var(--i) * 120ms); }
+.flap::after { content: ''; position: absolute; inset: 50% 0 auto; height: 2px; background: rgb(0 0 0 / 60%); }
+@keyframes flip { from { opacity: 0; transform: translateY(-100%) rotateX(80deg); } }
+
+/* Pictures with an initials fallback. */
+.frame { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--fb, var(--purple)) 26%, var(--surface-soft)); color: var(--text); }
+.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.frame-initials { font: 800 calc(var(--fs, 15px)) / 1 var(--font-display); letter-spacing: -0.02em; }
+.pic-44 { display: block; width: 44px; height: 44px; --fs: 16px; }
+
+/* Reached: one card per year; the headline is a record. */
+.ms-years { display: grid; gap: 16px; }
+.ms-year { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 22px; }
+.ms-year-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 16px; }
+.ms-year-head h4 { margin: 0; font-size: 22px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ms-year-head p { color: var(--muted); font-size: 13px; }
+.ms-year-body { display: grid; align-items: start; gap: 20px; min-width: 0; }
+.ms-headline { display: grid; justify-items: center; gap: 10px; }
+.ms-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); align-items: start; gap: 20px 16px; }
+.ms-badge { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.ms-ring { flex: none; box-sizing: content-box; width: 56px; height: 56px; overflow: hidden; border: 3px solid var(--tier); border-radius: 50%; background: var(--surface-soft); --fs: 18px; }
+.ms-badge-large .ms-ring {
+  position: relative; width: 64px; height: 64px; padding: 30px; border-width: 4px; --fs: 22px;
+  background: repeating-radial-gradient(circle, #121014 0 2px, #211e24 2px 4px);
+  box-shadow: 0 10px 30px -12px var(--tier);
+}
+.ms-badge-large .ms-ring::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 20deg, transparent 0 14%, rgb(255 255 255 / 13%) 21%, transparent 28% 64%, rgb(255 255 255 / 9%) 71%, transparent 78%); pointer-events: none; }
+.ms-badge-large .ms-ring > .frame, .ms-badge-large .ms-ring > .ms-ring-icon { position: relative; z-index: 1; border-radius: 50%; }
+.ms-badge-large .ms-ring > .frame { animation: record-spin 12s linear infinite; }
+@keyframes record-spin { to { transform: rotate(360deg); } }
+.ms-ring-icon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--tier); background: var(--surface-soft); border-radius: 50%; }
+.ms-ring-icon svg { width: 44%; height: 44%; }
+.ms-pill { position: relative; margin-top: -11px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--tier); box-shadow: 0 0 0 2px var(--surface); color: var(--tier-ink); font-size: 13px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-badge-large .ms-pill { margin-top: -13px; padding: 3px 10px; font-size: 15px; }
+.ms-badge-name { display: -webkit-box; max-width: 100%; margin-top: 8px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.ms-badge-large .ms-badge-name { font-size: 17px; }
+.ms-badge-line { max-width: 100%; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.new-pill { display: inline-block; margin-top: 6px; padding: 1px 9px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; }
+.ms-badge.just-landed .ms-ring { animation: landed 900ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes landed { 0% { box-shadow: 0 0 0 0 var(--tier); } 40% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--tier) 30%, transparent); } 100% { box-shadow: 0 10px 30px -12px var(--tier); } }
+.replay {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-pill);
+  background: transparent; font-size: 13px; font-weight: 600;
+}
+.replay:hover { border-color: var(--tier); color: var(--tier); }
+.replay svg { width: 12px; height: 12px; }
+@media (min-width: 720px) {
+  .ms-year-body { grid-template-columns: 200px minmax(0, 1fr); gap: 24px; }
+}
+
+/* ---------- Anniversary: the quiet moment ---------- */
+.anniv { display: grid; gap: 8px; margin-bottom: 24px; }
+.anniv[hidden] { display: none; }
+.mock-note { justify-self: start; padding: 4px 10px; border: 1px dashed var(--muted); border-radius: 8px; color: var(--muted); font-size: 13px; }
+.anniv-board { overflow: hidden; border-radius: var(--widget-radius); background: var(--flap-bg); color: var(--flap-ink); }
+.anniv.is-arriving .anniv-board { animation: anniv-in 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: top; }
+@keyframes anniv-in { from { opacity: 0; transform: translateY(-12px) scaleY(0.9); } }
+.anniv-head { display: flex; align-items: center; gap: 12px; padding: 14px 12px 14px 20px; border-bottom: 1px solid rgb(255 255 255 / 10%); }
+.anniv-head h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.anniv-head p { color: #b9b5bd; font-size: 13px; }
+.anniv-head > div { flex: 1; min-width: 0; }
+.icon-btn { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: transparent; color: inherit; }
+.icon-btn:hover { background: rgb(255 255 255 / 10%); }
+.icon-btn svg { width: 20px; height: 20px; }
+.anniv-rows li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 20px; }
+.anniv-rows li + li { border-top: 1px solid rgb(255 255 255 / 8%); }
+.anniv-rows b { display: block; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.anniv-rows small { color: #b9b5bd; font-size: 13px; }
+.anniv-when { display: flex; align-items: center; gap: 8px; }
+.anniv-when .flap { background: #26222a; }
+.anniv-foot { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 12px 20px 16px; border-top: 1px solid rgb(255 255 255 / 10%); }
+.anniv-foot button { min-height: 44px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-pill); background: transparent; color: var(--flap-ink); font-size: 13px; font-weight: 600; }
+.anniv-foot button:first-child { background: var(--flap-ink); color: var(--flap-bg); border-color: var(--flap-ink); }
+.anniv .frame { --fb: #b79bff; background: #3a3440; color: #f5f3ee; }
+
+/* ---------- The unlock: full screen, then a plaque ---------- */
+.unlock { position: fixed; inset: 0; z-index: 100; display: grid; grid-template-rows: auto 1fr; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.unlock[hidden] { display: none; }
+.unlock-backdrop { position: fixed; inset: 0; overflow: hidden; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.unlock-glow { position: absolute; left: 50%; top: 44%; width: min(980px, 170%); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--tier) 34%, transparent), transparent 72%); opacity: 0.6; }
+.unlock-top { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 16px 6px 24px; }
+.unlock-count { flex: 1; min-width: 0; font: 800 17px/1.2 var(--font-display); }
+.unlock-count span { color: var(--muted); font: 500 15px/1.2 var(--font-body); }
+.text-btn { min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.text-btn:hover { color: var(--text); }
+.unlock .icon-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.unlock-body { position: relative; display: grid; justify-items: center; align-content: center; gap: 18px; padding: 4px 16px 32px; }
+
+.plaque {
+  --deck: min(330px, 74vw, 42vh);
+  position: relative; display: grid; justify-items: center; gap: 14px;
+  grid-template-areas: "deck" "words" "eq";
+  width: min(860px, 100%); text-align: center;
+  border: 2px solid transparent; border-radius: 30px;
+  transition: background-color 500ms, border-color 500ms, box-shadow 500ms;
+}
+.deck { grid-area: deck; position: relative; width: var(--deck); aspect-ratio: 1; margin-bottom: calc(var(--deck) * 0.1); }
+.plinth { position: absolute; inset: 0; border-radius: 22px; background: linear-gradient(160deg, var(--plinth-a), var(--plinth-b)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 30px 60px -24px rgb(0 0 0 / 75%); }
+.platter { position: absolute; inset: 6%; border-radius: 50%; background: radial-gradient(circle, #0a090b 0 62%, #1c191f 63% 100%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%); }
+/* Strobe dots on the platter rim. */
+.platter::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(#4a4450 0 1.5deg, transparent 1.5deg 6deg); -webkit-mask: radial-gradient(circle, transparent 93%, #000 94%); mask: radial-gradient(circle, transparent 93%, #000 94%); }
+.drop-shadow { position: absolute; inset: 9%; border-radius: 50%; background: radial-gradient(circle, rgb(0 0 0 / 80%), transparent 70%); }
+.record-drop { position: absolute; inset: 8%; }
+.record { position: absolute; inset: 0; border-radius: 50%; background: repeating-radial-gradient(circle, #121014 0 2px, #211e24 2px 4px); box-shadow: 0 0 0 1px #000, 0 8px 20px rgb(0 0 0 / 55%); }
+/* Light on the grooves stays put while the record turns. */
+.record-drop::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 20deg, transparent 0 14%, rgb(255 255 255 / 14%) 21%, transparent 28% 64%, rgb(255 255 255 / 10%) 71%, transparent 78%); pointer-events: none; }
+.record-label { position: absolute; inset: 31%; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 4px var(--tier), 0 0 0 7px #0d0c0e; --fs: calc(var(--deck) * 0.09); }
+.record-label .frame, .record-label .ms-ring-icon { border-radius: 50%; }
+.spindle { position: absolute; left: 50%; top: 50%; z-index: 2; width: 4%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: #d8d4dc; box-shadow: 0 0 0 2px #0d0c0e; }
+.arm-base { position: absolute; left: 87%; top: 13%; z-index: 3; width: 15%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #59535f, #1d1a20 70%); box-shadow: 0 4px 10px rgb(0 0 0 / 50%); }
+.arm-rod {
+  position: absolute; left: 87%; top: 13%; z-index: 3;
+  width: 2.4%; height: 60%; margin-left: -1.2%;
+  border-radius: 4px; transform-origin: 50% 0; transform: rotate(-9deg);
+  background: linear-gradient(90deg, #8d8794, #ece8f0, #8d8794);
+  transition: transform 650ms cubic-bezier(0.45, 0, 0.2, 1);
+}
+.arm-rod::after { content: ''; position: absolute; left: 50%; bottom: -5%; width: 360%; height: 13%; translate: -50% 0; border-radius: 3px; background: #2d2931; box-shadow: inset 0 0 0 1px #5d5763; }
+.is-arm .arm-rod { transform: rotate(11deg); }
+.speed { position: absolute; left: 7%; bottom: 5%; color: #8e8995; font: 600 13px/1 var(--font-body); }
+.led { position: absolute; right: 8%; bottom: 7%; width: 9px; height: 9px; border-radius: 50%; background: #3a353f; }
+.is-playing .led { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+
+.medal { position: absolute; right: -8%; bottom: -8%; z-index: 4; width: 36%; aspect-ratio: 1; perspective: 700px; }
+.coin { position: absolute; inset: 0; border-radius: 50%; transform-style: preserve-3d; }
+.coin-face, .coin-back {
+  position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  display: grid; place-content: center; gap: 2px; overflow: hidden; text-align: center;
+  background: radial-gradient(circle at 34% 28%, var(--foil-a), var(--foil-b) 46%, var(--foil-c) 100%);
+  color: var(--foil-ink);
+  box-shadow: 0 12px 26px -8px rgb(0 0 0 / 65%), inset 0 0 0 3px color-mix(in srgb, var(--foil-c) 75%, transparent), inset 0 0 0 7px color-mix(in srgb, var(--foil-a) 35%, transparent);
+}
+.coin-back { transform: rotateY(180deg); }
+.coin-back svg { width: 42%; height: 42%; margin: auto; opacity: 0.55; }
+.coin-tier { font: 700 max(13px, calc(var(--deck) * 0.048)) / 1 var(--font-body); }
+.coin-num { font: 800 calc(var(--deck) * 0.1) / 0.95 var(--font-display); font-stretch: 75%; letter-spacing: -0.02em; }
+.coin-face::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(115deg, transparent 38%, rgb(255 255 255 / 80%) 50%, transparent 62%); background-size: 260% 100%; background-position: 140% 0; mix-blend-mode: soft-light; }
+.coin.glint .coin-face::after { animation: glint 1s ease-out; }
+@keyframes glint { to { background-position: -40% 0; } }
+
+.plaque-words { grid-area: words; display: grid; gap: 8px; min-width: 0; max-width: 100%; }
+.plaque-title { display: grid; gap: 6px; margin: 0; font-weight: 400; }
+.plaque-num { display: block; color: var(--tier); font: 800 clamp(64px, 14vw, 124px) / 1 var(--font-display); font-stretch: 75%; letter-spacing: -0.01em; }
+.plaque-unit { color: var(--muted); font: 500 15px/1.3 var(--font-body); }
+.plaque-name { font: 800 clamp(26px, 3.6vw, 44px) / 1.05 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.plaque-by { color: var(--muted); font-size: 15px; }
+.plaque-line { max-width: 46ch; font-size: 15px; }
+.plaque-more { max-width: 46ch; color: var(--muted); font-size: 15px; }
+.plaque-eq { grid-area: eq; width: min(520px, 100%); height: 60px; }
+.plaque-eq > .is-lit { background: linear-gradient(to top, var(--tier), color-mix(in srgb, var(--tier) 45%, var(--foil-a))); box-shadow: 0 0 12px color-mix(in srgb, var(--tier) 45%, transparent); }
+.plaque-eq > .is-pop { animation: bar-pop 380ms cubic-bezier(0.2, 1.6, 0.4, 1); }
+.plaque-eq.is-dancing > .is-lit { animation: eq-dance calc(var(--tempo) * 0.7ms) ease-in-out infinite alternate; }
+@keyframes bar-pop { from { transform: scaleY(0.2); } }
+.plaque-foot { grid-area: foot; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; width: 100%; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.plaque-foot b { color: var(--text); font: 800 15px/1.2 var(--font-display); }
+
+.unlock-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: min(860px, 100%); }
+.unlock-actions .push { margin-left: auto; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); font-size: 15px; font-weight: 600; }
+.btn:hover { border-color: var(--muted); }
+.btn svg { width: 16px; height: 16px; }
+.btn-primary { border-color: var(--tier); background: var(--tier); color: var(--tier-ink); }
+.btn-primary:hover { border-color: var(--text); }
+.unlock-queue { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: min(860px, 100%); color: var(--muted); font-size: 15px; }
+.unlock-queue[hidden], .unlock-settings[hidden] { display: none; }
+.unlock-queue .btn { color: var(--text); }
+.unlock-settings { width: min(860px, 100%); }
+.unlock-settings .celebrate-pop { margin-top: 8px; background: var(--surface); }
+.unlock-settings-wrap > .text-btn { padding-left: 0; }
+
+/* Stage: before the plaque. Only the deck, the number, the name and the bars. */
+.unlock.is-stage .plaque-line, .unlock.is-stage .plaque-more, .unlock.is-stage .plaque-foot, .unlock.is-stage .plaque-by:empty { display: none; }
+.unlock.is-stage .unlock-actions, .unlock.is-stage .unlock-queue, .unlock.is-stage .unlock-settings-wrap { visibility: hidden; }
+.unlock.is-stage:not(.is-dropped) .record-drop, .unlock.is-stage:not(.is-dropped) .drop-shadow { visibility: hidden; }
+.unlock.is-stage:not(.is-medal) .medal { visibility: hidden; }
+.unlock.is-stage:not(.is-rolled) .plaque-num .odo { opacity: 0; }
+.plaque-by:empty, .plaque-more:empty { display: none; }
+.unlock:not(.is-stage) .unlock-skip { display: none; }
+
+/* Settled: the plaque. Deck and words side by side, framed in the tier's metal. */
+.unlock.is-settled .plaque {
+  --deck: clamp(220px, 27vw, 290px);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "deck words" "eq eq" "foot foot";
+  align-items: center; justify-items: start; gap: 22px 40px;
+  padding: 30px 32px 22px; text-align: left;
+  background: var(--surface); border-color: var(--tier);
+  box-shadow: 0 40px 90px -40px color-mix(in srgb, var(--tier) 60%, transparent), inset 0 0 0 7px var(--surface), inset 0 0 0 8px color-mix(in srgb, var(--tier) 45%, transparent);
+}
+.unlock.is-settled .plaque-num { font-size: clamp(60px, 8vw, 104px); }
+.unlock.is-settled .plaque-eq { width: 100%; height: 40px; }
+.unlock.is-settled .deck { margin: 8px 0 14px; }
+.unlock.is-settled .appear { animation: appear 520ms 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes appear { from { opacity: 0; transform: translateY(10px); } }
+
+.burst { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.note { position: absolute; display: block; will-change: transform, opacity; }
+.note svg { display: block; }
+.fly { position: fixed; z-index: 130; border-radius: 50%; pointer-events: none; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 140; max-width: calc(100% - 32px); padding: 12px 18px; translate: -50% 0; border-radius: 14px; background: var(--text); color: var(--bg); font-size: 15px; font-weight: 600; box-shadow: 0 12px 30px rgb(0 0 0 / 35%); }
+.toast[hidden] { display: none; }
+
+/* ---------- Phones ---------- */
+@media (max-width: 750px) {
+  .mock-bar { padding: 10px 16px; }
+  .app-bar, .main { padding-left: 16px; padding-right: 16px; }
+  .app-brand { flex: 1 1 auto; margin-right: 0; }
+  .app-nav { position: fixed; z-index: 20; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 0 4px; border-top: 1px solid var(--line); background: var(--bg); }
+  .app-nav button { min-height: 60px; padding: 0 2px; border-bottom: 0; border-top: 2px solid transparent; font-size: 13px; white-space: normal; line-height: 1.15; }
+  .app-nav button[aria-current="page"] { border-top-color: var(--accent); }
+  .main { padding-top: 16px; padding-bottom: 110px; }
+  .toast { bottom: 84px; }
+}
+@media (max-width: 640px) {
+  .unlock.is-settled .plaque {
+    --deck: min(250px, 66vw);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "deck" "words" "eq" "foot";
+    gap: 16px; padding: 22px 20px 18px;
+  }
+  .unlock.is-settled .deck { justify-self: center; }
+  .unlock-top { padding-left: 16px; }
+  .unlock-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .unlock-actions .push { margin-left: 0; grid-column: 1 / -1; }
+  .unlock-actions .btn-primary { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .panel { padding: 16px; }
+  .ms-widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ms-widget-count { grid-column: 1 / -1; }
+  .ms-widget { min-height: 120px; padding: 16px; }
+  .ms-widget-cal { padding: 0; }
+  .ms-cal-top, .ms-cal-day, .ms-widget-cal .ms-widget-note { padding-inline: 16px; }
+  .ms-cal-day { font-size: 48px; }
+  .ms-meters { grid-template-columns: minmax(0, 1fr); }
+  .ms-board-row, .anniv-rows li { padding: 12px 16px; gap: 12px; }
+  .ms-year { padding: 16px; }
+  .ms-badges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flap { width: 26px; height: 36px; font-size: 22px; }
+}
+
+/* Reduced motion: every flourish stops; the facts arrive as a still card. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+:root.rm *, :root.rm *::before, :root.rm *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+
+<div class="mock-bar" role="region" aria-label="Mockup controls">
+  <span class="mock-tag">Mockup</span>
+  <span>Replay a moment</span>
+  <div class="mock-picks">
+    <button type="button" class="tier-gold" data-pick="gold"><span class="dot" aria-hidden="true"></span>Gold <small lang="ja">植田真梨恵 10,000</small></button>
+    <button type="button" class="tier-archive" data-pick="archive"><span class="dot" aria-hidden="true"></span>Archive <small>100,000th listen</small></button>
+    <button type="button" data-pick="anniv"><span class="dot" aria-hidden="true"></span>Anniversary <small>Nov 26 preview</small></button>
+  </div>
+  <label class="mock-switch"><input type="checkbox" id="rm-sim"> Preview reduced motion</label>
+</div>
+
+<div id="app">
+  <header class="app-bar">
+    <a class="app-brand" href="#">Music Stats</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <button type="button">Home</button>
+      <button type="button" aria-current="page">Moments</button>
+      <button type="button">Favorites</button>
+      <button type="button">Explore</button>
+      <button type="button">Your data</button>
+    </nav>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Light theme</button>
+    <div class="section-tabs" role="navigation" aria-label="Moments sections">
+      <button type="button">On this day</button>
+      <button type="button" aria-current="page">Milestones</button>
+    </div>
+  </header>
+
+  <main class="main" id="main">
+    <section class="anniv" id="anniv" hidden aria-labelledby="anniv-h">
+      <p class="mock-note">Mockup: how the top of the app looks on Nov 26, seven days from today.</p>
+      <div class="anniv-board">
+        <div class="anniv-head">
+          <span class="live-dot" aria-hidden="true"></span>
+          <div>
+            <h2 id="anniv-h" tabindex="-1">Three anniversaries today</h2>
+            <p>Artists you first played on Nov 26.</p>
+          </div>
+          <button type="button" class="icon-btn" id="anniv-x" aria-label="Dismiss for today">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <ul class="anniv-rows" id="anniv-rows"></ul>
+        <div class="anniv-foot">
+          <button type="button" id="anniv-otd">See Nov 26 in earlier years</button>
+          <button type="button" id="anniv-off">Turn off anniversaries</button>
+        </div>
+      </div>
+    </section>
+
+    <header class="page-heading">
+      <h1>Moments</h1>
+      <p>Dates and round numbers from your listening.</p>
+    </header>
+
+    <section class="panel milestones" aria-labelledby="ms-h">
+      <div class="panel-head">
+        <h2 id="ms-h" tabindex="-1">Milestones</h2>
+        <span class="panel-sub">All history, music</span>
+        <button type="button" class="celebrate-btn" id="celebrate-btn" aria-expanded="false" aria-controls="celebrate-pop">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="14" r="7"/><path d="M8 2h3l1 5-3 1zM16 2h-3l-1 5 3 1z" opacity=".75"/></svg>
+          Celebrations <span class="state" id="celebrate-state">Full screen</span>
+        </button>
+      </div>
+      <div class="celebrate-pop" id="celebrate-pop" hidden></div>
+
+      <p class="sr-only" id="ms-summary"></p>
+      <div class="ms-widgets" aria-hidden="true" id="ms-widgets"></div>
+
+      <div class="ms-group">
+        <h3>Next</h3>
+        <ul class="ms-meters" aria-label="Next" id="ms-next"></ul>
+      </div>
+
+      <div class="ms-group">
+        <h3>Coming up</h3>
+        <div class="ms-board">
+          <div class="ms-board-head"><span class="live-dot" aria-hidden="true"></span>Arrivals <span class="ms-board-sub">first recorded listens, next 30 days</span></div>
+          <ul aria-label="Coming up" id="ms-board"></ul>
+        </div>
+      </div>
+
+      <div class="ms-group">
+        <h3>Reached</h3>
+        <ol class="ms-years" aria-label="Reached" id="ms-years"></ol>
+        <p class="panel-note">Recorded archive only: dates can move if older history is imported.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="unlock" id="unlock" hidden role="dialog" aria-modal="true" aria-labelledby="u-title" aria-describedby="u-line">
+  <div class="unlock-backdrop" aria-hidden="true"><div class="unlock-glow" id="u-glow"></div></div>
+  <div class="unlock-top">
+    <p class="unlock-count" id="u-count"></p>
+    <button type="button" class="text-btn unlock-skip" id="u-skip">Skip to the card</button>
+    <button type="button" class="icon-btn" id="u-close" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="unlock-body">
+    <article class="plaque" id="plaque">
+      <div class="deck" id="u-deck" aria-hidden="true">
+        <div class="plinth" id="u-plinth">
+          <div class="platter"></div>
+          <div class="drop-shadow" id="u-shadow"></div>
+          <div class="record-drop" id="u-drop">
+            <div class="record" id="u-record"><div class="record-label" id="u-label"></div></div>
+          </div>
+          <span class="spindle"></span>
+          <span class="arm-base"></span>
+          <span class="arm-rod"></span>
+          <span class="speed">33⅓</span>
+          <span class="led"></span>
+        </div>
+        <div class="medal">
+          <div class="coin" id="u-coin">
+            <div class="coin-face"><span class="coin-tier" id="u-coin-tier"></span><span class="coin-num" id="u-coin-num"></span></div>
+            <div class="coin-back"><svg viewBox="0 0 24 24" fill="currentColor"><ellipse cx="10" cy="18" rx="4.2" ry="3.1" transform="rotate(-20 10 18)"/><rect x="12.6" y="3" width="2" height="15"/><path d="M14.6 3c0 3 4.5 4.2 4.5 8.2 0 1.3-.4 2.4-1 3.3.3-3.4-2.2-4.8-3.5-5.2z"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <div class="plaque-words">
+        <h2 class="plaque-title" id="u-title" tabindex="-1">
+          <span class="sr-only" id="u-sr-tier"></span>
+          <span class="plaque-num" id="u-num"></span>
+          <span class="plaque-unit" id="u-unit"></span>
+          <span class="plaque-name" id="u-name"></span>
+        </h2>
+        <p class="plaque-by" id="u-by"></p>
+        <p class="plaque-line appear" id="u-line"></p>
+        <p class="plaque-more appear" id="u-more"></p>
+      </div>
+      <div class="plaque-eq" id="u-eq" aria-hidden="true"></div>
+      <footer class="plaque-foot appear"><b>Music Stats</b><span id="u-foot"></span></footer>
+    </article>
+
+    <div class="unlock-actions appear">
+      <button type="button" class="btn" id="u-save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save image</button>
+      <button type="button" class="btn" id="u-copy">Copy text</button>
+      <button type="button" class="btn push" id="u-show">See it in Milestones</button>
+      <button type="button" class="btn btn-primary" id="u-done">Done</button>
+    </div>
+    <div class="unlock-queue appear" id="u-queue" hidden></div>
+    <div class="unlock-settings unlock-settings-wrap appear">
+      <button type="button" class="text-btn" id="u-settings-btn" aria-expanded="false" aria-controls="u-settings">Change how milestones are celebrated</button>
+      <div class="unlock-settings" id="u-settings" hidden></div>
+    </div>
+  </div>
+  <div class="burst" id="u-burst" aria-hidden="true"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+const D = {"today":"2026-11-19","events":142216,"hours":8819.1,"first_day":"2015-09-06","next":{"listens":{"from":100000,"threshold":150000,"remaining":7784},"hours":{"from":8000,"threshold":9000,"remaining_ms":651169730}},"upcoming":[{"name":"ano","years":4,"first":"2022-11-26","days":7},{"name":"Dio","years":11,"first":"2015-11-26","days":7},{"name":"wagamama","years":1,"first":"2025-11-26","days":7},{"name":"Jethro Tull","years":11,"first":"2015-12-13","days":24},{"name":"Illya Kuryaki & The Valderramas","years":10,"first":"2016-12-19","days":30}],"reached":[["artist",5000,"2026-09-08","Leo Ieiri",null],["artist",1000,"2026-09-03","Pantera",null],["artist",1000,"2026-05-03","Linkin Park",null],["artist",1000,"2026-05-01","みゆな",null],["hours",8000,"2026-01-23",null,null],["artist",1000,"2025-12-31","Slipknot",null],["artist",1000,"2025-11-01","Limp Bizkit",null],["artist",1000,"2025-10-14","UEDA MARIE",null],["artist",1000,"2025-09-26","Ran",null],["artist",1000,"2025-09-23","Red Hot Chili Peppers",null],["artist",10000,"2025-09-04","植田真梨恵",null],["artist",1000,"2025-07-20","Leo Ieiri",null],["hours",7000,"2025-04-18",null,null],["artist",1000,"2025-04-14","ATARASHII GAKKO!",null],["artist",1000,"2024-09-13","Korn",null],["artist",1000,"2024-06-12","Illya Kuryaki & The Valderramas",null],["artist",1000,"2024-06-01","Almafuerte",null],["listens",100000,"2024-05-17","彼に守ってほしい10のこと","植田真梨恵"],["hours",6000,"2024-03-11",null,null],["artist",5000,"2024-01-11","植田真梨恵",null],["artist",1000,"2023-12-23","Monty Python",null],["artist",1000,"2023-05-05","Rammstein",null],["hours",5000,"2022-10-27",null,null],["artist",1000,"2022-10-11","Tenacious D",null],["artist",1000,"2022-08-26","植田真梨恵",null],["artist",1000,"2021-12-09","Pink Floyd",null],["hours",4000,"2021-07-02",null,null],["artist",1000,"2021-02-01","Les Luthiers",null],["artist",1000,"2021-01-28","System Of A Down",null],["artist",10000,"2021-01-02","Pearl Jam",null],["artist",1000,"2020-11-14","Greta Van Fleet",null],["artist",1000,"2020-02-18","Queen",null],["listens",50000,"2020-02-04","Jerry Was A Race Car Driver","Primus"],["hours",3000,"2020-01-17",null,null],["artist",1000,"2019-04-25","Flight of the Conchords",null],["hours",2000,"2017-12-05",null,null],["artist",1000,"2017-08-25","Eddie Vedder",null],["artist",1000,"2017-08-18","Incubus",null],["listens",25000,"2017-03-13","Bohemian Rhapsody - Remastered 2011","Queen"],["artist",5000,"2017-03-02","Pearl Jam",null],["hours",1000,"2016-07-22",null,null],["listens",10000,"2016-04-15","Confesiones de Invierno","Sui Generis"],["artist",1000,"2016-04-07","Howard Shore",null],["hours",500,"2016-03-02",null,null],["artist",1000,"2016-02-23","Pearl Jam",null],["listens",5000,"2016-01-05","Supersonic","Pearl Jam"],["hours",100,"2015-10-10",null,null],["listens",1000,"2015-09-28","Always Look On The Bright Side Of Life","Monty Python"]],"img":{"植田真梨恵":"https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435","Pearl Jam":"https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a","Leo Ieiri":"https://i.scdn.co/image/ab67616d0000b2734462bbe5a0c011890b39ecf2","System Of A Down":"https://i.scdn.co/image/ab6761610000e5eb60063d3451ade8f9fab397c2","Flight of the Conchords":"https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d","UEDA MARIE":"https://i.scdn.co/image/ab67616d0000b273071e32289943b0cc92e028b2","Incubus":"https://image-cdn-fa.spotifycdn.com/image/ab6761610000517483512923cb6ea021f8bb1b3b","Greta Van Fleet":"https://i.scdn.co/image/ab67616d0000b2737b9e5a9d697bcb8bf86a83b4","Almafuerte":"https://i.scdn.co/image/ab6761610000e5eb3d1c7e7405d16d606bda04ef","Eddie Vedder":"https://i.scdn.co/image/ab67616d0000b27336cb06c2cc2dfdce090e548c","Tenacious D":"https://i.scdn.co/image/ab6761610000e5eb7637f18f419921b8d24bd9e5","Korn":"https://i.scdn.co/image/ab6761610000e5eb29af2ffb6f4ddd6324f878bc","Ran":"https://i.scdn.co/image/ab6761610000e5ebd273a5cc3d45bd669a762b9a","Illya Kuryaki & The Valderramas":"https://i.scdn.co/image/062d42f7718df93e5a6026e1a60787f9f592d37f","Rammstein":"https://i.scdn.co/image/ab67616d0000b2738b2c42026277efc3e058855b","Monty Python":"https://i.scdn.co/image/ab6761610000e5eb9bed9dd9939efc8842d1de29","ATARASHII GAKKO!":"https://i.scdn.co/image/ab6761610000e5eb15facd842713f3427a862b0f","みゆな":"https://i.scdn.co/image/ab6761610000e5ebdd46cbe455e1be2994b3aec0","ano":"https://i.scdn.co/image/ab6761610000e5ebe01c18aa17f10646ce2df9a1","Dio":"https://i.scdn.co/image/ab67616d0000b27315350aa1c89e23a5fa6c0de1","wagamama":"https://i.scdn.co/image/ab6761610000e5eba5cc686c9a127d4055b515de","Jethro Tull":"https://i.scdn.co/image/ab6761610000e5ebe1d4d487ce0407b9ecb96743"},"trackImg":{"Always Look On The Bright Side Of Life":"https://i.scdn.co/image/ab67616d0000b273a012346ea07d0b1d6fc22a87","彼に守ってほしい10のこと":"https://i.scdn.co/image/ab67616d0000b273dced513f42f4bfb3489f5c2a"}};
+
+/* ---------- Formatting, as the app does it ---------- */
+const nf = new Intl.NumberFormat('en-US');
+const number = (n) => nf.format(n);
+const utc = (d) => new Date(d + 'T00:00:00Z');
+const dayFmt = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
+const mdFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const myFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayName = (d) => dayFmt.format(utc(d));
+const monthDay = (d) => mdFmt.format(utc(d));
+const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / 86400000);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CJK = /[぀-ヿ㐀-鿿]/;
+const named = (s) => CJK.test(s) ? `<span lang="ja">${esc(s)}</span>` : esc(s);
+const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+const ordinal = (n) => ORD[n - 1] || (n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'));
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+/* ---------- Milestones, tiers and words (milestone-badges.ts) ---------- */
+const reached = D.reached.map(([kind, threshold, day, name, by]) => ({ kind, threshold, day, name, by, id: `${kind}-${threshold}-${day}` }));
+const byId = new Map(reached.map((m) => [m.id, m]));
+const tierOf = (m) => m.kind === 'listens' || m.kind === 'hours' ? 'archive' : m.threshold >= 10000 ? 'gold' : m.threshold >= 5000 ? 'silver' : 'bronze';
+const TIER = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze', archive: 'Archive' };
+const FULL_TIERS = new Set(['gold', 'silver', 'archive']);
+const short = (t) => t >= 1000 && t % 1000 === 0 ? `${t / 1000}K` : number(t);
+const pillText = (m) => m.kind === 'hours' ? `${number(m.threshold)} h` : short(m.threshold);
+const imageOf = (m) => m.kind === 'artist' ? D.img[m.name] : m.kind === 'listens' ? D.trackImg[m.name] : null;
+const pictureName = (m) => m.kind === 'hours' ? 'hours' : m.name;
+const FB = ['#ff6a4d', '#ff9838', '#b79bff', '#6aa9ff', '#5fd6a2'];
+function initials(name) {
+  if (CJK.test(name)) return [...name][0];
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : words[0][0]).toUpperCase();
+}
+function hue(name) { let h = 0; for (const c of name) h = (h * 31 + c.codePointAt(0)) >>> 0; return FB[h % FB.length]; }
+const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+const PLAY = '<svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>';
+function frame(name, img) {
+  return `<span class="frame" style="--fb:${hue(name)}"><span class="frame-initials" aria-hidden="true">${esc(initials(name))}</span>${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`;
+}
+const picture = (m) => m.kind === 'hours' ? `<span class="ms-ring-icon">${CLOCK}</span>` : frame(m.name, imageOf(m));
+
+function rank(m) { const t = tierOf(m); return t === 'gold' ? 5 : m.kind === 'listens' ? 4 : t === 'silver' ? 3 : m.kind === 'hours' ? 2 : 1; }
+const pictured = (m) => imageOf(m) ? 1 : 0;
+const ranked = (items) => [...items].sort((a, b) => rank(b) - rank(a) || pictured(b) - pictured(a) || (b.kind === 'artist') - (a.kind === 'artist') || b.threshold - a.threshold || b.day.localeCompare(a.day));
+
+/** What the plaque says about a milestone, derived from the reached list only. */
+function story(m) {
+  const t = tierOf(m);
+  const out = { tier: t };
+  if (m.kind === 'artist') {
+    out.num = number(m.threshold); out.unit = 'counted listens of'; out.name = m.name; out.by = '';
+    const peers = reached.filter((x) => x.kind === 'artist' && x.threshold === m.threshold && x.day <= m.day).sort((a, b) => a.day.localeCompare(b.day));
+    const before = peers.slice(0, -1);
+    const n = peers.length;
+    out.line = `Reached on ${dayName(m.day)}. ` + (n === 1 ? `The first artist to get here.` : before.length <= 2
+      ? `The ${ordinal(n)} artist to get here, after ${before.map((x) => `${named(x.name)} in ${myFmt.format(utc(x.day))}`).join(' and ')}.`
+      : `The ${ordinal(n)} artist in your archive to reach ${number(m.threshold)}.`);
+    const prev = reached.filter((x) => x.kind === 'artist' && x.name === m.name && x.threshold < m.threshold).sort((a, b) => b.threshold - a.threshold)[0];
+    out.more = prev ? `${number(prev.threshold)} to ${number(m.threshold)} took ${number(daysBetween(prev.day, m.day))} days.` : '';
+    out.plain = `${m.name} reached ${number(m.threshold)} counted listens on ${dayName(m.day)}.`;
+  } else if (m.kind === 'listens') {
+    out.num = number(m.threshold); out.suffix = 'th'; out.unit = 'counted listen'; out.name = m.name; out.by = `by ${named(m.by)}`;
+    out.line = `Played on ${dayName(m.day)}.`;
+    const prev = reached.filter((x) => x.kind === 'listens' && x.threshold < m.threshold).sort((a, b) => b.threshold - a.threshold)[0];
+    out.more = prev ? `${number(daysBetween(prev.day, m.day))} days after the ${number(prev.threshold)}th, ${named(prev.name)} by ${named(prev.by)}.` : '';
+    out.plain = `My ${number(m.threshold)}th counted listen was ${m.name} by ${m.by}, on ${dayName(m.day)}.`;
+  } else {
+    out.num = number(m.threshold); out.unit = 'measured hours of music'; out.name = ''; out.by = '';
+    out.line = `Reached on ${dayName(m.day)}. About ${number(Math.round(m.threshold / 24))} days of nonstop music.`;
+    const prev = reached.filter((x) => x.kind === 'hours' && x.threshold < m.threshold).sort((a, b) => b.threshold - a.threshold)[0];
+    out.more = prev ? `${number(prev.threshold)} to ${number(m.threshold)} hours took ${number(daysBetween(prev.day, m.day))} days.` : '';
+    out.plain = `I reached ${number(m.threshold)} measured hours of music on ${dayName(m.day)}.`;
+  }
+  out.sr = `${TIER[t]} milestone: `;
+  return out;
+}
+
+/* ---------- The page behind ---------- */
+function odoHTML(str, suffix = '') {
+  let i = 0;
+  const strip = '<span class="odo-strip">' + '0123456789'.repeat(3).split('').map((d) => `<span>${d}</span>`).join('') + '</span>';
+  return `<span class="odo" aria-hidden="true">${[...str].map((c) => /\d/.test(c)
+    ? `<span class="odo-col" style="--n:${c};--i:${i++}">${strip}</span>`
+    : `<span class="odo-sep">${esc(c)}</span>`).join('')}${suffix ? `<span class="odo-suffix">${suffix}</span>` : ''}</span><span class="sr-only">${esc(str)}${suffix}</span>`;
+}
+const BARS = Array.from({ length: 32 }, (_, i) => ({ h: 30 + Math.round(70 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))), tempo: 380 + ((i * 137) % 420) }));
+const barsHTML = (lit) => BARS.map((b, i) => `<span class="${i < lit ? (i === lit - 1 ? 'is-lit is-head' : 'is-lit') : ''}" style="--h:${b.h};--tempo:${b.tempo}"></span>`).join('');
+const mood = (s) => s >= 0.9 ? 'So close' : s >= 0.75 ? 'Almost there' : s >= 0.5 ? 'Past halfway' : 'Under way';
+
+function renderPage() {
+  const measuredDays = Math.round(D.hours / 24);
+  $('#ms-summary').textContent = `${number(D.events)} counted listens recorded, ${number(D.hours)} measured hours.`;
+  $('#ms-widgets').innerHTML = `
+    <div class="ms-widget ms-widget-count"><span class="ms-widget-label">Counted listens</span><span class="big">${number(D.events)}</span><span class="ms-widget-note">recorded so far</span></div>
+    <div class="ms-widget ms-widget-cal"><span class="ms-cal-top">${myFmt.format(utc(D.first_day))}</span><span class="ms-cal-day">${Number(D.first_day.slice(8))}</span><span class="ms-widget-note">Recording since</span></div>
+    <div class="ms-widget ms-widget-clock"><span class="ms-widget-label">Measured time</span><span class="ms-clock">${number(D.hours)}<small>h</small></span><span class="ms-widget-note">about ${number(measuredDays)} days of nonstop music</span></div>`;
+  const L = D.next.listens, H = D.next.hours;
+  const ls = (L.threshold - L.from - L.remaining) / (L.threshold - L.from);
+  const hs = (H.threshold * 3.6e6 - H.from * 3.6e6 - H.remaining_ms) / (H.threshold * 3.6e6 - H.from * 3.6e6);
+  const goal = (kind, target, left, share) => `<li class="ms-goal ms-goal-${kind}">
+      <span class="ms-goal-head"><span class="ms-goal-target"><b>${kind}</b> until ${number(target)}</span><span class="ms-goal-pct">${Math.floor(share * 100)}%</span></span>
+      <span class="ms-goal-left"><span class="num">${left}</span><span class="ms-goal-togo">to go</span></span>
+      <span class="ms-eq" aria-hidden="true">${barsHTML(Math.round(share * 32))}</span>
+      <span class="ms-goal-mood">${mood(share)}</span></li>`;
+  $('#ms-next').innerHTML = goal('listens', L.threshold, number(L.remaining), ls) +
+    goal('hours', H.threshold, new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(H.remaining_ms / 3.6e6), hs);
+  $('#ms-board').innerHTML = D.upcoming.map((a) => `<li class="ms-board-row">
+      <span class="pic-44">${frame(a.name, D.img[a.name])}</span>
+      <span class="ms-board-who"><b>${named(a.name)}</b><small>${a.years} ${a.years === 1 ? 'year' : 'years'} since ${dayName(a.first)}</small></span>
+      <span class="ms-board-when"><span class="flaps" aria-hidden="true">${[...String(a.days).padStart(2, '0')].map((c, i) => `<span class="flap" style="--i:${i}"><span>${c}</span></span>`).join('')}</span><small aria-hidden="true">days</small><span class="sr-only">In ${a.days} days</span></span>
+    </li>`).join('');
+  const years = new Map();
+  for (const m of reached) { const y = m.day.slice(0, 4); years.set(y, [...(years.get(y) || []), m]); }
+  $('#ms-years').innerHTML = [...years].map(([year, items]) => {
+    const [head, ...rest] = ranked(items);
+    return `<li><article class="ms-year" id="year-${year}" aria-labelledby="yh-${year}">
+      <header class="ms-year-head"><h4 id="yh-${year}" tabindex="-1">${year}</h4><p>${items.length} ${items.length === 1 ? 'badge' : 'badges'}</p></header>
+      <div class="ms-year-body">
+        <div class="ms-headline">${badge(head, 'large')}
+          <button type="button" class="replay" data-replay="${head.id}">${PLAY}Replay<span class="sr-only"> the moment: ${esc(story(head).plain)}</span></button>
+        </div>
+        ${rest.length ? `<ol class="ms-badges" aria-label="More milestones in ${year}">${rest.map((m) => `<li>${badge(m, 'small')}</li>`).join('')}</ol>` : ''}
+      </div></article></li>`;
+  }).join('');
+}
+function badge(m, size) {
+  const large = size === 'large';
+  const t = tierOf(m);
+  const date = monthDay(m.day);
+  let name, line;
+  if (m.kind === 'artist') { name = named(m.name); line = large ? `${date} · ${number(m.threshold)} counted listens` : date; }
+  else if (m.kind === 'listens') { name = `${number(m.threshold)}th counted listen`; line = `${date} · ${named(m.name)}${large ? ` · ${named(m.by)}` : ''}`; }
+  else { name = `${number(m.threshold)} measured hours`; line = date; }
+  const spoken = m.kind === 'artist' && !large ? `, ${number(m.threshold)} counted listens` : '';
+  return `<span class="ms-badge ms-badge-${size} tier-${t}" data-ms="${m.id}">
+    <span class="ms-ring" aria-hidden="true">${picture(m)}</span>
+    <span class="ms-pill"><span aria-hidden="true">${pillText(m)}</span><span class="sr-only">${TIER[t]} badge${spoken}</span></span>
+    <span class="ms-badge-name">${name}</span>
+    <span class="ms-badge-line">${line}</span>
+  </span>`;
+}
+
+/* ---------- Settings: one state, drawn in two places ---------- */
+const S = { mode: 'full', anniv: true };
+try { Object.assign(S, JSON.parse(localStorage.getItem('ms-celebrate') || '{}')); } catch (e) { /* private window */ }
+const MODE_LABEL = { full: 'Full screen', card: 'Card only', mark: 'Mark as new' };
+function settingsHTML(key) {
+  const opt = (v, title, note) => `<label class="choice"><input type="radio" name="mode-${key}" value="${v}"><span><b>${title}</b><small>${note}</small></span></label>`;
+  return `<fieldset class="choices"><legend>When you reach a new milestone</legend>
+    ${opt('full', 'Play it full screen', 'Gold, silver and archive milestones play in full. Bronze and song milestones show the card.')}
+    ${opt('card', 'Show the card only', 'No turntable and no notes, just the plaque.')}
+    ${opt('mark', 'Just mark it New', 'It waits on this page with a New tag.')}
+  </fieldset>
+  <label class="check"><input type="checkbox" name="anniv-${key}"> Show anniversaries on the day</label>
+  <p class="panel-note">Replay any moment from its record in Reached.</p>`;
+}
+function syncSettings() {
+  for (const key of ['a', 'b']) {
+    $$(`input[name="mode-${key}"]`).forEach((r) => { r.checked = r.value === S.mode; });
+    const c = $(`input[name="anniv-${key}"]`); if (c) c.checked = S.anniv;
+  }
+  $('#celebrate-state').textContent = MODE_LABEL[S.mode];
+  try { localStorage.setItem('ms-celebrate', JSON.stringify(S)); } catch (e) { /* not kept */ }
+}
+function bindSettings(root) {
+  root.addEventListener('change', (e) => {
+    if (e.target.name?.startsWith('mode-')) {
+      S.mode = e.target.value;
+      toast({ full: 'New milestones will play full screen', card: 'New milestones will show the card only', mark: 'New milestones will just be marked New' }[S.mode]);
+    }
+    if (e.target.name?.startsWith('anniv-')) {
+      S.anniv = e.target.checked;
+      toast(S.anniv ? 'Anniversaries will show on the day' : 'Anniversaries are off');
+    }
+    syncSettings();
+  });
+}
+function disclosure(btn, panel) {
+  btn.addEventListener('click', () => { const open = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', open); panel.hidden = !open; });
+}
+
+/* ---------- The unlock: one timeline, one way to stop it ---------- */
+const mq = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => mq.matches || $('#rm-sim').checked;
+const U = { el: $('#unlock'), list: [], pos: 0, opener: null };
+const T = { timers: [], anims: [], raf: 0, angle: 0, omega: 0, target: 0, last: 0 };
+const at = (ms, fn) => T.timers.push(setTimeout(fn, ms));
+const anim = (el, kf, opts) => { const a = el.animate(kf, opts); T.anims.push(a); return a; };
+function stopAll({ keepSpin = false } = {}) {
+  T.timers.forEach(clearTimeout); T.timers = [];
+  T.anims.forEach((a) => { try { a.cancel(); } catch (e) { /* gone */ } }); T.anims = [];
+  // Notes already in the air finish their flight when the moment settles; a reset clears them.
+  if (!keepSpin) { $('#u-burst').replaceChildren(); cancelAnimationFrame(T.raf); T.raf = 0; T.omega = 0; T.angle = 0; $('#u-record').style.transform = ''; }
+}
+function spin(target) {
+  T.target = target;
+  if (T.raf) return;
+  T.last = 0;
+  const loop = (t) => {
+    const dt = T.last ? Math.min(0.05, (t - T.last) / 1000) : 0; T.last = t;
+    T.omega += (T.target - T.omega) * Math.min(1, dt * (T.omega < T.target ? 1.7 : 0.8));
+    T.angle = (T.angle + T.omega * dt) % 360;
+    $('#u-record').style.transform = `rotate(${T.angle}deg)`;
+    T.raf = requestAnimationFrame(loop);
+  };
+  T.raf = requestAnimationFrame(loop);
+}
+
+const NOTES = [
+  '<ellipse cx="10" cy="18" rx="4.2" ry="3.1" transform="rotate(-20 10 18)"/><rect x="12.6" y="3" width="2" height="15"/>',
+  '<ellipse cx="10" cy="18" rx="4.2" ry="3.1" transform="rotate(-20 10 18)"/><rect x="12.6" y="3" width="2" height="15"/><path d="M14.6 3c0 3 4.5 4.2 4.5 8.2 0 1.3-.4 2.4-1 3.3.3-3.4-2.2-4.8-3.5-5.2z"/>',
+  '<ellipse cx="5.6" cy="19" rx="3.4" ry="2.6" transform="rotate(-20 5.6 19)"/><ellipse cx="17.4" cy="16.4" rx="3.4" ry="2.6" transform="rotate(-20 17.4 16.4)"/><rect x="7.6" y="5" width="1.8" height="14"/><rect x="19.4" y="2.4" width="1.8" height="14"/><path d="M7.6 4.6 21.2 1.8v3.4L7.6 8z"/>',
+  '<circle cx="12" cy="12" r="5"/>',
+];
+const PALETTE = {
+  dark: { gold: ['#e8c44f', '#fff1b0', '#ff9838', '#f5f3ee'], silver: ['#b8c0ca', '#eef1f5', '#6aa9ff', '#b79bff'], bronze: ['#d9925a', '#ff9838', '#f2c09a'], archive: ['#ff6a4d', '#ff9838', '#b79bff', '#f5f3ee'] },
+  light: { gold: ['#8a6a00', '#c99a1a', '#a34f00'], silver: ['#66707c', '#2a62b8', '#6b4fc4'], bronze: ['#9a5a2a', '#a34f00', '#c47a3e'], archive: ['#b3371c', '#a34f00', '#6b4fc4'] },
+};
+function burst(count, origin, spread = 1) {
+  const pal = PALETTE[document.documentElement.dataset.theme][U.tier];
+  const scale = Math.min(1, innerWidth / 760) * spread;
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('span');
+    const size = 16 + Math.round(Math.random() * 20);
+    const shape = i % 7 === 6 ? NOTES[3] : NOTES[i % 3];
+    el.className = 'note';
+    el.innerHTML = `<svg viewBox="0 0 24 24" width="${shape === NOTES[3] ? size / 2 : size}" height="${shape === NOTES[3] ? size / 2 : size}" fill="currentColor">${shape}</svg>`;
+    el.style.color = pal[i % pal.length];
+    el.style.left = origin.x + 'px'; el.style.top = origin.y + 'px';
+    $('#u-burst').append(el);
+    const a = i % 5 === 0 ? Math.random() * Math.PI * 2 : (-90 + (Math.random() * 2 - 1) * 95) * Math.PI / 180;
+    const dist = (150 + Math.random() * 270) * scale;
+    const dx = Math.cos(a) * dist, dy = Math.sin(a) * dist, r = (Math.random() * 2 - 1) * 70;
+    const run = el.animate([
+      { transform: 'translate(-50%,-50%) scale(0.2)', opacity: 0 },
+      { opacity: 1, offset: 0.1 },
+      { transform: `translate(calc(-50% + ${dx * 0.78}px), calc(-50% + ${dy * 0.78}px)) rotate(${r * 0.7}deg) scale(1)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 90 * scale}px)) rotate(${r}deg) scale(0.85)`, opacity: 0 },
+    ], { duration: 1500 + Math.random() * 900, delay: Math.random() * 160, easing: 'cubic-bezier(.15,.6,.35,1)', fill: 'both' });
+    run.onfinish = () => el.remove();
+  }
+}
+const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+
+function fill(m) {
+  const s = story(m);
+  U.m = m; U.tier = s.tier;
+  U.el.className = `unlock tier-${s.tier}`;
+  $('#u-label').innerHTML = picture(m);
+  $('#u-coin-tier').textContent = TIER[s.tier];
+  $('#u-coin-num').textContent = m.kind === 'hours' ? `${short(m.threshold)} h` : short(m.threshold);
+  $('#u-sr-tier').textContent = s.sr;
+  $('#u-num').innerHTML = odoHTML(s.num, s.suffix || '');
+  $('#u-unit').textContent = s.unit;
+  $('#u-name').innerHTML = s.name ? named(s.name) : '';
+  $('#u-name').hidden = !s.name;
+  $('#u-by').innerHTML = s.by;
+  $('#u-line').innerHTML = s.line;
+  $('#u-more').innerHTML = s.more;
+  $('#u-foot').textContent = `Recorded since ${dayName(D.first_day)}`;
+  $('#u-eq').innerHTML = barsHTML(32);
+  $('#u-eq').classList.remove('is-dancing');
+  const total = U.list.length;
+  $('#u-count').innerHTML = `New milestone${total > 1 ? ` <span>${U.pos + 1} of ${total}</span>` : ''}`;
+  const rest = U.list.slice(U.pos + 1);
+  const q = $('#u-queue');
+  q.hidden = !rest.length;
+  if (rest.length) {
+    const next = rest[0];
+    q.innerHTML = `<span>${rest.length} more since your last visit: ${rest.map((x) => `${named(x.name)} reached ${number(x.threshold)}`).join(', ')}.</span>
+      <button type="button" class="btn" id="u-next">Next: ${named(next.name)}</button>`;
+    $('#u-next').addEventListener('click', () => { U.pos++; open(U.list[U.pos], { mode: FULL_TIERS.has(tierOf(U.list[U.pos])) ? 'full' : 'card' }); });
+  }
+}
+
+function open(m, { mode = 'full', list, opener } = {}) {
+  stopAll();
+  if (list) { U.list = list; U.pos = 0; }
+  if (opener) U.opener = opener;
+  fill(m);
+  U.el.hidden = false;
+  $('#app').inert = true; $('.mock-bar').inert = true;
+  document.documentElement.classList.add('dialog-open');
+  U.el.scrollTop = 0;
+  if (mode === 'card' || reduced()) { settle({ instant: true, intro: !reduced() }); $('#u-title').focus({ preventScroll: true }); return; }
+
+  /* The full moment, about four seconds. */
+  U.el.classList.add('is-stage');
+  $('#u-skip').focus();
+  const bars = $$('#u-eq > span');
+  bars.forEach((b, i) => b.classList.toggle('is-lit', i < 24));
+  anim($('.unlock-backdrop'), [{ opacity: 0 }, { opacity: 1 }], { duration: 320, fill: 'backwards' });
+  for (let i = 24; i < 32; i++) at(120 + (i - 24) * 60, () => bars[i].classList.add('is-lit', 'is-pop'));
+  at(660, drop);
+  at(1320, () => U.el.classList.add('is-arm'));
+  at(1980, needle);
+  at(2500, () => burst(12, centre($('#u-coin')), 0.65));
+  at(4700, () => settle({}));
+}
+function drop() {
+  U.el.classList.add('is-dropped');
+  const fall = Math.max(innerHeight * 0.85, 520);
+  anim($('#u-drop'), [
+    { transform: `translateY(${-fall}px) rotate(-28deg) scale(1.1)`, easing: 'cubic-bezier(.5,0,.9,.45)' },
+    { transform: 'translateY(0) rotate(0) scale(1)', offset: 0.7, easing: 'cubic-bezier(.2,.7,.4,1)' },
+    { transform: 'translateY(-3%) rotate(1.5deg) scale(1.01)', offset: 0.84, easing: 'cubic-bezier(.5,0,.8,.5)' },
+    { transform: 'none' },
+  ], { duration: 760, fill: 'backwards' });
+  anim($('#u-shadow'), [{ opacity: 0, transform: 'scale(.55)' }, { opacity: 1, transform: 'scale(1)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 760, fill: 'backwards' });
+  at(532, () => anim($('#u-plinth'), [{ transform: 'none' }, { transform: 'translateY(1.6%) scaleY(.985)' }, { transform: 'none' }], { duration: 240, easing: 'ease-out' }));
+}
+function needle() {
+  U.el.classList.add('is-playing', 'is-rolled', 'is-medal');
+  spin(200); // 33⅓ rpm is 200° a second
+  $('#u-num .odo').classList.add('rolling');
+  anim($('#u-coin'), [
+    { transform: 'translateY(-40%) rotateY(-1080deg) scale(.3)', opacity: 0 },
+    { opacity: 1, offset: 0.15 },
+    { transform: 'translateY(0) rotateY(0deg) scale(1.08)', offset: 0.8 },
+    { transform: 'none' },
+  ], { duration: 1150, easing: 'cubic-bezier(.15,.75,.25,1)', fill: 'backwards' });
+  at(1150, () => { $('#u-coin').classList.remove('glint'); void $('#u-coin').offsetWidth; $('#u-coin').classList.add('glint'); });
+  anim($('#u-glow'), [{ opacity: 0.6, transform: 'scale(.9)' }, { opacity: 1, transform: 'scale(1.15)', offset: 0.3 }, { opacity: 0.7, transform: 'scale(1)' }], { duration: 1600, easing: 'ease-out' });
+  $('#u-eq').classList.add('is-dancing');
+  burst(30, centre($('#u-record')), 1);
+}
+/** Into the plaque. Skip, card-only and reduced motion all come straight here. */
+function settle({ instant = false, intro = false }) {
+  const deck = $('#u-deck'), num = $('#u-num');
+  const fD = deck.getBoundingClientRect(), fN = num.getBoundingClientRect();
+  stopAll({ keepSpin: true });
+  U.el.classList.remove('is-stage');
+  U.el.classList.add('is-settled', 'is-dropped', 'is-arm', 'is-playing', 'is-medal', 'is-rolled');
+  $$('#u-eq > span').forEach((b) => { b.classList.add('is-lit'); b.classList.remove('is-pop'); });
+  if (reduced()) {
+    cancelAnimationFrame(T.raf); T.raf = 0; $('#u-record').style.transform = '';
+    $('#u-eq').classList.remove('is-dancing');
+    return;
+  }
+  $('#u-eq').classList.add('is-dancing');
+  spin(30); // winds down to the slow turn of a headline record
+  if (!instant) {
+    const lD = deck.getBoundingClientRect(), lN = num.getBoundingClientRect();
+    const flip = (el, f, l) => anim(el, [{ transformOrigin: '0 0', transform: `translate(${f.left - l.left}px, ${f.top - l.top}px) scale(${f.width / l.width}, ${f.height / l.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 760, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    flip(deck, fD, lD); flip(num, fN, lN);
+    if (document.activeElement === $('#u-skip')) $('#u-done').focus({ preventScroll: true });
+  }
+  if (intro) {
+    $('#u-num .odo').classList.add('rolling');
+    anim($('#u-coin'), [{ transform: 'rotateY(-540deg) scale(.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 800, easing: 'cubic-bezier(.15,.75,.25,1)', fill: 'backwards' });
+    at(250, () => burst(12, centre($('#u-coin')), 0.55));
+  }
+}
+function skip() { settle({ instant: false }); }
+
+function markNew(list) {
+  for (const x of list) $$(`.ms-badge[data-ms="${x.id}"]`).forEach((b) => { if (!b.querySelector('.new-pill')) b.insertAdjacentHTML('beforeend', '<span class="new-pill">New</span>'); });
+}
+function close(how = 'done') {
+  if (U.el.hidden || U.closing) return;
+  U.closing = true;
+  const m = U.m;
+  const pending = U.list.length ? U.list : [m];
+  stopAll({ keepSpin: true });
+  markNew(pending);
+  const target = $(`.ms-badge[data-ms="${m.id}"] .ms-ring`);
+  if (how === 'show' && target) target.closest('.ms-year').scrollIntoView({ block: 'center' });
+  const finish = () => {
+    stopAll();
+    U.el.hidden = true; U.closing = false;
+    $('#app').inert = false; $('.mock-bar').inert = false;
+    document.documentElement.classList.remove('dialog-open');
+    U.list = [];
+    if (how === 'show' && target) target.closest('.ms-year').querySelector('h4').focus();
+    else (U.opener && document.contains(U.opener) ? U.opener : $('#ms-h')).focus?.();
+  };
+  if (reduced()) return finish();
+  const r = target?.getBoundingClientRect();
+  const visible = r && r.bottom > 0 && r.top < innerHeight;
+  const fade = U.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: visible ? 420 : 260, easing: 'ease-in', fill: 'forwards' });
+  if (visible) {
+    const rec = $('#u-record'), from = rec.getBoundingClientRect();
+    const clone = rec.cloneNode(true); clone.removeAttribute('id'); clone.classList.add('fly'); clone.style.setProperty('--deck', getComputedStyle($('#plaque')).getPropertyValue('--deck'));
+    Object.assign(clone.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px', transform: '' });
+    clone.classList.add(`tier-${U.tier}`);
+    document.body.append(clone);
+    const s = r.width / from.width;
+    const fly = clone.animate([{ transform: `rotate(${T.angle}deg)` }, { transform: `translate(${r.left - from.left + (r.width - from.width) / 2}px, ${r.top - from.top + (r.height - from.height) / 2}px) scale(${s}) rotate(${T.angle + 300}deg)` }], { duration: 720, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
+    fly.onfinish = () => { clone.remove(); const b = target.closest('.ms-badge'); b.classList.remove('just-landed'); void b.offsetWidth; b.classList.add('just-landed'); };
+  }
+  fade.onfinish = () => { finish(); fade.cancel(); };
+}
+
+/* ---------- The quiet moment ---------- */
+function anniversary() {
+  const today = D.upcoming.filter((a) => a.days === D.upcoming[0].days);
+  const box = $('#anniv');
+  $('#anniv-h').textContent = `${today.length === 3 ? 'Three' : today.length} anniversaries today`;
+  $('#anniv-rows').innerHTML = today.map((a, row) => `<li>
+    <span class="pic-44">${frame(a.name, D.img[a.name])}</span>
+    <span><b>${named(a.name)}</b><small>First listen ${dayName(a.first)}</small></span>
+    <span class="anniv-when"><span class="flaps" aria-hidden="true">${[...String(a.years).padStart(2, '0')].map((c, i) => `<span class="flap" style="--i:${row * 2 + i};--d:450ms"><span>${c}</span></span>`).join('')}</span><small aria-hidden="true">${a.years === 1 ? 'year' : 'years'}</small><span class="sr-only">${a.years} ${a.years === 1 ? 'year' : 'years'}</span></span>
+  </li>`).join('');
+  box.hidden = false;
+  box.classList.remove('is-arriving'); void box.offsetWidth; box.classList.add('is-arriving');
+  box.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' });
+  // Like a real board, each tile clatters through a few numbers before it lands.
+  if (!reduced()) $$('#anniv-rows .flap').forEach((flap, n) => {
+    const final = flap.textContent, steps = 5 + (n % 3) * 2;
+    for (let k = 0; k <= steps; k++) setTimeout(() => {
+      flap.innerHTML = `<span style="animation-duration:140ms;animation-delay:0ms">${k === steps ? final : Math.floor(Math.random() * 10)}</span>`;
+    }, 420 + n * 110 + k * 85);
+  });
+  $('#anniv-h').focus({ preventScroll: true });
+}
+function toast(text) {
+  const t = $('#toast'); t.textContent = text; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+/* ---------- Wiring ---------- */
+renderPage();
+$('#celebrate-pop').innerHTML = settingsHTML('a');
+$('#u-settings').innerHTML = `<div class="celebrate-pop">${settingsHTML('b')}</div>`;
+bindSettings($('#celebrate-pop')); bindSettings($('#u-settings'));
+syncSettings();
+disclosure($('#celebrate-btn'), $('#celebrate-pop'));
+disclosure($('#u-settings-btn'), $('#u-settings'));
+
+const GOLD = byId.get('artist-10000-2025-09-04');
+const SCENES = {
+  gold: () => [GOLD, byId.get('artist-1000-2025-09-23'), byId.get('artist-1000-2025-09-26')],
+  archive: () => [byId.get('listens-100000-2024-05-17')],
+};
+$$('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+  const k = b.dataset.pick;
+  if (k === 'anniv') return anniversary();
+  const list = SCENES[k]();
+  open(list[0], { list, opener: b });
+}));
+$('#ms-years').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-replay]'); if (!b) return;
+  const m = byId.get(b.dataset.replay);
+  open(m, { list: [m], opener: b, mode: FULL_TIERS.has(tierOf(m)) ? 'full' : 'card' });
+});
+$('#u-skip').addEventListener('click', skip);
+$('#u-close').addEventListener('click', () => close('done'));
+$('#u-done').addEventListener('click', () => close('done'));
+$('#u-show').addEventListener('click', () => close('show'));
+$('#u-copy').addEventListener('click', async () => {
+  const text = story(U.m).plain;
+  try { await navigator.clipboard.writeText(text); toast('Copied'); } catch (e) { toast('Copy isn’t available here'); }
+});
+$('#u-save').addEventListener('click', () => toast('Mockup: in the app this saves the card as an image'));
+document.addEventListener('keydown', (e) => {
+  if (U.el.hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); close('done'); }
+  if (e.key === 'Tab') {
+    const f = $$('button:not([hidden]), input, [tabindex="-1"]#u-title', U.el).filter((x) => x.offsetParent && getComputedStyle(x).visibility !== 'hidden' && x.tabIndex >= 0);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+$('#anniv-x').addEventListener('click', () => { $('#anniv').hidden = true; $('#ms-h').focus(); });
+$('#anniv-off').addEventListener('click', () => { S.anniv = false; syncSettings(); $('#anniv').hidden = true; $('#ms-h').focus(); toast('Anniversaries are off. Turn them back on in Celebrations.'); });
+$('#anniv-otd').addEventListener('click', () => toast('Mockup: in the app this opens On this day at Nov 26'));
+$('#rm-sim').addEventListener('change', (e) => document.documentElement.classList.toggle('rm', e.target.checked));
+$('#theme-toggle').addEventListener('click', (e) => {
+  const light = document.documentElement.dataset.theme === 'dark';
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  e.currentTarget.textContent = light ? 'Dark theme' : 'Light theme';
+  e.currentTarget.setAttribute('aria-pressed', String(light));
+});
+
+/* First visit after crossing a mark: the newest gold moment plays once. */
+const autoplay = new URLSearchParams(location.search).get('play') ?? 'gold';
+if (autoplay !== 'none') setTimeout(() => {
+  if (autoplay === 'anniv') return S.anniv ? anniversary() : undefined;
+  const list = (SCENES[autoplay] || SCENES.gold)();
+  if (S.mode === 'mark') { markNew(list); toast(`${list.length} new ${list.length === 1 ? 'milestone' : 'milestones'} marked New in Reached`); return; }
+  const mode = S.mode === 'card' || !FULL_TIERS.has(tierOf(list[0])) ? 'card' : 'full';
+  open(list[0], { list, mode, opener: $('#ms-h') });
+}, 600);
+</script>
+</body>
+</html>

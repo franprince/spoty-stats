@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Milestone, MilestoneKind } from '../../src/shared/milestones';
 import type { StoryMedia } from '../../src/shared/listening-stories';
 import {
+  albumCertification,
   goalMood,
   monthDay,
   pillText,
@@ -147,6 +148,45 @@ describe('milestone badges', () => {
     expect(
       yearSummary([m('artist', 1000, '2025-01-01', 'a'), song, again]),
     ).toBe('1 badge · 1 song');
+  });
+  it('certifies an album count at the artist marks', () => {
+    expect(albumCertification(999)).toEqual({
+      tier: null,
+      mark: null,
+      next: 1000,
+      progress: 0.999,
+    });
+    expect(albumCertification(1000)).toEqual({
+      tier: 'bronze',
+      mark: 1000,
+      next: 5000,
+      progress: 0,
+    });
+    expect(albumCertification(3000)).toEqual({
+      tier: 'bronze',
+      mark: 1000,
+      next: 5000,
+      progress: 0.5,
+    });
+    expect(albumCertification(5000)).toEqual({
+      tier: 'silver',
+      mark: 5000,
+      next: 10000,
+      progress: 0,
+    });
+    expect(albumCertification(10000)).toEqual({
+      tier: 'gold',
+      mark: 10000,
+      next: null,
+      progress: 1,
+    });
+    expect(albumCertification(12000)).toEqual({
+      tier: 'gold',
+      mark: 10000,
+      next: null,
+      progress: 1,
+    });
+    expect(albumCertification(0).progress).toBe(0);
   });
   it('formats a day as month and day', () => {
     expect(monthDay('2026-10-02')).toBe('Oct 2');

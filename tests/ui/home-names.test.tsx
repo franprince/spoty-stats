@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
+import { TimelineChapters } from '../../src/components/home/ChapterMarks';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import {
   chapterRange,
@@ -213,32 +214,40 @@ it('marks the right months, caps overlapping chapters and names them beside the 
   // A recording gap inside no chapter keeps its plain label.
   expect(tile('December 2024: no recorded listening')).toBeDisabled();
   expect(tile(/^January 2025: .*chapter: Berlin$/)).toBeInTheDocument();
-  const february = tile(
-    /^February 2025: .*chapters: Berlin, New job and 1 more$/,
-  );
-  // Two numbered markers, then "+1": never color alone.
-  const marks = february.querySelector('.home-tile-chapters')!;
-  expect(marks).toHaveTextContent(/^34\+1$/);
-  expect(marks).toHaveAttribute(
-    'title',
-    'Berlin · New job · Marathon training',
-  );
   expect(
-    tile(/^March 2025/).querySelector('.home-tile-chapters'),
-  ).toHaveTextContent(/^5$/);
+    tile(/^February 2025: .*chapters: Berlin, New job and 1 more$/),
+  ).toBeInTheDocument();
+  const year2025 = screen.getByRole('list', { name: 'Life chapters in 2025' });
+  // The years' chapters arrive late, so they come after the summary and
+  // never move it; the timeline's tile holds none of them.
+  const block = screen.getByRole('region', { name: 'Your life chapters' });
+  expect(block).toContainElement(year2025);
   expect(
-    tile('December 2024: no recorded listening').querySelector(
-      '.home-tile-chapters',
-    ),
-  ).toBeNull();
-  // One chapter keeps one color wherever it appears.
+    screen.getByRole('region', { name: 'Who led each month' }),
+  ).not.toContainElement(year2025);
+  expect(
+    screen
+      .getByRole('region', { name: 'All history' })
+      .compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // Each year's list is headed by its year, so a chapter under two years
+  // never reads as a repeat.
+  expect(
+    within(block)
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => [
+        heading.textContent,
+        heading.nextElementSibling?.getAttribute('aria-label'),
+      ]),
+  ).toEqual([
+    ['2024', 'Life chapters in 2024'],
+    ['2025', 'Life chapters in 2025'],
+  ]);
   const color = (root: Element, number: string) =>
     [...root.querySelectorAll<HTMLElement>('.home-chapter-mark')].find(
       (mark) => mark.textContent === number,
     )!.style.borderBottomColor;
-  expect(color(tile(/^January 2025/), '3')).toBeTruthy();
-  expect(color(tile(/^January 2025/), '3')).toBe(color(february, '3'));
-  const year2025 = screen.getByRole('list', { name: 'Life chapters in 2025' });
+  expect(color(year2025, '3')).toBeTruthy();
   expect(
     within(year2025)
       .getAllByRole('listitem')
@@ -267,10 +276,8 @@ it('says "+N more" beside a year covered by many chapters', async () => {
   expect(within(year).getAllByRole('listitem')).toHaveLength(7);
   expect(within(year).getByText('+2 more')).toBeInTheDocument();
   expect(
-    tile(
-      /^March 2025: .*chapters: Chapter 1, Chapter 2 and 6 more$/,
-    ).querySelector('.home-tile-chapters'),
-  ).toHaveTextContent(/^12\+6$/);
+    tile(/^March 2025: .*chapters: Chapter 1, Chapter 2 and 6 more$/),
+  ).toBeInTheDocument();
 });
 
 it('lists the month’s era name and chapters in the detail, each labelled, with a link to Life chapters', async () => {
@@ -323,6 +330,45 @@ it('shows no names block for a month without an era name or chapter', async () =
   expect(within(detail).queryByRole('list', { name: /Your names/ })).toBeNull();
   expect(within(detail).queryByRole('link')).toBeNull();
   expect(within(detail).queryByRole('note')).toBeNull();
+  // No chapter reaches a month shown: no chapters block at all.
+  expect(
+    screen.queryByRole('region', { name: 'Your life chapters' }),
+  ).toBeNull();
+});
+
+it('draws no chapters block when no chapter reaches the months shown', () => {
+  const none = render(
+    <TimelineChapters
+      names={{ chapters: [], eras: {}, problems: [] }}
+      months={['2024-12', '2025-01']}
+    />,
+  );
+  expect(none.container).toBeEmptyDOMElement();
+  none.unmount();
+  const outside = render(
+    <TimelineChapters
+      names={{ chapters: homeChapters({ chapters }), eras: {}, problems: [] }}
+      months={['2026-01']}
+    />,
+  );
+  expect(outside.container).toBeEmptyDOMElement();
+  outside.unmount();
+  render(
+    <TimelineChapters
+      names={{ chapters: homeChapters({ chapters }), eras: {}, problems: [] }}
+      months={['2024-12', '2025-01']}
+    />,
+  );
+  expect(
+    screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent),
+  ).toEqual(['2025']);
+  expect(
+    within(
+      screen.getByRole('list', { name: 'Life chapters in 2025' }),
+    ).getByText('Berlin'),
+  ).toBeInTheDocument();
 });
 
 it('never renders a private note on Home and keeps names off the share card', async () => {

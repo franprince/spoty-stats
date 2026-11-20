@@ -16,7 +16,7 @@ export function cardMeasured(month: HomeMonth) {
         : `measured on ${number(month.measured_events)} of ${number(month.events)} listens`,
   };
 }
-/** The same evidence wording as the month tile and the month detail. */
+/** The same evidence wording as the month's bar and the month detail. */
 export function cardEvidence(month: HomeMonth) {
   return month.partial
     ? {

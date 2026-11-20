@@ -6,7 +6,7 @@ import type {
   ListeningStories,
   StoryMonth,
 } from '../../shared/listening-stories';
-import { useMotionPreference } from '../motion/useStoryPlayback';
+import { useMotionPreference } from '../motion/motion-preference';
 import { EntityDetails } from '../EntityDetails';
 import { WORLD_LAND_PATH, COUNTRY_POINTS } from '../../shared/world-map';
 

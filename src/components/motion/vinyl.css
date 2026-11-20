@@ -1,0 +1,103 @@
+/* A vinyl record: grooves in the object colours (the same in both themes), a
+   round picture label at the centre, and a sheen that stays put while the
+   label turns. A tier rings the disc in its colour; progress adds an outer
+   band. The record is as wide as --vinyl-size and always round. */
+.kit-vinyl {
+  /* The record's own colours: its tier (set on it from data-tier) or, for
+     the band, the accent. Nothing is read from around it. */
+  --vinyl-band: var(--accent);
+  --vinyl-inset: 0px;
+  position: relative;
+  display: block;
+  width: var(--vinyl-size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  isolation: isolate;
+}
+.kit-vinyl[data-tier] {
+  --vinyl-band: var(--vinyl-tier);
+}
+/* With a band, or room held for one, the disc sits inside it past a 4px gap. */
+.kit-vinyl[data-band] {
+  --vinyl-inset: 8px;
+}
+.kit-vinyl-disc,
+.kit-vinyl-sheen,
+.kit-vinyl-progress {
+  position: absolute;
+  border-radius: 50%;
+}
+.kit-vinyl-disc,
+.kit-vinyl-sheen {
+  inset: var(--vinyl-inset);
+}
+.kit-vinyl-disc {
+  background: repeating-radial-gradient(
+    circle,
+    var(--object-vinyl) 0 2px,
+    var(--object-groove) 2px 4px
+  );
+}
+/* The tier ring is drawn inside the disc, so the label keeps its size. */
+.kit-vinyl[data-tier] > .kit-vinyl-disc {
+  box-shadow:
+    inset 0 0 0 4px var(--vinyl-tier),
+    0 10px 30px -12px var(--vinyl-tier);
+}
+/* The label is about half the disc; whatever it holds fills it. */
+.kit-vinyl-label {
+  position: absolute;
+  inset: 26%;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.kit-vinyl-label > * {
+  width: 100%;
+  height: 100%;
+}
+/* Light catching the grooves, inside the tier ring and under the label. */
+.kit-vinyl-sheen {
+  background: conic-gradient(
+    from 20deg,
+    transparent 0 14%,
+    var(--object-sheen) 21%,
+    transparent 28% 64%,
+    var(--object-sheen-soft) 71%,
+    transparent 78%
+  );
+  pointer-events: none;
+}
+.kit-vinyl[data-tier] > .kit-vinyl-sheen {
+  inset: calc(var(--vinyl-inset) + 4px);
+}
+/* The way to the next mark, as a 4px band around the disc. */
+.kit-vinyl-progress {
+  inset: 0;
+  background: conic-gradient(
+    var(--vinyl-band) calc(var(--progress) * 1turn),
+    var(--line) 0
+  );
+  mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - 4px),
+    black calc(100% - 4px)
+  );
+}
+.kit-vinyl[data-spin] .kit-vinyl-label {
+  animation: kit-vinyl-spin 12s linear infinite;
+}
+
+@keyframes kit-vinyl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-vinyl[data-spin] .kit-vinyl-label {
+    animation: none;
+  }
+}
+:root[data-reduce-motion] .kit-vinyl[data-spin] .kit-vinyl-label {
+  animation: none;
+}

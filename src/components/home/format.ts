@@ -6,10 +6,6 @@ const longMonth = new Intl.DateTimeFormat('en', {
   year: 'numeric',
   timeZone: 'UTC',
 });
-export const shortMonth = new Intl.DateTimeFormat('en', {
-  month: 'short',
-  timeZone: 'UTC',
-});
 export const date = (month: string) => new Date(month + '-01T00:00:00Z');
 /** Months are local calendar labels already, so format them in UTC. */
 export const monthName = (month: string) => longMonth.format(date(month));

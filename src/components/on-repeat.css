@@ -42,7 +42,7 @@
   flex-direction: column;
   gap: 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .repeat-actions select {
   padding: 8px;
@@ -60,7 +60,7 @@
   border-radius: 9px;
   color: var(--text);
   background: var(--surface);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .repeat-actions button:hover:not(:disabled) {
@@ -76,7 +76,7 @@
 }
 .repeat-note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
   margin: 16px 0;
 }
@@ -126,7 +126,7 @@
   .repeat-trio-details li span,
   .repeat-trio-details li small,
   .repeat-trio-details p {
-    font-size: 12px;
+    font-size: 13px;
     color: var(--muted);
   }
 }

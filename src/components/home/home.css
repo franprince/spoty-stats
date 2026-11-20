@@ -1,6 +1,7 @@
-/* Home, artwork first: the selected month's leading artist at the size Spotify
-   serves, the next leaders and the albums as cards, and the timeline as rows of
-   monthly portraits. Text sits beside or under a picture, never on it. */
+/* Home, artwork first: the timeline as a waveform on a tile with the
+   selection's clock, then the deck: the leading artist on a tile at the size
+   Spotify serves, the next leaders queued Up next and the albums as records.
+   Text sits beside or under a picture, never on it. */
 .home {
   --home-accent: var(--view-accent, var(--accent));
   --home-gap: 20px;
@@ -24,14 +25,13 @@
   color: var(--muted);
 }
 .home-notice {
-  margin-bottom: -48px;
   font-size: 13px;
 }
 .home-eyebrow {
   margin: 0;
   color: color-mix(in srgb, var(--home-accent) 76%, var(--text));
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
   letter-spacing: 0.1em;
   line-height: 1.4;
@@ -41,7 +41,7 @@
   flex: 0 0 auto;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .home .name-button {
@@ -69,6 +69,16 @@
   align-items: center;
   gap: var(--home-gap);
   min-width: 0;
+  padding: 20px;
+  border-radius: var(--poster-radius-panel);
+  /* The deck: a tile lit from behind the portrait in the leader's colour. */
+  background:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in srgb, var(--home-accent) 22%, transparent),
+      transparent 70%
+    ),
+    var(--surface);
 }
 .home-hero-art {
   /* Spotify serves portraits at most 640px square: never draw them larger. */
@@ -77,9 +87,10 @@
 }
 .home-hero-art > .frame {
   aspect-ratio: 1;
+  border-radius: var(--radius-art);
 }
 .home-hero-blank {
-  background: var(--surface);
+  background: var(--surface-soft);
 }
 /* At hero size the initials become the picture. */
 .home-hero-art .frame-empty {
@@ -91,6 +102,19 @@
   gap: 16px;
   min-width: 0;
   padding: 8px 0;
+}
+/* Now playing: bars in the leader's colour beside the heading. */
+.home-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.home-kicker .kit-eq {
+  --eq-a: var(--home-accent);
+  --eq-b: color-mix(in srgb, var(--home-accent) 76%, var(--text));
+  flex: 0 0 22px;
+  height: 16px;
 }
 .home-hero-name {
   margin: 0;
@@ -130,17 +154,28 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: 34px;
-  font-weight: 800;
+  font-weight: 400;
   letter-spacing: -0.03em;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
+}
+/* The leader's share is the deck's figure: its own line, at hero size. */
+.home-figures > .home-figure-lead {
+  flex-basis: 100%;
+  max-width: none;
+}
+.home-figures .home-figure-share {
+  color: var(--home-accent);
+  font-size: clamp(56px, 7vw, 96px);
+  letter-spacing: -0.05em;
+  line-height: 1;
 }
 .home-figures dt,
 .home-totals,
 .home-note {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
 }
 .home-totals,
@@ -191,7 +226,7 @@
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -247,7 +282,6 @@
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -295,6 +329,70 @@
 }
 .home-card-figures > span + span::before {
   content: '· ';
+}
+
+/* Up next: the next leaders as rows on tiles, read down each column, each
+   with a round portrait and how far it trails the one above. */
+.home-cards.home-queue {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--queue-rows, 3), auto);
+  grid-auto-flow: column;
+  gap: 10px var(--home-gap);
+}
+.home-queue > .home-card {
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--poster-radius-card);
+  background: var(--surface-soft);
+}
+.home .home-queue .home-card > button {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.home-queue .home-card-art {
+  flex: 0 0 64px;
+  width: 64px;
+  border-radius: 50%;
+}
+.home-queue-gap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.home-queue-gap > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-queue-gap .kit-eq {
+  --eq-a: var(--queue-color);
+  --eq-b: color-mix(in srgb, var(--queue-color) 76%, var(--text));
+  flex: 0 0 84px;
+  height: 24px;
+}
+
+.home-section-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 480px;
+}
+.home-cert-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+.home-cert-next {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Your weeks on repeat: the shareable weekly cards, three across on the page
@@ -379,196 +477,54 @@
 .home-song-art {
   width: 56px;
   aspect-ratio: 1;
+  border-radius: var(--radius-art);
 }
 .home-count {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* Who led each month: a row of twelve squares per year, labels under them. */
-.home-sheet {
+/* Who led each month: a tile holding the waveform and the selection's
+   clock. */
+.home-scrub {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   min-width: 0;
+  padding: 20px;
+  border-radius: var(--poster-radius-panel);
+  background: var(--surface);
 }
-.home-sheet-scroll {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-}
-.home-strip {
+.home-wave {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 16px;
   min-width: 0;
 }
-.home-year {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-.home-year-head {
+.home-clock {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 20px;
-}
-.home-year-head h3 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-/* One line is held for the year's chapters, so the rows never move. */
-.home-year-names {
-  display: flex;
-  align-items: center;
-  min-height: 22px;
-}
-.home-year-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.home-year-row,
-.home-year-reigns {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  column-gap: 10px;
-  min-width: 0;
-}
-.home .home-year-row .home-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 6px;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.home-tile-frame {
-  position: relative;
-  display: block;
-  outline: 0 solid transparent;
-  outline-offset: 3px;
-  transition: outline-color 160ms ease;
-}
-.home-tile-art {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1;
-}
-.home-tile:hover:not(:disabled) .home-tile-frame {
-  outline: 1px solid var(--muted);
-}
-.home-tile[aria-pressed='true'] .home-tile-frame {
-  outline: 3px solid var(--home-accent);
-}
-.home .home-tile:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 3px;
-}
-.home-tile-edge {
-  display: flex;
+  align-items: flex-end;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 4px;
-  padding: 1px 3px;
-  font-size: 12px;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
+  gap: 12px 24px;
 }
-.home-tile-month {
-  color: var(--muted);
-}
-.home-tile-share {
-  font-weight: 700;
-}
-/* The chosen month is also marked in its label, not by colour alone. */
-.home-tile[aria-pressed='true'] .home-tile-edge {
-  background: var(--text);
-}
-.home-tile[aria-pressed='true'] .home-tile-edge > span {
-  color: var(--bg);
-}
-.home-tile-marks {
-  display: flex;
-  min-height: 18px;
-}
-/* States are shape and texture first, so they never rely on colour. */
-.home-tile-partial .home-tile-frame::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 2px dashed var(--text);
-  pointer-events: none;
-}
-.home-tile-unsupported .home-tile-art {
-  opacity: 0.45;
-}
-.home-tile-blank,
-.home-swatch-gap {
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 5px,
-    color-mix(in srgb, var(--muted) 45%, transparent) 5px 7px
-  );
-}
-.home .home-tile-gap {
-  color: var(--muted);
-  cursor: default;
-  opacity: 1;
-}
-/* An era: one band under the months the same artist kept the lead. */
-.home-reign {
-  min-width: 0;
-  overflow: hidden;
-  padding-top: 5px;
-  border-top: 3px solid var(--reign-color, var(--muted));
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-legend {
+.home-clock p {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
   margin: 0;
-  padding: 0;
-  list-style: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
-.home-legend li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.home-swatch {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  background-color: var(--surface-soft);
-}
-.home-swatch-partial {
-  border: 2px dashed var(--text);
-}
-.home-swatch-unsupported {
-  opacity: 0.45;
-  background-color: var(--muted);
+.home-clock-figure {
+  color: var(--home-accent);
+  font-family: var(--font-display);
+  font-size: clamp(40px, 6vw, 72px);
+  font-weight: 400;
+  letter-spacing: -0.05em;
+  line-height: 1;
 }
 
 .home-footnote {
@@ -593,6 +549,7 @@
   }
   .home-hero {
     grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
   }
   .home-hero-art {
     max-width: none;
@@ -606,6 +563,12 @@
   .home-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 22px 14px;
+  }
+  .home-cards.home-queue {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
+    gap: 10px;
   }
   .home-songs ol {
     grid-template-columns: minmax(0, 1fr);
@@ -625,21 +588,11 @@
   .home-song-art {
     width: 48px;
   }
-  /* Twelve squares need room: the year rows scroll sideways on a phone. */
-  .home-sheet-scroll {
-    margin: 0 -16px;
-    padding: 0 16px 4px;
-    scroll-snap-type: x proximity;
-  }
-  .home-strip {
-    min-width: 760px;
-  }
-  .home-tile {
-    scroll-snap-align: start;
+  .home-scrub {
+    padding: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-tile-frame,
   .home-card-art > img {
     transition: none;
   }

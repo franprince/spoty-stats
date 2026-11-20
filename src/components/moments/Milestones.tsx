@@ -69,6 +69,7 @@ export function Milestones({ query, timezone }: PanelProps) {
     <section
       className="panel moments-panel milestones"
       aria-labelledby={headingId}
+      data-moment="play"
     >
       <header className="moments-panel-head">
         <h2 id={headingId}>Milestones</h2>

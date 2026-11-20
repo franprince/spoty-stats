@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 const preferenceKey = 'spotystats-reduced-motion';
 const preferenceEvent = 'spotystats-motion-change';
@@ -47,4 +47,18 @@ export function useMotionPreference() {
     window.dispatchEvent(new Event(preferenceEvent));
   };
   return { appReduced, reducedMotion, setAppReduced };
+}
+
+/**
+ * Mirrors the in-app choice onto `<html data-reduce-motion>`, so the kit's
+ * CSS loops and moments stop for it as they do for the system setting. The
+ * app root calls it once.
+ */
+export function useReduceMotionAttribute() {
+  const { appReduced } = useMotionPreference();
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute('data-reduce-motion', appReduced);
+    return () => root.removeAttribute('data-reduce-motion');
+  }, [appReduced]);
 }

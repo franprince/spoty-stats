@@ -9,6 +9,7 @@ import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { SectionTabsSlot } from './components/section-tabs-slot';
+import { useReduceMotionAttribute } from './components/motion/motion-preference';
 import { useTheme } from './theme';
 import type { SessionStatus } from './shared/auth';
 import type { HomeTimeline } from './shared/home-timeline';
@@ -70,6 +71,7 @@ function initialFilters(): Filters {
 }
 export default function App() {
   const appearance = useTheme();
+  useReduceMotionAttribute();
   const client = useQueryClient();
   const session = useQuery({
     queryKey: ['session'],

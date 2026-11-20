@@ -37,3 +37,6 @@
     animation: none;
   }
 }
+:root[data-reduce-motion] [data-moment='play'] .kit-odo-digit::before {
+  animation: none;
+}

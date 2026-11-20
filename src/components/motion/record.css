@@ -95,3 +95,6 @@
     animation: none;
   }
 }
+:root[data-reduce-motion] .kit-record[data-spin] .kit-record-label {
+  animation: none;
+}

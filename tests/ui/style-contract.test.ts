@@ -16,6 +16,56 @@ const OWNED = () => [
   'src/components/home/month-card.css',
 ];
 
+/** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */
+const reducedMotionRules = (css: string) => {
+  const rules: { selectors: string[]; body: string }[] = [];
+  const opener = '@media (prefers-reduced-motion: reduce) {';
+  for (let at = css.indexOf(opener); at >= 0; at = css.indexOf(opener, at)) {
+    let depth = 1;
+    let end = at + opener.length;
+    while (depth > 0) {
+      if (css[end] === '{') depth++;
+      if (css[end] === '}') depth--;
+      end++;
+    }
+    const inner = css.slice(at + opener.length, end - 1);
+    for (const m of inner.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      rules.push({
+        selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+        body: m[2].replace(/\s+/g, ' ').trim(),
+      });
+    at = end;
+  }
+  return rules;
+};
+
+it.each(motion())(
+  '%s mirrors every reduced-motion guard under :root[data-reduce-motion]',
+  (path) => {
+    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+    const top = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+      body: m[2].replace(/\s+/g, ' ').trim(),
+    }));
+    for (const guard of reducedMotionRules(css))
+      for (const selector of guard.selectors)
+        expect(
+          top.some(
+            (rule) =>
+              rule.body === guard.body &&
+              rule.selectors.includes(`:root[data-reduce-motion] ${selector}`),
+          ),
+          `${selector} { ${guard.body} }`,
+        ).toBe(true);
+  },
+);
+
+it('stops every moment under the in-app motion preference', () => {
+  expect(read('src/components/motion/motion.css')).toMatch(
+    /:root\[data-reduce-motion\] \[data-moment\] \*,\s*:root\[data-reduce-motion\] \[data-moment\] \*::before,\s*:root\[data-reduce-motion\] \[data-moment\] \*::after \{\s*animation: none !important;/,
+  );
+});
+
 it('defines the shape tokens in poster-ui.css', () => {
   const css = read('src/poster-ui.css');
   for (const token of [

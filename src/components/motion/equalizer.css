@@ -60,3 +60,7 @@
     animation: none;
   }
 }
+:root[data-reduce-motion] .kit-eq > .is-lit,
+:root[data-reduce-motion] [data-moment='play'] .kit-eq > .is-lit {
+  animation: none;
+}

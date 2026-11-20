@@ -200,3 +200,10 @@ html .kit-wave button.kit-wave-bar:focus-visible {
     transition: none;
   }
 }
+:root[data-reduce-motion] [data-moment='play'] .kit-wave-fill,
+:root[data-reduce-motion] [data-moment='play'] .kit-wave-playhead {
+  animation: none;
+}
+:root[data-reduce-motion] .kit-wave-playhead {
+  transition: none;
+}

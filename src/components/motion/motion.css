@@ -19,6 +19,13 @@
     animation: none !important;
   }
 }
+/* The in-app "Reduce graph motion" choice, set on <html>, stops the same
+   things as the system setting; every kit guard is mirrored under it. */
+:root[data-reduce-motion] [data-moment] *,
+:root[data-reduce-motion] [data-moment] *::before,
+:root[data-reduce-motion] [data-moment] *::after {
+  animation: none !important;
+}
 .kit-replay {
   display: inline-flex;
   align-items: center;

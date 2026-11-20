@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MomentReplay } from '../../src/components/motion/MomentReplay';
+import { useReduceMotionAttribute } from '../../src/components/motion/motion-preference';
+import { MotionPreference } from '../../src/components/motion/StoryControls';
 import { useInView } from '../../src/components/motion/useInView';
 import {
   MOMENT_MS,
@@ -64,6 +66,32 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+function AppRoot() {
+  useReduceMotionAttribute();
+  return <MotionPreference />;
+}
+
+describe('useReduceMotionAttribute', () => {
+  it('marks <html> while the in-app preference is on', async () => {
+    const user = userEvent.setup();
+    const html = document.documentElement;
+    const { unmount } = render(<AppRoot />);
+    expect(html).not.toHaveAttribute('data-reduce-motion');
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Reduce graph motion' }),
+    );
+    expect(html).toHaveAttribute('data-reduce-motion');
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Reduce graph motion' }),
+    );
+    expect(html).not.toHaveAttribute('data-reduce-motion');
+    localStorage.setItem('spotystats-reduced-motion', 'true');
+    unmount();
+    render(<AppRoot />);
+    expect(html).toHaveAttribute('data-reduce-motion');
+  });
 });
 
 describe('useInView', () => {

@@ -1,0 +1,1141 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discography</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0c0b0d;
+  --surface: #1b181d;
+  --surface-soft: #252128;
+  --text: #f5f3ee;
+  --muted: #a8a4ab;
+  --line: #36323a;
+  --accent: #ff6a4d;
+  --peach: #ff9838;
+  --purple: #b79bff;
+  --blue: #6aa9ff;
+  --chart-green: #5fd6a2;
+  --on-accent: #1a0d0a;
+  /* Physical objects keep their own colour in both themes. */
+  --vinyl: #0f0e11;
+  --groove: #2c2930;
+  --platter: #19171b;
+  --paper: #ece7dc;
+  --paper-ink: #17151a;
+  --ledge: #2e2a31;
+  --wall: #141215;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --display: 'Bricolage Grotesque', 'Hiragino Sans', 'Noto Sans CJK JP', 'Noto Sans JP', 'Yu Gothic', system-ui, sans-serif;
+  --body: Inter, 'Hiragino Sans', 'Noto Sans CJK JP', 'Noto Sans JP', 'Yu Gothic', system-ui, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --bg: #f5f3ee;
+  --surface: #fbfaf6;
+  --surface-soft: #ebe7de;
+  --text: #17151a;
+  --muted: #5d5962;
+  --line: #d3cec3;
+  --accent: #b3371c;
+  --peach: #a34f00;
+  --purple: #6b4fc4;
+  --blue: #2a62b8;
+  --chart-green: #1b7a54;
+  --on-accent: #fffdf9;
+  --ledge: #cfc9bd;
+  --wall: #e4dfd5;
+  --shadow: rgba(40, 30, 20, 0.28);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 15px/1.5 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px 96px; }
+
+/* App chrome, kept quiet so the page itself can be loud. */
+.topbar {
+  display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
+  padding: 18px 0 14px;
+}
+.brand { font: 800 19px/1 var(--display); letter-spacing: -0.02em; color: var(--text); text-decoration: none; }
+.mainnav ul { display: flex; gap: 20px; margin: 0; padding: 0; list-style: none; flex-wrap: wrap; }
+.mainnav a { color: var(--muted); text-decoration: none; font-weight: 500; }
+.mainnav a[aria-current='page'] { color: var(--text); box-shadow: 0 2px 0 var(--accent); }
+.theme {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; cursor: pointer; font-size: 13px; font-weight: 600;
+}
+.theme svg { width: 15px; height: 15px; }
+.subnav { border-bottom: 1px solid var(--line); margin-bottom: 34px; }
+.subnav ul {
+  display: flex; gap: 6px; margin: 0; padding: 0 0 10px; list-style: none;
+  overflow-x: auto; scrollbar-width: none;
+}
+.subnav a {
+  display: block; white-space: nowrap; padding: 6px 12px; border-radius: 999px;
+  color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500;
+}
+.subnav a[aria-current='page'] { background: var(--text); color: var(--bg); }
+
+/* Page grid: the shelf leads on wide screens, the deck leads on phones. */
+.disco {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-areas:
+    'head head'
+    'shelf shelf'
+    'rule rule'
+    'deck liner';
+  gap: 22px 22px;
+  align-items: start;
+}
+.disco-head { grid-area: head; display: grid; grid-template-columns: auto minmax(0, 46ch); gap: 12px 40px; align-items: end; }
+.disco-head h2 {
+  margin: 0; font: 800 clamp(44px, 6.6vw, 84px)/0.88 var(--display);
+  letter-spacing: -0.045em; font-stretch: 88%;
+}
+.disco-head p { margin: 0; color: var(--muted); max-width: 46ch; }
+.disco-head strong { color: var(--text); font-weight: 600; }
+
+/* ---------- The shelf ---------- */
+.shelf-panel {
+  grid-area: shelf;
+  container-type: inline-size;
+  background: var(--wall);
+  border-radius: 22px;
+  padding: 26px 26px 0;
+  position: relative;
+  overflow: hidden;
+}
+.shelf-row {
+  --u: min(10px, calc(100cqi / 90));
+  display: flex; align-items: flex-end; justify-content: space-between;
+  flex-wrap: wrap; gap: 18px 36px;
+}
+.shelf-stack { position: relative; padding-bottom: 14px; }
+.shelf-stack::after {
+  /* The ledge the spines stand on. */
+  content: ''; position: absolute; left: -26px; right: -400px; bottom: 0; height: 14px;
+  background: var(--ledge); box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+.shelf {
+  list-style: none; margin: 0; padding: 40px 0 0;
+  display: flex; align-items: flex-end; gap: calc(var(--u) * 0.6);
+}
+.shelf li { position: relative; display: flex; }
+.spine {
+  --w: calc(var(--u) * 7.4);
+  position: relative;
+  --fs: 1.75;
+  width: var(--w); height: 236px;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 10px 0 12px; margin: 0;
+  border: 0; border-radius: 3px 3px 0 0;
+  background: var(--c); color: var(--ink);
+  cursor: pointer;
+  box-shadow: inset 3px 0 0 rgba(255, 255, 255, 0.24), inset -5px 0 0 rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.18);
+  transition: transform 380ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+.spine[data-format='single'] { --w: calc(var(--u) * 4); --fs: 1.5; height: 160px; }
+.spine[data-format='ep'] { --w: calc(var(--u) * 5.6); --fs: 1.6; }
+.spine[data-format='double'] { --w: calc(var(--u) * 10); --fs: 2.4; }
+.spine[data-format='box'] { --w: calc(var(--u) * 13); --fs: 3; }
+.spine:hover { transform: translateY(-8px); }
+.spine[aria-pressed='true'] { transform: translateY(-34px); }
+.spine-cat { font: 700 13px/1 var(--body); font-variant-numeric: tabular-nums; }
+.spine-name {
+  flex: 1 1 auto; min-height: 0;
+  writing-mode: vertical-rl; text-orientation: mixed;
+  margin: 12px 0 10px;
+  font-family: var(--display); font-weight: 760; font-stretch: 75%;
+  font-size: max(13px, calc(var(--u) * var(--fs))); line-height: 1.08;
+  letter-spacing: 0.01em;
+  overflow: clip; overflow-clip-margin: 4px; text-align: start;
+}
+.spine-name .ln { display: block; }
+.spine-years { writing-mode: vertical-rl; font: 600 13px/1 var(--body); font-variant-numeric: tabular-nums; }
+.c-blue { --c: var(--blue); --ink: var(--on-accent); }
+.c-accent { --c: var(--accent); --ink: var(--on-accent); }
+.c-peach { --c: var(--peach); --ink: var(--on-accent); }
+.c-purple { --c: var(--purple); --ink: var(--on-accent); }
+.c-green { --c: var(--chart-green); --ink: var(--on-accent); }
+.c-neutral { --c: var(--text); --ink: var(--bg); }
+.spine.c-split { background: linear-gradient(90deg, var(--peach) 50%, var(--purple) 50%); --ink: var(--on-accent); }
+.spine.is-test { background: var(--paper); color: var(--paper-ink); box-shadow: inset 3px 0 0 rgba(255, 255, 255, 0.5), inset -5px 0 0 rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.2); }
+.spine.is-test .spine-cat { color: var(--paper-ink); }
+.spine.is-test::after {
+  /* Hand stamp on the white label. */
+  content: ''; position: absolute; left: 50%; bottom: 52px; width: 70%; height: 3px; transform: translateX(-50%);
+  background: #c2401f;
+}
+.now-tag {
+  position: absolute; left: 0; bottom: -36px;
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  font: 600 13px/1 var(--body); color: var(--text);
+}
+.now-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: pulse 2.2s ease-out infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 80%, 100% { box-shadow: 0 0 0 9px transparent; } }
+
+.legend { padding-bottom: 30px; max-width: 250px; }
+.legend p { margin: 0 0 10px; font-weight: 600; font-size: 14px; }
+.legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.legend li { display: grid; grid-template-columns: 34px 1fr; align-items: end; gap: 10px; font-size: 13px; color: var(--muted); }
+.mini { display: block; height: 22px; background: var(--muted); opacity: 0.6; border-radius: 2px 2px 0 0; }
+.mini[data-format='single'] { height: 15px; }
+.mini[data-format='single'] { width: 8px; }
+.mini[data-format='ep'] { width: 11px; }
+.mini[data-format='lp'] { width: 15px; }
+.mini[data-format='double'] { width: 21px; }
+.mini[data-format='box'] { width: 28px; }
+.shelf-foot { height: 34px; }
+
+.rule { grid-area: rule; margin-top: -8px; }
+.rule summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.rule ol { margin: 12px 0 0; padding-left: 22px; max-width: 72ch; color: var(--muted); display: grid; gap: 6px; }
+.rule li::marker { color: var(--text); font-weight: 600; }
+
+/* ---------- The deck ---------- */
+.deck {
+  grid-area: deck;
+  background: var(--surface-soft);
+  border-radius: 22px;
+  padding: 22px 22px 20px;
+  position: sticky; top: 16px;
+}
+.stage { position: relative; aspect-ratio: 1000 / 600; }
+.stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sleeve {
+  position: absolute; left: 0; top: 6.6667%; width: 52%; aspect-ratio: 1;
+  z-index: 2; box-shadow: 0 22px 40px -12px var(--shadow), 0 2px 6px rgba(0, 0, 0, 0.25);
+  border-radius: 2px; will-change: transform;
+}
+.groove-base { fill: none; stroke: var(--groove); }
+.arc { fill: none; stroke: var(--c); opacity: 0.2; transition: opacity 220ms ease; }
+.arc.guest { stroke: #d9d4cc; }
+.arc.lit { opacity: 1; }
+.needle-ring { fill: none; stroke: var(--c); opacity: 0; }
+.disc-label { fill: var(--c); }
+.disc-label-text { fill: var(--ink); font: 800 64px/1 var(--display); font-stretch: 80%; }
+.arm-tube { stroke: #c9c3ba; stroke-linecap: round; }
+.arm-base { fill: #2b282e; stroke: #4a464e; stroke-width: 2; }
+
+.readout { margin-top: 18px; min-height: 124px; }
+.readout-big {
+  margin: 0; font: 400 clamp(34px, 5vw, 58px)/1 var(--display);
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+}
+.readout-line { margin: 10px 0 0; font-size: 16px; }
+.readout-line b { font-weight: 600; }
+.readout-track { margin: 4px 0 0; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.deck-controls { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; cursor: pointer; font-weight: 600; font-size: 14px;
+}
+.btn svg { width: 16px; height: 16px; }
+.btn-primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+.btn[hidden] { display: none; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+/* ---------- Covers (house style) ---------- */
+.cover { position: absolute; inset: 0; container-type: inline-size; overflow: hidden; background: var(--c); color: var(--ink); border-radius: 2px; }
+.cover-art { position: absolute; left: 0; right: 0; top: 0; height: 70%; background: var(--c); overflow: hidden; }
+.cover-art img { width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(1) contrast(1.12) brightness(1.04); mix-blend-mode: multiply; }
+.cover-gen { position: absolute; inset: 0; display: grid; place-items: center; font: 800 46cqi/0.8 var(--display); font-stretch: 75%; letter-spacing: -0.06em; color: var(--ink); opacity: 0.9; }
+.cover-band { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; padding: 5cqi 6cqi; display: flex; flex-direction: column; justify-content: flex-end; gap: 1.5cqi; background: var(--c); }
+.cover-name { font: 800 max(13px, var(--fs, 12cqi))/0.92 var(--display); letter-spacing: -0.03em; font-stretch: 85%; overflow-wrap: anywhere; }
+.cover-meta { display: flex; justify-content: space-between; font: 600 max(13px, 4.6cqi)/1 var(--body); font-variant-numeric: tabular-nums; }
+.cover-eq { position: absolute; left: 6cqi; right: 6cqi; bottom: 30%; height: 26%; display: flex; align-items: flex-end; gap: 0.6cqi; }
+.cover-eq span { flex: 1 1 0; max-width: 7cqi; background: var(--ink); opacity: 0.85; min-width: 1px; }
+.cover-eq span i { display: block; width: 100%; background: var(--c); opacity: 0.55; }
+.cover.various { background: var(--text); color: var(--bg); --ink: var(--bg); --c: var(--text); }
+.cover-list { position: absolute; inset: 7cqi 6cqi auto; display: grid; gap: 1cqi; font: 800 9cqi/0.95 var(--display); font-stretch: 78%; letter-spacing: -0.02em; }
+.cover-list span:nth-child(even) { font-weight: 300; }
+.cover-split { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.cover-split > div { position: relative; overflow: hidden; }
+.cover-split > div:first-child { background: var(--peach); }
+.cover-split > div:last-child { background: var(--purple); }
+.cover-split img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.12); mix-blend-mode: multiply; display: block; }
+.cover.test { background: var(--paper); color: var(--paper-ink); --ink: var(--paper-ink); }
+.cover.test .cover-band { background: transparent; }
+.test-hole { position: absolute; left: 63%; top: 40%; width: 44%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; overflow: hidden; background: var(--accent); box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.35); }
+.test-hole img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.1); mix-blend-mode: multiply; display: block; }
+.test-hole .cover-gen { font-size: 20cqi; color: var(--on-accent); }
+.stamp {
+  position: absolute; left: 5cqi; top: 5cqi; transform: rotate(-6deg); transform-origin: 0 0;
+  padding: 1.6cqi 2.6cqi; border: 0.8cqi solid #c2401f; color: #c2401f;
+  font: 800 max(13px, 6cqi)/1 var(--display); font-stretch: 80%; letter-spacing: 0.02em; opacity: 0.92;
+}
+
+/* ---------- Liner notes (printed matter: square poster edges) ---------- */
+.liner {
+  grid-area: liner;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 6px solid var(--c);
+  padding: 24px 24px 26px;
+  border-radius: 0;
+  min-width: 0;
+}
+.liner h3 { margin: 0; font: 800 clamp(30px, 3.6vw, 44px)/0.98 var(--display); letter-spacing: -0.03em; font-stretch: 85%; overflow-wrap: anywhere; }
+.liner-by { margin: 6px 0 0; font-weight: 600; }
+.liner-sub { margin: 8px 0 0; color: var(--muted); }
+.liner-open { margin: 12px 0 0; padding: 10px 12px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 14px; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 20px 0 0; }
+.facts div { min-width: 0; }
+.facts dt { color: var(--muted); font-size: 13px; }
+.facts dd { margin: 2px 0 0; font: 700 22px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.facts dd small { display: block; margin-top: 3px; font: 400 13px/1.35 var(--body); color: var(--muted); }
+.feat { margin: 18px 0 0; font-size: 14px; color: var(--muted); }
+.feat b { color: var(--text); font-weight: 600; }
+.sides { display: flex; flex-wrap: wrap; gap: 6px; margin: 22px 0 8px; }
+.side-btn { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.side-btn[aria-pressed='true'] { background: var(--c); color: var(--ink); border-color: var(--c); }
+.tracks { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.tracks th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px 6px; }
+.tracks td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.tracks .num { width: 30px; color: var(--muted); }
+.tracks .r { text-align: right; }
+.tracks .when b { font-weight: 600; }
+.tracks .when small { display: block; color: var(--muted); font-size: 13px; }
+.tracks tr.playing td { background: color-mix(in srgb, var(--c) 16%, transparent); }
+.tracks tr.playing .num { color: var(--text); }
+.share { display: inline-flex; align-items: center; gap: 8px; }
+.share-bar { position: relative; width: 52px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.share-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--s) * 1%); background: var(--c); }
+.share-bar.guest i { background: var(--muted); }
+.eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 13px; }
+.eq i { width: 3px; background: var(--c); animation: eq 0.9s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-delay: -0.3s; }
+.eq i:nth-child(3) { animation-delay: -0.6s; }
+@keyframes eq { 0%, 100% { height: 4px; } 50% { height: 13px; } }
+
+.liner-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.name-form { margin-top: 18px; display: grid; gap: 12px; padding: 16px; background: var(--surface-soft); }
+.name-form[hidden] { display: none; }
+.name-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.name-form input, .name-form textarea { width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); background: var(--surface); border-radius: 0; font-size: 15px; font-weight: 400; }
+.name-form .dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.name-form .row { display: flex; gap: 10px; flex-wrap: wrap; }
+.saved { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+.compare { margin-top: 18px; }
+.compare summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.compare table { margin-top: 10px; width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.compare th, .compare td { text-align: left; padding: 7px 6px; border-top: 1px solid var(--line); }
+.compare thead th { border-top: 0; color: var(--muted); font-weight: 500; font-size: 13px; }
+
+@media (max-width: 980px) {
+  .deck { position: relative; top: auto; }
+  .disco { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'shelf' 'rule' 'deck' 'liner'; }
+  .disco-head { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Phones: the deck comes first and the shelf becomes a pile, newest on top. */
+@media (max-width: 640px) {
+  .wrap { padding: 0 16px 72px; }
+  .topbar { gap: 10px 18px; padding-top: 14px; }
+  .mainnav { order: 3; width: 100%; }
+  .mainnav ul { gap: 16px; }
+  .mainnav a { font-size: 14px; }
+  .subnav { margin-bottom: 22px; }
+  .disco { grid-template-areas: 'head' 'deck' 'shelf' 'rule' 'liner'; gap: 16px; }
+  .disco-head h2 { font-size: 46px; }
+  .disco-head p { font-size: 14px; }
+  .deck { padding: 16px 14px 16px; }
+  .readout { min-height: 112px; margin-top: 12px; }
+  .readout-line { font-size: 15px; }
+  .shelf-panel { padding: 16px 14px 14px; }
+  .shelf-stack { padding-bottom: 0; width: 100%; }
+  .shelf-stack::after { display: none; }
+  .shelf { flex-direction: column-reverse; align-items: stretch; gap: 3px; padding: 30px 0 0; }
+  .shelf li { display: block; }
+  .spine {
+    width: 100%; height: 34px; flex-direction: row; align-items: center;
+    padding: 0 12px; border-radius: 2px;
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 0 rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.18);
+  }
+  .spine[data-format='single'] { width: 64%; height: 28px; }
+  .spine[data-format='ep'] { height: 32px; }
+  .spine[data-format='double'] { height: 46px; }
+  .spine[data-format='box'] { height: 56px; }
+  .spine-name { writing-mode: horizontal-tb; margin: 0 10px; font-size: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
+  .spine-years { writing-mode: horizontal-tb; }
+  .spine-name .ln { display: inline; }
+  .spine:hover { transform: translateX(6px); }
+  .spine[aria-pressed='true'] { transform: translateX(22px); }
+  .spine.c-split { background: linear-gradient(180deg, var(--peach) 50%, var(--purple) 50%); }
+  .spine.is-test::after { left: auto; right: 86px; bottom: 50%; width: 3px; height: 60%; transform: translateY(50%); }
+  .now-tag { left: auto; right: 0; bottom: auto; top: -24px; }
+  .legend { max-width: none; padding: 16px 0 0; }
+  .legend ul { gap: 4px; }
+  .legend li { grid-template-columns: 26px 1fr; align-items: center; }
+  .mini, .mini[data-format='single'] { height: 8px; border-radius: 1px; }
+  .mini[data-format='single'] { width: 12px; }
+  .mini[data-format='ep'] { width: 15px; height: 9px; }
+  .mini[data-format='lp'] { width: 26px; height: 10px; }
+  .mini[data-format='double'] { width: 26px; height: 12px; }
+  .mini[data-format='box'] { width: 26px; height: 15px; }
+  .shelf-foot { display: none; }
+  .liner { padding: 20px 16px 22px; }
+  .facts dd { font-size: 20px; }
+  .tracks .plays { display: none; }
+  .share-bar { width: 34px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spine, .arc { transition: none; }
+  .spine:hover { transform: none; }
+  .now-dot, .eq i { animation: none; }
+  .eq i { height: 9px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="#">Music Stats</a>
+    <nav class="mainnav" aria-label="Main">
+      <ul>
+        <li><a href="#">Home</a></li>
+        <li><a href="#">Moments</a></li>
+        <li><a href="#">Favorites</a></li>
+        <li><a href="#" aria-current="page">Explore</a></li>
+        <li><a href="#">Your data</a></li>
+      </ul>
+    </nav>
+    <button class="theme" id="theme" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      <span>Light theme</span>
+    </button>
+  </header>
+  <nav class="subnav" aria-label="Explore">
+    <ul>
+      <li><a href="#">Habits</a></li>
+      <li><a href="#">Compare eras</a></li>
+      <li><a href="#" aria-current="page">Life chapters</a></li>
+      <li><a href="#">Rediscovery</a></li>
+      <li><a href="#">Journeys</a></li>
+      <li><a href="#">Context</a></li>
+      <li><a href="#">Sessions</a></li>
+      <li><a href="#">Stories</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <h1 class="sr-only">Explore: Life chapters</h1>
+    <section class="disco" aria-labelledby="disco-title">
+      <div class="disco-head">
+        <h2 id="disco-title">Your discography</h2>
+        <p id="lede"></p>
+      </div>
+
+      <div class="shelf-panel">
+        <div class="shelf-row">
+          <div class="shelf-stack">
+            <ol class="shelf" id="shelf" aria-label="Records, oldest first"></ol>
+          </div>
+          <div class="legend">
+            <p>Thicker spine, longer era</p>
+            <ul>
+              <li><span class="mini" data-format="single" aria-hidden="true"></span>Single, 1–2 months</li>
+              <li><span class="mini" data-format="ep" aria-hidden="true"></span>EP, 3–5 months</li>
+              <li><span class="mini" data-format="lp" aria-hidden="true"></span>LP, 6–23 months</li>
+              <li><span class="mini" data-format="double" aria-hidden="true"></span>Double LP, 24–35</li>
+              <li><span class="mini" data-format="box" aria-hidden="true"></span>Box set, 36 or more</li>
+            </ul>
+          </div>
+        </div>
+        <div class="shelf-foot" aria-hidden="true"></div>
+      </div>
+
+      <details class="rule" id="rule">
+        <summary>How a record is pressed</summary>
+        <ol>
+          <li>Each month goes to the artist you played most that month.</li>
+          <li>Months in a row with the same leader make a run. 植田真梨恵 and UEDA MARIE count as one artist.</li>
+          <li>A detour of one or two months between two runs by the same artist folds back into that artist’s record when either run is three months or longer. The detour is credited as a feature. When two folds compete, the longer run wins.</li>
+          <li>A run of three months or more is a record. A short run left on its own is a single; short runs side by side are a compilation.</li>
+          <li>Length sets the format: single 1–2 months, EP 3–5, LP 6–23, double LP 24–35, box set 36 or more.</li>
+        </ol>
+      </details>
+
+      <div class="deck" id="deck" role="region" aria-label="Turntable">
+        <div class="stage" id="stage" aria-hidden="true">
+          <svg viewBox="0 0 1000 600" id="deckSvg">
+            <defs>
+              <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+                <stop offset="0.5" stop-color="#fff" stop-opacity="0.09"/>
+                <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <circle cx="700" cy="300" r="266" fill="var(--platter)"/>
+            <circle cx="700" cy="300" r="266" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="3"/>
+            <g id="discMove">
+              <g id="discSpin">
+                <circle r="252" fill="var(--vinyl)"/>
+                <g id="texture" fill="none" stroke="#1f1d22" stroke-width="1"></g>
+                <g id="grooves"></g>
+                <circle r="84" class="disc-label"/>
+                <text id="labelText" class="disc-label-text" text-anchor="middle" dominant-baseline="central" y="0"></text>
+                <circle r="7" id="spindle" fill="var(--platter)"/>
+              </g>
+              <path d="M0 0 L 213 -132 A 252 252 0 0 1 240 -78 Z M0 0 L -213 132 A 252 252 0 0 1 -240 78 Z" fill="url(#sheen)"/>
+            </g>
+            <circle id="needleRing" class="needle-ring" cx="700" cy="300" r="240"/>
+            <g id="arm" transform="translate(965 70) rotate(86)">
+              <rect x="-74" y="-17" width="46" height="34" rx="6" fill="#3a363d"/>
+              <line class="arm-tube" x1="-30" y1="0" x2="296" y2="0" stroke-width="10"/>
+              <g transform="translate(300 0) rotate(18)">
+                <rect x="-6" y="-17" width="48" height="34" rx="5" fill="#d9d4cc"/>
+                <rect x="30" y="-5" width="16" height="10" fill="var(--c)"/>
+              </g>
+            </g>
+            <circle cx="965" cy="70" r="34" class="arm-base"/>
+            <circle cx="965" cy="70" r="12" fill="#4a464e"/>
+          </svg>
+          <div class="sleeve" id="sleeve"></div>
+        </div>
+        <div class="readout" id="readout">
+          <p class="readout-big" id="roBig"></p>
+          <p class="readout-line" id="roLine"></p>
+          <p class="readout-track" id="roTrack"></p>
+        </div>
+        <div class="deck-controls">
+          <button class="btn btn-primary" id="playBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+            <span>Play again</span>
+          </button>
+        </div>
+        <p class="sr-only" role="status" id="status"></p>
+      </div>
+
+      <article class="liner" id="liner" aria-labelledby="liner-title"></article>
+    </section>
+  </main>
+</div>
+
+<script>
+const DATA = {"months":[["2015-09",1132,78.2,"Pearl Jam",13],["2015-10",2002,136.4,"Pearl Jam",17.6],["2015-11",707,49.4,"Pearl Jam",12.3],["2015-12",1096,73.5,"Pearl Jam",15],["2016-01",1019,68.8,"Pearl Jam",11.7],["2016-02",1326,89.1,"Pearl Jam",12],["2016-03",1810,116,"Pearl Jam",13.8],["2016-04",1692,110.8,"Pearl Jam",14.8],["2016-05",1644,109.1,"Pearl Jam",30.8],["2016-06",1385,91.4,"Pearl Jam",22.5],["2016-07",1762,106.6,"Pearl Jam",30.8],["2016-08",1653,98.8,"Pearl Jam",25.1],["2016-09",1332,79.8,"Pearl Jam",21.9],["2016-10",923,53.9,"Pearl Jam",28.2],["2016-11",1248,74.5,"Pearl Jam",29.8],["2016-12",1204,72.1,"Pearl Jam",18.1],["2017-01",1267,81.9,"Pearl Jam",14.5],["2017-02",1208,73.6,"Pearl Jam",28.5],["2017-03",1322,80.6,"Pearl Jam",22.5],["2017-04",1124,69.5,"Pearl Jam",23.7],["2017-05",835,50.4,"Pearl Jam",24.9],["2017-06",686,40.7,"Pearl Jam",26.1],["2017-07",749,45.1,"Pearl Jam",26.4],["2017-08",667,39,"Pearl Jam",19.2],["2017-09",832,48.7,"Pearl Jam",26.4],["2017-10",515,28.5,"Pearl Jam",23.1],["2017-11",533,29.9,"Pearl Jam",14.3],["2017-12",630,33,"Pearl Jam",16.2],["2018-01",742,42.8,"Pearl Jam",15.8],["2018-02",857,47.7,"Pearl Jam",18.9],["2018-03",799,46.9,"Pearl Jam",21.2],["2018-04",967,54.5,"Pearl Jam",10.2],["2018-05",841,47.6,"Pearl Jam",4.9],["2018-06",703,35.6,"Pearl Jam",8.7],["2018-07",532,28.4,"Pearl Jam",16],["2018-08",685,37.4,"Pearl Jam",17.2],["2018-09",546,30.6,"Pearl Jam",14.1],["2018-10",923,55.6,"Pearl Jam",26.8],["2018-11",565,31.9,"Pearl Jam",23.9],["2018-12",536,31,"Pearl Jam",17.4],["2019-01",784,45.5,"Pearl Jam",20.9],["2019-02",431,24.4,"Flight of the Conchords",10],["2019-03",511,29.3,"Flight of the Conchords",13.7],["2019-04",589,32.5,"Pearl Jam",10.5],["2019-05",856,48.7,"Greta Van Fleet",27.5],["2019-06",665,37,"Pearl Jam",15.6],["2019-07",595,33,"Greta Van Fleet",10.4],["2019-08",602,34.3,"Pearl Jam",12],["2019-09",1055,61.4,"Pearl Jam",13.2],["2019-10",475,25.4,"WOS",13.9],["2019-11",820,45.9,"David Brent",9.3],["2019-12",806,45.3,"Greta Van Fleet",6.7],["2020-01",747,41.8,"WOS",5.9],["2020-02",814,49.8,"Greta Van Fleet",6.4],["2020-03",862,50.4,"WOS",4.6],["2020-04",948,57.6,"Flight of the Conchords",9],["2020-05",744,45.3,"Nicki Minaj",11.7],["2020-06",769,47.7,"Pearl Jam",9],["2020-07",1230,89.2,"Pearl Jam",8],["2020-08",779,45.1,"Pearl Jam",19.6],["2020-09",818,49.1,"Su Lee",10.1],["2020-10",799,49.2,"Pearl Jam",13.5],["2020-11",1100,66.7,"Pearl Jam",6.5],["2020-12",1687,107.1,"Pearl Jam",8.8],["2021-01",880,54.7,"Pearl Jam",10.9],["2021-02",1290,79.1,"Pearl Jam",11.8],["2021-03",472,33.9,"Liquid Tension Experiment",19.7],["2021-04",938,65.8,"Liquid Tension Experiment",10.6],["2021-05",468,32,"Liquid Tension Experiment",9.6],["2021-06",759,49.2,"Pearl Jam",11.9],["2021-07",978,65.4,"Pearl Jam",8.3],["2021-08",812,49,"Pearl Jam",11.1],["2021-09",843,53.4,"Pearl Jam",7.4],["2021-10",668,41.5,"Miki Matsubara",4.2],["2021-11",1259,77.2,"Pearl Jam",11.3],["2021-12",1199,72.7,"Pearl Jam",5.8],["2022-01",971,56.5,"YAKUSHIMARU Etsuko",9.8],["2022-02",722,41.4,"The Beatles",12.7],["2022-03",966,61.4,"Pearl Jam",8.9],["2022-04",857,47.3,"ROSALÍA",17.5],["2022-05",983,58.9,"植田真梨恵",18.6],["2022-06",976,57.6,"植田真梨恵",15.3],["2022-07",1177,74.1,"植田真梨恵",21.2],["2022-08",1798,109.8,"植田真梨恵",19.4],["2022-09",1076,63.2,"植田真梨恵",25.9],["2022-10",1325,81.9,"植田真梨恵",23.5],["2022-11",1211,77.5,"植田真梨恵",22.9],["2022-12",551,34.3,"植田真梨恵",19.6],["2023-01",655,42.1,"植田真梨恵",27.2],["2023-02",723,46.3,"植田真梨恵",42.7],["2023-03",848,53.6,"植田真梨恵",36.2],["2023-04",527,33.5,"植田真梨恵",45.7],["2023-05",796,50.8,"植田真梨恵",40.6],["2023-06",1113,71.9,"植田真梨恵",14.6],["2023-07",629,40,"植田真梨恵",43.4],["2023-08",958,63.2,"植田真梨恵",21.3],["2023-09",1087,71.3,"植田真梨恵",21.6],["2023-10",1134,72.8,"植田真梨恵",27.5],["2023-11",1016,64.2,"植田真梨恵",13.9],["2023-12",1077,69.7,"植田真梨恵",19.9],["2024-01",1157,72.8,"植田真梨恵",12.8],["2024-02",1375,85.2,"植田真梨恵",16],["2024-03",1607,101.7,"植田真梨恵",10],["2024-04",1072,68.1,"植田真梨恵",28.5],["2024-05",1150,72.9,"Almafuerte",20.5],["2024-06",1140,71.8,"Almafuerte",13.8],["2024-07",1367,84.6,"植田真梨恵",11.8],["2024-08",1105,69.6,"植田真梨恵",13],["2024-09",1283,81.2,"植田真梨恵",18.3],["2024-10",1354,87.3,"植田真梨恵",11.6],["2024-11",995,62.2,"植田真梨恵",24.3],["2024-12",301,17.3,"植田真梨恵",11.6],["2025-01",914,57.7,"植田真梨恵",12.5],["2025-02",1434,91.9,"Leo Ieiri",11.2],["2025-03",1983,123.6,"Leo Ieiri",17.5],["2025-04",1525,91.9,"System Of A Down",19.1],["2025-05",1785,113.6,"植田真梨恵",62.5],["2025-06",1682,103.6,"植田真梨恵",23.7],["2025-07",1518,97.3,"植田真梨恵",35.6],["2025-08",1898,120.8,"植田真梨恵",11.7],["2025-09",1889,117.8,"Leo Ieiri",13.8],["2025-10",1641,103.8,"UEDA MARIE",24.5],["2025-11",1577,99.2,"Leo Ieiri",27.2],["2025-12",1736,109.6,"Leo Ieiri",14.5],["2026-01",2075,132.8,"Leo Ieiri",19.6],["2026-02",1545,98.7,"Leo Ieiri",16.4],["2026-03",1830,116.6,"植田真梨恵",20.4],["2026-04",1303,80.6,"植田真梨恵",17.7],["2026-05",982,60.9,"Leo Ieiri",10.1],["2026-06",1547,96,"Leo Ieiri",10.7],["2026-07",2154,135.6,"植田真梨恵",35.5],["2026-08",2511,159.2,"植田真梨恵",44.4],["2026-09",554,34.6,"植田真梨恵",30.5]],"images":{"植田真梨恵":"https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435","Pearl Jam":"https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a","Leo Ieiri":"https://i.scdn.co/image/ab67616d0000b2734462bbe5a0c011890b39ecf2","System Of A Down":"https://i.scdn.co/image/ab6761610000e5eb60063d3451ade8f9fab397c2"},"totals":{"listens":142216,"hours":8819.1,"first":"2015-09-06","last":"2026-09-12"}};
+
+/* ---------- Eras ---------- */
+const ALIAS = { 'UEDA MARIE': '植田真梨恵' };
+const COLOR_OF = {
+  'Pearl Jam': 'blue',
+  '植田真梨恵': 'accent',
+  'Leo Ieiri': 'peach',
+  'Liquid Tension Experiment': 'purple',
+  'ROSALÍA': 'green',
+};
+const FORMATS = [
+  [2, 'single', 'Single'],
+  [5, 'ep', 'EP'],
+  [23, 'lp', 'LP'],
+  [35, 'double', 'Double LP'],
+  [Infinity, 'box', 'Box set'],
+];
+const months = DATA.months.map(([month, listens, hours, leader, share]) => ({
+  month, listens, hours, leader, share, who: ALIAS[leader] || leader,
+}));
+
+function deriveEras(list) {
+  let runs = [];
+  for (const m of list) {
+    const last = runs[runs.length - 1];
+    if (last && last.leader === m.who) last.items.push(m);
+    else runs.push({ leader: m.who, items: [m] });
+  }
+  // Fold 1–2 month detours back into a run by the same artist.
+  for (;;) {
+    let best = null;
+    for (let i = 0; i < runs.length; i++) {
+      let gap = 0;
+      for (let j = i + 1; j < runs.length; j++) {
+        if (runs[j].leader === runs[i].leader) {
+          const anchor = Math.max(runs[i].items.length, runs[j].items.length);
+          if (gap >= 1 && gap <= 2 && anchor >= 3 && (!best || anchor > best.anchor)) best = { i, j, anchor };
+          break;
+        }
+        gap += runs[j].items.length;
+        if (gap > 2) break;
+      }
+    }
+    if (!best) break;
+    const merged = { leader: runs[best.i].leader, items: runs.slice(best.i, best.j + 1).flatMap((r) => r.items) };
+    runs.splice(best.i, best.j - best.i + 1, merged);
+  }
+  const out = [];
+  let pending = [];
+  const flush = () => {
+    if (!pending.length) return;
+    if (pending.length === 1) out.push({ kind: 'single', leader: pending[0].leader, items: pending[0].items });
+    else out.push({ kind: 'various', leader: null, items: pending.flatMap((r) => r.items) });
+    pending = [];
+  };
+  for (const r of runs) {
+    if (r.items.length >= 3) { flush(); out.push({ kind: 'artist', leader: r.leader, items: r.items }); }
+    else pending.push(r);
+  }
+  flush();
+  return out;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const ym = (s) => [Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1];
+const shortMonth = (s) => { const [y, m] = ym(s); return `${MON[m]} ${y}`; };
+const longMonth = (s) => { const [y, m] = ym(s); return `${MONTH[m]} ${y}`; };
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+const hm = (h) => { const mins = Math.round(h * 60); return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`; };
+const about = (n) => n >= 1000 ? fmt(Math.round(n / 100) * 100) : fmt(Math.round(n / 10) * 10);
+const lastDay = (s) => { const [y, m] = ym(s); return new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10); };
+const span = (a, b) => (a === b ? longMonth(a) : (a.slice(0, 4) === b.slice(0, 4) ? `${MONTH[ym(a)[1]]} to ${longMonth(b)}` : `${longMonth(a)} to ${longMonth(b)}`));
+function listMonths(ms) {
+  const years = [...new Set(ms.map((m) => m.slice(0, 4)))];
+  const join = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+  if (years.length === 1) return join(ms.map((m) => MON[ym(m)[1]])) + ' ' + years[0];
+  return join(ms.map(shortMonth));
+}
+const lowerFormat = (label) => label.replace(/^(Box|Double|Compilation|Split|Single)/, (w) => w.toLowerCase());
+const withArticle = (label) => (/^[EL]P/.test(label) ? 'an ' : 'a ') + lowerFormat(label);
+const dayText = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const joinNames = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+
+const eras = deriveEras(months).map((e, i, all) => {
+  const n = e.items.length;
+  const [, format, formatName] = FORMATS.find((f) => n <= f[0]);
+  const artists = [...new Set(e.items.map((m) => m.who))];
+  let kind = e.kind;
+  if (kind === 'various' && artists.length === 2) kind = 'split';
+  const first = e.items[0].month;
+  const last = e.items[n - 1].month;
+  const lead = e.leader ? e.items.filter((m) => m.who === e.leader) : [];
+  const leadListens = lead.reduce((s, m) => s + m.listens, 0);
+  const guests = [];
+  if (e.leader) for (const m of e.items) if (m.who !== e.leader) {
+    let g = guests.find((x) => x.name === m.leader);
+    if (!g) guests.push((g = { name: m.leader, months: [] }));
+    g.months.push(m.month);
+  }
+  const color = kind === 'various' ? 'neutral' : kind === 'split' ? 'peach' : COLOR_OF[e.leader] || 'purple';
+  return {
+    i, cat: String(i + 1).padStart(2, '0'), kind, format, formatName,
+    formatLabel: kind === 'various' ? `Compilation ${formatName}` : kind === 'split' ? `Split ${formatName}` : formatName,
+    leader: e.leader, artists, items: e.items, n, first, last,
+    name: kind === 'various' ? 'Various artists' : kind === 'split' ? artists.join(' / ') : e.leader,
+    listens: e.items.reduce((s, m) => s + m.listens, 0),
+    hours: e.items.reduce((s, m) => s + m.hours, 0),
+    led: lead.length,
+    avgShare: lead.length ? lead.reduce((s, m) => s + m.listens * m.share, 0) / leadListens : null,
+    leaderPlays: lead.reduce((s, m) => s + (m.listens * m.share) / 100, 0),
+    peak: lead.length ? lead.reduce((a, b) => (b.share > a.share ? b : a)) : null,
+    guests, color,
+    now: i === all.length - 1,
+    years: first.slice(0, 4) === last.slice(0, 4) ? first.slice(0, 4) : `${first.slice(0, 4)}–${last.slice(0, 4)}`,
+    spineYears: first.slice(0, 4) === last.slice(0, 4) ? first.slice(0, 4) : `${first.slice(0, 4)}–${last.slice(2, 4)}`,
+  };
+});
+const maxListens = Math.max(...months.map((m) => m.listens));
+const reduceMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+const reduce = () => reduceMQ.matches;
+
+/* ---------- Saved names (a record named here becomes a life chapter) ---------- */
+let names = {};
+try { names = JSON.parse(localStorage.getItem('discography-names') || '{}') || {}; } catch (_) { names = {}; }
+const saveNames = () => { try { localStorage.setItem('discography-names', JSON.stringify(names)); } catch (_) {} };
+const titleOf = (era) => names[era.first]?.title || '';
+
+/* ---------- DOM helpers ---------- */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SVGNS = 'http://www.w3.org/2000/svg';
+const initials = (name) => {
+  if (/[぀-ヿ一-鿿]/.test(name)) return name.slice(0, 1);
+  return name.split(/\s+/).filter((w) => /^[A-Za-zÀ-ÿ]/.test(w)).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
+};
+
+/* ---------- Lede ---------- */
+$('lede').innerHTML = `<strong>${eras.length} records</strong> pressed from ${months.length} months of listening, ${longMonth(months[0].month)} to ${longMonth(months[months.length - 1].month)}. Each one is a stretch of months the same artist led. Pull a record off the shelf to play it: every groove is a month.`;
+
+/* ---------- Shelf ---------- */
+const shelf = $('shelf');
+function spineLabel(era) {
+  const t = titleOf(era);
+  return `${t ? t + ', ' : ''}${era.name}, ${lowerFormat(era.formatLabel)}, ${span(era.first, era.last)}${era.now ? ', now pressing' : ''}`;
+}
+shelf.innerHTML = eras.map((era) => {
+  const cls = era.now ? 'is-test' : era.kind === 'split' ? 'c-split' : `c-${era.color}`;
+  return `<li>
+    <button type="button" class="spine ${cls}" data-i="${era.i}" data-format="${era.format}" aria-pressed="false" aria-label="${esc(spineLabel(era))}" tabindex="-1">
+      <span class="spine-cat" aria-hidden="true">${era.cat}</span>
+      <span class="spine-name" aria-hidden="true">${era.kind === 'split' ? era.artists.map((a, k) => `<span class="ln">${esc(a)}${k < era.artists.length - 1 ? ' /' : ''}</span>`).join(' ') : esc(era.name)}</span>
+      <span class="spine-years" aria-hidden="true">${era.spineYears}</span>
+    </button>
+    ${era.now ? '<span class="now-tag" aria-hidden="true"><span class="now-dot"></span>Now pressing</span>' : ''}
+  </li>`;
+}).join('');
+const spines = [...shelf.querySelectorAll('.spine')];
+shelf.addEventListener('click', (ev) => {
+  const b = ev.target.closest('.spine');
+  if (b) select(Number(b.dataset.i), { from: b });
+});
+shelf.addEventListener('keydown', (ev) => {
+  const idx = spines.indexOf(document.activeElement);
+  if (idx < 0) return;
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+  let next = null;
+  if (step) next = Math.max(0, Math.min(spines.length - 1, idx + step));
+  if (ev.key === 'Home') next = 0;
+  if (ev.key === 'End') next = spines.length - 1;
+  if (next === null) return;
+  ev.preventDefault();
+  spines.forEach((s, k) => (s.tabIndex = k === next ? 0 : -1));
+  spines[next].focus();
+});
+
+/* ---------- Covers ---------- */
+function eqBars(era) {
+  return `<div class="cover-eq">${era.items.map((m) => {
+    const h = (m.listens / maxListens) * 100;
+    return `<span style="height:${h.toFixed(1)}%"><i style="height:${(100 - m.share).toFixed(1)}%"></i></span>`;
+  }).join('')}</div>`;
+}
+function imgOrInitials(name, cls = '') {
+  const src = DATA.images[name];
+  const gen = `<div class="cover-gen ${cls}">${esc(initials(name))}</div>`;
+  return src ? `<img src="${src}" alt="" data-fallback="${esc(initials(name))}" loading="eager" referrerpolicy="no-referrer">` : gen;
+}
+function coverHTML(era) {
+  const title = titleOf(era);
+  const nameLen = (title || era.name).length;
+  const cjk = /[぀-ヿ一-鿿]/.test(title || era.name);
+  const fs = cjk ? 14 : nameLen > 22 ? 7.5 : nameLen > 14 ? 9.5 : 12.5;
+  const band = `<div class="cover-band"><span class="cover-name" style="--fs:${fs}cqi">${esc(title || era.name)}</span><span class="cover-meta"><span>${era.years}</span><span>MS ${era.cat}</span></span></div>`;
+  if (era.now) {
+    return `<div class="cover test c-accent"><div class="test-hole">${imgOrInitials(era.leader)}</div><span class="stamp">Now pressing</span>${band}</div>`;
+  }
+  if (era.kind === 'various') {
+    return `<div class="cover various"><div class="cover-list">${era.artists.map((a) => `<span>${esc(a)}</span>`).join('')}</div>${eqBars(era)}${band}</div>`;
+  }
+  if (era.kind === 'split') {
+    return `<div class="cover c-peach"><div class="cover-art"><div class="cover-split">${era.artists.map((a) => `<div>${imgOrInitials(a)}</div>`).join('')}</div></div>${eqBars(era)}${band}</div>`;
+  }
+  return `<div class="cover c-${era.color}"><div class="cover-art">${imgOrInitials(era.leader)}</div>${eqBars(era)}${band}</div>`;
+}
+function wireFallbacks(root) {
+  root.querySelectorAll('img[data-fallback]').forEach((img) => {
+    const fail = () => {
+      const d = document.createElement('div');
+      d.className = 'cover-gen';
+      d.textContent = img.dataset.fallback;
+      img.replaceWith(d);
+    };
+    if (img.complete && img.naturalWidth === 0) fail();
+    else img.addEventListener('error', fail, { once: true });
+  });
+}
+
+/* ---------- Disc ---------- */
+const G = { CX: 700, CY: 300, SX: 260, R_OUT: 240, BAND: 144, PX: 965, PY: 70, L: 330, REST: 86 };
+let grooveArcs = [];
+let grooveW = 12;
+let discScale = 1;
+function buildDisc(era) {
+  const g = $('grooves');
+  g.textContent = '';
+  grooveArcs = [];
+  discScale = era.format === 'single' ? 0.6 : 1;
+  grooveW = G.BAND / Math.max(era.n, 6);
+  for (let k = 0; k < era.n; k++) {
+    const m = era.items[k];
+    const r = G.R_OUT - (k + 0.5) * grooveW;
+    const base = document.createElementNS(SVGNS, 'circle');
+    base.setAttribute('r', r.toFixed(2));
+    base.setAttribute('class', 'groove-base');
+    base.setAttribute('stroke-width', (grooveW * 0.82).toFixed(2));
+    g.appendChild(base);
+    const arc = document.createElementNS(SVGNS, 'circle');
+    const C = 2 * Math.PI * r;
+    arc.setAttribute('r', r.toFixed(2));
+    const guest = era.leader && m.who !== era.leader;
+    arc.setAttribute('class', guest ? 'arc guest' : 'arc');
+    if (era.kind === 'split') arc.style.stroke = era.artists.indexOf(m.who) === 0 ? 'var(--peach)' : 'var(--purple)';
+    arc.setAttribute('stroke-width', Math.min(grooveW * 0.62, 12).toFixed(2));
+    arc.setAttribute('stroke-dasharray', `${((m.share / 100) * C).toFixed(2)} ${C.toFixed(2)}`);
+    arc.setAttribute('transform', `rotate(${(k * 137.5) % 360})`);
+    g.appendChild(arc);
+    grooveArcs.push(arc);
+  }
+  // A 7-inch single gets the wide 45 rpm centre hole, so its label carries no number.
+  $('labelText').textContent = era.format === 'single' ? '' : era.cat;
+  $('spindle').setAttribute('r', era.format === 'single' ? 30 : 7);
+  $('needleRing').setAttribute('stroke-width', Math.max(2, grooveW * 0.7 * discScale).toFixed(2));
+}
+function armAngle(r) {
+  const dx = G.CX - G.PX, dy = G.CY - G.PY;
+  const d = Math.hypot(dx, dy);
+  const phi = Math.atan2(dy, dx);
+  const c = (G.L * G.L + d * d - r * r) / (2 * G.L * d);
+  return ((phi - Math.acos(Math.max(-1, Math.min(1, c)))) * 180) / Math.PI;
+}
+(function texture() {
+  const tx = $('texture');
+  for (let r = 92; r <= 248; r += 4.5) {
+    const c = document.createElementNS(SVGNS, 'circle');
+    c.setAttribute('r', r);
+    tx.appendChild(c);
+  }
+})();
+const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3));
+const easeIO = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/* ---------- Liner notes ---------- */
+let current = eras.length - 1;
+let side = 0;
+function sidesOf(era) {
+  const years = [...new Set(era.items.map((m) => m.month.slice(0, 4)))];
+  return years.map((y, k) => ({ letter: String.fromCharCode(65 + k), year: y, items: era.items.map((m, idx) => ({ m, idx })).filter((x) => x.m.month.startsWith(y)) }));
+}
+function trackRows(era, s) {
+  return s.items.map(({ m, idx }, k) => {
+    const guest = era.leader && m.who !== era.leader;
+    const who = !era.leader ? `<small>${esc(m.leader)}</small>` : guest ? `<small>feat. ${esc(m.leader)}</small>` : m.leader !== m.who ? `<small>as ${esc(m.leader)}</small>` : '';
+    return `<tr data-idx="${idx}">
+      <td class="num"><span class="n">${k + 1}</span></td>
+      <td class="when"><b>${MONTH[ym(m.month)[1]]}</b>${who}</td>
+      <td><span class="share"><span class="share-bar${guest ? ' guest' : ''}" style="--s:${m.share}" aria-hidden="true"><i></i></span>${m.share}%</span></td>
+      <td class="r plays">${fmt(m.listens)}</td>
+      <td class="r">${hm(m.hours)}</td>
+    </tr>`;
+  }).join('');
+}
+function renderSide(era) {
+  const sides = sidesOf(era);
+  const s = sides[side];
+  $('sideTable').innerHTML = `<caption class="sr-only">Side ${s.letter}, ${s.year}</caption>
+    <thead><tr><th class="num" scope="col">No.</th><th scope="col">Month</th><th scope="col">Leader’s share</th><th class="r plays" scope="col">Listens</th><th class="r" scope="col">Time, h:mm<span class="sr-only">, hours and minutes</span></th></tr></thead>
+    <tbody>${trackRows(era, s)}</tbody>`;
+  document.querySelectorAll('.side-btn').forEach((b, k) => b.setAttribute('aria-pressed', String(k === side)));
+}
+function compareHTML(era) {
+  if (era.i === 0) return '';
+  const prev = eras[era.i - 1];
+  const per = (e, v) => fmt(v / e.n);
+  const row = (label, a, b) => `<tr><th scope="row">${label}</th><td>${a}</td><td>${b}</td></tr>`;
+  const share = (e) => (e.avgShare == null ? 'Shared' : e.avgShare.toFixed(1) + '%');
+  return `<details class="compare"><summary>Compare with the record before</summary>
+    <table><thead><tr><th scope="col"><span class="sr-only">Measure</span></th><th scope="col">MS ${prev.cat}, ${esc(prev.name)}</th><th scope="col">MS ${era.cat}, this record</th></tr></thead>
+    <tbody>
+      ${row('Months', prev.n, era.n)}
+      ${row('Listens per month', per(prev, prev.listens), per(era, era.listens))}
+      ${row('Hours per month', per(prev, prev.hours), per(era, era.hours))}
+      ${row('Leader’s share, months led', share(prev), share(era))}
+    </tbody></table></details>`;
+}
+function renderLiner() {
+  const era = eras[current];
+  const title = titleOf(era);
+  const sides = sidesOf(era);
+  const liner = $('liner');
+  liner.className = `liner c-${era.color}`;
+  let facts = `
+    <div><dt>Listens in this era</dt><dd>${fmt(era.listens)}<small>all artists, ${fmt(era.listens / era.n)} a month</small></dd></div>
+    <div><dt>Hours</dt><dd>${fmt(era.hours)}<small>${fmt(era.hours / era.n)} a month</small></dd></div>`;
+  if (era.leader) {
+    facts += `
+    <div><dt>Months led</dt><dd>${era.led} of ${era.n}<small>about ${about(era.leaderPlays)} of ${esc(era.leader)}’s plays in those months</small></dd></div>
+    <div><dt>Share in months led</dt><dd>${era.avgShare.toFixed(1)}%<small>peak ${era.peak.share}% in ${longMonth(era.peak.month)}</small></dd></div>`;
+  } else {
+    facts += `
+    <div><dt>Leaders</dt><dd>${era.artists.length} artists<small>none led more than two months in a row</small></dd></div>
+    <div><dt>Catalogue</dt><dd>MS ${era.cat}<small>${esc(era.formatLabel)}</small></dd></div>`;
+  }
+  const feat = era.guests.length
+    ? `<p class="feat"><b>Featuring</b> ${joinNames(era.guests.map((g) => `${esc(g.name)} (${listMonths(g.months)})`))}</p>`
+    : '';
+  const form = names[era.first] || {};
+  liner.innerHTML = `
+    <header>
+      <h3 id="liner-title">${esc(title || era.name)}</h3>
+      ${title ? `<p class="liner-by">${esc(era.name)}</p>` : ''}
+      <p class="liner-sub">${esc(withArticle(era.formatLabel).replace(/^a/, 'A'))} of ${era.n} ${era.n === 1 ? 'month' : 'months'}, ${span(era.first, era.last)}. Catalogue MS ${era.cat}.</p>
+      ${era.now ? `<p class="liner-open">Still pressing. The archive runs to ${dayText(DATA.totals.last)}, and this record stays open until another artist leads long enough to start the next one.</p>` : ''}
+    </header>
+    <dl class="facts">${facts}</dl>
+    ${feat}
+    ${sides.length > 1 ? `<div class="sides" role="group" aria-label="Sides of the record">${sides.map((s, k) => `<button type="button" class="side-btn" data-side="${k}" aria-pressed="${k === side}">Side ${s.letter}, ${s.year}</button>`).join('')}</div>` : '<div class="sides"></div>'}
+    <table class="tracks" id="sideTable"></table>
+    <div class="liner-actions">
+      <button type="button" class="btn" id="nameBtn" aria-expanded="false">${title ? 'Edit chapter' : 'Name this record'}</button>
+      ${title ? '<button type="button" class="btn" id="unnameBtn">Delete chapter</button>' : ''}
+    </div>
+    <form class="name-form" id="nameForm" hidden>
+      <label>Chapter name<input name="title" maxlength="100" value="${esc(form.title || '')}" placeholder="A new city, a new soundtrack"></label>
+      <div class="dates">
+        <label>From<input type="date" name="from" value="${form.from || era.first + '-01'}"></label>
+        <label>Through<input type="date" name="to" value="${form.to || lastDay(era.last)}"></label>
+      </div>
+      <label>Private note<textarea name="note" rows="3" maxlength="2000">${esc(form.note || '')}</textarea></label>
+      <div class="row"><button class="btn btn-primary" type="submit">Save chapter</button><button class="btn" type="button" id="cancelName">Cancel</button></div>
+    </form>
+    <p class="saved" id="savedMsg" role="status">${title ? `Saved as a life chapter, ${dayText(form.from)} to ${dayText(form.to)}.` : ''}</p>
+    ${compareHTML(era)}
+  `;
+  renderSide(era);
+  liner.querySelectorAll('.side-btn').forEach((b) => b.addEventListener('click', () => { side = Number(b.dataset.side); renderSide(era); markPlaying(lastIdx); }));
+  const formEl = $('nameForm');
+  $('nameBtn').addEventListener('click', () => {
+    formEl.hidden = !formEl.hidden;
+    $('nameBtn').setAttribute('aria-expanded', String(!formEl.hidden));
+    if (!formEl.hidden) formEl.elements.namedItem('title').focus();
+  });
+  $('cancelName').addEventListener('click', () => { formEl.hidden = true; $('nameBtn').setAttribute('aria-expanded', 'false'); $('nameBtn').focus(); });
+  formEl.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const f = (k) => formEl.elements.namedItem(k).value;
+    const t = f('title').trim();
+    if (!t || !f('from') || !f('to') || f('from') > f('to')) {
+      $('savedMsg').textContent = 'Add a chapter name and a start date on or before the end date.';
+      return;
+    }
+    names[era.first] = { title: t, note: f('note'), from: f('from'), to: f('to') };
+    saveNames();
+    refreshNames(era);
+    $('nameBtn').focus();
+  });
+  const un = $('unnameBtn');
+  if (un) un.addEventListener('click', () => { delete names[era.first]; saveNames(); refreshNames(era); $('nameBtn').focus(); $('savedMsg').textContent = 'Chapter deleted.'; });
+}
+function refreshNames(era) {
+  renderLiner();
+  setSleeve(era);
+  spines[era.i].setAttribute('aria-label', spineLabel(era));
+}
+
+/* ---------- Readout ---------- */
+let lastIdx = -1;
+function readMonth(era, idx) {
+  const m = era.items[idx];
+  const sides = sidesOf(era);
+  const sIdx = sides.findIndex((s) => s.items.some((x) => x.idx === idx));
+  const k = sides[sIdx].items.findIndex((x) => x.idx === idx);
+  $('roBig').textContent = longMonth(m.month);
+  const guest = era.leader && m.who !== era.leader;
+  $('roLine').innerHTML = `<b>${esc(m.leader)}</b> led with ${m.share}% of ${fmt(m.listens)} listens${guest ? ', as a feature' : ''}`;
+  $('roTrack').textContent = `Side ${sides[sIdx].letter}, track ${k + 1}. Month ${idx + 1} of ${era.n}.`;
+  return sIdx;
+}
+function readSummary(era) {
+  $('roBig').textContent = `${era.n} ${era.n === 1 ? 'month' : 'months'}`;
+  $('roLine').innerHTML = `<b>${fmt(era.listens)}</b> listens and <b>${fmt(era.hours)}</b> hours, ${span(era.first, era.last)}`;
+  $('roTrack').textContent = era.leader ? `${era.leader} led ${era.led} of them.` : `${era.artists.length} artists took turns at the top.`;
+}
+function markPlaying(idx) {
+  document.querySelectorAll('#sideTable tr.playing').forEach((tr) => {
+    tr.classList.remove('playing');
+    const n = tr.querySelector('.num');
+    n.innerHTML = `<span class="n">${tr.dataset.k}</span>`;
+  });
+  if (idx < 0) return;
+  const tr = document.querySelector(`#sideTable tr[data-idx="${idx}"]`);
+  if (!tr) return;
+  tr.classList.add('playing');
+  const n = tr.querySelector('.num');
+  tr.dataset.k = n.textContent;
+  n.innerHTML = `<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="sr-only">Playing, track ${tr.dataset.k}</span>`;
+}
+
+/* ---------- Sleeve ---------- */
+const sleeve = $('sleeve');
+function setSleeve(era) {
+  sleeve.innerHTML = coverHTML(era);
+  wireFallbacks(sleeve);
+}
+function flyIn(from) {
+  if (!from || reduce() || !sleeve.animate) return;
+  const a = from.getBoundingClientRect();
+  const b = sleeve.getBoundingClientRect();
+  if (!b.width || !a.width) return;
+  const dx = a.left - b.left, dy = a.top - b.top;
+  sleeve.animate([
+    { transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${a.width / b.width}, ${a.height / b.height})`, opacity: 0.85 },
+    { transformOrigin: '0 0', transform: `translate(${dx * 0.3}px, ${dy * 0.3}px) perspective(900px) rotateY(-32deg) scale(0.82)`, opacity: 1, offset: 0.55 },
+    { transformOrigin: '0 0', transform: 'none', opacity: 1 },
+  ], { duration: 820, easing: 'cubic-bezier(0.22, 0.8, 0.2, 1)' });
+}
+
+/* ---------- Playback ---------- */
+const discMove = $('discMove'), discSpin = $('discSpin'), arm = $('arm'), needleRing = $('needleRing');
+const stage = $('stage');
+let raf = 0, t0 = 0, angle = 0, lastNow = 0, playing = false;
+const T = { SLIDE: 700, SLIDE_DUR: 820, ARM: 1480, ARM_DUR: 640, TRACK: 2180, BACK: 700, SPIN_DOWN: 1700 };
+function trackDur(era) { return Math.max(2600, Math.min(9000, era.n * 260)); }
+function setArm(deg) { arm.setAttribute('transform', `translate(${G.PX} ${G.PY}) rotate(${deg.toFixed(2)})`); }
+function setDisc(x, a) {
+  discMove.setAttribute('transform', `translate(${x.toFixed(2)} ${G.CY}) scale(${discScale})`);
+  discSpin.setAttribute('transform', `rotate(${(a % 360).toFixed(2)})`);
+}
+function lightUpTo(idx) { grooveArcs.forEach((arc, k) => arc.classList.toggle('lit', k <= idx)); }
+function setPlayBtn(isPlaying) {
+  const b = $('playBtn');
+  b.querySelector('span').textContent = isPlaying ? 'Lift the needle' : 'Play again';
+  b.querySelector('svg').innerHTML = isPlaying ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M7 4.5v15l13-7.5z"/>';
+}
+function restState(era) {
+  cancelAnimationFrame(raf);
+  playing = false;
+  setDisc(G.CX, 0);
+  setArm(G.REST);
+  needleRing.style.opacity = 0;
+  lightUpTo(era.n - 1);
+  readSummary(era);
+  markPlaying(-1);
+  lastIdx = -1;
+  setPlayBtn(false);
+  $('playBtn').hidden = reduce();
+}
+function play(era, from) {
+  if (reduce()) { restState(era); return; }
+  cancelAnimationFrame(raf);
+  playing = true;
+  setPlayBtn(true);
+  $('playBtn').hidden = false;
+  lightUpTo(-1);
+  lastIdx = -1;
+  if (side !== 0) { side = 0; renderSide(era); }
+  markPlaying(-1);
+  readSummary(era);
+  flyIn(from);
+  t0 = performance.now();
+  lastNow = t0;
+  angle = 0;
+  const rpm = era.format === 'single' ? 45 : 100 / 3;
+  const degPerMs = (rpm * 360) / 60000;
+  const dur = trackDur(era);
+  const rEnd = G.R_OUT - era.n * grooveW;
+  const end = T.TRACK + dur;
+  const aOut = armAngle(G.R_OUT * discScale), aIn = armAngle((rEnd + grooveW * 0.5) * discScale);
+  const frame = (now) => {
+    const t = now - t0;
+    const dt = Math.min(64, now - lastNow);
+    lastNow = now;
+    const x = G.SX + (G.CX - G.SX) * ease((t - T.SLIDE) / T.SLIDE_DUR);
+    let speed = ease((t - T.SLIDE) / 900);
+    if (t > end) speed = 1 - ease((t - end) / T.SPIN_DOWN);
+    angle += degPerMs * speed * dt;
+    setDisc(x, angle);
+    let armDeg = G.REST;
+    if (t < T.ARM) armDeg = G.REST;
+    else if (t < T.TRACK) armDeg = G.REST + (aOut - G.REST) * easeIO((t - T.ARM) / T.ARM_DUR);
+    else if (t <= end) {
+      const p = (t - T.TRACK) / dur;
+      const r = G.R_OUT - p * (G.R_OUT - (rEnd + grooveW * 0.5));
+      armDeg = armAngle(r * discScale);
+      needleRing.setAttribute('r', (r * discScale).toFixed(2));
+      needleRing.style.opacity = 0.9;
+      const idx = Math.min(era.n - 1, Math.floor(p * era.n));
+      if (idx !== lastIdx) {
+        lastIdx = idx;
+        lightUpTo(idx);
+        const sIdx = readMonth(era, idx);
+        if (sIdx !== side) { side = sIdx; renderSide(era); }
+        markPlaying(idx);
+      }
+    } else {
+      armDeg = aIn + (G.REST - aIn) * easeIO((t - end) / T.BACK);
+      if (lastIdx !== -2) {
+        lastIdx = -2;
+        needleRing.style.opacity = 0;
+        lightUpTo(era.n - 1);
+        readSummary(era);
+        markPlaying(-1);
+        setPlayBtn(false);
+        playing = false;
+      }
+    }
+    setArm(armDeg);
+    if (t < end + Math.max(T.BACK, T.SPIN_DOWN)) raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+}
+function liftNeedle() {
+  const era = eras[current];
+  const dur = trackDur(era);
+  t0 = performance.now() - (T.TRACK + dur + 1);
+}
+$('playBtn').addEventListener('click', () => {
+  if (playing) liftNeedle();
+  else play(eras[current], null);
+});
+
+/* ---------- Selection ---------- */
+function select(i, { from = null, scroll = true } = {}) {
+  current = i;
+  const era = eras[i];
+  spines.forEach((s, k) => { s.setAttribute('aria-pressed', String(k === i)); s.tabIndex = k === i ? 0 : -1; });
+  stage.className = `stage c-${era.color}`;
+  $('deck').className = `deck c-${era.color}`;
+  buildDisc(era);
+  setSleeve(era);
+  side = 0;
+  renderLiner();
+  $('status').textContent = `On the deck: ${spineLabel(era)}.`;
+  const go = () => play(era, from);
+  if (!scroll) return go();
+  const r = stage.getBoundingClientRect();
+  const visible = r.top >= 0 && r.bottom <= window.innerHeight;
+  if (visible) return go();
+  stage.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' });
+  setTimeout(go, reduce() ? 0 : 520);
+}
+
+/* ---------- Theme ---------- */
+$('theme').addEventListener('click', () => {
+  const light = document.documentElement.dataset.theme !== 'light';
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  $('theme').setAttribute('aria-pressed', String(light));
+  $('theme').querySelector('span').textContent = light ? 'Dark theme' : 'Light theme';
+});
+
+/* ---------- Start: render the finished state, then play the newest record once the deck is in view ---------- */
+(function start() {
+  const era = eras[current];
+  spines.forEach((s, k) => { s.setAttribute('aria-pressed', String(k === current)); s.tabIndex = k === current ? 0 : -1; });
+  stage.className = `stage c-${era.color}`;
+  $('deck').className = `deck c-${era.color}`;
+  buildDisc(era);
+  setSleeve(era);
+  renderLiner();
+  restState(era);
+  if (reduce()) return;
+  const kick = () => play(eras[current], spines[current]);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { io.disconnect(); setTimeout(kick, 250); }
+    }, { threshold: 0.05 });
+    io.observe(stage);
+  } else kick();
+})();
+</script>
+</body>
+</html>

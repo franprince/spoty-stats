@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Now Playing deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=Inter:wght@400..700&display=swap" rel="stylesheet">
+<style>
+@property --amb { syntax: '<color>'; inherits: true; initial-value: #5fd6a2; }
+
+:root {
+  color-scheme: dark;
+  --bg: #0c0b0d;
+  --surface: #1b181d;
+  --surface-soft: #252128;
+  --text: #f5f3ee;
+  --muted: #a8a4ab;
+  --line: #36323a;
+  --accent: #ff6a4d;
+  --on-accent: #1a0d0a;
+  --identity-1: #f6c82e; --identity-2: #b79bff; --identity-3: #ff6a4d; --identity-4: #6aa9ff;
+  --identity-5: #ff9838; --identity-6: #ff8fc2; --identity-7: #5fd6a2; --identity-8: #d9e04a;
+  --gold: #efc75e;
+  --gold-deep: #9b7418;
+  --amb-art: .5;
+  --amb-wash: 34%;
+  --glow: 1;
+  --font-display: 'Bricolage Grotesque', 'Hiragino Sans', 'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP', 'Inter', system-ui, sans-serif;
+  --font-body: 'Inter', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP', system-ui, sans-serif;
+  font-synthesis: weight;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f3ee;
+  --surface: #fbfaf6;
+  --surface-soft: #ebe7de;
+  --text: #17151a;
+  --muted: #5d5962;
+  --line: #d3cec3;
+  --accent: #b3371c;
+  --on-accent: #fffdf9;
+  --identity-1: #7d6200; --identity-2: #6b4fc4; --identity-3: #c2401f; --identity-4: #2a62b8;
+  --identity-5: #a34f00; --identity-6: #b03478; --identity-7: #1b7a54; --identity-8: #687312;
+  --gold: #8a6510;
+  --gold-deep: #5c430a;
+  --amb-art: .2;
+  --amb-wash: 16%;
+  --glow: 0;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+img { display: block; }
+.sr {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.skip { position: absolute; left: 16px; top: -60px; z-index: 10; padding: 10px 14px; background: var(--text); color: var(--bg); }
+.skip:focus { top: 12px; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+
+/* ---------- App bar (kept plain: the shell is another proposal) ---------- */
+.bar {
+  display: flex; align-items: center; gap: 24px;
+  max-width: 1232px; margin: 0 auto; padding: 18px 16px;
+}
+.brand { font-family: var(--font-display); font-weight: 800; font-size: 20px; letter-spacing: -0.03em; white-space: nowrap; }
+.bar nav { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.bar nav ul { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.bar nav a {
+  display: block; padding: 8px 12px; border-radius: 999px;
+  color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap;
+}
+.bar nav a[aria-current='page'] { color: var(--text); background: var(--surface-soft); }
+.bar nav a:hover { color: var(--text); }
+.bar-end { display: flex; align-items: center; gap: 8px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 999px; background: transparent;
+  font-size: 14px; white-space: nowrap; cursor: pointer;
+}
+.pill:hover { border-color: var(--muted); }
+.pill svg { width: 16px; height: 16px; }
+
+main { max-width: 1232px; margin: 0 auto; padding: 8px 16px 64px; display: flex; flex-direction: column; gap: 56px; }
+
+/* ---------- The deck ---------- */
+.deck {
+  --amb: var(--identity-7);
+  position: relative; isolation: isolate; overflow: hidden;
+  border-radius: 28px;
+  background: var(--surface);
+  padding: 32px 32px 28px;
+  transition: --amb 900ms ease;
+}
+.deck::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background:
+    radial-gradient(55% 75% at 16% 26%, color-mix(in srgb, var(--amb) var(--amb-wash), transparent), transparent 72%),
+    radial-gradient(45% 55% at 96% 108%, color-mix(in srgb, var(--amb) calc(var(--amb-wash) * .6), transparent), transparent 70%);
+  transition: opacity 600ms ease;
+}
+.deck.landed::before { animation: bloom 1400ms ease-out; }
+@keyframes bloom { 0% { opacity: 1; } 18% { opacity: 1; filter: brightness(1.9) saturate(1.3); } 100% { opacity: 1; } }
+.amb { position: absolute; inset: 0; z-index: -2; pointer-events: none; overflow: hidden; }
+.amb img {
+  position: absolute; left: -8%; top: -18%; width: 62%; aspect-ratio: 1; object-fit: cover;
+  filter: blur(80px) saturate(1.5); opacity: var(--amb-art);
+  transition: opacity 600ms ease;
+}
+.amb img.gone { opacity: 0; }
+
+.deck-top {
+  display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 40px; align-items: end;
+}
+.art {
+  position: relative; aspect-ratio: 1; width: 100%;
+  background: var(--surface-soft);
+  box-shadow: 0 40px 80px -36px color-mix(in srgb, var(--amb) calc(var(--glow) * 70%), transparent), 0 18px 40px -24px rgb(0 0 0 / 50%);
+}
+.art-layer { position: absolute; inset: 0; overflow: hidden; background: var(--c); }
+.art-layer.in { animation: drop 420ms cubic-bezier(.2, 1.1, .3, 1.05) both; }
+.art-layer.out { animation: lift 300ms ease-in both; }
+@keyframes drop { from { opacity: 0; transform: translateY(-18px) scale(1.035); } to { opacity: 1; transform: none; } }
+@keyframes lift { to { opacity: 0; transform: translateY(14px) scale(.98); } }
+.art img, .q-art img, .tr-art img, .sl-cover img, .label img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.initials {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: var(--c, var(--surface-soft));
+  color: color-mix(in srgb, var(--c, var(--muted)) 55%, #000);
+  font-family: var(--font-display); font-weight: 800; letter-spacing: -0.06em; line-height: 1;
+  container-type: inline-size;
+}
+.initials span { font-size: 42cqi; }
+:root[data-theme='light'] .initials { color: color-mix(in srgb, var(--c, var(--muted)) 30%, #fff); }
+
+.meta { min-width: 0; display: flex; flex-direction: column; gap: 18px; padding-bottom: 4px; }
+.meta-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.kicker { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); }
+.kicker strong { color: var(--text); font-weight: 600; }
+.eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 18px; height: 16px; }
+.eq i { flex: 1; height: 100%; background: var(--amb); border-radius: 1px; transform-origin: bottom; animation: eq 900ms ease-in-out infinite alternate; }
+.eq i:nth-child(2) { animation-duration: 640ms; animation-delay: -300ms; }
+.eq i:nth-child(3) { animation-duration: 1100ms; animation-delay: -500ms; }
+.eq i:nth-child(4) { animation-duration: 760ms; animation-delay: -120ms; }
+@keyframes eq { from { transform: scaleY(.22); } to { transform: scaleY(1); } }
+
+.name {
+  margin: 0; font-family: var(--font-display); font-weight: 800;
+  font-size: clamp(44px, 6.6vw, 100px); line-height: .92; letter-spacing: -0.045em;
+  overflow-wrap: anywhere; font-variation-settings: 'opsz' 96;
+}
+.name.cjk { letter-spacing: 0; line-height: 1.02; }
+.name.long { font-size: clamp(38px, 4.8vw, 72px); }
+.sub { margin: -6px 0 0; max-width: 46ch; color: var(--muted); font-size: 16px; }
+.sub b { color: var(--text); font-weight: 600; }
+
+.figs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 40px; margin: 0; }
+.fig { display: flex; flex-direction: column-reverse; min-width: 0; }
+.fig dt { margin-top: 6px; color: var(--muted); font-size: 13px; max-width: 18ch; line-height: 1.35; }
+.fig dd { margin: 0; font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+.fig-share dd { font-size: clamp(56px, 6vw, 88px); font-weight: 350; letter-spacing: -0.04em; line-height: 1; }
+.fig-small dd { font-size: 30px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.1; }
+
+/* Odometer: digit columns roll; real text sits beside it for screen readers. */
+.odo { display: inline-flex; align-items: flex-start; --row: 1.08em; height: var(--row); line-height: var(--row); overflow: hidden; }
+.odo .col { display: inline-block; height: var(--row); overflow: hidden; }
+.odo .stack { display: flex; flex-direction: column; transform: translateY(calc(var(--d, 0) * var(--row) * -1)); transition: transform 1200ms cubic-bezier(.18, 1.28, .32, 1); transition-delay: var(--delay, 0ms); }
+.odo .stack b { display: block; height: var(--row); font-weight: inherit; text-align: center; }
+.odo .lead { opacity: .22; }
+.odo.fast .stack { transition: transform 90ms linear; transition-delay: 0ms; }
+.odo.instant .stack { transition: none !important; }
+.odo .glyph { display: inline-block; }
+
+.transport { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.tbtn {
+  display: inline-grid; place-items: center; width: 48px; height: 48px; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: transparent; cursor: pointer;
+}
+.tbtn:hover:not(:disabled) { border-color: var(--text); }
+.tbtn:disabled { opacity: .35; cursor: default; }
+.tbtn svg { width: 20px; height: 20px; }
+.play {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 24px 0 8px;
+  border: 0; border-radius: 999px; background: var(--amb); color: #111;
+  font-weight: 650; font-size: 15px; cursor: pointer;
+  transition: transform 160ms ease;
+}
+:root[data-theme='light'] .play { color: #fff; }
+.play:active { transform: scale(.97); }
+.play .disc-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(0 0 0 / 18%); }
+:root[data-theme='light'] .play .disc-ico { background: rgb(255 255 255 / 20%); }
+.play svg { width: 20px; height: 20px; }
+.back { display: none; }
+.deck[data-mode='month'] .back, .deck[data-mode='artist'] .back { display: inline-flex; }
+.still-btn { margin-left: auto; }
+
+/* ---------- The scrubber: every month since 2015 as a waveform ---------- */
+.scrub { margin-top: 36px; position: relative; }
+.wave-wrap { position: relative; padding-top: 52px; }
+.wave {
+  position: relative; display: grid; grid-template-columns: repeat(138, minmax(0, 1fr)); grid-template-rows: 100%; height: 128px;
+  touch-action: pan-y; cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.slot {
+  min-width: 0; height: 100%; padding: 0 1px; margin: 0;
+  display: flex; align-items: center; border: 0; background: transparent; cursor: pointer;
+}
+.slot .b {
+  display: block; width: 100%; height: var(--h); border-radius: 2px;
+  background: var(--c);
+  transform: scaleY(.04); opacity: .35;
+  transition: transform 520ms cubic-bezier(.25, 1.7, .45, 1), opacity 300ms ease, box-shadow 300ms ease, background-color 300ms;
+}
+.slot.lit .b { transform: scaleY(1); opacity: 1; box-shadow: 0 0 calc(var(--glow) * 10px) calc(var(--glow) * -1px) color-mix(in srgb, var(--c) 75%, transparent); }
+.slot.partial .b { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+.slot.lit.now .b { animation: breathe 2400ms ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 calc(var(--glow) * 18px + 2px) 1px color-mix(in srgb, var(--c) 85%, transparent), inset 0 0 0 1.5px var(--c); } }
+.wave.has-sel .slot.lit .b { opacity: .38; }
+.wave.has-sel .slot.lit.sel .b { opacity: 1; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+.slot:focus-visible { outline: none; }
+.slot:focus-visible .b { outline: 2px solid var(--text); outline-offset: 3px; }
+
+.playhead {
+  position: absolute; top: -10px; bottom: -10px; width: 2px; margin-left: -1px;
+  background: var(--text); pointer-events: none; left: 0;
+}
+.playhead::after {
+  content: ''; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; margin-left: -7px;
+  border-radius: 50%; background: var(--text); box-shadow: 0 0 0 4px var(--surface);
+}
+.playhead .ripple { position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; border: 2px solid var(--amb); opacity: 0; }
+.deck.landed .playhead .ripple { animation: ripple 1100ms ease-out; }
+@keyframes ripple { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(5); } }
+.hoverline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: 0; pointer-events: none; }
+.hoverline.on { opacity: .7; }
+
+.readout {
+  position: absolute; top: 0; left: 0; transform: translateX(-50%);
+  padding: 6px 10px; border-radius: 10px; background: var(--surface-soft);
+  font-size: 13px; line-height: 1.3; white-space: nowrap; pointer-events: none;
+  border: 1px solid var(--line);
+}
+.readout b { font-weight: 650; }
+.readout .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--c); margin: 0 5px 1px 6px; }
+
+/* The remaining distance to the next goal, drawn past the last listen. */
+.togo { position: absolute; top: 50%; height: 0; border-top: 2px dotted var(--muted); transform-origin: left; transform: scaleX(0); transition: transform 900ms cubic-bezier(.3, .9, .3, 1) 200ms; }
+.flag { position: absolute; top: -10px; bottom: -40px; width: 0; border-left: 2px dashed var(--gold); opacity: 0; transition: opacity 400ms ease 900ms; }
+.flag span { position: absolute; bottom: -2px; right: 6px; font-size: 13px; font-weight: 650; color: var(--gold); white-space: nowrap; }
+.scrub.done .togo { transform: scaleX(1); }
+.scrub.done .flag { opacity: 1; }
+
+.marks { position: relative; height: 52px; margin-top: 14px; }
+.reign { position: absolute; top: 0; height: 4px; border-radius: 2px; background: var(--c); }
+.reign-label { position: absolute; top: 10px; font-size: 13px; color: var(--text); white-space: nowrap; }
+.reign-label small { color: var(--muted); font-size: 13px; }
+.year { position: absolute; top: 32px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; transform: translateX(-1px); padding-left: 5px; border-left: 1px solid var(--line); line-height: 1.2; }
+
+.clock { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 18px; }
+.clock > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.clock .num { font-family: var(--font-display); font-size: clamp(30px, 3.4vw, 46px); font-weight: 400; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+.clock .lbl { font-size: 13px; color: var(--muted); max-width: 34ch; }
+.clock .togo-text { text-align: right; align-items: flex-end; }
+.clock .togo-text .num { color: var(--gold); opacity: 0; transform: translateY(8px); transition: opacity 500ms ease 700ms, transform 500ms ease 700ms; }
+.scrub.done .togo-text .num { opacity: 1; transform: none; }
+.wave-key { margin: 14px 0 0; font-size: 13px; color: var(--muted); max-width: 70ch; }
+
+/* ---------- Below the deck ---------- */
+.row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
+.sec-head h2 { margin: 0; font-family: var(--font-display); font-weight: 750; font-size: clamp(26px, 2.6vw, 34px); letter-spacing: -0.03em; line-height: 1.05; }
+.sec-head p { margin: 8px 0 0; color: var(--muted); font-size: 14px; max-width: 60ch; }
+.tile { border-radius: 22px; background: var(--surface-soft); padding: 24px; display: flex; flex-direction: column; gap: 18px; }
+
+.queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.q {
+  width: 100%; display: grid; grid-template-columns: 26px 52px minmax(0, 1fr); gap: 4px 14px; align-items: center;
+  padding: 8px 10px; border: 0; border-radius: 14px; background: transparent; text-align: left; cursor: pointer;
+}
+.q:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.q[aria-pressed='true'] { background: color-mix(in srgb, var(--c) 18%, transparent); }
+.q-n { font-family: var(--font-display); font-weight: 650; font-size: 18px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; }
+.q-art { position: relative; width: 52px; height: 52px; overflow: hidden; background: var(--c); }
+.q-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.q-name { font-weight: 650; font-size: 16px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-meta { font-size: 13px; color: var(--muted); }
+.chase { grid-column: 3; display: flex; flex-direction: column; gap: 5px; }
+.chase-bar { position: relative; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.chase-bar i { position: absolute; inset: 0 auto 0 0; width: var(--w); border-radius: 3px; background: var(--c); }
+.chase-bar::after { content: ''; position: absolute; right: 0; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .5; }
+.chase-text { font-size: 13px; color: var(--text); }
+.chase-text.close { color: var(--gold); font-weight: 600; }
+
+.songs { display: flex; flex-direction: column; gap: 18px; padding-top: 24px; }
+.tracks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.tr { display: grid; grid-template-columns: 26px 48px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.tr-n { font-family: var(--font-display); font-weight: 650; font-size: 18px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.tr-art { position: relative; width: 48px; height: 48px; overflow: hidden; background: var(--c); }
+.tr-text { min-width: 0; }
+.tr-name { display: block; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-artist { display: block; font-size: 13px; color: var(--muted); }
+.tr-figs { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 112px; }
+.tr-count { font-family: var(--font-display); font-weight: 650; font-size: 18px; font-variant-numeric: tabular-nums; line-height: 1; }
+.tr-next { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.tr-next.close { color: var(--gold); font-weight: 600; }
+.mini { width: 44px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 14%, transparent); position: relative; }
+.mini i { position: absolute; inset: 0 auto 0 0; width: var(--w); border-radius: 2px; background: currentColor; }
+
+/* ---------- Records: a shelf and a turntable ---------- */
+.records { display: flex; flex-direction: column; gap: 24px; }
+.records-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
+.table { border-radius: 22px; background: var(--surface-soft); padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.plinth { position: relative; width: 100%; max-width: 380px; aspect-ratio: 1; margin: 0 auto; }
+.ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 2.4; }
+.ring .track { stroke: color-mix(in srgb, var(--text) 14%, transparent); }
+.ring .fill { stroke: var(--gold); stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 1200ms cubic-bezier(.3, .9, .3, 1) 250ms; }
+.platter { position: absolute; inset: 6%; border-radius: 50%; background: color-mix(in srgb, var(--bg) 70%, #000); box-shadow: inset 0 0 0 1px var(--line); }
+.disc {
+  position: absolute; inset: 3%; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #b8892a 0 1px, #e7c062 1px 2.2px, #c99a35 2.2px 3.4px);
+  box-shadow: 0 14px 30px -10px rgb(0 0 0 / 55%), inset 0 0 0 2px #8a6514;
+  animation: spin 1.8s linear infinite;
+}
+.disc.drop { animation: settle 520ms cubic-bezier(.2, 1.2, .3, 1) both, spin 1.8s linear 520ms infinite; }
+@keyframes settle { from { transform: scale(1.08) translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.label { position: absolute; inset: 33%; border-radius: 50%; overflow: hidden; background: var(--c, #333); box-shadow: 0 0 0 3px #6f5110; }
+.label img { width: 100%; height: 100%; object-fit: cover; }
+.label .initials span { font-size: 34cqi; }
+.label::after { content: ''; position: absolute; left: 50%; top: 50%; width: 9%; height: 9%; transform: translate(-50%, -50%); border-radius: 50%; background: var(--surface-soft); }
+.sheen { position: absolute; inset: 9%; border-radius: 50%; pointer-events: none; background: conic-gradient(from 20deg, transparent 0 8%, rgb(255 255 255 / 30%) 13%, transparent 19% 50%, rgb(255 255 255 / 22%) 62%, transparent 68%); mix-blend-mode: soft-light; }
+.arm { position: absolute; right: 8%; top: 4%; width: 12px; height: 62%; transform-origin: 50% 6px; transform: rotate(-4deg); transition: transform 700ms cubic-bezier(.3, 1.2, .4, 1) 150ms; }
+.arm::before { content: ''; position: absolute; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.arm i { position: absolute; left: 4px; top: 6px; bottom: 10px; width: 4px; border-radius: 2px; background: var(--muted); }
+.arm b { position: absolute; left: -2px; bottom: 0; width: 16px; height: 18px; border-radius: 3px; background: var(--text); }
+.table.playing .arm { transform: rotate(22deg); }
+.table-text { display: flex; flex-direction: column; gap: 6px; }
+.cert { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 650; color: var(--gold); }
+.cert svg { width: 18px; height: 18px; }
+.table-text h3 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: clamp(26px, 2.8vw, 36px); letter-spacing: -0.03em; line-height: 1.05; overflow-wrap: anywhere; }
+.table-text p { margin: 0; color: var(--muted); font-size: 14px; }
+.table-text .tt-count { color: var(--text); font-size: 16px; }
+
+.shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 32px; }
+.sleeve { position: relative; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+.sl-box { position: relative; display: block; width: 86%; aspect-ratio: 1; }
+.sl-disc { position: absolute; inset: 4%; border-radius: 50%; background: repeating-radial-gradient(circle, #b8892a 0 1px, #e7c062 1px 2.2px, #c99a35 2.2px 3.4px); transform: translateX(16%); transition: transform 420ms cubic-bezier(.3, 1.2, .4, 1), opacity 300ms ease; }
+.sl-disc::after { content: ''; position: absolute; inset: 34%; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px #6f5110; }
+.sl-cover { position: absolute; inset: 0; overflow: hidden; background: var(--c); box-shadow: 0 10px 24px -14px rgb(0 0 0 / 60%); transition: transform 300ms ease; }
+.sleeve:hover .sl-disc { transform: translateX(24%); }
+.sleeve:hover .sl-cover { transform: translateY(-3px); }
+.sleeve[aria-pressed='true'] .sl-disc { transform: translateX(46%); opacity: 0; }
+.sleeve[aria-pressed='true'] .sl-cover { transform: translateY(-6px); box-shadow: 0 0 0 2px var(--gold), 0 16px 30px -14px rgb(0 0 0 / 60%); }
+.sl-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sl-name { font-weight: 650; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.sl-meta { font-size: 13px; color: var(--muted); }
+.sl-tier { font-size: 13px; color: var(--gold); font-weight: 600; }
+
+.foot { margin: 0; color: var(--muted); font-size: 13px; max-width: 80ch; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); padding: 12px 18px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 14px; opacity: 0; pointer-events: none; transition: opacity 200ms ease, transform 200ms ease; max-width: calc(100vw - 32px); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* Paused or reduced motion: everything rests in its final state. */
+:root.still .eq i, :root.still .disc, :root.still .slot.now .b { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .eq i, .disc, .slot.lit.now .b, .deck.landed::before, .deck.landed .playhead .ripple, .art-layer.in, .art-layer.out { animation: none !important; }
+  .eq i { transform: scaleY(.6); }
+  .eq i:nth-child(2) { transform: scaleY(1); }
+  .eq i:nth-child(3) { transform: scaleY(.4); }
+  *, *::before, *::after { transition-duration: 0ms !important; transition-delay: 0ms !important; }
+}
+
+/* ---------- Narrow screens: the deck becomes a phone's now-playing screen ---------- */
+@media (max-width: 860px) {
+  .deck-top { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .art { max-width: 520px; }
+  .row, .records-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .bar { flex-wrap: wrap; gap: 10px 16px; padding: 14px 16px; }
+  .bar nav { order: 3; flex-basis: 100%; }
+  .bar-end { margin-left: auto; }
+  .bar .sel { display: none; }
+  main { gap: 40px; padding-top: 4px; }
+  .deck { padding: 18px 16px 20px; border-radius: 22px; }
+  .figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+  .fig-share { grid-column: 1 / -1; }
+  .fig-small dd { font-size: 24px; }
+  .transport { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 10px 8px; }
+  .tbtn { width: 44px; height: 44px; }
+  .play { grid-column: 2 / 4; min-width: 0; padding-right: 16px; }
+  .pill.back, .still-btn { justify-content: center; margin-left: 0; }
+  .pill.back { grid-column: 1 / 3; }
+  .still-btn { grid-column: 3 / 5; }
+  .deck[data-mode='life'] .still-btn { grid-column: 1 / -1; }
+  .flag span { display: none; }
+  .wave { height: 84px; }
+  .slot { padding: 0 .5px; }
+  .slot .b { border-radius: 1px; }
+  .reign-label small, .year.odd { display: none; }
+  .tile { padding: 16px 12px; }
+  .q { padding: 10px 6px; gap: 4px 12px; grid-template-columns: 22px 48px minmax(0, 1fr); }
+  .q-art { width: 48px; height: 48px; }
+  .tr { grid-template-columns: 22px 44px minmax(0, 1fr); gap: 4px 12px; }
+  .tr-art { width: 44px; height: 44px; }
+  .tr-figs { grid-column: 3; flex-direction: row; justify-content: space-between; align-items: center; min-width: 0; }
+  .table { padding: 18px 16px; }
+  .shelf { gap: 22px 18px; }
+  .clock { gap: 16px; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to Home</a>
+<header class="bar">
+  <span class="brand">Music Stats</span>
+  <nav aria-label="Main">
+    <ul>
+      <li><a href="#" aria-current="page">Home</a></li>
+      <li><a href="#">Moments</a></li>
+      <li><a href="#">Favorites</a></li>
+      <li><a href="#">Explore</a></li>
+      <li><a href="#">Your data</a></li>
+    </ul>
+  </nav>
+  <div class="bar-end">
+    <span class="pill sel" role="note">All history</span>
+    <button type="button" class="pill" id="theme">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      <span id="theme-label">Light theme</span>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+  <h1 class="sr">Home</h1>
+
+  <section class="deck" id="deck" data-mode="life" aria-labelledby="deck-title">
+    <div class="amb" aria-hidden="true"><img id="amb-img" alt="" referrerpolicy="no-referrer"></div>
+    <div class="deck-top">
+      <div class="art" id="art"></div>
+      <div class="meta">
+        <div class="meta-head">
+          <p class="kicker"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong id="kicker-a">Now playing</strong><span id="kicker-b">All history</span></p>
+        </div>
+        <h2 class="name" id="deck-title" tabindex="-1"></h2>
+        <p class="sub" id="deck-sub"></p>
+        <dl class="figs">
+          <div class="fig fig-share"><dt id="share-label"></dt><dd><span class="odo" id="share-odo" aria-hidden="true"></span><span class="sr" id="share-text"></span></dd></div>
+          <div class="fig fig-small"><dt id="listens-label"></dt><dd id="fig-listens"></dd></div>
+          <div class="fig fig-small"><dt id="hours-label"></dt><dd id="fig-hours"></dd></div>
+        </dl>
+        <div class="transport">
+          <button type="button" class="tbtn" id="prev" aria-label="Earlier month">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+          </button>
+          <button type="button" class="play" id="play">
+            <span class="disc-ico" id="play-ico" aria-hidden="true"></span>
+            <span id="play-label">Replay since 2015</span>
+          </button>
+          <button type="button" class="tbtn" id="next" aria-label="Later month">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+          </button>
+          <button type="button" class="pill back" id="back">Whole history</button>
+          <button type="button" class="pill still-btn" id="still">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" id="still-ico"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+            <span id="still-label">Pause motion</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="scrub" id="scrub">
+      <div class="wave-wrap">
+        <div class="readout" id="readout" aria-hidden="true"></div>
+        <div class="wave" id="wave" role="group" aria-label="Months from September 2015 to September 2026" aria-describedby="wave-key">
+          <div class="togo" id="togo" aria-hidden="true"></div>
+          <div class="flag" id="flag" aria-hidden="true"><span>150,000</span></div>
+          <div class="hoverline" id="hoverline" aria-hidden="true"></div>
+          <div class="playhead" id="playhead" aria-hidden="true"><span class="ripple"></span></div>
+        </div>
+      </div>
+      <div class="marks" id="marks" aria-hidden="true"></div>
+      <div class="clock">
+        <div>
+          <span class="num"><span class="odo" id="count-odo" aria-hidden="true"></span><span class="sr" id="count-text"></span></span>
+          <span class="lbl" id="count-label">counted listens since 6 September 2015</span>
+        </div>
+        <div class="togo-text">
+          <span class="num" id="togo-num"></span>
+          <span class="lbl" id="togo-label"></span>
+        </div>
+      </div>
+      <p class="wave-key" id="wave-key">Each bar is one month, as tall as its counted listens and coloured by the artist who led it. Hollow bars are partial months. Choose a month, or use the arrow keys, to put it on the deck.</p>
+    </div>
+  </section>
+
+  <div class="row">
+    <section class="tile" aria-labelledby="queue-h">
+      <div class="sec-head">
+        <h2 id="queue-h">Up next</h2>
+        <p>The next five artists in your whole history. Each bar shows how close they are to passing the artist above them.</p>
+      </div>
+      <ol class="queue" id="queue"></ol>
+    </section>
+    <section class="songs" aria-labelledby="songs-h">
+      <div class="sec-head">
+        <h2 id="songs-h">Top songs</h2>
+        <p>A song earns a mark at 250, 500 and 1,000 counted listens. The small bar is the way to its next one.</p>
+      </div>
+      <ol class="tracks" id="tracks"></ol>
+    </section>
+  </div>
+
+  <section class="records" aria-labelledby="records-h">
+    <div class="sec-head">
+      <h2 id="records-h">The records behind your whole history</h2>
+      <p>Your six most played albums. An album goes gold at 1,000 counted listens, platinum at 5,000 and diamond at 10,000, the same marks an artist passes. Choose a record to put it on the turntable.</p>
+    </div>
+    <div class="records-body">
+      <div class="table" id="table">
+        <div class="plinth" aria-hidden="true">
+          <svg class="ring" viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="48.5" pathLength="100"/><circle class="fill" id="ring-fill" cx="50" cy="50" r="48.5" pathLength="100"/></svg>
+          <div class="platter"><div class="disc" id="disc"><div class="label" id="disc-label"></div></div><div class="sheen"></div></div>
+          <div class="arm"><i></i><b></b></div>
+        </div>
+        <div class="table-text" id="table-text" aria-live="polite"></div>
+      </div>
+      <ol class="shelf" id="shelf" aria-label="Top albums"></ol>
+    </div>
+  </section>
+
+  <p class="foot" id="foot"></p>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<p class="sr" id="announce" role="status"></p>
+
+<script>
+const DATA = {"totals":{"listens":142216,"hours":8819.1,"artists":3500,"tracks":12883,"days":3720,"first":"2015-09-06","last":"2026-09-12"},"next":{"listens":{"from":100000,"threshold":150000,"remaining":7784},"hours":{"from":8000,"threshold":9000,"remaining_ms":651169730}},"leaders":[{"key":"植田真梨恵","name":"植田真梨恵","listens":14000,"share":9.8,"hours":920.3,"image":"https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435"},{"key":"pearl jam","name":"Pearl Jam","listens":13707,"share":9.6,"hours":819.6,"image":"https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a"},{"key":"leo ieiri","name":"Leo Ieiri","listens":5036,"share":3.5,"hours":320.2,"image":"https://i.scdn.co/image/ab67616d0000b2734462bbe5a0c011890b39ecf2"},{"key":"system of a down","name":"System Of A Down","listens":3798,"share":2.7,"hours":187.4,"image":"https://i.scdn.co/image/ab6761610000e5eb60063d3451ade8f9fab397c2"},{"key":"flight of the conchords","name":"Flight of the Conchords","listens":3308,"share":2.3,"hours":172.3,"image":"https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d"},{"key":"ueda marie","name":"UEDA MARIE","listens":2457,"share":1.7,"hours":172.5,"image":"https://i.scdn.co/image/ab67616d0000b273071e32289943b0cc92e028b2"}],"songs":[{"name":"Stranger","artist":"植田真梨恵","listens":562,"image":"https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435"},{"name":"FAR","artist":"植田真梨恵","listens":422,"image":"https://i.scdn.co/image/ab67616d0000b273d1d7c7ecce2b58b1582d7cfa"},{"name":"Always Look On The Bright Side Of Life","artist":"Monty Python","listens":414,"image":"https://i.scdn.co/image/ab67616d0000b273a012346ea07d0b1d6fc22a87"},{"name":"FRIDAY","artist":"植田真梨恵","listens":397,"image":"https://i.scdn.co/image/ab67616d0000b273dced513f42f4bfb3489f5c2a"},{"name":"愛おしい今日","artist":"植田真梨恵","listens":384,"image":"https://i.scdn.co/image/ab67616d0000b2735275685e467362946669372f"}],"albums":[{"key":"植田真梨恵:ハートブレイカー","name":"ハートブレイカー","artist":"植田真梨恵","listens":2377,"image":"https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435"},{"key":"pearl jam:lost dogs","name":"Lost Dogs","artist":"Pearl Jam","listens":2054,"image":"https://i.scdn.co/image/ab67616d0000b2733a5134a71e1fada191678b20"},{"key":"incubus:the essential incubus","name":"The Essential Incubus","artist":"Incubus","listens":1606,"image":"https://i.scdn.co/image/ab67616d0000b273e8319498d4779ebc56e82c6b"},{"key":"植田真梨恵:はなしはそれからだ","name":"はなしはそれからだ","artist":"植田真梨恵","listens":1503,"image":"https://i.scdn.co/image/ab67616d0000b273dced513f42f4bfb3489f5c2a"},{"key":"pearl jam:ten","name":"Ten","artist":"Pearl Jam","listens":1404,"image":"https://i.scdn.co/image/ab67616d0000b2732d0e5ab5bd2e234fbcffa3e0"},{"key":"pearl jam:vs.","name":"Vs.","artist":"Pearl Jam","listens":1386,"image":"https://i.scdn.co/image/ab67616d0000b2733cd811ba3d8e0b67feb08e75"}],"months":[["2015-09",1132,78.2,"Pearl Jam",13],["2015-10",2002,136.4,"Pearl Jam",17.6],["2015-11",707,49.4,"Pearl Jam",12.3],["2015-12",1096,73.5,"Pearl Jam",15],["2016-01",1019,68.8,"Pearl Jam",11.7],["2016-02",1326,89.1,"Pearl Jam",12],["2016-03",1810,116,"Pearl Jam",13.8],["2016-04",1692,110.8,"Pearl Jam",14.8],["2016-05",1644,109.1,"Pearl Jam",30.8],["2016-06",1385,91.4,"Pearl Jam",22.5],["2016-07",1762,106.6,"Pearl Jam",30.8],["2016-08",1653,98.8,"Pearl Jam",25.1],["2016-09",1332,79.8,"Pearl Jam",21.9],["2016-10",923,53.9,"Pearl Jam",28.2],["2016-11",1248,74.5,"Pearl Jam",29.8],["2016-12",1204,72.1,"Pearl Jam",18.1],["2017-01",1267,81.9,"Pearl Jam",14.5],["2017-02",1208,73.6,"Pearl Jam",28.5],["2017-03",1322,80.6,"Pearl Jam",22.5],["2017-04",1124,69.5,"Pearl Jam",23.7],["2017-05",835,50.4,"Pearl Jam",24.9],["2017-06",686,40.7,"Pearl Jam",26.1],["2017-07",749,45.1,"Pearl Jam",26.4],["2017-08",667,39,"Pearl Jam",19.2],["2017-09",832,48.7,"Pearl Jam",26.4],["2017-10",515,28.5,"Pearl Jam",23.1],["2017-11",533,29.9,"Pearl Jam",14.3],["2017-12",630,33,"Pearl Jam",16.2],["2018-01",742,42.8,"Pearl Jam",15.8],["2018-02",857,47.7,"Pearl Jam",18.9],["2018-03",799,46.9,"Pearl Jam",21.2],["2018-04",967,54.5,"Pearl Jam",10.2],["2018-05",841,47.6,"Pearl Jam",4.9],["2018-06",703,35.6,"Pearl Jam",8.7],["2018-07",532,28.4,"Pearl Jam",16],["2018-08",685,37.4,"Pearl Jam",17.2],["2018-09",546,30.6,"Pearl Jam",14.1],["2018-10",923,55.6,"Pearl Jam",26.8],["2018-11",565,31.9,"Pearl Jam",23.9],["2018-12",536,31,"Pearl Jam",17.4],["2019-01",784,45.5,"Pearl Jam",20.9],["2019-02",431,24.4,"Flight of the Conchords",10],["2019-03",511,29.3,"Flight of the Conchords",13.7],["2019-04",589,32.5,"Pearl Jam",10.5],["2019-05",856,48.7,"Greta Van Fleet",27.5],["2019-06",665,37,"Pearl Jam",15.6],["2019-07",595,33,"Greta Van Fleet",10.4],["2019-08",602,34.3,"Pearl Jam",12],["2019-09",1055,61.4,"Pearl Jam",13.2],["2019-10",475,25.4,"WOS",13.9],["2019-11",820,45.9,"David Brent",9.3],["2019-12",806,45.3,"Greta Van Fleet",6.7],["2020-01",747,41.8,"WOS",5.9],["2020-02",814,49.8,"Greta Van Fleet",6.4],["2020-03",862,50.4,"WOS",4.6],["2020-04",948,57.6,"Flight of the Conchords",9],["2020-05",744,45.3,"Nicki Minaj",11.7],["2020-06",769,47.7,"Pearl Jam",9],["2020-07",1230,89.2,"Pearl Jam",8],["2020-08",779,45.1,"Pearl Jam",19.6],["2020-09",818,49.1,"Su Lee",10.1],["2020-10",799,49.2,"Pearl Jam",13.5],["2020-11",1100,66.7,"Pearl Jam",6.5],["2020-12",1687,107.1,"Pearl Jam",8.8],["2021-01",880,54.7,"Pearl Jam",10.9],["2021-02",1290,79.1,"Pearl Jam",11.8],["2021-03",472,33.9,"Liquid Tension Experiment",19.7],["2021-04",938,65.8,"Liquid Tension Experiment",10.6],["2021-05",468,32,"Liquid Tension Experiment",9.6],["2021-06",759,49.2,"Pearl Jam",11.9],["2021-07",978,65.4,"Pearl Jam",8.3],["2021-08",812,49,"Pearl Jam",11.1],["2021-09",843,53.4,"Pearl Jam",7.4],["2021-10",668,41.5,"Miki Matsubara",4.2],["2021-11",1259,77.2,"Pearl Jam",11.3],["2021-12",1199,72.7,"Pearl Jam",5.8],["2022-01",971,56.5,"YAKUSHIMARU Etsuko",9.8],["2022-02",722,41.4,"The Beatles",12.7],["2022-03",966,61.4,"Pearl Jam",8.9],["2022-04",857,47.3,"ROSALÍA",17.5],["2022-05",983,58.9,"植田真梨恵",18.6],["2022-06",976,57.6,"植田真梨恵",15.3],["2022-07",1177,74.1,"植田真梨恵",21.2],["2022-08",1798,109.8,"植田真梨恵",19.4],["2022-09",1076,63.2,"植田真梨恵",25.9],["2022-10",1325,81.9,"植田真梨恵",23.5],["2022-11",1211,77.5,"植田真梨恵",22.9],["2022-12",551,34.3,"植田真梨恵",19.6],["2023-01",655,42.1,"植田真梨恵",27.2],["2023-02",723,46.3,"植田真梨恵",42.7],["2023-03",848,53.6,"植田真梨恵",36.2],["2023-04",527,33.5,"植田真梨恵",45.7],["2023-05",796,50.8,"植田真梨恵",40.6],["2023-06",1113,71.9,"植田真梨恵",14.6],["2023-07",629,40,"植田真梨恵",43.4],["2023-08",958,63.2,"植田真梨恵",21.3],["2023-09",1087,71.3,"植田真梨恵",21.6],["2023-10",1134,72.8,"植田真梨恵",27.5],["2023-11",1016,64.2,"植田真梨恵",13.9],["2023-12",1077,69.7,"植田真梨恵",19.9],["2024-01",1157,72.8,"植田真梨恵",12.8],["2024-02",1375,85.2,"植田真梨恵",16],["2024-03",1607,101.7,"植田真梨恵",10],["2024-04",1072,68.1,"植田真梨恵",28.5],["2024-05",1150,72.9,"Almafuerte",20.5],["2024-06",1140,71.8,"Almafuerte",13.8],["2024-07",1367,84.6,"植田真梨恵",11.8],["2024-08",1105,69.6,"植田真梨恵",13],["2024-09",1283,81.2,"植田真梨恵",18.3],["2024-10",1354,87.3,"植田真梨恵",11.6],["2024-11",995,62.2,"植田真梨恵",24.3],["2024-12",301,17.3,"植田真梨恵",11.6],["2025-01",914,57.7,"植田真梨恵",12.5],["2025-02",1434,91.9,"Leo Ieiri",11.2],["2025-03",1983,123.6,"Leo Ieiri",17.5],["2025-04",1525,91.9,"System Of A Down",19.1],["2025-05",1785,113.6,"植田真梨恵",62.5],["2025-06",1682,103.6,"植田真梨恵",23.7],["2025-07",1518,97.3,"植田真梨恵",35.6],["2025-08",1898,120.8,"植田真梨恵",11.7],["2025-09",1889,117.8,"Leo Ieiri",13.8],["2025-10",1641,103.8,"UEDA MARIE",24.5],["2025-11",1577,99.2,"Leo Ieiri",27.2],["2025-12",1736,109.6,"Leo Ieiri",14.5],["2026-01",2075,132.8,"Leo Ieiri",19.6],["2026-02",1545,98.7,"Leo Ieiri",16.4],["2026-03",1830,116.6,"植田真梨恵",20.4],["2026-04",1303,80.6,"植田真梨恵",17.7],["2026-05",982,60.9,"Leo Ieiri",10.1],["2026-06",1547,96,"Leo Ieiri",10.7],["2026-07",2154,135.6,"植田真梨恵",35.5],["2026-08",2511,159.2,"植田真梨恵",44.4],["2026-09",554,34.6,"植田真梨恵",30.5]],"art":{"pearl jam":"https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a","flight of the conchords":"https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d","greta van fleet":"https://i.scdn.co/image/ab67616d0000b2737b9e5a9d697bcb8bf86a83b4","wos":"https://i.scdn.co/image/ab67616d0000b273a3369a3488d08c6537566563","david brent":"https://i.scdn.co/image/ab67616d0000b27326f5bcea4abb302bf98d6f35","nicki minaj":"https://i.scdn.co/image/ab67616d0000b273fc8c64bfc4323ff7ce68fea8","su lee":"https://i.scdn.co/image/ab67616d0000b273041d3344fae42866b2304a53","liquid tension experiment":"https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02343678efb69ad96f2c65f938","miki matsubara":"https://i.scdn.co/image/ab67616d0000b27381052badd62d5e14c3377786","yakushimaru etsuko":"https://i.scdn.co/image/ab67616d0000b273eed7ca00ed50354f0e159487","the beatles":"https://i.scdn.co/image/ab67616d0000b2739daf50d073fd6e7ad9bc0076","rosalía":"https://i.scdn.co/image/ab6761610000e5eb9354faf80eb87961466edfbf","植田真梨恵":"https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435","almafuerte":"https://i.scdn.co/image/ab6761610000e5eb3d1c7e7405d16d606bda04ef","leo ieiri":"https://i.scdn.co/image/ab67616d0000b2734462bbe5a0c011890b39ecf2","system of a down":"https://i.scdn.co/image/ab6761610000e5eb60063d3451ade8f9fab397c2","ueda marie":"https://i.scdn.co/image/ab67616d0000b273071e32289943b0cc92e028b2"}};
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const fmt = new Intl.NumberFormat('en');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const root = document.documentElement;
+  const months = DATA.months; // [month, listens, hours, leader, share]
+  const N = months.length;
+  const SLOTS = N + 5; // room past the last listen for the distance to the next goal
+  const leader = DATA.leaders[0];
+
+  // The app's own identity colour: FNV-1a over the key, one of eight theme colours.
+  const identity = (key) => {
+    let hash = 2166136261;
+    for (const ch of key) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    return `var(--identity-${((hash >>> 0) % 8) + 1})`;
+  };
+  const keyOf = (name) => name.toLowerCase();
+  const date = (m) => new Date(m + '-01T00:00:00Z');
+  const longMonth = (m) => date(m).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const shortMonth = (m) => date(m).toLocaleString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const isCJK = (s) => /[぀-ヿ㐀-鿿]/.test(s);
+  const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th');
+  const partialNote = { '2015-09': 'records start on 6 September', '2026-09': 'records run through 12 September' };
+
+  // Derived: cumulative listens before each month; the pace of the last 12 complete months.
+  const cum = [0];
+  months.forEach((m, i) => cum.push(cum[i] + m[1]));
+  const last12 = months.slice(N - 13, N - 1);
+  const pace = last12.reduce((s, m) => s + m[1], 0) / 12;
+  const goal = DATA.next.listens;
+  const monthsToGoal = goal.remaining / pace;
+  const halfMonths = Math.round(monthsToGoal * 2) / 2;
+  const toGoWords = (Number.isInteger(halfMonths) ? String(halfMonths) : Math.floor(halfMonths) + '½') + ' months';
+  const hoursToGo = Math.round(DATA.next.hours.remaining_ms / 3600000);
+  const END = N - 1 + 0.4; // the last listen, 12 September, is about 40% into its month
+
+  /* ---------- Pictures with the app's initials fallback ---------- */
+  function frame(box, { image, name, key, alt }) {
+    box.style.setProperty('--c', identity(key || keyOf(name)));
+    const fallback = () => {
+      box.textContent = '';
+      const empty = document.createElement('span');
+      empty.className = 'initials';
+      empty.setAttribute('role', 'img');
+      empty.setAttribute('aria-label', 'No saved artwork for ' + name);
+      const letters = document.createElement('span');
+      letters.setAttribute('aria-hidden', 'true');
+      letters.textContent = name.slice(0, 2).toUpperCase();
+      empty.append(letters);
+      box.append(empty);
+    };
+    if (!image) return fallback();
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.decoding = 'async';
+    img.alt = alt ?? name;
+    img.onerror = fallback;
+    img.src = image;
+    box.textContent = '';
+    box.append(img);
+  }
+
+  /* ---------- Odometer ---------- */
+  function odometer(el, text, { lead = 0, stagger = 70 } = {}) {
+    const chars = [...text];
+    const same = el.dataset.shape === chars.map((c) => (/\d/.test(c) ? 'd' : c)).join('');
+    if (!same) {
+      el.textContent = '';
+      chars.forEach((c) => {
+        if (/\d/.test(c)) {
+          const col = document.createElement('span');
+          col.className = 'col';
+          const stack = document.createElement('span');
+          stack.className = 'stack';
+          for (let d = 0; d < 10; d++) {
+            const b = document.createElement('b');
+            b.textContent = d;
+            stack.append(b);
+          }
+          col.append(stack);
+          el.append(col);
+        } else {
+          const g = document.createElement('span');
+          g.className = 'glyph';
+          g.textContent = c;
+          el.append(g);
+        }
+      });
+      el.dataset.shape = chars.map((c) => (/\d/.test(c) ? 'd' : c)).join('');
+      el.getBoundingClientRect(); // start new columns from 0 so they roll
+    }
+    const kids = [...el.children];
+    let digitIndex = 0;
+    const digits = chars.filter((c) => /\d/.test(c)).length;
+    kids.forEach((kid, i) => {
+      const c = chars[i];
+      if (kid.classList.contains('col')) {
+        const stack = kid.firstChild;
+        stack.style.setProperty('--d', c);
+        stack.style.setProperty('--delay', (digits - digitIndex - 1) * stagger + 'ms');
+        kid.classList.toggle('lead', digitIndex < lead);
+        digitIndex++;
+      } else {
+        kid.classList.toggle('lead', lead > 0 && digitIndex <= lead);
+      }
+    });
+  }
+  const padCount = (n) => {
+    const s = String(Math.max(0, Math.round(n))).padStart(6, '0');
+    const lead = Math.max(0, 6 - String(Math.round(n)).length);
+    return { text: s.slice(0, 3) + ',' + s.slice(3), lead: Math.round(n) === 0 ? 5 : lead };
+  };
+
+  /* ---------- Waveform ---------- */
+  const wave = $('wave');
+  const max = Math.max(...months.map((m) => m[1]));
+  const slots = months.map((m, i) => {
+    const [month, listens, , who, share] = m;
+    const slot = document.createElement('button');
+    slot.type = 'button';
+    slot.className = 'slot' + (partialNote[month] ? ' partial' : '') + (i === N - 1 ? ' now' : '');
+    slot.tabIndex = i === N - 1 ? 0 : -1;
+    slot.dataset.i = i;
+    slot.setAttribute('aria-pressed', 'false');
+    slot.setAttribute('aria-label', `${longMonth(month)}: ${who} led with ${share}%, ${fmt.format(listens)} counted listens${partialNote[month] ? ', partial month' : ''}`);
+    const bar = document.createElement('span');
+    bar.className = 'b';
+    bar.style.setProperty('--h', Math.max(6, (listens / max) * 100) + '%');
+    bar.style.setProperty('--c', identity(keyOf(who)));
+    slot.append(bar);
+    wave.insertBefore(slot, $('togo'));
+    return slot;
+  });
+  const pct = (x) => (x / SLOTS) * 100 + '%';
+  // The empty track from the last listen to the next goal, and its flag.
+  const flagAt = END + monthsToGoal;
+  $('togo').style.left = pct(END);
+  $('togo').style.width = (((flagAt - END) / SLOTS) * 100) + '%';
+  $('flag').style.left = pct(flagAt);
+
+  // Runs of months one artist led; the long ones are named under the wave.
+  const marks = $('marks');
+  const runs = [];
+  months.forEach((m, i) => {
+    const last = runs.at(-1);
+    if (last && last.who === m[3]) last.span++;
+    else runs.push({ who: m[3], start: i, span: 1 });
+  });
+  runs.forEach((r) => {
+    const band = document.createElement('span');
+    band.className = 'reign';
+    band.style.left = `calc(${pct(r.start)} + 1px)`;
+    band.style.width = `calc(${(r.span / SLOTS) * 100}% - 2px)`;
+    band.style.setProperty('--c', identity(keyOf(r.who)));
+    marks.append(band);
+    if (r.span >= 12) {
+      const label = document.createElement('span');
+      label.className = 'reign-label';
+      label.style.left = pct(r.start);
+      label.innerHTML = '';
+      label.append(r.who);
+      const more = document.createElement('small');
+      more.textContent = `, ${r.span} months in a row`;
+      label.append(more);
+      marks.append(label);
+    }
+  });
+  months.forEach((m, i) => {
+    if (!m[0].endsWith('-01')) return;
+    const y = document.createElement('span');
+    const yr = Number(m[0].slice(0, 4));
+    y.className = 'year' + (yr % 2 ? ' odd' : '');
+    y.style.left = pct(i);
+    y.textContent = yr;
+    marks.append(y);
+  });
+
+  /* ---------- Readout riding the playhead ---------- */
+  const readout = $('readout');
+  function showReadout(x, html, color) {
+    readout.innerHTML = html;
+    readout.style.setProperty('--c', color || 'transparent');
+    const w = wave.clientWidth;
+    const half = readout.offsetWidth / 2;
+    const px = Math.min(Math.max((x / SLOTS) * w, half), w - half);
+    readout.style.left = px + 'px';
+  }
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const monthReadout = (i) => {
+    const [month, , , who, share] = months[i];
+    return `<b>${shortMonth(month)}</b><span class="sw"></span>${esc(who)} ${share}%`;
+  };
+  const restReadout = () => showReadout(END, `<b>Last listen</b> 12 Sep 2026`, null);
+  const setPlayhead = (x) => { $('playhead').style.left = pct(x); };
+
+  /* ---------- The deck ---------- */
+  const deck = $('deck');
+  let state = { mode: 'life' };
+  let currentKey = null;
+
+  function content(s) {
+    if (s.mode === 'month') {
+      const [month, listens, hours, who, share] = months[s.i];
+      const key = keyOf(who);
+      return {
+        key, name: who, image: DATA.art[key],
+        kickerA: 'On the deck', kickerB: longMonth(month) + (partialNote[month] ? ', partial month' : ''),
+        sub: `<b>${esc(who)}</b> led ${longMonth(month)}.` + (partialNote[month] ? ` A partial month: ${partialNote[month]}.` : ''),
+        share, shareLabel: 'of the month’s counted listens',
+        listens: fmt.format(listens), listensLabel: 'counted listens that month',
+        hours: fmt.format(hours), hoursLabel: 'measured hours that month',
+      };
+    }
+    const r = s.mode === 'artist' ? s.r : 0;
+    const a = DATA.leaders[r];
+    const above = DATA.leaders[r - 1];
+    const below = DATA.leaders[r + 1];
+    return {
+      key: a.key, name: a.name, image: a.image,
+      kickerA: r === 0 ? 'Now playing' : 'Cued from Up next',
+      kickerB: r === 0 ? 'All history' : `${ordinal(r + 1)} of ${fmt.format(DATA.totals.artists)} artists`,
+      sub: r === 0
+        ? `Your leading artist, <b>${fmt.format(a.listens - below.listens)} listens</b> ahead of ${esc(below.name)}. Most played song: ${esc(DATA.songs[0].name)}, ${DATA.songs[0].listens} listens.`
+        : `<b>${fmt.format(above.listens - a.listens)} listens</b> behind ${esc(above.name)} in your whole history.`,
+      share: a.share, shareLabel: `of your ${fmt.format(DATA.totals.listens)} counted listens`,
+      listens: fmt.format(a.listens), listensLabel: 'counted listens',
+      hours: fmt.format(Math.round(a.hours)), hoursLabel: 'measured hours',
+    };
+  }
+
+  function setShare(value, roll, visualOnly) {
+    const text = value.toFixed(1) + '%';
+    const el = $('share-odo');
+    el.classList.toggle('instant', !roll);
+    odometer(el, text, { stagger: 90 });
+    if (!roll) {
+      el.getBoundingClientRect();
+      el.classList.remove('instant');
+    }
+    if (!visualOnly) $('share-text').textContent = text;
+  }
+
+  function renderDeck({ animate = true, rollShare = true } = {}) {
+    const c = content(state);
+    deck.dataset.mode = state.mode;
+    const title = $('deck-title');
+    title.textContent = c.name;
+    title.classList.toggle('cjk', isCJK(c.name));
+    title.classList.toggle('long', c.name.length > 16);
+    $('kicker-a').textContent = c.kickerA;
+    $('kicker-b').textContent = c.kickerB;
+    $('deck-sub').innerHTML = c.sub;
+    $('share-label').textContent = c.shareLabel;
+    $('listens-label').textContent = c.listensLabel;
+    $('hours-label').textContent = c.hoursLabel;
+    $('fig-listens').textContent = c.listens;
+    $('fig-hours').textContent = c.hours;
+    setShare(c.share, rollShare && !reduced.matches);
+    deck.style.setProperty('--amb', identity(c.key));
+
+    // Artwork: the new sleeve drops onto the deck; the old one lifts away.
+    if (c.key !== currentKey) {
+      const art = $('art');
+      const layer = document.createElement('div');
+      layer.className = 'art-layer';
+      frame(layer, { image: c.image, name: c.name, key: c.key, alt: `${c.name}, artwork` });
+      const old = [...art.children];
+      if (animate && !reduced.matches && old.length) {
+        layer.classList.add('in');
+        old.forEach((o) => { o.classList.add('out'); setTimeout(() => o.remove(), 320); });
+      } else old.forEach((o) => o.remove());
+      art.append(layer);
+      const amb = $('amb-img');
+      if (c.image) { amb.classList.remove('gone'); amb.src = c.image; amb.onerror = () => amb.classList.add('gone'); }
+      else amb.classList.add('gone');
+      currentKey = c.key;
+    }
+
+    // Transport follows the mode.
+    const month = state.mode === 'month';
+    $('prev').disabled = month && state.i === 0;
+    $('prev').setAttribute('aria-label', month ? 'Earlier month' : 'Latest month');
+    $('next').disabled = !month || state.i === N - 1;
+    $('next').setAttribute('aria-label', 'Later month');
+    $('play-label').textContent = month ? 'Play as story' : 'Replay since 2015';
+    $('play').setAttribute('aria-label', month ? `Play ${longMonth(months[state.i][0])} as a story` : 'Replay your history from September 2015');
+    $('play-ico').innerHTML = month
+      ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>';
+
+    // Wave selection.
+    wave.classList.toggle('has-sel', month);
+    slots.forEach((s, i) => {
+      const on = month && i === state.i;
+      s.classList.toggle('sel', on);
+      s.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const tab = month ? state.i : N - 1;
+    slots.forEach((s, i) => (s.tabIndex = i === tab ? 0 : -1));
+    if (month) { setPlayhead(state.i + 0.5); showReadout(state.i + 0.5, monthReadout(state.i), identity(keyOf(months[state.i][3]))); }
+    else { setPlayhead(END); restReadout(); }
+
+    // Up next.
+    document.querySelectorAll('.q').forEach((q) => q.setAttribute('aria-pressed', state.mode === 'artist' && Number(q.dataset.r) === state.r ? 'true' : 'false'));
+    $('announce').textContent = `${c.kickerA}: ${c.kickerB}. ${c.name}, ${c.share}% ${c.shareLabel}.`;
+  }
+
+  function setState(next, opts) {
+    if (sweeping) finishSweep(false);
+    state = next;
+    renderDeck(opts);
+  }
+
+  /* ---------- The sweep: the playhead runs from 2015 to now ---------- */
+  let sweeping = false;
+  let raf = 0;
+  const countOdo = $('count-odo');
+  function setCount(n, fast) {
+    const { text, lead } = padCount(n);
+    countOdo.classList.toggle('fast', !!fast);
+    odometer(countOdo, text, { lead, stagger: 40 });
+  }
+  $('count-text').textContent = `${fmt.format(DATA.totals.listens)} counted listens and ${fmt.format(Math.round(DATA.totals.hours))} measured hours since 6 September 2015.`;
+  $('togo-num').textContent = '−' + fmt.format(goal.remaining);
+  $('togo-label').textContent = `to ${fmt.format(goal.threshold)} listens: about ${toGoWords} at the pace of your last 12 months. ${hoursToGo} hours to ${fmt.format(DATA.next.hours.threshold)} hours.`;
+  $('count-label').textContent = `counted listens since 6 September 2015, over ${fmt.format(Math.round(DATA.totals.hours))} measured hours`;
+
+  function finishSweep(landed) {
+    cancelAnimationFrame(raf);
+    sweeping = false;
+    slots.forEach((s) => s.classList.add('lit'));
+    setCount(DATA.totals.listens, false);
+    $('scrub').classList.add('done');
+    if (state.mode === 'life') { setPlayhead(END); restReadout(); }
+    deck.style.setProperty('--amb', identity(content(state).key));
+    if (landed) {
+      setShare(content(state).share, true);
+      deck.classList.remove('landed');
+      deck.getBoundingClientRect();
+      deck.classList.add('landed');
+    } else setShare(content(state).share, false);
+  }
+
+  function sweep() {
+    cancelAnimationFrame(raf);
+    if (state.mode !== 'life') { state = { mode: 'life' }; renderDeck({ animate: true, rollShare: false }); }
+    if (reduced.matches) { finishSweep(false); return; }
+    sweeping = true;
+    deck.classList.remove('landed');
+    $('scrub').classList.remove('done');
+    slots.forEach((s) => s.classList.remove('lit'));
+    setShare(0, false, true);
+    setCount(0, true);
+    const t0 = performance.now();
+    const dur = 5400;
+    let lit = -1;
+    let lastKey = null;
+    const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+    const tick = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const pos = ease(p) * END;
+      const i = Math.min(N - 1, Math.floor(pos));
+      while (lit < i) slots[++lit].classList.add('lit');
+      const within = i === N - 1 ? Math.min(1, (pos - i) / 0.4) : pos - i;
+      setCount(cum[i] + within * months[i][1], true);
+      setPlayhead(pos);
+      showReadout(pos, monthReadout(i), identity(keyOf(months[i][3])));
+      const key = keyOf(months[i][3]);
+      if (key !== lastKey) { deck.style.setProperty('--amb', identity(key)); lastKey = key; }
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else finishSweep(true);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+
+  /* ---------- Scrubbing the wave ---------- */
+  const indexAt = (x) => {
+    const r = wave.getBoundingClientRect();
+    return Math.max(0, Math.min(N - 1, Math.floor(((x - r.left) / r.width) * SLOTS)));
+  };
+  const hoverline = $('hoverline');
+  let dragging = false;
+  wave.addEventListener('pointermove', (e) => {
+    if (sweeping) return;
+    const i = indexAt(e.clientX);
+    hoverline.style.left = pct(i + 0.5);
+    hoverline.classList.add('on');
+    showReadout(i + 0.5, monthReadout(i), identity(keyOf(months[i][3])));
+    if (dragging && !(state.mode === 'month' && state.i === i)) setState({ mode: 'month', i }, { animate: false, rollShare: false });
+  });
+  wave.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') { dragging = true; wave.setPointerCapture(e.pointerId); }
+  });
+  const endDrag = () => { dragging = false; };
+  wave.addEventListener('pointerup', endDrag);
+  wave.addEventListener('pointercancel', endDrag);
+  wave.addEventListener('pointerleave', () => {
+    hoverline.classList.remove('on');
+    if (sweeping) return;
+    if (state.mode === 'month') showReadout(state.i + 0.5, monthReadout(state.i), identity(keyOf(months[state.i][3])));
+    else restReadout();
+  });
+  wave.addEventListener('click', (e) => {
+    const slot = e.target.closest('.slot');
+    const i = e.detail === 0 && slot ? Number(slot.dataset.i) : indexAt(e.clientX);
+    setState({ mode: 'month', i });
+  });
+  wave.addEventListener('keydown', (e) => {
+    const slot = e.target.closest('.slot');
+    if (!slot) return;
+    const i = Number(slot.dataset.i);
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: N - 1 }[e.key];
+    if (e.key === 'Escape' && state.mode === 'month') { e.preventDefault(); setState({ mode: 'life' }); slots[N - 1].focus(); return; }
+    if (to === undefined) return;
+    e.preventDefault();
+    const target = Math.max(0, Math.min(N - 1, to));
+    setState({ mode: 'month', i: target }, { animate: true, rollShare: false });
+    slots[target].focus();
+  });
+
+  /* ---------- Transport ---------- */
+  $('prev').addEventListener('click', () => setState({ mode: 'month', i: state.mode === 'month' ? state.i - 1 : N - 1 }));
+  $('next').addEventListener('click', () => state.mode === 'month' && setState({ mode: 'month', i: state.i + 1 }));
+  $('back').addEventListener('click', () => { setState({ mode: 'life' }); $('deck-title').focus(); });
+  $('play').addEventListener('click', () => {
+    if (state.mode === 'month') toast(`Opening ${longMonth(months[state.i][0])} as a story`);
+    else sweep();
+  });
+  $('still').addEventListener('click', () => {
+    const still = root.classList.toggle('still');
+    $('still-label').textContent = still ? 'Play motion' : 'Pause motion';
+    $('still-ico').innerHTML = still ? '<path d="M8 5v14l11-7z"/>' : '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>';
+    if (still && sweeping) finishSweep(false);
+  });
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
+  }
+
+  /* ---------- Up next ---------- */
+  const queue = $('queue');
+  DATA.leaders.slice(1).forEach((a, k) => {
+    const r = k + 1;
+    const above = DATA.leaders[r - 1];
+    const gap = above.listens - a.listens;
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'q';
+    btn.dataset.r = r;
+    btn.style.setProperty('--c', identity(a.key));
+    btn.setAttribute('aria-pressed', 'false');
+    btn.innerHTML = `
+      <span class="q-n" aria-hidden="true">${r + 1}</span>
+      <span class="q-art"></span>
+      <span class="q-text"><span class="q-name"></span><span class="q-meta">${fmt.format(a.listens)} listens, ${a.share}%</span></span>
+      <span class="chase"><span class="chase-bar" aria-hidden="true"><i style="--w:${((a.listens / above.listens) * 100).toFixed(1)}%"></i></span>
+      <span class="chase-text${gap < 1000 ? ' close' : ''}"></span></span>`;
+    btn.querySelector('.q-name').textContent = a.name;
+    btn.querySelector('.chase-text').textContent = `${fmt.format(gap)} listens to pass ${above.name}`;
+    btn.setAttribute('aria-label', `${ordinal(r + 1)}: ${a.name}, ${fmt.format(a.listens)} listens, ${a.share}%. ${fmt.format(gap)} listens to pass ${above.name}. Put on the deck.`);
+    frame(btn.querySelector('.q-art'), { image: a.image, name: a.name, key: a.key, alt: '' });
+    btn.addEventListener('click', () => {
+      setState(state.mode === 'artist' && state.r === r ? { mode: 'life' } : { mode: 'artist', r });
+      if (!window.matchMedia('(min-width: 861px)').matches) deck.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'start' });
+    });
+    li.append(btn);
+    queue.append(li);
+  });
+
+  /* ---------- Top songs ---------- */
+  const ladder = [250, 500, 1000];
+  const tracks = $('tracks');
+  DATA.songs.forEach((s, k) => {
+    const nextMark = ladder.find((t) => t > s.listens);
+    const fromMark = [0, ...ladder].filter((t) => t <= s.listens).at(-1);
+    const toGo = nextMark - s.listens;
+    const progress = (s.listens - fromMark) / (nextMark - fromMark);
+    const li = document.createElement('li');
+    li.className = 'tr';
+    li.innerHTML = `
+      <span class="tr-n">${k + 1}</span>
+      <span class="tr-art"></span>
+      <span class="tr-text"><span class="tr-name"></span><span class="tr-artist"></span></span>
+      <span class="tr-figs"><span class="tr-count">${fmt.format(s.listens)}<span class="sr"> counted listens</span></span>
+      <span class="tr-next${toGo <= 100 ? ' close' : ''}"><span class="mini" aria-hidden="true"><i style="--w:${(progress * 100).toFixed(1)}%"></i></span><span class="sr">Next mark: </span>${toGo} to ${fmt.format(nextMark)}</span></span>`;
+    li.querySelector('.tr-name').textContent = s.name;
+    li.querySelector('.tr-name').title = s.name;
+    li.querySelector('.tr-artist').textContent = s.artist;
+    frame(li.querySelector('.tr-art'), { image: s.image, name: s.name, key: s.artist + ':' + s.name, alt: '' });
+    tracks.append(li);
+  });
+
+  /* ---------- Records ---------- */
+  const tiers = [[1000, 'Gold'], [5000, 'Platinum'], [10000, 'Diamond']];
+  const shelf = $('shelf');
+  const discIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>';
+  const tierOf = (n) => {
+    const reached = tiers.filter(([t]) => t <= n).at(-1);
+    const next = tiers.find(([t]) => t > n);
+    return { reached, next, progress: next ? (n - (reached ? reached[0] : 0)) / (next[0] - (reached ? reached[0] : 0)) : 1 };
+  };
+  let loaded = -1;
+  function load(k, animate = true) {
+    loaded = k;
+    const a = DATA.albums[k];
+    const t = tierOf(a.listens);
+    const table = $('table');
+    const disc = $('disc');
+    frame($('disc-label'), { image: a.image, name: a.name, key: a.key, alt: '' });
+    $('disc-label').style.setProperty('--c', identity(a.key));
+    table.classList.remove('playing');
+    $('ring-fill').style.strokeDasharray = '0 100';
+    disc.classList.remove('drop');
+    if (animate && !reduced.matches && !root.classList.contains('still')) {
+      disc.getBoundingClientRect();
+      disc.classList.add('drop');
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      table.classList.add('playing');
+      $('ring-fill').style.strokeDasharray = `${(t.progress * 100).toFixed(1)} 100`;
+    }));
+    const text = $('table-text');
+    text.innerHTML = `
+      <p class="cert">${discIcon}<span>${t.reached ? t.reached[1] + ' record' : 'Not yet gold'}</span></p>
+      <h3></h3>
+      <p class="tt-artist"></p>
+      <p class="tt-count">${fmt.format(a.listens)} counted listens</p>
+      <p>${t.next ? `${fmt.format(t.next[0] - a.listens)} more for ${t.next[1].toLowerCase()} at ${fmt.format(t.next[0])}. The ring is ${Math.round(t.progress * 100)}% of the way there.` : 'Every mark passed.'}</p>`;
+    text.querySelector('h3').textContent = a.name;
+    text.querySelector('.tt-artist').textContent = a.artist;
+    document.querySelectorAll('.sleeve').forEach((s, i) => s.setAttribute('aria-pressed', i === k ? 'true' : 'false'));
+  }
+  DATA.albums.forEach((a, k) => {
+    const t = tierOf(a.listens);
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sleeve';
+    btn.style.setProperty('--c', identity(a.key));
+    btn.innerHTML = `
+      <span class="sl-box" aria-hidden="true"><span class="sl-disc"></span><span class="sl-cover"></span></span>
+      <span class="sl-text"><span class="sl-name"></span><span class="sl-meta"></span><span class="sl-tier">${t.reached ? t.reached[1] : ''}</span></span>`;
+    btn.querySelector('.sl-name').textContent = a.name;
+    btn.querySelector('.sl-meta').textContent = `${a.artist}, ${fmt.format(a.listens)}`;
+    btn.setAttribute('aria-label', `${a.name} by ${a.artist}, ${fmt.format(a.listens)} counted listens, ${t.reached ? t.reached[1].toLowerCase() + ' record' : 'not yet gold'}. Put on the turntable.`);
+    frame(btn.querySelector('.sl-cover'), { image: a.image, name: a.name, key: a.key, alt: '' });
+    btn.addEventListener('click', () => load(k));
+    li.append(btn);
+    shelf.append(li);
+  });
+
+  $('foot').textContent = `Share is an artist’s counted listens divided by all counted listens in your whole history, or in the month on the deck. September 2015 and September 2026 are partial months: records start on 6 September 2015 and run through 12 September 2026. The pace is the average of the last 12 complete months, September 2025 to August 2026: ${fmt.format(Math.round(pace))} listens a month. Where no picture is saved, the frame shows the first letters of the name on its colour.`;
+
+  /* ---------- Theme ---------- */
+  $('theme').addEventListener('click', () => {
+    const light = root.dataset.theme !== 'light';
+    root.dataset.theme = light ? 'light' : 'dark';
+    $('theme-label').textContent = light ? 'Dark theme' : 'Light theme';
+  });
+
+  /* ---------- Start ---------- */
+  renderDeck({ animate: false, rollShare: false });
+  load(0, false);
+  if (!reduced.matches) { setShare(0, false, true); setCount(0, true); }
+  window.addEventListener('resize', () => {
+    if (sweeping) return;
+    if (state.mode === 'month') showReadout(state.i + 0.5, monthReadout(state.i), identity(keyOf(months[state.i][3])));
+    else restReadout();
+  });
+  if (reduced.matches) finishSweep(false);
+  else setTimeout(sweep, 450);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1496 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time Machine | On this day</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* ── Tokens: the app's own, dark first ─────────────────────────────────── */
+:root {
+  --bg: #0c0b0d;
+  --surface: #1b181d;
+  --surface-soft: #252128;
+  --text: #f5f3ee;
+  --muted: #a8a4ab;
+  --line: #36323a;
+  --accent: #ff6a4d;
+  --peach: #ff9838;
+  --purple: #b79bff;
+  --blue: #6aa9ff;
+  --chart-green: #5fd6a2;
+  --on-accent: #1a0d0a;
+  --identity-1: #f6c82e;
+  --identity-2: #b79bff;
+  --identity-3: #ff6a4d;
+  --identity-4: #6aa9ff;
+  --identity-5: #ff9838;
+  --identity-6: #ff8fc2;
+  --identity-7: #5fd6a2;
+  --identity-8: #d9e04a;
+  --cjk: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic', 'Meiryo';
+  --font-display: 'Bricolage Grotesque', var(--cjk), system-ui, sans-serif;
+  --font-body: 'Inter', var(--cjk), system-ui, sans-serif;
+  /* The deck, its tape and its meter are objects: one look in both themes. */
+  --deck-top: #29252d;
+  --deck-body: #19161b;
+  --deck-ink: #f5f3ee;
+  --deck-muted: #b0abb3;
+  --paper: #f1ece2;
+  --paper-ink: #17151a;
+  --paper-muted: #4f4a54;
+  --tape: #3d2a1f;
+  --tape-groove: #4c3527;
+  --hub: #ece6da;
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --bg: #f5f3ee;
+  --surface: #fbfaf6;
+  --surface-soft: #ebe7de;
+  --text: #17151a;
+  --muted: #5d5962;
+  --line: #d3cec3;
+  --accent: #b3371c;
+  --peach: #a34f00;
+  --purple: #6b4fc4;
+  --blue: #2a62b8;
+  --chart-green: #1b7a54;
+  --on-accent: #fffdf9;
+  --identity-1: #7d6200;
+  --identity-2: #6b4fc4;
+  --identity-3: #c2401f;
+  --identity-4: #2a62b8;
+  --identity-5: #a34f00;
+  --identity-6: #b03478;
+  --identity-7: #1b7a54;
+  --identity-8: #687312;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 var(--font-body);
+  overflow-x: hidden;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── App shell, kept quiet: this proposal is about the page inside it ─── */
+.shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 28px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 16px 24px;
+}
+.brand {
+  font: 800 19px/1 var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--text);
+  text-decoration: none;
+}
+.shell nav ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; }
+.shell nav a {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.shell nav a:hover { color: var(--text); }
+.shell nav a[aria-current='page'] { color: var(--text); border-bottom-color: var(--accent); }
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+.theme-toggle svg { width: 16px; height: 16px; }
+
+main { max-width: 1240px; margin: 0 auto; padding: 4px 24px 56px; }
+.section-tabs { display: flex; gap: 2px; margin: 0 0 12px; padding: 0; list-style: none; }
+.section-tabs a {
+  display: inline-block;
+  padding: 9px 16px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--surface);
+}
+.section-tabs a[aria-current='page'] { background: var(--text); color: var(--bg); }
+
+/* ── The panel: square poster edges, like the rest of the app ─────────── */
+.moments-panel {
+  display: grid;
+  gap: 10px;
+  padding: 24px;
+  background: var(--surface);
+}
+.moments-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+}
+.moments-panel-head h2 {
+  margin: 0;
+  font: 800 44px/0.95 var(--font-display);
+  letter-spacing: -0.04em;
+}
+.moments-panel-steps { display: flex; gap: 4px; }
+.moments-panel-steps button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-size: 13px;
+}
+.moments-panel-steps button:disabled { opacity: 0.5; }
+.moments-panel-sub { margin: 0; color: var(--muted); font-size: 15px; }
+.moments-panel-sub strong { color: var(--text); font-weight: 600; }
+
+.otd-layout {
+  display: grid;
+  gap: 28px;
+  margin-top: 10px;
+}
+@media (min-width: 1000px) {
+  .otd-layout {
+    grid-template-columns: minmax(0, 540px) minmax(0, 1fr);
+    align-items: start;
+    gap: 36px;
+  }
+  .deck-col { position: sticky; top: 16px; }
+}
+
+/* ── The deck ──────────────────────────────────────────────────────────── */
+.deck {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 22px;
+  color: var(--deck-ink);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.014) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, var(--deck-top) 0%, var(--deck-body) 34%, #141216 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 -2px 0 rgb(0 0 0 / 0.4),
+    0 24px 48px -24px rgb(0 0 0 / 0.75);
+  container: deck / inline-size;
+}
+:root[data-theme='light'] .deck {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 -2px 0 rgb(0 0 0 / 0.4),
+    0 24px 44px -26px rgb(60 40 20 / 0.55);
+}
+.deck-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.deck-plate { display: grid; gap: 2px; margin: 0; min-width: 0; }
+.deck-brand {
+  font: 700 21px/1 var(--font-display);
+  font-stretch: 75%;
+  letter-spacing: 0.01em;
+}
+.deck-model { color: var(--deck-muted); font-size: 13px; }
+
+/* Tape counter: four wheels, each a strip of 0–9 three times over so it can
+   wrap 0 → 9 backwards the way a mechanical counter does. */
+.counter {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 6px 7px;
+  border-radius: 9px;
+  background: #0a090b;
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.08);
+}
+.counter-digit {
+  position: relative;
+  width: 0.66em;
+  height: 1em;
+  overflow: hidden;
+  border-radius: 3px;
+  background: linear-gradient(#141215, #2e2a32 50%, #141215);
+  color: #f5f3ee;
+  font: 800 42px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.counter-digit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(0 0 0 / 0.6), transparent 32%, transparent 68%, rgb(0 0 0 / 0.6));
+}
+.counter-strip {
+  display: block;
+  transition: transform 200ms cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.counter-strip span { display: block; height: 1em; line-height: 1em; }
+.counter-strip.is-jump { transition-duration: 420ms; }
+
+/* Cassette door: smoked glass over the tape. */
+.door {
+  position: relative;
+  padding: 14px;
+  border-radius: 14px;
+  background: #0d0b0e;
+  box-shadow: inset 0 3px 12px rgb(0 0 0 / 0.85), 0 1px 0 rgb(255 255 255 / 0.07);
+}
+.door::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(112deg, rgb(255 255 255 / 0.07) 0 20%, transparent 20% 100%);
+  pointer-events: none;
+}
+.cassette {
+  position: relative;
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+  aspect-ratio: 100 / 64;
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: linear-gradient(168deg, #37323d, #26232b 58%, #1f1c23);
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.55);
+  container: cassette / inline-size;
+}
+.screw {
+  position: absolute;
+  width: 3cqw;
+  height: 3cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #96909a, #3b373f 70%);
+}
+.screw:nth-child(1) { left: 1.4cqw; top: 1.4cqw; }
+.screw:nth-child(2) { right: 1.4cqw; top: 1.4cqw; }
+.screw:nth-child(3) { left: 1.4cqw; bottom: 1.4cqw; }
+.screw:nth-child(4) { right: 1.4cqw; bottom: 1.4cqw; }
+
+.label {
+  position: absolute;
+  left: 5cqw;
+  right: 5cqw;
+  top: 4cqw;
+  height: 29cqw;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 3cqw minmax(0, 1fr);
+  column-gap: 3cqw;
+  padding: 0 3cqw 2.2cqw;
+  overflow: hidden;
+  border-radius: 1.4cqw;
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+.label-stripe {
+  grid-column: 1 / -1;
+  margin: 0 -3cqw;
+  background: var(--stripe, #c9c2b5);
+  transition: background-color 400ms;
+}
+.label.is-blank .label-stripe {
+  background: repeating-linear-gradient(90deg, #c9c2b5 0 6px, transparent 6px 12px);
+}
+.label-photo {
+  align-self: end;
+  width: 21cqw;
+  aspect-ratio: 1;
+  border-radius: 1cqw;
+  transition: opacity 200ms;
+}
+/* A blank year keeps the slot, empty and dashed, so the label never shifts. */
+.label.is-blank .label-photo { background: transparent; border: 1.5px dashed #b3ab9d; }
+.label.is-moving .label-photo { opacity: 0; }
+.label-photo.is-developing { animation: develop 1500ms ease-out both; }
+@keyframes develop {
+  0% { opacity: 0.15; filter: grayscale(1) sepia(0.5) brightness(1.8) contrast(0.45); }
+  45% { opacity: 1; }
+  100% { opacity: 1; filter: none; }
+}
+.label-text {
+  display: grid;
+  align-content: end;
+  gap: 0.6cqw;
+  min-width: 0;
+}
+.label-year {
+  font: 800 clamp(26px, 10cqw, 50px)/0.92 var(--font-display);
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.label-when {
+  color: var(--paper-muted);
+  font-size: clamp(13px, 3.3cqw, 15px);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.label-artists {
+  font: 650 clamp(13px, 3.6cqw, 17px)/1.2 var(--font-display);
+  font-stretch: 85%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 200ms;
+}
+.label.is-moving .label-artists { opacity: 0.35; }
+
+.window {
+  position: absolute;
+  left: 14cqw;
+  right: 14cqw;
+  top: 36cqw;
+  height: 19.6cqw;
+  overflow: hidden;
+  border-radius: 3cqw;
+  background: #0d0b0e;
+  box-shadow: inset 0 0 0 0.5cqw rgb(255 255 255 / 0.08), inset 0 2px 8px rgb(0 0 0 / 0.8);
+}
+.window::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 0 55%, rgb(255 255 255 / 0.06) 55% 70%, transparent 70%);
+  pointer-events: none;
+}
+.reel {
+  position: absolute;
+  top: 50%;
+  width: calc(var(--d, 12) * 1cqw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: repeating-radial-gradient(circle, var(--tape-groove) 0 0.7px, var(--tape) 0.7px 1.8px);
+  box-shadow: 0 0 0 0.3cqw rgb(0 0 0 / 0.5);
+  transition: width 240ms linear;
+}
+.reel-l { left: 16cqw; }
+.reel-r { left: 56cqw; }
+.hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9cqw;
+  height: 9cqw;
+  margin: -4.5cqw 0 0 -4.5cqw;
+  will-change: transform;
+}
+.foot {
+  position: absolute;
+  left: 20cqw;
+  right: 20cqw;
+  bottom: 0;
+  height: 7cqw;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 22cqw;
+  background: #1c191f;
+  clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);
+}
+.foot span { width: 2.6cqw; height: 2.6cqw; border-radius: 50%; background: #0a090b; }
+/* A phone-sized cassette gives its label more room and lets names take two
+   lines; the window crops the fullest pack a little, as a real one does. */
+@container cassette (max-width: 360px) {
+  .label { height: 34cqw; }
+  .label-text { gap: 0.4cqw; }
+  .label-year { font-size: clamp(24px, 10cqw, 50px); }
+  .label-artists {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .window { top: 40cqw; height: 16.5cqw; }
+}
+
+/* Meter and transport keys. */
+.deck-controls {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+.meter { display: grid; justify-items: center; gap: 6px; }
+.meter-face {
+  position: relative;
+  width: 176px;
+  aspect-ratio: 200 / 112;
+  overflow: hidden;
+  border-radius: 10px;
+  background: radial-gradient(120% 95% at 50% 100%, #ffe6bb 0%, #f7c178 52%, #e0953f 100%);
+  box-shadow: inset 0 0 0 2px #0a090b, inset 0 10px 16px rgb(0 0 0 / 0.28);
+}
+.meter-face svg { display: block; width: 100%; height: 100%; }
+.meter-face .scale { position: absolute; top: 54%; color: #3a2414; font: 600 13px/1 var(--font-body); }
+.meter-face .scale-min { left: 8%; }
+.meter-face .scale-max { right: 4%; }
+.needle {
+  transform-box: view-box;
+  transform-origin: 100px 104px;
+  transform: rotate(-50deg);
+  transition: transform 170ms ease-out;
+}
+.needle.is-settling { transition: transform 1100ms cubic-bezier(0.3, 1.7, 0.45, 1); }
+.meter-read { margin: 0; color: var(--deck-muted); font-size: 13px; text-align: center; }
+.meter-read strong {
+  color: var(--deck-ink);
+  font: 800 26px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 8px;
+}
+.key {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: linear-gradient(#423d47, #2d2a31);
+  color: var(--deck-ink);
+  font: 600 14px/1.15 var(--font-body);
+  box-shadow: 0 5px 0 #0b0a0c, inset 0 1px 0 rgb(255 255 255 / 0.14);
+  cursor: pointer;
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out;
+}
+.key svg { flex: 0 0 auto; width: 18px; height: 18px; }
+.key-rewind {
+  grid-column: 1 / -1;
+  background: linear-gradient(#ff8064, #f0583b);
+  color: #1a0d0a;
+  box-shadow: 0 5px 0 #7d2816, inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.key:active,
+.key.is-down {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #0b0a0c, inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+.key-rewind:active,
+.key-rewind.is-down { box-shadow: 0 1px 0 #7d2816, inset 0 1px 0 rgb(255 255 255 / 0.2); }
+.key[aria-disabled='true'] { opacity: 0.42; cursor: default; }
+.key[aria-disabled='true']:active { transform: none; box-shadow: 0 5px 0 #0b0a0c, inset 0 1px 0 rgb(255 255 255 / 0.14); }
+.key:focus-visible { outline-color: #ff9b85; outline-offset: 3px; }
+
+/* Scrub: wind straight to a year. Dots under the track mark the years with
+   records (filled) and the blank ones (rings). */
+.scrub { display: grid; gap: 6px; }
+.scrub-label { color: var(--deck-muted); font-size: 13px; }
+.scrub input {
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.scrub input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: #0a090b;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.07);
+}
+.scrub input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 30px;
+  margin-top: -11px;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(#f4efe6, #c9c2b5);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.6), inset 0 -3px 0 rgb(0 0 0 / 0.12);
+}
+.scrub input::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: #0a090b;
+}
+.scrub input::-moz-range-thumb {
+  width: 22px;
+  height: 30px;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(#f4efe6, #c9c2b5);
+}
+.scrub input:focus-visible { outline: 2px solid #ff9b85; outline-offset: 4px; border-radius: 6px; }
+.scrub-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 11px;
+}
+.scrub-ticks span { position: relative; width: 0; height: 9px; }
+.scrub-ticks span::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--deck-muted);
+}
+.scrub-ticks span.is-blank::before { background: transparent; box-shadow: inset 0 0 0 1.5px #77727b; }
+.scrub-ends { display: flex; justify-content: space-between; color: var(--deck-muted); font-size: 13px; }
+
+@container deck (max-width: 470px) {
+  .deck-controls { grid-template-columns: minmax(0, 1fr); }
+  .meter { grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 14px; }
+  .meter-face { width: 160px; }
+  .meter-read { text-align: left; }
+  .meter-read strong { display: block; }
+  .counter-digit { font-size: 34px; }
+  .deck-brand { font-size: 19px; }
+}
+
+/* ── The tower: every 19 November, newest on top ─────────────────────── */
+.tower-col { display: grid; gap: 12px; min-width: 0; container-type: inline-size; }
+.tower-sum { margin: 0; color: var(--muted); font-size: 14px; }
+.tower-sum strong { color: var(--text); font-weight: 600; }
+.tower { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.spine {
+  --id: var(--line);
+  position: relative;
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) auto;
+  grid-template-areas: 'meta body side';
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 68px;
+  padding: 10px 14px 12px 26px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 160ms, box-shadow 160ms;
+}
+.spine::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  border-radius: 6px 0 0 6px;
+  background: var(--id);
+}
+.spine:hover { background: color-mix(in srgb, var(--id) 10%, var(--surface-soft)); }
+.spine.is-passing { background: color-mix(in srgb, var(--id) 32%, var(--surface-soft)); transition-duration: 280ms, 60ms, 160ms; }
+.spine[aria-current='true'] {
+  transform: translateX(-8px);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+.spine-meta { grid-area: meta; display: grid; gap: 2px; min-width: 0; }
+.spine-year {
+  margin: 0;
+  font: 800 28px/1 var(--font-display);
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.spine-when { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.3; }
+.spine-artists {
+  grid-area: body;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 600 17px/1.3 var(--font-display);
+  font-stretch: 85%;
+}
+.spine-artists li { min-width: 0; overflow-wrap: anywhere; }
+.spine-artists li:not(:last-child)::after {
+  content: '/';
+  content: '/' / '';
+  margin: 0 0.4em;
+  color: var(--muted);
+  font-weight: 400;
+}
+.name-button {
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline 1.5px transparent;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: text-decoration-color 120ms;
+}
+.name-button:hover { text-decoration-color: currentColor; }
+.spine-side { grid-area: side; display: grid; justify-items: end; gap: 6px; text-align: right; }
+.spine-count { margin: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.spine-count strong {
+  display: block;
+  color: var(--text);
+  font: 800 24px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+.spine-tag {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.spine-tag svg { width: 10px; height: 10px; }
+.spine[aria-current='true'] .spine-tag { display: inline-flex; }
+.spine-level {
+  position: absolute;
+  left: 10px;
+  bottom: 0;
+  height: 4px;
+  width: calc((100% - 10px) * var(--level, 0));
+  border-radius: 0 2px 0 0;
+  background: var(--id);
+  pointer-events: none;
+}
+.spine-load {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.spine-load:focus-visible { outline-offset: 3px; }
+.spine.is-blank {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  border: 0;
+}
+.spine.is-blank::before {
+  background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 7px);
+}
+.spine.is-blank:hover { background: color-mix(in srgb, var(--surface-soft) 50%, transparent); }
+.spine.is-blank .spine-year { color: var(--muted); }
+.spine.is-blank[aria-current='true'] { box-shadow: inset 0 0 0 2px var(--text); }
+.spine-msg { grid-area: body; display: grid; gap: 2px; min-width: 0; }
+.spine-msg p { margin: 0; }
+.spine-msg p:first-child { font-weight: 600; font-size: 15px; }
+.spine-msg p + p { color: var(--muted); font-size: 13px; }
+@container (max-width: 520px) {
+  .spine {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'meta side' 'body body';
+    padding-right: 12px;
+    padding-left: 22px;
+  }
+  .spine-meta { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 10px; }
+}
+.tower-foot { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 64ch; }
+.tower-foot strong { color: var(--text); font-weight: 600; }
+.mock-note { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
+
+/* Details sheet for a name. */
+dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+.detail { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: center; }
+.detail .frame { width: 88px; aspect-ratio: 1; border-radius: 8px; }
+.detail h3 { margin: 0 0 4px; font: 800 26px/1.05 var(--font-display); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.detail p { margin: 0; font-size: 14px; }
+.detail p + p { margin-top: 4px; color: var(--muted); }
+.detail-close {
+  margin-top: 16px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Frames: a picture, or initials on the name's identity colour. */
+.frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--frame-color, var(--surface-soft));
+  container-type: inline-size;
+}
+.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.frame-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--frame-color, #777) 45%, #000);
+  font: 800 46cqi/1 var(--font-display);
+  letter-spacing: -0.06em;
+  user-select: none;
+}
+
+@media (max-width: 640px) {
+  .shell { padding: 14px 16px 8px; gap: 8px 16px; }
+  .shell nav { order: 3; width: 100%; }
+  .shell nav ul { gap: 2px 14px; }
+  main { padding: 4px 16px 40px; }
+  .moments-panel { padding: 18px 14px; }
+  .moments-panel-head h2 { font-size: 34px; }
+  .deck { padding: 14px; gap: 14px; border-radius: 20px; }
+  .door { padding: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .counter-strip,
+  .reel,
+  .needle,
+  .needle.is-settling,
+  .spine,
+  .label-stripe,
+  .label-photo,
+  .label-artists,
+  .key { transition: none; }
+  .label-photo.is-developing { animation: none; }
+}
+</style>
+</head>
+<body>
+<header class="shell">
+  <a class="brand" href="#">Music Stats</a>
+  <nav aria-label="Main">
+    <ul>
+      <li><a href="#">Home</a></li>
+      <li><a href="#" aria-current="page">Moments</a></li>
+      <li><a href="#">Favorites</a></li>
+      <li><a href="#">Explore</a></li>
+      <li><a href="#">Your data</a></li>
+    </ul>
+  </nav>
+  <button type="button" class="theme-toggle" id="theme-toggle">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+    <span id="theme-label">Light theme</span>
+  </button>
+</header>
+
+<main>
+  <nav aria-label="Moments sections">
+    <ul class="section-tabs">
+      <li><a href="#" aria-current="page">On this day</a></li>
+      <li><a href="#">Milestones</a></li>
+    </ul>
+  </nav>
+
+  <section class="moments-panel on-this-day" aria-labelledby="otd-heading">
+    <header class="moments-panel-head">
+      <h2 id="otd-heading">On this day</h2>
+      <div class="moments-panel-steps" role="group" aria-label="Choose a day">
+        <button type="button" aria-label="Previous day" disabled>&#8249;</button>
+        <button type="button" disabled>Today</button>
+        <button type="button" aria-label="Next day" disabled>&#8250;</button>
+      </div>
+    </header>
+    <p class="moments-panel-sub"><strong>Thursday 19 November</strong>, today. All history, music only.</p>
+
+    <div class="otd-layout">
+      <div class="deck-col">
+        <div class="deck" id="deck" role="group" aria-labelledby="deck-name">
+          <div class="deck-top">
+            <p class="deck-plate">
+              <span class="deck-brand" id="deck-name">Time machine</span>
+              <span class="deck-model" aria-hidden="true">19 November, every year</span>
+            </p>
+            <div class="counter" id="counter" aria-hidden="true"></div>
+          </div>
+
+          <div class="door" aria-hidden="true">
+            <div class="cassette">
+              <span class="screw"></span><span class="screw"></span><span class="screw"></span><span class="screw"></span>
+              <div class="label is-moving" id="label">
+                <span class="label-stripe"></span>
+                <span class="label-photo frame" id="label-photo"></span>
+                <span class="label-text">
+                  <span class="label-year" id="label-year">2026</span>
+                  <span class="label-when" id="label-when">Today</span>
+                  <span class="label-artists" id="label-artists">Rewinding to earlier years</span>
+                </span>
+              </div>
+              <div class="window">
+                <span class="reel reel-l" id="reel-l"><svg class="hub" viewBox="-50 -50 100 100"><use href="#hub"/></svg></span>
+                <span class="reel reel-r" id="reel-r"><svg class="hub" viewBox="-50 -50 100 100"><use href="#hub"/></svg></span>
+              </div>
+              <div class="foot"><span></span><span></span></div>
+            </div>
+          </div>
+
+          <div class="deck-controls">
+            <div class="meter" aria-hidden="true">
+              <div class="meter-face">
+                <svg viewBox="0 0 200 112" id="meter-svg">
+                  <path d="M37.2 51.3 A82 82 0 0 1 162.8 51.3" fill="none" stroke="#3a2414" stroke-width="1.6"/>
+                  <path d="M141 33 A82 82 0 0 1 162.8 51.3" fill="none" stroke="#c8341c" stroke-width="6"/>
+                  <g id="meter-ticks" stroke="#3a2414" stroke-linecap="round"></g>
+                  <g class="needle" id="needle">
+                    <line x1="100" y1="104" x2="100" y2="14" stroke="#1a0d0a" stroke-width="2.2" stroke-linecap="round"/>
+                  </g>
+                  <circle cx="100" cy="104" r="9" fill="#1a0d0a"/>
+                </svg>
+                <span class="scale scale-min">0</span>
+                <span class="scale scale-max">100</span>
+              </div>
+              <p class="meter-read"><strong id="meter-num">0</strong> <span id="meter-unit">listens that day</span></p>
+            </div>
+            <div class="keys" role="group" aria-label="Transport">
+              <button type="button" class="key" id="key-earlier">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.5 5.5 2.5 12l9 6.5zM21.5 5.5l-9 6.5 9 6.5z"/></svg>
+                <span>Earlier</span>
+              </button>
+              <button type="button" class="key" id="key-later">
+                <span>Later</span>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 5.5l9 6.5-9 6.5zM2.5 5.5l9 6.5-9 6.5z"/></svg>
+              </button>
+              <button type="button" class="key key-rewind" id="key-rewind">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4 3.8v4.6h4.6"/></svg>
+                <span>Rewind from today</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="scrub">
+            <label class="scrub-label" for="scrub">Wind to a year</label>
+            <input type="range" id="scrub" min="2015" max="2025" step="1" value="2016">
+            <div class="scrub-ticks" id="scrub-ticks" aria-hidden="true"></div>
+            <div class="scrub-ends" aria-hidden="true"><span>2015</span><span>2025</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tower-col">
+        <p class="tower-sum" id="tower-sum"></p>
+        <ol class="tower" id="tower" role="list"></ol>
+        <p class="tower-foot"><strong>Your history starts 6 September 2015.</strong> A blank tape means no records on this date, which isn’t proof that nothing was played. The bars compare each day’s listens with the busiest one.</p>
+      </div>
+    </div>
+    <p class="mock-note">This mockup holds 19 November only, so the day buttons are switched off.</p>
+  </section>
+</main>
+
+<p class="sr-only" aria-live="polite" id="announce"></p>
+
+<dialog id="detail" aria-labelledby="detail-name">
+  <div class="detail">
+    <span class="frame" id="detail-art"></span>
+    <div>
+      <h3 id="detail-name"></h3>
+      <p id="detail-day"></p>
+      <p id="detail-life"></p>
+    </div>
+  </div>
+  <form method="dialog"><button class="detail-close" type="submit">Close</button></form>
+</dialog>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="hub">
+      <circle r="47" fill="#ece6da"/>
+      <circle r="47" fill="none" stroke="#b9b1a3" stroke-width="3"/>
+      <circle r="27" fill="#141215"/>
+      <g fill="#ece6da">
+        <rect x="-5" y="-31" width="10" height="13" rx="1.5"/>
+        <rect x="-5" y="-31" width="10" height="13" rx="1.5" transform="rotate(60)"/>
+        <rect x="-5" y="-31" width="10" height="13" rx="1.5" transform="rotate(120)"/>
+        <rect x="-5" y="-31" width="10" height="13" rx="1.5" transform="rotate(180)"/>
+        <rect x="-5" y="-31" width="10" height="13" rx="1.5" transform="rotate(240)"/>
+        <rect x="-5" y="-31" width="10" height="13" rx="1.5" transform="rotate(300)"/>
+      </g>
+      <circle cx="0" cy="-38" r="3.2" fill="#b9b1a3"/>
+    </g>
+  </defs>
+</svg>
+
+<script>
+/* Real data: the on_this_day slice of the archive summary (music, listens of
+   30 s or more, all history, Buenos Aires time), plus the month rows for the
+   blank Novembers and lifetime figures for the artists that are in the top 20. */
+const TODAY = '2026-11-19';
+const FIRST_LISTEN = '2015-09-06';
+const NOW_YEAR = 2026;
+const FIRST_YEAR = 2015;
+const ON_THIS_DAY = [
+  { year: 2025, listens: 43, artists: ['Leo Ieiri', 'みゆな', "I's"] },
+  { year: 2024, listens: 72, artists: ['植田真梨恵', 'みゆな', 'Ran'] },
+  { year: 2022, listens: 17, artists: ['植田真梨恵', 'Los Caballeros De La Quema', 'Hoobastank'] },
+  { year: 2021, listens: 50, artists: ['Korn', 'Blondie', 'Eddie Vedder'] },
+  { year: 2020, listens: 24, artists: ['blink-182', 'Audioslave', 'Flight of the Conchords'] },
+  { year: 2019, listens: 3, artists: ['The Distillers', 'David Brent'] },
+  { year: 2018, listens: 7, artists: ['Pearl Jam', 'Psychostick', 'System Of A Down'] },
+  { year: 2016, listens: 97, artists: ['Pearl Jam', 'Incubus', 'Eddie Vedder'] },
+];
+/* months[] rows for the Novembers with no records on the 19th. */
+const NOVEMBERS = {
+  2015: { listens: 707, leader: 'Pearl Jam', share: 12.3 },
+  2017: { listens: 533, leader: 'Pearl Jam', share: 14.3 },
+  2023: { listens: 1016, leader: '植田真梨恵', share: 13.9 },
+};
+/* top_artists[]: rank, listens, hours and artwork. */
+const LIFETIME = {
+  '植田真梨恵': { rank: 1, listens: 14000, hours: 920.3, image: 'https://i.scdn.co/image/ab67616d0000b273a6874154c764263b46e0d435' },
+  'Pearl Jam': { rank: 2, listens: 13707, hours: 819.6, image: 'https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a' },
+  'Leo Ieiri': { rank: 3, listens: 5036, hours: 320.2, image: 'https://i.scdn.co/image/ab67616d0000b2734462bbe5a0c011890b39ecf2' },
+  'System Of A Down': { rank: 4, listens: 3798, hours: 187.4, image: 'https://i.scdn.co/image/ab6761610000e5eb60063d3451ade8f9fab397c2' },
+  'Flight of the Conchords': { rank: 5, listens: 3308, hours: 172.3, image: 'https://i.scdn.co/image/ab6772690000c46cca389bd3b03be11e3eb7256d' },
+  'Incubus': { rank: 7, listens: 2456, hours: 156.8, image: 'https://image-cdn-fa.spotifycdn.com/image/ab6761610000517483512923cb6ea021f8bb1b3b' },
+  'Eddie Vedder': { rank: 10, listens: 1828, hours: 74, image: 'https://i.scdn.co/image/ab67616d0000b27336cb06c2cc2dfdce090e548c' },
+  'Korn': { rank: 13, listens: 1695, hours: 102.7, image: 'https://i.scdn.co/image/ab6761610000e5eb29af2ffb6f4ddd6324f878bc' },
+  'Ran': { rank: 14, listens: 1671, hours: 97.9, image: 'https://i.scdn.co/image/ab6761610000e5ebd273a5cc3d45bd669a762b9a' },
+  'みゆな': { rank: 20, listens: 1188, hours: 68.9, image: 'https://i.scdn.co/image/ab6761610000e5ebdd46cbe455e1be2994b3aec0' },
+};
+
+/* ── Derived ──────────────────────────────────────────────────────────── */
+const byYear = new Map(ON_THIS_DAY.map((y) => [y.year, y]));
+const YEARS = [];
+for (let y = NOW_YEAR - 1; y >= FIRST_YEAR; y--) YEARS.push(y);
+const LOUDEST = Math.max(...ON_THIS_DAY.map((y) => y.listens));
+const loudestYear = ON_THIS_DAY.find((y) => y.listens === LOUDEST).year;
+const OLDEST_RECORDED = Math.min(...ON_THIS_DAY.map((y) => y.year));
+const fmt = new Intl.NumberFormat('en');
+const weekdayOf = (year) =>
+  new Intl.DateTimeFormat('en', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year, 10, 19)));
+const ago = (year) => {
+  const n = NOW_YEAR - year;
+  return n === 1 ? 'a year ago' : `${n} years ago`;
+};
+const listensText = (n) => `${fmt.format(n)} ${n === 1 ? 'listen' : 'listens'}`;
+
+/* The app's identityColor(): a name keeps one colour everywhere. */
+function identityColor(key) {
+  let hash = 2166136261;
+  for (const ch of key) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  return `var(--identity-${((hash >>> 0) % 8) + 1})`;
+}
+function initials(name) {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return name.slice(0, 1);
+  const first = Array.from(words[0])[0];
+  if (/[぀-ヿ㐀-鿿]/.test(first)) return first;
+  const second = words[1] ? Array.from(words[1])[0] : '';
+  return (first + second).toUpperCase();
+}
+/* Fill a frame with the artwork, or the initials if there is none or it fails. */
+function fillFrame(el, name) {
+  el.style.setProperty('--frame-color', identityColor(name));
+  el.replaceChildren();
+  const showInitials = () => {
+    el.replaceChildren();
+    const span = document.createElement('span');
+    span.className = 'frame-empty';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = initials(name);
+    el.append(span);
+  };
+  const src = LIFETIME[name]?.image;
+  if (!src) return showInitials();
+  const img = new Image();
+  img.alt = '';
+  img.decoding = 'async';
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', showInitials, { once: true });
+  img.src = src;
+  el.append(img);
+}
+
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ── Theme ────────────────────────────────────────────────────────────── */
+const themeToggle = document.getElementById('theme-toggle');
+const themeLabel = document.getElementById('theme-label');
+themeToggle.addEventListener('click', () => {
+  const light = document.documentElement.dataset.theme !== 'light';
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  themeLabel.textContent = light ? 'Dark theme' : 'Light theme';
+});
+
+/* ── Tower: the real list ─────────────────────────────────────────────── */
+const tower = document.getElementById('tower');
+const spines = new Map();
+document.getElementById('tower-sum').innerHTML =
+  `<strong>${ON_THIS_DAY.length} of ${YEARS.length}</strong> earlier years have records on 19 November. Pick one to load it into the deck.`;
+
+for (const year of YEARS) {
+  const data = byYear.get(year);
+  const li = document.createElement('li');
+  const art = document.createElement('article');
+  const hid = `y${year}`;
+  art.className = 'spine' + (data ? '' : ' is-blank');
+  art.setAttribute('aria-labelledby', hid);
+  art.dataset.year = year;
+  if (data) art.style.setProperty('--id', identityColor(data.artists[0]));
+
+  const meta = document.createElement('div');
+  meta.className = 'spine-meta';
+  meta.innerHTML = `<h3 class="spine-year" id="${hid}">${year}</h3><p class="spine-when">${weekdayOf(year)}, ${ago(year)}</p>`;
+  art.append(meta);
+
+  const load = document.createElement('button');
+  load.type = 'button';
+  load.className = 'spine-load';
+  load.innerHTML = `<span class="sr-only">Load ${year} into the deck</span>`;
+  load.addEventListener('click', () => {
+    goTo(year, { user: true });
+    revealDeck();
+  });
+  art.append(load);
+
+  if (data) {
+    const ol = document.createElement('ol');
+    ol.className = 'spine-artists';
+    ol.setAttribute('role', 'list');
+    ol.setAttribute('aria-label', `Top artists on 19 November ${year}`);
+    data.artists.forEach((name, i) => {
+      const item = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'name-button';
+      b.textContent = name;
+      b.addEventListener('click', () => openDetail(name, year, i));
+      item.append(b);
+      ol.append(item);
+    });
+    art.append(ol);
+  } else {
+    const nov = NOVEMBERS[year];
+    const msg = document.createElement('div');
+    msg.className = 'spine-msg';
+    msg.innerHTML =
+      `<p>No records on this date.</p>` +
+      (nov ? `<p>That November as a whole: ${listensText(nov.listens)}, led by ${nov.leader} (${nov.share}%).</p>` : '');
+    art.append(msg);
+  }
+
+  const side = document.createElement('div');
+  side.className = 'spine-side';
+  side.innerHTML =
+    (data ? `<p class="spine-count"><strong>${fmt.format(data.listens)}</strong> ${data.listens === 1 ? 'listen' : 'listens'}</p>` : '') +
+    `<span class="spine-tag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 0.5 9.5 5 1 9.5z" fill="currentColor"/></svg>In the deck</span>`;
+  art.append(side);
+
+  if (data) {
+    const level = document.createElement('span');
+    level.className = 'spine-level';
+    level.setAttribute('aria-hidden', 'true');
+    level.style.setProperty('--level', (data.listens / LOUDEST).toFixed(3));
+    art.append(level);
+  }
+
+  li.append(art);
+  tower.append(li);
+  spines.set(year, art);
+}
+
+/* Scrub dots: oldest on the left, like the slider. */
+const ticks = document.getElementById('scrub-ticks');
+for (let y = FIRST_YEAR; y < NOW_YEAR; y++) {
+  const s = document.createElement('span');
+  if (!byYear.has(y)) s.className = 'is-blank';
+  ticks.append(s);
+}
+
+/* Meter ticks every 10 listens, longer at 0, 50 and 100. */
+const tickGroup = document.getElementById('meter-ticks');
+for (let v = 0; v <= 100; v += 10) {
+  const a = ((v - 50) * Math.PI) / 180;
+  const long = v % 50 === 0;
+  const r1 = 82, r2 = long ? 70 : 75;
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  line.setAttribute('x1', (100 + r1 * Math.sin(a)).toFixed(1));
+  line.setAttribute('y1', (104 - r1 * Math.cos(a)).toFixed(1));
+  line.setAttribute('x2', (100 + r2 * Math.sin(a)).toFixed(1));
+  line.setAttribute('y2', (104 - r2 * Math.cos(a)).toFixed(1));
+  line.setAttribute('stroke-width', long ? 2.2 : 1.4);
+  if (v >= 80) line.setAttribute('stroke', '#c8341c');
+  tickGroup.append(line);
+}
+
+/* ── Counter wheels ───────────────────────────────────────────────────── */
+const counter = document.getElementById('counter');
+const wheels = [];
+for (let i = 0; i < 4; i++) {
+  const digit = document.createElement('span');
+  digit.className = 'counter-digit';
+  const strip = document.createElement('span');
+  strip.className = 'counter-strip';
+  for (let k = 0; k < 30; k++) {
+    const s = document.createElement('span');
+    s.textContent = k % 10;
+    strip.append(s);
+  }
+  digit.append(strip);
+  counter.append(digit);
+  const wheel = { strip, idx: 10, digit: 0 };
+  strip.addEventListener('transitionend', () => normalize(wheel));
+  wheels.push(wheel);
+  place(wheel, 10, false);
+}
+function place(wheel, idx, animate) {
+  wheel.idx = idx;
+  if (!animate) {
+    wheel.strip.style.transition = 'none';
+    wheel.strip.style.transform = `translateY(${-idx}em)`;
+    void wheel.strip.offsetHeight;
+    wheel.strip.style.transition = '';
+  } else {
+    wheel.strip.style.transform = `translateY(${-idx}em)`;
+  }
+}
+function normalize(wheel) {
+  if (wheel.idx < 10 || wheel.idx > 19) place(wheel, 10 + wheel.digit, false);
+}
+/* Roll each wheel the short way in the tape's direction: backwards 0 → 9. */
+function setCounter(year, dir, { animate = true, jump = false } = {}) {
+  String(year).split('').map(Number).forEach((d, i) => {
+    const w = wheels[i];
+    normalize(w);
+    w.strip.classList.toggle('is-jump', jump);
+    if (w.digit === d) return;
+    const o = w.digit;
+    w.digit = d;
+    if (!animate || reduced.matches) return place(w, 10 + d, false);
+    const steps = dir < 0 ? (o - d + 10) % 10 : (d - o + 10) % 10;
+    place(w, w.idx + (dir < 0 ? -steps : steps), true);
+  });
+}
+
+/* ── Reels: tape packs show how much of your history lies either side ── */
+const reelL = document.getElementById('reel-l');
+const reelR = document.getElementById('reel-r');
+const hubL = reelL.querySelector('.hub');
+const hubR = reelR.querySelector('.hub');
+const HUB_R = 4.6, FULL_R = 9.6; // in cqw of the cassette
+let radiusL = FULL_R, radiusR = HUB_R;
+function setPacks(year) {
+  const f = Math.min(1, Math.max(0, (year - FIRST_YEAR) / (NOW_YEAR - FIRST_YEAR)));
+  // Tape length goes with area, so radii follow the square root.
+  radiusR = Math.sqrt(HUB_R ** 2 + f * (FULL_R ** 2 - HUB_R ** 2));
+  radiusL = Math.sqrt(HUB_R ** 2 + (1 - f) * (FULL_R ** 2 - HUB_R ** 2));
+  reelL.style.setProperty('--d', (radiusL * 2).toFixed(2));
+  reelR.style.setProperty('--d', (radiusR * 2).toFixed(2));
+}
+/* Constant tape speed: the emptier reel turns faster. Speed eases toward its
+   target so the reels spin up and coast to a stop. */
+let speed = 0, speedTarget = 0, angleL = 0, angleR = 0, last = 0, raf = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000);
+  last = t;
+  speed += (speedTarget - speed) * Math.min(1, dt * 7);
+  angleL += ((speed * dt) / radiusL) * 57.2958;
+  angleR += ((speed * dt) / radiusR) * 57.2958;
+  hubL.style.transform = `rotate(${angleL.toFixed(2)}deg)`;
+  hubR.style.transform = `rotate(${angleR.toFixed(2)}deg)`;
+  if (speedTarget === 0 && Math.abs(speed) < 0.4) { speed = 0; raf = 0; return; }
+  raf = requestAnimationFrame(frame);
+}
+function spin(target) {
+  speedTarget = reduced.matches ? 0 : target;
+  if (!raf && speedTarget !== 0) {
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+}
+
+/* ── Meter, label, keys ───────────────────────────────────────────────── */
+const needle = document.getElementById('needle');
+const meterNum = document.getElementById('meter-num');
+const meterUnit = document.getElementById('meter-unit');
+const label = document.getElementById('label');
+const labelYear = document.getElementById('label-year');
+const labelWhen = document.getElementById('label-when');
+const labelArtists = document.getElementById('label-artists');
+const labelPhoto = document.getElementById('label-photo');
+const keyEarlier = document.getElementById('key-earlier');
+const keyLater = document.getElementById('key-later');
+const keyRewind = document.getElementById('key-rewind');
+const scrub = document.getElementById('scrub');
+const announce = document.getElementById('announce');
+const deck = document.getElementById('deck');
+
+function setNeedle(listens, settle) {
+  needle.classList.toggle('is-settling', !!settle);
+  needle.style.transform = `rotate(${Math.min(100, listens) - 50}deg)`;
+}
+function describe(year) {
+  const d = byYear.get(year);
+  return d
+    ? `${year}, ${weekdayOf(year)}, ${ago(year)}: ${listensText(d.listens)}. ${d.artists.join(', ')}.`
+    : `${year}, ${weekdayOf(year)}, ${ago(year)}: no records on this date.`;
+}
+function valueText(year) {
+  const d = byYear.get(year);
+  return d ? `${year}, ${listensText(d.listens)}` : `${year}, no records`;
+}
+
+/* ── The engine: wind one year at a time toward a target ──────────────── */
+const STEP_MS = 240;
+const SPINUP_MS = 280;
+const TAPE_SPEED = 80;
+let current = NOW_YEAR;
+let target = NOW_YEAR;
+let timer = 0;
+let moving = false;
+let run = '';
+let announceNext = false;
+let introTimer = 0;
+
+function passYear(year, dir) {
+  current = year;
+  setCounter(year, dir);
+  setPacks(year);
+  labelYear.textContent = year;
+  labelWhen.textContent = dir < 0 ? 'Rewinding' : 'Winding forward';
+  const d = byYear.get(year);
+  labelArtists.textContent = d ? d.artists.join(' / ') : 'Blank';
+  setNeedle(d ? d.listens : 0, false);
+  meterNum.textContent = d ? fmt.format(d.listens) : '0';
+  meterUnit.textContent = d ? 'listens that day' : 'no records';
+  const spine = spines.get(year);
+  if (spine && !reduced.matches) {
+    spine.classList.add('is-passing');
+    setTimeout(() => spine.classList.remove('is-passing'), 260);
+  }
+}
+
+function step() {
+  timer = 0;
+  if (current === target) return settle();
+  const dir = Math.sign(target - current);
+  deck.dataset.dir = dir < 0 ? 'rew' : 'ff';
+  spin(dir * TAPE_SPEED);
+  pressKeys(dir);
+  passYear(current + dir, dir);
+  timer = setTimeout(step, STEP_MS);
+}
+
+function goTo(year, { user = false, intro = false } = {}) {
+  if (!intro) { clearTimeout(introTimer); introTimer = 0; }
+  target = Math.min(NOW_YEAR - 1, Math.max(FIRST_YEAR, year));
+  run = intro ? 'intro' : '';
+  if (user) announceNext = true;
+  updateKeys();
+  if (reduced.matches) {
+    clearTimeout(timer);
+    timer = 0;
+    const dir = Math.sign(target - current) || -1;
+    passYear(target, dir);
+    return settle();
+  }
+  if (target === current && !moving) return settle();
+  if (!moving) {
+    moving = true;
+    label.classList.add('is-moving');
+    labelPhoto.classList.remove('is-developing');
+    const dir = Math.sign(target - current);
+    spin(dir * TAPE_SPEED);
+    pressKeys(dir);
+    timer = setTimeout(step, SPINUP_MS);
+  }
+}
+
+function settle() {
+  moving = false;
+  run = '';
+  spin(0);
+  pressKeys(0);
+  delete deck.dataset.dir;
+  const year = current;
+  const d = byYear.get(year);
+  label.classList.remove('is-moving');
+  label.classList.toggle('is-blank', !d);
+  labelYear.textContent = year;
+  labelWhen.textContent = `${ago(year)[0].toUpperCase()}${ago(year).slice(1)} today`;
+  if (d) {
+    label.style.setProperty('--stripe', identityColor(d.artists[0]));
+    labelArtists.textContent = d.artists.join(' / ');
+    fillFrame(labelPhoto, d.artists[0]);
+    labelPhoto.classList.remove('is-developing');
+    void labelPhoto.offsetWidth;
+    if (!reduced.matches) labelPhoto.classList.add('is-developing');
+    meterNum.textContent = fmt.format(d.listens);
+    meterUnit.textContent = 'listens that day';
+  } else {
+    label.style.removeProperty('--stripe');
+    labelPhoto.replaceChildren();
+    labelPhoto.style.removeProperty('--frame-color');
+    labelArtists.textContent = 'No records on this date';
+    meterNum.textContent = '0';
+    meterUnit.textContent = 'no records';
+  }
+  setNeedle(d ? d.listens : 0, !reduced.matches);
+  for (const [y, el] of spines) {
+    if (y === year) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  }
+  scrub.value = year;
+  scrub.setAttribute('aria-valuetext', valueText(year));
+  updateKeys();
+  if (announceNext) {
+    announce.textContent = `In the deck: ${describe(year)}`;
+    announceNext = false;
+  }
+}
+
+function pressKeys(dir) {
+  keyEarlier.classList.toggle('is-down', dir < 0 && run !== 'intro');
+  keyLater.classList.toggle('is-down', dir > 0);
+  keyRewind.classList.toggle('is-down', dir !== 0 && run === 'intro');
+}
+function updateKeys() {
+  keyEarlier.setAttribute('aria-disabled', String(target <= FIRST_YEAR));
+  keyLater.setAttribute('aria-disabled', String(target >= NOW_YEAR - 1));
+}
+
+keyEarlier.addEventListener('click', () => {
+  if (keyEarlier.getAttribute('aria-disabled') === 'true') return;
+  goTo(Math.min(target, NOW_YEAR - 1) - 1, { user: true });
+});
+keyLater.addEventListener('click', () => {
+  if (keyLater.getAttribute('aria-disabled') === 'true') return;
+  goTo(target + 1, { user: true });
+});
+keyRewind.addEventListener('click', () => rewindFromToday(true));
+scrub.addEventListener('input', () => {
+  const y = Number(scrub.value);
+  scrub.setAttribute('aria-valuetext', valueText(y));
+  goTo(y, { user: true });
+});
+
+/* The main moment: jump the counter to today, then rewind to the furthest
+   year back that has records. */
+function rewindFromToday(user) {
+  clearTimeout(introTimer);
+  introTimer = 0;
+  clearTimeout(timer);
+  timer = 0;
+  moving = false;
+  if (user) announceNext = true;
+  if (reduced.matches) {
+    current = OLDEST_RECORDED;
+    target = OLDEST_RECORDED;
+    passYear(OLDEST_RECORDED, -1);
+    return settle();
+  }
+  current = NOW_YEAR;
+  target = NOW_YEAR;
+  setCounter(NOW_YEAR, 1, { jump: true });
+  setPacks(NOW_YEAR);
+  label.classList.add('is-moving');
+  label.classList.remove('is-blank');
+  label.style.removeProperty('--stripe');
+  labelPhoto.classList.remove('is-developing');
+  labelYear.textContent = NOW_YEAR;
+  labelWhen.textContent = 'Today';
+  labelArtists.textContent = 'Rewinding to earlier years';
+  setNeedle(0, false);
+  meterNum.textContent = '0';
+  meterUnit.textContent = 'listens that day';
+  for (const el of spines.values()) el.removeAttribute('aria-current');
+  run = 'intro';
+  keyRewind.classList.add('is-down');
+  introTimer = setTimeout(() => {
+    introTimer = 0;
+    goTo(OLDEST_RECORDED, { intro: true, user });
+  }, 520);
+}
+
+/* On a phone the deck sits above the list: bring it into view after a pick. */
+function revealDeck() {
+  const box = deck.getBoundingClientRect();
+  if (box.top < 0 || box.top > window.innerHeight * 0.5) {
+    deck.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'start' });
+  }
+}
+
+/* ── Details for a name ───────────────────────────────────────────────── */
+const dialog = document.getElementById('detail');
+function openDetail(name, year, index) {
+  document.getElementById('detail-name').textContent = name;
+  const d = byYear.get(year);
+  document.getElementById('detail-day').textContent =
+    `Number ${index + 1} of ${d.artists.length} on ${weekdayOf(year)} 19 November ${year}.`;
+  const life = LIFETIME[name];
+  document.getElementById('detail-life').textContent = life
+    ? `All history: ${listensText(life.listens)} and ${life.hours} hours, number ${life.rank} among your artists.`
+    : 'Outside your all-time top 20 artists.';
+  fillFrame(document.getElementById('detail-art'), name);
+  dialog.showModal();
+}
+
+/* ── Start ────────────────────────────────────────────────────────────── */
+setCounter(NOW_YEAR, 1, { animate: false });
+setPacks(NOW_YEAR);
+setNeedle(0, false);
+updateKeys();
+scrub.setAttribute('aria-valuetext', valueText(Number(scrub.value)));
+if (reduced.matches) {
+  rewindFromToday(false);
+} else {
+  const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
+  introTimer = setTimeout(() => {
+    Promise.race([fontsReady, new Promise((r) => setTimeout(r, 600))]).then(() => {
+      if (introTimer === -1) rewindFromToday(false);
+    });
+    introTimer = -1;
+  }, 350);
+}
+</script>
+</body>
+</html>

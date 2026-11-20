@@ -72,6 +72,57 @@ it('pauses every loop under [data-paused] as under [data-offscreen]', () => {
   );
 });
 
+/** Every rule body for exactly `selector`, comments dropped, spaces collapsed. */
+const rules = (css: string, selector: string) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => m[1].trim().replace(/\s+/g, ' ') === selector)
+    .map((m) => m[2].replace(/\s+/g, ' ').trim());
+
+it('draws the mirrored wave as proposal 01 does', () => {
+  const css = read('src/components/motion/waveform.css');
+  // The ripple is the knob's own box, centred on it, and shows only as it
+  // spreads: nothing holds it on the knob through its delay.
+  expect(
+    rules(css, '.kit-wave.is-mirrored .kit-wave-playhead::after').join(' '),
+  ).toContain('box-sizing: border-box;');
+  expect(
+    rules(
+      css,
+      "[data-moment='play'] .kit-wave.is-mirrored .kit-wave-playhead::after",
+    ),
+  ).toEqual([
+    'animation: kit-wave-ripple 700ms ease-out var(--motion-moment);',
+  ]);
+  // On a phone the bars stay a comb, dense or not, as 01's slots do.
+  expect(css).not.toMatch(/\.is-mirrored\.is-dense/);
+  expect(
+    rules(css, 'html .kit-wave.is-mirrored button.kit-wave-bar').join(' '),
+  ).toContain('padding: 0 0.5px;');
+  // Focus outlines the bar, not its full-height column.
+  expect(
+    rules(css, 'html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible'),
+  ).toEqual(['outline: none;']);
+  expect(
+    rules(
+      css,
+      'html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill',
+    ),
+  ).toEqual(['outline: 2px solid var(--text); outline-offset: 3px;']);
+  // A band's rule is rounded and inset a pixel each side, so a short run
+  // reads as a dot.
+  const rule = rules(css, '.kit-wave.is-mirrored .kit-wave-band::before').join(
+    ' ',
+  );
+  for (const declaration of [
+    'left: 1px;',
+    'right: 1px;',
+    'height: 4px;',
+    'border-radius: 2px;',
+    'background: var(--band-color);',
+  ])
+    expect(rule).toContain(declaration);
+});
+
 it('defines the shape tokens in poster-ui.css', () => {
   const css = read('src/poster-ui.css');
   for (const token of [

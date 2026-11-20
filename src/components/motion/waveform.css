@@ -283,6 +283,14 @@ html .kit-wave.is-mirrored button.kit-wave-bar {
   align-items: center;
   padding: 0 1px;
 }
+/* Focus outlines the bar itself, as 01 does, not its full-height column. */
+html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible {
+  outline: none;
+}
+html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
 .kit-wave.is-mirrored .kit-wave-fill {
   height: max(calc(var(--h) * 100%), 6%);
   border-radius: 2px;
@@ -325,7 +333,8 @@ html .kit-wave.is-mirrored button.kit-wave-bar {
   margin-left: -7px;
   box-shadow: 0 0 0 4px var(--wave-ground, var(--surface));
 }
-/* The ripple: a ring on the knob that spreads as a moment lands. */
+/* The ripple: a ring on the knob that spreads as a moment lands. Its box is
+   the knob's (pseudo-elements miss the global border-box). */
 .kit-wave.is-mirrored .kit-wave-playhead::after {
   content: '';
   position: absolute;
@@ -334,6 +343,7 @@ html .kit-wave.is-mirrored button.kit-wave-bar {
   width: 14px;
   height: 14px;
   margin-left: -7px;
+  box-sizing: border-box;
   border: 2px solid var(--wave-accent, var(--text));
   border-radius: 50%;
   opacity: 0;
@@ -347,9 +357,20 @@ html .kit-wave.is-mirrored button.kit-wave-bar {
 }
 .kit-wave.is-mirrored .kit-wave-band {
   padding-top: 10px;
-  background: linear-gradient(var(--band-color), var(--band-color)) top left /
-    calc(100% - 1px) 4px no-repeat;
+  background: none;
   color: var(--text);
+}
+/* The band's rule, rounded and inset a pixel each side as 01's reigns are,
+   so neighbours stay apart and a short run reads as a dot. */
+.kit-wave.is-mirrored .kit-wave-band::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1px;
+  right: 1px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--band-color);
 }
 
 [data-moment='play'] .kit-wave-fill {
@@ -376,7 +397,8 @@ html .kit-wave.is-mirrored button.kit-wave-bar {
   animation: kit-wave-fade var(--motion-base) linear 1200ms both;
 }
 [data-moment='play'] .kit-wave.is-mirrored .kit-wave-playhead::after {
-  animation: kit-wave-ripple 700ms ease-out var(--motion-moment) both;
+  /* No fill: through its delay the ring rests unseen, as at rest. */
+  animation: kit-wave-ripple 700ms ease-out var(--motion-moment);
 }
 
 @keyframes kit-wave-rise {
@@ -432,11 +454,10 @@ html .kit-wave.is-mirrored button.kit-wave-bar {
   .kit-wave.is-mirrored .kit-wave-bars {
     height: 84px;
   }
+  /* Half a pixel each side even when dense, so the bars stay a comb, as in
+     01, and never merge into a block. */
   html .kit-wave.is-mirrored button.kit-wave-bar {
     padding: 0 0.5px;
-  }
-  html .kit-wave.is-mirrored.is-dense button.kit-wave-bar {
-    padding: 0;
   }
   .kit-wave.is-mirrored .kit-wave-fill {
     border-radius: 1px;

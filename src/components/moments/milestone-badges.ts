@@ -1,7 +1,8 @@
 import { MILESTONE_RULES, type Milestone } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
-import { tierOf, type Marked } from '../motion/certification';
+import type { Marked } from '../motion/certification';
+import { unlockRank } from './unlock-seen';
 
 // The certification helpers live in the motion kit; Moments keeps its imports.
 export {
@@ -29,15 +30,6 @@ export interface YearBadges {
   songs: Milestone[];
 }
 
-function rank(item: Milestone) {
-  const tier = tierOf(item);
-  if (tier === 'gold') return 5;
-  if (item.kind === 'listens') return 4;
-  if (tier === 'silver') return 3;
-  if (item.kind === 'hours') return 2;
-  return 1;
-}
-
 export function yearBadges(
   items: Milestone[],
   media: Record<string, StoryMedia>,
@@ -48,7 +40,7 @@ export function yearBadges(
   };
   const ranked = [...items].sort(
     (a, b) =>
-      rank(b) - rank(a) ||
+      unlockRank(b) - unlockRank(a) ||
       pictured(b) - pictured(a) ||
       Number(b.kind === 'artist') - Number(a.kind === 'artist') ||
       b.threshold - a.threshold ||

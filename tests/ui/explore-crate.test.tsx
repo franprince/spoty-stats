@@ -62,6 +62,12 @@ it('flips through the crate with Next and Previous, round the ends', async () =>
   // The next three stand behind the front one, as decoration.
   expect(crate.querySelectorAll('.crate-behind')).toHaveLength(3);
   expect(crate.querySelector('.kit-sleeve')).not.toHaveAttribute('data-enter');
+  // The front sleeve's case fills the crate, not the kit's 160px default.
+  expect(
+    (crate.querySelector('.kit-sleeve') as HTMLElement).style.getPropertyValue(
+      '--sleeve-size',
+    ),
+  ).toBe('100%');
   await user.click(within(crate).getByRole('button', { name: 'Next' }));
   expect(within(front()).getByRole('heading')).toHaveTextContent('Song 2');
   expect(crate).toHaveTextContent('2 of 4');

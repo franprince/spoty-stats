@@ -180,6 +180,7 @@ export function RediscoveryQueue({
                       <Sleeve
                         key={item.key}
                         className="crate-front"
+                        size="100%"
                         art={<Cover item={item} width="360px" />}
                         enter={flipped}
                       />

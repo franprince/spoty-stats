@@ -163,6 +163,7 @@ html .kit-shelf button.kit-shelf-spine[data-pressing] {
   border-radius: 50%;
   background: var(--accent);
   animation: kit-shelf-pulse 2200ms ease-out infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 .kit-shelf-legend p {
   margin: 0 0 10px;

@@ -17,6 +17,8 @@ const KIT = [
   'TapeDeck',
   'TapeSpine',
   'Sleeve',
+  'Medal',
+  'Plaque',
 ];
 
 afterEach(() => {

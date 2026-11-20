@@ -104,76 +104,7 @@
 .moments-panel li > .frame {
   aspect-ratio: 1;
 }
-.otd-year-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-}
-.otd-year-head h3,
-.otd-year-head h4 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 800;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.otd-year-head p {
-  color: var(--muted);
-  font-size: 13px;
-}
-/* On this day: every earlier year with its top three. */
-.otd-years {
-  display: grid;
-  gap: 14px;
-}
-.otd-years > li + li {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-/* On a wide screen two years share a row, newest first from left to right and
-   then down, so the page uses its width. From 1100px each card is about 300px
-   wider than its picture, enough for a name on a line or two. Only the second
-   row on needs a rule above it. */
-@media (min-width: 1100px) {
-  .otd-years {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px 32px;
-  }
-  .otd-years > li + li {
-    padding-top: 0;
-    border-top: 0;
-  }
-  .otd-years > li:nth-child(n + 3) {
-    padding-top: 20px;
-    border-top: 1px solid var(--line);
-  }
-}
-/* A small picture leads a year that has one, so the year's rows set its
-   height. */
-.otd-year {
-  display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
-  min-width: 0;
-}
-/* A year with no saved picture leads with its heading and figures instead of
-   a blank square. */
-.otd-year.no-art {
-  grid-template-columns: minmax(0, 1fr);
-}
-.otd-year-art,
-.otd-year-art > .frame {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1;
-}
-.otd-year-body {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
+/* On this day's loaded year: its top artists and songs. */
 .otd-lists {
   display: grid;
   /* Side by side only where each list can keep a name on a line or two. */
@@ -492,4 +423,36 @@ html .milestones button.ms-fold {
 
 .milestones .query-error button {
   font-size: 13px;
+}
+/* Milestones: each year's record replays its certification, and this
+   visit's new milestones wear a pill. */
+.ms-headline {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 10px;
+}
+.moments-panel .ms-replay {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: 13px;
+}
+.moments-panel .ms-replay svg {
+  width: 12px;
+  height: 12px;
+}
+.ms-new {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.ms-replay-page {
+  margin-left: auto;
 }

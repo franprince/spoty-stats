@@ -7,8 +7,8 @@ import { Tile } from '../Tile';
 export const title = 'Sleeve';
 export const order = 100;
 
-// A sleeve's size is its whole width: with a record it is half again as wide
-// as its case, so these keep every case in the crate 96px square.
+// A sleeve's size is its case's side, record or not: every case in the crate
+// is 96px square, and those with a record take the room it slides into.
 const CASE = 96;
 const CRATE = [
   { name: NAMES.short },
@@ -19,16 +19,18 @@ const CRATE = [
   { name: 'Ran' },
 ];
 
+// The record waits wholly in the case, as a Countdown's does until #1, then
+// slides out and turns; nothing round it moves.
 function PullOut() {
   const [out, setOut] = useState(false);
   return (
     <>
       <Sleeve
         art={<Picture name={NAMES.cjk} />}
-        record={out ? 'out' : 'peek'}
+        record={out ? 'out' : 'in'}
         label={<Picture name={NAMES.cjk} />}
         tier="gold"
-        size="240px"
+        size="160px"
       />
       <button type="button" aria-pressed={out} onClick={() => setOut(!out)}>
         Pull out
@@ -66,7 +68,7 @@ export function Section() {
             record={record ? 'peek' : undefined}
             label={<Picture name={name} />}
             index={i}
-            size={`${record ? CASE * 1.5 : CASE}px`}
+            size={`${CASE}px`}
           />
         ))}
       </Tile>
@@ -77,7 +79,7 @@ export function Section() {
         <FlipOneIn />
       </Tile>
       <Tile title="Sizes">
-        {['64px', '120px', '220px'].map((size) => (
+        {['48px', '96px', '144px'].map((size) => (
           <Sleeve
             key={size}
             art={<Picture name={NAMES.short} />}
@@ -87,6 +89,14 @@ export function Section() {
             size={size}
           />
         ))}
+      </Tile>
+      <Tile title="Default size">
+        <Sleeve art={<Picture name={NAMES.long} />} />
+        <Sleeve
+          art={<Picture name={NAMES.long} />}
+          record="peek"
+          label={<Picture name={NAMES.long} />}
+        />
       </Tile>
     </>
   );

@@ -1,9 +1,11 @@
-/* A record sleeve: the art in a square case and, when asked, a record behind
-   it that peeks out or slides half out. With a record the sleeve is 3 wide by
-   2 high and the case takes two-thirds of its width, so the record moves
-   within the sleeve's own box and nothing reflows. Under a playing moment
-   (or on enter) each sleeve flips up into place after the one before; the
-   stagger stops at 800ms, so a full crate still ends within MOMENT_MS. */
+/* A record sleeve: the art in a square case, --sleeve-size on a side, and,
+   when asked, a record behind it that stays in, peeks out or slides half
+   out. With a record the sleeve is 3 wide by 2 high, the case keeping
+   two-thirds of its width, so the case is the same size either way and the
+   record moves within the sleeve's own box: nothing reflows between in, peek
+   and out. Under a playing moment (or on enter) each sleeve flips up into
+   place after the one before; the stagger stops at 800ms, so a full crate
+   still ends within MOMENT_MS. */
 .kit-sleeve {
   position: relative;
   display: block;
@@ -14,6 +16,7 @@
   transform-origin: 50% 100%;
 }
 .kit-sleeve[data-record] {
+  width: calc(var(--sleeve-size) * 1.5);
   aspect-ratio: 3 / 2;
 }
 .kit-sleeve-art {
@@ -50,9 +53,10 @@
   );
   pointer-events: none;
 }
-/* The record: 92% of the case's side, centred behind the case. Its slides
-   are shares of its own width, so 24% and 54% make 22% and 50% of the side;
-   out, its edge ends about 97% across the sleeve. */
+/* The record: 92% of the case's side, centred behind the case, where it
+   stays while in. Its slides are shares of its own width, so 24% and 54%
+   make 22% and 50% of the side; out, its edge ends about 97% across the
+   sleeve. */
 .kit-sleeve-record {
   position: absolute;
   top: 4%;

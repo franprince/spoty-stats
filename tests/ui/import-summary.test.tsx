@@ -7,9 +7,11 @@ import { ArchiveImportPanel } from '../../src/components/archive/ArchiveImportPa
 import {
   rangeLines,
   shortCount,
-  type StoredSummary,
 } from '../../src/components/archive/import-summary';
-import type { CoverageSnapshot } from '../../src/components/archive/import-tape';
+import type {
+  CoverageSnapshot,
+  StoredSummary,
+} from '../../src/components/archive/import-tape';
 import {
   planUnlocks,
   readFresh,

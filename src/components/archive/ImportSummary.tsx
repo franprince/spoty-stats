@@ -16,9 +16,8 @@ import {
   planImportUnlocks,
   rangeLines,
   shortCount,
-  type StoredSummary,
 } from './import-summary';
-import { snapshot } from './import-tape';
+import { snapshot, type StoredSummary } from './import-tape';
 import './import-summary.css';
 
 const MILESTONES_PATH = '/?tab=moments&section=milestones';

@@ -1,6 +1,6 @@
 import { number } from '../../api';
 import type { Milestone } from '../../shared/milestones';
-import { tierOf, type Tier } from '../motion/certification';
+import { tierOf } from '../motion/certification';
 import { dayName } from '../moments/panel-query';
 import {
   planUnlocks,
@@ -9,60 +9,7 @@ import {
   writeSeen,
 } from '../moments/unlock-seen';
 import { plaqueStory } from '../moments/unlock-story';
-import type { CoverageSnapshot, FinishedBatch } from './import-tape';
-
-/** A milestone the import unlocked, as the summary lists it. */
-export type Unlocked = {
-  id: string;
-  tier: Tier;
-  /** The pill's short number, "10K". */
-  pill: string;
-  /** Read before the pill's line, "Gold milestone:". */
-  spoken: string;
-  /** "10,000 counted listens of Pearl Jam". */
-  line: string;
-};
-
-/** The latest finished import, as the summary keeps it. */
-export type StoredSummary = FinishedBatch & {
-  /** The archive after the import; null when it could not be read. */
-  after?: CoverageSnapshot | null;
-  /** What the import unlocked; [] when nothing or when unreadable. */
-  unlocked?: Unlocked[];
-  /** Milestones seeded silently past the shown ones. */
-  quiet?: number;
-  dismissed?: boolean;
-};
-
-const SUMMARY_KEY = 'spotystats-import-summary';
-let inMemory: StoredSummary | null = null;
-
-/** The latest finished import, or null. Never throws. */
-export function readSummary(): StoredSummary | null {
-  try {
-    const raw = localStorage.getItem(SUMMARY_KEY);
-    if (raw === null) return inMemory;
-    const value = JSON.parse(raw) as StoredSummary;
-    return value &&
-      typeof value.key === 'string' &&
-      typeof value.inserted === 'number' &&
-      typeof value.files === 'number'
-      ? value
-      : null;
-  } catch {
-    return inMemory;
-  }
-}
-
-/** Keep the latest finished import. Never throws. */
-export function writeSummary(summary: StoredSummary): void {
-  try {
-    localStorage.setItem(SUMMARY_KEY, JSON.stringify(summary));
-    inMemory = null;
-  } catch {
-    inMemory = summary;
-  }
-}
+import type { CoverageSnapshot, Unlocked } from './import-tape';
 
 /**
  * What an import unlocked, through Milestones' own queue and seen set: a

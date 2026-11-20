@@ -10,11 +10,7 @@ import { Download } from 'lucide-react';
 import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
 import { ExportControls } from '../ExportControls';
-import {
-  readSummary,
-  writeSummary,
-  type StoredSummary,
-} from './import-summary';
+import { readSummary, writeSummary, type StoredSummary } from './import-tape';
 import type { SummaryUpdate } from './ImportSummary';
 
 // The certified summary, its plaque and medal load only when one shows.

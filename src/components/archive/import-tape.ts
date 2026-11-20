@@ -1,6 +1,7 @@
 import { number } from '../../api';
 import { terminalImport, type ImportJob } from '../../shared/import-jobs';
 import type { Coverage } from '../../shared/types';
+import type { Tier } from '../motion/certification';
 import type { Reels } from '../motion/TapeDeck';
 
 /** What the archive held at a moment: its range, its counted events and its
@@ -248,4 +249,57 @@ export function deckReading(
     progress: reconciling ? 1 : (share ?? 0),
     blank: false,
   };
+}
+
+/** A milestone the import unlocked, as the summary lists it. */
+export type Unlocked = {
+  id: string;
+  tier: Tier;
+  /** The pill's short number, "10K". */
+  pill: string;
+  /** Read before the pill's line, "Gold milestone:". */
+  spoken: string;
+  /** "10,000 counted listens of Pearl Jam". */
+  line: string;
+};
+
+/** The latest finished import, as the summary keeps it. */
+export type StoredSummary = FinishedBatch & {
+  /** The archive after the import; null when it could not be read. */
+  after?: CoverageSnapshot | null;
+  /** What the import unlocked; [] when nothing or when unreadable. */
+  unlocked?: Unlocked[];
+  /** Milestones seeded silently past the shown ones. */
+  quiet?: number;
+  dismissed?: boolean;
+};
+
+const SUMMARY_KEY = 'spotystats-import-summary';
+let summaryInMemory: StoredSummary | null = null;
+
+/** The latest finished import, or null. Never throws. */
+export function readSummary(): StoredSummary | null {
+  try {
+    const raw = localStorage.getItem(SUMMARY_KEY);
+    if (raw === null) return summaryInMemory;
+    const value = JSON.parse(raw) as StoredSummary;
+    return value &&
+      typeof value.key === 'string' &&
+      typeof value.inserted === 'number' &&
+      typeof value.files === 'number'
+      ? value
+      : null;
+  } catch {
+    return summaryInMemory;
+  }
+}
+
+/** Keep the latest finished import. Never throws. */
+export function writeSummary(summary: StoredSummary): void {
+  try {
+    localStorage.setItem(SUMMARY_KEY, JSON.stringify(summary));
+    summaryInMemory = null;
+  } catch {
+    summaryInMemory = summary;
+  }
 }

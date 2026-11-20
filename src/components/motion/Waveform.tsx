@@ -79,6 +79,32 @@ type Gesture = {
   last: number;
 };
 
+type WaveProps = {
+  bars: WaveBar[];
+  bands?: WaveBand[];
+  /** The group's accessible name; for a read-only wave, its summary. */
+  label: string;
+  /** The id of the text that explains the bars. */
+  describedBy?: string;
+  look?: 'bars' | 'mirrored';
+  goal?: WaveGoal;
+  tag?: WaveTag;
+  className?: string;
+} & (
+  | {
+      readOnly?: false;
+      selected: string | null;
+      onSelect: (key: string, how: 'pointer' | 'keys') => void;
+    }
+  | {
+      /** Drawn only: no buttons, no tab stop; one picture named by `label`. */
+      readOnly: true;
+      /** Places the playhead and its tag, as on a pressable wave. */
+      selected?: string | null;
+      onSelect?: never;
+    }
+);
+
 /**
  * A timeline of bars, each a button, with a playhead on the selection (else
  * the latest enabled bar). A click selects a bar with `'pointer'`; the arrow
@@ -93,32 +119,25 @@ type Gesture = {
  * that room too, and it picks the last bar. A `tag` names the playhead above
  * the bars. A `live` bar breathes, and only then does the wave watch whether
  * it is on screen, to pause the loop when it is not.
+ *
+ * `readOnly` draws the same wave as one picture (`role="img"`, named by
+ * `label` and described by `describedBy`): the bars are spans, nothing is
+ * pressed or focused, and the bars' own labels go unread, so `label` must
+ * summarise them. Ticks, bands, the tag and the playhead draw as before.
  */
-export function Waveform({
-  bars,
-  bands = [],
-  selected,
-  onSelect,
-  label,
-  describedBy,
-  look = 'bars',
-  goal,
-  tag,
-  className = '',
-}: {
-  bars: WaveBar[];
-  bands?: WaveBand[];
-  selected: string | null;
-  onSelect: (key: string, how: 'pointer' | 'keys') => void;
-  /** The group's accessible name. */
-  label: string;
-  /** The id of the text that explains the bars. */
-  describedBy?: string;
-  look?: 'bars' | 'mirrored';
-  goal?: WaveGoal;
-  tag?: WaveTag;
-  className?: string;
-}) {
+export function Waveform(props: WaveProps) {
+  const {
+    bars,
+    bands = [],
+    selected = null,
+    label,
+    describedBy,
+    look = 'bars',
+    goal,
+    tag,
+    className = '',
+  } = props;
+  const readOnly = props.readOnly === true;
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const gesture = useRef<Gesture | null>(null);
   const inView = useInView<HTMLDivElement>();
@@ -226,7 +245,7 @@ export function Waveform({
 
   const choose = (index: number, how: 'pointer' | 'keys') => {
     const bar = bars[index];
-    if (bar) onSelect(bar.key, how);
+    if (bar && !props.readOnly) props.onSelect(bar.key, how);
   };
   const focus = (index: number) => {
     const bar = bars[index];
@@ -295,6 +314,31 @@ export function Waveform({
       choose(drag.baseline, 'pointer');
   };
 
+  // Drawn over the bars, pressable or not: a goal's flag and the playhead.
+  const marks = (
+    <>
+      {goal && (
+        <span
+          className="kit-wave-goal"
+          aria-hidden="true"
+          data-beyond={beyond ? '' : undefined}
+          style={
+            {
+              '--goal-from': String(goal.from),
+              '--goal-at': String(goalAt),
+            } as CSSProperties
+          }
+        >
+          <span className="kit-wave-goal-track" />
+          <span className="kit-wave-goal-flag">
+            <span className="kit-wave-goal-label">{goal.label}</span>
+          </span>
+        </span>
+      )}
+      {count > 0 && <span className="kit-wave-playhead" aria-hidden="true" />}
+    </>
+  );
+
   return (
     <div
       // Watched only while a bar breathes: off-screen, its loop pauses.
@@ -303,6 +347,7 @@ export function Waveform({
         'kit-wave',
         count > DENSE && 'is-dense',
         look === 'mirrored' && 'is-mirrored',
+        readOnly && 'is-readonly',
         tag && 'has-tag',
         className,
       ]
@@ -340,73 +385,65 @@ export function Waveform({
           )}
         </span>
       )}
-      {/* No pointer capture: Chromium would send a plain click to the group,
-          not to the bar under it. */}
-      <div
-        className="kit-wave-bars"
-        role="group"
-        aria-label={label}
-        aria-describedby={describedBy}
-        onPointerDown={press}
-        onPointerMove={scrub}
-        onPointerUp={release}
-        onPointerCancel={release}
-        onPointerLeave={release}
-        onClickCapture={settle}
-      >
-        {bars.map((bar, i) => (
-          <button
-            key={bar.key}
-            ref={(node) => {
-              if (node) buttons.current.set(bar.key, node);
-              else buttons.current.delete(bar.key);
-            }}
-            type="button"
-            className={[
-              'kit-wave-bar',
-              bar.hollow && 'is-hollow',
-              bar.faded && 'is-faded',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            aria-label={bar.label}
-            aria-pressed={bar.key === selected}
-            data-live={bar.live ? '' : undefined}
-            disabled={bar.disabled}
-            tabIndex={i === stop ? 0 : -1}
-            style={
-              {
-                '--i': String(i),
-                '--h': max > 0 ? String(bar.value / max) : '0',
-                ...(bar.color ? { '--bar-color': bar.color } : {}),
-              } as CSSProperties
-            }
-            onClick={() => choose(i, 'pointer')}
-            onKeyDown={(event) => move(event, i)}
-          >
-            <span className="kit-wave-fill" />
-          </button>
-        ))}
-        {goal && (
-          <span
-            className="kit-wave-goal"
-            aria-hidden="true"
-            data-beyond={beyond ? '' : undefined}
-            style={
-              {
-                '--goal-from': String(goal.from),
-                '--goal-at': String(goalAt),
-              } as CSSProperties
-            }
-          >
-            <span className="kit-wave-goal-track" />
-            <span className="kit-wave-goal-flag">
-              <span className="kit-wave-goal-label">{goal.label}</span>
+      {readOnly ? (
+        <div
+          className="kit-wave-bars"
+          role="img"
+          aria-label={label}
+          aria-describedby={describedBy}
+        >
+          {bars.map((bar, i) => (
+            <span
+              key={bar.key}
+              className={barClass(bar)}
+              data-gap={bar.disabled ? '' : undefined}
+              data-live={bar.live ? '' : undefined}
+              style={barStyle(bar, i, max)}
+            >
+              <span className="kit-wave-fill" />
             </span>
-          </span>
-        )}
-        {count > 0 && <span className="kit-wave-playhead" aria-hidden="true" />}
-      </div>
+          ))}
+          {marks}
+        </div>
+      ) : (
+        // No pointer capture: Chromium would send a plain click to the
+        // group, not to the bar under it.
+        <div
+          className="kit-wave-bars"
+          role="group"
+          aria-label={label}
+          aria-describedby={describedBy}
+          onPointerDown={press}
+          onPointerMove={scrub}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onPointerLeave={release}
+          onClickCapture={settle}
+        >
+          {bars.map((bar, i) => (
+            <button
+              key={bar.key}
+              ref={(node) => {
+                if (node) buttons.current.set(bar.key, node);
+                else buttons.current.delete(bar.key);
+              }}
+              type="button"
+              className={barClass(bar)}
+              aria-label={bar.label}
+              aria-pressed={bar.key === selected}
+              data-live={bar.live ? '' : undefined}
+              disabled={bar.disabled}
+              tabIndex={i === stop ? 0 : -1}
+              style={barStyle(bar, i, max)}
+              onClick={() => choose(i, 'pointer')}
+              onKeyDown={(event) => move(event, i)}
+            >
+              <span className="kit-wave-fill" />
+            </button>
+          ))}
+          {marks}
+        </div>
+      )}
       {ticks.length > 0 && (
         <div
           // New ticks are a new row, so the observer sees every label.
@@ -467,3 +504,15 @@ export function Waveform({
     </div>
   );
 }
+
+const barClass = (bar: WaveBar) =>
+  ['kit-wave-bar', bar.hollow && 'is-hollow', bar.faded && 'is-faded']
+    .filter(Boolean)
+    .join(' ');
+
+const barStyle = (bar: WaveBar, i: number, max: number) =>
+  ({
+    '--i': String(i),
+    '--h': max > 0 ? String(bar.value / max) : '0',
+    ...(bar.color ? { '--bar-color': bar.color } : {}),
+  }) as CSSProperties;

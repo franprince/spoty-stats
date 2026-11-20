@@ -1,6 +1,6 @@
 /* Equalizer bars: unlit bars are lines, lit bars glow in the caller's two
    colours (--eq-a at the foot, --eq-b at the top) and dance at their own
-   tempo. Under a playing moment they rise first, then dance. The row fills
+   tempo. Under a playing moment they also rise from the floor. The row fills
    its box's height; the caller sets that height. */
 .kit-eq {
   display: flex;
@@ -29,11 +29,13 @@
     color-mix(in srgb, var(--eq-a, var(--accent)) 45%, transparent);
   animation: kit-eq-dance var(--eq-dance) ease-in-out infinite alternate;
 }
+/* The rise scales on its own property, so it adds to the dance rather than
+   replacing it. The dance is declared exactly as above: when the moment ends
+   it keeps running in the same phase instead of jumping mid-loop. */
 [data-moment='play'] .kit-eq > .is-lit {
   animation:
-    kit-eq-rise var(--motion-moment) var(--ease-out) both,
-    kit-eq-dance var(--eq-dance) ease-in-out var(--motion-moment) infinite
-      alternate;
+    kit-eq-dance var(--eq-dance) ease-in-out infinite alternate,
+    kit-eq-rise var(--motion-moment) var(--ease-out) both;
 }
 .kit-eq > .is-head {
   background: var(--text);
@@ -44,7 +46,7 @@
 
 @keyframes kit-eq-rise {
   from {
-    transform: scaleY(0);
+    scale: 1 0;
   }
 }
 @keyframes kit-eq-dance {

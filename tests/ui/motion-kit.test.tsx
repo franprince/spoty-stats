@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { readFileSync } from 'node:fs';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Equalizer } from '../../src/components/motion/Equalizer';
@@ -122,6 +123,27 @@ it('Equalizer lights to a share and ends on a head bar', () => {
   expect(quick).toHaveClass('kit-eq', 'is-fast', 'extra');
   expect(quick.children).toHaveLength(12);
   expect(quick.querySelectorAll('.is-lit')).toHaveLength(9);
+});
+
+it('Equalizer keeps one dance phase as a moment ends', () => {
+  const css = readFileSync('src/components/motion/equalizer.css', 'utf8');
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rule = (selector: string) =>
+    css.match(new RegExp(`(?:^|\\n)${escape(selector)} \\{([^}]*)\\}`))?.[1] ??
+    '';
+  const dance = (body: string) =>
+    body
+      .match(/kit-eq-dance[^,;]*/)?.[0]
+      .replace(/\s+/g, ' ')
+      .trim();
+  // Leaving 'play' must not change the running dance, or it jumps mid-loop.
+  const still = dance(rule('.kit-eq > .is-lit'));
+  expect(still).toMatch(/^kit-eq-dance /);
+  expect(dance(rule("[data-moment='play'] .kit-eq > .is-lit"))).toBe(still);
+  // The rise scales on its own property, so it adds to the dance.
+  const rise = css.match(/@keyframes kit-eq-rise \{([\s\S]*?)\n\}/)?.[1];
+  expect(rise).toMatch(/\bscale:/);
+  expect(rise).not.toMatch(/transform/);
 });
 
 it('Equalizer sizes bars by values', () => {

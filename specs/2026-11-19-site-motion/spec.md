@@ -10,13 +10,13 @@ emotion and things that "jump out of the screen". A design team drafted seven
 moving proposals with real data. The owner approved five of them and asked for
 them to be used across the site:
 
-| #   | Proposal                    | Behaviour reference              |
-| --- | --------------------------- | -------------------------------- |
-| 01  | Home · Now Playing          | `reference/01-now-playing.html`  |
-| 02  | On this day · Time Machine  | `reference/02-time-machine.html` |
-| 03  | Favorites · The Countdown   | `reference/03-countdown.html`    |
-| 05  | Life chapters · Discography | `reference/05-discography.html`  |
-| 07  | Certified · unlock moments  | `reference/07-celebrations.html` |
+| #   | Proposal                    | Reference                                       |
+| --- | --------------------------- | ----------------------------------------------- |
+| 01  | Home · Now Playing          | `reference/01-now-playing.html` (visual target) |
+| 02  | On this day · Time Machine  | `reference/02-time-machine.html`                |
+| 03  | Favorites · The Countdown   | `reference/03-countdown.html`                   |
+| 05  | Life chapters · Discography | `reference/05-discography.html`                 |
+| 07  | Certified · unlock moments  | `reference/07-celebrations.html`                |
 
 Habits (04) and the app shell (06) were not approved. They take nothing from
 those mockups and change only through the shared tokens below.
@@ -26,6 +26,16 @@ invented its own palette, radii and timings. This spec is the single style
 they all build on. Their numbers come from `/api/report` and differ from the
 app's own screens, so **no figure or derived claim is copied from them**.
 Every page builds from its own API.
+
+**Except Home.** The owner approved 01's look as well as its behaviour: "I
+liked this and it's not there". For Home, `reference/01-now-playing.html` is
+the visual target.
+
+- Home matches its composition, proportions, hierarchy and effects.
+- Home adapts only colours (tokens and `identityColor`), the 13px floor, the
+  figures (from `/api/home-timeline`) and the kit parts.
+- Where 01 breaks this contract, the contract wins. `home-v2-plan.md` lists
+  each substitution.
 
 ## The style contract (binding on every phase)
 
@@ -58,7 +68,8 @@ Every page builds from its own API.
 - An artist is **one colour everywhere**, from `identityColor(key)`. This
   covers the waveform bars, record spines, chart rows and labels.
 - Goals: listens are `--accent` → `--peach`, and hours are `--purple` →
-  `--blue`.
+  `--blue`. Home's next listens mark (01's flag and gap) is gold,
+  `--tier-gold`.
 - Certification tiers (`--tier-bronze|silver|gold|archive` and `--tier-ink`)
   move from `.milestones` to `:root` (light and dark), so plaques, albums and
   medals share them.
@@ -103,19 +114,19 @@ The parts live in `src/components/motion/`. Each one exists once, and pages
 compose them. A phase that needs a new part adds it to the kit; no part is
 copied into a page.
 
-| Part                    | First phase                | What it is                                                                                                      |
-| ----------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `Odometer`              | 1 (moved from Milestones)  | Digits drawn by CSS from their values that roll into place; the value is read once                              |
-| `Flaps`                 | 1 (moved)                  | Split-flap tiles that flip in                                                                                   |
-| `Equalizer`             | 1 (from the goal cards)    | Bars lit to a share or sized by values, dancing while in view                                                   |
-| `Vinyl`                 | 1 (from the year headline) | Record with a picture label, an optional tier ring, an optional progress band (`band` reserves its room); spins |
-| `TierPill`              | 1                          | The certification pill: short text shown, the full phrase spoken                                                |
-| `Waveform`              | 1 (from 01)                | A timeline of bars coloured by identity, with a playhead and selection; keyboard-operable                       |
-| `Turntable`             | 2                          | Record on a platter with a tonearm and a drop                                                                   |
-| `TapeDeck`, `TapeSpine` | 2                          | Counter, reels and labelled spines; blank tapes for gaps                                                        |
-| `Plaque`, `Medal`       | 2                          | Certification card and tier medal                                                                               |
-| `Sleeve`, `Countdown`   | 3                          | Artwork sleeve that flips in; list revealed bottom-up to #1                                                     |
-| `Shelf`                 | 4                          | Spines on a shelf, pulled to play                                                                               |
+| Part                    | First phase                | What it is                                                                                                                                                                                                    |
+| ----------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Odometer`              | 1 (moved from Milestones)  | Digits drawn by CSS from their values that roll into place; the value is read once                                                                                                                            |
+| `Flaps`                 | 1 (moved)                  | Split-flap tiles that flip in                                                                                                                                                                                 |
+| `Equalizer`             | 1 (from the goal cards)    | Bars lit to a share or sized by values, dancing while in view                                                                                                                                                 |
+| `Vinyl`                 | 1 (from the year headline) | Record with a picture label, an optional tier ring, an optional progress band (`band` reserves its room); spins                                                                                               |
+| `TierPill`              | 1                          | The certification pill: short text shown, the full phrase spoken                                                                                                                                              |
+| `Waveform`              | 1 (from 01)                | A timeline of bars coloured by identity, with a playhead and selection; keyboard-operable. Home v2 adds a mirrored, glowing look, a goal flag past the last bar, a playhead tag, band details and a live bar. |
+| `Turntable`             | 2                          | Record on a platter with a tonearm and a drop                                                                                                                                                                 |
+| `TapeDeck`, `TapeSpine` | 2                          | Counter, reels and labelled spines; blank tapes for gaps                                                                                                                                                      |
+| `Plaque`, `Medal`       | 2                          | Certification card and tier medal                                                                                                                                                                             |
+| `Sleeve`, `Countdown`   | 3                          | Artwork sleeve that flips in; list revealed bottom-up to #1                                                                                                                                                   |
+| `Shelf`                 | 4                          | Spines on a shelf, pulled to play                                                                                                                                                                             |
 
 ## Rules that carry over
 
@@ -142,6 +153,8 @@ copied into a page.
    - Milestones moved onto the kit
    - Home as Now Playing: the leader on the deck, a waveform month scrubber,
      an odometer total, an "Up next" queue, and albums as certified records
+     - Rebuilt to 01's look by Home v2 (`home-v2-plan.md`), which reverses
+       rulings R1 and R2.
 2. **Moments:**
    - On this day as the Time Machine
    - Milestones unlocks (07): a seen set in localStorage, seeded silently on

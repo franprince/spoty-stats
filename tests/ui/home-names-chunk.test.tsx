@@ -46,7 +46,7 @@ it('renders the timeline as before when the names chunk cannot be loaded', async
   expect(tile).toHaveAttribute('aria-pressed', 'true');
   expect(
     screen.getByRole('region', { name: 'February 2025' }),
-  ).toHaveTextContent('50 counted listens');
+  ).toHaveTextContent('counted listens that month50');
   expect(screen.queryByRole('list', { name: /Life chapters/ })).toBeNull();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

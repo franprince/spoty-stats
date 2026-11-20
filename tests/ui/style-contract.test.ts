@@ -12,6 +12,7 @@ const OWNED = () => [
   'src/components/moments/moments.css',
   'src/components/moments/milestone-widgets.css',
   'src/components/home/home.css',
+  'src/components/home/deck.css',
   'src/components/home/home-names.css',
   'src/components/home/month-card.css',
 ];
@@ -200,21 +201,25 @@ it('keeps the kit free of page modules, and Home off Moments', () => {
 });
 
 it("draws Home's empty hero frame on the soft surface", () => {
-  expect(read('src/components/home/home.css')).toMatch(
-    /\.home-hero-blank \{\s*background: var\(--surface-soft\);\s*\}/,
+  expect(read('src/components/home/deck.css')).toMatch(
+    /\.home-deck-blank \{\s*background: var\(--surface-soft\);\s*\}/,
   );
 });
 
 it('keeps the pill look and record internals in the kit', () => {
   const pages =
     read('src/components/moments/moments.css') +
-    read('src/components/home/home.css');
+    read('src/components/home/home.css') +
+    read('src/components/home/deck.css');
   // Pages place the kit's parts; they never restyle a record's inside.
   expect(pages).not.toMatch(/kit-vinyl|kit-record|--vinyl-|--record-/);
   // One pill look: the kit's. Pages keep only where a pill sits.
   expect(pages).not.toMatch(/\.home-cert \{/);
   const pill = block(pages, /\n\.ms-pill \{([^}]*)\}/);
   expect(pill).not.toMatch(/background|color|border-radius|font-weight/);
+  expect(
+    read('src/components/home/home.css') + read('src/components/home/deck.css'),
+  ).not.toMatch(/\.kit-(wave|replay)/);
 });
 
 it("leaves the large pill's size to the kit, and 'plain' to no one", () => {

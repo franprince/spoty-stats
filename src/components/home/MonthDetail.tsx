@@ -1,12 +1,9 @@
 import { lazy, Suspense, useId, useState } from 'react';
-import { ArrowLeft, Download, Play } from 'lucide-react';
+import { Download, Play } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
-import { number } from '../../api';
-import { monthNote } from './deck-copy';
 import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
-import { leadRun } from './lead-run';
 import { monthQuery } from './month-query';
 import type { TimelineNames } from './names-types';
 
@@ -16,14 +13,12 @@ const MonthCard = lazy(() =>
 );
 
 /**
- * The selected month in Home's main view, with what only a month has: its run
- * at the top, its notes, its story and share card, the owner's names for it,
- * and a way back to the selection.
+ * Under the deck, with a month on it: what only a month has (its story, its
+ * share card and the owner's names for it), then its next leaders and
+ * records. The month's figures, note, run and the way back sit on the deck.
  */
 export function MonthDetail({
   month,
-  months,
-  bounded,
   media,
   query,
   period,
@@ -31,14 +26,8 @@ export function MonthDetail({
   onPlayStory,
   names,
   onOpenChapters,
-  selection,
-  onBack,
 }: {
   month: HomeMonth;
-  /** Every month of the timeline, to count a run at the top. */
-  months: HomeMonth[];
-  /** The timeline starts later than the archive, so a run may be longer. */
-  bounded: boolean;
   media: Record<string, StoryMedia>;
   query: string;
   period: { from: string | null; to: string | null };
@@ -47,64 +36,12 @@ export function MonthDetail({
   /** Life chapters and era names, once they have loaded. */
   names?: TimelineNames | null;
   onOpenChapters?: () => void;
-  /** The selection's label, for the way back to it. */
-  selection: string;
-  onBack: () => void;
 }) {
   const cardId = useId();
   const [card, setCard] = useState(false);
-  const name = monthName(month.month);
-  const note = monthNote(month);
-  const run = leadRun(months, month.month);
-  const atLeast = !!run && run.open && bounded;
   return (
-    <LeaderDetail
-      counts={month}
-      name={name}
-      noun="month"
-      media={media}
-      query={monthQuery(query, month.month, period)}
-      timezone={timezone}
-      figure={
-        run && (
-          <div>
-            <dt>
-              {run.months === 1 && !atLeast
-                ? 'month at the top'
-                : 'months running at the top'}
-              {atLeast && ', counted within this selection'}
-            </dt>
-            <dd>
-              {number(run.months)}
-              {atLeast && '+'}
-            </dd>
-          </div>
-        )
-      }
-      aside={
-        <>
-          {/* One line is held for the month's names, which arrive after the timeline. */}
-          <div className="home-month-names">
-            {names && (
-              <names.Detail
-                month={month.month}
-                names={names}
-                onOpenChapters={onOpenChapters}
-              />
-            )}
-          </div>
-          <div id={cardId} className="home-card-slot">
-            {card && (
-              <Suspense fallback={<p role="status">Preparing the card…</p>}>
-                <MonthCard month={month} media={media} timezone={timezone} />
-              </Suspense>
-            )}
-          </div>
-        </>
-      }
-    >
-      {note && <p className="home-note">{note}</p>}
-      <div className="home-actions">
+    <>
+      <div className="home-actions home-month-actions">
         <button
           type="button"
           className="primary home-play"
@@ -123,11 +60,32 @@ export function MonthDetail({
           <Download size={14} aria-hidden="true" />
           Save card
         </button>
-        <button type="button" className="home-play" onClick={onBack}>
-          <ArrowLeft size={14} aria-hidden="true" />
-          Back to {selection}
-        </button>
       </div>
-    </LeaderDetail>
+      {/* One line is held for the month's names, which arrive after the timeline. */}
+      <div className="home-month-names">
+        {names && (
+          <names.Detail
+            month={month.month}
+            names={names}
+            onOpenChapters={onOpenChapters}
+          />
+        )}
+      </div>
+      <div id={cardId} className="home-card-slot">
+        {card && (
+          <Suspense fallback={<p role="status">Preparing the card…</p>}>
+            <MonthCard month={month} media={media} timezone={timezone} />
+          </Suspense>
+        )}
+      </div>
+      <LeaderDetail
+        counts={month}
+        name={monthName(month.month)}
+        noun="month"
+        media={media}
+        query={monthQuery(query, month.month, period)}
+        timezone={timezone}
+      />
+    </>
   );
 }

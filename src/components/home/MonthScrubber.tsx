@@ -1,19 +1,20 @@
 import { useId } from 'react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import { number } from '../../api';
-import { MomentReplay } from '../motion/MomentReplay';
 import { Odometer } from '../motion/Odometer';
-import type { Moment } from '../motion/useMoment';
-import { Waveform } from '../motion/Waveform';
+import { Waveform, type WaveTag } from '../motion/Waveform';
+import { gapFigure, goalWords, type HomeGoal } from './deck-goal';
 import { monthName } from './format';
 import { monthBars, monthReigns } from './month-wave';
 import type { TimelineNames } from './names-types';
 
 /**
- * The timeline as a waveform: one bar per month in its leader's colour, a
- * band under each run one artist led, and the selection's counted listens on
- * a clock that rolls in with the page's moment. Choosing a bar opens its
- * month below; the arrow keys browse in place.
+ * The timeline inside the deck, as a mirrored waveform: one bar per month in
+ * its leader's colour, a band under each run one artist led, a tag over the
+ * playhead and, over All history, a flag at the next listens mark. Under it,
+ * the selection's counted listens roll in on a clock beside the way to that
+ * mark. Choosing a bar puts its month on the deck; the arrow keys browse in
+ * place.
  */
 export function MonthScrubber({
   months,
@@ -22,7 +23,8 @@ export function MonthScrubber({
   names,
   total,
   since,
-  moment,
+  tag,
+  goal,
 }: {
   months: HomeMonth[];
   selected: string | null;
@@ -31,35 +33,41 @@ export function MonthScrubber({
   names?: TimelineNames | null;
   /** The selection's counted listens. */
   total: number;
-  /** What the total counts, after the figure: "counted listens since …". */
+  /** After the total: "counted listens since Nov 3, 2024, over 2 measured hours". */
   since: string;
-  moment: Moment;
+  /** Over the playhead: the last listen, or the month on the deck. */
+  tag: WaveTag;
+  /** The next listens mark, over All history only. */
+  goal: HomeGoal | null;
 }) {
   const headingId = useId();
   const keyId = useId();
   const ordered = months.map((m) => m.month).sort();
   return (
-    <div className="home-scrub">
-      <section className="home-wave" aria-labelledby={headingId}>
-        <div className="home-section-head">
-          <h2 id={headingId}>Who led each month</h2>
-          <p id={keyId}>
-            Each bar is one month, as tall as its counted listens and coloured
-            by the artist who led it. Outlined bars are partial months, faded
-            bars had few listens, and a gap had none. A band runs under the
-            months one artist kept the lead. Choose a month, or use the arrow
-            keys, to see it below.
-          </p>
-        </div>
-        <Waveform
-          bars={monthBars(months, names)}
-          bands={monthReigns(months)}
-          selected={selected}
-          onSelect={onSelect}
-          label={`Months from ${monthName(ordered[0])} to ${monthName(ordered[ordered.length - 1])}`}
-          describedBy={keyId}
-        />
-      </section>
+    <section className="home-scrub" aria-labelledby={headingId}>
+      <h3 id={headingId} className="sr-only">
+        Who led each month
+      </h3>
+      <Waveform
+        look="mirrored"
+        className="home-wave"
+        bars={monthBars(months, names)}
+        bands={monthReigns(months)}
+        selected={selected}
+        onSelect={onSelect}
+        tag={tag}
+        goal={
+          goal?.wave
+            ? {
+                from: goal.wave.from,
+                at: goal.wave.at,
+                label: number(goal.threshold),
+              }
+            : undefined
+        }
+        label={`Months from ${monthName(ordered[0])} to ${monthName(ordered[ordered.length - 1])}`}
+        describedBy={keyId}
+      />
       <div className="home-clock">
         <p>
           <span className="home-clock-figure">
@@ -67,8 +75,20 @@ export function MonthScrubber({
           </span>{' '}
           <span>{since}</span>
         </p>
-        <MomentReplay moment={moment} />
+        {goal && (
+          <p className="home-clock-goal">
+            <span className="home-clock-gap">{gapFigure(goal)}</span>{' '}
+            <span>{goalWords(goal)}</span>
+          </p>
+        )}
       </div>
-    </div>
+      <p id={keyId} className="home-wave-key">
+        Each bar is one month, as tall as its counted listens and coloured by
+        the artist who led it. Hollow bars are partial months, faded bars had
+        few listens, and a gap had none. A band runs under the months one artist
+        kept the lead. Choose a month, or use the arrow keys, to put it on the
+        deck.
+      </p>
+    </section>
   );
 }

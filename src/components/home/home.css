@@ -1,6 +1,5 @@
-/* Home, artwork first: the timeline as a waveform on a tile with the
-   selection's clock, then the deck: the leading artist on a tile at the size
-   Spotify serves, the next leaders queued Up next and the albums as records.
+/* Home, artwork first: the Now playing deck (deck.css) with the timeline
+   inside it, then the next leaders queued Up next and the albums as records.
    Text sits beside or under a picture, never on it. */
 .home {
   --home-accent: var(--view-accent, var(--accent));
@@ -27,16 +26,6 @@
 .home-notice {
   font-size: 13px;
 }
-.home-eyebrow {
-  margin: 0;
-  color: color-mix(in srgb, var(--home-accent) 76%, var(--text));
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 400;
-  letter-spacing: 0.1em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
 .home-rank {
   flex: 0 0 auto;
   color: var(--muted);
@@ -54,136 +43,20 @@
   font-size: 13px;
 }
 
-/* The month. One grid for the whole page: the hero splits it in half and
-   every card is a sixth of it, so edges line up from section to section.
-   Text never sits on a picture: captions go beside or below. */
+/* Under the deck. One grid for the whole page: every card is a sixth of it,
+   so edges line up from section to section. Text never sits on a picture:
+   captions go beside or below. */
 .home-month {
   display: flex;
   flex-direction: column;
   gap: 48px;
   min-width: 0;
 }
-.home-hero {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: var(--home-gap);
-  min-width: 0;
-  padding: 20px;
-  border-radius: var(--poster-radius-panel);
-  /* The deck: a tile lit from behind the portrait in the leader's colour. */
-  background:
-    radial-gradient(
-      120% 90% at 0% 0%,
-      color-mix(in srgb, var(--home-accent) 22%, transparent),
-      transparent 70%
-    ),
-    var(--surface);
-}
-.home-hero-art {
-  /* Spotify serves portraits at most 640px square: never draw them larger. */
-  width: 100%;
-  max-width: 640px;
-}
-.home-hero-art > .frame {
-  aspect-ratio: 1;
-  border-radius: var(--radius-art);
-}
-.home-hero-blank {
-  background: var(--surface-soft);
-}
-/* At hero size the initials become the picture. */
-.home-hero-art .frame-empty {
-  font-size: 46cqi;
-}
-.home-hero-text {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  padding: 8px 0;
-}
-/* Now playing: bars in the leader's colour beside the heading. */
-.home-kicker {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.home-kicker .kit-eq {
-  --eq-a: var(--home-accent);
-  --eq-b: color-mix(in srgb, var(--home-accent) 76%, var(--text));
-  flex: 0 0 22px;
-  height: 16px;
-}
-.home-hero-name {
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: clamp(40px, 5vw, 80px);
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 0.94;
-}
-.home-hero-name .name-button {
-  font: inherit;
-  letter-spacing: inherit;
-  line-height: inherit;
-}
-.home-hero-name .name-button:hover {
-  color: var(--text);
-  text-decoration-thickness: 3px;
-  text-underline-offset: 0.12em;
-}
-.home-hero-unknown {
-  font-size: clamp(28px, 3.4vw, 44px);
-  line-height: 1;
-}
-.home-figures {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 34px;
-  margin: 0;
-}
-.home-figures > div {
-  display: flex;
-  flex-direction: column-reverse;
-  max-width: 22ch;
-}
-.home-figures dd {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 34px;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-/* The leader's share is the deck's figure: its own line, at hero size. */
-.home-figures > .home-figure-lead {
-  flex-basis: 100%;
-  max-width: none;
-}
-.home-figures .home-figure-share {
-  color: var(--home-accent);
-  font-size: clamp(56px, 7vw, 96px);
-  letter-spacing: -0.05em;
-  line-height: 1;
-}
-.home-figures dt,
-.home-totals,
 .home-note {
   margin: 0;
-  color: var(--muted);
+  color: var(--text);
   font-size: 13px;
   line-height: 1.4;
-}
-.home-totals,
-.home-note {
-  font-size: 13px;
-}
-.home-note {
-  color: var(--text);
 }
 .home-actions {
   display: flex;
@@ -205,7 +78,8 @@
   color: var(--on-accent);
   font-weight: 700;
 }
-/* The month's own names: one line is held so their late arrival moves nothing. */
+/* The month's own names: one line is held under its actions, so their late
+   arrival moves nothing. */
 .home-month-names {
   min-height: 30px;
   margin-top: -32px;
@@ -484,49 +358,6 @@
   white-space: nowrap;
 }
 
-/* Who led each month: a tile holding the waveform and the selection's
-   clock. */
-.home-scrub {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
-  padding: 20px;
-  border-radius: var(--poster-radius-panel);
-  background: var(--surface);
-}
-.home-wave {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.home-clock {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 24px;
-}
-.home-clock p {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-width: 0;
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-.home-clock-figure {
-  color: var(--home-accent);
-  font-family: var(--font-display);
-  font-size: clamp(40px, 6vw, 72px);
-  font-weight: 400;
-  letter-spacing: -0.05em;
-  line-height: 1;
-}
-
 .home-footnote {
   max-width: 780px;
   margin: -40px 0 0;
@@ -546,19 +377,6 @@
 @media (max-width: 750px) {
   .home {
     gap: 48px;
-  }
-  .home-hero {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 16px;
-  }
-  .home-hero-art {
-    max-width: none;
-  }
-  .home-figures {
-    gap: 10px 24px;
-  }
-  .home-figures dd {
-    font-size: 28px;
   }
   .home-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -587,9 +405,6 @@
   }
   .home-song-art {
     width: 48px;
-  }
-  .home-scrub {
-    padding: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -394,7 +394,7 @@ it('opens a month on its leading artist with the month’s figures on the plate'
   const detail = await openMonth('March 2025');
   expect(
     within(detail).getByRole('heading', {
-      name: 'March 2025 · Your leading artist',
+      name: 'On the deck · March 2025',
     }),
   ).toBeInTheDocument();
   expect(
@@ -404,15 +404,15 @@ it('opens a month on its leading artist with the month’s figures on the plate'
   const figure = (term: string) =>
     within(detail).getByText(term).parentElement!;
   expect(figure('of the month’s counted listens')).toHaveTextContent('40.0%');
-  expect(figure('counted listens')).toHaveTextContent('40 of 100');
+  expect(figure('counted listens that month')).toHaveTextContent(
+    /^counted listens that month100$/,
+  );
   expect(figure('months running at the top')).toHaveTextContent(
     /^months running at the top2$/,
   );
-  expect(
-    within(detail).getByText(
-      /^100 counted listens · [\d.]+ measured hours · 20 active days$/,
-    ),
-  ).toBeInTheDocument();
+  expect(figure('measured hours that month')).toHaveTextContent(
+    /^measured hours that month1$/,
+  );
   expect(within(detail).getByText(/^Partial month:/)).toBeInTheDocument();
   expect(
     within(detail).getByRole('button', { name: 'Play as story' }),
@@ -439,8 +439,14 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
   expect(hero).toHaveAttribute('decoding', 'async');
   expect(hero).toHaveAttribute('srcset', spotifySrcSet(portrait));
   // An eager image cannot measure its slot, so it lists its widths itself.
-  expect(hero.getAttribute('sizes')).toMatch(/^\(max-width: 750px\) 100vw, /);
+  expect(hero.getAttribute('sizes')).toMatch(
+    /^\(max-width: 860px\) 100vw, 420px$/,
+  );
   expect(hero.getAttribute('sizes')).not.toMatch(/auto/);
+  const glow = detail.querySelector('.home-deck-amb')!;
+  expect(glow).toHaveAttribute('aria-hidden', 'true');
+  expect(glow.querySelector('img')).toHaveAttribute('alt', '');
+  expect(glow.querySelector('img')).toHaveAttribute('src', portrait);
   const others = [...document.querySelectorAll('img')].filter(
     (img) => img !== hero,
   );
@@ -554,12 +560,14 @@ it('keeps a month without artist names honest', async () => {
     ],
   });
   const detail = await openMonth('March 2025');
+  const figure = (term: string) =>
+    within(detail).getByText(term).parentElement!;
   expect(
     within(detail).getByText('No artist names recorded in this month.'),
   ).toBeInTheDocument();
   expect(within(detail).queryByText(/running at the top/)).toBeNull();
   expect(within(detail).queryByText(/%$/)).toBeNull();
-  expect(within(detail).getByText(/measured time unknown/)).toBeInTheDocument();
+  expect(figure('measured hours that month')).toHaveTextContent(/unknown$/);
   expect(
     within(detail).getByText('Album names aren’t available for this month.'),
   ).toBeInTheDocument();

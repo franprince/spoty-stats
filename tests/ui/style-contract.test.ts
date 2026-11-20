@@ -160,6 +160,37 @@ it('keeps the pill look and record internals in the kit', () => {
   expect(pill).not.toMatch(/background|color|border-radius|font-weight/);
 });
 
+it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
+  const css = read('src/components/moments/moments.css');
+  expect(block(css, /\n\.ms-badge-large \.ms-pill \{([^}]*)\}/).trim()).toBe(
+    'margin-top: -13px;',
+  );
+  expect(read('src/components/moments/Badge.tsx')).not.toMatch(/'plain'/);
+  expect(read('src/components/motion/TierPill.tsx')).not.toMatch(/'plain'/);
+});
+
+// One CSS file per part: a part's file names only its own kit classes.
+// Each new part registers its prefix here.
+const PREFIX: Record<string, string> = {
+  equalizer: 'kit-eq',
+  flaps: 'kit-flap',
+  odometer: 'kit-odo',
+  'tier-pill': 'kit-pill',
+  vinyl: 'kit-vinyl',
+  waveform: 'kit-wave',
+};
+it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
+  '%s names only its own kit classes',
+  (path) => {
+    const part = path.slice(path.lastIndexOf('/') + 1, -'.css'.length);
+    expect(PREFIX[part], `register ${part}'s prefix`).toBeDefined();
+    const foreign = [...read(path).matchAll(/\.(kit-[a-z0-9-]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => !name.startsWith(PREFIX[part]));
+    expect(foreign).toEqual([]);
+  },
+);
+
 it('leaves no tier, radius or flap definitions in Milestones', () => {
   const css =
     read('src/components/moments/moments.css') +
@@ -189,6 +220,11 @@ it.each(OWNED())(
       (m) => Number(m[1]),
     );
     expect(sizes.filter((n) => n < 13)).toEqual([]);
+    // A clamp() floor is text at its smallest.
+    const floors = [
+      ...css.matchAll(/font-size:\s*clamp\(\s*(\d+(?:\.\d+)?)px/g),
+    ].map((m) => Number(m[1]));
+    expect(floors.filter((n) => n < 13)).toEqual([]);
   },
 );
 

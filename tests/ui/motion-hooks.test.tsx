@@ -12,10 +12,20 @@ import {
   useMoment,
   type MomentScope,
 } from '../../src/components/motion/useMoment';
+import { leaveView, stubObserver } from './fixtures/observer';
 
-function Seen() {
+function Seen({ id = 'seen' }: { id?: string }) {
   const ref = useInView<HTMLDivElement>();
-  return <div data-testid="seen" ref={ref} />;
+  return <div data-testid={id} ref={ref} />;
+}
+
+function Pair({ both }: { both: boolean }) {
+  return (
+    <>
+      <Seen id="a" />
+      {both && <Seen id="b" />}
+    </>
+  );
 }
 
 function Probe({
@@ -37,27 +47,6 @@ function Probe({
 }
 
 const key = 'spotystats-moment:probe';
-
-function stubObserver() {
-  const spies = {
-    callback: (() => {}) as IntersectionObserverCallback,
-    observe: vi.fn(),
-    unobserve: vi.fn(),
-    disconnect: vi.fn(),
-  };
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(callback: IntersectionObserverCallback) {
-        spies.callback = callback;
-      }
-      observe = spies.observe;
-      unobserve = spies.unobserve;
-      disconnect = spies.disconnect;
-    },
-  );
-  return spies;
-}
 
 afterEach(() => {
   cleanup();
@@ -108,20 +97,53 @@ describe('useInView', () => {
     expect(io.observe).toHaveBeenCalledWith(node);
     act(() =>
       io.callback(
-        [{ isIntersecting: false }] as IntersectionObserverEntry[],
+        [
+          { target: node, isIntersecting: false },
+        ] as IntersectionObserverEntry[],
         {} as IntersectionObserver,
       ),
     );
     expect(node).toHaveAttribute('data-offscreen');
     act(() =>
       io.callback(
-        [{ isIntersecting: true }] as IntersectionObserverEntry[],
+        [{ target: node, isIntersecting: true }] as IntersectionObserverEntry[],
         {} as IntersectionObserver,
       ),
     );
     expect(node).not.toHaveAttribute('data-offscreen');
     unmount();
     expect(io.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one observer between nodes and lets each go', () => {
+    const io = stubObserver();
+    const { rerender, unmount } = render(<Pair both />);
+    const [a, b] = [screen.getByTestId('a'), screen.getByTestId('b')];
+    expect(io.instances).toBe(1);
+    expect(io.observe.mock.calls.map(([node]) => node)).toEqual([a, b]);
+    leaveView(io, a);
+    expect(a).toHaveAttribute('data-offscreen');
+    expect(b).not.toHaveAttribute('data-offscreen');
+    rerender(<Pair both={false} />);
+    expect(io.unobserve).toHaveBeenCalledWith(b);
+    expect(io.disconnect).not.toHaveBeenCalled();
+    unmount();
+    expect(io.disconnect).toHaveBeenCalledTimes(1);
+    render(<Seen id="c" />);
+    expect(io.instances).toBe(2);
+  });
+
+  it('watches 200 nodes with one observer', () => {
+    const io = stubObserver();
+    render(
+      <>
+        {Array.from({ length: 200 }, (_, i) => (
+          <Seen key={i} id={`n${i}`} />
+        ))}
+      </>,
+    );
+    expect(io.instances).toBe(1);
+    expect(io.observe).toHaveBeenCalledTimes(200);
   });
 });
 
@@ -233,5 +255,64 @@ describe('useMoment', () => {
     localStorage.setItem('spotystats-moment:import', '1');
     render(<Probe id="import" scope="local" />);
     expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'still');
+  });
+
+  it('never marks a moment seen under the app setting, and plays once motion is back', async () => {
+    localStorage.setItem('spotystats-reduced-motion', 'true');
+    const user = userEvent.setup();
+    render(
+      <>
+        <MotionPreference />
+        <Probe id="import" scope="local" />
+      </>,
+    );
+    const root = screen.getByTestId('root');
+    expect(root).toHaveAttribute('data-moment', 'still');
+    expect(localStorage.getItem('spotystats-moment:import')).toBeNull();
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Reduce graph motion' }),
+    );
+    expect(root).toHaveAttribute('data-moment', 'play');
+    expect(localStorage.getItem('spotystats-moment:import')).toBe('1');
+  });
+
+  it('never marks a moment seen under the system setting', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    render(<Probe />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'still');
+    expect(sessionStorage.getItem(key)).toBeNull();
+    cleanup();
+    vi.unstubAllGlobals();
+    render(<Probe />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'play');
+  });
+
+  it('restarts the entrances in place when a playing moment gives way to another', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<Probe id="first" />);
+    const root = screen.getByTestId('root');
+    const replay = screen.getByRole('button', { name: 'Replay' });
+    const watch = new MutationObserver(() => {});
+    watch.observe(root, {
+      attributeFilter: ['data-moment'],
+      attributeOldValue: true,
+    });
+    rerender(<Probe id="second" />);
+    // jsdom cannot see an animation restart; a 'still' between two 'play's is one.
+    expect(watch.takeRecords().map((r) => r.oldValue)).toEqual([
+      'play',
+      'still',
+    ]);
+    expect(root).toHaveAttribute('data-moment', 'play');
+    expect(screen.getByTestId('root')).toBe(root);
+    expect(screen.getByRole('button', { name: 'Replay' })).toBe(replay);
+    expect(sessionStorage.getItem('spotystats-moment:second')).toBe('1');
+    act(() => vi.advanceTimersByTime(MOMENT_MS));
+    expect(root).toHaveAttribute('data-moment', 'still');
+    watch.disconnect();
   });
 });

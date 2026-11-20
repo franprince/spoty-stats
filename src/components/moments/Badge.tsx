@@ -48,7 +48,8 @@ export function Badge({
   line,
 }: {
   size: 'large' | 'small';
-  tier: Tier | 'plain';
+  /** Omitted, the badge has no tier and wears the surface. */
+  tier?: Tier;
   picture: ReactNode;
   /** Turn a large badge's picture as the record's label. */
   spin?: boolean;
@@ -60,20 +61,23 @@ export function Badge({
   line: ReactNode;
 }) {
   return (
-    <span className={`ms-badge ms-badge-${size} tier-${tier}`}>
+    <span
+      className={`ms-badge ms-badge-${size} ${tier ? `tier-${tier}` : 'tier-plain'}`}
+    >
       <span className="ms-ring" aria-hidden="true">
         {size === 'large' ? (
-          <Vinyl
-            label={picture}
-            tier={tier === 'plain' ? undefined : tier}
-            size="132px"
-            spin={spin}
-          />
+          <Vinyl label={picture} tier={tier} size="132px" spin={spin} />
         ) : (
           picture
         )}
       </span>
-      <TierPill className="ms-pill" tier={tier} text={pill} spoken={spoken} />
+      <TierPill
+        className="ms-pill"
+        tier={tier}
+        size={size}
+        text={pill}
+        spoken={spoken}
+      />
       <span className="ms-badge-name">{name}</span>
       <span className="ms-badge-line">{line}</span>
     </span>

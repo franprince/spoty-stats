@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
-import { act, cleanup, render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Equalizer } from '../../src/components/motion/Equalizer';
 import {
@@ -12,38 +12,10 @@ import { Flaps } from '../../src/components/motion/Flaps';
 import { Odometer } from '../../src/components/motion/Odometer';
 import { TierPill } from '../../src/components/motion/TierPill';
 import { Vinyl } from '../../src/components/motion/Vinyl';
+import { leaveView, stubObserver } from './fixtures/observer';
 
 const vars = (nodes: Iterable<Element>, name: string) =>
   [...nodes].map((node) => (node as HTMLElement).style.getPropertyValue(name));
-
-function stubObserver() {
-  const spies = {
-    callback: (() => {}) as IntersectionObserverCallback,
-    observe: vi.fn(),
-    unobserve: vi.fn(),
-    disconnect: vi.fn(),
-  };
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(callback: IntersectionObserverCallback) {
-        spies.callback = callback;
-      }
-      observe = spies.observe;
-      unobserve = spies.unobserve;
-      disconnect = spies.disconnect;
-    },
-  );
-  return spies;
-}
-
-const leaveView = (io: ReturnType<typeof stubObserver>) =>
-  act(() =>
-    io.callback(
-      [{ isIntersecting: false }] as IntersectionObserverEntry[],
-      {} as IntersectionObserver,
-    ),
-  );
 
 afterEach(() => {
   cleanup();
@@ -229,7 +201,7 @@ it('Vinyl pauses its spin off-screen', () => {
   const { container } = render(<Vinyl label="L" spin />);
   const root = container.querySelector('.kit-vinyl')!;
   expect(io.observe).toHaveBeenCalledWith(root);
-  leaveView(io);
+  leaveView(io, root);
   expect(root).toHaveAttribute('data-offscreen');
 });
 
@@ -252,12 +224,29 @@ it('TierPill shows its short text and speaks its words', () => {
   );
   expect(pill.querySelectorAll('*:not(span)')).toHaveLength(0);
 
-  const { container: bare } = render(<TierPill tier="plain" text="250" />);
-  const plain = bare.firstElementChild as HTMLElement;
-  expect(plain).toHaveAttribute('data-tier', 'plain');
-  expect(plain.style.getPropertyValue('--pill-tier')).toBe('');
-  expect(plain.querySelector('.sr-only')).toBeNull();
-  expect(plain).toHaveTextContent('250');
+  const { container: bare } = render(<TierPill text="250" />);
+  const untiered = bare.firstElementChild as HTMLElement;
+  expect(untiered).not.toHaveAttribute('data-tier');
+  expect(untiered.style.getPropertyValue('--pill-tier')).toBe('');
+  expect(untiered.querySelector('.sr-only')).toBeNull();
+  expect(untiered).toHaveTextContent('250');
+});
+
+it('TierPill comes large, and wears the surface without a tier', () => {
+  const { container } = render(
+    <TierPill tier="gold" text="10K" size="large" />,
+  );
+  expect(container.firstElementChild).toHaveAttribute('data-size', 'large');
+  const { container: small } = render(<TierPill tier="gold" text="10K" />);
+  expect(small.firstElementChild).not.toHaveAttribute('data-size');
+  const css = readFileSync('src/components/motion/tier-pill.css', 'utf8');
+  expect(css).toMatch(
+    /\.kit-pill\[data-size='large'\] \{\s*padding: 3px 10px;\s*font-size: 15px;\s*\}/,
+  );
+  expect(css).toMatch(
+    /\.kit-pill:not\(\[data-tier\]\) \{\s*background: var\(--surface-soft\);\s*color: var\(--text\);\s*\}/,
+  );
+  expect(css).not.toMatch(/plain/);
 });
 
 it('Equalizer pauses its dance off-screen', () => {
@@ -265,6 +254,6 @@ it('Equalizer pauses its dance off-screen', () => {
   const { container } = render(<Equalizer share={0.5} />);
   const root = container.querySelector('.kit-eq')!;
   expect(io.observe).toHaveBeenCalledWith(root);
-  leaveView(io);
+  leaveView(io, root);
   expect(root).toHaveAttribute('data-offscreen');
 });

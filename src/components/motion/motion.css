@@ -6,16 +6,21 @@
   --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
   --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
 }
-/* Loops rest off-screen (set by useInView) and while a page pauses them. */
+/* Loops rest off-screen: useInView sets data-offscreen on a loop's own node. */
 [data-offscreen],
 [data-offscreen] *,
 [data-offscreen] *::before,
-[data-offscreen] *::after,
-[data-paused],
-[data-paused] *,
-[data-paused] *::before,
-[data-paused] *::after {
+[data-offscreen] *::after {
   animation-play-state: paused !important;
+}
+/* A page pauses its loops with data-paused, and only its loops: an entrance
+   under it (a moment, an enter) still finishes. Every loop, an infinite
+   animation, reads its play state from --kit-loop, as
+   `animation-play-state: var(--kit-loop, running)` after its `animation`
+   (one entry per animation when it shares an element with an entrance); a
+   page's own loop that should pause does the same. */
+[data-paused] {
+  --kit-loop: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-moment] *,

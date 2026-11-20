@@ -28,6 +28,7 @@
   box-shadow: 0 0 12px
     color-mix(in srgb, var(--eq-a, var(--accent)) 45%, transparent);
   animation: kit-eq-dance var(--eq-dance) ease-in-out infinite alternate;
+  animation-play-state: var(--kit-loop, running);
 }
 /* The rise scales on its own property, so it adds to the dance rather than
    replacing it. The dance is declared exactly as above: when the moment ends
@@ -36,6 +37,7 @@
   animation:
     kit-eq-dance var(--eq-dance) ease-in-out infinite alternate,
     kit-eq-rise var(--motion-moment) var(--ease-out) both;
+  animation-play-state: var(--kit-loop, running), running;
 }
 .kit-eq > .is-head {
   background: var(--text);

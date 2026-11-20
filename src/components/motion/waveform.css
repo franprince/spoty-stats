@@ -269,6 +269,7 @@ html .kit-wave button.kit-wave-bar:focus-visible {
    [data-paused]). */
 .kit-wave-bar[data-live] > .kit-wave-fill {
   animation: kit-wave-breathe 2400ms ease-in-out infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 
 /* The mirrored look, from proposal 01. */
@@ -383,6 +384,7 @@ html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill {
     kit-wave-rise var(--motion-base) var(--ease-out)
       calc(var(--i) / var(--count) * var(--motion-moment)) both,
     kit-wave-breathe 2400ms ease-in-out infinite;
+  animation-play-state: running, var(--kit-loop, running);
 }
 [data-moment='play'] .kit-wave-playhead {
   animation: kit-wave-sweep var(--motion-moment) var(--ease-roll) both;

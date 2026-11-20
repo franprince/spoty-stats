@@ -211,10 +211,10 @@ it('TapeDeck turns its hubs by mode and wraps long names', () => {
     'utf8',
   ).replace(/\s+/g, ' ');
   expect(css).toContain(
-    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn var(--deck-turn) linear infinite; }",
+    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn var(--deck-turn) linear infinite; animation-play-state: var(--kit-loop, running); }",
   );
   expect(css).toContain(
-    ".kit-deck[data-reels='wind'] .kit-deck-hub, .kit-deck[data-reels='rewind'] .kit-deck-hub { animation: kit-deck-turn 480ms linear infinite; }",
+    ".kit-deck[data-reels='wind'] .kit-deck-hub, .kit-deck[data-reels='rewind'] .kit-deck-hub { animation: kit-deck-turn 480ms linear infinite; animation-play-state: var(--kit-loop, running); }",
   );
   expect(css).toContain(
     ".kit-deck[data-reels='rewind'] .kit-deck-hub { animation-direction: reverse; }",

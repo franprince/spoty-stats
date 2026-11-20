@@ -412,10 +412,12 @@
 
 .kit-deck[data-reels='play'] .kit-deck-hub {
   animation: kit-deck-turn var(--deck-turn) linear infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 .kit-deck[data-reels='wind'] .kit-deck-hub,
 .kit-deck[data-reels='rewind'] .kit-deck-hub {
   animation: kit-deck-turn 480ms linear infinite;
+  animation-play-state: var(--kit-loop, running);
 }
 .kit-deck[data-reels='rewind'] .kit-deck-hub {
   animation-direction: reverse;

@@ -1,0 +1,100 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const read = (path: string) => readFileSync(path, 'utf8');
+const block = (css: string, start: RegExp) => css.match(start)?.[1] ?? '';
+const motion = () =>
+  readdirSync('src/components/motion')
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => `src/components/motion/${file}`);
+const OWNED = () => [
+  ...motion(),
+  'src/components/moments/moments.css',
+  'src/components/moments/milestone-widgets.css',
+  'src/components/home/home.css',
+];
+
+it('defines the shape tokens in poster-ui.css', () => {
+  const css = read('src/poster-ui.css');
+  for (const token of [
+    '--poster-radius-panel: 22px;',
+    '--poster-radius-card: 14px;',
+    '--poster-radius-control: 10px;',
+    '--radius-art: 10px;',
+  ])
+    expect(css).toContain(token);
+});
+
+it('defines object colours once and tiers for both themes in index.css', () => {
+  const css = read('src/index.css');
+  const light = block(css, /\n:root \{([^}]*)\}/);
+  const dark = block(css, /\n:root\[data-theme='dark'\] \{([^}]*)\}/);
+  for (const token of [
+    '--object-vinyl: #121014;',
+    '--object-groove: #211e24;',
+    '--object-flap: #141215;',
+    '--object-flap-ink: #f5f3ee;',
+    '--tier-bronze: #9a5a2a;',
+    '--tier-silver: #66707c;',
+    '--tier-gold: #8a6a00;',
+    '--tier-archive: var(--accent);',
+    '--tier-ink: #fffdf9;',
+  ])
+    expect(light).toContain(token);
+  for (const token of [
+    '--tier-bronze: #d9925a;',
+    '--tier-silver: #b8c0ca;',
+    '--tier-gold: #e8c44f;',
+    '--tier-ink: #0c0b0d;',
+  ])
+    expect(dark).toContain(token);
+  expect(css.match(/--object-vinyl:/g)).toHaveLength(1);
+  expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
+});
+
+it('keeps the motion tokens in motion.css and loads it on every page', () => {
+  const css = read('src/components/motion/motion.css');
+  for (const token of [
+    '--motion-quick: 160ms;',
+    '--motion-base: 320ms;',
+    '--motion-moment: 1200ms;',
+    '--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);',
+    '--ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);',
+    '--ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);',
+  ])
+    expect(css).toContain(token);
+  expect(read('src/main.tsx')).toContain(
+    "import './components/motion/motion.css';",
+  );
+});
+
+it('leaves no tier, radius or flap definitions in Milestones', () => {
+  const css =
+    read('src/components/moments/moments.css') +
+    read('src/components/moments/milestone-widgets.css');
+  expect(css).not.toMatch(/--tier-(bronze|silver|gold|archive|ink):/);
+  expect(css).not.toMatch(/--widget-radius|--flap-bg|--flap-ink/);
+});
+
+it('sets no shared label under 13px in poster-ui.css', () => {
+  const sizes = [
+    ...read('src/poster-ui.css').matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g),
+  ].map((m) => Number(m[1]));
+  expect(sizes.filter((n) => n < 13)).toEqual([]);
+});
+
+it.each(OWNED())(
+  '%s: no hex colour, no tile-sized literal radius, no text under 13px',
+  (path) => {
+    const css = read(path);
+    expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    const radii = [...css.matchAll(/border-radius:\s*([^;]+);/g)]
+      .flatMap((m) => m[1].trim().split(/\s+/))
+      .filter((v) => /^\d+(\.\d+)?px$/.test(v) && parseFloat(v) >= 8);
+    expect(radii).toEqual([]);
+    const sizes = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map(
+      (m) => Number(m[1]),
+    );
+    expect(sizes.filter((n) => n < 13)).toEqual([]);
+  },
+);

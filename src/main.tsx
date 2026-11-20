@@ -6,6 +6,7 @@ import './index.css';
 import './music-stats.css';
 import './shell.css';
 import './poster-ui.css';
+import './components/motion/motion.css';
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30000 } },

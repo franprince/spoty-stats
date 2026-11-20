@@ -12,6 +12,15 @@
     U+2215, U+FEFF, U+FFFD;
 }
 :root {
+  --object-vinyl: #121014;
+  --object-groove: #211e24;
+  --object-flap: #141215;
+  --object-flap-ink: #f5f3ee;
+  --tier-bronze: #9a5a2a;
+  --tier-silver: #66707c;
+  --tier-gold: #8a6a00;
+  --tier-archive: var(--accent);
+  --tier-ink: #fffdf9;
   font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
   /* Weight only: a Japanese or other fallback font without a bold face is
      emboldened to match a bold Latin name beside it. Italics stay real. */
@@ -147,6 +156,10 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --tier-bronze: #d9925a;
+  --tier-silver: #b8c0ca;
+  --tier-gold: #e8c44f;
+  --tier-ink: #0c0b0d;
   /* Gallery, dark: the default. Near-black ground, raised surfaces, thin lines. */
   --bg: #0c0b0d;
   --surface: #1b181d;
@@ -2283,4 +2296,20 @@ summary {
     grid-column: 2;
     justify-self: start;
   }
+}
+
+.tier-bronze {
+  --tier: var(--tier-bronze);
+}
+.tier-silver {
+  --tier: var(--tier-silver);
+}
+.tier-gold {
+  --tier: var(--tier-gold);
+}
+.tier-archive {
+  --tier: var(--tier-archive);
+}
+.tier-plain {
+  --tier: var(--line);
 }

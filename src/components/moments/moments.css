@@ -41,7 +41,7 @@
 }
 .moments-panel-sub {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -71,7 +71,7 @@
   min-height: 32px;
   padding: 4px 10px;
   background: transparent;
-  font-size: 12px;
+  font-size: 13px;
 }
 .moments-panel-empty {
   display: grid;
@@ -184,7 +184,7 @@
 .ms-group h3 {
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.5px;
   text-transform: uppercase;
@@ -275,35 +275,8 @@
   white-space: nowrap;
 }
 /* Milestone badges: a tier is a ring colour and a pill, and the pill always
-   carries the number, so colour is never the only signal. */
-.milestones {
-  --tier-bronze: #9a5a2a;
-  --tier-silver: #66707c;
-  --tier-gold: #8a6a00;
-  --tier-archive: var(--accent);
-  --tier-ink: #fffdf9;
-}
-:root[data-theme='dark'] .milestones {
-  --tier-bronze: #d9925a;
-  --tier-silver: #b8c0ca;
-  --tier-gold: #e8c44f;
-  --tier-ink: #0c0b0d;
-}
-.tier-bronze {
-  --tier: var(--tier-bronze);
-}
-.tier-silver {
-  --tier: var(--tier-silver);
-}
-.tier-gold {
-  --tier: var(--tier-gold);
-}
-.tier-archive {
-  --tier: var(--tier-archive);
-}
-.tier-plain {
-  --tier: var(--line);
-}
+   carries the number, so colour is never the only signal. Tier tokens and
+   .tier-* classes live in index.css. */
 /* Reached: one full-width card per year, so a short year leaves no hole
    beside it. */
 .ms-years {
@@ -314,7 +287,7 @@
   min-width: 0;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: var(--poster-radius-panel);
 }
 .ms-year-head {
   display: flex;
@@ -377,7 +350,11 @@
   height: 64px;
   padding: 30px;
   border-width: 4px;
-  background: repeating-radial-gradient(circle, #121014 0 2px, #211e24 2px 4px);
+  background: repeating-radial-gradient(
+    circle,
+    var(--object-vinyl) 0 2px,
+    var(--object-groove) 2px 4px
+  );
   box-shadow: 0 10px 30px -12px var(--tier);
 }
 /* Light catching the grooves; it stays put while the label turns. */

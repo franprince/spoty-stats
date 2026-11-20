@@ -136,23 +136,26 @@ export function Waveform({
   );
 
   // A band names its artist only when the whole name fits inside it, with
-  // BAND_GAP to spare: `data-bare` hides the name of a narrower band, which
-  // keeps its colour and its title. Measured as soon as the row is drawn,
-  // then again whenever a band or a name changes size.
+  // BAND_GAP to spare. Bands start bare (`data-bare` hides the name; the band
+  // keeps its colour and its title), and lose it once measured to fit: as
+  // soon as the row is drawn, then whenever a band or a name changes size. A
+  // band that isn't laid out can't be measured, so it stays bare.
   const fitBands = useCallback((row: HTMLDivElement | null) => {
     if (!row) return;
     const items = [...row.children] as HTMLElement[];
     const fit = () => {
-      for (const band of items) {
+      // Every width is read before any band is marked, so the row lays out
+      // once, not once per band.
+      const fits = items.map((band) => {
         const name = band.firstElementChild;
         const room = band.getBoundingClientRect().width;
-        // A band that isn't laid out can't be measured: leave it as it is.
-        if (!name || room <= 0) continue;
-        band.toggleAttribute(
-          'data-bare',
-          name.getBoundingClientRect().width + BAND_GAP > room,
+        return (
+          !!name &&
+          room > 0 &&
+          name.getBoundingClientRect().width + BAND_GAP <= room
         );
-      }
+      });
+      items.forEach((band, i) => band.toggleAttribute('data-bare', !fits[i]));
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -331,6 +334,9 @@ export function Waveform({
                 } as CSSProperties
               }
               title={band.label}
+              // Bare until measured to fit. React never rewrites this
+              // unchanged prop, and new bands are a new row, bare again.
+              data-bare=""
             >
               <span className="kit-wave-band-name">{band.label}</span>
             </span>

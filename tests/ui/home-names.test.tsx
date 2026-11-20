@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
+import { TimelineChapters } from '../../src/components/home/ChapterMarks';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import {
   chapterRange,
@@ -217,13 +218,22 @@ it('marks the right months, caps overlapping chapters and names them beside the 
     tile(/^February 2025: .*chapters: Berlin, New job and 1 more$/),
   ).toBeInTheDocument();
   const year2025 = screen.getByRole('list', { name: 'Life chapters in 2025' });
-  // The year's chapters sit under the timeline, each with its own color.
-  const strip = screen.getByRole('region', { name: 'Who led each month' });
-  expect(strip).toContainElement(year2025);
+  // The years' chapters arrive late, so they come after the summary and
+  // never move it; the timeline's tile holds none of them.
+  const block = screen.getByRole('region', { name: 'Your life chapters' });
+  expect(block).toContainElement(year2025);
+  expect(
+    screen.getByRole('region', { name: 'Who led each month' }),
+  ).not.toContainElement(year2025);
+  expect(
+    screen
+      .getByRole('region', { name: 'All history' })
+      .compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   // Each year's list is headed by its year, so a chapter under two years
   // never reads as a repeat.
   expect(
-    within(strip)
+    within(block)
       .getAllByRole('heading', { level: 3 })
       .map((heading) => [
         heading.textContent,
@@ -320,6 +330,45 @@ it('shows no names block for a month without an era name or chapter', async () =
   expect(within(detail).queryByRole('list', { name: /Your names/ })).toBeNull();
   expect(within(detail).queryByRole('link')).toBeNull();
   expect(within(detail).queryByRole('note')).toBeNull();
+  // No chapter reaches a month shown: no chapters block at all.
+  expect(
+    screen.queryByRole('region', { name: 'Your life chapters' }),
+  ).toBeNull();
+});
+
+it('draws no chapters block when no chapter reaches the months shown', () => {
+  const none = render(
+    <TimelineChapters
+      names={{ chapters: [], eras: {}, problems: [] }}
+      months={['2024-12', '2025-01']}
+    />,
+  );
+  expect(none.container).toBeEmptyDOMElement();
+  none.unmount();
+  const outside = render(
+    <TimelineChapters
+      names={{ chapters: homeChapters({ chapters }), eras: {}, problems: [] }}
+      months={['2026-01']}
+    />,
+  );
+  expect(outside.container).toBeEmptyDOMElement();
+  outside.unmount();
+  render(
+    <TimelineChapters
+      names={{ chapters: homeChapters({ chapters }), eras: {}, problems: [] }}
+      months={['2024-12', '2025-01']}
+    />,
+  );
+  expect(
+    screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent),
+  ).toEqual(['2025']);
+  expect(
+    within(
+      screen.getByRole('list', { name: 'Life chapters in 2025' }),
+    ).getByText('Berlin'),
+  ).toBeInTheDocument();
 });
 
 it('never renders a private note on Home and keeps names off the share card', async () => {

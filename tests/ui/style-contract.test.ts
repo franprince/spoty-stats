@@ -13,6 +13,7 @@ const OWNED = () => [
   'src/components/moments/milestone-widgets.css',
   'src/components/home/home.css',
   'src/components/home/home-names.css',
+  'src/components/home/month-card.css',
 ];
 
 it('defines the shape tokens in poster-ui.css', () => {

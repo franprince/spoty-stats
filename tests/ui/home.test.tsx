@@ -513,14 +513,19 @@ it("draws each month as a bar in its leader's colour, with a band under each run
 });
 
 it('puts the timeline above the summary and counts the selection on the clock', async () => {
-  const { rerender } = mount();
+  const { calls, rerender } = mount();
   const view = await screen.findByRole('region', { name: 'All history' });
   expect(
     strip().compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  // The years' chapters hold their line under the bars, even with none to
-  // show, so the summary never moves when they arrive.
-  expect(strip().querySelector('.home-wave-chapters')).toBeEmptyDOMElement();
+  // Chapters arrive late, so they never sit above the summary: the tile
+  // holds no line for them, and with none to show nothing is drawn.
+  expect(
+    strip().parentElement!.querySelector('.home-wave-chapters, .home-chapters'),
+  ).toBeNull();
+  await vi.waitFor(() => expect(calls).toContain('/api/chapters'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.querySelector('.home-chapters')).toBeNull();
   expect(document.querySelector('.home-clock')).toHaveTextContent(
     '112 counted listens since Nov 3, 2024',
   );

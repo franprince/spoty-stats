@@ -480,9 +480,21 @@ it('names a band only when its whole name fits, never cut', () => {
     },
   );
   let barWidth = 20;
+  // Every width is read before any band is marked, so the row lays out once.
+  const log: string[] = [];
+  const toggle = Element.prototype.toggleAttribute;
+  vi.spyOn(Element.prototype, 'toggleAttribute').mockImplementation(function (
+    this: Element,
+    name: string,
+    force?: boolean,
+  ) {
+    if (name === 'data-bare') log.push('write');
+    return toggle.call(this, name, force);
+  });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
       const el = this as HTMLElement;
+      if (el.closest('.kit-wave-bands')) log.push('read');
       // A band is as wide as its bars; a name is 8px a character.
       const width = el.classList.contains('kit-wave-band')
         ? Number(el.style.getPropertyValue('--span')) * barWidth
@@ -530,12 +542,35 @@ it('names a band only when its whole name fits, never cut', () => {
   expect(vars(all, '--band-color')).toEqual(['red', 'blue', 'green']);
 
   // Narrower: only the long run still holds its name.
+  log.length = 0;
   barWidth = 6;
   act(() => resize([], {} as ResizeObserver));
   expect(named()).toEqual(['植田真梨恵']);
+  expect(log).toEqual([...Array(6).fill('read'), ...Array(3).fill('write')]);
   barWidth = 60;
   act(() => resize([], {} as ResizeObserver));
   expect(named()).toEqual(['ALPHA', 'BETA', '植田真梨恵']);
+});
+
+it('a band that cannot be measured stays bare, its name never clipped', () => {
+  // jsdom lays nothing out: every band and name measures 0px wide.
+  render(
+    <Wave
+      bands={[
+        { start: 0, span: 1, color: 'red', label: 'ALPHA' },
+        { start: 1, span: 3, color: 'blue', label: 'BETA' },
+      ]}
+    />,
+  );
+  const all = [...wave().querySelectorAll('.kit-wave-band')];
+  expect(all.map((band) => band.hasAttribute('data-bare'))).toEqual([
+    true,
+    true,
+  ]);
+  expect(all.map((band) => band.getAttribute('title'))).toEqual([
+    'ALPHA',
+    'BETA',
+  ]);
 });
 
 it('without ResizeObserver, bands are measured once as they are drawn', () => {

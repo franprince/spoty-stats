@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { YearChapters } from './ChapterMarks';
+import { TimelineChapters } from './ChapterMarks';
 import { MonthNames } from './MonthNames';
 import { chapterLabel, chaptersInMonth, useNamesData } from './names-data';
 import type { TimelineNames } from './names-types';
@@ -15,7 +15,7 @@ export function TimelineNamesLoader({
     () => ({
       ...data,
       label: (month) => chapterLabel(chaptersInMonth(data.chapters, month)),
-      Year: YearChapters,
+      Chapters: TimelineChapters,
       Detail: MonthNames,
     }),
     [data],

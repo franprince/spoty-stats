@@ -25,6 +25,13 @@
   font-weight: 600;
   line-height: 1;
 }
+/* The life chapters after the summary: a subhead, then one line per year. */
+.home-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
 /* A year's chapters: the year, then its list. */
 .home-chapters-year {
   display: flex;

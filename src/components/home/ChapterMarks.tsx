@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { identityColor } from '../motion/identityColor';
 import { YEAR_CHAPTERS, chaptersInMonths } from './names-data';
 import type { HomeChapter, NamesData } from './names-types';
@@ -17,21 +18,54 @@ export function ChapterMark({ chapter }: { chapter: HomeChapter }) {
 }
 
 /**
- * One year's life chapters under the timeline, headed by the year, by number
- * and title. A chapter that crosses a new year is listed under both.
+ * The life chapters reaching the timeline's months, year by year, after the
+ * summary or month view: they arrive late, so they never sit above it. Nothing
+ * is drawn when no chapter reaches a month shown.
  */
-export function YearChapters({
+export function TimelineChapters({
   names,
-  year,
   months,
 }: {
   names: NamesData;
-  year: string;
-  /** The months shown for this year: only chapters reaching one are named. */
+  /** The timeline's months (YYYY-MM). */
   months: string[];
 }) {
-  const chapters = chaptersInMonths(names.chapters, months);
-  if (!chapters.length) return null;
+  const headingId = useId();
+  const ordered = [...months].sort();
+  const years = [...new Set(ordered.map((month) => month.slice(0, 4)))]
+    .map((year) => ({
+      year,
+      chapters: chaptersInMonths(
+        names.chapters,
+        ordered.filter((month) => month.startsWith(year)),
+      ),
+    }))
+    .filter((item) => item.chapters.length > 0);
+  if (!years.length) return null;
+  return (
+    <section className="home-chapters" aria-labelledby={headingId}>
+      <h2 id={headingId} className="home-subhead">
+        Your life chapters
+      </h2>
+      {years.map((item) => (
+        <YearChapters key={item.year} {...item} />
+      ))}
+    </section>
+  );
+}
+
+/**
+ * One year's life chapters, headed by the year, by number and title. A chapter
+ * that crosses a new year is listed under both.
+ */
+function YearChapters({
+  year,
+  chapters,
+}: {
+  year: string;
+  /** The chapters reaching a month shown in this year. */
+  chapters: HomeChapter[];
+}) {
   const more = chapters.length - YEAR_CHAPTERS;
   return (
     <div className="home-chapters-year">

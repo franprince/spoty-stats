@@ -27,7 +27,7 @@ export function MonthScrubber({
   months: HomeMonth[];
   selected: string | null;
   onSelect: (month: string, how: 'pointer' | 'keys') => void;
-  /** Life chapters, once they have loaded. The waveform works without them. */
+  /** Life chapters, once they have loaded: they add to the bars' labels. */
   names?: TimelineNames | null;
   /** The selection's counted listens. */
   total: number;
@@ -38,7 +38,6 @@ export function MonthScrubber({
   const headingId = useId();
   const keyId = useId();
   const ordered = months.map((m) => m.month).sort();
-  const years = [...new Set(ordered.map((month) => month.slice(0, 4)))];
   return (
     <div className="home-scrub">
       <section className="home-wave" aria-labelledby={headingId}>
@@ -60,19 +59,6 @@ export function MonthScrubber({
           label={`Months from ${monthName(ordered[0])} to ${monthName(ordered[ordered.length - 1])}`}
           describedBy={keyId}
         />
-        {/* The years' chapters load later; their line is held, so nothing
-            below moves when they arrive. */}
-        <div className="home-wave-chapters">
-          {names &&
-            years.map((year) => (
-              <names.Year
-                key={year}
-                names={names}
-                year={year}
-                months={ordered.filter((month) => month.startsWith(year))}
-              />
-            ))}
-        </div>
       </section>
       <div className="home-clock">
         <p>

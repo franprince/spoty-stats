@@ -385,8 +385,8 @@
   white-space: nowrap;
 }
 
-/* Who led each month: a tile holding the waveform, the years' chapters under
-   it and the selection's clock. */
+/* Who led each month: a tile holding the waveform and the selection's
+   clock. */
 .home-scrub {
   display: flex;
   flex-direction: column;
@@ -401,16 +401,6 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-}
-/* One line (a chapter marker's height) is held for the years' chapters, so
-   nothing below moves when they arrive. */
-.home-wave-chapters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 28px;
-  min-width: 0;
-  min-height: 21px;
 }
 .home-clock {
   display: flex;

@@ -180,6 +180,14 @@ function HomeView({
             headingRef={summaryHeading}
           />
         ))}
+      {/* Life chapters load after the timeline: below the summary or month
+          view, their arrival moves nothing above it. */}
+      {shown && names && (
+        <names.Chapters
+          names={names}
+          months={data.months.map((m) => m.month)}
+        />
+      )}
       {shown && (
         // Space for the card is held, so nothing below moves when it arrives.
         <Suspense fallback={<div className="home-week" />}>

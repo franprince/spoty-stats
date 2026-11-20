@@ -142,22 +142,30 @@ html .kit-wave button.kit-wave-bar:focus-visible {
   height: 22px;
 }
 /* A rule in the band's colour, a pixel short so neighbours stay apart, over
-   its name. */
+   its whole name, never a cut one. */
 .kit-wave-band {
   position: absolute;
   top: 0;
   left: calc(var(--start) / var(--count) * 100%);
   width: calc(var(--span) / var(--count) * 100%);
   box-sizing: border-box;
-  padding: 6px 2px 0 0;
+  padding-top: 6px;
   overflow: hidden;
   background: linear-gradient(var(--band-color), var(--band-color)) top left /
     calc(100% - 1px) 3px no-repeat;
   color: var(--muted);
   font-size: 13px;
   line-height: 16px;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Measured at its natural width, so the component can tell if it fits. */
+.kit-wave-band-name {
+  display: inline-block;
+}
+/* A band too narrow for its whole name shows only its colour (set from the
+   component); its title and the bars' labels still name it. */
+.kit-wave-band[data-bare] > .kit-wave-band-name {
+  visibility: hidden;
 }
 
 [data-moment='play'] .kit-wave-fill {

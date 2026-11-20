@@ -41,6 +41,8 @@ const DENSE = 120;
 const DRAG_PX = 4;
 /** The least space, in pixels, between two tick labels. */
 const TICK_GAP = 8;
+/** The least space, in pixels, after a band's name before the next band. */
+const BAND_GAP = 6;
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
 /** One press on the bars, kept until its click (if any) arrives. */
@@ -132,6 +134,35 @@ export function Waveform({
     },
     [count],
   );
+
+  // A band names its artist only when the whole name fits inside it, with
+  // BAND_GAP to spare: `data-bare` hides the name of a narrower band, which
+  // keeps its colour and its title. Measured as soon as the row is drawn,
+  // then again whenever a band or a name changes size.
+  const fitBands = useCallback((row: HTMLDivElement | null) => {
+    if (!row) return;
+    const items = [...row.children] as HTMLElement[];
+    const fit = () => {
+      for (const band of items) {
+        const name = band.firstElementChild;
+        const room = band.getBoundingClientRect().width;
+        // A band that isn't laid out can't be measured: leave it as it is.
+        if (!name || room <= 0) continue;
+        band.toggleAttribute(
+          'data-bare',
+          name.getBoundingClientRect().width + BAND_GAP > room,
+        );
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(fit);
+    for (const band of items) {
+      observer.observe(band);
+      if (band.firstElementChild) observer.observe(band.firstElementChild);
+    }
+    return () => observer.disconnect();
+  }, []);
 
   const choose = (index: number, how: 'pointer' | 'keys') => {
     const bar = bars[index];
@@ -279,7 +310,15 @@ export function Waveform({
         </div>
       )}
       {bands.length > 0 && (
-        <div className="kit-wave-bands" aria-hidden="true">
+        <div
+          // New bands are a new row, so every band is measured and observed.
+          key={bands
+            .map(({ start, span, label }) => `${start}+${span}:${label}`)
+            .join(' ')}
+          ref={fitBands}
+          className="kit-wave-bands"
+          aria-hidden="true"
+        >
           {bands.map((band) => (
             <span
               key={band.start}
@@ -293,7 +332,7 @@ export function Waveform({
               }
               title={band.label}
             >
-              {band.label}
+              <span className="kit-wave-band-name">{band.label}</span>
             </span>
           ))}
         </div>

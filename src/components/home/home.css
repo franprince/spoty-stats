@@ -402,15 +402,15 @@
   gap: 16px;
   min-width: 0;
 }
-/* One line is held for the years' chapters, so nothing below moves when
-   they arrive. */
+/* One line (a chapter marker's height) is held for the years' chapters, so
+   nothing below moves when they arrive. */
 .home-wave-chapters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 24px;
+  gap: 6px 28px;
   min-width: 0;
-  min-height: 20px;
+  min-height: 21px;
 }
 .home-clock {
   display: flex;

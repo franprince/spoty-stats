@@ -218,9 +218,21 @@ it('marks the right months, caps overlapping chapters and names them beside the 
   ).toBeInTheDocument();
   const year2025 = screen.getByRole('list', { name: 'Life chapters in 2025' });
   // The year's chapters sit under the timeline, each with its own color.
+  const strip = screen.getByRole('region', { name: 'Who led each month' });
+  expect(strip).toContainElement(year2025);
+  // Each year's list is headed by its year, so a chapter under two years
+  // never reads as a repeat.
   expect(
-    screen.getByRole('region', { name: 'Who led each month' }),
-  ).toContainElement(year2025);
+    within(strip)
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => [
+        heading.textContent,
+        heading.nextElementSibling?.getAttribute('aria-label'),
+      ]),
+  ).toEqual([
+    ['2024', 'Life chapters in 2024'],
+    ['2025', 'Life chapters in 2025'],
+  ]);
   const color = (root: Element, number: string) =>
     [...root.querySelectorAll<HTMLElement>('.home-chapter-mark')].find(
       (mark) => mark.textContent === number,

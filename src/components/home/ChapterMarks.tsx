@@ -16,7 +16,10 @@ export function ChapterMark({ chapter }: { chapter: HomeChapter }) {
   );
 }
 
-/** One year's life chapters under the timeline, by number and title. */
+/**
+ * One year's life chapters under the timeline, headed by the year, by number
+ * and title. A chapter that crosses a new year is listed under both.
+ */
 export function YearChapters({
   names,
   year,
@@ -31,14 +34,20 @@ export function YearChapters({
   if (!chapters.length) return null;
   const more = chapters.length - YEAR_CHAPTERS;
   return (
-    <ul className="home-year-chapters" aria-label={`Life chapters in ${year}`}>
-      {chapters.slice(0, YEAR_CHAPTERS).map((item) => (
-        <li key={item.id} title={item.title}>
-          <ChapterMark chapter={item} />
-          <span className="home-chapter-title">{item.title}</span>
-        </li>
-      ))}
-      {more > 0 && <li className="home-chapter-more">+{more} more</li>}
-    </ul>
+    <div className="home-chapters-year">
+      <h3>{year}</h3>
+      <ul
+        className="home-year-chapters"
+        aria-label={`Life chapters in ${year}`}
+      >
+        {chapters.slice(0, YEAR_CHAPTERS).map((item) => (
+          <li key={item.id} title={item.title}>
+            <ChapterMark chapter={item} />
+            <span className="home-chapter-title">{item.title}</span>
+          </li>
+        ))}
+        {more > 0 && <li className="home-chapter-more">+{more} more</li>}
+      </ul>
+    </div>
   );
 }

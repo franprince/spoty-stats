@@ -465,6 +465,107 @@ it('spaces year ticks so their labels never touch, the last one at the edge', ()
   expect(anchored()).toEqual([]);
 });
 
+it('names a band only when its whole name fits, never cut', () => {
+  let resize: ResizeObserverCallback = () => {};
+  const observe = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let barWidth = 20;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element) {
+      const el = this as HTMLElement;
+      // A band is as wide as its bars; a name is 8px a character.
+      const width = el.classList.contains('kit-wave-band')
+        ? Number(el.style.getPropertyValue('--span')) * barWidth
+        : el.classList.contains('kit-wave-band-name')
+          ? (el.textContent ?? '').length * 8
+          : 0;
+      return { left: 0, width } as DOMRect;
+    },
+  );
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    key: String(i),
+    value: 1,
+    label: `Bar ${i}`,
+  }));
+  const bands: WaveBand[] = [
+    { start: 0, span: 1, color: 'red', label: 'ALPHA' },
+    { start: 1, span: 2, color: 'blue', label: 'BETA' },
+    { start: 3, span: 9, color: 'green', label: '植田真梨恵' },
+  ];
+  render(<Wave bars={many} bands={bands} />);
+  const row = wave().querySelector('.kit-wave-bands') as HTMLElement;
+  const named = () =>
+    [...row.children]
+      .filter((band) => !band.hasAttribute('data-bare'))
+      .map((band) => band.textContent);
+  const all = [...row.children];
+  for (const band of all) {
+    expect(observe).toHaveBeenCalledWith(band);
+    expect(observe).toHaveBeenCalledWith(band.firstElementChild);
+  }
+  // Measured as soon as it is drawn: ALPHA (40px) is wider than its 20px
+  // band. BETA (32px) fits 40px with its gap; the long run fits easily.
+  expect(named()).toEqual(['BETA', '植田真梨恵']);
+  // A bare band keeps its colour, its whole name and its title.
+  expect(all.map((band) => band.textContent)).toEqual([
+    'ALPHA',
+    'BETA',
+    '植田真梨恵',
+  ]);
+  expect(all.map((band) => band.getAttribute('title'))).toEqual([
+    'ALPHA',
+    'BETA',
+    '植田真梨恵',
+  ]);
+  expect(vars(all, '--band-color')).toEqual(['red', 'blue', 'green']);
+
+  // Narrower: only the long run still holds its name.
+  barWidth = 6;
+  act(() => resize([], {} as ResizeObserver));
+  expect(named()).toEqual(['植田真梨恵']);
+  barWidth = 60;
+  act(() => resize([], {} as ResizeObserver));
+  expect(named()).toEqual(['ALPHA', 'BETA', '植田真梨恵']);
+});
+
+it('without ResizeObserver, bands are measured once as they are drawn', () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element) {
+      const el = this as HTMLElement;
+      const width = el.classList.contains('kit-wave-band')
+        ? Number(el.style.getPropertyValue('--span')) * 20
+        : el.classList.contains('kit-wave-band-name')
+          ? (el.textContent ?? '').length * 8
+          : 0;
+      return { left: 0, width } as DOMRect;
+    },
+  );
+  render(
+    <Wave
+      bands={[
+        { start: 0, span: 1, color: 'red', label: 'ALPHA' },
+        { start: 1, span: 3, color: 'blue', label: 'BETA' },
+      ]}
+    />,
+  );
+  expect(
+    [...wave().querySelectorAll('.kit-wave-band')].map((band) =>
+      band.hasAttribute('data-bare'),
+    ),
+  ).toEqual([true, false]);
+});
+
 it('a single bar', () => {
   render(<Wave bars={[{ key: 'x', value: 0, label: 'X' }]} />);
   const bar = screen.getByRole('button', { name: 'X' });

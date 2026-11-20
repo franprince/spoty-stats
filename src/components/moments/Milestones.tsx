@@ -1,13 +1,4 @@
-import {
-  Component,
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -16,8 +7,6 @@ import {
 } from '../../shared/milestones';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { MomentReplay } from '../motion/MomentReplay';
-import { useMoment } from '../motion/useMoment';
 import {
   isAllHistory,
   selectionLabel,
@@ -27,8 +16,6 @@ import type { Open } from './Badge';
 import { MilestoneYear } from './MilestoneYear';
 import { ArchiveWidgets, ArrivalBoard, GoalCard } from './MilestoneWidgets';
 import { PanelDetails } from './PanelDetails';
-import type { CloseHow } from './Unlock';
-import { planUnlocks, readSeen, writeSeen } from './unlock-seen';
 import {
   contentLabel,
   dayName,
@@ -53,60 +40,7 @@ const load = (params: string) => async () => {
 /** How far along from the previous mark to the next one; the meter clamps it. */
 const fill = (from: number, threshold: number, remaining: number) =>
   (threshold - from - remaining) / (threshold - from);
-// The celebration and its turntable, medal and plaque load only when one opens.
-const Unlock = lazy(() => import('./Unlock'));
-
-/**
- * A celebration that cannot load (a stale chunk after a deploy) is skipped,
- * never the page: it opens on its own, so its failure is the page's to hide.
- */
-class Skippable extends Component<
-  { children: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
-
-// This session's new milestones, kept for the visit: they keep their New
-// pill, and the page's arrival stays still, across tabs and periods.
-const freshKey = (content: string) => `spotystats-milestones-fresh:${content}`;
-function readFresh(content: string): string[] {
-  try {
-    const value: unknown = JSON.parse(
-      sessionStorage.getItem(freshKey(content)) ?? '[]',
-    );
-    return Array.isArray(value)
-      ? value.filter((id): id is string => typeof id === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-function writeFresh(content: string, ids: string[]) {
-  try {
-    sessionStorage.setItem(
-      freshKey(content),
-      JSON.stringify([...new Set([...readFresh(content), ...ids])]),
-    );
-  } catch {
-    /* The pills last for this mount only. */
-  }
-}
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
-
-/** The celebration open now: the visit's new milestones, or one replayed. */
-type Celebration = {
-  list: Milestone[];
-  replay: boolean;
-  /** Where focus returns when it closes. */
-  opener: HTMLElement | null;
-};
 
 export function Milestones({ query, timezone }: PanelProps) {
   const headingId = useId();
@@ -119,80 +53,6 @@ export function Milestones({ query, timezone }: PanelProps) {
     queryFn: load(query),
   });
   const data = milestones.data;
-  const content = new URLSearchParams(query).get('content') ?? 'music';
-
-  // New milestones since the last visit, planned once per answer under All
-  // history (elsewhere the same ids count other things): a first run seeds
-  // them all, later visits queue the newest few and seed the rest.
-  const [plan, setPlan] = useState<{
-    query: string;
-    queue: Milestone[];
-    seed: string[];
-  } | null>(null);
-  if (data && wholeHistory && plan?.query !== query) {
-    const next = planUnlocks(data.reached, readSeen(content));
-    setPlan({ query, ...next });
-  }
-  // A first run writes its key even with nothing reached yet, so the first
-  // milestone ever is celebrated.
-  useEffect(() => {
-    if (!plan) return;
-    writeSeen(content, plan.seed);
-    if (plan.queue.length)
-      writeFresh(
-        content,
-        plan.queue.map((item) => item.id),
-      );
-  }, [plan, content]);
-  const [earlier] = useState(() => readFresh(content));
-  const [closed, setClosed] = useState<string | null>(null);
-  const [replayed, setReplayed] = useState<Celebration | null>(null);
-  const queued =
-    plan && plan.queue.length > 0 && closed !== plan.query ? plan : null;
-  const celebration: Celebration | null =
-    replayed ??
-    (queued ? { list: queued.queue, replay: false, opener: null } : null);
-  // This visit's new milestones keep a New pill on the page.
-  const fresh = new Set([
-    ...earlier,
-    ...(plan?.queue.map((item) => item.id) ?? []),
-  ]);
-
-  // The page's own moment plays once per visit, and never behind a
-  // celebration: after one, the page rests until it is replayed.
-  const root = useRef<HTMLElement>(null);
-  const [loud, setLoud] = useState(false);
-  const quiet = fresh.size > 0 && !loud;
-  const moment = useMoment('milestones', root, { ready: !!data && !quiet });
-  const pageMoment = {
-    ...moment,
-    replay: () => {
-      setLoud(true);
-      moment.replay();
-    },
-  };
-  const heading = useRef<HTMLHeadingElement>(null);
-  const finish = (how: CloseHow, item: Milestone) => {
-    const opener = celebration?.opener;
-    if (!celebration?.replay)
-      writeSeen(
-        content,
-        (celebration?.list ?? []).map((one) => one.id),
-      );
-    setReplayed(null);
-    if (plan) setClosed(plan.query);
-    // After React lets the dialog go, show the milestone or return focus.
-    setTimeout(() => {
-      const year = root.current?.querySelector<HTMLElement>(
-        `[data-year="${item.day.slice(0, 4)}"]`,
-      );
-      if (how === 'show' && year) {
-        year.scrollIntoView?.({ block: 'center' });
-        year.querySelector<HTMLElement>('h4')?.focus();
-      } else (opener?.isConnected ? opener : heading.current)?.focus();
-    });
-  };
-
   const open: Open = (kind, entity) =>
     setDetail({ kind, item: ranking(entity), query: historyQuery(query) });
   const reached = data?.reached ?? [];
@@ -207,19 +67,15 @@ export function Milestones({ query, timezone }: PanelProps) {
   const songsCapped = !!data && songs < data.total;
   return (
     <section
-      ref={root}
       className="panel moments-panel milestones"
       aria-labelledby={headingId}
-      data-moment={quiet ? 'still' : moment.state}
+      data-moment="play"
     >
       <header className="moments-panel-head">
-        <h2 id={headingId} ref={heading} tabIndex={-1}>
-          Milestones
-        </h2>
+        <h2 id={headingId}>Milestones</h2>
         <span className="moments-panel-sub">
           {label} · {contentLabel(new URLSearchParams(query).get('content'))}
         </span>
-        <MomentReplay moment={pageMoment} className="ms-replay-page" />
       </header>
       <QueryFeedback query={milestones} label="Counting your milestones…" />
       {data && (
@@ -312,10 +168,6 @@ export function Milestones({ query, timezone }: PanelProps) {
                       items={items}
                       media={data.media}
                       open={open}
-                      fresh={wholeHistory ? fresh : undefined}
-                      onReplay={(item, opener) =>
-                        setReplayed({ list: [item], replay: true, opener })
-                      }
                     />
                   </li>
                 ))}
@@ -341,24 +193,6 @@ export function Milestones({ query, timezone }: PanelProps) {
         timezone={timezone}
         close={() => setDetail(null)}
       />
-      {celebration && data && (
-        <Skippable>
-          <Suspense fallback={null}>
-            <Unlock
-              key={celebration.list.map((item) => item.id).join()}
-              list={celebration.list}
-              replay={celebration.replay}
-              reached={data.reached}
-              media={data.media}
-              firstDay={data.first_day}
-              onShown={(id) => {
-                if (!celebration.replay) writeSeen(content, [id]);
-              }}
-              onClose={finish}
-            />
-          </Suspense>
-        </Skippable>
-      )}
     </section>
   );
 }

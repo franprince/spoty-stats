@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  act,
   cleanup,
   render,
   screen,
@@ -11,7 +10,6 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Moments } from '../../src/components/moments/Moments';
-import { readSeen, seenKey } from '../../src/components/moments/unlock-seen';
 import type { Milestone, Milestones } from '../../src/shared/milestones';
 import {
   emptyMilestones,
@@ -90,8 +88,6 @@ type Reply = (url: string) => Response | Promise<Response> | undefined;
 
 afterEach(() => {
   cleanup();
-  localStorage.clear();
-  sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const name of ['showModal', 'close'])
@@ -100,7 +96,6 @@ afterEach(() => {
 function mount(
   reply: Reply = () => undefined,
   query = 'range=all&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -111,7 +106,11 @@ function mount(
     }),
   );
   render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <Moments
         section="milestones"
         query={query}
@@ -633,247 +632,4 @@ it('contains an answer it cannot read or render', async () => {
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Milestones couldn’t be shown.');
   expect(alert).toHaveTextContent('The rest of the page is unaffected.');
-});
-
-/** Native dialogs open and close as attributes in jsdom. */
-function stubDialogs() {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
-}
-/** Every reached id seen before, except these. */
-const seenAllBut = (...ids: string[]) =>
-  localStorage.setItem(
-    seenKey('music'),
-    JSON.stringify(
-      reached.map((item) => item.id).filter((id) => !ids.includes(id)),
-    ),
-  );
-const celebration = () => screen.queryByRole('dialog');
-
-it('seeds the seen set on the first visit and celebrates nothing', async () => {
-  stubDialogs();
-  mount();
-  const region = await milestones();
-  await within(region).findByRole('list', { name: 'Reached' });
-  await waitFor(() =>
-    expect([...(readSeen('music') ?? [])].sort()).toEqual(
-      reached.map((item) => item.id).sort(),
-    ),
-  );
-  expect(celebration()).not.toBeInTheDocument();
-  expect(within(region).queryByText('New')).not.toBeInTheDocument();
-});
-
-it('celebrates milestones new since the last visit, one after another', async () => {
-  stubDialogs();
-  const user = userEvent.setup();
-  seenAllBut('artist:1000:alpha', 'listens:25000');
-  mount();
-  const dialog = await screen.findByRole('dialog');
-  // Strongest first: the archive's listen, then the bronze artist.
-  expect(dialog).toHaveTextContent('New milestone 1 of 2');
-  expect(
-    within(dialog).getByRole('heading', { level: 2 }),
-  ).toHaveAccessibleName(/^Archive milestone: 25,000th counted listen/);
-  expect(dialog).toHaveTextContent('Played on Aug 14, 2026.');
-  expect(dialog).toHaveTextContent(
-    '1 more since your last visit: Alpha reached 1,000.',
-  );
-  // Each card is seen as it shows.
-  expect(readSeen('music')).toContain('listens:25000');
-  expect(readSeen('music')).not.toContain('artist:1000:alpha');
-  await user.click(within(dialog).getByRole('button', { name: 'Next: Alpha' }));
-  expect(dialog).toHaveTextContent('New milestone 2 of 2');
-  expect(
-    within(dialog).getByRole('heading', { level: 2 }),
-  ).toHaveAccessibleName(/^Bronze milestone: 1,000 counted listens of Alpha/);
-  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
-  expect(celebration()).not.toBeInTheDocument();
-  expect(readSeen('music')).toContain('artist:1000:alpha');
-  // They wait on the page with a New pill for the rest of the visit.
-  const region = await milestones();
-  expect(within(region).getAllByText('New')).toHaveLength(2);
-  cleanup();
-  mount();
-  await within(await milestones()).findByRole('list', { name: 'Reached' });
-  expect(celebration()).not.toBeInTheDocument();
-});
-
-it('queues three at most and seeds the rest silently', async () => {
-  stubDialogs();
-  localStorage.setItem(seenKey('music'), JSON.stringify([]));
-  mount();
-  const dialog = await screen.findByRole('dialog');
-  expect(dialog).toHaveTextContent('New milestone 1 of 3');
-  // The oldest new one, a 250-listen song from 2024, is seen without a show.
-  await waitFor(() =>
-    expect(readSeen('music')).toContain('song:250:spotify:track:anthem'),
-  );
-});
-
-it('replays a year’s headline from its record, as a still card under reduced motion', async () => {
-  stubDialogs();
-  const user = userEvent.setup();
-  localStorage.setItem('spotystats-reduced-motion', 'true');
-  mount();
-  const region = await milestones();
-  const year = await within(region).findByRole('article', { name: '2026' });
-  const replay = within(year).getByRole('button', {
-    name: /^Replay the moment: /,
-  });
-  await user.click(replay);
-  const dialog = await screen.findByRole('dialog');
-  expect(dialog).toHaveTextContent('Certified');
-  expect(dialog).not.toHaveTextContent(/of \d/);
-  expect(dialog.querySelector('[data-moment]')).toHaveAttribute(
-    'data-moment',
-    'still',
-  );
-  expect(
-    within(dialog).queryByRole('button', { name: 'Skip to the card' }),
-  ).not.toBeInTheDocument();
-  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-  expect(celebration()).not.toBeInTheDocument();
-  await waitFor(() => expect(replay).toHaveFocus());
-});
-
-it('plays a new gold, silver or archive mark in full, and Skip lands on the card', async () => {
-  stubDialogs();
-  const user = userEvent.setup();
-  seenAllBut('listens:25000');
-  mount();
-  const dialog = await screen.findByRole('dialog');
-  const stage = dialog.querySelector('[data-moment]');
-  expect(stage).toHaveAttribute('data-moment', 'play');
-  await user.click(
-    within(dialog).getByRole('button', { name: 'Skip to the card' }),
-  );
-  expect(stage).toHaveAttribute('data-moment', 'still');
-  expect(within(dialog).getByRole('button', { name: 'Done' })).toHaveFocus();
-});
-
-it('celebrates only under All history', async () => {
-  stubDialogs();
-  seenAllBut('artist:1000:alpha');
-  mount(
-    () => undefined,
-    'range=28d&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
-  );
-  await within(await milestones()).findByRole('list', { name: 'Reached' });
-  expect(celebration()).not.toBeInTheDocument();
-});
-
-it('keeps the queue when the answer changes while open', async () => {
-  stubDialogs();
-  seenAllBut('artist:1000:alpha', 'listens:25000');
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  let calls = 0;
-  const newer: Milestone = {
-    id: 'artist:5000:alpha',
-    kind: 'artist',
-    threshold: 5000,
-    day: '2026-11-01',
-    artist: { key: 'alpha', name: 'Alpha' },
-  };
-  mount(
-    (url) =>
-      url.startsWith('/api/milestones')
-        ? response(panel(calls++ ? { reached: [newer, ...reached] } : {}))
-        : undefined,
-    undefined,
-    client,
-  );
-  const dialog = await screen.findByRole('dialog');
-  expect(dialog).toHaveTextContent('1 of 2');
-  // A refetch brings a different answer: the open queue is not planned again.
-  await act(() => client.refetchQueries());
-  await waitFor(() => expect(calls).toBe(2));
-  expect(screen.getByRole('dialog')).toHaveTextContent('1 of 2');
-  expect(screen.getByRole('dialog')).toHaveTextContent(
-    '1 more since your last visit: Alpha reached 1,000.',
-  );
-});
-
-it('celebrates the very first milestone after a visit with none', async () => {
-  stubDialogs();
-  mount(only(panel({ reached: [], total: 0 })));
-  await within(await milestones()).findByText('No milestones recorded yet.');
-  await waitFor(() => expect(readSeen('music')).toEqual(new Set()));
-  cleanup();
-  seenAllBut('listens:25000');
-  localStorage.setItem(seenKey('music'), '[]');
-  mount(only(panel({ reached: [reached[1]] })));
-  expect(await screen.findByRole('dialog')).toHaveTextContent('New milestone');
-});
-
-it('moves focus from Skip to Done when the show ends on its own', async () => {
-  stubDialogs();
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    seenAllBut('listens:25000');
-    mount();
-    const dialog = await screen.findByRole('dialog');
-    const skip = within(dialog).getByRole('button', {
-      name: 'Skip to the card',
-    });
-    skip.focus();
-    await act(() => vi.advanceTimersByTimeAsync(2100));
-    expect(skip).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Done' })).toHaveFocus();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it('keeps the New pills and a still page for the rest of the visit', async () => {
-  stubDialogs();
-  const user = userEvent.setup();
-  seenAllBut('listens:25000');
-  mount();
-  await user.click(
-    within(await screen.findByRole('dialog')).getByRole('button', {
-      name: 'Done',
-    }),
-  );
-  // Another tab or period remounts the page: no new celebration, no arrival.
-  cleanup();
-  mount();
-  const again = await milestones();
-  await within(again).findByRole('list', { name: 'Reached' });
-  expect(celebration()).not.toBeInTheDocument();
-  expect(again).toHaveAttribute('data-moment', 'still');
-  expect(within(again).getAllByText('New')).toHaveLength(1);
-});
-
-it('plays the page arrival once per visit, and not behind a celebration', async () => {
-  stubDialogs();
-  const user = userEvent.setup();
-  mount();
-  const region = await milestones();
-  await within(region).findByRole('list', { name: 'Reached' });
-  expect(region).toHaveAttribute('data-moment', 'play');
-  cleanup();
-  sessionStorage.clear();
-  seenAllBut('listens:25000');
-  mount();
-  const quiet = await milestones();
-  await screen.findByRole('dialog');
-  expect(quiet).toHaveAttribute('data-moment', 'still');
-  await user.click(screen.getByRole('button', { name: 'Done' }));
-  expect(quiet).toHaveAttribute('data-moment', 'still');
-  // Replay plays it on request.
-  await user.click(within(quiet).getByRole('button', { name: 'Replay' }));
-  expect(quiet).toHaveAttribute('data-moment', 'play');
 });

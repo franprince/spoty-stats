@@ -46,7 +46,6 @@ export function Badge({
   spoken,
   name,
   line,
-  isNew = false,
 }: {
   size: 'large' | 'small';
   /** Omitted, the badge has no tier and wears the surface. */
@@ -60,8 +59,6 @@ export function Badge({
   spoken?: string;
   name: ReactNode;
   line: ReactNode;
-  /** New since the last visit: a New pill under the line. */
-  isNew?: boolean;
 }) {
   return (
     <span
@@ -83,7 +80,6 @@ export function Badge({
       />
       <span className="ms-badge-name">{name}</span>
       <span className="ms-badge-line">{line}</span>
-      {isNew && <span className="ms-new">New</span>}
     </span>
   );
 }

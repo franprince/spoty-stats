@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Clock, ListMusic, Play } from 'lucide-react';
+import { Clock, ListMusic } from 'lucide-react';
 import { MILESTONE_RULES, type Milestone } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
@@ -14,26 +14,18 @@ import {
   yearBadges,
   yearSummary,
 } from './milestone-badges';
-import { plaqueStory } from './unlock-story';
 
-/**
- * One year of reached milestones: its headline badge, which replays its
- * certification, then the rest. Milestones new on this visit wear a New pill.
- */
+/** One year of reached milestones: its headline badge, then the rest. */
 export function MilestoneYear({
   year,
   items,
   media,
   open,
-  fresh = new Set(),
-  onReplay,
 }: {
   year: string;
   items: Milestone[];
   media: Record<string, StoryMedia>;
   open: Open;
-  fresh?: ReadonlySet<string>;
-  onReplay?: (item: Milestone, opener: HTMLElement) => void;
 }) {
   const id = useId();
   const listId = useId();
@@ -41,11 +33,9 @@ export function MilestoneYear({
   const { headline, badges, songs } = yearBadges(items, media);
   const first = number(MILESTONE_RULES.song[0]);
   return (
-    <article className="ms-year" aria-labelledby={id} data-year={year}>
+    <article className="ms-year" aria-labelledby={id}>
       <header className="ms-year-head">
-        <h4 id={id} tabIndex={-1}>
-          {year}
-        </h4>
+        <h4 id={id}>{year}</h4>
         <p>{yearSummary(items)}</p>
       </header>
       <div className="ms-year-body">
@@ -55,21 +45,7 @@ export function MilestoneYear({
             size="large"
             media={media}
             open={open}
-            isNew={fresh.has(headline.id)}
           />
-          {onReplay && (
-            <button
-              type="button"
-              className="ms-replay"
-              onClick={(event) => onReplay(headline, event.currentTarget)}
-            >
-              <Play aria-hidden="true" />
-              Replay{' '}
-              <span className="sr-only">
-                the moment: {plaqueStory(headline, items).plain}
-              </span>
-            </button>
-          )}
         </div>
         {(badges.length > 0 || songs.length > 0) && (
           <ol className="ms-badges" aria-label={`More milestones in ${year}`}>
@@ -80,7 +56,6 @@ export function MilestoneYear({
                   size="small"
                   media={media}
                   open={open}
-                  isNew={fresh.has(item.id)}
                 />
               </li>
             ))}
@@ -150,13 +125,11 @@ function MilestoneBadge({
   size,
   media,
   open,
-  isNew = false,
 }: {
   item: Milestone;
   size: 'large' | 'small';
   media: Record<string, StoryMedia>;
   open: Open;
-  isNew?: boolean;
 }) {
   const large = size === 'large';
   const date = monthDay(item.day);
@@ -176,7 +149,6 @@ function MilestoneBadge({
     tier: tierOf(item),
     pill: pillText(item),
     spin: item.kind !== 'hours',
-    isNew,
   };
   if (item.kind === 'artist' && item.artist)
     return (

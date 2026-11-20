@@ -6,10 +6,15 @@
   --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
   --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
 }
+/* Loops rest off-screen (set by useInView) and while a page pauses them. */
 [data-offscreen],
 [data-offscreen] *,
 [data-offscreen] *::before,
-[data-offscreen] *::after {
+[data-offscreen] *::after,
+[data-paused],
+[data-paused] *,
+[data-paused] *::before,
+[data-paused] *::after {
   animation-play-state: paused !important;
 }
 @media (prefers-reduced-motion: reduce) {

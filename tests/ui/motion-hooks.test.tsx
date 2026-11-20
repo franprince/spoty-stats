@@ -133,6 +133,23 @@ describe('useInView', () => {
     expect(io.instances).toBe(2);
   });
 
+  it('clears a stale off-screen mark when it stops watching a node', () => {
+    const io = stubObserver();
+    function Maybe({ watch }: { watch: boolean }) {
+      const ref = useInView<HTMLDivElement>();
+      return <div data-testid="maybe" ref={watch ? ref : undefined} />;
+    }
+    const { rerender } = render(<Maybe watch />);
+    const node = screen.getByTestId('maybe');
+    leaveView(io, node);
+    expect(node).toHaveAttribute('data-offscreen');
+    // The loop stopped while off-screen: nothing would ever unmark it, and
+    // the mark would pause the node's later animations.
+    rerender(<Maybe watch={false} />);
+    expect(io.unobserve).toHaveBeenCalledWith(node);
+    expect(node).not.toHaveAttribute('data-offscreen');
+  });
+
   it('watches 200 nodes with one observer', () => {
     const io = stubObserver();
     render(
@@ -315,4 +332,18 @@ describe('useMoment', () => {
     expect(root).toHaveAttribute('data-moment', 'still');
     watch.disconnect();
   });
+});
+
+it('MomentReplay takes a label and a class, so a page can place and dress it', () => {
+  render(
+    <MomentReplay
+      moment={{ state: 'still', replay: vi.fn(), canReplay: true }}
+      label="Replay since 2015"
+      className="home-deck-play"
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Replay since 2015' })).toHaveClass(
+    'kit-replay',
+    'home-deck-play',
+  );
 });

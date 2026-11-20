@@ -22,6 +22,9 @@ function watch(node: Element) {
   mine.count++;
   return () => {
     mine.observer.unobserve(node);
+    // Unwatched, nothing would clear the mark, and it would pause the node's
+    // later animations.
+    node.removeAttribute('data-offscreen');
     if (--mine.count > 0) return;
     mine.observer.disconnect();
     if (shared === mine) shared = null;
@@ -30,7 +33,8 @@ function watch(node: Element) {
 
 /**
  * Stable ref callback that marks a node `data-offscreen` while it is out of
- * view. Every node shares one `IntersectionObserver`.
+ * view, and clears the mark when it lets the node go. Every node shares one
+ * `IntersectionObserver`.
  */
 export function useInView<T extends Element>() {
   return useCallback((node: T | null) => (node ? watch(node) : undefined), []);

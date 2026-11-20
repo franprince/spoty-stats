@@ -66,6 +66,12 @@ it('stops every moment under the in-app motion preference', () => {
   );
 });
 
+it('pauses every loop under [data-paused] as under [data-offscreen]', () => {
+  expect(read('src/components/motion/motion.css')).toMatch(
+    /\[data-paused\],\s*\[data-paused\] \*,\s*\[data-paused\] \*::before,\s*\[data-paused\] \*::after \{\s*animation-play-state: paused !important;/,
+  );
+});
+
 it('defines the shape tokens in poster-ui.css', () => {
   const css = read('src/poster-ui.css');
   for (const token of [

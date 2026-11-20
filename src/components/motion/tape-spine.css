@@ -1,0 +1,158 @@
+/* A tape's spine in a rack: an identity stripe down its left edge, its name
+   and a sub line, the page's body beside it (under it when the spine is
+   narrow), a side at the right end and a level bar along the bottom. It
+   wraps by flex, not container queries, so it sizes to its content in a
+   shrink-to-fit host. The current tape is pulled out of the rack. Under a
+   playing moment the spines slide in from the left, one after another, so a
+   rack needs no clip for them; the stagger stops at 800ms, so a tall rack
+   still ends within MOMENT_MS. */
+.kit-spine {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 56px;
+  padding: 8px 14px 8px 24px;
+  overflow: hidden;
+  /* An overlaid load button and the names over it stack inside the spine. */
+  isolation: isolate;
+  border-radius: var(--poster-radius-control);
+  background: var(--surface-soft);
+  color: var(--text);
+  /* Its own type, whatever the button round it sets. */
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: start;
+  transition: translate var(--motion-base) var(--ease-out);
+}
+.kit-spine-stripe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  background: var(--spine-color, var(--line));
+}
+.kit-spine-label {
+  display: grid;
+  flex: 1 1 0;
+  gap: 2px;
+  min-width: 0;
+}
+.kit-spine-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.kit-spine-sub {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* The body sits beside the name; under 361px wide it takes a line of its own
+   under it: its min-width is 0 from 361px of content and the whole line
+   below (100%), with no container query, so the spine still sizes to its
+   content in a shrink-to-fit host. */
+.kit-spine-body {
+  flex: 0 1 auto;
+  min-width: min(100%, calc((361px - 100%) * 999));
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: start;
+}
+/* The side: a big count, a tag, at the right end of its line. */
+.kit-spine-side {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: end;
+  gap: 6px;
+  margin-left: auto;
+  text-align: end;
+}
+/* The level: a bar along the bottom from the stripe, in its colour. */
+.kit-spine-level {
+  position: absolute;
+  bottom: 0;
+  left: 10px;
+  width: calc((100% - 10px) * var(--level));
+  height: 4px;
+  border-radius: 0 2px 0 0;
+  background: var(--spine-color, var(--line));
+  pointer-events: none;
+}
+/* Large: 02's tower, a 28px year over its sub line in a 148px column, the
+   body beside it from 361px. Under that the body takes the next line but
+   leaves room after it (the label's 148px and the 16px gap, less a pixel,
+   so it still can't sit beside the label): the side shares its line. */
+.kit-spine[data-size='large'] {
+  min-height: 68px;
+  padding: 10px 14px 12px 26px;
+}
+.kit-spine[data-size='large'] .kit-spine-title {
+  font-size: 28px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+.kit-spine[data-size='large'] .kit-spine-label {
+  flex: 0 0 148px;
+}
+.kit-spine[data-size='large'] .kit-spine-body {
+  flex: 1 1 0;
+  min-width: min(calc(100% - 163px), calc((361px - 100%) * 999));
+  text-align: start;
+}
+/* A blank tape: no fill, a ring, a dashed stripe and a muted name. */
+.kit-spine[data-blank] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.kit-spine[data-blank] .kit-spine-stripe {
+  background: repeating-linear-gradient(
+    180deg,
+    var(--line) 0 6px,
+    transparent 6px 10px
+  );
+}
+.kit-spine[data-blank] .kit-spine-title {
+  color: var(--muted);
+}
+.kit-spine[data-current] {
+  box-shadow: inset 0 0 0 2px var(--text);
+  translate: -8px 0;
+}
+
+[data-moment='play'] .kit-spine {
+  animation: kit-spine-in calc(2 * var(--motion-base)) var(--ease-out) both;
+  animation-delay: min(var(--i) * 40ms, 800ms);
+}
+
+@keyframes kit-spine-in {
+  from {
+    opacity: 0;
+    translate: -24px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-spine {
+    transition: none;
+  }
+}
+:root[data-reduce-motion] .kit-spine {
+  transition: none;
+}

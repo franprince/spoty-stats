@@ -1,16 +1,10 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type {
-  OnThisDay as OnThisDayResult,
-  OnThisDayEntry,
-  OnThisDayYear,
-} from '../../shared/on-this-day';
-import type { StoryMedia } from '../../shared/listening-stories';
-import type { CatalogKind } from '../../shared/types';
+import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { Frame } from '../home/Frame';
+import { useMoment } from '../motion/useMoment';
 import {
   isAllHistory,
   selectionLabel,
@@ -21,15 +15,14 @@ import {
   contentLabel,
   dayIn,
   historyQuery,
-  listens,
-  measuredTime,
   monthDayName,
   ranking,
   shiftMonthDay,
-  weekday,
   type PanelDetail,
   type PanelProps,
 } from './panel-query';
+import { tapeYears } from './time-machine';
+import { TimeMachine, type OpenEntry } from './TimeMachine';
 
 const load = (params: string) => async () => {
   const body = await api<OnThisDayResult>('/api/on-this-day?' + params);
@@ -69,13 +62,18 @@ export function OnThisDay({ query, timezone }: PanelProps) {
     if (!current) return;
     setPicked(shiftMonthDay(current, amount));
   };
-  const open = (kind: CatalogKind, item: OnThisDayEntry, day: string) =>
+  const open: OpenEntry = (kind, item, day) =>
     setDetail({ kind, item: ranking(item), query: historyQuery(query, day) });
-  const years = data?.years ?? [];
+  const tapes = data ? tapeYears(data, wholeHistory) : [];
+  // The page's moment: the deck rewinds from today, and the tapes slide in.
+  const root = useRef<HTMLElement>(null);
+  const moment = useMoment('on-this-day', root, { ready: tapes.length > 0 });
   return (
     <section
+      ref={root}
       className="panel moments-panel on-this-day"
       aria-labelledby={headingId}
+      data-moment={moment.state}
     >
       <header className="moments-panel-head">
         <h2 id={headingId}>On this day</h2>
@@ -119,27 +117,21 @@ export function OnThisDay({ query, timezone }: PanelProps) {
         {label} · {contentLabel(new URLSearchParams(query).get('content'))}
       </p>
       <QueryFeedback query={shown} label="Looking up this date…" />
-      {data && !years.length && (
+      {data && !tapes.length && (
         <Empty data={data} period={wholeHistory ? null : period} />
       )}
-      {data && !!years.length && (
-        <>
-          <ol className="otd-years">
-            {years.map((year) => (
-              <li key={year.day}>
-                <Year year={year} media={data.media} open={open} />
-              </li>
-            ))}
-          </ol>
-          <p className="moments-panel-note">
-            Earlier years only,{' '}
-            {wholeHistory
-              ? 'from your full recorded history.'
-              : `within ${period}.`}{' '}
-            A year without records on this date isn’t listed, which isn’t proof
-            that nothing was played.
-          </p>
-        </>
+      {data && tapes.length > 0 && (
+        <TimeMachine
+          key={data.day}
+          data={data}
+          tapes={tapes}
+          wholeHistory={wholeHistory}
+          period={period}
+          thisYear={Number((todayDay ?? data.day).slice(0, 4))}
+          playing={moment.state === 'play'}
+          rewind={moment.canReplay ? moment.replay : undefined}
+          open={open}
+        />
       )}
       <PanelDetails
         detail={detail}
@@ -193,94 +185,5 @@ function Empty({
         </>
       )}
     </div>
-  );
-}
-
-type YearProps = {
-  year: OnThisDayYear;
-  media: Record<string, StoryMedia>;
-  open: (kind: CatalogKind, item: OnThisDayEntry, day: string) => void;
-};
-
-function Year({ year, media, open }: YearProps) {
-  const id = useId();
-  const list = (
-    kind: 'artist' | 'track',
-    title: string,
-    items: OnThisDayEntry[],
-  ) => (
-    <div>
-      <h4>{title}</h4>
-      <ol>
-        {items.map((item) => (
-          <li key={item.key}>
-            <Frame
-              className="otd-art"
-              media={media[`${kind}:${item.key}`]}
-              name={item.name}
-              identity={item.key}
-            />
-            <div>
-              <button
-                type="button"
-                className="name-button"
-                onClick={() => open(kind, item, year.day)}
-              >
-                {item.name}
-              </button>
-              {kind === 'track' && (
-                <small>{item.artist || 'Unknown artist'}</small>
-              )}
-            </div>
-            <small className="otd-count">{listens(item.events)}</small>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-  // A year is pictured by its top artist, else its top song, but only when that
-  // one has saved artwork: a blank square would say nothing, so without it the
-  // year leads with its heading.
-  const lead = year.artists[0]
-    ? { kind: 'artist', item: year.artists[0] }
-    : year.songs[0]
-      ? { kind: 'track', item: year.songs[0] }
-      : null;
-  const pictured =
-    lead && media[`${lead.kind}:${lead.item.key}`]?.image ? lead : null;
-  return (
-    <article
-      className={`otd-year${pictured ? '' : ' no-art'}`}
-      aria-labelledby={id}
-    >
-      {/* Decorative: the same name and picture lead the year's list. */}
-      {pictured && (
-        <div className="otd-year-art" aria-hidden="true">
-          <Frame
-            media={media[`${pictured.kind}:${pictured.item.key}`]}
-            name={pictured.item.name}
-            identity={pictured.item.key}
-            width="240px"
-          />
-        </div>
-      )}
-      <div className="otd-year-body">
-        <div className="otd-year-head">
-          <h3 id={id}>{year.year}</h3>
-          <p>
-            {weekday(year.day)} · {listens(year.events)} counted ·{' '}
-            {measuredTime(year.measured_ms, year.measured_events)}
-          </p>
-        </div>
-        <div className="otd-lists">
-          {year.artists.length ? (
-            list('artist', 'Top artists', year.artists)
-          ) : (
-            <p className="moments-panel-note">No artist names recorded.</p>
-          )}
-          {!!year.songs.length && list('track', 'Top songs', year.songs)}
-        </div>
-      </div>
-    </article>
   );
 }

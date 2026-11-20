@@ -93,3 +93,21 @@ export function spacedTicks(
   }
   return { shown, end };
 }
+
+/**
+ * The room, in bar slots, kept past the last of `count` bars for a goal mark
+ * at `at` (bar i spans i to i + 1): enough to reach it, at least one slot,
+ * and at most a few, more for a longer wave. The flag is drawn to scale until
+ * it would leave its room. Beyond that it stands at the end of the room,
+ * `beyond` marks it, and the page's words give the true distance.
+ */
+export function goalRoom(
+  count: number,
+  at: number,
+): { room: number; at: number; beyond: boolean } {
+  const need = Math.ceil(at - count + 0.5);
+  const cap = Math.min(6, Math.max(2, Math.ceil(count / 20)));
+  const room = Math.min(Math.max(need, 1), cap);
+  const limit = count + room - 0.5;
+  return { room, at: Math.min(at, limit), beyond: at > limit };
+}

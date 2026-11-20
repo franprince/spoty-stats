@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
-import { act, cleanup, render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Equalizer } from '../../src/components/motion/Equalizer';
 import {
@@ -12,38 +12,10 @@ import { Flaps } from '../../src/components/motion/Flaps';
 import { Odometer } from '../../src/components/motion/Odometer';
 import { TierPill } from '../../src/components/motion/TierPill';
 import { Vinyl } from '../../src/components/motion/Vinyl';
+import { leaveView, stubObserver } from './fixtures/observer';
 
 const vars = (nodes: Iterable<Element>, name: string) =>
   [...nodes].map((node) => (node as HTMLElement).style.getPropertyValue(name));
-
-function stubObserver() {
-  const spies = {
-    callback: (() => {}) as IntersectionObserverCallback,
-    observe: vi.fn(),
-    unobserve: vi.fn(),
-    disconnect: vi.fn(),
-  };
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(callback: IntersectionObserverCallback) {
-        spies.callback = callback;
-      }
-      observe = spies.observe;
-      unobserve = spies.unobserve;
-      disconnect = spies.disconnect;
-    },
-  );
-  return spies;
-}
-
-const leaveView = (io: ReturnType<typeof stubObserver>) =>
-  act(() =>
-    io.callback(
-      [{ isIntersecting: false }] as IntersectionObserverEntry[],
-      {} as IntersectionObserver,
-    ),
-  );
 
 afterEach(() => {
   cleanup();
@@ -89,8 +61,8 @@ it('Odometer reads its value once and draws digits from their values', () => {
   );
 });
 
-it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', () => {
-  for (const file of ['flaps', 'odometer']) {
+it('staggered parts cap their stagger, so a moment ends within MOMENT_MS', () => {
+  for (const file of ['flaps', 'odometer', 'tape-spine', 'sleeve']) {
     const css = readFileSync(`src/components/motion/${file}.css`, 'utf8');
     const delays = [...css.matchAll(/animation-delay:([^;]+);/g)].map(
       (m) => m[1],
@@ -99,6 +71,21 @@ it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', ()
     for (const delay of delays)
       expect(delay).toMatch(/min\(var\(--i\) \* \d+ms, 800ms\)/);
   }
+});
+
+it('Odometer rolls a changed value in place only when asked', () => {
+  const { container, rerender } = render(<Odometer value="2016" roll />);
+  expect(container.firstElementChild).toHaveAttribute('data-roll');
+  const before = container.querySelectorAll('.kit-odo-digit')[3];
+  rerender(<Odometer value="2015" roll />);
+  const after = container.querySelectorAll('.kit-odo-digit')[3] as HTMLElement;
+  expect(after).toBe(before);
+  expect(after.style.getPropertyValue('--n')).toBe('5');
+  const { container: home } = render(<Odometer value="12" />);
+  expect(home.firstElementChild).not.toHaveAttribute('data-roll');
+  expect(readFileSync('src/components/motion/odometer.css', 'utf8')).toMatch(
+    /\.kit-odo\[data-roll\] \.kit-odo-digit::before \{\s*transition: transform var\(--motion-base\) var\(--ease-roll\);\s*\}/,
+  );
 });
 
 it('Flaps are decorative tiles, one per character', () => {
@@ -112,6 +99,45 @@ it('Flaps are decorative tiles, one per character', () => {
     ),
   ).toEqual(['1', '3']);
   expect(container.textContent).toBe('');
+});
+
+it('Flaps re-flip on enter whenever the text changes, keyed on it', () => {
+  const { container, rerender } = render(<Flaps text="12" enter />);
+  const first = container.firstElementChild!;
+  expect(first).toHaveAttribute('data-enter');
+  rerender(<Flaps text="12" enter />);
+  // The same text keeps its tiles; a new one is a new row, flipped in anew.
+  expect(container.firstElementChild).toBe(first);
+  rerender(<Flaps text="13" enter />);
+  const second = container.firstElementChild!;
+  expect(second).not.toBe(first);
+  expect(second).toHaveAttribute('data-enter');
+  expect(
+    [...second.querySelectorAll('.kit-flap')].map((flap) =>
+      flap.getAttribute('data-char'),
+    ),
+  ).toEqual(['1', '3']);
+  // Without enter, tiles stay put: they flip only under the page's moment.
+  const { container: still, rerender: again } = render(<Flaps text="12" />);
+  const tiles = still.querySelector('.kit-flaps')!;
+  expect(tiles).not.toHaveAttribute('data-enter');
+  again(<Flaps text="13" />);
+  expect(still.querySelector('.kit-flaps')).toBe(tiles);
+
+  const css = readFileSync('src/components/motion/flaps.css', 'utf8').replace(
+    /\s+/g,
+    ' ',
+  );
+  expect(css).toContain(
+    "[data-moment='play'] .kit-flap::before, .kit-flaps[data-enter] .kit-flap::before { animation: kit-flap-flip calc(2 * var(--motion-base)) var(--ease-spring) both;",
+  );
+  // A flip that answers the user starts at once.
+  expect(css).toContain(
+    '.kit-flaps[data-enter] .kit-flap::before { animation-delay: min(var(--i) * 120ms, 800ms); }',
+  );
+  expect(css).toMatch(
+    /@media \(prefers-reduced-motion: reduce\) \{[^@]*\.kit-flaps\[data-enter\] \.kit-flap::before \{ animation: none; \}/,
+  );
 });
 
 it('Equalizer lights to a share and ends on a head bar', () => {
@@ -174,6 +200,38 @@ it('Equalizer sizes bars by values', () => {
   expect(vars(bars, '--h')).toEqual(['4', '50', '100']);
 });
 
+it('Equalizer lights only the first bars of values when told how many', () => {
+  const lit = (node: Element) =>
+    [...node.querySelectorAll('.kit-eq > span')].map((bar) => bar.className);
+  const { container } = render(<Equalizer values={[3, 9, 4, 12, 7]} lit={3} />);
+  expect(lit(container)).toEqual([
+    'is-lit',
+    'is-lit',
+    'is-lit is-head',
+    '',
+    '',
+  ]);
+  // Every bar keeps its height, lit or not.
+  expect(vars(container.querySelectorAll('.kit-eq > span'), '--h')).toEqual([
+    '25',
+    '75',
+    '33',
+    '100',
+    '58',
+  ]);
+  const { container: all } = render(<Equalizer values={[1, 2]} lit={2} />);
+  expect(lit(all)).toEqual(['is-lit', 'is-lit is-head']);
+  const { container: none } = render(<Equalizer values={[1, 2]} lit={0} />);
+  expect(lit(none)).toEqual(['', '']);
+  // Clamped and rounded; omitted, every bar is lit with no head, as before.
+  const { container: over } = render(<Equalizer values={[1, 2]} lit={9.4} />);
+  expect(lit(over)).toEqual(['is-lit', 'is-lit is-head']);
+  const { container: odd } = render(<Equalizer values={[1, 2]} lit={NaN} />);
+  expect(lit(odd)).toEqual(['', '']);
+  const { container: today } = render(<Equalizer values={[1, 2]} />);
+  expect(lit(today)).toEqual(['is-lit', 'is-lit']);
+});
+
 it('Vinyl carries its label, tier, progress and spin', () => {
   const { container } = render(
     <Vinyl label={<span>L</span>} tier="gold" progress={1.4} spin />,
@@ -203,6 +261,32 @@ it('Vinyl carries its label, tier, progress and spin', () => {
   expect(plain.style.getPropertyValue('--vinyl-size')).toBe('100%');
 });
 
+it('Vinyl turns its face, label and all, at its own speed', () => {
+  const { container } = render(
+    <Vinyl label="L" spin turn="1800ms" face={<svg data-testid="face" />} />,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  expect(root.style.getPropertyValue('--vinyl-turn')).toBe('1800ms');
+  const face = root.querySelector('.kit-vinyl-disc > .kit-vinyl-face')!;
+  expect(face.querySelector('[data-testid="face"]')).not.toBeNull();
+  expect(face.querySelector('.kit-vinyl-label')).toHaveTextContent('L');
+  const css = readFileSync('src/components/motion/vinyl.css', 'utf8');
+  expect(css).toMatch(/\.kit-vinyl \{[^}]*--vinyl-turn: 12s;/);
+  expect(css).toMatch(
+    /\.kit-vinyl\[data-spin\] \.kit-vinyl-face \{\s*animation: kit-vinyl-spin var\(--vinyl-turn\) linear infinite;/,
+  );
+  expect(css).not.toMatch(/\[data-spin\] \.kit-vinyl-label/);
+  // The label stays above the sheen while it turns: the z-index is on the turning layer.
+  expect(css).toMatch(/\.kit-vinyl-face \{[^}]*z-index: 1;/);
+  expect(css).not.toMatch(/\.kit-vinyl-label \{[^}]*z-index/);
+  const { container: still } = render(<Vinyl label="L" />);
+  expect(
+    (still.firstElementChild as HTMLElement).style.getPropertyValue(
+      '--vinyl-turn',
+    ),
+  ).toBe('');
+});
+
 it('Vinyl holds room for a band without drawing one', () => {
   const { container } = render(<Vinyl label="L" band />);
   const root = container.firstElementChild as HTMLElement;
@@ -229,7 +313,7 @@ it('Vinyl pauses its spin off-screen', () => {
   const { container } = render(<Vinyl label="L" spin />);
   const root = container.querySelector('.kit-vinyl')!;
   expect(io.observe).toHaveBeenCalledWith(root);
-  leaveView(io);
+  leaveView(io, root);
   expect(root).toHaveAttribute('data-offscreen');
 });
 
@@ -252,12 +336,29 @@ it('TierPill shows its short text and speaks its words', () => {
   );
   expect(pill.querySelectorAll('*:not(span)')).toHaveLength(0);
 
-  const { container: bare } = render(<TierPill tier="plain" text="250" />);
-  const plain = bare.firstElementChild as HTMLElement;
-  expect(plain).toHaveAttribute('data-tier', 'plain');
-  expect(plain.style.getPropertyValue('--pill-tier')).toBe('');
-  expect(plain.querySelector('.sr-only')).toBeNull();
-  expect(plain).toHaveTextContent('250');
+  const { container: bare } = render(<TierPill text="250" />);
+  const untiered = bare.firstElementChild as HTMLElement;
+  expect(untiered).not.toHaveAttribute('data-tier');
+  expect(untiered.style.getPropertyValue('--pill-tier')).toBe('');
+  expect(untiered.querySelector('.sr-only')).toBeNull();
+  expect(untiered).toHaveTextContent('250');
+});
+
+it('TierPill comes large, and wears the surface without a tier', () => {
+  const { container } = render(
+    <TierPill tier="gold" text="10K" size="large" />,
+  );
+  expect(container.firstElementChild).toHaveAttribute('data-size', 'large');
+  const { container: small } = render(<TierPill tier="gold" text="10K" />);
+  expect(small.firstElementChild).not.toHaveAttribute('data-size');
+  const css = readFileSync('src/components/motion/tier-pill.css', 'utf8');
+  expect(css).toMatch(
+    /\.kit-pill\[data-size='large'\] \{\s*padding: 3px 10px;\s*font-size: 15px;\s*\}/,
+  );
+  expect(css).toMatch(
+    /\.kit-pill:not\(\[data-tier\]\) \{\s*background: var\(--surface-soft\);\s*color: var\(--text\);\s*\}/,
+  );
+  expect(css).not.toMatch(/plain/);
 });
 
 it('Equalizer pauses its dance off-screen', () => {
@@ -265,6 +366,6 @@ it('Equalizer pauses its dance off-screen', () => {
   const { container } = render(<Equalizer share={0.5} />);
   const root = container.querySelector('.kit-eq')!;
   expect(io.observe).toHaveBeenCalledWith(root);
-  leaveView(io);
+  leaveView(io, root);
   expect(root).toHaveAttribute('data-offscreen');
 });

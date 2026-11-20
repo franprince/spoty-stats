@@ -1,7 +1,8 @@
 import type { HomeMonth } from '../../shared/home-timeline';
-import type { WaveBand, WaveBar } from '../motion/Waveform';
+import type { WaveBand, WaveBar, WaveTag } from '../motion/Waveform';
 import { identityColor } from '../motion/identityColor';
-import { tileLabel } from './format';
+import { dayName } from '../moments/panel-query';
+import { pct, shortMonthName, tileLabel } from './format';
 import type { TimelineNames } from './names-types';
 
 const byMonth = (months: HomeMonth[]) =>
@@ -18,7 +19,8 @@ export function monthBars(
   months: HomeMonth[],
   names?: TimelineNames | null,
 ): WaveBar[] {
-  return byMonth(months).map((m, index) => {
+  const sorted = byMonth(months);
+  return sorted.map((m, index) => {
     const lead = leaderOf(m);
     const year = m.month.slice(0, 4);
     return {
@@ -30,6 +32,7 @@ export function monthBars(
       hollow: m.events > 0 && m.partial,
       faded: m.events > 0 && !m.partial && !m.supported,
       tick: index === 0 || m.month.endsWith('-01') ? year : undefined,
+      live: index === sorted.length - 1 && m.events > 0 ? true : undefined,
     };
   });
 }
@@ -60,5 +63,25 @@ export function monthReigns(months: HomeMonth[]): WaveBand[] {
     span,
     color,
     label,
+    ...(span >= 2 && { detail: `, ${span} months in a row` }),
   }));
+}
+
+/** The playhead's tag at the end of the listening: the last listen's day. */
+export const restTag = (to: string): WaveTag => ({
+  title: 'Last listen',
+  text: dayName(to),
+});
+
+/** The playhead's tag over a month: its leader and share. */
+export function monthTag(m: HomeMonth): WaveTag {
+  const lead = leaderOf(m);
+  const title = shortMonthName(m.month);
+  return lead
+    ? {
+        title,
+        text: `${lead.name} ${pct(lead.share)}`,
+        color: identityColor(lead.key),
+      }
+    : { title };
 }

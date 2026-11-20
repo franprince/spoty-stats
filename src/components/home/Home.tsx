@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -19,10 +20,16 @@ import { dayName } from '../moments/panel-query';
 import { identityColor } from '../motion/identityColor';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
+import { monthNote, wholeHours } from './deck-copy';
+import { homeGoal, paceNote } from './deck-goal';
 import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
+import { leadRun } from './lead-run';
 import { MonthDetail } from './MonthDetail';
+import { monthQuery } from './month-query';
 import { MonthScrubber } from './MonthScrubber';
+import { monthTag, restTag } from './month-wave';
+import { NowPlayingDeck } from './NowPlayingDeck';
 import { useTimelineNames } from './timeline-names';
 import './home.css';
 
@@ -32,6 +39,9 @@ const WeekFavorite = lazy(() =>
     default: module.WeekFavorite,
   })),
 );
+
+/** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
+const HEADING_ROOM = 32;
 
 type Props = {
   query: string;
@@ -62,7 +72,8 @@ function HomeView({
   });
   const [picked, setPicked] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
-  const summaryHeading = useRef<HTMLHeadingElement>(null);
+  const nameId = useId();
+  const deckHeading = useRef<HTMLHeadingElement>(null);
   const data = timeline.data;
   // Life chapters and era names: their own chunk and requests, after the timeline.
   const { names, loader } = useTimelineNames(!!data);
@@ -71,9 +82,31 @@ function HomeView({
   // The page's one moment: the timeline rises and its clock rolls in, once a
   // session. It starts with the timeline's first drawing, not before.
   const moment = useMoment('home', top, { ready: shown });
+  // Pause motion holds every loop on the page, from the deck's bars to the
+  // spinning record, across months. It waits for a playing moment to land,
+  // so no entrance is frozen half way, and Replay ends it.
+  const [paused, setPaused] = useState(false);
+  const held = paused && moment.state === 'still';
+  const deckMoment = {
+    ...moment,
+    replay: () => {
+      setPaused(false);
+      moment.replay();
+    },
+  };
   // Until a month is picked, the view is the summary of the whole selection.
   const selected = listened.find((m) => m.month === picked);
   const label = selectionLabel(query);
+  // The deck steps through the months with listening; from the summary, its
+  // first step back is the latest one.
+  const steps = listened.map((m) => m.month).sort();
+  const at = selected ? steps.indexOf(selected.month) : -1;
+  const earlier = selected ? (steps[at - 1] ?? null) : (steps.at(-1) ?? null);
+  const later = selected ? (steps[at + 1] ?? null) : null;
+  const run = shown && selected ? leadRun(data.months, selected.month) : null;
+  // The way to the next listens mark, over All history only.
+  const goal = shown ? homeGoal(data, isAllHistory(query)) : null;
+  const pace = goal && paceNote(goal);
   // The view's one accent is its leading artist's colour; the top bar's
   // marker follows it for as long as Home is shown.
   const leader = shown ? (selected ?? data.summary).leaders[0]?.key : undefined;
@@ -87,29 +120,48 @@ function HomeView({
     };
   }, [accent]);
   const select = (month: string, how: 'pointer' | 'keys') => {
-    setPicked(month);
-    // A clicked bar opens its month: bring the timeline and the month below
-    // it into view. Arrow keys and drags browse in place, so the page stays
-    // where the focus is.
-    if (how === 'pointer')
-      top.current?.scrollIntoView?.({
+    // Arrow keys, drags and the deck's steps browse in place.
+    if (how !== 'pointer') {
+      setPicked(month);
+      return;
+    }
+    // A clicked bar puts its month on the deck. When the deck's words have
+    // scrolled away above, they come back into view, but only if the
+    // waveform still fits under them: on a phone the deck is taller than the
+    // screen, and the bar stays under the finger. Measured once the month is
+    // drawn, since a month's deck is taller than the summary's.
+    const wave = top.current?.querySelector('.home-wave');
+    const was = wave?.getBoundingClientRect().top ?? 0;
+    flushSync(() => setPicked(month));
+    const heading = deckHeading.current;
+    if (!heading || !wave) return;
+    const above = heading.getBoundingClientRect().top;
+    if (above >= 0) return;
+    const box = wave.getBoundingClientRect();
+    if (box.bottom - above + HEADING_ROOM <= window.innerHeight)
+      heading.scrollIntoView?.({
         block: 'start',
         behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')
           .matches
           ? 'auto'
           : 'smooth',
       });
+    // The month's words above it run longer than the summary's: hold the
+    // waveform where it was.
+    else if (box.top !== was)
+      window.scrollBy({ top: box.top - was, behavior: 'instant' });
   };
   const back = () => {
-    // Back leaves with the month view, so focus moves to the summary's heading.
+    // Back leaves the month on the deck, so focus moves to the deck's heading.
     flushSync(() => setPicked(null));
-    summaryHeading.current?.focus();
+    deckHeading.current?.focus();
   };
   return (
     <div
       className="home"
       ref={top}
       data-moment={moment.state}
+      data-paused={held ? '' : undefined}
       style={
         accent ? ({ '--view-accent': accent } as CSSProperties) : undefined
       }
@@ -138,48 +190,76 @@ function HomeView({
         </p>
       )}
       {shown && (
-        <MonthScrubber
-          months={data.months}
-          selected={selected?.month ?? null}
-          onSelect={select}
-          names={names}
-          total={data.summary.events}
-          since={
-            isAllHistory(query) && data.from
-              ? `counted listens since ${dayName(data.from)}`
-              : `counted listens in ${selectionPhrase(query)}`
-          }
-          moment={moment}
-        />
-      )}
-      {shown &&
-        (selected ? (
-          <MonthDetail
-            key={selected.month}
-            month={selected}
-            months={data.months}
-            bounded={data.truncated || !!data.period.from}
+        <section className="home-view" aria-labelledby={nameId}>
+          <NowPlayingDeck
+            counts={selected ?? data.summary}
+            month={selected?.month ?? null}
+            label={label}
+            nameId={nameId}
+            headingRef={deckHeading}
             media={data.media}
-            query={query}
-            period={data.period}
+            query={
+              selected ? monthQuery(query, selected.month, data.period) : query
+            }
             timezone={timezone}
-            onPlayStory={onPlayStory}
-            names={names}
-            onOpenChapters={onOpenChapters}
-            selection={label}
+            note={selected ? monthNote(selected) : null}
+            run={
+              run && {
+                months: run.months,
+                atLeast: run.open && (data.truncated || !!data.period.from),
+              }
+            }
+            earlier={earlier}
+            later={later}
+            onStep={(m) => select(m, 'keys')}
             onBack={back}
-          />
-        ) : (
-          <LeaderDetail
-            counts={data.summary}
-            name={label}
-            noun="selection"
-            media={data.media}
-            query={query}
-            timezone={timezone}
-            headingRef={summaryHeading}
-          />
-        ))}
+            moment={deckMoment}
+            paused={paused}
+            onPause={() => setPaused((was) => !was)}
+            since={data.from!.slice(0, 4)}
+          >
+            <MonthScrubber
+              months={data.months}
+              selected={selected?.month ?? null}
+              onSelect={select}
+              names={names}
+              total={data.summary.events}
+              since={
+                (isAllHistory(query) && data.from
+                  ? `counted listens since ${dayName(data.from)}`
+                  : `counted listens in ${selectionPhrase(query)}`) +
+                (data.summary.measured_events === 0
+                  ? ', measured time unknown'
+                  : `, over ${wholeHours(data.summary.measured_ms)} measured hours`)
+              }
+              tag={selected ? monthTag(selected) : restTag(data.to!)}
+              goal={goal}
+            />
+          </NowPlayingDeck>
+          {selected ? (
+            <MonthDetail
+              key={selected.month}
+              month={selected}
+              media={data.media}
+              query={query}
+              period={data.period}
+              timezone={timezone}
+              onPlayStory={onPlayStory}
+              names={names}
+              onOpenChapters={onOpenChapters}
+            />
+          ) : (
+            <LeaderDetail
+              counts={data.summary}
+              name={label}
+              noun="selection"
+              media={data.media}
+              query={query}
+              timezone={timezone}
+            />
+          )}
+        </section>
+      )}
       {/* Life chapters load after the timeline: below the summary or month
           view, their arrival moves nothing above it. */}
       {shown && names && (
@@ -210,6 +290,7 @@ function HomeView({
             }.`}{' '}
           Where no portrait or cover is saved, the frame shows the first letters
           of the name on its colour.
+          {pace && ` ${pace}`}
         </p>
       )}
     </div>

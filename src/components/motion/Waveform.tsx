@@ -6,7 +6,14 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react';
-import { barAt, keyTarget, nearestEnabled, spacedTicks } from './wave-geometry';
+import { useInView } from './useInView';
+import {
+  barAt,
+  goalRoom,
+  keyTarget,
+  nearestEnabled,
+  spacedTicks,
+} from './wave-geometry';
 import './waveform.css';
 
 export type WaveBar = {
@@ -25,6 +32,8 @@ export type WaveBar = {
   disabled?: boolean;
   /** A label under the axis from this bar on, such as a year. */
   tick?: string;
+  /** The bar of the latest listen: it breathes, a loop that pauses off-screen, under [data-paused] and under reduced motion. */
+  live?: boolean;
 };
 
 /** A run of bars, named and ruled under the axis. */
@@ -33,7 +42,19 @@ export type WaveBand = {
   span: number;
   color: string;
   label: string;
+  /** Said after the name when both fit, such as ", 31 months in a row". */
+  detail?: string;
 };
+
+/**
+ * A mark past the last bar: a dotted track from `from` to a dashed flag at
+ * `at`, labelled. Positions count bars from the left edge (bar i spans i to
+ * i + 1). Decorative: the page says the same in words.
+ */
+export type WaveGoal = { from: number; at: number; label: string };
+
+/** Text over the playhead: `title` in bold, then `text`, with a swatch when `color` is set. Decorative: the page says the same in words. */
+export type WaveTag = { title: string; text?: string; color?: string };
 
 /** Past this many bars, they touch. */
 const DENSE = 120;
@@ -62,9 +83,16 @@ type Gesture = {
  * A timeline of bars, each a button, with a playhead on the selection (else
  * the latest enabled bar). A click selects a bar with `'pointer'`; the arrow
  * keys, Home and End, and a horizontal drag select with `'keys'`, so a page
- * can browse in place. Gaps are skipped. Ticks and bands are decorative; the
- * bars' labels say everything. Under a playing moment the bars rise in turn
- * and the playhead sweeps in.
+ * can browse in place. Gaps are skipped. Ticks, bands and a goal are
+ * decorative; the bars' labels say everything. Under a playing moment the
+ * bars rise in turn and the playhead sweeps in.
+ *
+ * The `'mirrored'` look draws the bars about a midline, rounded and glowing,
+ * with the knob at the playhead's foot and the bands above the ticks. A
+ * `goal` keeps room past the last bar for its flag; the pointer maps over
+ * that room too, and it picks the last bar. A `tag` names the playhead above
+ * the bars. A `live` bar breathes, and only then does the wave watch whether
+ * it is on screen, to pause the loop when it is not.
  */
 export function Waveform({
   bars,
@@ -73,6 +101,9 @@ export function Waveform({
   onSelect,
   label,
   describedBy,
+  look = 'bars',
+  goal,
+  tag,
   className = '',
 }: {
   bars: WaveBar[];
@@ -83,11 +114,23 @@ export function Waveform({
   label: string;
   /** The id of the text that explains the bars. */
   describedBy?: string;
+  look?: 'bars' | 'mirrored';
+  goal?: WaveGoal;
+  tag?: WaveTag;
   className?: string;
 }) {
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const gesture = useRef<Gesture | null>(null);
+  const inView = useInView<HTMLDivElement>();
   const count = bars.length;
+  const live = bars.some((bar) => bar.live);
+  // One scale for every position: the bars, then any room kept for a goal.
+  const {
+    room,
+    at: goalAt,
+    beyond,
+  } = goal ? goalRoom(count, goal.at) : { room: 0, at: 0, beyond: false };
+  const slots = Math.max(count, 1) + room;
   const disabled = bars.map((bar) => Boolean(bar.disabled));
   const max = Math.max(0, ...bars.map((bar) => bar.value));
   const chosen = bars.findIndex((bar) => bar.key === selected);
@@ -115,13 +158,13 @@ export function Waveform({
           0,
           ...labels.map((tick) => tick.getBoundingClientRect().width),
         );
-        // In bars: how wide a label is, and the gap after it.
-        const inBars = (px: number) => (width > 0 ? (px / width) * count : 0);
+        // In slots: how wide a label is, and the gap after it.
+        const inBars = (px: number) => (width > 0 ? (px / width) * slots : 0);
         const { shown, end } = spacedTicks(
           starts,
           inBars(widest),
           inBars(TICK_GAP),
-          count,
+          slots,
         );
         labels.forEach((tick, i) => {
           tick.toggleAttribute('data-skip', !shown[i]);
@@ -132,37 +175,51 @@ export function Waveform({
       for (const tick of labels) observer.observe(tick);
       return () => observer.disconnect();
     },
-    [count],
+    [slots],
   );
 
   // A band names its artist only when the whole name fits inside it, with
-  // BAND_GAP to spare. Bands start bare (`data-bare` hides the name; the band
-  // keeps its colour and its title), and lose it once measured to fit: as
-  // soon as the row is drawn, then whenever a band or a name changes size. A
+  // BAND_GAP to spare, and adds its detail only when that fits too. Bands
+  // start bare (`data-bare` hides the name; the band keeps its colour and its
+  // title), and lose it once measured to fit: as soon as the row is drawn,
+  // then whenever a band, a name or a detail changes size. `data-short` hides
+  // a detail that doesn't fit; it keeps its width, so the measure holds. A
   // band that isn't laid out can't be measured, so it stays bare.
   const fitBands = useCallback((row: HTMLDivElement | null) => {
     if (!row) return;
     const items = [...row.children] as HTMLElement[];
+    const detailOf = (name: Element | null) =>
+      name?.querySelector('.kit-wave-band-detail') ?? null;
     const fit = () => {
       // Every width is read before any band is marked, so the row lays out
       // once, not once per band.
       const fits = items.map((band) => {
         const name = band.firstElementChild;
         const room = band.getBoundingClientRect().width;
-        return (
-          !!name &&
-          room > 0 &&
-          name.getBoundingClientRect().width + BAND_GAP <= room
-        );
+        if (!name || room <= 0) return { full: false, short: false };
+        const whole = name.getBoundingClientRect().width;
+        const detail = detailOf(name);
+        const rest = detail ? detail.getBoundingClientRect().width : 0;
+        return {
+          full: whole + BAND_GAP <= room,
+          short: whole - rest + BAND_GAP <= room,
+        };
       });
-      items.forEach((band, i) => band.toggleAttribute('data-bare', !fits[i]));
+      items.forEach((band, i) => {
+        const { full, short } = fits[i];
+        band.toggleAttribute('data-bare', !short);
+        band.toggleAttribute('data-short', short && !full);
+      });
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(fit);
     for (const band of items) {
       observer.observe(band);
-      if (band.firstElementChild) observer.observe(band.firstElementChild);
+      const name = band.firstElementChild;
+      if (name) observer.observe(name);
+      const detail = detailOf(name);
+      if (detail) observer.observe(detail);
     }
     return () => observer.disconnect();
   }, []);
@@ -185,9 +242,13 @@ export function Waveform({
     focus(target);
   };
 
+  // Over the room kept for a goal, the pointer is on the last bar.
   const indexAt = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    return barAt(event.clientX, box.left, box.width, count);
+    return Math.min(
+      barAt(event.clientX, box.left, box.width, slots),
+      count - 1,
+    );
   };
   const press = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -236,16 +297,49 @@ export function Waveform({
 
   return (
     <div
-      className={['kit-wave', count > DENSE && 'is-dense', className]
+      // Watched only while a bar breathes: off-screen, its loop pauses.
+      ref={live ? inView : undefined}
+      className={[
+        'kit-wave',
+        count > DENSE && 'is-dense',
+        look === 'mirrored' && 'is-mirrored',
+        tag && 'has-tag',
+        className,
+      ]
         .filter(Boolean)
         .join(' ')}
       style={
         {
           '--count': String(Math.max(count, 1)),
+          '--slots': String(slots),
           '--at': String(at),
         } as CSSProperties
       }
     >
+      {tag && (
+        // Placed at the playhead's share of the width, and anchored there by
+        // the same share of its own, so it never leaves the wave.
+        <span
+          className="kit-wave-tag"
+          aria-hidden="true"
+          style={{ '--tag-at': String((at + 0.5) / slots) } as CSSProperties}
+        >
+          <b>{tag.title}</b>
+          {tag.text !== undefined && (
+            <>
+              {' '}
+              {tag.color && (
+                <span
+                  className="kit-wave-tag-swatch"
+                  aria-hidden="true"
+                  style={{ '--tag-color': tag.color } as CSSProperties}
+                />
+              )}
+              {tag.text}
+            </>
+          )}
+        </span>
+      )}
       {/* No pointer capture: Chromium would send a plain click to the group,
           not to the bar under it. */}
       <div
@@ -277,6 +371,7 @@ export function Waveform({
               .join(' ')}
             aria-label={bar.label}
             aria-pressed={bar.key === selected}
+            data-live={bar.live ? '' : undefined}
             disabled={bar.disabled}
             tabIndex={i === stop ? 0 : -1}
             style={
@@ -292,6 +387,24 @@ export function Waveform({
             <span className="kit-wave-fill" />
           </button>
         ))}
+        {goal && (
+          <span
+            className="kit-wave-goal"
+            aria-hidden="true"
+            data-beyond={beyond ? '' : undefined}
+            style={
+              {
+                '--goal-from': String(goal.from),
+                '--goal-at': String(goalAt),
+              } as CSSProperties
+            }
+          >
+            <span className="kit-wave-goal-track" />
+            <span className="kit-wave-goal-flag">
+              <span className="kit-wave-goal-label">{goal.label}</span>
+            </span>
+          </span>
+        )}
         {count > 0 && <span className="kit-wave-playhead" aria-hidden="true" />}
       </div>
       {ticks.length > 0 && (
@@ -316,7 +429,10 @@ export function Waveform({
         <div
           // New bands are a new row, so every band is measured and observed.
           key={bands
-            .map(({ start, span, label }) => `${start}+${span}:${label}`)
+            .map(
+              ({ start, span, label, detail }) =>
+                `${start}+${span}:${label}|${detail ?? ''}`,
+            )
             .join(' ')}
           ref={fitBands}
           className="kit-wave-bands"
@@ -333,12 +449,17 @@ export function Waveform({
                   '--band-color': band.color,
                 } as CSSProperties
               }
-              title={band.label}
+              title={band.label + (band.detail ?? '')}
               // Bare until measured to fit. React never rewrites this
               // unchanged prop, and new bands are a new row, bare again.
               data-bare=""
             >
-              <span className="kit-wave-band-name">{band.label}</span>
+              <span className="kit-wave-band-name">
+                {band.label}
+                {band.detail && (
+                  <span className="kit-wave-band-detail">{band.detail}</span>
+                )}
+              </span>
             </span>
           ))}
         </div>

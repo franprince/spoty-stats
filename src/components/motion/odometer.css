@@ -1,6 +1,7 @@
 /* Rolling digits: each column is drawn from its value and, under a playing
    moment, rolls into place one after another; the stagger stops at 800ms, so
-   a long number still ends within MOMENT_MS. */
+   a long number still ends within MOMENT_MS. With data-roll, a changed digit
+   rolls to its new value in place. */
 .kit-odo {
   display: inline-flex;
   font-variant-numeric: tabular-nums;
@@ -22,6 +23,9 @@
   animation: kit-odo-roll var(--motion-moment) var(--ease-roll) both;
   animation-delay: min(var(--i) * 60ms, 800ms);
 }
+.kit-odo[data-roll] .kit-odo-digit::before {
+  transition: transform var(--motion-base) var(--ease-roll);
+}
 .kit-odo-sep::before {
   content: attr(data-char);
   content: attr(data-char) / '';
@@ -36,7 +40,13 @@
   [data-moment='play'] .kit-odo-digit::before {
     animation: none;
   }
+  .kit-odo[data-roll] .kit-odo-digit::before {
+    transition: none;
+  }
 }
 :root[data-reduce-motion] [data-moment='play'] .kit-odo-digit::before {
   animation: none;
+}
+:root[data-reduce-motion] .kit-odo[data-roll] .kit-odo-digit::before {
+  transition: none;
 }

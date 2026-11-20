@@ -4,8 +4,8 @@ What phase 1 decided and parked, for the phase 2–5 planners. The code is the s
 
 ## Rulings
 
-- Ruling R1: the waveform scrubber sits above the deck, not under the hero as in mockup 01 — inside the summary it would break the summary's no-"month" rule and remount on every pick, losing focus — cost if wrong: layout move in Home.tsx.
-- Ruling R2: mockup 01's 150,000 goal flag and pace are dropped from Home — they need /api/milestones, and Milestones already owns goals — cost if wrong: an extra query on Home.
+- Ruling R1: the waveform scrubber sits above the deck, not under the hero as in mockup 01 — inside the summary it would break the summary's no-"month" rule and remount on every pick, losing focus — cost if wrong: layout move in Home.tsx. — **Reversed by Home v2** (`home-v2-plan.md` H6).
+- Ruling R2: mockup 01's 150,000 goal flag and pace are dropped from Home — they need /api/milestones, and Milestones already owns goals — cost if wrong: an extra query on Home. — **Reversed by Home v2** (`home-v2-plan.md` H6).
 - Ruling R3: per-month chapter markers go; chapters stay in bar labels, per-year lists under the waveform and the month view — planner's recommendation, keeps names reachable — cost if wrong: re-adding markers to Waveform.
 - Ruling R4: Milestones uses the motion tokens and keeps playing its arrival every visit until phase 2 adds useMoment there — cost if wrong: one hook call.
 - Ruling R5: the 13px floor and --radius-art apply site-wide via poster-ui.css — the owner asked for consistency through the whole site — cost if wrong: scoping a selector.

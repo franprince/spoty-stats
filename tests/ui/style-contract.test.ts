@@ -11,9 +11,13 @@ const OWNED = () => [
   ...motion(),
   'src/components/moments/moments.css',
   'src/components/moments/milestone-widgets.css',
+  'src/components/moments/time-machine.css',
+  'src/components/moments/unlock.css',
   'src/components/home/home.css',
+  'src/components/home/deck.css',
   'src/components/home/home-names.css',
   'src/components/home/month-card.css',
+  'src/dev/kit-gallery/kit-gallery.css',
 ];
 
 /** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */
@@ -66,6 +70,123 @@ it('stops every moment under the in-app motion preference', () => {
   );
 });
 
+it('pauses loops off-screen, and only loops under [data-paused]', () => {
+  const css = read('src/components/motion/motion.css').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  // Off-screen (set by useInView on a loop's own node) pauses everything.
+  expect(css).toMatch(
+    /\[data-offscreen\],\s*\[data-offscreen\] \*,\s*\[data-offscreen\] \*::before,\s*\[data-offscreen\] \*::after \{\s*animation-play-state: paused !important;/,
+  );
+  // A page's pause reaches the loops alone, through --kit-loop, so an
+  // entrance under it (a moment, an enter) still finishes.
+  expect(css).toMatch(/\[data-paused\] \{\s*--kit-loop: paused;\s*\}/);
+  expect(css).not.toMatch(/\[data-paused\] \*/);
+});
+
+/** Splits a declaration's value at its top-level commas. */
+const layers = (value: string) => {
+  const out = [''];
+  let depth = 0;
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) out.push('');
+    else out[out.length - 1] += ch;
+  }
+  return out.map((part) => part.trim());
+};
+
+it.each(motion())(
+  '%s: every loop reads its play state from --kit-loop',
+  (path) => {
+    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const body = rule[2].replace(/\s+/g, ' ');
+      const animation = body.match(/(?:^|;)\s*animation:([^;]+);/)?.[1];
+      if (!animation?.includes('infinite')) continue;
+      const selector = rule[1].trim().replace(/\s+/g, ' ');
+      // A loop, an infinite animation, pauses under [data-paused]; the
+      // entrances declared with it don't.
+      const want = layers(animation).map((layer) =>
+        / infinite\b/.test(layer) ? 'var(--kit-loop, running)' : 'running',
+      );
+      const state = body.match(/animation-play-state:([^;]+);/)?.[1];
+      expect(state && layers(state), selector).toEqual(want);
+    }
+  },
+);
+
+/** Every rule body for exactly `selector`, comments dropped, spaces collapsed. */
+const rules = (css: string, selector: string) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => m[1].trim().replace(/\s+/g, ' ') === selector)
+    .map((m) => m[2].replace(/\s+/g, ' ').trim());
+
+it('draws the mirrored wave as proposal 01 does', () => {
+  const css = read('src/components/motion/waveform.css');
+  // The ripple is the knob's own box, centred on it, and shows only as it
+  // spreads: nothing holds it on the knob through its delay.
+  expect(
+    rules(css, '.kit-wave.is-mirrored .kit-wave-playhead::after').join(' '),
+  ).toContain('box-sizing: border-box;');
+  expect(
+    rules(
+      css,
+      "[data-moment='play'] .kit-wave.is-mirrored .kit-wave-playhead::after",
+    ),
+  ).toEqual([
+    'animation: kit-wave-ripple 700ms ease-out var(--motion-moment);',
+  ]);
+  // On a phone the bars stay a comb, dense or not, as 01's slots do.
+  expect(css).not.toMatch(/\.is-mirrored\.is-dense/);
+  expect(
+    rules(css, 'html .kit-wave.is-mirrored button.kit-wave-bar').join(' '),
+  ).toContain('padding: 0 0.5px;');
+  // Focus outlines the bar, not its full-height column.
+  expect(
+    rules(css, 'html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible'),
+  ).toEqual(['outline: none;']);
+  expect(
+    rules(
+      css,
+      'html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill',
+    ),
+  ).toEqual(['outline: 2px solid var(--text); outline-offset: 3px;']);
+  // A band's rule is rounded and inset a pixel each side, so a short run
+  // reads as a dot.
+  const rule = rules(css, '.kit-wave.is-mirrored .kit-wave-band::before').join(
+    ' ',
+  );
+  for (const declaration of [
+    'left: 1px;',
+    'right: 1px;',
+    'height: 4px;',
+    'border-radius: 2px;',
+    'background: var(--band-color);',
+  ])
+    expect(rule).toContain(declaration);
+});
+
+it("lines a month's picture up with its kicker and fades the blurred copy in", () => {
+  const css = read('src/components/home/deck.css');
+  expect(rules(css, ".home-deck[data-view='month'] .home-deck-top")).toEqual([
+    'align-items: start;',
+  ]);
+  // A transition from a starting style, not an animation: a paused page
+  // still shows the picture.
+  expect(rules(css, '.home-deck-amb img').join(' ')).toContain(
+    'transition: opacity 600ms ease;',
+  );
+  expect(css).toMatch(
+    /@starting-style \{\s*\.home-deck-amb img \{\s*opacity: 0;/,
+  );
+  expect(rules(css, ':root[data-reduce-motion] .home-deck-amb img')).toEqual([
+    'transition: none;',
+  ]);
+});
+
 it('defines the shape tokens in poster-ui.css', () => {
   const css = read('src/poster-ui.css');
   for (const token of [
@@ -89,6 +210,16 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-flap-hinge: rgb(0 0 0 / 60%);',
     '--object-sheen: rgb(255 255 255 / 13%);',
     '--object-sheen-soft: rgb(255 255 255 / 9%);',
+    '--object-shell: #26232b;',
+    '--object-platter: #19171b;',
+    '--object-metal: #c9c3ba;',
+    '--object-shadow: rgb(0 0 0 / 55%);',
+    '--object-tape: #3d2a1f;',
+    '--object-tape-groove: #4c3527;',
+    '--object-paper: #f1ece2;',
+    '--object-paper-ink: #17151a;',
+    '--object-meter: #f7c178;',
+    '--object-meter-ink: #3a2414;',
     '--tier-bronze: #9a5a2a;',
     '--tier-silver: #66707c;',
     '--tier-gold: #8a6a00;',
@@ -107,6 +238,16 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-vinyl:',
     '--object-sheen:',
     '--object-flap-hinge:',
+    '--object-shell:',
+    '--object-platter:',
+    '--object-metal:',
+    '--object-shadow:',
+    '--object-tape:',
+    '--object-tape-groove:',
+    '--object-paper:',
+    '--object-paper-ink:',
+    '--object-meter:',
+    '--object-meter-ink:',
   ])
     expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
   expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
@@ -143,22 +284,86 @@ it('keeps the kit free of page modules, and Home off Moments', () => {
 });
 
 it("draws Home's empty hero frame on the soft surface", () => {
-  expect(read('src/components/home/home.css')).toMatch(
-    /\.home-hero-blank \{\s*background: var\(--surface-soft\);\s*\}/,
+  expect(read('src/components/home/deck.css')).toMatch(
+    /\.home-deck-blank \{\s*background: var\(--surface-soft\);\s*\}/,
   );
 });
 
 it('keeps the pill look and record internals in the kit', () => {
   const pages =
     read('src/components/moments/moments.css') +
-    read('src/components/home/home.css');
+    read('src/components/home/home.css') +
+    read('src/components/home/deck.css');
   // Pages place the kit's parts; they never restyle a record's inside.
   expect(pages).not.toMatch(/kit-vinyl|kit-record|--vinyl-|--record-/);
   // One pill look: the kit's. Pages keep only where a pill sits.
   expect(pages).not.toMatch(/\.home-cert \{/);
   const pill = block(pages, /\n\.ms-pill \{([^}]*)\}/);
   expect(pill).not.toMatch(/background|color|border-radius|font-weight/);
+  expect(
+    read('src/components/home/home.css') + read('src/components/home/deck.css'),
+  ).not.toMatch(/\.kit-(wave|replay)/);
 });
+
+it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
+  const css = read('src/components/moments/moments.css');
+  expect(block(css, /\n\.ms-badge-large \.ms-pill \{([^}]*)\}/).trim()).toBe(
+    'margin-top: -13px;',
+  );
+  expect(read('src/components/moments/Badge.tsx')).not.toMatch(/'plain'/);
+  expect(read('src/components/motion/TierPill.tsx')).not.toMatch(/'plain'/);
+});
+
+// One CSS file per part: a part's file names only its own kit classes.
+// Each new part registers its prefix here.
+const PREFIX: Record<string, string> = {
+  equalizer: 'kit-eq',
+  flaps: 'kit-flap',
+  medal: 'kit-medal',
+  odometer: 'kit-odo',
+  plaque: 'kit-plaque',
+  sleeve: 'kit-sleeve',
+  'tape-deck': 'kit-deck',
+  'tape-spine': 'kit-spine',
+  'tier-pill': 'kit-pill',
+  turntable: 'kit-tt',
+  vinyl: 'kit-vinyl',
+  waveform: 'kit-wave',
+};
+// Public class names that predate the dash rule; pages use them, so they
+// stay, and each is named here rather than let a prefix match pass.
+const PUBLIC: Record<string, string[]> = { flaps: ['kit-flaps'] };
+// A part owns its prefix, or the prefix and a dash: `kit-decks` and
+// `kit-flip` are not kit-deck's or kit-flap's.
+const owns = (prefix: string, name: string) =>
+  name === prefix || name.startsWith(`${prefix}-`);
+
+it('owns a name only at a dash boundary', () => {
+  expect(owns('kit-flap', 'kit-flap')).toBe(true);
+  expect(owns('kit-flap', 'kit-flap-hinge')).toBe(true);
+  expect(owns('kit-flap', 'kit-flaps')).toBe(false);
+  expect(owns('kit-deck', 'kit-decks')).toBe(false);
+});
+
+it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
+  '%s names only its own kit classes and keyframes',
+  (path) => {
+    const part = path.slice(path.lastIndexOf('/') + 1, -'.css'.length);
+    const prefix = PREFIX[part];
+    expect(prefix, `register ${part}'s prefix`).toBeDefined();
+    const css = read(path);
+    const allowed = PUBLIC[part] ?? [];
+    const foreign = [...css.matchAll(/\.(kit-[a-z0-9-]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => !owns(prefix, name) && !allowed.includes(name));
+    expect(foreign).toEqual([]);
+    // Keyframes share one global namespace, so they get no exceptions.
+    const keyframes = [...css.matchAll(/@keyframes\s+(kit-[a-z0-9-]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => !owns(prefix, name));
+    expect(keyframes).toEqual([]);
+  },
+);
 
 it('leaves no tier, radius or flap definitions in Milestones', () => {
   const css =
@@ -189,6 +394,11 @@ it.each(OWNED())(
       (m) => Number(m[1]),
     );
     expect(sizes.filter((n) => n < 13)).toEqual([]);
+    // A clamp() floor is text at its smallest.
+    const floors = [
+      ...css.matchAll(/font-size:\s*clamp\(\s*(\d+(?:\.\d+)?)px/g),
+    ].map((m) => Number(m[1]));
+    expect(floors.filter((n) => n < 13)).toEqual([]);
   },
 );
 

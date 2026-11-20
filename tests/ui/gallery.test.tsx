@@ -394,7 +394,7 @@ it('opens a month on its leading artist with the month’s figures on the plate'
   const detail = await openMonth('March 2025');
   expect(
     within(detail).getByRole('heading', {
-      name: 'March 2025 · Your leading artist',
+      name: 'On the deck · March 2025',
     }),
   ).toBeInTheDocument();
   expect(
@@ -404,15 +404,15 @@ it('opens a month on its leading artist with the month’s figures on the plate'
   const figure = (term: string) =>
     within(detail).getByText(term).parentElement!;
   expect(figure('of the month’s counted listens')).toHaveTextContent('40.0%');
-  expect(figure('counted listens')).toHaveTextContent('40 of 100');
+  expect(figure('counted listens that month')).toHaveTextContent(
+    /^counted listens that month100$/,
+  );
   expect(figure('months running at the top')).toHaveTextContent(
     /^months running at the top2$/,
   );
-  expect(
-    within(detail).getByText(
-      /^100 counted listens · [\d.]+ measured hours · 20 active days$/,
-    ),
-  ).toBeInTheDocument();
+  expect(figure('measured hours that month')).toHaveTextContent(
+    /^measured hours that month1$/,
+  );
   expect(within(detail).getByText(/^Partial month:/)).toBeInTheDocument();
   expect(
     within(detail).getByRole('button', { name: 'Play as story' }),
@@ -439,8 +439,14 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
   expect(hero).toHaveAttribute('decoding', 'async');
   expect(hero).toHaveAttribute('srcset', spotifySrcSet(portrait));
   // An eager image cannot measure its slot, so it lists its widths itself.
-  expect(hero.getAttribute('sizes')).toMatch(/^\(max-width: 750px\) 100vw, /);
+  expect(hero.getAttribute('sizes')).toMatch(
+    /^\(max-width: 860px\) 100vw, 420px$/,
+  );
   expect(hero.getAttribute('sizes')).not.toMatch(/auto/);
+  const glow = detail.querySelector('.home-deck-amb')!;
+  expect(glow).toHaveAttribute('aria-hidden', 'true');
+  expect(glow.querySelector('img')).toHaveAttribute('alt', '');
+  expect(glow.querySelector('img')).toHaveAttribute('src', portrait);
   const others = [...document.querySelectorAll('img')].filter(
     (img) => img !== hero,
   );
@@ -554,12 +560,14 @@ it('keeps a month without artist names honest', async () => {
     ],
   });
   const detail = await openMonth('March 2025');
+  const figure = (term: string) =>
+    within(detail).getByText(term).parentElement!;
   expect(
     within(detail).getByText('No artist names recorded in this month.'),
   ).toBeInTheDocument();
   expect(within(detail).queryByText(/running at the top/)).toBeNull();
   expect(within(detail).queryByText(/%$/)).toBeNull();
-  expect(within(detail).getByText(/measured time unknown/)).toBeInTheDocument();
+  expect(figure('measured hours that month')).toHaveTextContent(/unknown$/);
   expect(
     within(detail).getByText('Album names aren’t available for this month.'),
   ).toBeInTheDocument();
@@ -568,18 +576,38 @@ it('keeps a month without artist names honest', async () => {
   );
 });
 
-it('opens a clicked month at the portrait but lets arrow keys browse in place', async () => {
+it('brings the deck’s words back on a click only when they are above the screen and the waveform fits under them, and lets arrow keys browse in place', async () => {
   const user = userEvent.setup();
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
   mountHome();
   const january = await screen.findByRole('button', { name: /^January 2025/ });
+  const heading = screen.getByRole('heading', { name: /^Now playing/ });
+  const top = vi.spyOn(heading, 'getBoundingClientRect');
+  // The deck's heading is on screen: a click leaves the page where it is,
+  // so the bar stays under the finger.
+  top.mockReturnValue({ top: 120 } as DOMRect);
   await user.click(january);
-  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll).not.toHaveBeenCalled();
   expect(
     screen.getByRole('region', { name: 'January 2025' }),
   ).toHaveTextContent('50.0%');
-  await user.keyboard('{ArrowRight}');
+  // Scrolled down past it: the heading comes back into view.
+  top.mockReturnValue({ top: -300 } as DOMRect);
+  await user.click(screen.getByRole('button', { name: /^March 2025/ }));
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll.mock.contexts[0]).toBe(heading);
+  // On a phone the deck is taller than the screen: bringing its words back
+  // would push the waveform away, so the bar stays under the finger.
+  expect(window.innerHeight).toBeLessThan(900);
+  top.mockReturnValue({ top: -900 } as DOMRect);
+  await user.click(screen.getByRole('button', { name: /^January 2025/ }));
+  expect(
+    screen.getByRole('region', { name: 'January 2025' }),
+  ).toBeInTheDocument();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: /^March 2025/ }));
+  await user.keyboard('{ArrowLeft}');
   expect(screen.getByRole('button', { name: /^February 2025/ })).toHaveFocus();
   expect(
     screen.getByRole('region', { name: 'February 2025' }),

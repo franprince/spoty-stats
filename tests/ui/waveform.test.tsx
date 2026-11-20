@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import {
   barAt,
+  goalRoom,
   keyTarget,
   nearestEnabled,
   spacedTicks,
@@ -13,7 +14,10 @@ import {
   Waveform,
   type WaveBand,
   type WaveBar,
+  type WaveGoal,
+  type WaveTag,
 } from '../../src/components/motion/Waveform';
+import { stubObserver } from './fixtures/observer';
 
 const BARS: WaveBar[] = [
   { key: 'a', value: 10, label: 'A', color: 'red', tick: '2024' },
@@ -26,11 +30,17 @@ function Wave({
   initial = null,
   bars = BARS,
   bands,
+  look,
+  goal,
+  tag,
   onSelect: spy = vi.fn(),
 }: {
   initial?: string | null;
   bars?: WaveBar[];
   bands?: WaveBand[];
+  look?: 'bars' | 'mirrored';
+  goal?: WaveGoal;
+  tag?: WaveTag;
   onSelect?: Mock;
 }) {
   const [selected, setSelected] = useState<string | null>(initial);
@@ -38,6 +48,9 @@ function Wave({
     <Waveform
       bars={bars}
       bands={bands}
+      look={look}
+      goal={goal}
+      tag={tag}
       selected={selected}
       label="Months"
       describedBy="key"
@@ -626,4 +639,203 @@ it('packs more than 120 bars without gaps', () => {
   unmount();
   render(<Wave bars={many(121)} />);
   expect(wave()).toHaveClass('is-dense');
+});
+
+it('makes room for a goal past the last bar, and caps it', () => {
+  expect(goalRoom(4, 5.2)).toEqual({ room: 2, at: 5.2, beyond: false });
+  expect(goalRoom(4, 77.5)).toEqual({ room: 2, at: 5.5, beyond: true });
+  expect(goalRoom(10, 9.5)).toEqual({ room: 1, at: 9.5, beyond: false });
+  // 133 months and a mark 3.9 months past the last bar: five slots, as in 01.
+  expect(goalRoom(133, 136.89)).toEqual({ room: 5, at: 136.89, beyond: false });
+  expect(goalRoom(133, 160)).toEqual({ room: 6, at: 138.5, beyond: true });
+  expect(goalRoom(240, 241)).toEqual({ room: 2, at: 241, beyond: false });
+});
+
+it('the mirrored look is a class on the same bars', () => {
+  const { unmount } = render(<Wave />);
+  expect(wave()).not.toHaveClass('is-mirrored');
+  expect(wave().style.getPropertyValue('--slots')).toBe('4');
+  unmount();
+  render(<Wave look="mirrored" />);
+  expect(wave()).toHaveClass('is-mirrored');
+  expect(vars(bars(), '--h')).toEqual(['1', '0', '0.5', '0.2']);
+});
+
+it('draws a goal past the last bar, in room of its own, out of the reading order', () => {
+  const { unmount } = render(
+    <Wave goal={{ from: 3.4, at: 5.2, label: '150,000' }} />,
+  );
+  expect(wave().style.getPropertyValue('--count')).toBe('4');
+  expect(wave().style.getPropertyValue('--slots')).toBe('6');
+  const goal = wave().querySelector<HTMLElement>('.kit-wave-goal')!;
+  expect(goal).toHaveAttribute('aria-hidden', 'true');
+  expect(goal).toHaveTextContent('150,000');
+  expect(goal.style.getPropertyValue('--goal-from')).toBe('3.4');
+  expect(goal.style.getPropertyValue('--goal-at')).toBe('5.2');
+  expect(goal).not.toHaveAttribute('data-beyond');
+  expect(bars()).toHaveLength(4);
+  unmount();
+  render(<Wave goal={{ from: 3.5, at: 77.5, label: '1,000' }} />);
+  const far = wave().querySelector<HTMLElement>('.kit-wave-goal')!;
+  expect(far.style.getPropertyValue('--goal-at')).toBe('5.5');
+  expect(far).toHaveAttribute('data-beyond');
+});
+
+it('with room for a goal, the pointer maps over the slots and the room picks the last bar', async () => {
+  const user = userEvent.setup();
+  const spy = vi.fn();
+  render(<Wave onSelect={spy} goal={{ from: 3.4, at: 5.2, label: 'G' }} />);
+  vi.spyOn(group(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 600,
+  } as DOMRect);
+  // Six slots of 100px: bar C spans 200–300px, the room 400–600px.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 550 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy.mock.calls).toEqual([['d', 'pointer']]);
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 550 } },
+    { coords: { clientX: 250 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy.mock.calls).toEqual([
+    ['d', 'pointer'],
+    ['c', 'keys'],
+  ]);
+  // 350px is bar D of six slots, where four bars alone would put bar C.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 50 } },
+    { coords: { clientX: 350 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(spy).toHaveBeenLastCalledWith('d', 'keys');
+});
+
+it('names the playhead in a tag that stays inside the wave', () => {
+  const tagged = (selected: string | null, tag: WaveTag) => (
+    <Waveform
+      bars={BARS}
+      selected={selected}
+      label="Months"
+      onSelect={vi.fn()}
+      tag={tag}
+    />
+  );
+  const { rerender } = render(
+    tagged(null, { title: 'Last listen', text: 'Feb 14, 2025' }),
+  );
+  const tag = wave().querySelector<HTMLElement>('.kit-wave-tag')!;
+  expect(wave()).toHaveClass('has-tag');
+  // The page says it in words (the deck's heading and the bars' labels).
+  expect(tag).toHaveAttribute('aria-hidden', 'true');
+  expect(tag).toHaveTextContent('Last listen Feb 14, 2025');
+  // Placed and anchored at the playhead's share of the width: bar D's middle is 3.5 of 4.
+  expect(tag.style.getPropertyValue('--tag-at')).toBe('0.875');
+  expect(tag.querySelector('.kit-wave-tag-swatch')).toBeNull();
+  rerender(tagged('a', { title: 'Jan 2024', text: 'ALPHA 40%', color: 'red' }));
+  expect(tag.style.getPropertyValue('--tag-at')).toBe('0.125');
+  expect(tag).toHaveTextContent('Jan 2024 ALPHA 40%');
+  const swatch = tag.querySelector<HTMLElement>('.kit-wave-tag-swatch')!;
+  expect(swatch).toHaveAttribute('aria-hidden', 'true');
+  expect(swatch.style.getPropertyValue('--tag-color')).toBe('red');
+});
+
+it('adds a band’s detail when it fits too, else keeps the name alone', () => {
+  let resize: ResizeObserverCallback = () => {};
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let barWidth = 20;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element) {
+      const el = this as HTMLElement;
+      // A band is as wide as its bars; its text is 8px a character.
+      const width = el.classList.contains('kit-wave-band')
+        ? Number(el.style.getPropertyValue('--span')) * barWidth
+        : el.closest('.kit-wave-band')
+          ? (el.textContent ?? '').length * 8
+          : 0;
+      return { left: 0, width } as DOMRect;
+    },
+  );
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    key: String(i),
+    value: 1,
+    label: `Bar ${i}`,
+  }));
+  render(
+    <Wave
+      bars={many}
+      bands={[
+        {
+          start: 0,
+          span: 3,
+          color: 'red',
+          label: 'ALPHA',
+          detail: ', 3 in a row',
+        },
+        {
+          start: 3,
+          span: 9,
+          color: 'blue',
+          label: 'BETA',
+          detail: ', 9 in a row',
+        },
+      ]}
+    />,
+  );
+  const all = [...wave().querySelectorAll('.kit-wave-band')];
+  const fit = () =>
+    all.map((band) =>
+      band.hasAttribute('data-bare')
+        ? 'bare'
+        : band.hasAttribute('data-short')
+          ? 'name'
+          : 'all',
+    );
+  // "ALPHA, 3 in a row" is 136px, or 40px without its detail, in 60px. BETA's 128px fits 180px.
+  expect(fit()).toEqual(['name', 'all']);
+  expect(all.map((band) => band.textContent)).toEqual([
+    'ALPHA, 3 in a row',
+    'BETA, 9 in a row',
+  ]);
+  expect(all.map((band) => band.getAttribute('title'))).toEqual([
+    'ALPHA, 3 in a row',
+    'BETA, 9 in a row',
+  ]);
+  barWidth = 10;
+  act(() => resize([], {} as ResizeObserver));
+  expect(fit()).toEqual(['bare', 'name']);
+  barWidth = 60;
+  act(() => resize([], {} as ResizeObserver));
+  expect(fit()).toEqual(['all', 'all']);
+});
+
+it('a live bar breathes, and the wave watches the screen only while one does', () => {
+  const io = stubObserver();
+  const { unmount } = render(<Wave />);
+  expect(io.observe).not.toHaveBeenCalled();
+  unmount();
+  render(
+    <Wave
+      bars={BARS.map((bar) => (bar.key === 'd' ? { ...bar, live: true } : bar))}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'D' })).toHaveAttribute(
+    'data-live',
+  );
+  expect(screen.getByRole('button', { name: 'A' })).not.toHaveAttribute(
+    'data-live',
+  );
+  expect(io.observe).toHaveBeenCalledWith(wave());
 });

@@ -1,4 +1,10 @@
-import { useEffect, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { useMotionPreference } from './motion-preference';
 
@@ -64,8 +70,8 @@ const fresh = (id: string, scope: MomentScope): Run => ({
 
 /**
  * A page's one moment: `state` is `'play'` the first time the page is seen
- * (per `scope`) and `'still'` after `MOMENT_MS`, on later visits, and always
- * under reduced motion. The page puts it on its root as
+ * with motion on (per `scope`) and `'still'` after `MOMENT_MS`, on later
+ * visits, and always under reduced motion. The page puts it on its root as
  * `data-moment={moment.state}`, and CSS under `[data-moment='play']` plays
  * the entrances. `replay` plays it again.
  *
@@ -82,8 +88,16 @@ const fresh = (id: string, scope: MomentScope): Run => ({
  * - Keep each animation's duration plus delay within `MOMENT_MS` (see it).
  *
  * A new `id` (or `scope`) while mounted starts over with that moment's own
- * state. When storage throws, played moments are remembered in memory for the
- * rest of the page load.
+ * state. When one playing moment gives way to another, the entrances restart
+ * in place: the root passes through `'still'` for one style flush, so the page
+ * need not remount it. Under reduced motion (the system's or the app's)
+ * nothing is marked seen, so turning motion back on while mounted plays the
+ * moment, and marks it then. When storage throws, played moments are
+ * remembered in memory for the rest of the page load.
+ *
+ * `root` must be the element that carries `data-moment`: a restart and a
+ * replay rewrite and flush that element, so a ref to anything else would
+ * leave the entrances where they were.
  */
 export function useMoment(
   id: string,
@@ -101,7 +115,7 @@ export function useMoment(
   const { state, count } = current;
 
   useEffect(() => {
-    if (!ready || state !== 'play') return;
+    if (!ready || state !== 'play' || reducedMotion) return;
     markSeen(id, scope);
     const timer = setTimeout(
       () =>
@@ -111,7 +125,25 @@ export function useMoment(
       MOMENT_MS,
     );
     return () => clearTimeout(timer);
-  }, [id, scope, ready, state, count]);
+  }, [id, scope, ready, state, count, reducedMotion]);
+
+  const shown = reducedMotion ? 'still' : state;
+  const last = useRef({ id, scope, shown });
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { id, scope, shown };
+    const changed = before.id !== id || before.scope !== scope;
+    if (!changed || before.shown !== 'play' || shown !== 'play') return;
+    // Play to play leaves the attribute as it was, so the entrances would not
+    // restart: pass through 'still' for one style flush.
+    const node = root.current;
+    if (!node) return;
+    node.setAttribute('data-moment', 'still');
+    // Load-bearing: reading layout flushes style while the root is 'still'.
+    // Without it the two writes coalesce into no change and nothing restarts.
+    node.getBoundingClientRect();
+    node.setAttribute('data-moment', 'play');
+  }, [id, scope, shown, root]);
 
   const replay = () => {
     flushSync(() => setRun((r) => ({ ...r, state: 'still' })));
@@ -121,7 +153,7 @@ export function useMoment(
   };
 
   return {
-    state: reducedMotion ? 'still' : state,
+    state: shown,
     replay,
     canReplay: !reducedMotion,
   };

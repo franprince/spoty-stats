@@ -1,33 +1,21 @@
-import {
-  lazy,
-  Suspense,
-  useId,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type Ref,
-} from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
-import type { CatalogKind, Ranking } from '../../shared/types';
-import { hours, number } from '../../api';
+import type { CatalogKind } from '../../shared/types';
+import { number } from '../../api';
 import { isAllHistory, selectionPhrase } from '../filters/selection-label';
 import { albumCertification, pillText } from '../motion/certification';
 import { Equalizer } from '../motion/Equalizer';
 import { identityColor } from '../motion/identityColor';
-import { Odometer } from '../motion/Odometer';
 import { TierPill } from '../motion/TierPill';
 import { Vinyl } from '../motion/Vinyl';
+import { detailOf, type Detail, type Entity } from './entity-detail';
+import { EntityDialog } from './EntityDialog';
 import { Frame } from './Frame';
-
-const EntityDetails = lazy(() =>
-  import('../EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
-);
+import { listens, shareText } from './format';
 
 /** What the view counts: one month and the whole selection both have it. */
-type LeaderCounts = Pick<
+export type LeaderCounts = Pick<
   HomeSummary,
   | 'events'
   | 'measured_ms'
@@ -38,16 +26,6 @@ type LeaderCounts = Pick<
   | 'albums'
 >;
 
-type Entity = {
-  key: string;
-  name: string;
-  artist?: string;
-  events: number;
-  measured_ms: number;
-};
-
-const share = (value: number) => (value * 100).toFixed(1) + '%';
-const listens = (n: number) => `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 const rank = (rows: { events: number }[], events: number) =>
   String(1 + rows.filter((row) => row.events > events).length).padStart(2, '0');
 /**
@@ -78,19 +56,12 @@ const certified = (events: number, selection: boolean, ahead: boolean) => {
     },
   };
 };
-/**
- * The hero is the page's main image: a square of five grid columns beside the
- * text, the full width on a phone. Spotify serves at most 640px, so the box is
- * capped near that size and the picture is never stretched past its file.
- */
-const heroSizes = '(max-width: 750px) 100vw, (max-width: 1000px) 50vw, 560px';
 
 /**
- * Home's main view as a Now Playing deck: the leading artist's portrait on a
- * tile with the share as its figure, the next leaders queued Up next with
+ * What sits under the Now playing deck: the next leaders queued Up next with
  * each one's gap to the one above, then the albums as records beside the
- * songs (certified for the selection). It shows the whole selection, or one
- * month with that month's own figure, actions and names added.
+ * songs (certified for the selection). It covers the whole selection, or one
+ * month.
  */
 export function LeaderDetail({
   counts,
@@ -99,10 +70,6 @@ export function LeaderDetail({
   media,
   query,
   timezone,
-  figure,
-  aside,
-  children,
-  headingRef,
 }: {
   counts: LeaderCounts;
   /** What the view covers, as its heading names it. */
@@ -113,39 +80,14 @@ export function LeaderDetail({
   /** The filters an opened artist, album or song is counted with. */
   query: string;
   timezone: string;
-  /** One more figure on the plate, after the leader's listens. */
-  figure?: ReactNode;
-  /** Between the portrait and the next leaders. */
-  aside?: ReactNode;
-  /** Under the totals: the view's own notes and actions. */
-  children?: ReactNode;
-  /** Lets the heading take focus, for a view that focus is sent to. */
-  headingRef?: Ref<HTMLHeadingElement>;
 }) {
-  const headingId = useId();
-  const [detail, setDetail] = useState<{
-    kind: CatalogKind;
-    item: Ranking;
-  } | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
   const open = (kind: CatalogKind, row: Entity) =>
-    setDetail({
-      kind,
-      item: {
-        key: row.key,
-        name: row.name,
-        artist: row.artist ?? '',
-        uri: null,
-        count: row.events,
-        measured_ms: row.measured_ms,
-        measured_events: 0,
-        first_observed: '',
-      },
-    });
+    setDetail(detailOf(kind, row));
   const oneMonth = noun === 'month';
   // Mid-sentence, the selection reads "your whole history"; a month keeps its name.
   const inName = oneMonth ? name : selectionPhrase(query);
-  const [lead, ...others] = counts.leaders;
-  const joint = !!lead && others[0]?.events === lead.events;
+  const others = counts.leaders.slice(1);
   const cover = (item: (typeof counts.albums)[number]) =>
     item.image ?? media['album:' + item.key]?.image;
   const albums = counts.albums.map((item) => ({
@@ -156,78 +98,7 @@ export function LeaderDetail({
   // so the discs line up.
   const band = albums.some(({ props }) => 'progress' in props);
   return (
-    <section className="home-month" aria-labelledby={headingId}>
-      <div className="home-hero">
-        <div className="home-hero-art">
-          {lead ? (
-            <Frame
-              key={lead.key}
-              media={media['artist:' + lead.key]}
-              name={lead.name}
-              identity={lead.key}
-              eager={{ sizes: heroSizes }}
-            />
-          ) : (
-            <span className="frame home-hero-blank" />
-          )}
-        </div>
-        <div className="home-hero-text">
-          {/* Bars dance beside the heading while the deck has a leader. */}
-          <div className="home-kicker">
-            {lead && <Equalizer share={1} bars={4} />}
-            <h2
-              className="home-eyebrow"
-              ref={headingRef}
-              tabIndex={headingRef ? -1 : undefined}
-            >
-              <span id={headingId}>{name}</span>
-              {lead &&
-                (joint ? ' · Joint leading artist' : ' · Your leading artist')}
-            </h2>
-          </div>
-          {lead ? (
-            <p className="home-hero-name">
-              <button
-                type="button"
-                className="name-button"
-                onClick={() => open('artist', lead)}
-              >
-                {lead.name}
-              </button>
-            </p>
-          ) : (
-            <p className="home-hero-name home-hero-unknown">
-              No artist names recorded in this {noun}.
-            </p>
-          )}
-          {lead && (
-            <dl className="home-figures">
-              <div className="home-figure-lead">
-                <dt>of the {noun}’s counted listens</dt>
-                <dd className="home-figure-share">
-                  <Odometer value={share(lead.share)} />
-                </dd>
-              </div>
-              <div>
-                <dt>counted listens</dt>
-                <dd>
-                  {number(lead.events)} of {number(counts.events)}
-                </dd>
-              </div>
-              {figure}
-            </dl>
-          )}
-          <p className="home-totals">
-            {number(counts.events)} counted listens ·{' '}
-            {counts.measured_events === 0
-              ? 'measured time unknown'
-              : `${hours(counts.measured_ms)} measured hours`}{' '}
-            · {number(counts.active_days)} active days
-          </p>
-          {children}
-        </div>
-      </div>
-      {aside}
+    <div className="home-month">
       {others.length > 0 && (
         <div className="home-block">
           <h3 className="home-subhead">
@@ -269,7 +140,7 @@ export function LeaderDetail({
                       {item.name}
                     </span>
                     <span className="home-card-figures">
-                      <span>{share(item.share)}</span>
+                      <span>{shareText(item.share)}</span>
                       <span>{listens(item.events)}</span>
                     </span>
                   </span>
@@ -408,18 +279,13 @@ export function LeaderDetail({
           )}
         </div>
       </div>
-      {detail && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={detail.kind}
-            item={detail.item}
-            query={query}
-            timezone={timezone}
-            close={() => setDetail(null)}
-          />
-        </Suspense>
-      )}
-    </section>
+      <EntityDialog
+        detail={detail}
+        query={query}
+        timezone={timezone}
+        onClose={() => setDetail(null)}
+      />
+    </div>
   );
 }
 

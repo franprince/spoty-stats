@@ -1,20 +1,37 @@
 /* A waveform: one button per bar along a timeline, filled from the foot to
    its share of the tallest bar (--h) in its colour (--bar-color), with a
-   playhead on bar --at of --count. Ticks and bands sit under the axis, placed
-   by index. Under a playing moment the bars rise in turn and the playhead
-   sweeps in from the start. */
+   playhead on bar --at. Everything is placed on --slots: the --count bars,
+   then any room kept past them for a goal. Ticks and bands sit under the
+   axis, placed by index. Under a playing moment the bars rise in turn and the
+   playhead sweeps in from the start.
+
+   The mirrored look (.is-mirrored, from proposal 01) draws the bars about a
+   midline, rounded and glowing, with the knob at the playhead's foot and the
+   bands above the ticks. A page may set, on its own class: --wave-accent (the
+   ripple), --wave-ground (the ring around the knob and the selection, the
+   colour behind the wave) and --wave-goal (the flag). */
 .kit-wave {
+  --wave-glow: 1;
   position: relative;
   display: grid;
   gap: 6px;
   /* Room for the playhead's knob. */
   padding-top: 10px;
 }
+:root[data-theme='light'] .kit-wave {
+  --wave-glow: 0;
+}
+/* Room for the tag over the playhead. */
+.kit-wave.has-tag {
+  padding-top: 52px;
+}
 .kit-wave-bars {
   position: relative;
   display: flex;
   gap: 1px;
   height: 120px;
+  /* The room past the last bar, kept for a goal. */
+  padding-right: calc((var(--slots) - var(--count)) / var(--slots) * 100%);
   touch-action: pan-y;
   cursor: pointer;
   -webkit-user-select: none;
@@ -84,7 +101,7 @@ html .kit-wave button.kit-wave-bar:focus-visible {
   position: absolute;
   top: -10px;
   bottom: 0;
-  left: calc((var(--at) + 0.5) / var(--count) * 100%);
+  left: calc((var(--at) + 0.5) / var(--slots) * 100%);
   width: 2px;
   margin-left: -1px;
   background: var(--text);
@@ -120,7 +137,7 @@ html .kit-wave button.kit-wave-bar:focus-visible {
 .kit-wave-ticks > span {
   position: absolute;
   top: 0;
-  left: calc(var(--start) / var(--count) * 100%);
+  left: calc(var(--start) / var(--slots) * 100%);
   padding-left: 4px;
   border-left: 1px solid var(--line);
   white-space: nowrap;
@@ -146,8 +163,8 @@ html .kit-wave button.kit-wave-bar:focus-visible {
 .kit-wave-band {
   position: absolute;
   top: 0;
-  left: calc(var(--start) / var(--count) * 100%);
-  width: calc(var(--span) / var(--count) * 100%);
+  left: calc(var(--start) / var(--slots) * 100%);
+  width: calc(var(--span) / var(--slots) * 100%);
   box-sizing: border-box;
   padding-top: 6px;
   overflow: hidden;
@@ -167,13 +184,223 @@ html .kit-wave button.kit-wave-bar:focus-visible {
 .kit-wave-band[data-bare] > .kit-wave-band-name {
   visibility: hidden;
 }
+/* A detail follows the name, quieter, and steps aside when only the name
+   fits. Hidden, not removed: its width stays measured, so the fit holds. */
+.kit-wave-band-detail {
+  color: var(--muted);
+}
+.kit-wave-band[data-short] .kit-wave-band-detail {
+  visibility: hidden;
+}
+
+/* A tag over the playhead, placed at its share of the width and anchored
+   there by the same share of its own, so it stays inside the wave. */
+.kit-wave-tag {
+  position: absolute;
+  top: 0;
+  left: calc(var(--tag-at) * 100%);
+  max-width: 100%;
+  overflow: hidden;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--poster-radius-control);
+  background: var(--surface-soft);
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transform: translateX(calc(var(--tag-at) * -100%));
+  transition:
+    left var(--motion-quick) var(--ease-out),
+    transform var(--motion-quick) var(--ease-out);
+}
+.kit-wave-tag b {
+  font-weight: 600;
+}
+.kit-wave-tag-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 5px 1px 6px;
+  border-radius: 2px;
+  background: var(--tag-color);
+}
+
+/* A goal past the last bar: a dotted track from --goal-from across the room
+   to a dashed flag at --goal-at, labelled at its foot. */
+.kit-wave-goal {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.kit-wave-goal-track {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--goal-from) / var(--slots) * 100%);
+  width: calc((var(--goal-at) - var(--goal-from)) / var(--slots) * 100%);
+  height: 0;
+  border-top: 2px dotted var(--muted);
+  transform-origin: left;
+}
+/* A flag not drawn to scale: the track fades out before it. */
+.kit-wave-goal[data-beyond] > .kit-wave-goal-track {
+  mask-image: linear-gradient(to right, var(--text) 70%, transparent);
+}
+.kit-wave-goal-flag {
+  position: absolute;
+  top: -10px;
+  bottom: -40px;
+  left: calc(var(--goal-at) / var(--slots) * 100%);
+  width: 0;
+  border-left: 2px dashed var(--wave-goal, var(--tier-gold));
+}
+.kit-wave-goal-label {
+  position: absolute;
+  right: 6px;
+  bottom: -2px;
+  color: var(--wave-goal, var(--tier-gold));
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The latest listen's bar breathes (paused off-screen and under
+   [data-paused]). */
+.kit-wave-bar[data-live] > .kit-wave-fill {
+  animation: kit-wave-breathe 2400ms ease-in-out infinite;
+  animation-play-state: var(--kit-loop, running);
+}
+
+/* The mirrored look, from proposal 01. */
+.kit-wave.is-mirrored .kit-wave-bars {
+  height: 128px;
+  gap: 0;
+  /* Room under the midline for the playhead's foot and knob: what follows
+     starts 14px under the bars, as 01's marks do. */
+  margin-bottom: 8px;
+}
+html .kit-wave.is-mirrored button.kit-wave-bar {
+  align-items: center;
+  padding: 0 1px;
+}
+/* Focus outlines the bar itself, as 01 does, not its full-height column. */
+html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible {
+  outline: none;
+}
+html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.kit-wave.is-mirrored .kit-wave-fill {
+  height: max(calc(var(--h) * 100%), 6%);
+  border-radius: 2px;
+  transform-origin: center;
+  box-shadow: 0 0 calc(var(--wave-glow) * 10px) calc(var(--wave-glow) * -1px)
+    color-mix(in srgb, var(--bar-color, var(--muted)) 75%, transparent);
+}
+/* A partial month keeps its outline, and no glow, as in 01. */
+.kit-wave.is-mirrored .kit-wave-bar.is-hollow > .kit-wave-fill {
+  box-shadow: inset 0 0 0 1.5px var(--bar-color, var(--muted));
+}
+.kit-wave.is-mirrored .kit-wave-bar:disabled > .kit-wave-fill {
+  height: 2px;
+  box-shadow: none;
+}
+.kit-wave.is-mirrored:has([aria-pressed='true'])
+  .kit-wave-bar:not([aria-pressed='true']) {
+  opacity: 0.38;
+}
+.kit-wave.is-mirrored [aria-pressed='true'] > .kit-wave-fill {
+  box-shadow:
+    0 0 0 2px var(--wave-ground, var(--surface)),
+    0 0 0 4px var(--text);
+}
+.kit-wave.is-mirrored .is-hollow[aria-pressed='true'] > .kit-wave-fill {
+  box-shadow:
+    inset 0 0 0 1.5px var(--bar-color, var(--muted)),
+    0 0 0 2px var(--wave-ground, var(--surface)),
+    0 0 0 4px var(--text);
+}
+.kit-wave.is-mirrored .kit-wave-playhead {
+  bottom: -10px;
+}
+/* The knob sits at the playhead's foot, ringed in the ground's colour. */
+.kit-wave.is-mirrored .kit-wave-playhead::before {
+  top: auto;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  box-shadow: 0 0 0 4px var(--wave-ground, var(--surface));
+}
+/* The ripple: a ring on the knob that spreads as a moment lands. Its box is
+   the knob's (pseudo-elements miss the global border-box). */
+.kit-wave.is-mirrored .kit-wave-playhead::after {
+  content: '';
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  box-sizing: border-box;
+  border: 2px solid var(--wave-accent, var(--text));
+  border-radius: 50%;
+  opacity: 0;
+}
+.kit-wave.is-mirrored .kit-wave-bands {
+  order: 1;
+  height: 30px;
+}
+.kit-wave.is-mirrored .kit-wave-ticks {
+  order: 2;
+}
+.kit-wave.is-mirrored .kit-wave-band {
+  padding-top: 10px;
+  background: none;
+  color: var(--text);
+}
+/* The band's rule, rounded and inset a pixel each side as 01's reigns are,
+   so neighbours stay apart and a short run reads as a dot. */
+.kit-wave.is-mirrored .kit-wave-band::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1px;
+  right: 1px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--band-color);
+}
 
 [data-moment='play'] .kit-wave-fill {
   animation: kit-wave-rise var(--motion-base) var(--ease-out)
     calc(var(--i) / var(--count) * var(--motion-moment)) both;
 }
+/* Declared together, so the loop keeps its phase when the rise ends. */
+[data-moment='play'] .kit-wave-bar[data-live] > .kit-wave-fill {
+  animation:
+    kit-wave-rise var(--motion-base) var(--ease-out)
+      calc(var(--i) / var(--count) * var(--motion-moment)) both,
+    kit-wave-breathe 2400ms ease-in-out infinite;
+  animation-play-state: running, var(--kit-loop, running);
+}
 [data-moment='play'] .kit-wave-playhead {
   animation: kit-wave-sweep var(--motion-moment) var(--ease-roll) both;
+}
+[data-moment='play'] .kit-wave-tag {
+  animation: kit-wave-tag-sweep var(--motion-moment) var(--ease-roll) both;
+}
+[data-moment='play'] .kit-wave-goal-track {
+  animation: kit-wave-track var(--motion-moment) var(--ease-out) 400ms both;
+}
+[data-moment='play'] .kit-wave-goal-flag {
+  animation: kit-wave-fade var(--motion-base) linear 1200ms both;
+}
+[data-moment='play'] .kit-wave.is-mirrored .kit-wave-playhead::after {
+  /* No fill: through its delay the ring rests unseen, as at rest. */
+  animation: kit-wave-ripple 700ms ease-out var(--motion-moment);
 }
 
 @keyframes kit-wave-rise {
@@ -186,24 +413,94 @@ html .kit-wave button.kit-wave-bar:focus-visible {
     left: 0;
   }
 }
+@keyframes kit-wave-breathe {
+  50% {
+    box-shadow:
+      0 0 calc(var(--wave-glow) * 18px + 2px) 1px
+        color-mix(in srgb, var(--bar-color, var(--muted)) 85%, transparent),
+      inset 0 0 0 1.5px var(--bar-color, var(--muted));
+  }
+}
+@keyframes kit-wave-tag-sweep {
+  from {
+    left: 0;
+    transform: translateX(0);
+  }
+}
+@keyframes kit-wave-track {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes kit-wave-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kit-wave-ripple {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(5);
+  }
+}
 @media (max-width: 750px) {
   .kit-wave-bars {
     height: 96px;
   }
 }
+@media (max-width: 600px) {
+  .kit-wave.is-mirrored .kit-wave-bars {
+    height: 84px;
+  }
+  /* Half a pixel each side even when dense, so the bars stay a comb, as in
+     01, and never merge into a block. */
+  html .kit-wave.is-mirrored button.kit-wave-bar {
+    padding: 0 0.5px;
+  }
+  .kit-wave.is-mirrored .kit-wave-fill {
+    border-radius: 1px;
+  }
+  .kit-wave-goal-label {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   [data-moment='play'] .kit-wave-fill,
-  [data-moment='play'] .kit-wave-playhead {
+  [data-moment='play'] .kit-wave-bar[data-live] > .kit-wave-fill,
+  [data-moment='play'] .kit-wave-playhead,
+  [data-moment='play'] .kit-wave-tag,
+  [data-moment='play'] .kit-wave-goal-track,
+  [data-moment='play'] .kit-wave-goal-flag,
+  [data-moment='play'] .kit-wave.is-mirrored .kit-wave-playhead::after,
+  .kit-wave-bar[data-live] > .kit-wave-fill {
     animation: none;
   }
-  .kit-wave-playhead {
+  .kit-wave-playhead,
+  .kit-wave-tag {
     transition: none;
   }
 }
 :root[data-reduce-motion] [data-moment='play'] .kit-wave-fill,
-:root[data-reduce-motion] [data-moment='play'] .kit-wave-playhead {
+:root[data-reduce-motion]
+  [data-moment='play']
+  .kit-wave-bar[data-live]
+  > .kit-wave-fill,
+:root[data-reduce-motion] [data-moment='play'] .kit-wave-playhead,
+:root[data-reduce-motion] [data-moment='play'] .kit-wave-tag,
+:root[data-reduce-motion] [data-moment='play'] .kit-wave-goal-track,
+:root[data-reduce-motion] [data-moment='play'] .kit-wave-goal-flag,
+:root[data-reduce-motion]
+  [data-moment='play']
+  .kit-wave.is-mirrored
+  .kit-wave-playhead::after,
+:root[data-reduce-motion] .kit-wave-bar[data-live] > .kit-wave-fill {
   animation: none;
 }
-:root[data-reduce-motion] .kit-wave-playhead {
+:root[data-reduce-motion] .kit-wave-playhead,
+:root[data-reduce-motion] .kit-wave-tag {
   transition: none;
 }

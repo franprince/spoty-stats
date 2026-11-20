@@ -1,4 +1,5 @@
-import { useMotionPreference, type StoryPlayback } from './useStoryPlayback';
+import { useMotionPreference } from './motion-preference';
+import type { StoryPlayback } from './useStoryPlayback';
 import './motion.css';
 
 export function MotionPreference() {

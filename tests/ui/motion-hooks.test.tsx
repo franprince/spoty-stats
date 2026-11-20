@@ -5,16 +5,28 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MomentReplay } from '../../src/components/motion/MomentReplay';
 import { useInView } from '../../src/components/motion/useInView';
-import { MOMENT_MS, useMoment } from '../../src/components/motion/useMoment';
+import {
+  MOMENT_MS,
+  useMoment,
+  type MomentScope,
+} from '../../src/components/motion/useMoment';
 
 function Seen() {
   const ref = useInView<HTMLDivElement>();
   return <div data-testid="seen" ref={ref} />;
 }
 
-function Probe({ ready = true }: { ready?: boolean }) {
+function Probe({
+  id = 'probe',
+  ready = true,
+  scope,
+}: {
+  id?: string;
+  ready?: boolean;
+  scope?: MomentScope;
+}) {
   const root = useRef<HTMLDivElement>(null);
-  const moment = useMoment('probe', root, ready);
+  const moment = useMoment(id, root, { ready, scope });
   return (
     <div ref={root} data-testid="root" data-moment={moment.state}>
       <MomentReplay moment={moment} />
@@ -134,14 +146,64 @@ describe('useMoment', () => {
     expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();
   });
 
-  it('plays and survives when storage throws', () => {
+  // Each storage-throwing test uses its own id: the in-memory fallback lasts
+  // for the page load, which here is the whole file.
+  const denyStorage = () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied');
     });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('denied');
     });
-    expect(() => render(<Probe />)).not.toThrow();
+  };
+
+  it('plays and survives when storage throws', () => {
+    denyStorage();
+    expect(() => render(<Probe id="denied" />)).not.toThrow();
     expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'play');
+  });
+
+  it('remembers a played moment in memory when storage throws', () => {
+    denyStorage();
+    render(<Probe id="denied-remount" />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'play');
+    cleanup();
+    // A remount in the same page load, as on a new period, opens finished.
+    render(<Probe id="denied-remount" />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'still');
+  });
+
+  it('starts over when the id changes', () => {
+    sessionStorage.setItem('spotystats-moment:seen', '1');
+    const { rerender } = render(<Probe id="seen" />);
+    const root = screen.getByTestId('root');
+    expect(root).toHaveAttribute('data-moment', 'still');
+    // An unseen id plays, and is remembered.
+    rerender(<Probe id="unseen" />);
+    expect(root).toHaveAttribute('data-moment', 'play');
+    expect(sessionStorage.getItem('spotystats-moment:unseen')).toBe('1');
+    // Back to a seen id: finished again, though the last one was playing.
+    rerender(<Probe id="seen" />);
+    expect(root).toHaveAttribute('data-moment', 'still');
+  });
+
+  it('remembers a local moment in localStorage', () => {
+    render(<Probe id="import" scope="local" />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'play');
+    expect(localStorage.getItem('spotystats-moment:import')).toBe('1');
+    expect(sessionStorage.getItem('spotystats-moment:import')).toBeNull();
+    cleanup();
+    render(<Probe id="import" scope="local" />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'still');
+    // A session moment of the same id is a different record.
+    cleanup();
+    render(<Probe id="import" />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'play');
+  });
+
+  it('opens a local moment finished once localStorage has it', () => {
+    localStorage.setItem('spotystats-moment:import', '1');
+    render(<Probe id="import" scope="local" />);
+    expect(screen.getByTestId('root')).toHaveAttribute('data-moment', 'still');
   });
 });

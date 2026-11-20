@@ -1,5 +1,6 @@
 /* Split-flap tiles: dark in both themes, with a hinge across the middle.
-   Under a playing moment each character flips in after the one before. */
+   Under a playing moment each character flips in after the one before; the
+   stagger stops at 800ms, so a long row still ends within MOMENT_MS. */
 .kit-flaps {
   display: flex;
   gap: 3px;
@@ -25,7 +26,7 @@
 }
 [data-moment='play'] .kit-flap::before {
   animation: kit-flip calc(2 * var(--motion-base)) var(--ease-spring) both;
-  animation-delay: calc(var(--motion-base) + var(--i) * 120ms);
+  animation-delay: calc(var(--motion-base) + min(var(--i) * 120ms, 800ms));
 }
 /* The hinge across the middle of each tile. */
 .kit-flap::after {

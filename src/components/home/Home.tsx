@@ -70,7 +70,7 @@ function HomeView({
   const shown = !!data && listened.length > 0;
   // The page's one moment: the timeline rises and its clock rolls in, once a
   // session. It starts with the timeline's first drawing, not before.
-  const moment = useMoment('home', top, shown);
+  const moment = useMoment('home', top, { ready: shown });
   // Until a month is picked, the view is the summary of the whole selection.
   const selected = listened.find((m) => m.month === picked);
   const label = selectionLabel(query);

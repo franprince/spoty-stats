@@ -1,5 +1,6 @@
 /* Rolling digits: each column is drawn from its value and, under a playing
-   moment, rolls into place one after another. */
+   moment, rolls into place one after another; the stagger stops at 800ms, so
+   a long number still ends within MOMENT_MS. */
 .kit-odo {
   display: inline-flex;
   font-variant-numeric: tabular-nums;
@@ -19,7 +20,7 @@
 }
 [data-moment='play'] .kit-odo-digit::before {
   animation: kit-odo-roll var(--motion-moment) var(--ease-roll) both;
-  animation-delay: calc(var(--i) * 60ms);
+  animation-delay: min(var(--i) * 60ms, 800ms);
 }
 .kit-odo-sep::before {
   content: attr(data-char);

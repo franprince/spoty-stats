@@ -82,6 +82,18 @@ it('Odometer reads its value once and draws digits from their values', () => {
   );
 });
 
+it('Flaps and Odometer cap their stagger, so a moment ends within MOMENT_MS', () => {
+  for (const file of ['flaps', 'odometer']) {
+    const css = readFileSync(`src/components/motion/${file}.css`, 'utf8');
+    const delays = [...css.matchAll(/animation-delay:([^;]+);/g)].map(
+      (m) => m[1],
+    );
+    expect(delays.length).toBeGreaterThan(0);
+    for (const delay of delays)
+      expect(delay).toMatch(/min\(var\(--i\) \* \d+ms, 800ms\)/);
+  }
+});
+
 it('Flaps are decorative tiles, one per character', () => {
   const { container } = render(<Flaps text="13" />);
   const root = container.firstElementChild!;

@@ -51,6 +51,7 @@
   - the scrub slider and its dots
 
   The meter sits above the cassette rather than beside the keys. Cost if wrong: a kit layout change through the kit owner.
+
 - **P2-R3: The rewind moment lands on the oldest recorded year,** as mockup 02 does.
   - Its step time is `min(240, 1600 / steps)` ms after a 300ms lead-in, so it ends within `MOMENT_MS`.
   - User winds (keys, slider, spines) step every 240ms.
@@ -87,6 +88,7 @@
   - the record flying back into its year card
 
   "Copy text" and "See it in Milestones" are in scope; the latter closes, scrolls to the year card and focuses its heading.
+
 - **P2-R12: Medal foil is derived** from `--tier-<tier>` with `color-mix` against `--object-paper` and `--object-vinyl`, with the ink in `--tier-ink`. No new tokens, since `index.css` is shared with phase 3. The light-theme medal is darker than the mockup's.
 - **P2-R13: Save image** rasterises a separate, lazy-loaded SVG plaque card, 1080×1350, through `favoritePng`, as `MonthCard` does. The file is `music-stats-<id-slug>.png`.
 

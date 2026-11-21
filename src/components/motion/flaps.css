@@ -1,61 +1,64 @@
-/* Split-flap tiles: dark in both themes, with a hinge across the middle.
+@layer legacy {
+  /* Split-flap tiles: dark in both themes, with a hinge across the middle.
    Under a playing moment (or on enter) each character flips in after the
    one before; the stagger stops at 800ms, so a long row still ends within
    MOMENT_MS. */
-.kit-flaps {
-  display: flex;
-  gap: 3px;
-}
-.kit-flap {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 40px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--object-flap);
-  color: var(--object-flap-ink);
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-variant-numeric: tabular-nums;
-  perspective: 200px;
-}
-.kit-flap::before {
-  content: attr(data-char);
-  content: attr(data-char) / '';
-}
-[data-moment='play'] .kit-flap::before,
-.kit-flaps[data-enter] .kit-flap::before {
-  animation: kit-flap-flip calc(2 * var(--motion-base)) var(--ease-spring) both;
-  animation-delay: calc(var(--motion-base) + min(var(--i) * 120ms, 800ms));
-}
-/* On enter the flip answers the user, so the first tile goes at once. */
-.kit-flaps[data-enter] .kit-flap::before {
-  animation-delay: min(var(--i) * 120ms, 800ms);
-}
-/* The hinge across the middle of each tile. */
-.kit-flap::after {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  height: 2px;
-  background: var(--object-flap-hinge);
-}
-
-@keyframes kit-flap-flip {
-  from {
-    opacity: 0;
-    transform: translateY(-100%) rotateX(80deg);
+  .kit-flaps {
+    display: flex;
+    gap: 3px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
+  .kit-flap {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--object-flap);
+    color: var(--object-flap-ink);
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-variant-numeric: tabular-nums;
+    perspective: 200px;
+  }
+  .kit-flap::before {
+    content: attr(data-char);
+    content: attr(data-char) / '';
+  }
   [data-moment='play'] .kit-flap::before,
   .kit-flaps[data-enter] .kit-flap::before {
+    animation: kit-flap-flip calc(2 * var(--motion-base)) var(--ease-spring)
+      both;
+    animation-delay: calc(var(--motion-base) + min(var(--i) * 120ms, 800ms));
+  }
+  /* On enter the flip answers the user, so the first tile goes at once. */
+  .kit-flaps[data-enter] .kit-flap::before {
+    animation-delay: min(var(--i) * 120ms, 800ms);
+  }
+  /* The hinge across the middle of each tile. */
+  .kit-flap::after {
+    content: '';
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 2px;
+    background: var(--object-flap-hinge);
+  }
+
+  @keyframes kit-flap-flip {
+    from {
+      opacity: 0;
+      transform: translateY(-100%) rotateX(80deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-moment='play'] .kit-flap::before,
+    .kit-flaps[data-enter] .kit-flap::before {
+      animation: none;
+    }
+  }
+  :root[data-reduce-motion] [data-moment='play'] .kit-flap::before,
+  :root[data-reduce-motion] .kit-flaps[data-enter] .kit-flap::before {
     animation: none;
   }
-}
-:root[data-reduce-motion] [data-moment='play'] .kit-flap::before,
-:root[data-reduce-motion] .kit-flaps[data-enter] .kit-flap::before {
-  animation: none;
 }

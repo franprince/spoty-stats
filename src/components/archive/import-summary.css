@@ -1,134 +1,136 @@
-/* Your data › Import: the certified summary a finished import plays once, a
+@layer legacy {
+  /* Your data › Import: the certified summary a finished import plays once, a
    framed Plaque with its Medal, in 07's language: the recorded tape on the
    left with the medal over its corner, the figure and the lines beside it,
    then the actions under the frame. */
-.import-summary {
-  display: grid;
-  gap: 14px;
-  justify-items: start;
-  margin: 8px -8px 23px;
-  padding-inline: 8px;
-  /* The medal's notes fly out sideways; they never widen the page. The
+  .import-summary {
+    display: grid;
+    gap: 14px;
+    justify-items: start;
+    margin: 8px -8px 23px;
+    padding-inline: 8px;
+    /* The medal's notes fly out sideways; they never widen the page. The
      padding keeps the buttons' focus rings inside the clip. */
-  overflow-x: clip;
-}
-.import-summary-wait {
-  color: var(--muted);
-  font-size: 13px;
-}
-.import-summary-top,
-.import-summary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  width: min(860px, 100%);
-}
-.import-summary-kicker {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-.import-summary-plaque {
-  width: min(860px, 100%);
-}
-.import-summary-plaque .kit-plaque-lines p {
-  margin: 0;
-}
-.import-summary-more {
-  color: var(--muted);
-}
+    overflow-x: clip;
+  }
+  .import-summary-wait {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .import-summary-top,
+  .import-summary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    width: min(860px, 100%);
+  }
+  .import-summary-kicker {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+  .import-summary-plaque {
+    width: min(860px, 100%);
+  }
+  .import-summary-plaque .kit-plaque-lines p {
+    margin: 0;
+  }
+  .import-summary-more {
+    color: var(--muted);
+  }
 
-/* The art: the recorded tape, with the medal over its corner. The medal
+  /* The art: the recorded tape, with the medal over its corner. The medal
    flips in after the tape lands. */
-.import-summary-art {
-  --medal-delay: calc(2 * var(--motion-base));
-  position: relative;
-  display: block;
-  width: clamp(210px, 26vw, 290px);
-  margin: 0 8% 12% 0;
-}
-/* Stacked over the words (a plaque under 560px), the tape takes more room. */
-@container (max-width: 559px) {
   .import-summary-art {
-    width: min(290px, 84%);
-    margin-bottom: 16%;
+    --medal-delay: calc(2 * var(--motion-base));
+    position: relative;
+    display: block;
+    width: clamp(210px, 26vw, 290px);
+    margin: 0 8% 12% 0;
   }
-}
-.import-summary-medal {
-  position: absolute;
-  right: -8%;
-  bottom: -18%;
-  width: 38%;
-}
-.import-summary-file {
-  display: grid;
-  place-items: center;
-  color: color-mix(in srgb, var(--object-paper-ink) 70%, var(--object-paper));
-}
-.import-summary-file svg {
-  width: 52%;
-  height: 52%;
-}
-/* Under a playing moment the tape slides in first. */
-[data-moment='play'] .import-summary-art .kit-deck {
-  animation: import-summary-tape calc(2 * var(--motion-base)) var(--ease-out)
-    both;
-}
-@keyframes import-summary-tape {
-  from {
-    opacity: 0;
-    translate: -32px 0;
+  /* Stacked over the words (a plaque under 560px), the tape takes more room. */
+  @container (max-width: 559px) {
+    .import-summary-art {
+      width: min(290px, 84%);
+      margin-bottom: 16%;
+    }
   }
-}
-
-/* The milestones it unlocked: each pill with its line. */
-.import-summary-unlocks {
-  display: grid;
-  gap: 8px;
-}
-.import-summary-plaque .import-summary-unlocks h4 {
-  margin: 4px 0 0;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 700;
-}
-.import-summary-unlocks ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.import-summary-unlocks li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-  color: var(--text);
-}
-.import-summary-unlocks li > span:last-child {
-  overflow-wrap: anywhere;
-}
-
-.import-summary-actions {
-  justify-content: flex-end;
-}
-.import-summary-actions .button,
-.import-summary-actions button {
-  min-height: 44px;
-}
-
-@media (prefers-reduced-motion: reduce) {
+  .import-summary-medal {
+    position: absolute;
+    right: -8%;
+    bottom: -18%;
+    width: 38%;
+  }
+  .import-summary-file {
+    display: grid;
+    place-items: center;
+    color: color-mix(in srgb, var(--object-paper-ink) 70%, var(--object-paper));
+  }
+  .import-summary-file svg {
+    width: 52%;
+    height: 52%;
+  }
+  /* Under a playing moment the tape slides in first. */
   [data-moment='play'] .import-summary-art .kit-deck {
+    animation: import-summary-tape calc(2 * var(--motion-base)) var(--ease-out)
+      both;
+  }
+  @keyframes import-summary-tape {
+    from {
+      opacity: 0;
+      translate: -32px 0;
+    }
+  }
+
+  /* The milestones it unlocked: each pill with its line. */
+  .import-summary-unlocks {
+    display: grid;
+    gap: 8px;
+  }
+  .import-summary-plaque .import-summary-unlocks h4 {
+    margin: 4px 0 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .import-summary-unlocks ul {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .import-summary-unlocks li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+    color: var(--text);
+  }
+  .import-summary-unlocks li > span:last-child {
+    overflow-wrap: anywhere;
+  }
+
+  .import-summary-actions {
+    justify-content: flex-end;
+  }
+  .import-summary-actions .button,
+  .import-summary-actions button {
+    min-height: 44px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-moment='play'] .import-summary-art .kit-deck {
+      animation: none;
+    }
+  }
+  :root[data-reduce-motion] [data-moment='play'] .import-summary-art .kit-deck {
     animation: none;
   }
-}
-:root[data-reduce-motion] [data-moment='play'] .import-summary-art .kit-deck {
-  animation: none;
 }

@@ -174,8 +174,9 @@ it('Equalizer keeps one dance phase as a moment ends', () => {
   const css = readFileSync('src/components/motion/equalizer.css', 'utf8');
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rule = (selector: string) =>
-    css.match(new RegExp(`(?:^|\\n)${escape(selector)} \\{([^}]*)\\}`))?.[1] ??
-    '';
+    css.match(
+      new RegExp(`(?:^|\\n)\\s*${escape(selector)} \\{([^}]*)\\}`),
+    )?.[1] ?? '';
   const dance = (body: string) =>
     body
       .match(/kit-eq-dance[^,;]*/)?.[0]
@@ -186,7 +187,7 @@ it('Equalizer keeps one dance phase as a moment ends', () => {
   expect(still).toMatch(/^kit-eq-dance /);
   expect(dance(rule("[data-moment='play'] .kit-eq > .is-lit"))).toBe(still);
   // The rise scales on its own property, so it adds to the dance.
-  const rise = css.match(/@keyframes kit-eq-rise \{([\s\S]*?)\n\}/)?.[1];
+  const rise = css.match(/@keyframes kit-eq-rise \{([\s\S]*?)\n {2}\}/)?.[1];
   expect(rise).toMatch(/\bscale:/);
   expect(rise).not.toMatch(/transform/);
 });

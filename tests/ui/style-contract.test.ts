@@ -215,8 +215,8 @@ it('defines the shape tokens in poster-ui.css', () => {
 
 it('defines object colours once and tiers for both themes in index.css', () => {
   const css = read('src/index.css');
-  const light = block(css, /\n:root \{([^}]*)\}/);
-  const dark = block(css, /\n:root\[data-theme='dark'\] \{([^}]*)\}/);
+  const light = block(css, /\n\s*:root \{([^}]*)\}/);
+  const dark = block(css, /\n\s*:root\[data-theme='dark'\] \{([^}]*)\}/);
   for (const token of [
     '--object-vinyl: #121014;',
     '--object-groove: #211e24;',
@@ -313,7 +313,7 @@ it('keeps the pill look and record internals in the kit', () => {
   expect(pages).not.toMatch(/kit-vinyl|kit-record|--vinyl-|--record-/);
   // One pill look: the kit's. Pages keep only where a pill sits.
   expect(pages).not.toMatch(/\.home-cert \{/);
-  const pill = block(pages, /\n\.ms-pill \{([^}]*)\}/);
+  const pill = block(pages, /\n\s*\.ms-pill \{([^}]*)\}/);
   expect(pill).not.toMatch(/background|color|border-radius|font-weight/);
   expect(
     read('src/components/home/home.css') + read('src/components/home/deck.css'),
@@ -322,7 +322,7 @@ it('keeps the pill look and record internals in the kit', () => {
 
 it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
   const css = read('src/components/moments/moments.css');
-  expect(block(css, /\n\.ms-badge-large \.ms-pill \{([^}]*)\}/).trim()).toBe(
+  expect(block(css, /\n\s*\.ms-badge-large \.ms-pill \{([^}]*)\}/).trim()).toBe(
     'margin-top: -13px;',
   );
   expect(read('src/components/moments/Badge.tsx')).not.toMatch(/'plain'/);
@@ -451,6 +451,75 @@ it('no CSS file under src declares a text font-size under 13px', () => {
   }
   expect(offenders).toEqual([]);
 });
+
+// Cascade layers (specs/2026-11-20-unified-theme-navigation). Unlayered rules
+// beat every layer, so one unlayered stylesheet would bury the shared look.
+const LAYERS = [
+  'tokens',
+  'base',
+  'legacy',
+  'primitives',
+  'kit',
+  'shell',
+  'sections',
+];
+
+it('fixes the cascade order before any other stylesheet loads', () => {
+  const order = read('src/styles/layers.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  expect(order.trim()).toBe(`@layer ${LAYERS.join(', ')};`);
+  // The first import of the entry: the order statement is then the first
+  // thing in the built stylesheet, ahead of the CSS that App imports.
+  const firstImport = read('src/main.tsx').match(/^import [^\n]+/m)?.[0];
+  expect(firstImport).toBe("import './styles/layers.css';");
+});
+
+/** The text of a stylesheet with comments and top-level blocks of `names` removed. */
+const withoutTopLevel = (css: string, names: string[]) => {
+  let out = '';
+  let depth = 0;
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (let at = 0; at < text.length; at++) {
+    if (depth === 0) {
+      const rule = names.find((name) => text.startsWith(name, at));
+      if (rule) {
+        let end = text.indexOf('{', at) + 1;
+        for (let open = 1; open > 0; end++) {
+          if (text[end] === '{') open++;
+          if (text[end] === '}') open--;
+        }
+        at = end - 1;
+        continue;
+      }
+    }
+    if (text[at] === '{') depth++;
+    if (text[at] === '}') depth--;
+    out += text[at];
+  }
+  return out.trim();
+};
+
+it.each(cssFiles('src').filter((path) => path !== 'src/styles/layers.css'))(
+  '%s keeps every rule inside one named cascade layer',
+  (path) => {
+    // Font faces and registered properties are not cascaded; they stay outside.
+    const css = withoutTopLevel(read(path), ['@font-face', '@property']);
+    const layer = css.match(/^@layer ([a-z]+) \{/)?.[1];
+    expect(LAYERS, `${path} opens with a known layer`).toContain(layer);
+    // One block: the brace that opens the layer closes at the very end.
+    let depth = 0;
+    let closedAt = -1;
+    for (let at = css.indexOf('{'); at < css.length; at++) {
+      if (css[at] === '{') depth++;
+      if (css[at] === '}' && --depth === 0) {
+        closedAt = at;
+        break;
+      }
+    }
+    expect(closedAt, `${path} has rules outside its layer`).toBe(
+      css.length - 1,
+    );
+  },
+);
 
 const tsxFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -1,104 +1,106 @@
-:root {
-  --motion-quick: 160ms;
-  --motion-base: 320ms;
-  --motion-moment: 1200ms;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
-  --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
-}
-/* Loops rest off-screen: useInView sets data-offscreen on a loop's own node. */
-[data-offscreen],
-[data-offscreen] *,
-[data-offscreen] *::before,
-[data-offscreen] *::after {
-  animation-play-state: paused !important;
-}
-/* A page pauses its loops with data-paused, and only its loops: an entrance
+@layer legacy {
+  :root {
+    --motion-quick: 160ms;
+    --motion-base: 320ms;
+    --motion-moment: 1200ms;
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
+    --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
+  }
+  /* Loops rest off-screen: useInView sets data-offscreen on a loop's own node. */
+  [data-offscreen],
+  [data-offscreen] *,
+  [data-offscreen] *::before,
+  [data-offscreen] *::after {
+    animation-play-state: paused !important;
+  }
+  /* A page pauses its loops with data-paused, and only its loops: an entrance
    under it (a moment, an enter) still finishes. Every loop, an infinite
    animation, reads its play state from --kit-loop, as
    `animation-play-state: var(--kit-loop, running)` after its `animation`
    (one entry per animation when it shares an element with an entrance); a
    page's own loop that should pause does the same. */
-[data-paused] {
-  --kit-loop: paused;
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-moment] *,
-  [data-moment] *::before,
-  [data-moment] *::after {
+  [data-paused] {
+    --kit-loop: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-moment] *,
+    [data-moment] *::before,
+    [data-moment] *::after {
+      animation: none !important;
+    }
+  }
+  /* The in-app "Reduce graph motion" choice, set on <html>, stops the same
+   things as the system setting; every kit guard is mirrored under it. */
+  :root[data-reduce-motion] [data-moment] *,
+  :root[data-reduce-motion] [data-moment] *::before,
+  :root[data-reduce-motion] [data-moment] *::after {
     animation: none !important;
   }
-}
-/* The in-app "Reduce graph motion" choice, set on <html>, stops the same
-   things as the system setting; every kit guard is mirrored under it. */
-:root[data-reduce-motion] [data-moment] *,
-:root[data-reduce-motion] [data-moment] *::before,
-:root[data-reduce-motion] [data-moment] *::after {
-  animation: none !important;
-}
-.kit-replay {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-}
-.story-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
-  margin: 1rem 0;
-}
-.story-controls label {
-  display: flex;
-  flex: 1 1 160px;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-.story-controls input[type='range'] {
-  width: 100%;
-  min-width: 100px;
-}
-.story-controls button {
-  min-width: 40px;
-  min-height: 40px;
-}
-.story-controls small {
-  flex-basis: 100%;
-}
-.motion-preference {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.story-selected {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.journey-story {
-  width: 100%;
-  height: 180px;
-  overflow: visible;
-}
-.journey-story rect {
-  fill: var(--accent);
-}
-.journey-story line {
-  stroke: currentColor;
-  stroke-width: 2;
-}
-.journey-story text {
-  fill: currentColor;
-  font-size: 13px;
-}
+  .kit-replay {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+  }
+  .story-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+    margin: 1rem 0;
+  }
+  .story-controls label {
+    display: flex;
+    flex: 1 1 160px;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  .story-controls input[type='range'] {
+    width: 100%;
+    min-width: 100px;
+  }
+  .story-controls button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .story-controls small {
+    flex-basis: 100%;
+  }
+  .motion-preference {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .story-selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .journey-story {
+    width: 100%;
+    height: 180px;
+    overflow: visible;
+  }
+  .journey-story rect {
+    fill: var(--accent);
+  }
+  .journey-story line {
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+  .journey-story text {
+    fill: currentColor;
+    font-size: 13px;
+  }
 
-.story-announcement {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  .story-announcement {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }

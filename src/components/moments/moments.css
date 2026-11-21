@@ -1,458 +1,460 @@
-/* Moments: one section at a time, each listing everything it found. */
-.moments-body {
-  display: grid;
-  align-items: start;
-  min-width: 0;
-}
-.moments-body > .moments-panel {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-  padding: 20px 24px;
-  border: 0;
-  border-radius: 0;
-  background: var(--surface);
-}
-.moments-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 4px 8px;
-  min-height: 32px;
-}
-.moments-panel-head h2 {
-  margin: 0;
-  font-size: 26px;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-}
-.moments-panel p {
-  margin: 0;
-  line-height: 1.45;
-}
-.moments-panel-sub,
-.moments-panel-note {
-  color: var(--muted);
-  font-size: 13px;
-}
-.moments-panel-sub {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.milestones .moments-panel-sub {
-  font-size: 13px;
-}
-.moments-panel-sub strong {
-  color: var(--text);
-  font-weight: 400;
-}
-.moments-panel-lead {
-  font-size: 14px;
-  font-weight: 600;
-}
-.moments-panel-lead span,
-.moments-panel small {
-  color: var(--muted);
-  font-weight: 400;
-}
-.moments-panel-steps {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 4px;
-}
-.moments-panel-steps button {
-  min-width: 32px;
-  min-height: 32px;
-  padding: 4px 10px;
-  background: transparent;
-  font-size: 13px;
-}
-.moments-panel-empty {
-  display: grid;
-  gap: 4px;
-}
-/* The shared loading label is enough inside a short card. */
-.moments-panel .analytics-loading,
-.moments-panel .analytics-loading > p,
-.moments-panel .query-update,
-.moments-panel .query-error {
-  margin: 0;
-}
-.moments-panel .analytics-skeleton {
-  display: none;
-}
-.moments-panel .query-error {
-  flex-wrap: wrap;
-}
-.moments-panel ol,
-.moments-panel ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.moments-panel .name-button {
-  min-height: 0;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.moments-panel li > .frame {
-  aspect-ratio: 1;
-}
-/* On this day's loaded year: its top artists and songs. */
-.otd-lists {
-  display: grid;
-  /* Side by side only where each list can keep a name on a line or two. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: 12px 20px;
-}
-.otd-lists h4,
-.ms-group h3 {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-}
-.ms-group h3 {
-  font-size: 13px;
-}
-.otd-lists ol {
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-}
-.otd-lists li {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-}
-.otd-lists li > div {
-  display: grid;
-  min-width: 0;
-}
-.otd-lists .name-button,
-.ms-lines .name-button {
-  font-size: 15px;
-}
-.otd-lists small {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.otd-lists .otd-count {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* A song per row: its name, its artist under it, then the day. */
-.ms-lines li {
-  min-height: 40px;
-}
-.ms-lines .name-button {
-  display: block;
-  overflow: hidden;
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ms-lines small {
-  overflow: hidden;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Milestones: one moment per row, newest first. */
-.ms-group {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 4px;
-}
-.ms-list {
-  display: grid;
-  gap: 8px;
-}
-.ms-list li {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-}
-.ms-list li > div {
-  display: grid;
-  min-width: 0;
-}
-.ms-title {
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-/* Later than the .ms-lines rules, so it sets the size of the notes and dates
-   in every Milestones row. */
-.ms-list small {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.ms-list time {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-/* Milestone badges: a tier is a ring colour and a pill, and the pill always
-   carries the number, so colour is never the only signal. Tier tokens and
-   .tier-* classes live in index.css; the pill and the record are the kit's. */
-/* Reached: one full-width card per year, so a short year leaves no hole
-   beside it. */
-.ms-years {
-  display: grid;
-  gap: 16px;
-}
-.ms-year {
-  min-width: 0;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--poster-radius-panel);
-}
-.ms-year-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  margin-bottom: 16px;
-}
-.ms-year-head h4 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.ms-year-head p {
-  color: var(--muted);
-  font-size: 13px;
-}
-/* Narrow, the headline sits above the other badges; from 720px it leads
-   beside them. */
-.ms-year-body {
-  display: grid;
-  align-items: start;
-  gap: 20px;
-  min-width: 0;
-}
-.ms-badges {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  align-items: start;
-  gap: 20px 16px;
-}
-/* A badge is a centred column: the ring, the pill over its bottom edge, then
-   the name and one line. */
-.ms-badge {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  text-align: center;
-}
-/* Round, a deliberate exception to the square frames. The ring sits outside
-   the picture, so the picture keeps the 56px its Frame is told. */
-.ms-badge-small .ms-ring {
-  flex: none;
-  box-sizing: content-box;
-  width: 56px;
-  height: 56px;
-  overflow: hidden;
-  border: 3px solid var(--tier);
-  border-radius: 50%;
-  background: var(--surface-soft);
-}
-/* The year's headline is a record from the motion kit, with the picture
-   turning slowly as its label. */
-.ms-badge-large .ms-ring {
-  display: block;
-  flex: none;
-}
-.ms-ring > .frame {
-  width: 100%;
-  height: 100%;
-}
-.ms-ring-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  color: var(--tier);
-}
-.ms-ring-icon svg {
-  width: 44%;
-  height: 44%;
-}
-/* The pill is the kit's TierPill. Here it is positioned, so it paints over
-   the picture it overlaps, with a cut-out in the card's colour that keeps it
-   apart from the picture. */
-.ms-pill {
-  position: relative;
-  margin-top: -11px;
-  box-shadow: 0 0 0 2px var(--surface);
-}
-.ms-badge-large .ms-pill {
-  margin-top: -13px;
-}
-/* Two lines at most. A button doesn't pass the clamp on to its text, so a
-   name button gets the same clamp. */
-.ms-badge-name,
-.ms-badge-name .name-button {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.ms-badge-name {
-  max-width: 100%;
-  margin-top: 8px;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.ms-badge-large .ms-badge-name {
-  font-size: 17px;
-}
-.ms-badge-name .name-button {
-  max-width: 100%;
-  font-weight: inherit;
-  line-height: inherit;
-  text-align: center;
-}
-/* The clamp hides what spills out, so the focus ring is drawn inside. */
-.ms-badge-name .name-button:focus-visible {
-  outline-offset: -2px;
-}
-.ms-badge-line {
-  max-width: 100%;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.ms-badge-line .name-button {
-  color: inherit;
-}
-/* The 250 ×N badge is a button dressed as a badge: no control chrome, the
-   square edges of a picture button, and at least 44px to press. The html
-   prefix outweighs the pill shape poster-ui.css gives every control. */
-html .milestones button.ms-fold {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-.ms-fold:hover .ms-badge-name {
-  color: var(--accent);
-  text-decoration: underline;
-}
-/* The folded songs, opened: the year's full width in balanced columns. */
-.ms-song-list {
-  display: block;
-  columns: 260px 3;
-  column-gap: 24px;
-}
-.ms-year > .ms-song-list {
-  margin-top: 16px;
-}
-.ms-song-list li {
-  margin-bottom: 8px;
-  break-inside: avoid;
-}
-/* The display rules above beat the browser's own [hidden] style. */
-.ms-song-list[hidden] {
-  display: none;
-}
-@media (min-width: 720px) {
-  .ms-year-body {
-    grid-template-columns: 200px minmax(0, 1fr);
-    gap: 24px;
+@layer legacy {
+  /* Moments: one section at a time, each listing everything it found. */
+  .moments-body {
+    display: grid;
+    align-items: start;
+    min-width: 0;
   }
-}
-@media (max-width: 370px) {
-  .ms-list li {
-    grid-template-columns: 28px minmax(0, 1fr);
+  .moments-body > .moments-panel {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 20px 24px;
+    border: 0;
+    border-radius: 0;
+    background: var(--surface);
   }
-  .ms-list time {
-    grid-column: 2;
+  .moments-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 32px;
+  }
+  .moments-panel-head h2 {
+    margin: 0;
+    font-size: 26px;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+  .moments-panel p {
+    margin: 0;
+    line-height: 1.45;
+  }
+  .moments-panel-sub,
+  .moments-panel-note {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .moments-panel-sub {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .milestones .moments-panel-sub {
+    font-size: 13px;
+  }
+  .moments-panel-sub strong {
+    color: var(--text);
+    font-weight: 400;
+  }
+  .moments-panel-lead {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .moments-panel-lead span,
+  .moments-panel small {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .moments-panel-steps {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+  .moments-panel-steps button {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 10px;
+    background: transparent;
+    font-size: 13px;
+  }
+  .moments-panel-empty {
+    display: grid;
+    gap: 4px;
+  }
+  /* The shared loading label is enough inside a short card. */
+  .moments-panel .analytics-loading,
+  .moments-panel .analytics-loading > p,
+  .moments-panel .query-update,
+  .moments-panel .query-error {
+    margin: 0;
+  }
+  .moments-panel .analytics-skeleton {
+    display: none;
+  }
+  .moments-panel .query-error {
+    flex-wrap: wrap;
+  }
+  .moments-panel ol,
+  .moments-panel ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .moments-panel .name-button {
+    min-height: 0;
+    overflow-wrap: anywhere;
     text-align: left;
   }
-}
-@media (max-width: 520px) {
-  /* A narrow card keeps each year's picture small beside its heading. */
-  .otd-year {
-    grid-template-columns: 72px minmax(0, 1fr);
-    gap: 12px;
+  .moments-panel li > .frame {
+    aspect-ratio: 1;
   }
-  /* A narrow year card: less padding, and two badges to a row. */
+  /* On this day's loaded year: its top artists and songs. */
+  .otd-lists {
+    display: grid;
+    /* Side by side only where each list can keep a name on a line or two. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 12px 20px;
+  }
+  .otd-lists h4,
+  .ms-group h3 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .ms-group h3 {
+    font-size: 13px;
+  }
+  .otd-lists ol {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .otd-lists li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+  }
+  .otd-lists li > div {
+    display: grid;
+    min-width: 0;
+  }
+  .otd-lists .name-button,
+  .ms-lines .name-button {
+    font-size: 15px;
+  }
+  .otd-lists small {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .otd-lists .otd-count {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* A song per row: its name, its artist under it, then the day. */
+  .ms-lines li {
+    min-height: 40px;
+  }
+  .ms-lines .name-button {
+    display: block;
+    overflow: hidden;
+    font-weight: 550;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ms-lines small {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Milestones: one moment per row, newest first. */
+  .ms-group {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin-top: 4px;
+  }
+  .ms-list {
+    display: grid;
+    gap: 8px;
+  }
+  .ms-list li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+  }
+  .ms-list li > div {
+    display: grid;
+    min-width: 0;
+  }
+  .ms-title {
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  /* Later than the .ms-lines rules, so it sets the size of the notes and dates
+   in every Milestones row. */
+  .ms-list small {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .ms-list time {
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+  /* Milestone badges: a tier is a ring colour and a pill, and the pill always
+   carries the number, so colour is never the only signal. Tier tokens and
+   .tier-* classes live in index.css; the pill and the record are the kit's. */
+  /* Reached: one full-width card per year, so a short year leaves no hole
+   beside it. */
+  .ms-years {
+    display: grid;
+    gap: 16px;
+  }
   .ms-year {
-    padding: 16px;
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--poster-radius-panel);
+  }
+  .ms-year-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    margin-bottom: 16px;
+  }
+  .ms-year-head h4 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .ms-year-head p {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  /* Narrow, the headline sits above the other badges; from 720px it leads
+   beside them. */
+  .ms-year-body {
+    display: grid;
+    align-items: start;
+    gap: 20px;
+    min-width: 0;
   }
   .ms-badges {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    align-items: start;
+    gap: 20px 16px;
   }
-  /* A phone gives each goal the full width, so the number can stay large. */
-  .ms-meters {
-    grid-template-columns: minmax(0, 1fr);
+  /* A badge is a centred column: the ring, the pill over its bottom edge, then
+   the name and one line. */
+  .ms-badge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    text-align: center;
   }
-}
-@media (max-width: 520px) {
-  .moments-body > .moments-panel {
-    padding: 16px;
+  /* Round, a deliberate exception to the square frames. The ring sits outside
+   the picture, so the picture keeps the 56px its Frame is told. */
+  .ms-badge-small .ms-ring {
+    flex: none;
+    box-sizing: content-box;
+    width: 56px;
+    height: 56px;
+    overflow: hidden;
+    border: 3px solid var(--tier);
+    border-radius: 50%;
+    background: var(--surface-soft);
   }
-}
+  /* The year's headline is a record from the motion kit, with the picture
+   turning slowly as its label. */
+  .ms-badge-large .ms-ring {
+    display: block;
+    flex: none;
+  }
+  .ms-ring > .frame {
+    width: 100%;
+    height: 100%;
+  }
+  .ms-ring-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: var(--tier);
+  }
+  .ms-ring-icon svg {
+    width: 44%;
+    height: 44%;
+  }
+  /* The pill is the kit's TierPill. Here it is positioned, so it paints over
+   the picture it overlaps, with a cut-out in the card's colour that keeps it
+   apart from the picture. */
+  .ms-pill {
+    position: relative;
+    margin-top: -11px;
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .ms-badge-large .ms-pill {
+    margin-top: -13px;
+  }
+  /* Two lines at most. A button doesn't pass the clamp on to its text, so a
+   name button gets the same clamp. */
+  .ms-badge-name,
+  .ms-badge-name .name-button {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .ms-badge-name {
+    max-width: 100%;
+    margin-top: 8px;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .ms-badge-large .ms-badge-name {
+    font-size: 17px;
+  }
+  .ms-badge-name .name-button {
+    max-width: 100%;
+    font-weight: inherit;
+    line-height: inherit;
+    text-align: center;
+  }
+  /* The clamp hides what spills out, so the focus ring is drawn inside. */
+  .ms-badge-name .name-button:focus-visible {
+    outline-offset: -2px;
+  }
+  .ms-badge-line {
+    max-width: 100%;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .ms-badge-line .name-button {
+    color: inherit;
+  }
+  /* The 250 ×N badge is a button dressed as a badge: no control chrome, the
+   square edges of a picture button, and at least 44px to press. The html
+   prefix outweighs the pill shape poster-ui.css gives every control. */
+  html .milestones button.ms-fold {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  .ms-fold:hover .ms-badge-name {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  /* The folded songs, opened: the year's full width in balanced columns. */
+  .ms-song-list {
+    display: block;
+    columns: 260px 3;
+    column-gap: 24px;
+  }
+  .ms-year > .ms-song-list {
+    margin-top: 16px;
+  }
+  .ms-song-list li {
+    margin-bottom: 8px;
+    break-inside: avoid;
+  }
+  /* The display rules above beat the browser's own [hidden] style. */
+  .ms-song-list[hidden] {
+    display: none;
+  }
+  @media (min-width: 720px) {
+    .ms-year-body {
+      grid-template-columns: 200px minmax(0, 1fr);
+      gap: 24px;
+    }
+  }
+  @media (max-width: 370px) {
+    .ms-list li {
+      grid-template-columns: 28px minmax(0, 1fr);
+    }
+    .ms-list time {
+      grid-column: 2;
+      text-align: left;
+    }
+  }
+  @media (max-width: 520px) {
+    /* A narrow card keeps each year's picture small beside its heading. */
+    .otd-year {
+      grid-template-columns: 72px minmax(0, 1fr);
+      gap: 12px;
+    }
+    /* A narrow year card: less padding, and two badges to a row. */
+    .ms-year {
+      padding: 16px;
+    }
+    .ms-badges {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    /* A phone gives each goal the full width, so the number can stay large. */
+    .ms-meters {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 520px) {
+    .moments-body > .moments-panel {
+      padding: 16px;
+    }
+  }
 
-.milestones .query-error button {
-  font-size: 13px;
-}
-/* Milestones: each year's record replays its certification, and this
+  .milestones .query-error button {
+    font-size: 13px;
+  }
+  /* Milestones: each year's record replays its certification, and this
    visit's new milestones wear a pill. */
-.ms-headline {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 10px;
-}
-.moments-panel .ms-replay {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  font-size: 13px;
-}
-.moments-panel .ms-replay svg {
-  width: 12px;
-  height: 12px;
-}
-.ms-new {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 1px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 13px;
-  font-weight: 700;
-}
-.ms-replay-page {
-  margin-left: auto;
+  .ms-headline {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 10px;
+  }
+  .moments-panel .ms-replay {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    font-size: 13px;
+  }
+  .moments-panel .ms-replay svg {
+    width: 12px;
+    height: 12px;
+  }
+  .ms-new {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 1px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .ms-replay-page {
+    margin-left: auto;
+  }
 }

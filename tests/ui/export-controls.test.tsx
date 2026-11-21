@@ -406,10 +406,16 @@ it('retains a preview after capacity or discard errors, and clears it only after
 });
 
 it('draws the new-observations tick box at its own size, beside its label', () => {
-  // The app's global sheets, in the order main.tsx loads them.
+  // The app's global sheets, in the order main.tsx loads them. jsdom does not
+  // apply rules inside a cascade layer, and these four share one layer, so
+  // they are read without the wrapper: the cascade among them is the same.
   const sheet = document.createElement('style');
   sheet.textContent = ['index', 'music-stats', 'shell', 'poster-ui']
-    .map((name) => readFileSync(`src/${name}.css`, 'utf8'))
+    .map((name) =>
+      readFileSync(`src/${name}.css`, 'utf8')
+        .replace(/@layer legacy \{/, '')
+        .replace(/\}\s*$/, ''),
+    )
     .join('\n');
   document.head.append(sheet);
   try {

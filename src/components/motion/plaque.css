@@ -1,184 +1,186 @@
-/* A certification plaque: a card on the surface, framed in its tier's metal
+@layer legacy {
+  /* A certification plaque: a card on the surface, framed in its tier's metal
    by a border, an inset ring and a soft glow of the tier, with the art and
    the words, a row of bars in the tier's colours, and a signed foot. The
    plaque is a container: its layout follows its own width, not the
    viewport's. Without a tier, the frame is the surface's line. */
-.kit-plaque {
-  width: 100%;
-  min-width: 0;
-  container-type: inline-size;
-  border: 2px solid var(--line);
-  border-radius: var(--poster-radius-panel);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow:
-    inset 0 0 0 7px var(--surface),
-    inset 0 0 0 8px var(--line);
-}
-.kit-plaque[data-tier] {
-  border-color: var(--plaque-tier);
-  box-shadow:
-    0 40px 90px -40px color-mix(in srgb, var(--plaque-tier) 60%, transparent),
-    inset 0 0 0 7px var(--surface),
-    inset 0 0 0 8px color-mix(in srgb, var(--plaque-tier) 45%, transparent);
-}
-/* Narrow: everything stacks, the art centred above the words. */
-.kit-plaque-body {
-  display: grid;
-  grid-template-areas: 'art' 'words' 'eq' 'foot';
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  padding: 22px 20px 18px;
-}
-.kit-plaque-art {
-  grid-area: art;
-  justify-self: center;
-  width: min(100%, 250px);
-  margin: 8px 0 14px;
-}
-.kit-plaque-words {
-  grid-area: words;
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-}
-.kit-plaque-title {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  font: inherit;
-  letter-spacing: normal;
-}
-/* The figure: condensed display type in the tier's colour, the suffix set
-   small at its top. */
-.kit-plaque-figure {
-  display: flex;
-  align-items: flex-start;
-  font-family: var(--font-display);
-  font-size: clamp(44px, 18cqi, 76px);
-  font-weight: 800;
-  font-stretch: 75%;
-  line-height: 1;
-  letter-spacing: -0.01em;
-}
-.kit-plaque[data-tier] .kit-plaque-figure {
-  color: var(--plaque-tier);
-}
-.kit-plaque-suffix {
-  margin-left: 0.06em;
-  font-size: 0.38em;
-  line-height: 1.2;
-}
-.kit-plaque-unit {
-  color: var(--muted);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-.kit-plaque-name {
-  font-family: var(--font-display);
-  font-size: clamp(24px, 5.5cqi, 44px);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-.kit-plaque-by,
-.kit-plaque-lines > * {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.45;
-}
-.kit-plaque-by {
-  color: var(--muted);
-}
-.kit-plaque-lines {
-  display: grid;
-  gap: 8px;
-}
-.kit-plaque-lines > * {
-  max-width: 46ch;
-  color: var(--text);
-}
-.kit-plaque-lines > :not(:first-child) {
-  color: var(--muted);
-}
-.kit-plaque-eq {
-  grid-area: eq;
-  display: block;
-  height: 40px;
-}
-.kit-plaque[data-tier] .kit-plaque-eq {
-  --eq-a: var(--plaque-tier);
-  --eq-b: color-mix(in srgb, var(--plaque-tier) 45%, var(--object-paper));
-}
-.kit-plaque-foot {
-  grid-area: foot;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.4;
-}
-.kit-plaque-brand {
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-/* Wide: the art on the left, the words beside it, both above the bars. */
-@container (min-width: 560px) {
+  .kit-plaque {
+    width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+    border: 2px solid var(--line);
+    border-radius: var(--poster-radius-panel);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow:
+      inset 0 0 0 7px var(--surface),
+      inset 0 0 0 8px var(--line);
+  }
+  .kit-plaque[data-tier] {
+    border-color: var(--plaque-tier);
+    box-shadow:
+      0 40px 90px -40px color-mix(in srgb, var(--plaque-tier) 60%, transparent),
+      inset 0 0 0 7px var(--surface),
+      inset 0 0 0 8px color-mix(in srgb, var(--plaque-tier) 45%, transparent);
+  }
+  /* Narrow: everything stacks, the art centred above the words. */
   .kit-plaque-body {
-    grid-template-areas: 'art words' 'eq eq' 'foot foot';
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 22px 40px;
-    padding: 30px 32px 22px;
+    display: grid;
+    grid-template-areas: 'art' 'words' 'eq' 'foot';
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 22px 20px 18px;
   }
   .kit-plaque-art {
-    justify-self: start;
-    width: clamp(200px, 36cqi, 290px);
+    grid-area: art;
+    justify-self: center;
+    width: min(100%, 250px);
+    margin: 8px 0 14px;
   }
+  .kit-plaque-words {
+    grid-area: words;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .kit-plaque-title {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    font: inherit;
+    letter-spacing: normal;
+  }
+  /* The figure: condensed display type in the tier's colour, the suffix set
+   small at its top. */
   .kit-plaque-figure {
-    font-size: clamp(60px, 13cqi, 104px);
+    display: flex;
+    align-items: flex-start;
+    font-family: var(--font-display);
+    font-size: clamp(44px, 18cqi, 76px);
+    font-weight: 800;
+    font-stretch: 75%;
+    line-height: 1;
+    letter-spacing: -0.01em;
   }
-}
+  .kit-plaque[data-tier] .kit-plaque-figure {
+    color: var(--plaque-tier);
+  }
+  .kit-plaque-suffix {
+    margin-left: 0.06em;
+    font-size: 0.38em;
+    line-height: 1.2;
+  }
+  .kit-plaque-unit {
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+  .kit-plaque-name {
+    font-family: var(--font-display);
+    font-size: clamp(24px, 5.5cqi, 44px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  .kit-plaque-by,
+  .kit-plaque-lines > * {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .kit-plaque-by {
+    color: var(--muted);
+  }
+  .kit-plaque-lines {
+    display: grid;
+    gap: 8px;
+  }
+  .kit-plaque-lines > * {
+    max-width: 46ch;
+    color: var(--text);
+  }
+  .kit-plaque-lines > :not(:first-child) {
+    color: var(--muted);
+  }
+  .kit-plaque-eq {
+    grid-area: eq;
+    display: block;
+    height: 40px;
+  }
+  .kit-plaque[data-tier] .kit-plaque-eq {
+    --eq-a: var(--plaque-tier);
+    --eq-b: color-mix(in srgb, var(--plaque-tier) 45%, var(--object-paper));
+  }
+  .kit-plaque-foot {
+    grid-area: foot;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .kit-plaque-brand {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+  /* Wide: the art on the left, the words beside it, both above the bars. */
+  @container (min-width: 560px) {
+    .kit-plaque-body {
+      grid-template-areas: 'art words' 'eq eq' 'foot foot';
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 22px 40px;
+      padding: 30px 32px 22px;
+    }
+    .kit-plaque-art {
+      justify-self: start;
+      width: clamp(200px, 36cqi, 290px);
+    }
+    .kit-plaque-figure {
+      font-size: clamp(60px, 13cqi, 104px);
+    }
+  }
 
-/* Under a playing moment the frame and the lines arrive last: from 1300ms,
+  /* Under a playing moment the frame and the lines arrive last: from 1300ms,
    each in place by 2000ms. The heading is never hidden. */
-[data-moment='play'] .kit-plaque {
-  animation: kit-plaque-frame calc(2 * var(--motion-base)) var(--ease-out)
-    calc(var(--motion-moment) + 100ms) both;
-}
-[data-moment='play'] .kit-plaque-lines > * {
-  animation: kit-plaque-line calc(1.5 * var(--motion-base)) var(--ease-out)
-    calc(var(--motion-moment) + 100ms) both;
-}
-[data-moment='play'] .kit-plaque-lines > :nth-child(2) {
-  animation-delay: calc(var(--motion-moment) + 180ms);
-}
-[data-moment='play'] .kit-plaque-lines > :nth-child(n + 3) {
-  animation-delay: calc(var(--motion-moment) + 260ms);
-}
-
-@keyframes kit-plaque-frame {
-  from {
-    border-color: transparent;
-    background-color: transparent;
-    box-shadow: none;
+  [data-moment='play'] .kit-plaque {
+    animation: kit-plaque-frame calc(2 * var(--motion-base)) var(--ease-out)
+      calc(var(--motion-moment) + 100ms) both;
   }
-}
-@keyframes kit-plaque-line {
-  from {
-    opacity: 0;
-    translate: 0 10px;
+  [data-moment='play'] .kit-plaque-lines > * {
+    animation: kit-plaque-line calc(1.5 * var(--motion-base)) var(--ease-out)
+      calc(var(--motion-moment) + 100ms) both;
+  }
+  [data-moment='play'] .kit-plaque-lines > :nth-child(2) {
+    animation-delay: calc(var(--motion-moment) + 180ms);
+  }
+  [data-moment='play'] .kit-plaque-lines > :nth-child(n + 3) {
+    animation-delay: calc(var(--motion-moment) + 260ms);
+  }
+
+  @keyframes kit-plaque-frame {
+    from {
+      border-color: transparent;
+      background-color: transparent;
+      box-shadow: none;
+    }
+  }
+  @keyframes kit-plaque-line {
+    from {
+      opacity: 0;
+      translate: 0 10px;
+    }
   }
 }

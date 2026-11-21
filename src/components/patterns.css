@@ -1,486 +1,490 @@
-.pattern-heading {
-  margin: 38px 0 24px;
-}
-.pattern-heading .eyebrow {
-  color: var(--purple);
-}
-.pattern-heading h2 {
-  font-size: clamp(23px, 2.3vw, 30px);
-  margin: 10px 0;
-}
-.pattern-heading p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.8;
-}
-.pattern-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  margin-bottom: 30px;
-}
-.pattern-panel {
-  min-width: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-wrap: anywhere;
-}
-.pattern-panel > .eyebrow {
-  color: var(--purple);
-  font-size: 13px;
-  margin-bottom: 12px;
-}
-.pattern-panel h2 {
-  line-height: 1.35;
-}
-.pattern-select {
-  margin: 15px 0 0;
-  gap: 8px;
-}
-.pattern-select select {
-  width: 100%;
-  text-overflow: ellipsis;
-}
-.pattern-panel svg {
-  display: block;
-  width: 100%;
-  flex-shrink: 0;
-  margin: 12px auto;
-}
-.pattern-panel svg text {
-  fill: var(--muted);
-  font-size: 13px;
-}
-.pattern-panel .clock-graphic {
-  max-width: 330px;
-}
-.pattern-guide {
-  stroke: var(--line);
-  fill: none;
-  stroke-width: 1;
-}
-.clock-baseline {
-  fill: color-mix(in srgb, var(--chart-purple) 9%, transparent);
-  stroke: var(--chart-purple);
-  stroke-width: 2;
-  stroke-dasharray: 4 4;
-}
-.clock-artist {
-  fill: color-mix(in srgb, var(--chart-green) 22%, transparent);
-  stroke: var(--accent);
-  stroke-width: 2;
-}
-.clock-dot {
-  fill: var(--accent);
-}
-.pattern-legend {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  font-size: 13px;
-  color: var(--muted);
-  margin: 4px 0 18px;
-}
-.pattern-legend span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.pattern-legend i {
-  width: 16px;
-  height: 0;
-  border-top: 2px solid var(--accent);
-}
-.pattern-legend .baseline-key {
-  border-top: 2px dashed var(--chart-purple);
-}
-.pattern-evidence {
-  background: var(--surface-soft);
-  padding: 20px;
-  border-radius: 12px;
-  margin: 12px 0;
-}
-.pattern-evidence > strong {
-  font-size: 23px;
-  letter-spacing: -0.6px;
-  color: var(--accent);
-  font-weight: 550;
-}
-.pattern-evidence > strong > span {
-  font-size: 13px;
-  color: var(--muted);
-  letter-spacing: 0;
-  font-weight: 400;
-}
-.pattern-evidence p {
-  margin: 12px 0 0;
-  font-size: 13px;
-}
-.pattern-panel .pattern-method {
-  font-size: 13px;
-  margin: auto 0 0;
-  padding-top: 18px;
-}
-.pattern-data {
-  margin: 8px 0;
-}
-.pattern-data .table-scroll {
-  max-height: 320px;
-  margin-top: 12px;
-}
-.boomerang-path {
-  stroke: var(--chart-green);
-  stroke-width: 3;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.boomerang-path.secondary {
-  stroke: var(--chart-purple);
-}
-.attraction-node {
-  fill: var(--accent-soft);
-  stroke: var(--chart-green);
-}
-.attraction-node.secondary {
-  fill: var(--purple-soft);
-  stroke: var(--chart-purple);
-}
-.pattern-panel svg .pattern-svg-value {
-  fill: var(--text);
-  font-size: 25px;
-  font-weight: 550;
-}
-.attraction-names {
-  display: flex;
-  gap: 24px;
-  justify-content: space-between;
-  margin: 0 0 12px;
-  font-size: 13px;
-}
-.attraction-names > div {
-  flex: 1;
-  min-width: 0;
-}
-.attraction-names > div:last-child,
-.attraction-names > div:last-child button {
-  text-align: right;
-}
-.shared-days-story {
-  display: grid;
-  gap: 18px;
-  margin: 22px 0 12px;
-  padding: clamp(16px, 2.5vw, 26px);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: linear-gradient(150deg, var(--surface), var(--surface-soft));
-}
-.shared-days-artists {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-}
-.shared-days-artist {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-  min-height: 67px;
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--chart-green) 26%, var(--line));
-  border-radius: 12px;
-  background: var(--surface);
-}
-.shared-days-artist.secondary {
-  border-color: color-mix(in srgb, var(--chart-purple) 26%, var(--line));
-}
-.shared-days-artist-marker {
-  width: 9px;
-  height: 9px;
-  flex: 0 0 9px;
-  border-radius: 50%;
-  background: var(--chart-green);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--chart-green) 14%, transparent);
-}
-.shared-days-artist.secondary .shared-days-artist-marker {
-  background: var(--chart-purple);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--chart-purple) 14%, transparent);
-}
-.shared-days-artist > div {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-  min-width: 0;
-}
-.shared-days-artist .name-button {
-  max-width: 100%;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.shared-days-artist > div > span {
-  color: var(--muted);
-  font-size: 13px;
-}
-.shared-days-plus {
-  color: var(--muted);
-  font-size: 20px;
-  font-weight: 300;
-  text-align: center;
-}
-.shared-days-result {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 20px 23px;
-  border-radius: 15px;
-  background: linear-gradient(115deg, var(--accent-soft), var(--purple-soft));
-}
-.shared-days-result > div:first-child {
-  display: grid;
-  justify-items: start;
-  gap: 2px;
-}
-.shared-days-kicker {
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 750;
-  letter-spacing: 0.1em;
-}
-.shared-days-result > div:first-child > strong {
-  color: var(--text);
-  font-size: clamp(48px, 5vw, 68px);
-  font-weight: 650;
-  letter-spacing: -0.07em;
-  line-height: 1;
-}
-.shared-days-result > div:first-child > span:last-child {
-  color: var(--muted);
-  font-size: 13px;
-}
-.shared-days-lift {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 120px;
-  padding: 12px 16px;
-  border: 1px solid color-mix(in srgb, var(--purple) 18%, var(--line));
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: center;
-}
-.shared-days-lift strong {
-  color: var(--purple);
-  font-size: 27px;
-  letter-spacing: -0.045em;
-  line-height: 1.1;
-}
-.shared-days-lift span {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.3;
-}
-.shared-days-meter-label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: -10px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-.shared-days-meter-label strong {
-  color: var(--text);
-  font-size: 13px;
-  letter-spacing: 0;
-}
-.shared-days-meter {
-  display: flex;
-  height: 16px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--line);
-  animation: shared-days-reveal 560ms ease both;
-}
-.shared-days-meter > span {
-  display: block;
-  height: 100%;
-}
-.shared-days-only-left {
-  background: color-mix(in srgb, var(--chart-green) 50%, var(--surface));
-}
-.shared-days-together {
-  background: var(--accent);
-}
-.shared-days-only-right {
-  background: color-mix(in srgb, var(--chart-purple) 72%, var(--surface));
-}
-.shared-days-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px 18px;
-  margin-top: -8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.shared-days-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.shared-days-legend i {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 8px;
-  border-radius: 50%;
-}
-.shared-days-baseline {
-  margin: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-@keyframes shared-days-reveal {
-  from {
-    clip-path: inset(0 100% 0 0);
+@layer legacy {
+  .pattern-heading {
+    margin: 38px 0 24px;
   }
-  to {
-    clip-path: inset(0 0 0 0);
+  .pattern-heading .eyebrow {
+    color: var(--purple);
   }
-}
-.pattern-controls {
-  display: flex;
-  gap: 12px;
-  margin: 15px 0 0;
-}
-.pattern-controls label {
-  flex: 1;
-  min-width: 0;
-  gap: 8px;
-}
-.shift-chart {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 7px;
-  margin: 28px 0 16px;
-  background: repeating-linear-gradient(
-    to top,
-    transparent 0,
-    transparent 44px,
-    var(--line) 44px,
-    var(--line) 45px
-  );
-}
-.shift-column {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  font-size: 13px;
-  text-align: center;
-  color: var(--muted);
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-}
-.shift-track {
-  height: 180px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  width: 100%;
-}
-.shift-track > span {
-  display: block;
-  min-height: 2px;
-  border-radius: 5px 5px 0 0;
-  background: var(--chart-purple);
-}
-.shift-column[aria-pressed='true'] .shift-track > span {
-  background: var(--chart-green);
-}
-.shift-column[aria-pressed='true'] {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.shift-column:focus-visible {
-  outline: 3px solid var(--purple);
-  outline-offset: 3px;
-}
-.shift-missing {
-  pointer-events: none;
-}
-.shift-movers {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-.shift-movers > p {
-  flex: 1;
-  min-width: 110px;
-}
-@media (max-width: 1100px) {
+  .pattern-heading h2 {
+    font-size: clamp(23px, 2.3vw, 30px);
+    margin: 10px 0;
+  }
+  .pattern-heading p {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.8;
+  }
   .pattern-grid {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .pattern-panel .boomerang-graphic {
-    max-width: 430px;
-  }
-}
-@media (max-width: 500px) {
-  .shared-days-story {
-    gap: 15px;
-  }
-  .shared-days-artists {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    margin-bottom: 30px;
+  }
+  .pattern-panel {
+    min-width: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+  }
+  .pattern-panel > .eyebrow {
+    color: var(--purple);
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+  .pattern-panel h2 {
+    line-height: 1.35;
+  }
+  .pattern-select {
+    margin: 15px 0 0;
     gap: 8px;
   }
-  .shared-days-plus {
-    display: none;
+  .pattern-select select {
+    width: 100%;
+    text-overflow: ellipsis;
   }
-  .shared-days-artist {
-    align-items: flex-start;
-    gap: 8px;
-    padding: 10px;
+  .pattern-panel svg {
+    display: block;
+    width: 100%;
+    flex-shrink: 0;
+    margin: 12px auto;
   }
-  .shared-days-artist-marker {
-    margin-top: 5px;
+  .pattern-panel svg text {
+    fill: var(--muted);
+    font-size: 13px;
   }
-  .shared-days-result {
-    padding: 17px;
+  .pattern-panel .clock-graphic {
+    max-width: 330px;
   }
-  .shared-days-lift {
-    min-width: 100px;
-    padding: 10px;
+  .pattern-guide {
+    stroke: var(--line);
+    fill: none;
+    stroke-width: 1;
+  }
+  .clock-baseline {
+    fill: color-mix(in srgb, var(--chart-purple) 9%, transparent);
+    stroke: var(--chart-purple);
+    stroke-width: 2;
+    stroke-dasharray: 4 4;
+  }
+  .clock-artist {
+    fill: color-mix(in srgb, var(--chart-green) 22%, transparent);
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  .clock-dot {
+    fill: var(--accent);
+  }
+  .pattern-legend {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 13px;
+    color: var(--muted);
+    margin: 4px 0 18px;
+  }
+  .pattern-legend span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pattern-legend i {
+    width: 16px;
+    height: 0;
+    border-top: 2px solid var(--accent);
+  }
+  .pattern-legend .baseline-key {
+    border-top: 2px dashed var(--chart-purple);
   }
   .pattern-evidence {
-    padding: 16px;
+    background: var(--surface-soft);
+    padding: 20px;
+    border-radius: 12px;
+    margin: 12px 0;
+  }
+  .pattern-evidence > strong {
+    font-size: 23px;
+    letter-spacing: -0.6px;
+    color: var(--accent);
+    font-weight: 550;
   }
   .pattern-evidence > strong > span {
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 0;
+    font-weight: 400;
+  }
+  .pattern-evidence p {
+    margin: 12px 0 0;
+    font-size: 13px;
+  }
+  .pattern-panel .pattern-method {
+    font-size: 13px;
+    margin: auto 0 0;
+    padding-top: 18px;
+  }
+  .pattern-data {
+    margin: 8px 0;
+  }
+  .pattern-data .table-scroll {
+    max-height: 320px;
+    margin-top: 12px;
+  }
+  .boomerang-path {
+    stroke: var(--chart-green);
+    stroke-width: 3;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .boomerang-path.secondary {
+    stroke: var(--chart-purple);
+  }
+  .attraction-node {
+    fill: var(--accent-soft);
+    stroke: var(--chart-green);
+  }
+  .attraction-node.secondary {
+    fill: var(--purple-soft);
+    stroke: var(--chart-purple);
+  }
+  .pattern-panel svg .pattern-svg-value {
+    fill: var(--text);
+    font-size: 25px;
+    font-weight: 550;
+  }
+  .attraction-names {
+    display: flex;
+    gap: 24px;
+    justify-content: space-between;
+    margin: 0 0 12px;
+    font-size: 13px;
+  }
+  .attraction-names > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .attraction-names > div:last-child,
+  .attraction-names > div:last-child button {
+    text-align: right;
+  }
+  .shared-days-story {
+    display: grid;
+    gap: 18px;
+    margin: 22px 0 12px;
+    padding: clamp(16px, 2.5vw, 26px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: linear-gradient(150deg, var(--surface), var(--surface-soft));
+  }
+  .shared-days-artists {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .shared-days-artist {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    min-height: 67px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--chart-green) 26%, var(--line));
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .shared-days-artist.secondary {
+    border-color: color-mix(in srgb, var(--chart-purple) 26%, var(--line));
+  }
+  .shared-days-artist-marker {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 9px;
+    border-radius: 50%;
+    background: var(--chart-green);
+    box-shadow: 0 0 0 5px
+      color-mix(in srgb, var(--chart-green) 14%, transparent);
+  }
+  .shared-days-artist.secondary .shared-days-artist-marker {
+    background: var(--chart-purple);
+    box-shadow: 0 0 0 5px
+      color-mix(in srgb, var(--chart-purple) 14%, transparent);
+  }
+  .shared-days-artist > div {
+    display: grid;
+    justify-items: start;
+    gap: 3px;
+    min-width: 0;
+  }
+  .shared-days-artist .name-button {
+    max-width: 100%;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .shared-days-artist > div > span {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .shared-days-plus {
+    color: var(--muted);
+    font-size: 20px;
+    font-weight: 300;
+    text-align: center;
+  }
+  .shared-days-result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 20px 23px;
+    border-radius: 15px;
+    background: linear-gradient(115deg, var(--accent-soft), var(--purple-soft));
+  }
+  .shared-days-result > div:first-child {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+  }
+  .shared-days-kicker {
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 750;
+    letter-spacing: 0.1em;
+  }
+  .shared-days-result > div:first-child > strong {
+    color: var(--text);
+    font-size: clamp(48px, 5vw, 68px);
+    font-weight: 650;
+    letter-spacing: -0.07em;
+    line-height: 1;
+  }
+  .shared-days-result > div:first-child > span:last-child {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .shared-days-lift {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    min-width: 120px;
+    padding: 12px 16px;
+    border: 1px solid color-mix(in srgb, var(--purple) 18%, var(--line));
+    border-radius: 12px;
+    background: var(--surface);
+    text-align: center;
+  }
+  .shared-days-lift strong {
+    color: var(--purple);
+    font-size: 27px;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
+  }
+  .shared-days-lift span {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .shared-days-meter-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: -10px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+  }
+  .shared-days-meter-label strong {
+    color: var(--text);
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  .shared-days-meter {
+    display: flex;
+    height: 16px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--line);
+    animation: shared-days-reveal 560ms ease both;
+  }
+  .shared-days-meter > span {
     display: block;
-    margin-top: 5px;
+    height: 100%;
+  }
+  .shared-days-only-left {
+    background: color-mix(in srgb, var(--chart-green) 50%, var(--surface));
+  }
+  .shared-days-together {
+    background: var(--accent);
+  }
+  .shared-days-only-right {
+    background: color-mix(in srgb, var(--chart-purple) 72%, var(--surface));
+  }
+  .shared-days-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px 18px;
+    margin-top: -8px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .shared-days-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .shared-days-legend i {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+  }
+  .shared-days-baseline {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  @keyframes shared-days-reveal {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  .pattern-controls {
+    display: flex;
+    gap: 12px;
+    margin: 15px 0 0;
+  }
+  .pattern-controls label {
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
   }
   .shift-chart {
-    gap: 5px;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 7px;
+    margin: 28px 0 16px;
+    background: repeating-linear-gradient(
+      to top,
+      transparent 0,
+      transparent 44px,
+      var(--line) 44px,
+      var(--line) 45px
+    );
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .shared-days-meter {
-    animation: none;
+  .shift-column {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    font-size: 13px;
+    text-align: center;
+    color: var(--muted);
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+  }
+  .shift-track {
+    height: 180px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 100%;
+  }
+  .shift-track > span {
+    display: block;
+    min-height: 2px;
+    border-radius: 5px 5px 0 0;
+    background: var(--chart-purple);
+  }
+  .shift-column[aria-pressed='true'] .shift-track > span {
+    background: var(--chart-green);
+  }
+  .shift-column[aria-pressed='true'] {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .shift-column:focus-visible {
+    outline: 3px solid var(--purple);
+    outline-offset: 3px;
+  }
+  .shift-missing {
+    pointer-events: none;
+  }
+  .shift-movers {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .shift-movers > p {
+    flex: 1;
+    min-width: 110px;
+  }
+  @media (max-width: 1100px) {
+    .pattern-grid {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    .pattern-panel .boomerang-graphic {
+      max-width: 430px;
+    }
+  }
+  @media (max-width: 500px) {
+    .shared-days-story {
+      gap: 15px;
+    }
+    .shared-days-artists {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .shared-days-plus {
+      display: none;
+    }
+    .shared-days-artist {
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px;
+    }
+    .shared-days-artist-marker {
+      margin-top: 5px;
+    }
+    .shared-days-result {
+      padding: 17px;
+    }
+    .shared-days-lift {
+      min-width: 100px;
+      padding: 10px;
+    }
+    .pattern-evidence {
+      padding: 16px;
+    }
+    .pattern-evidence > strong > span {
+      display: block;
+      margin-top: 5px;
+    }
+    .shift-chart {
+      gap: 5px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shared-days-meter {
+      animation: none;
+    }
   }
 }

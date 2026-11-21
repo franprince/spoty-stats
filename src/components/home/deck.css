@@ -9,461 +9,462 @@
   inherits: true;
   initial-value: transparent;
 }
+@layer legacy {
+  .home-view {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+    min-width: 0;
+  }
 
-.home-view {
-  display: flex;
-  flex-direction: column;
-  gap: 48px;
-  min-width: 0;
-}
-
-.home-deck {
-  --deck-color: var(--home-accent);
-  --deck-wash: 34%;
-  --deck-art: 0.5;
-  --deck-glow: 1;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: var(--poster-radius-panel);
-  background: var(--surface);
-  padding: 32px 32px 28px;
-  transition: --deck-color 900ms ease;
-}
-:root[data-theme='light'] .home-deck {
-  --deck-wash: 16%;
-  --deck-art: 0.2;
-  --deck-glow: 0;
-}
-/* Two washes of the leader's colour: one behind the picture, one rising
+  .home-deck {
+    --deck-color: var(--home-accent);
+    --deck-wash: 34%;
+    --deck-art: 0.5;
+    --deck-glow: 1;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--poster-radius-panel);
+    background: var(--surface);
+    padding: 32px 32px 28px;
+    transition: --deck-color 900ms ease;
+  }
+  :root[data-theme='light'] .home-deck {
+    --deck-wash: 16%;
+    --deck-art: 0.2;
+    --deck-glow: 0;
+  }
+  /* Two washes of the leader's colour: one behind the picture, one rising
    from the far corner. */
-.home-deck::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(
-      55% 75% at 16% 26%,
-      color-mix(in srgb, var(--deck-color) var(--deck-wash), transparent),
-      transparent 72%
-    ),
-    radial-gradient(
-      45% 55% at 96% 108%,
+  .home-deck::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(
+        55% 75% at 16% 26%,
+        color-mix(in srgb, var(--deck-color) var(--deck-wash), transparent),
+        transparent 72%
+      ),
+      radial-gradient(
+        45% 55% at 96% 108%,
+        color-mix(
+          in srgb,
+          var(--deck-color) calc(var(--deck-wash) * 0.6),
+          transparent
+        ),
+        transparent 70%
+      );
+  }
+  /* The picture again, blurred into the light behind it. */
+  .home-deck-amb {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .home-deck-amb img {
+    position: absolute;
+    left: -8%;
+    top: -18%;
+    width: 62%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    filter: blur(80px) saturate(1.5);
+    opacity: var(--deck-art);
+    /* A transition, not an animation, so a paused page still shows it. */
+    transition: opacity 600ms ease;
+  }
+  /* Each new picture fades into the light, as in 01. */
+  @starting-style {
+    .home-deck-amb img {
+      opacity: 0;
+    }
+  }
+
+  .home-deck-top {
+    display: grid;
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+    gap: 40px;
+    align-items: end;
+  }
+  /* A month's words run longer than the picture is tall (its run and note),
+   so the picture stays level with the kicker. */
+  .home-deck[data-view='month'] .home-deck-top {
+    align-items: start;
+  }
+  .home-deck-art > .frame {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius-art);
+    box-shadow: 0 40px 80px -36px
       color-mix(
         in srgb,
-        var(--deck-color) calc(var(--deck-wash) * 0.6),
+        var(--deck-color) calc(var(--deck-glow) * 70%),
         transparent
-      ),
-      transparent 70%
-    );
-}
-/* The picture again, blurred into the light behind it. */
-.home-deck-amb {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  pointer-events: none;
-  overflow: hidden;
-}
-.home-deck-amb img {
-  position: absolute;
-  left: -8%;
-  top: -18%;
-  width: 62%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  filter: blur(80px) saturate(1.5);
-  opacity: var(--deck-art);
-  /* A transition, not an animation, so a paused page still shows it. */
-  transition: opacity 600ms ease;
-}
-/* Each new picture fades into the light, as in 01. */
-@starting-style {
-  .home-deck-amb img {
-    opacity: 0;
+      );
   }
-}
-
-.home-deck-top {
-  display: grid;
-  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
-  gap: 40px;
-  align-items: end;
-}
-/* A month's words run longer than the picture is tall (its run and note),
-   so the picture stays level with the kicker. */
-.home-deck[data-view='month'] .home-deck-top {
-  align-items: start;
-}
-.home-deck-art > .frame {
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: var(--radius-art);
-  box-shadow: 0 40px 80px -36px
-    color-mix(
-      in srgb,
-      var(--deck-color) calc(var(--deck-glow) * 70%),
-      transparent
-    );
-}
-/* At this size the initials become the picture. */
-.home-deck-art .frame-empty {
-  font-size: 46cqi;
-}
-.home-deck-blank {
-  background: var(--surface-soft);
-}
-/* A new leader's picture drops in. */
-.home-deck-art.is-swapped > .frame {
-  animation: home-deck-drop 420ms cubic-bezier(0.2, 1.1, 0.3, 1.05) both;
-}
-
-.home-deck-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-  padding-bottom: 4px;
-}
-/* Now playing: bars in the leader's colour, then what is on the deck. */
-.home-kicker {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  /* A clicked bar may bring the heading back into view: keep room above. */
-  scroll-margin-top: 32px;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 400;
-  letter-spacing: 0;
-  line-height: 1.5;
-}
-.home-kicker strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.home-kicker .kit-eq {
-  --eq-a: var(--deck-color);
-  --eq-b: var(--deck-color);
-  flex: 0 0 18px;
-  height: 16px;
-}
-.home-deck-name {
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: clamp(44px, 6.6vw, 100px);
-  line-height: 0.92;
-  letter-spacing: -0.045em;
-  overflow-wrap: anywhere;
-  font-variation-settings: 'opsz' 96;
-}
-.home .home-deck-name .name-button {
-  font: inherit;
-  letter-spacing: inherit;
-  line-height: inherit;
-}
-.home .home-deck-name .name-button:hover {
-  color: var(--text);
-  text-decoration-thickness: 3px;
-  text-underline-offset: 0.12em;
-}
-.home-deck-name[data-cjk] {
-  letter-spacing: 0;
-  line-height: 1.02;
-}
-.home-deck-name[data-long] {
-  font-size: clamp(38px, 4.8vw, 72px);
-}
-.home-deck-unknown {
-  font-size: clamp(28px, 3.4vw, 44px);
-  line-height: 1;
-}
-.home-deck-sub {
-  margin: -6px 0 0;
-  max-width: 46ch;
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1.5;
-}
-.home-deck-sub b {
-  color: var(--text);
-  font-weight: 600;
-}
-
-/* The share is the hero figure; the others sit beside it, smaller. */
-.home-deck-figs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 14px 40px;
-  margin: 0;
-}
-.home-deck-figs > div {
-  display: flex;
-  flex-direction: column-reverse;
-  min-width: 0;
-}
-.home-deck-figs dt {
-  margin-top: 6px;
-  max-width: 18ch;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.35;
-}
-.home-deck-figs dd {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.home-deck-share dd {
-  font-size: clamp(56px, 6vw, 88px);
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-
-/* The transport: earlier, replay, later, then the way back and the pause. */
-.home-transport {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-top: 6px;
-}
-.home .home-step {
-  display: inline-grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: transparent;
-}
-.home .home-step svg {
-  width: 20px;
-  height: 20px;
-}
-.home .home-step:hover:not([aria-disabled='true']) {
-  border-color: var(--text);
-}
-.home .home-step[aria-disabled='true'] {
-  opacity: 0.35;
-  cursor: default;
-}
-.home .home-deck-play {
-  gap: 12px;
-  min-height: 56px;
-  padding: 0 24px 0 8px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--deck-color);
-  color: var(--on-accent);
-  font-size: 15px;
-  font-weight: 600;
-  transition: transform 160ms ease;
-}
-.home .home-deck-play:active {
-  transform: scale(0.97);
-}
-.home .home-deck-play svg {
-  width: 40px;
-  height: 40px;
-  padding: 10px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
-}
-.home .home-deck-pill {
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  font-size: 14px;
-  font-weight: 400;
-}
-.home .home-deck-pill:hover {
-  border-color: var(--muted);
-}
-.home .home-deck-pill svg {
-  width: 16px;
-  height: 16px;
-}
-.home-deck-pause {
-  margin-left: auto;
-}
-
-/* The timeline across the bottom of the tile, then its clock and key. */
-.home-scrub {
-  margin-top: 36px;
-  min-width: 0;
-}
-.home-wave {
-  --wave-accent: var(--deck-color);
-}
-.home-clock {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 24px;
-  margin-top: 18px;
-}
-.home-clock p {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.home-clock p > :last-child {
-  max-width: 34ch;
-}
-.home-clock-figure,
-.home-clock-gap {
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: clamp(30px, 3.4vw, 46px);
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.home-clock-goal {
-  align-items: flex-end;
-  margin-left: auto;
-  text-align: right;
-}
-/* The next listens mark is gold, as its flag is. */
-.home-clock-gap {
-  color: var(--tier-gold);
-}
-.home-wave-key {
-  margin: 14px 0 0;
-  max-width: 70ch;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-/* The moment: the light blooms as the timeline lands, and the gap to the
-   next mark rises in after it. */
-[data-moment='play'] .home-deck::before {
-  animation: home-deck-bloom var(--motion-moment) var(--ease-out) 600ms both;
-}
-[data-moment='play'] .home-clock-gap {
-  animation: home-deck-rise var(--motion-base) var(--ease-out)
-    var(--motion-moment) both;
-}
-
-@keyframes home-deck-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-18px) scale(1.035);
+  /* At this size the initials become the picture. */
+  .home-deck-art .frame-empty {
+    font-size: 46cqi;
   }
-}
-@keyframes home-deck-bloom {
-  18% {
-    filter: brightness(1.9) saturate(1.3);
+  .home-deck-blank {
+    background: var(--surface-soft);
   }
-}
-@keyframes home-deck-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
+  /* A new leader's picture drops in. */
+  .home-deck-art.is-swapped > .frame {
+    animation: home-deck-drop 420ms cubic-bezier(0.2, 1.1, 0.3, 1.05) both;
   }
-}
 
-/* Narrow screens: the deck becomes a phone's now-playing screen. */
-@media (max-width: 860px) {
-  .home-deck-top {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+  .home-deck-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+    padding-bottom: 4px;
   }
-  .home-deck-art {
-    max-width: 520px;
+  /* Now playing: bars in the leader's colour, then what is on the deck. */
+  .home-kicker {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    /* A clicked bar may bring the heading back into view: keep room above. */
+    scroll-margin-top: 32px;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.5;
   }
-}
-@media (max-width: 600px) {
-  .home-deck {
-    padding: 18px 16px 20px;
+  .home-kicker strong {
+    color: var(--text);
+    font-weight: 600;
   }
+  .home-kicker .kit-eq {
+    --eq-a: var(--deck-color);
+    --eq-b: var(--deck-color);
+    flex: 0 0 18px;
+    height: 16px;
+  }
+  .home-deck-name {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: clamp(44px, 6.6vw, 100px);
+    line-height: 0.92;
+    letter-spacing: -0.045em;
+    overflow-wrap: anywhere;
+    font-variation-settings: 'opsz' 96;
+  }
+  .home .home-deck-name .name-button {
+    font: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+  }
+  .home .home-deck-name .name-button:hover {
+    color: var(--text);
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.12em;
+  }
+  .home-deck-name[data-cjk] {
+    letter-spacing: 0;
+    line-height: 1.02;
+  }
+  .home-deck-name[data-long] {
+    font-size: clamp(38px, 4.8vw, 72px);
+  }
+  .home-deck-unknown {
+    font-size: clamp(28px, 3.4vw, 44px);
+    line-height: 1;
+  }
+  .home-deck-sub {
+    margin: -6px 0 0;
+    max-width: 46ch;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .home-deck-sub b {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* The share is the hero figure; the others sit beside it, smaller. */
   .home-deck-figs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px 40px;
+    margin: 0;
   }
-  .home-deck-share {
-    grid-column: 1 / -1;
+  .home-deck-figs > div {
+    display: flex;
+    flex-direction: column-reverse;
+    min-width: 0;
   }
-  .home-deck-figs > :not(.home-deck-share) dd {
-    font-size: 24px;
+  .home-deck-figs dt {
+    margin-top: 6px;
+    max-width: 18ch;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.35;
   }
+  .home-deck-figs dd {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 30px;
+    font-weight: 400;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .home-deck-share dd {
+    font-size: clamp(56px, 6vw, 88px);
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+
+  /* The transport: earlier, replay, later, then the way back and the pause. */
   .home-transport {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px;
-    gap: 10px 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 6px;
   }
   .home .home-step {
-    width: 44px;
-    height: 44px;
+    display: inline-grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: transparent;
   }
-  .home-step-earlier {
-    grid-column: 1;
+  .home .home-step svg {
+    width: 20px;
+    height: 20px;
   }
-  .home-step-later {
-    grid-column: 4;
+  .home .home-step:hover:not([aria-disabled='true']) {
+    border-color: var(--text);
+  }
+  .home .home-step[aria-disabled='true'] {
+    opacity: 0.35;
+    cursor: default;
   }
   .home .home-deck-play {
-    grid-column: 2 / 4;
-    min-width: 0;
-    padding-right: 16px;
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 24px 0 8px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--deck-color);
+    color: var(--on-accent);
+    font-size: 15px;
+    font-weight: 600;
+    transition: transform 160ms ease;
   }
-  /* Each pill takes the whole row: "Back to" names the selection, which
-     can be as long as "2023-01-01 – 2023-03-03", and half a phone's row
-     would break it over two lines. */
-  .home-deck-back {
-    grid-column: 1 / -1;
+  .home .home-deck-play:active {
+    transform: scale(0.97);
+  }
+  .home .home-deck-play svg {
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  }
+  .home .home-deck-pill {
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .home .home-deck-pill:hover {
+    border-color: var(--muted);
+  }
+  .home .home-deck-pill svg {
+    width: 16px;
+    height: 16px;
   }
   .home-deck-pause {
-    grid-column: 1 / -1;
-    margin-left: 0;
-    justify-content: center;
+    margin-left: auto;
+  }
+
+  /* The timeline across the bottom of the tile, then its clock and key. */
+  .home-scrub {
+    margin-top: 36px;
+    min-width: 0;
+  }
+  .home-wave {
+    --wave-accent: var(--deck-color);
   }
   .home-clock {
-    gap: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+    margin-top: 18px;
   }
-}
+  .home-clock p {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .home-clock p > :last-child {
+    max-width: 34ch;
+  }
+  .home-clock-figure,
+  .home-clock-gap {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(30px, 3.4vw, 46px);
+    font-weight: 400;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .home-clock-goal {
+    align-items: flex-end;
+    margin-left: auto;
+    text-align: right;
+  }
+  /* The next listens mark is gold, as its flag is. */
+  .home-clock-gap {
+    color: var(--tier-gold);
+  }
+  .home-wave-key {
+    margin: 14px 0 0;
+    max-width: 70ch;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
 
-@media (prefers-reduced-motion: reduce) {
-  .home-deck {
+  /* The moment: the light blooms as the timeline lands, and the gap to the
+   next mark rises in after it. */
+  [data-moment='play'] .home-deck::before {
+    animation: home-deck-bloom var(--motion-moment) var(--ease-out) 600ms both;
+  }
+  [data-moment='play'] .home-clock-gap {
+    animation: home-deck-rise var(--motion-base) var(--ease-out)
+      var(--motion-moment) both;
+  }
+
+  @keyframes home-deck-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-18px) scale(1.035);
+    }
+  }
+  @keyframes home-deck-bloom {
+    18% {
+      filter: brightness(1.9) saturate(1.3);
+    }
+  }
+  @keyframes home-deck-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* Narrow screens: the deck becomes a phone's now-playing screen. */
+  @media (max-width: 860px) {
+    .home-deck-top {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+    .home-deck-art {
+      max-width: 520px;
+    }
+  }
+  @media (max-width: 600px) {
+    .home-deck {
+      padding: 18px 16px 20px;
+    }
+    .home-deck-figs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px 20px;
+    }
+    .home-deck-share {
+      grid-column: 1 / -1;
+    }
+    .home-deck-figs > :not(.home-deck-share) dd {
+      font-size: 24px;
+    }
+    .home-transport {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px;
+      gap: 10px 8px;
+    }
+    .home .home-step {
+      width: 44px;
+      height: 44px;
+    }
+    .home-step-earlier {
+      grid-column: 1;
+    }
+    .home-step-later {
+      grid-column: 4;
+    }
+    .home .home-deck-play {
+      grid-column: 2 / 4;
+      min-width: 0;
+      padding-right: 16px;
+    }
+    /* Each pill takes the whole row: "Back to" names the selection, which
+     can be as long as "2023-01-01 – 2023-03-03", and half a phone's row
+     would break it over two lines. */
+    .home-deck-back {
+      grid-column: 1 / -1;
+    }
+    .home-deck-pause {
+      grid-column: 1 / -1;
+      margin-left: 0;
+      justify-content: center;
+    }
+    .home-clock {
+      gap: 16px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .home-deck {
+      transition: none;
+    }
+    .home .home-deck-play {
+      transition: none;
+    }
+    .home-deck-amb img {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .home-deck {
     transition: none;
   }
-  .home .home-deck-play {
+  :root[data-reduce-motion] .home .home-deck-play {
     transition: none;
   }
-  .home-deck-amb img {
+  :root[data-reduce-motion] .home-deck-amb img {
     transition: none;
   }
-}
-:root[data-reduce-motion] .home-deck {
-  transition: none;
-}
-:root[data-reduce-motion] .home .home-deck-play {
-  transition: none;
-}
-:root[data-reduce-motion] .home-deck-amb img {
-  transition: none;
 }

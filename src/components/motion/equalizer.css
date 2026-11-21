@@ -1,68 +1,70 @@
-/* Equalizer bars: unlit bars are lines, lit bars glow in the caller's two
+@layer legacy {
+  /* Equalizer bars: unlit bars are lines, lit bars glow in the caller's two
    colours (--eq-a at the foot, --eq-b at the top) and dance at their own
    tempo. Under a playing moment they also rise from the floor. The row fills
    its box's height; the caller sets that height. */
-.kit-eq {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 100%;
-}
-.kit-eq > span {
-  --eq-dance: calc(var(--tempo) * 1ms);
-  flex: 1;
-  height: calc(var(--h) * 1%);
-  border-radius: 4px 4px 2px 2px;
-  background: var(--line);
-  transform-origin: bottom;
-}
-.kit-eq.is-fast > span {
-  --eq-dance: calc(var(--tempo) * 0.55ms);
-}
-.kit-eq > .is-lit {
-  background: linear-gradient(
-    to top,
-    var(--eq-a, var(--accent)),
-    var(--eq-b, var(--peach))
-  );
-  box-shadow: 0 0 12px
-    color-mix(in srgb, var(--eq-a, var(--accent)) 45%, transparent);
-  animation: kit-eq-dance var(--eq-dance) ease-in-out infinite alternate;
-  animation-play-state: var(--kit-loop, running);
-}
-/* The rise scales on its own property, so it adds to the dance rather than
+  .kit-eq {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 100%;
+  }
+  .kit-eq > span {
+    --eq-dance: calc(var(--tempo) * 1ms);
+    flex: 1;
+    height: calc(var(--h) * 1%);
+    border-radius: 4px 4px 2px 2px;
+    background: var(--line);
+    transform-origin: bottom;
+  }
+  .kit-eq.is-fast > span {
+    --eq-dance: calc(var(--tempo) * 0.55ms);
+  }
+  .kit-eq > .is-lit {
+    background: linear-gradient(
+      to top,
+      var(--eq-a, var(--accent)),
+      var(--eq-b, var(--peach))
+    );
+    box-shadow: 0 0 12px
+      color-mix(in srgb, var(--eq-a, var(--accent)) 45%, transparent);
+    animation: kit-eq-dance var(--eq-dance) ease-in-out infinite alternate;
+    animation-play-state: var(--kit-loop, running);
+  }
+  /* The rise scales on its own property, so it adds to the dance rather than
    replacing it. The dance is declared exactly as above: when the moment ends
    it keeps running in the same phase instead of jumping mid-loop. */
-[data-moment='play'] .kit-eq > .is-lit {
-  animation:
-    kit-eq-dance var(--eq-dance) ease-in-out infinite alternate,
-    kit-eq-rise var(--motion-moment) var(--ease-out) both;
-  animation-play-state: var(--kit-loop, running), running;
-}
-.kit-eq > .is-head {
-  background: var(--text);
-  box-shadow:
-    0 0 14px var(--text),
-    0 0 28px var(--eq-b, var(--peach));
-}
-
-@keyframes kit-eq-rise {
-  from {
-    scale: 1 0;
-  }
-}
-@keyframes kit-eq-dance {
-  to {
-    transform: scaleY(0.7);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .kit-eq > .is-lit,
   [data-moment='play'] .kit-eq > .is-lit {
+    animation:
+      kit-eq-dance var(--eq-dance) ease-in-out infinite alternate,
+      kit-eq-rise var(--motion-moment) var(--ease-out) both;
+    animation-play-state: var(--kit-loop, running), running;
+  }
+  .kit-eq > .is-head {
+    background: var(--text);
+    box-shadow:
+      0 0 14px var(--text),
+      0 0 28px var(--eq-b, var(--peach));
+  }
+
+  @keyframes kit-eq-rise {
+    from {
+      scale: 1 0;
+    }
+  }
+  @keyframes kit-eq-dance {
+    to {
+      transform: scaleY(0.7);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kit-eq > .is-lit,
+    [data-moment='play'] .kit-eq > .is-lit {
+      animation: none;
+    }
+  }
+  :root[data-reduce-motion] .kit-eq > .is-lit,
+  :root[data-reduce-motion] [data-moment='play'] .kit-eq > .is-lit {
     animation: none;
   }
-}
-:root[data-reduce-motion] .kit-eq > .is-lit,
-:root[data-reduce-motion] [data-moment='play'] .kit-eq > .is-lit {
-  animation: none;
 }

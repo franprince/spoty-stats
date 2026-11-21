@@ -1,3 +1,5 @@
+// First on purpose: it fixes the cascade-layer order before any other CSS.
+import './styles/layers.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

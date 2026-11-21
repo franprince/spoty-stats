@@ -1,116 +1,118 @@
-/* Genres and Decades in Top lists: coverage first, then an expandable ranking. */
-.metadata-coverage {
-  margin: 20px 0 8px;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-soft);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-.metadata-coverage p {
-  margin: 0 0 8px;
-}
-.metadata-coverage .metadata-coverage-figure {
-  font-size: 13px;
-  color: var(--text);
-}
-.metadata-coverage-figure strong {
-  font-size: 16px;
-}
-.metadata-coverage-bar {
-  height: 8px;
-  margin: 0 0 10px;
-  border-radius: 4px;
-  background: var(--line);
-  overflow: hidden;
-}
-.metadata-coverage-bar span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.metadata-coverage summary {
-  cursor: pointer;
-  color: var(--text);
-}
-.metadata-coverage ul {
-  margin: 8px 0 0;
-  padding-left: 18px;
-}
-.metadata-coverage li + li {
-  margin-top: 4px;
-}
-.metadata-empty a {
-  color: var(--accent);
-}
-.metadata-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  text-transform: capitalize;
-}
-.metadata-toggle svg {
-  flex: none;
-}
-.metadata-detail > td {
-  background: var(--surface-soft);
-  padding: 16px 18px;
-}
-.metadata-detail h3 {
-  margin: 0;
-  font-size: 13px;
-}
-.metadata-detail h3:first-letter {
-  text-transform: uppercase;
-}
-.metadata-years {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 8px 0 16px;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  color: var(--muted);
-}
-.metadata-years strong {
-  color: var(--text);
-}
-.metadata-leaders {
-  margin: 10px 0 0;
-  padding-left: 22px;
-  max-width: 560px;
-}
-.metadata-leaders li {
-  padding: 6px 0;
-  border-top: 1px solid var(--line);
-}
-.metadata-leaders li::marker {
-  color: var(--muted);
-  font-size: 13px;
-}
-.metadata-leaders li > span {
-  display: inline-block;
-  vertical-align: top;
-}
-.metadata-leaders li > span:first-child {
-  width: calc(100% - 120px);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.metadata-leader-count {
-  width: 116px;
-  text-align: right;
-  white-space: nowrap;
-}
-@media (max-width: 420px) {
-  .metadata-leaders li > span:first-child,
-  .metadata-leader-count {
+@layer legacy {
+  /* Genres and Decades in Top lists: coverage first, then an expandable ranking. */
+  .metadata-coverage {
+    margin: 20px 0 8px;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-soft);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+  .metadata-coverage p {
+    margin: 0 0 8px;
+  }
+  .metadata-coverage .metadata-coverage-figure {
+    font-size: 13px;
+    color: var(--text);
+  }
+  .metadata-coverage-figure strong {
+    font-size: 16px;
+  }
+  .metadata-coverage-bar {
+    height: 8px;
+    margin: 0 0 10px;
+    border-radius: 4px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .metadata-coverage-bar span {
     display: block;
-    width: auto;
-    text-align: left;
+    height: 100%;
+    background: var(--accent);
+  }
+  .metadata-coverage summary {
+    cursor: pointer;
+    color: var(--text);
+  }
+  .metadata-coverage ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+  }
+  .metadata-coverage li + li {
+    margin-top: 4px;
+  }
+  .metadata-empty a {
+    color: var(--accent);
+  }
+  .metadata-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    text-transform: capitalize;
+  }
+  .metadata-toggle svg {
+    flex: none;
+  }
+  .metadata-detail > td {
+    background: var(--surface-soft);
+    padding: 16px 18px;
+  }
+  .metadata-detail h3 {
+    margin: 0;
+    font-size: 13px;
+  }
+  .metadata-detail h3:first-letter {
+    text-transform: uppercase;
+  }
+  .metadata-years {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 8px 0 16px;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .metadata-years strong {
+    color: var(--text);
+  }
+  .metadata-leaders {
+    margin: 10px 0 0;
+    padding-left: 22px;
+    max-width: 560px;
+  }
+  .metadata-leaders li {
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+  }
+  .metadata-leaders li::marker {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .metadata-leaders li > span {
+    display: inline-block;
+    vertical-align: top;
+  }
+  .metadata-leaders li > span:first-child {
+    width: calc(100% - 120px);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .metadata-leader-count {
+    width: 116px;
+    text-align: right;
+    white-space: nowrap;
+  }
+  @media (max-width: 420px) {
+    .metadata-leaders li > span:first-child,
+    .metadata-leader-count {
+      display: block;
+      width: auto;
+      text-align: left;
+    }
   }
 }

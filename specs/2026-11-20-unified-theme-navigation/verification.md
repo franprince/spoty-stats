@@ -71,6 +71,27 @@ Cascade behaviour checked in real builds of this repository:
   at the top of `index.css` instead, it lands after the CSS that `App`
   imports, which is too late.
 
+## Task 1: one cascade order (2026-11-21)
+
+Every stylesheet under `src/` is wrapped in `@layer legacy`, and
+`src/styles/layers.css` is the first import of `src/main.tsx`.
+
+- **Same rules.** For each of the 50 stylesheets, the new text minus the
+  wrapper equals the text at `ad70c80` once whitespace is removed. Only the
+  wrapper and Prettier's indentation changed.
+- **Same pixels.** `capture.py` against the `ad70c80` build and against this
+  build, then `compare.py`: 168 identical, 0 different, of 168 (21 views and
+  7 states, two themes, three widths).
+- **Order statement first.** The built startup stylesheet begins
+  `@layer tokens,base,legacy,primitives,kit,shell,sections;`.
+- **Tests.** Three tests read stylesheets by column position and one fed them
+  to jsdom, which does not apply rules inside a layer; all four were adjusted.
+  The contract test now checks the order statement and that every stylesheet
+  keeps its rules in one named layer (it fails on a stray rule).
+- `bun run test` (387 server, 841 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+- Not checked: the order of injected styles in the Vite dev server.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

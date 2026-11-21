@@ -1,0 +1,6 @@
+/* The one cascade order. main.tsx imports this file before anything else, so
+   every later stylesheet, lazy ones included, only adds rules to a layer that
+   already has its place. `legacy` holds rules that have not moved to their
+   final layer yet; it only shrinks.
+   See specs/2026-11-20-unified-theme-navigation/spec.md. */
+@layer tokens, base, legacy, primitives, kit, shell, sections;

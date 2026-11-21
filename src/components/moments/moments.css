@@ -308,12 +308,13 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
+  /* The clamp clips at the line box, so the line leaves room for descenders. */
   .ms-badge-name {
     max-width: 100%;
     margin-top: var(--space-8);
     font-size: var(--fs-lead);
     font-weight: 650;
-    line-height: 1.25;
+    line-height: var(--leading-control);
     overflow-wrap: anywhere;
   }
   .ms-badge-large .ms-badge-name {

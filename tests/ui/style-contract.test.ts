@@ -389,6 +389,16 @@ it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
   },
 );
 
+it("leaves room under a milestone badge's name for descenders", () => {
+  // The name is clamped to two lines, and the clamp clips at the line box: at
+  // 1.25 a "g" or a "j" lost its foot.
+  expect(
+    rules(read('src/components/moments/moments.css'), '.ms-badge-name'),
+  ).toContainEqual(
+    expect.stringContaining('line-height: var(--leading-control);'),
+  );
+});
+
 it('leaves no tier, radius or flap definitions in Milestones', () => {
   const css =
     read('src/components/moments/moments.css') +

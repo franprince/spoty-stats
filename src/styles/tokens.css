@@ -1,0 +1,238 @@
+/* Every design token. Each is defined once per theme, here and nowhere else.
+   Viewport breakpoints cannot be custom properties; the fixed set is 480,
+   750, 1000 and 1280px, and container thresholds are 360, 480, 640 and 800px
+   (tests/ui/style-contract.test.ts holds both).
+   See specs/2026-11-20-unified-theme-navigation/spec.md. */
+@layer tokens {
+  :root {
+    /* Pure black and white, for mixing into another colour only. */
+    --mix-dark: #000;
+    --mix-light: #fff;
+
+    /* The dark stage behind the soundtrack video preview. */
+    --stage-video: #11231f;
+
+    /* What a modal dialog dims the page with, in both themes. */
+    --scrim: rgb(18 24 35 / 48%);
+
+    /* Physical objects keep their own colour in both themes. */
+    --object-vinyl: #121014;
+    --object-groove: #211e24;
+    --object-flap: #141215;
+    --object-flap-ink: #f5f3ee;
+    --object-flap-hinge: rgb(0 0 0 / 60%);
+    --object-sheen: rgb(255 255 255 / 13%);
+    --object-sheen-soft: rgb(255 255 255 / 9%);
+    --object-shell: #26232b;
+    --object-platter: #19171b;
+    --object-metal: #c9c3ba;
+    --object-shadow: rgb(0 0 0 / 55%);
+    --object-tape: #3d2a1f;
+    --object-tape-groove: #4c3527;
+    --object-paper: #f1ece2;
+    --object-paper-ink: #17151a;
+    --object-meter: #f7c178;
+    --object-meter-ink: #3a2414;
+    /* Certification tiers. */
+    --tier-bronze: #9a5a2a;
+    --tier-silver: #66707c;
+    --tier-gold: #8a6a00;
+    --tier-archive: var(--accent);
+    --tier-ink: #fffdf9;
+    /* Gallery, light: paper ground, ink text. Images supply the colour. */
+    --bg: #f5f3ee;
+    --surface: #fbfaf6;
+    --surface-soft: #ebe7de;
+    --text: #17151a;
+    --muted: #5d5962;
+    --line: #d3cec3;
+    --hover: #e2ddd2;
+    --accent: #b3371c;
+    --accent-soft: #f3ddd4;
+    --on-accent: #fffdf9;
+    --purple: #6b4fc4;
+    --purple-soft: #e6e0f5;
+    --peach: #a34f00;
+    --peach-soft: #f3e2cf;
+    --blue: #2a62b8;
+    --blue-soft: #dbe5f5;
+    --chart-green: #1b7a54;
+    --chart-purple: #8f79d6;
+    --heatmap-rgb: 179 55 28;
+    --identity-1: #7d6200;
+    --identity-2: #6b4fc4;
+    --identity-3: #c2401f;
+    --identity-4: #2a62b8;
+    --identity-5: #a34f00;
+    --identity-6: #b03478;
+    --identity-7: #1b7a54;
+    --identity-8: #687312;
+    --hero-bg: #ebe7de;
+    --hero-ink: #17151a;
+    --hero-muted: #5d5962;
+    --warning-bg: #f6e9c8;
+    --warning-ink: #6f4a08;
+    --error-bg: #f8ddd8;
+    --error-ink: #94281f;
+    /* The display face has Latin only; Japanese names fall to system fonts that
+    have a real bold before any generic family. */
+    --font-display:
+      'Bricolage Grotesque Variable', 'Bricolage Fallback', 'Hiragino Sans',
+      'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP',
+      'Inter', 'Segoe UI', system-ui, sans-serif;
+    --font-mono:
+      ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas,
+      'Liberation Mono', monospace;
+
+    /* Names from the poster pass. Deprecated: each goes when its last use is
+       migrated. The hues equal --purple, --identity-8, --peach and --blue,
+       and the radii are the --radius-* steps below. */
+    --poster-ink: #0c0b0d;
+    --poster-paper: #f5f3ee;
+    --poster-lavender: #6b4fc4;
+    --poster-lime: #687312;
+    --poster-peach: #a34f00;
+    --poster-blue: #2a62b8;
+
+    /* Motion. Loop durations stay with the kit part that owns the loop. */
+    --motion-quick: 160ms;
+    --motion-base: 320ms;
+    --motion-slow: 600ms;
+    --motion-moment: 1200ms;
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
+    --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
+
+    /* Control boundaries: 3:1 against --bg, --surface and --surface-soft. */
+    --line-strong: #868284;
+
+    /* Type. rem, so text follows the visitor's browser font size. The floor
+       is --fs-meta (13px). Display sizes above --fs-headline keep their own
+       values until the owner settles a display scale (spec, P7). */
+    --fs-meta: 0.8125rem;
+    --fs-body: 0.875rem;
+    --fs-lead: 1rem;
+    --fs-h4: 1.125rem;
+    --fs-h3: 1.25rem;
+    --fs-h2: 1.5rem;
+    --fs-title: 1.875rem;
+    --fs-headline: 2.25rem;
+    --fs-page: clamp(2.25rem, 5.4vw, 4.5rem);
+    /* A panel's heading: --fs-h2 on narrow windows, --fs-title on wide ones. */
+    --fs-panel: clamp(var(--fs-h2), 2.3vw, var(--fs-title));
+    /* A tool's headline in its panel: the same floor, up to --fs-headline. */
+    --fs-tool: clamp(var(--fs-h2), 2.8vw, var(--fs-headline));
+    --weight-regular: 400;
+    --weight-strong: 600;
+    --weight-display: 800;
+    --leading-display: 1;
+    --leading-heading: 1.1;
+    --leading-control: 1.35;
+    --leading-body: 1.5;
+    --tracking-display: -0.04em;
+    --tracking-heading: -0.03em;
+    --tracking-kicker: 0.1em;
+
+    /* Spacing. */
+    --space-2: 2px;
+    --space-4: 4px;
+    --space-6: 6px;
+    --space-8: 8px;
+    --space-12: 12px;
+    --space-16: 16px;
+    --space-20: 20px;
+    --space-24: 24px;
+    --space-32: 32px;
+    --space-40: 40px;
+    --space-56: 56px;
+
+    /* Shape. Artwork inside a tile uses the control radius. */
+    --radius-mark: 4px;
+    --radius-control: 10px;
+    --radius-card: 14px;
+    --radius-panel: 22px;
+    --radius-pill: 999px;
+    --radius-round: 50%;
+    --radius-art: var(--radius-control);
+
+    /* Shadow. Kit objects build their own from --object-shadow. */
+    --shadow-none: none;
+    --shadow-raised: 0 12px 28px
+      color-mix(in srgb, var(--object-shadow) 22%, transparent);
+
+    /* Control heights: compact, default, and what a finger needs. The
+       smallest pointer target is --target-min. */
+    --control-s: 36px;
+    --control-m: 40px;
+    --control-l: 44px;
+    --target-min: 24px;
+  }
+  :root[data-theme='dark'] {
+    --tier-bronze: #d9925a;
+    --tier-silver: #b8c0ca;
+    --tier-gold: #e8c44f;
+    --tier-ink: #0c0b0d;
+    /* Gallery, dark: the default. Near-black ground, raised surfaces, thin lines. */
+    --bg: #0c0b0d;
+    --surface: #1b181d;
+    --surface-soft: #252128;
+    --text: #f5f3ee;
+    --muted: #a8a4ab;
+    --line: #36323a;
+    --hover: #2f2a33;
+    --accent: #ff6a4d;
+    --accent-soft: #3a1f18;
+    --on-accent: #1a0d0a;
+    --purple: #b79bff;
+    --purple-soft: #2c2540;
+    --peach: #ff9838;
+    --peach-soft: #3a2815;
+    --blue: #6aa9ff;
+    --blue-soft: #1c2a40;
+    --chart-green: #5fd6a2;
+    --chart-purple: #b79bff;
+    --heatmap-rgb: 255 106 77;
+    --hero-bg: #1b181d;
+    --hero-ink: #f5f3ee;
+    --hero-muted: #a8a4ab;
+    --warning-bg: #33290f;
+    --warning-ink: #f0c46a;
+    --error-bg: #3b1b18;
+    --error-ink: #ffab9f;
+
+    --line-strong: #706c74;
+  }
+  /* The dark identity colours, shared with the stages that stay dark in the
+     light theme. */
+  :root[data-theme='dark'],
+  .story-premiere,
+  .explore-journey-hero {
+    --poster-lavender: #b79bff;
+    --poster-lime: #d9e04a;
+    --poster-peach: #ff9838;
+    --poster-blue: #6aa9ff;
+    --identity-1: #f6c82e;
+    --identity-2: #b79bff;
+    --identity-3: #ff6a4d;
+    --identity-4: #6aa9ff;
+    --identity-5: #ff9838;
+    --identity-6: #ff8fc2;
+    --identity-7: #5fd6a2;
+    --identity-8: #d9e04a;
+  }
+  /* Stages that stay dark in both themes. */
+  .explore-journey-hero,
+  .story-premiere {
+    --bg: #0c0b0d;
+    --surface: #1b181d;
+    --surface-soft: #252128;
+    --text: var(--poster-paper);
+    --muted: #a8a4ab;
+    --line: #36323a;
+    --hover: #2f2a33;
+    --accent: #ff6a4d;
+    --accent-soft: #3a1f18;
+    --on-accent: #1a0d0a;
+    --line-strong: #706c74;
+  }
+}

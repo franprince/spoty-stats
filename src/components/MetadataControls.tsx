@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { CatalogItem, CatalogKind } from '../shared/types';
+import './catalog-controls.css';
 
 export function MetadataControls({
   kind,

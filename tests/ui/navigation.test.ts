@@ -86,3 +86,19 @@ it('has five destinations in order', () => {
     'Your data',
   ]);
 });
+
+it('lists Compare eras first in Explore, where Explore opens', () => {
+  const explore = navigation.find((n) => n.id === 'explore')!;
+  expect(explore.sections.map((item) => item.id)).toEqual([
+    'compare',
+    'habits',
+    'chapters',
+    'rediscovery',
+    'journeys',
+    'context',
+    'sessions',
+    'stories',
+  ]);
+  // The first tab is the one a bare Explore link opens.
+  expect(parseLocation('?tab=explore').section).toBe(explore.sections[0].id);
+});

@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
+import './catalog-controls.css';
 
 export function ArtistOptions({
   config,

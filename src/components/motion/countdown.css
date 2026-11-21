@@ -1,515 +1,519 @@
-/* The countdown stage: a lit panel in the page's two colours (--countdown-a
+@layer kit {
+  /* The countdown stage: a lit panel in the page's two colours (--countdown-a
    and --countdown-b, inherited; the accent and peach by default), a podium with the place's numeral and the sleeve, the
    page's callout beside it, and the rack of every entry under both. The
    sequence is driven by useCountdown, so most motion here is keyed to its
    state (data-phase, data-live) rather than to the page's moment; every piece
    of it stops under reduced motion. */
-.kit-countdown {
-  --countdown-beam: 16%;
-  /* Sized by its box, never by its content, so it fills its column. */
-  container: countdown / inline-size;
-  position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  isolation: isolate;
-  /* Clipped, never scrolled: the flare and burst reach past the edges. */
-  overflow: clip;
-  padding: 26px 32px 22px;
-  border-radius: var(--poster-radius-panel);
-  background:
-    radial-gradient(
-      90% 70% at 30% 0%,
-      color-mix(in srgb, var(--countdown-a, var(--accent)) 16%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      60% 50% at 100% 100%,
-      color-mix(in srgb, var(--countdown-b, var(--peach)) 10%, transparent),
-      transparent 70%
-    ),
-    var(--surface);
-}
-:root[data-theme='dark'] .kit-countdown {
-  --countdown-beam: 34%;
-}
-/* The lights close in during the drum roll. */
-.kit-countdown::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(
-    70% 70% at 30% 45%,
-    transparent 40%,
-    color-mix(in srgb, var(--object-shadow) 60%, transparent) 100%
-  );
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 800ms var(--ease-out);
-}
-.kit-countdown[data-phase='roll']::after {
-  opacity: 1;
-}
+  .kit-countdown {
+    --countdown-beam: 16%;
+    /* Sized by its box, never by its content, so it fills its column. */
+    container: countdown / inline-size;
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    isolation: isolate;
+    /* Clipped, never scrolled: the flare and burst reach past the edges. */
+    overflow: clip;
+    padding: 26px 32px 22px;
+    border-radius: var(--radius-panel);
+    background:
+      radial-gradient(
+        90% 70% at 30% 0%,
+        color-mix(in srgb, var(--countdown-a, var(--accent)) 16%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        60% 50% at 100% 100%,
+        color-mix(in srgb, var(--countdown-b, var(--peach)) 10%, transparent),
+        transparent 70%
+      ),
+      var(--surface);
+  }
+  :root[data-theme='dark'] .kit-countdown {
+    --countdown-beam: 34%;
+  }
+  /* The lights close in during the drum roll. */
+  .kit-countdown::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(
+      70% 70% at 30% 45%,
+      transparent 40%,
+      color-mix(in srgb, var(--object-shadow) 60%, transparent) 100%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 800ms var(--ease-out);
+  }
+  .kit-countdown[data-phase='roll']::after {
+    opacity: 1;
+  }
 
-/* Two beams sweep the stage from above. */
-.kit-countdown-lights {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.kit-countdown-beam {
-  position: absolute;
-  top: -12%;
-  left: 4%;
-  width: 34%;
-  height: 135%;
-  background: linear-gradient(
-    to bottom,
-    color-mix(
-      in srgb,
-      var(--countdown-a, var(--accent)) var(--countdown-beam),
-      transparent
-    ),
-    transparent 82%
-  );
-  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
-  transform-origin: 50% 0;
-  rotate: -16deg;
-  opacity: 0.9;
-  animation: kit-countdown-sweep-l 7s ease-in-out infinite alternate;
-  animation-play-state: var(--kit-loop, running);
-}
-.kit-countdown-beam.is-right {
-  left: 30%;
-  rotate: 18deg;
-  background: linear-gradient(
-    to bottom,
-    color-mix(
-      in srgb,
-      var(--countdown-b, var(--peach)) var(--countdown-beam),
-      transparent
-    ),
-    transparent 82%
-  );
-  animation-name: kit-countdown-sweep-r;
-  animation-duration: 8s;
-}
-.kit-countdown[data-phase='roll'] .kit-countdown-beam {
-  animation: kit-countdown-roll-l 420ms ease-in-out infinite alternate;
-  animation-play-state: var(--kit-loop, running);
-}
-.kit-countdown[data-phase='roll'] .kit-countdown-beam.is-right {
-  animation: kit-countdown-roll-r 380ms ease-in-out infinite alternate;
-  animation-play-state: var(--kit-loop, running);
-}
-/* Number one's flare: the beams straighten and widen, then settle. */
-.kit-countdown[data-live][data-phase='one'] .kit-countdown-beam {
-  animation:
-    kit-countdown-flare 1600ms var(--ease-out) both,
-    kit-countdown-sweep-l 7s ease-in-out 1600ms infinite alternate;
-  animation-play-state: running, var(--kit-loop, running);
-}
-.kit-countdown[data-live][data-phase='one'] .kit-countdown-beam.is-right {
-  animation:
-    kit-countdown-flare 1600ms var(--ease-out) both,
-    kit-countdown-sweep-r 8s ease-in-out 1600ms infinite alternate;
-  animation-play-state: running, var(--kit-loop, running);
-}
+  /* Two beams sweep the stage from above. */
+  .kit-countdown-lights {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .kit-countdown-beam {
+    position: absolute;
+    top: -12%;
+    left: 4%;
+    width: 34%;
+    height: 135%;
+    background: linear-gradient(
+      to bottom,
+      color-mix(
+        in srgb,
+        var(--countdown-a, var(--accent)) var(--countdown-beam),
+        transparent
+      ),
+      transparent 82%
+    );
+    clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+    transform-origin: 50% 0;
+    rotate: -16deg;
+    opacity: 0.9;
+    animation: kit-countdown-sweep-l 7s ease-in-out infinite alternate;
+    animation-play-state: var(--kit-loop, running);
+  }
+  .kit-countdown-beam.is-right {
+    left: 30%;
+    rotate: 18deg;
+    background: linear-gradient(
+      to bottom,
+      color-mix(
+        in srgb,
+        var(--countdown-b, var(--peach)) var(--countdown-beam),
+        transparent
+      ),
+      transparent 82%
+    );
+    animation-name: kit-countdown-sweep-r;
+    animation-duration: 8s;
+  }
+  .kit-countdown[data-phase='roll'] .kit-countdown-beam {
+    animation: kit-countdown-roll-l 420ms ease-in-out infinite alternate;
+    animation-play-state: var(--kit-loop, running);
+  }
+  .kit-countdown[data-phase='roll'] .kit-countdown-beam.is-right {
+    animation: kit-countdown-roll-r 380ms ease-in-out infinite alternate;
+    animation-play-state: var(--kit-loop, running);
+  }
+  /* Number one's flare: the beams straighten and widen, then settle. */
+  .kit-countdown[data-live][data-phase='one'] .kit-countdown-beam {
+    animation:
+      kit-countdown-flare 1600ms var(--ease-out) both,
+      kit-countdown-sweep-l 7s ease-in-out 1600ms infinite alternate;
+    animation-play-state: running, var(--kit-loop, running);
+  }
+  .kit-countdown[data-live][data-phase='one'] .kit-countdown-beam.is-right {
+    animation:
+      kit-countdown-flare 1600ms var(--ease-out) both,
+      kit-countdown-sweep-r 8s ease-in-out 1600ms infinite alternate;
+    animation-play-state: running, var(--kit-loop, running);
+  }
 
-/* The podium and the callout side by side; stacked on a narrower stage.
+  /* The podium and the callout side by side; stacked on a narrower stage.
    The case and the numeral scale with the stage, up to 200px and 300px. */
-.kit-countdown-show {
-  --countdown-case: clamp(64px, 30cqw, 200px);
-  --countdown-numeral: clamp(92px, 44cqw, 300px);
-  display: grid;
-  grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
-  align-items: end;
-  gap: 12px 36px;
-  margin-top: 18px;
-}
-.kit-countdown-podium {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  min-height: calc(var(--countdown-case) + 30px);
-}
-/* The numeral, cropped to its digits' height so it stands on the floor. */
-.kit-countdown-rank {
-  position: relative;
-  z-index: 1;
-  display: block;
-  flex: none;
-  height: 0.74em;
-  overflow: hidden;
-  color: transparent;
-  font-family: var(--font-display);
-  font-size: var(--countdown-numeral);
-  font-weight: var(--countdown-weight);
-  letter-spacing: -0.04em;
-  line-height: 1;
-  -webkit-text-stroke: 2.5px color-mix(in srgb, var(--text) 62%, transparent);
-  transition:
-    font-weight 600ms var(--ease-out),
-    color 500ms var(--ease-out),
-    -webkit-text-stroke-color 500ms var(--ease-out);
-}
-.kit-countdown-digits {
-  display: flex;
-  margin-top: -0.13em;
-}
-.kit-countdown[data-phase='one'] .kit-countdown-rank {
-  color: var(--countdown-a, var(--accent));
-  -webkit-text-stroke-color: transparent;
-  filter: drop-shadow(
-    0 0 28px
-      color-mix(in srgb, var(--countdown-a, var(--accent)) 45%, transparent)
-  );
-}
-/* In the drum roll the numeral blurs and jitters, as if its digits spin. */
-.kit-countdown[data-phase='roll'] .kit-countdown-digits {
-  filter: blur(3px);
-  animation: kit-countdown-spin 160ms linear infinite;
-  animation-play-state: var(--kit-loop, running);
-}
+  .kit-countdown-show {
+    --countdown-case: clamp(64px, 30cqw, 200px);
+    --countdown-numeral: clamp(92px, 44cqw, 300px);
+    display: grid;
+    grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
+    align-items: end;
+    gap: 12px 36px;
+    margin-top: 18px;
+  }
+  .kit-countdown-podium {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    min-height: calc(var(--countdown-case) + 30px);
+  }
+  /* The numeral, cropped to its digits' height so it stands on the floor. */
+  .kit-countdown-rank {
+    position: relative;
+    z-index: 1;
+    display: block;
+    flex: none;
+    height: 0.74em;
+    overflow: hidden;
+    color: transparent;
+    font-family: var(--font-display);
+    font-size: var(--countdown-numeral);
+    font-weight: var(--countdown-weight);
+    letter-spacing: -0.04em;
+    line-height: 1;
+    -webkit-text-stroke: 2.5px color-mix(in srgb, var(--text) 62%, transparent);
+    transition:
+      font-weight var(--motion-slow) var(--ease-out),
+      color 500ms var(--ease-out),
+      -webkit-text-stroke-color 500ms var(--ease-out);
+  }
+  .kit-countdown-digits {
+    display: flex;
+    margin-top: -0.13em;
+  }
+  .kit-countdown[data-phase='one'] .kit-countdown-rank {
+    color: var(--countdown-a, var(--accent));
+    -webkit-text-stroke-color: transparent;
+    filter: drop-shadow(
+      0 0 28px
+        color-mix(in srgb, var(--countdown-a, var(--accent)) 45%, transparent)
+    );
+  }
+  /* In the drum roll the numeral blurs and jitters, as if its digits spin. */
+  .kit-countdown[data-phase='roll'] .kit-countdown-digits {
+    filter: blur(3px);
+    animation: kit-countdown-spin 160ms linear infinite;
+    animation-play-state: var(--kit-loop, running);
+  }
 
-/* The sleeve's slot leaves room for number one's record. */
-.kit-countdown-slot {
-  position: relative;
-  z-index: 2;
-  flex: 0 0 auto;
-  width: calc(var(--countdown-case) * 1.5);
-  margin-left: -22px;
-}
-.kit-countdown-shake,
-.kit-countdown-drop {
-  display: block;
-  transform-origin: 50% 100%;
-}
-.kit-countdown-shake {
-  animation: kit-countdown-shake 90ms linear infinite;
-  animation-play-state: var(--kit-loop, running);
-}
-.kit-countdown-drop[data-drop] {
-  animation: kit-countdown-drop 900ms var(--ease-out) both;
-}
-.kit-countdown-blank {
-  display: grid;
-  place-items: center;
-  background: repeating-linear-gradient(
-    135deg,
-    color-mix(
-        in srgb,
-        var(--countdown-a, var(--accent)) 70%,
-        var(--object-vinyl)
-      )
-      0 14px,
-    color-mix(
-        in srgb,
-        var(--countdown-a, var(--accent)) 55%,
-        var(--object-vinyl)
-      )
-      14px 28px
-  );
-  color: var(--object-flap-ink);
-  font-family: var(--font-display);
-  font-size: calc(var(--countdown-case) * 0.55);
-  font-weight: 800;
-  line-height: 1;
-}
-/* A ring of light bursts from the sleeve when number one lands. */
-.kit-countdown-burst {
-  position: absolute;
-  top: 50%;
-  left: calc(100% / 3);
-  z-index: -1;
-  width: 10px;
-  height: 10px;
-  margin: -5px;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 2px var(--countdown-a, var(--accent)),
-    0 0 60px 20px
-      color-mix(in srgb, var(--countdown-a, var(--accent)) 50%, transparent);
-  opacity: 0;
-  animation: kit-countdown-burst 1300ms var(--ease-out) both;
-}
+  /* The sleeve's slot leaves room for number one's record. */
+  .kit-countdown-slot {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    width: calc(var(--countdown-case) * 1.5);
+    margin-left: -22px;
+  }
+  .kit-countdown-shake,
+  .kit-countdown-drop {
+    display: block;
+    transform-origin: 50% 100%;
+  }
+  .kit-countdown-shake {
+    animation: kit-countdown-shake 90ms linear infinite;
+    animation-play-state: var(--kit-loop, running);
+  }
+  .kit-countdown-drop[data-drop] {
+    animation: kit-countdown-drop 900ms var(--ease-out) both;
+  }
+  .kit-countdown-blank {
+    display: grid;
+    place-items: center;
+    background: repeating-linear-gradient(
+      135deg,
+      color-mix(
+          in srgb,
+          var(--countdown-a, var(--accent)) 70%,
+          var(--object-vinyl)
+        )
+        0 14px,
+      color-mix(
+          in srgb,
+          var(--countdown-a, var(--accent)) 55%,
+          var(--object-vinyl)
+        )
+        14px 28px
+    );
+    color: var(--object-flap-ink);
+    font-family: var(--font-display);
+    font-size: calc(var(--countdown-case) * 0.55);
+    font-weight: 800;
+    line-height: 1;
+  }
+  /* A ring of light bursts from the sleeve when number one lands. */
+  .kit-countdown-burst {
+    position: absolute;
+    top: 50%;
+    left: calc(100% / 3);
+    z-index: -1;
+    width: 10px;
+    height: 10px;
+    margin: -5px;
+    border-radius: 50%;
+    box-shadow:
+      0 0 0 2px var(--countdown-a, var(--accent)),
+      0 0 60px 20px
+        color-mix(in srgb, var(--countdown-a, var(--accent)) 50%, transparent);
+    opacity: 0;
+    animation: kit-countdown-burst 1300ms var(--ease-out) both;
+  }
 
-/* The page's words for the entry on the podium, swapped in at each step. */
-.kit-countdown-callout {
-  min-width: 0;
-}
-.kit-countdown[data-live] .kit-countdown-callout {
-  animation: kit-countdown-swap var(--motion-base) var(--ease-out) both;
-}
+  /* The page's words for the entry on the podium, swapped in at each step. */
+  .kit-countdown-callout {
+    min-width: 0;
+  }
+  .kit-countdown[data-live] .kit-countdown-callout {
+    animation: kit-countdown-swap var(--motion-base) var(--ease-out) both;
+  }
 
-/* The rack: an equalizer whose bars are the chart, number one at the left,
+  /* The rack: an equalizer whose bars are the chart, number one at the left,
    with each entry's picture and place under its bar. Entries the countdown
    has not reached sit under a cover that draws back step by step. */
-.kit-countdown-rack {
-  margin-top: 18px;
-}
-.kit-countdown-bars {
-  --eq-a: var(--countdown-a, var(--accent));
-  --eq-b: var(--countdown-b, var(--peach));
-  position: relative;
-  isolation: isolate;
-  display: block;
-  height: 104px;
-}
-/* Each bar runs in a dim track the height of the rack. */
-.kit-countdown-tracks {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  display: grid;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  gap: 3px;
-}
-.kit-countdown-tracks > span {
-  border-radius: 6px 6px 2px 2px;
-  background: color-mix(in srgb, var(--line) 45%, transparent);
-}
-.kit-countdown-eq {
-  display: block;
-  height: 100%;
-}
-.kit-countdown-cover {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: max(0px, calc((100% + 3px) * var(--lit) / var(--n) - 3px));
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: grayscale(1);
-  transition: width var(--motion-base) var(--ease-out);
-}
-.kit-countdown-cols {
-  display: grid;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  gap: 3px;
-  margin-top: 6px;
-}
-.kit-countdown-col {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.kit-countdown-thumb {
-  display: block;
-  width: 100%;
-  max-width: 44px;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: var(--radius-art);
-  background: var(--surface-soft);
-  opacity: 0.2;
-  transition:
-    opacity var(--motion-base) var(--ease-out),
-    translate var(--motion-base) var(--ease-out);
-}
-/* No spoilers: a picture shows only once its entry is revealed. */
-.kit-countdown-col:not([data-lit]) .kit-countdown-thumb > * {
-  visibility: hidden;
-}
-.kit-countdown-thumb > * {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.kit-countdown-col[data-lit] .kit-countdown-thumb {
-  opacity: 1;
-}
-.kit-countdown-col[data-current] .kit-countdown-thumb {
-  translate: 0 -4px;
-  box-shadow: 0 0 0 2px var(--countdown-a, var(--accent));
-}
-.kit-countdown-place {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  line-height: 1;
-}
-.kit-countdown-col[data-current] .kit-countdown-place,
-.kit-countdown-col:first-child .kit-countdown-place {
-  color: var(--text);
-}
-
-@container countdown (max-width: 1040px) {
-  .kit-countdown-show {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-  }
-}
-@container countdown (max-width: 660px) {
-  .kit-countdown-rank {
-    -webkit-text-stroke-width: 2px;
-  }
-  .kit-countdown-slot {
-    margin-left: -12px;
-  }
-  .kit-countdown-show {
-    gap: 8px;
+  .kit-countdown-rack {
+    margin-top: 18px;
   }
   .kit-countdown-bars {
-    height: 72px;
+    --eq-a: var(--countdown-a, var(--accent));
+    --eq-b: var(--countdown-b, var(--peach));
+    position: relative;
+    isolation: isolate;
+    display: block;
+    height: 104px;
+  }
+  /* Each bar runs in a dim track the height of the rack. */
+  .kit-countdown-tracks {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    gap: 3px;
+  }
+  .kit-countdown-tracks > span {
+    border-radius: 6px 6px 2px 2px;
+    background: color-mix(in srgb, var(--line) 45%, transparent);
+  }
+  .kit-countdown-eq {
+    display: block;
+    height: 100%;
+  }
+  .kit-countdown-cover {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: max(0px, calc((100% + 3px) * var(--lit) / var(--n) - 3px));
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: grayscale(1);
+    transition: width var(--motion-base) var(--ease-out);
+  }
+  .kit-countdown-cols {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    gap: 3px;
+    margin-top: var(--space-6);
+  }
+  .kit-countdown-col {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-6);
+    min-width: 0;
   }
   .kit-countdown-thumb {
-    display: none;
+    display: block;
+    width: 100%;
+    max-width: 44px;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--radius-art);
+    background: var(--surface-soft);
+    opacity: 0.2;
+    transition:
+      opacity var(--motion-base) var(--ease-out),
+      translate var(--motion-base) var(--ease-out);
   }
-  .kit-countdown-place[data-minor] {
+  /* No spoilers: a picture shows only once its entry is revealed. */
+  .kit-countdown-col:not([data-lit]) .kit-countdown-thumb > * {
     visibility: hidden;
   }
-}
-@media (max-width: 720px) {
-  .kit-countdown {
-    padding: 20px 16px 18px;
+  .kit-countdown-thumb > * {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
-}
+  .kit-countdown-col[data-lit] .kit-countdown-thumb {
+    opacity: 1;
+  }
+  .kit-countdown-col[data-current] .kit-countdown-thumb {
+    translate: 0 -4px;
+    box-shadow: 0 0 0 2px var(--countdown-a, var(--accent));
+  }
+  .kit-countdown-place {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .kit-countdown-col[data-current] .kit-countdown-place,
+  .kit-countdown-col:first-child .kit-countdown-place {
+    color: var(--text);
+  }
 
-@keyframes kit-countdown-sweep-l {
-  to {
-    rotate: 10deg;
+  @container countdown (max-width: 1040px) {
+    .kit-countdown-show {
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+    }
   }
-}
-@keyframes kit-countdown-sweep-r {
-  to {
-    rotate: -12deg;
+  @container countdown (max-width: 660px) {
+    .kit-countdown-rank {
+      -webkit-text-stroke-width: 2px;
+    }
+    .kit-countdown-slot {
+      margin-left: calc(-1 * var(--space-12));
+    }
+    .kit-countdown-show {
+      gap: var(--space-8);
+    }
+    .kit-countdown-bars {
+      height: 72px;
+    }
+    .kit-countdown-thumb {
+      display: none;
+    }
+    .kit-countdown-place[data-minor] {
+      visibility: hidden;
+    }
   }
-}
-@keyframes kit-countdown-roll-l {
-  from {
-    rotate: -4deg;
+  @media (max-width: 720px) {
+    .kit-countdown {
+      padding: 20px 16px 18px;
+    }
   }
-  to {
-    rotate: 6deg;
-  }
-}
-@keyframes kit-countdown-roll-r {
-  from {
-    rotate: 5deg;
-  }
-  to {
-    rotate: -6deg;
-  }
-}
-@keyframes kit-countdown-flare {
-  0% {
-    rotate: 0deg;
-    scale: 0.6 1;
-    opacity: 1;
-  }
-  25% {
-    rotate: 0deg;
-    scale: 2.6 1;
-    opacity: 1;
-  }
-  100% {
-    rotate: 0deg;
-    scale: 1.3 1;
-  }
-}
-@keyframes kit-countdown-spin {
-  0% {
-    translate: 0 -0.03em;
-  }
-  50% {
-    translate: 0 0.03em;
-  }
-  100% {
-    translate: 0 -0.03em;
-  }
-}
-@keyframes kit-countdown-shake {
-  0%,
-  100% {
-    transform: none;
-  }
-  25% {
-    transform: translate(-2px, 1px) rotate(-0.8deg);
-  }
-  50% {
-    transform: translate(2px, -1px) rotate(0.6deg);
-  }
-  75% {
-    transform: translate(-1px, -1px) rotate(-0.4deg);
-  }
-}
-@keyframes kit-countdown-drop {
-  0% {
-    opacity: 0;
-    transform: translateY(-140%) rotate(-8deg);
-  }
-  45% {
-    opacity: 1;
-    transform: translateY(5%) rotate(1.5deg);
-  }
-  65% {
-    transform: translateY(-3%) rotate(-0.5deg);
-  }
-}
-@keyframes kit-countdown-burst {
-  0% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(90);
-  }
-}
-@keyframes kit-countdown-swap {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .kit-countdown-beam,
-  .kit-countdown-shake,
-  .kit-countdown-drop[data-drop],
-  .kit-countdown-burst,
-  .kit-countdown[data-live] .kit-countdown-callout,
-  .kit-countdown[data-phase='roll'] .kit-countdown-beam,
-  .kit-countdown[data-phase='roll'] .kit-countdown-digits,
-  .kit-countdown[data-live][data-phase='one'] .kit-countdown-beam {
+  @keyframes kit-countdown-sweep-l {
+    to {
+      rotate: 10deg;
+    }
+  }
+  @keyframes kit-countdown-sweep-r {
+    to {
+      rotate: -12deg;
+    }
+  }
+  @keyframes kit-countdown-roll-l {
+    from {
+      rotate: -4deg;
+    }
+    to {
+      rotate: 6deg;
+    }
+  }
+  @keyframes kit-countdown-roll-r {
+    from {
+      rotate: 5deg;
+    }
+    to {
+      rotate: -6deg;
+    }
+  }
+  @keyframes kit-countdown-flare {
+    0% {
+      rotate: 0deg;
+      scale: 0.6 1;
+      opacity: 1;
+    }
+    25% {
+      rotate: 0deg;
+      scale: 2.6 1;
+      opacity: 1;
+    }
+    100% {
+      rotate: 0deg;
+      scale: 1.3 1;
+    }
+  }
+  @keyframes kit-countdown-spin {
+    0% {
+      translate: 0 -0.03em;
+    }
+    50% {
+      translate: 0 0.03em;
+    }
+    100% {
+      translate: 0 -0.03em;
+    }
+  }
+  @keyframes kit-countdown-shake {
+    0%,
+    100% {
+      transform: none;
+    }
+    25% {
+      transform: translate(-2px, 1px) rotate(-0.8deg);
+    }
+    50% {
+      transform: translate(2px, -1px) rotate(0.6deg);
+    }
+    75% {
+      transform: translate(-1px, -1px) rotate(-0.4deg);
+    }
+  }
+  @keyframes kit-countdown-drop {
+    0% {
+      opacity: 0;
+      transform: translateY(-140%) rotate(-8deg);
+    }
+    45% {
+      opacity: 1;
+      transform: translateY(5%) rotate(1.5deg);
+    }
+    65% {
+      transform: translateY(-3%) rotate(-0.5deg);
+    }
+  }
+  @keyframes kit-countdown-burst {
+    0% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(90);
+    }
+  }
+  @keyframes kit-countdown-swap {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kit-countdown-beam,
+    .kit-countdown-shake,
+    .kit-countdown-drop[data-drop],
+    .kit-countdown-burst,
+    .kit-countdown[data-live] .kit-countdown-callout,
+    .kit-countdown[data-phase='roll'] .kit-countdown-beam,
+    .kit-countdown[data-phase='roll'] .kit-countdown-digits,
+    .kit-countdown[data-live][data-phase='one'] .kit-countdown-beam {
+      animation: none;
+    }
+    .kit-countdown[data-phase='roll'] .kit-countdown-digits {
+      filter: none;
+    }
+    .kit-countdown::after,
+    .kit-countdown-rank,
+    .kit-countdown-cover,
+    .kit-countdown-thumb {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .kit-countdown-beam,
+  :root[data-reduce-motion] .kit-countdown-shake,
+  :root[data-reduce-motion] .kit-countdown-drop[data-drop],
+  :root[data-reduce-motion] .kit-countdown-burst,
+  :root[data-reduce-motion] .kit-countdown[data-live] .kit-countdown-callout,
+  :root[data-reduce-motion]
+    .kit-countdown[data-phase='roll']
+    .kit-countdown-beam,
+  :root[data-reduce-motion]
+    .kit-countdown[data-phase='roll']
+    .kit-countdown-digits,
+  :root[data-reduce-motion]
+    .kit-countdown[data-live][data-phase='one']
+    .kit-countdown-beam {
     animation: none;
   }
-  .kit-countdown[data-phase='roll'] .kit-countdown-digits {
+  :root[data-reduce-motion]
+    .kit-countdown[data-phase='roll']
+    .kit-countdown-digits {
     filter: none;
   }
-  .kit-countdown::after,
-  .kit-countdown-rank,
-  .kit-countdown-cover,
-  .kit-countdown-thumb {
+  :root[data-reduce-motion] .kit-countdown::after,
+  :root[data-reduce-motion] .kit-countdown-rank,
+  :root[data-reduce-motion] .kit-countdown-cover,
+  :root[data-reduce-motion] .kit-countdown-thumb {
     transition: none;
   }
-}
-:root[data-reduce-motion] .kit-countdown-beam,
-:root[data-reduce-motion] .kit-countdown-shake,
-:root[data-reduce-motion] .kit-countdown-drop[data-drop],
-:root[data-reduce-motion] .kit-countdown-burst,
-:root[data-reduce-motion] .kit-countdown[data-live] .kit-countdown-callout,
-:root[data-reduce-motion] .kit-countdown[data-phase='roll'] .kit-countdown-beam,
-:root[data-reduce-motion]
-  .kit-countdown[data-phase='roll']
-  .kit-countdown-digits,
-:root[data-reduce-motion]
-  .kit-countdown[data-live][data-phase='one']
-  .kit-countdown-beam {
-  animation: none;
-}
-:root[data-reduce-motion]
-  .kit-countdown[data-phase='roll']
-  .kit-countdown-digits {
-  filter: none;
-}
-:root[data-reduce-motion] .kit-countdown::after,
-:root[data-reduce-motion] .kit-countdown-rank,
-:root[data-reduce-motion] .kit-countdown-cover,
-:root[data-reduce-motion] .kit-countdown-thumb {
-  transition: none;
 }

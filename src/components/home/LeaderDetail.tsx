@@ -124,7 +124,11 @@ export function LeaderDetail({
                   } as CSSProperties
                 }
               >
-                <button type="button" onClick={() => open('artist', item)}>
+                <button
+                  type="button"
+                  className="home-card-open"
+                  onClick={() => open('artist', item)}
+                >
                   <Frame
                     className="home-card-art"
                     media={media['artist:' + item.key]}

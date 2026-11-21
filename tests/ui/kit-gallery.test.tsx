@@ -23,6 +23,20 @@ const KIT = [
   'Shelf',
 ];
 
+// The shared primitives follow the kit (order slots 600 to 699).
+const UI = [
+  'Page heading',
+  'Section tabs',
+  'Panel',
+  'Button',
+  'Field',
+  'Chip',
+  'Table',
+  'State',
+  'Metric',
+  'Dialog',
+];
+
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -30,15 +44,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('shows each kit part as a section of tiles, in kit order', () => {
+it('shows each kit part and each shared primitive as a section of tiles, in order', () => {
   render(<KitGallery />);
   expect(
     screen.getByRole('heading', { level: 1, name: 'Kit gallery' }),
   ).toBeInTheDocument();
-  const parts = screen
-    .getAllByRole('heading', { level: 2 })
-    .map((h) => h.textContent!);
-  expect(parts.slice(0, KIT.length)).toEqual(KIT);
+  // A section's own heading; examples inside tiles may hold headings too.
+  const parts = [...document.querySelectorAll('main > section > h2')].map(
+    (h) => h.textContent!,
+  );
+  expect(parts).toEqual([...KIT, ...UI]);
   for (const part of parts)
     expect(
       within(screen.getByRole('region', { name: part })).getAllByRole('article')

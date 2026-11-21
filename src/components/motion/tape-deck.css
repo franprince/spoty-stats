@@ -1,446 +1,449 @@
-/* A cassette deck in the object colours (the same in both themes): a header
+@layer kit {
+  /* A cassette deck in the object colours (the same in both themes): a header
    (the page's name plate opposite a tape counter), a cassette in its door,
    and a controls row (a level meter, then the page's controls). The deck and
    the cassette are size containers, so the cassette's insides scale with it,
    in cqw, from about 160px to 470px. As a container the deck has no width of
    its own content, so it fills its host's, from 180px. */
-.kit-deck {
-  /* The dark door round the cassette, drawn as a spread shadow. */
-  --deck-door: clamp(6px, 3cqw, 14px);
-  /* One reel turn while playing; a page sets its own with `turn`. */
-  --deck-turn: 2400ms;
-  container-type: inline-size;
-  display: grid;
-  gap: 12px;
-  width: 100%;
-  min-width: 180px;
-  padding: clamp(10px, 4%, 18px);
-  border-radius: var(--poster-radius-card);
-  background:
-    repeating-linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--object-metal) 3%, transparent) 0 1px,
-      transparent 1px 3px
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--object-shell) 90%, var(--object-metal)),
-      var(--object-shell) 34%,
-      color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl))
-    );
-  /* The page's plate and controls sit on the dark shell in both themes. */
-  color: var(--object-flap-ink);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--object-metal) 14%, transparent),
-    0 24px 48px -24px var(--object-shadow);
-}
+  .kit-deck {
+    /* The dark door round the cassette, drawn as a spread shadow. */
+    --deck-door: clamp(6px, 3cqw, 14px);
+    /* One reel turn while playing; a page sets its own with `turn`. */
+    --deck-turn: 2400ms;
+    container-type: inline-size;
+    display: grid;
+    gap: var(--space-12);
+    width: 100%;
+    min-width: 180px;
+    padding: clamp(10px, 4%, 18px);
+    border-radius: var(--radius-card);
+    background:
+      repeating-linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--object-metal) 3%, transparent) 0 1px,
+        transparent 1px 3px
+      ),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--object-shell) 90%, var(--object-metal)),
+        var(--object-shell) 34%,
+        color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl))
+      );
+    /* The page's plate and controls sit on the dark shell in both themes. */
+    color: var(--object-flap-ink);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--object-metal) 14%, transparent),
+      0 24px 48px -24px var(--object-shadow);
+  }
 
-/* The header: the plate at the start, the counter at the end, even alone. */
-.kit-deck-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.kit-deck-plate {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
+  /* The header: the plate at the start, the counter at the end, even alone. */
+  .kit-deck-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+  .kit-deck-plate {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
 
-/* The controls row: the meter, then the page's controls, wrapping under it
+  /* The controls row: the meter, then the page's controls, wrapping under it
    when the deck is narrow. */
-.kit-deck-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  min-width: 0;
-}
+  .kit-deck-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12) var(--space-16);
+    min-width: 0;
+  }
 
-/* The tape counter: drum digits in a dark window, shaded top and bottom. */
-.kit-deck-counter {
-  position: relative;
-  margin-left: auto;
-  padding: 0.12em 0.22em;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--object-flap);
-  color: var(--object-flap-ink);
-  font-family: var(--font-display);
-  font-size: clamp(20px, 9cqw, 42px);
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 1;
-  box-shadow:
-    inset 0 2px 5px var(--object-shadow),
-    0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
-}
-.kit-deck-counter::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    var(--object-shadow),
-    transparent 32% 68%,
-    var(--object-shadow)
-  );
-  pointer-events: none;
-}
-
-/* The level meter: an amber face with a scale and a needle, and no text. */
-.kit-deck-meter {
-  position: relative;
-  flex: 0 0 auto;
-  width: clamp(96px, 32cqw, 176px);
-  aspect-ratio: 200 / 112;
-  overflow: hidden;
-  border-radius: 6px;
-  background: radial-gradient(
-    120% 95% at 50% 100%,
-    color-mix(in srgb, var(--object-meter) 45%, var(--object-paper)),
-    var(--object-meter) 52%,
-    color-mix(in srgb, var(--object-meter) 78%, var(--object-meter-ink))
-  );
-  box-shadow:
-    inset 0 0 0 2px var(--object-vinyl),
-    inset 0 10px 16px color-mix(in srgb, var(--object-shadow) 50%, transparent);
-}
-/* The scale: ticks along an arc from −50° to 50°, heavier past 30°. */
-.kit-deck-meter::before {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: 110%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background:
-    conic-gradient(
-      from 30deg,
-      var(--object-meter-ink) 0 20deg,
-      transparent 20deg 340deg,
-      transparent 340deg
-    ),
-    repeating-conic-gradient(
-      from -50.6deg,
-      var(--object-meter-ink) 0 1.2deg,
-      transparent 1.2deg 10deg
+  /* The tape counter: drum digits in a dark window, shaded top and bottom. */
+  .kit-deck-counter {
+    position: relative;
+    margin-left: auto;
+    padding: 0.12em 0.22em;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--object-flap);
+    color: var(--object-flap-ink);
+    font-family: var(--font-display);
+    font-size: clamp(20px, 9cqw, 42px);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    box-shadow:
+      inset 0 2px 5px var(--object-shadow),
+      0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
+  }
+  .kit-deck-counter::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      var(--object-shadow),
+      transparent 32% 68%,
+      var(--object-shadow)
     );
-  mask:
-    radial-gradient(
-      closest-side,
-      transparent 78%,
-      black 78% 86%,
-      transparent 86%
-    ),
-    conic-gradient(from -51deg, black 0 102deg, transparent 102deg);
-  mask-composite: intersect;
-  translate: -50% -50%;
-}
-/* The needle's pivot. */
-.kit-deck-meter::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 12%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--object-meter-ink);
-  translate: -50% 50%;
-}
-.kit-deck-needle {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  height: 82%;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--object-meter-ink);
-  transform-origin: 50% 100%;
-  rotate: calc(-50deg + var(--deck-level) * 100deg);
-  transition: rotate var(--motion-base) var(--ease-spring);
-}
+    pointer-events: none;
+  }
 
-/* The cassette, in a dark door, with screws in its corners and a foot. */
-.kit-deck-cassette {
-  container-type: inline-size;
-  position: relative;
-  display: block;
-  width: 100%;
-  max-width: 470px;
-  aspect-ratio: 100 / 64;
-  margin: var(--deck-door) auto;
-  border-radius: 6px;
-  background: linear-gradient(
-    168deg,
-    color-mix(in srgb, var(--object-shell) 82%, var(--object-metal)),
-    var(--object-shell) 58%,
-    color-mix(in srgb, var(--object-shell) 80%, var(--object-vinyl))
-  );
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--object-metal) 14%, transparent),
-    0 0 0 var(--deck-door) var(--object-vinyl),
-    0 calc(var(--deck-door) + 6px) 18px var(--object-shadow);
-}
-.kit-deck-cassette::before {
-  --screw: color-mix(in srgb, var(--object-metal) 55%, var(--object-shell));
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(
-      circle at 3% 4.7%,
-      var(--screw) 0 1.4cqw,
-      transparent 1.6cqw
-    ),
-    radial-gradient(
-      circle at 97% 4.7%,
-      var(--screw) 0 1.4cqw,
-      transparent 1.6cqw
-    ),
-    radial-gradient(
-      circle at 3% 95.3%,
-      var(--screw) 0 1.4cqw,
-      transparent 1.6cqw
-    ),
-    radial-gradient(
-      circle at 97% 95.3%,
-      var(--screw) 0 1.4cqw,
-      transparent 1.6cqw
+  /* The level meter: an amber face with a scale and a needle, and no text. */
+  .kit-deck-meter {
+    position: relative;
+    flex: 0 0 auto;
+    width: clamp(96px, 32cqw, 176px);
+    aspect-ratio: 200 / 112;
+    overflow: hidden;
+    border-radius: 6px;
+    background: radial-gradient(
+      120% 95% at 50% 100%,
+      color-mix(in srgb, var(--object-meter) 45%, var(--object-paper)),
+      var(--object-meter) 52%,
+      color-mix(in srgb, var(--object-meter) 78%, var(--object-meter-ink))
     );
-  pointer-events: none;
-}
-.kit-deck-cassette::after {
-  content: '';
-  position: absolute;
-  right: 20cqw;
-  bottom: 0;
-  left: 20cqw;
-  height: 7cqw;
-  background:
-    radial-gradient(
-      circle at 30% 55%,
-      var(--object-vinyl) 0 1.3cqw,
-      transparent 1.5cqw
-    ),
-    radial-gradient(
-      circle at 70% 55%,
-      var(--object-vinyl) 0 1.3cqw,
-      transparent 1.5cqw
-    ),
-    color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl));
-  clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);
-}
+    box-shadow:
+      inset 0 0 0 2px var(--object-vinyl),
+      inset 0 10px 16px
+        color-mix(in srgb, var(--object-shadow) 50%, transparent);
+  }
+  /* The scale: ticks along an arc from −50° to 50°, heavier past 30°. */
+  .kit-deck-meter::before {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    width: 110%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      conic-gradient(
+        from 30deg,
+        var(--object-meter-ink) 0 20deg,
+        transparent 20deg 340deg,
+        transparent 340deg
+      ),
+      repeating-conic-gradient(
+        from -50.6deg,
+        var(--object-meter-ink) 0 1.2deg,
+        transparent 1.2deg 10deg
+      );
+    mask:
+      radial-gradient(
+        closest-side,
+        transparent 78%,
+        black 78% 86%,
+        transparent 86%
+      ),
+      conic-gradient(from -51deg, black 0 102deg, transparent 102deg);
+    mask-composite: intersect;
+    translate: -50% -50%;
+  }
+  /* The needle's pivot. */
+  .kit-deck-meter::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 12%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--object-meter-ink);
+    translate: -50% 50%;
+  }
+  .kit-deck-needle {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    height: 82%;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--object-meter-ink);
+    transform-origin: 50% 100%;
+    rotate: calc(-50deg + var(--deck-level) * 100deg);
+    transition: rotate var(--motion-base) var(--ease-spring);
+  }
 
-/* The paper label: a stripe, a picture and the tape's name. */
-.kit-deck-label {
-  position: absolute;
-  top: 4cqw;
-  right: 5cqw;
-  left: 5cqw;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: 3cqw minmax(0, 1fr);
-  column-gap: 3cqw;
-  height: 29cqw;
-  padding: 0 3cqw 2.2cqw;
-  overflow: hidden;
-  border-radius: 1.4cqw;
-  background: var(--object-paper);
-  color: var(--object-paper-ink);
-  /* Rules on the paper (a stripe with no colour, a blank tape's dashes): the
+  /* The cassette, in a dark door, with screws in its corners and a foot. */
+  .kit-deck-cassette {
+    container-type: inline-size;
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: 470px;
+    aspect-ratio: 100 / 64;
+    margin: var(--deck-door) auto;
+    border-radius: 6px;
+    background: linear-gradient(
+      168deg,
+      color-mix(in srgb, var(--object-shell) 82%, var(--object-metal)),
+      var(--object-shell) 58%,
+      color-mix(in srgb, var(--object-shell) 80%, var(--object-vinyl))
+    );
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--object-metal) 14%, transparent),
+      0 0 0 var(--deck-door) var(--object-vinyl),
+      0 calc(var(--deck-door) + 6px) 18px var(--object-shadow);
+  }
+  .kit-deck-cassette::before {
+    --screw: color-mix(in srgb, var(--object-metal) 55%, var(--object-shell));
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(
+        circle at 3% 4.7%,
+        var(--screw) 0 1.4cqw,
+        transparent 1.6cqw
+      ),
+      radial-gradient(
+        circle at 97% 4.7%,
+        var(--screw) 0 1.4cqw,
+        transparent 1.6cqw
+      ),
+      radial-gradient(
+        circle at 3% 95.3%,
+        var(--screw) 0 1.4cqw,
+        transparent 1.6cqw
+      ),
+      radial-gradient(
+        circle at 97% 95.3%,
+        var(--screw) 0 1.4cqw,
+        transparent 1.6cqw
+      );
+    pointer-events: none;
+  }
+  .kit-deck-cassette::after {
+    content: '';
+    position: absolute;
+    right: 20cqw;
+    bottom: 0;
+    left: 20cqw;
+    height: 7cqw;
+    background:
+      radial-gradient(
+        circle at 30% 55%,
+        var(--object-vinyl) 0 1.3cqw,
+        transparent 1.5cqw
+      ),
+      radial-gradient(
+        circle at 70% 55%,
+        var(--object-vinyl) 0 1.3cqw,
+        transparent 1.5cqw
+      ),
+      color-mix(in srgb, var(--object-shell) 70%, var(--object-vinyl));
+    clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);
+  }
+
+  /* The paper label: a stripe, a picture and the tape's name. */
+  .kit-deck-label {
+    position: absolute;
+    top: 4cqw;
+    right: 5cqw;
+    left: 5cqw;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 3cqw minmax(0, 1fr);
+    column-gap: 3cqw;
+    height: 29cqw;
+    padding: 0 3cqw 2.2cqw;
+    overflow: hidden;
+    border-radius: 1.4cqw;
+    background: var(--object-paper);
+    color: var(--object-paper-ink);
+    /* Rules on the paper (a stripe with no colour, a blank tape's dashes): the
      label's own ink, as the paper is the same in both themes. */
-  --deck-rule: color-mix(
-    in srgb,
-    var(--object-paper-ink) 50%,
-    var(--object-paper)
-  );
-}
-.kit-deck-stripe {
-  grid-column: 1 / -1;
-  margin: 0 -3cqw;
-  background: var(--deck-color, var(--deck-rule));
-}
-.kit-deck-photo {
-  display: block;
-  align-self: end;
-  width: 21cqw;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 1cqw;
-  background: color-mix(
-    in srgb,
-    var(--object-paper-ink) 10%,
-    var(--object-paper)
-  );
-}
-.kit-deck-photo > * {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.kit-deck-text {
-  display: grid;
-  align-content: end;
-  gap: 0.6cqw;
-  min-width: 0;
-}
-.kit-deck-title {
-  overflow: hidden;
-  font-family: var(--font-display);
-  font-size: clamp(20px, 10cqw, 44px);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.035em;
-  line-height: 0.95;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.kit-deck-subtitle {
-  display: -webkit-box;
-  overflow: hidden;
-  color: color-mix(in srgb, var(--object-paper-ink) 72%, var(--object-paper));
-  font-size: clamp(13px, 3.6cqw, 17px);
-  font-weight: 650;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-/* A blank tape keeps its slots: a dashed stripe and an empty, dashed box. */
-.kit-deck[data-blank] .kit-deck-stripe {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--deck-rule) 0 6px,
-    transparent 6px 12px
-  );
-}
-.kit-deck[data-blank] .kit-deck-photo {
-  border: 1.5px dashed var(--deck-rule);
-  background: transparent;
-}
-
-/* The window: two packs of tape on their hubs. A pack's area is the tape on
-   it, so its diameter runs from the hub's (9.2cqw) to full (19.2cqw) as the
-   square root of its share. */
-.kit-deck-window {
-  position: absolute;
-  top: 36cqw;
-  right: 14cqw;
-  left: 14cqw;
-  height: 19.6cqw;
-  overflow: hidden;
-  border-radius: 3cqw;
-  background: var(--object-vinyl);
-  box-shadow:
-    inset 0 0 0 0.5cqw color-mix(in srgb, var(--object-metal) 8%, transparent),
-    inset 0 2px 8px var(--object-shadow);
-}
-.kit-deck-reel {
-  position: absolute;
-  top: 50%;
-  left: 16cqw;
-  --pack: var(--deck-left);
-}
-.kit-deck-reel.is-right {
-  left: 56cqw;
-  --pack: var(--deck-right);
-}
-.kit-deck-pack,
-.kit-deck-hub {
-  position: absolute;
-  top: 0;
-  left: 0;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  translate: -50% -50%;
-}
-.kit-deck-pack {
-  width: calc(2cqw * sqrt(21.16 + var(--pack) * 71));
-  background: repeating-radial-gradient(
-    circle,
-    var(--object-tape-groove) 0 0.7px,
-    var(--object-tape) 0.7px 1.8px
-  );
-  box-shadow: 0 0 0 0.3cqw var(--object-shadow);
-  transition: width var(--motion-base) linear;
-}
-/* A hub: a white ring with six spokes round the spindle hole. */
-.kit-deck-hub {
-  width: 9cqw;
-  background:
-    radial-gradient(
-      circle closest-side,
-      var(--object-vinyl) 0 32%,
-      transparent 33% 60%,
-      var(--object-paper) 61%
-    ),
-    repeating-conic-gradient(
-      var(--object-paper) 0 14deg,
-      var(--object-vinyl) 14deg 60deg
+    --deck-rule: color-mix(
+      in srgb,
+      var(--object-paper-ink) 50%,
+      var(--object-paper)
     );
-}
-/* A phone-sized cassette gives its label more room, so a name can take two
-   lines; the window crops the fullest pack a little, as a real one does. */
-@container (max-width: 360px) {
-  .kit-deck-label {
-    height: 34cqw;
   }
-  .kit-deck-window {
-    top: 40cqw;
-    height: 16.5cqw;
+  .kit-deck-stripe {
+    grid-column: 1 / -1;
+    margin: 0 -3cqw;
+    background: var(--deck-color, var(--deck-rule));
   }
-}
-/* Smaller still, the 13px floor needs more of the cassette: the label takes
-   it, and the window is a slot. */
-@container (max-width: 240px) {
-  .kit-deck-label {
-    height: 38cqw;
+  .kit-deck-photo {
+    display: block;
+    align-self: end;
+    width: 21cqw;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 1cqw;
+    background: color-mix(
+      in srgb,
+      var(--object-paper-ink) 10%,
+      var(--object-paper)
+    );
+  }
+  .kit-deck-photo > * {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .kit-deck-text {
+    display: grid;
+    align-content: end;
+    gap: 0.6cqw;
+    min-width: 0;
+  }
+  .kit-deck-title {
+    overflow: hidden;
+    font-family: var(--font-display);
+    font-size: clamp(20px, 10cqw, 44px);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.035em;
+    line-height: 0.95;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .kit-deck-subtitle {
-    line-height: 1.15;
+    display: -webkit-box;
+    overflow: hidden;
+    color: color-mix(in srgb, var(--object-paper-ink) 72%, var(--object-paper));
+    font-size: clamp(13px, 3.6cqw, 17px);
+    font-weight: 650;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
+  /* A blank tape keeps its slots: a dashed stripe and an empty, dashed box. */
+  .kit-deck[data-blank] .kit-deck-stripe {
+    background: repeating-linear-gradient(
+      90deg,
+      var(--deck-rule) 0 6px,
+      transparent 6px 12px
+    );
+  }
+  .kit-deck[data-blank] .kit-deck-photo {
+    border: 1.5px dashed var(--deck-rule);
+    background: transparent;
+  }
+
+  /* The window: two packs of tape on their hubs. A pack's area is the tape on
+   it, so its diameter runs from the hub's (9.2cqw) to full (19.2cqw) as the
+   square root of its share. */
   .kit-deck-window {
-    top: 44cqw;
-    height: 13cqw;
+    position: absolute;
+    top: 36cqw;
+    right: 14cqw;
+    left: 14cqw;
+    height: 19.6cqw;
+    overflow: hidden;
+    border-radius: 3cqw;
+    background: var(--object-vinyl);
+    box-shadow:
+      inset 0 0 0 0.5cqw color-mix(in srgb, var(--object-metal) 8%, transparent),
+      inset 0 2px 8px var(--object-shadow);
   }
-}
-
-.kit-deck[data-reels='play'] .kit-deck-hub {
-  animation: kit-deck-turn var(--deck-turn) linear infinite;
-  animation-play-state: var(--kit-loop, running);
-}
-.kit-deck[data-reels='wind'] .kit-deck-hub,
-.kit-deck[data-reels='rewind'] .kit-deck-hub {
-  animation: kit-deck-turn 480ms linear infinite;
-  animation-play-state: var(--kit-loop, running);
-}
-.kit-deck[data-reels='rewind'] .kit-deck-hub {
-  animation-direction: reverse;
-}
-
-@keyframes kit-deck-turn {
-  to {
-    rotate: 1turn;
+  .kit-deck-reel {
+    position: absolute;
+    top: 50%;
+    left: 16cqw;
+    --pack: var(--deck-left);
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .kit-deck[data-reels] .kit-deck-hub {
-    animation: none;
+  .kit-deck-reel.is-right {
+    left: 56cqw;
+    --pack: var(--deck-right);
   }
   .kit-deck-pack,
-  .kit-deck-needle {
+  .kit-deck-hub {
+    position: absolute;
+    top: 0;
+    left: 0;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    translate: -50% -50%;
+  }
+  .kit-deck-pack {
+    width: calc(2cqw * sqrt(21.16 + var(--pack) * 71));
+    background: repeating-radial-gradient(
+      circle,
+      var(--object-tape-groove) 0 0.7px,
+      var(--object-tape) 0.7px 1.8px
+    );
+    box-shadow: 0 0 0 0.3cqw var(--object-shadow);
+    transition: width var(--motion-base) linear;
+  }
+  /* A hub: a white ring with six spokes round the spindle hole. */
+  .kit-deck-hub {
+    width: 9cqw;
+    background:
+      radial-gradient(
+        circle closest-side,
+        var(--object-vinyl) 0 32%,
+        transparent 33% 60%,
+        var(--object-paper) 61%
+      ),
+      repeating-conic-gradient(
+        var(--object-paper) 0 14deg,
+        var(--object-vinyl) 14deg 60deg
+      );
+  }
+  /* A phone-sized cassette gives its label more room, so a name can take two
+   lines; the window crops the fullest pack a little, as a real one does. */
+  @container (max-width: 360px) {
+    .kit-deck-label {
+      height: 34cqw;
+    }
+    .kit-deck-window {
+      top: 40cqw;
+      height: 16.5cqw;
+    }
+  }
+  /* Smaller still, the 13px floor needs more of the cassette: the label takes
+   it, and the window is a slot. */
+  @container (max-width: 240px) {
+    .kit-deck-label {
+      height: 38cqw;
+    }
+    .kit-deck-subtitle {
+      line-height: 1.15;
+    }
+    .kit-deck-window {
+      top: 44cqw;
+      height: 13cqw;
+    }
+  }
+
+  .kit-deck[data-reels='play'] .kit-deck-hub {
+    animation: kit-deck-turn var(--deck-turn) linear infinite;
+    animation-play-state: var(--kit-loop, running);
+  }
+  .kit-deck[data-reels='wind'] .kit-deck-hub,
+  .kit-deck[data-reels='rewind'] .kit-deck-hub {
+    animation: kit-deck-turn 480ms linear infinite;
+    animation-play-state: var(--kit-loop, running);
+  }
+  .kit-deck[data-reels='rewind'] .kit-deck-hub {
+    animation-direction: reverse;
+  }
+
+  @keyframes kit-deck-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kit-deck[data-reels] .kit-deck-hub {
+      animation: none;
+    }
+    .kit-deck-pack,
+    .kit-deck-needle {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .kit-deck[data-reels] .kit-deck-hub {
+    animation: none;
+  }
+  :root[data-reduce-motion] .kit-deck-pack,
+  :root[data-reduce-motion] .kit-deck-needle {
     transition: none;
   }
-}
-:root[data-reduce-motion] .kit-deck[data-reels] .kit-deck-hub {
-  animation: none;
-}
-:root[data-reduce-motion] .kit-deck-pack,
-:root[data-reduce-motion] .kit-deck-needle {
-  transition: none;
 }

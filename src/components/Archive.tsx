@@ -9,6 +9,7 @@ import { SpotifyConnection } from './archive/SpotifyConnection';
 import { CatalogSummary } from './archive/CatalogSummary';
 import { ImportHistory } from './archive/ImportHistory';
 import { ScheduledBackups } from './archive/ScheduledBackups';
+import './archive/archive.css';
 
 export function Archive({
   section,

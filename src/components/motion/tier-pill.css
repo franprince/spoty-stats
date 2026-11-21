@@ -1,23 +1,25 @@
-/* A tier's pill: the number on the tier's colour, set on the pill itself
+@layer kit {
+  /* A tier's pill: the number on the tier's colour, set on the pill itself
    from data-tier, so it never takes a tier from around it. Without a tier it
    wears the surface. Its size is the kit's; where it sits (overlaps,
    cut-outs) is the page's to say. */
-.kit-pill {
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--pill-tier);
-  color: var(--tier-ink);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.kit-pill:not([data-tier]) {
-  background: var(--surface-soft);
-  color: var(--text);
-}
-.kit-pill[data-size='large'] {
-  padding: 3px 10px;
-  font-size: 15px;
+  .kit-pill {
+    padding: 2px var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--pill-tier);
+    color: var(--tier-ink);
+    font-size: var(--fs-meta);
+    font-weight: 700;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .kit-pill:not([data-tier]) {
+    background: var(--surface-soft);
+    color: var(--text);
+  }
+  .kit-pill[data-size='large'] {
+    padding: 3px 10px;
+    font-size: 15px;
+  }
 }

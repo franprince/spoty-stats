@@ -1,0 +1,172 @@
+@layer sections {
+  /* Controls that correct the catalogue, in Library and in the details dialog. */
+  .metadata-controls {
+    margin-bottom: var(--space-24);
+    padding: 0 0 var(--space-24);
+    border-bottom: 1px solid var(--line);
+  }
+  .metadata-controls details {
+    margin-top: var(--space-20);
+  }
+  .metadata-controls > details > label {
+    margin: var(--space-16) 0;
+  }
+  .metadata-controls .actions {
+    flex-wrap: wrap;
+    margin: var(--space-12) 0;
+  }
+
+  /* Versions of one song, grouped. */
+  .group-search {
+    display: grid;
+    gap: var(--space-8);
+    max-width: 540px;
+    margin: var(--space-20) 0;
+  }
+  .metadata-controls .group-search {
+    margin: var(--space-16) 0;
+  }
+  .group-cards {
+    display: grid;
+    gap: var(--space-16);
+    margin: var(--space-20) 0;
+  }
+  .group-card {
+    min-width: 0;
+    padding: var(--space-20);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: none;
+  }
+  .group-card-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+  .group-card-heading > label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    cursor: pointer;
+  }
+  .group-card-heading > label > input {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+  }
+  .group-card-heading h3 {
+    margin: 0;
+  }
+  .group-members {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: var(--space-16);
+    padding: 0;
+    list-style: none;
+  }
+  .group-members li {
+    display: flex;
+    gap: var(--space-12);
+    min-width: 0;
+  }
+  .group-members li > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .group-members p {
+    margin: var(--space-4) 0;
+  }
+  .group-members code {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .group-members li > div > button {
+    margin-top: var(--space-8);
+  }
+  @media (max-width: 480px) {
+    .metadata-controls .actions > button {
+      width: 100%;
+    }
+  }
+
+  /* The details dialog: a song's player, an album's editions, an artist's profile. */
+  .spotify-embed {
+    display: block;
+    margin: var(--space-16) 0;
+    border: 0;
+    border-radius: var(--radius-card);
+  }
+  .edition-list {
+    padding: 0;
+    list-style: none;
+  }
+  .edition-list li {
+    display: flex;
+    gap: var(--space-12);
+    padding: var(--space-16) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .edition-list li > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .edition-list p {
+    margin: var(--space-8) 0;
+  }
+  .edition-list li > div > button {
+    display: block;
+    margin-top: var(--space-12);
+  }
+  .artist-options {
+    margin-block: var(--space-24);
+  }
+  .artist-options details {
+    margin-block: var(--space-16);
+  }
+  .artist-options details > label,
+  .artist-options form > label {
+    display: grid;
+    gap: var(--space-6);
+    margin-block: var(--space-16);
+  }
+  .artist-candidates,
+  .artist-members {
+    padding: 0;
+    list-style: none;
+  }
+  .artist-candidates li,
+  .artist-members li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    padding-block: var(--space-12);
+  }
+  .artist-candidates li > div,
+  .artist-members li > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .artist-candidates code {
+    display: block;
+    font-size: var(--fs-meta);
+    overflow-wrap: anywhere;
+  }
+  .artist-search-results {
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  @media (max-width: 750px) {
+    .artist-candidates li {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr);
+    }
+    .artist-candidates li > button {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+}

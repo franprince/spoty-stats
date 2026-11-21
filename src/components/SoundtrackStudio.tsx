@@ -8,6 +8,7 @@ import type {
   SoundtrackPreview,
 } from '../shared/soundtrack';
 import { soundtrackModeLabels } from '../shared/soundtrack';
+import './favorites/soundtrack.css';
 
 const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
 export function SoundtrackStudio({

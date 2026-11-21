@@ -5,6 +5,7 @@ import { Milestones } from './Milestones';
 import { OnThisDay } from './OnThisDay';
 import '../query-feedback.css';
 import './moments.css';
+import { Button } from '../ui';
 
 const sections = navigation.find((n) => n.id === 'moments')!.sections;
 
@@ -21,17 +22,14 @@ class SectionBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return (
       <section className="panel moments-panel" aria-label={this.props.name}>
-        <div className="query-error error" role="alert">
+        <div className="query-error ui-notice is-error" role="alert">
           <div>
             <strong>{this.props.name} couldn’t be shown.</strong>
             <span>The rest of the page is unaffected.</span>
           </div>
-          <button
-            type="button"
-            onClick={() => this.setState({ failed: false })}
-          >
+          <Button onClick={() => this.setState({ failed: false })}>
             Try again
-          </button>
+          </Button>
         </div>
       </section>
     );

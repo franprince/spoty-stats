@@ -7,6 +7,7 @@ import {
   type RecordedSpan,
 } from './period-years';
 import './filters.css';
+import { Chip, Field, Input, Select } from '../ui';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
 const choices: [Filters['range'], string][] = [
@@ -40,24 +41,22 @@ export function PeriodPicker({
     filters.range === value && (value !== 'custom' || year === null);
   return (
     <div className="period-picker" role="group" aria-label="Period">
-      <div className="segmented period-chips">
+      <div className="ui-chips is-segmented period-chips">
         {choices.map(([value, label]) => (
-          <button
+          <Chip
             key={value}
-            type="button"
-            aria-pressed={pressed(value)}
-            className={pressed(value) ? 'selected' : ''}
+            selected={pressed(value)}
             onClick={() => {
               setEditingDates(value === 'custom');
               update('range', value);
             }}
           >
             {label}
-          </button>
+          </Chip>
         ))}
       </div>
-      <select
-        className={`period-year${year === null ? '' : ' selected'}`}
+      <Select
+        className={`period-year is-compact${year === null ? '' : ' is-chosen'}`}
         aria-label="Calendar year"
         aria-describedby={note ? noteId : undefined}
         value={year ?? ''}
@@ -78,25 +77,23 @@ export function PeriodPicker({
             {choice.label}
           </option>
         ))}
-      </select>
+      </Select>
       {filters.range === 'custom' && year === null && (
         <div className="period-dates">
-          <label>
-            From
-            <input
+          <Field label="From">
+            <Input
               type="date"
               value={filters.from}
               onChange={(e) => update('from', e.target.value)}
             />
-          </label>
-          <label>
-            Through
-            <input
+          </Field>
+          <Field label="Through">
+            <Input
               type="date"
               value={filters.to}
               onChange={(e) => update('to', e.target.value)}
             />
-          </label>
+          </Field>
         </div>
       )}
       {note && (

@@ -406,10 +406,17 @@ it('retains a preview after capacity or discard errors, and clears it only after
 });
 
 it('draws the new-observations tick box at its own size, beside its label', () => {
-  // The app's global sheets, in the order main.tsx loads them.
+  // The app's global sheets, in layer order. jsdom does not apply rules inside
+  // a cascade layer, so each is read without its wrapper: the element
+  // defaults first, then the shell, gives the same winners.
   const sheet = document.createElement('style');
-  sheet.textContent = ['index', 'music-stats', 'shell', 'poster-ui']
-    .map((name) => readFileSync(`src/${name}.css`, 'utf8'))
+  sheet.textContent = ['styles/base', 'shell']
+    .map((name) =>
+      readFileSync(`src/${name}.css`, 'utf8')
+        .replace(/@font-face \{[^}]*\}/, '')
+        .replace(/@layer [a-z]+ \{/, '')
+        .replace(/\}\s*$/, ''),
+    )
     .join('\n');
   document.head.append(sheet);
   try {
@@ -424,7 +431,8 @@ it('draws the new-observations tick box at its own size, beside its label', () =
     });
     const drawn = getComputedStyle(box);
     // A text field's chrome is in force here; the tick box takes none of it.
-    const minimum = /^[1-9]\d*px$/;
+    // jsdom reports a token as written; a browser resolves it to pixels.
+    const minimum = /^(var\(--control-[sml]\)|[1-9]\d*px)$/;
     expect(field.minHeight).toMatch(minimum);
     expect(drawn.minHeight).not.toMatch(minimum);
     expect(drawn.paddingTop).toBe('0px');

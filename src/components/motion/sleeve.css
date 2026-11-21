@@ -1,4 +1,5 @@
-/* A record sleeve: the art in a square case, --sleeve-size on a side, and,
+@layer kit {
+  /* A record sleeve: the art in a square case, --sleeve-size on a side, and,
    when asked, a record behind it that stays in, peeks out or slides half
    out. With a record the sleeve is 3 wide by 2 high, the case keeping
    two-thirds of its width, so the case is the same size either way and the
@@ -6,98 +7,99 @@
    and out. Under a playing moment (or on enter) each sleeve flips up into
    place after the one before; the stagger stops at 800ms, so a full crate
    still ends within MOMENT_MS. */
-.kit-sleeve {
-  position: relative;
-  display: block;
-  width: var(--sleeve-size);
-  aspect-ratio: 1;
-  /* The case's z-index stays inside the sleeve. */
-  isolation: isolate;
-  transform-origin: 50% 100%;
-}
-.kit-sleeve[data-record] {
-  width: calc(var(--sleeve-size) * 1.5);
-  aspect-ratio: 3 / 2;
-}
-.kit-sleeve-art {
-  position: relative;
-  z-index: 1;
-  display: block;
-  width: 100%;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: var(--radius-art);
-  background: var(--surface-soft);
-  box-shadow:
-    0 18px 36px -14px var(--object-shadow),
-    0 2px 6px -2px var(--object-shadow);
-}
-.kit-sleeve[data-record] .kit-sleeve-art {
-  width: calc(100% * 2 / 3);
-}
-.kit-sleeve-art > * {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-/* Light across the cover, as on card stock. */
-.kit-sleeve-art::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    125deg,
-    color-mix(in srgb, var(--object-metal) 16%, transparent),
-    transparent 38% 70%,
-    color-mix(in srgb, var(--object-shadow) 30%, transparent)
-  );
-  pointer-events: none;
-}
-/* The record: 92% of the case's side, centred behind the case, where it
+  .kit-sleeve {
+    position: relative;
+    display: block;
+    width: var(--sleeve-size);
+    aspect-ratio: 1;
+    /* The case's z-index stays inside the sleeve. */
+    isolation: isolate;
+    transform-origin: 50% 100%;
+  }
+  .kit-sleeve[data-record] {
+    width: calc(var(--sleeve-size) * 1.5);
+    aspect-ratio: 3 / 2;
+  }
+  .kit-sleeve-art {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--radius-art);
+    background: var(--surface-soft);
+    box-shadow:
+      0 18px 36px -14px var(--object-shadow),
+      0 2px 6px -2px var(--object-shadow);
+  }
+  .kit-sleeve[data-record] .kit-sleeve-art {
+    width: calc(100% * 2 / 3);
+  }
+  .kit-sleeve-art > * {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  /* Light across the cover, as on card stock. */
+  .kit-sleeve-art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      125deg,
+      color-mix(in srgb, var(--object-metal) 16%, transparent),
+      transparent 38% 70%,
+      color-mix(in srgb, var(--object-shadow) 30%, transparent)
+    );
+    pointer-events: none;
+  }
+  /* The record: 92% of the case's side, centred behind the case, where it
    stays while in. Its slides are shares of its own width, so 24% and 54%
    make 22% and 50% of the side; out, its edge ends about 97% across the
    sleeve. */
-.kit-sleeve-record {
-  position: absolute;
-  top: 4%;
-  left: calc(100% * 2 / 75);
-  width: calc(100% * 46 / 75);
-  border-radius: 50%;
-  box-shadow: 0 10px 24px -10px var(--object-shadow);
-  translate: 0 0;
-  transition: translate var(--motion-base) var(--ease-out);
-}
-.kit-sleeve[data-record='peek'] .kit-sleeve-record {
-  translate: 24% 0;
-}
-.kit-sleeve[data-record='out'] .kit-sleeve-record {
-  translate: 54% 0;
-}
-
-[data-moment='play'] .kit-sleeve,
-.kit-sleeve[data-enter] {
-  animation: kit-sleeve-flip calc(2 * var(--motion-base)) var(--ease-spring)
-    both;
-  animation-delay: min(var(--i) * 70ms, 800ms);
-}
-
-@keyframes kit-sleeve-flip {
-  from {
-    opacity: 0;
-    transform: perspective(800px) rotateX(-75deg);
+  .kit-sleeve-record {
+    position: absolute;
+    top: 4%;
+    left: calc(100% * 2 / 75);
+    width: calc(100% * 46 / 75);
+    border-radius: 50%;
+    box-shadow: 0 10px 24px -10px var(--object-shadow);
+    translate: 0 0;
+    transition: translate var(--motion-base) var(--ease-out);
   }
-}
-@media (prefers-reduced-motion: reduce) {
+  .kit-sleeve[data-record='peek'] .kit-sleeve-record {
+    translate: 24% 0;
+  }
+  .kit-sleeve[data-record='out'] .kit-sleeve-record {
+    translate: 54% 0;
+  }
+
+  [data-moment='play'] .kit-sleeve,
   .kit-sleeve[data-enter] {
+    animation: kit-sleeve-flip calc(2 * var(--motion-base)) var(--ease-spring)
+      both;
+    animation-delay: min(var(--i) * 70ms, 800ms);
+  }
+
+  @keyframes kit-sleeve-flip {
+    from {
+      opacity: 0;
+      transform: perspective(800px) rotateX(-75deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kit-sleeve[data-enter] {
+      animation: none;
+    }
+    .kit-sleeve-record {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .kit-sleeve[data-enter] {
     animation: none;
   }
-  .kit-sleeve-record {
+  :root[data-reduce-motion] .kit-sleeve-record {
     transition: none;
   }
-}
-:root[data-reduce-motion] .kit-sleeve[data-enter] {
-  animation: none;
-}
-:root[data-reduce-motion] .kit-sleeve-record {
-  transition: none;
 }

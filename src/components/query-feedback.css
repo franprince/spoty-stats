@@ -1,125 +1,162 @@
-.query-update {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 12px 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-.query-update-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.query-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.query-error strong,
-.query-error span {
-  display: block;
-}
-.query-error span {
-  margin-top: 4px;
-}
-.query-error button {
-  flex-shrink: 0;
-}
-.analytics-loading {
-  margin: 16px 0;
-}
-.analytics-loading > p {
-  color: var(--muted);
-  font-size: 13px;
-}
-.analytics-skeleton {
-  padding: clamp(16px, 3vw, 28px);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-}
-.skeleton-heading,
-.skeleton-card span,
-.skeleton-plot span {
-  display: block;
-  background: var(--surface-soft);
-  border-radius: 6px;
-}
-.skeleton-heading {
-  width: 38%;
-  height: 20px;
-  margin-bottom: 24px;
-}
-.skeleton-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.skeleton-card {
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.skeleton-card span:first-child {
-  width: 60%;
-  height: 12px;
-  margin-bottom: 16px;
-}
-.skeleton-card span:last-child {
-  width: 80%;
-  height: 28px;
-}
-.skeleton-plot {
-  display: flex;
-  align-items: flex-end;
-  gap: 4%;
-  height: 180px;
-}
-.skeleton-plot span {
-  flex: 1;
-  height: 60%;
-}
-.skeleton-plot span:nth-child(2n) {
-  height: 85%;
-}
-.skeleton-plot span:nth-child(3n) {
-  height: 40%;
-}
-.analytics-loading-dashboard .skeleton-plot,
-.analytics-loading-story .skeleton-plot {
-  height: 260px;
-}
-.analytics-loading-story .skeleton-plot span {
-  border-radius: 14px;
-}
-.analytics-loading-table .skeleton-cards {
-  display: none;
-}
-.analytics-loading-table .skeleton-plot {
-  display: grid;
-  gap: 12px;
-  height: auto;
-}
-.analytics-loading-table .skeleton-plot span {
-  height: 44px;
-}
-.analytics-loading-cards .skeleton-plot {
-  display: none;
-}
-@media (max-width: 600px) {
-  .skeleton-cards {
-    gap: 8px;
+@layer primitives {
+  /* Loading, updating and failed requests: one look for every view. */
+  .query-update {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin: var(--space-12) 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
   }
-  .skeleton-card {
-    padding: 12px 8px;
+  .query-update-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-round);
+    background: var(--accent);
   }
   .query-error {
-    align-items: flex-start;
+    display: flex;
+    margin: var(--space-16) 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-16);
+  }
+  .query-error strong,
+  .query-error span {
+    display: block;
+  }
+  .query-error span {
+    margin-top: var(--space-4);
+  }
+  .query-error > .ui-button {
+    flex: none;
+  }
+  .analytics-loading {
+    margin: var(--space-16) 0;
+  }
+  .analytics-loading > p {
+    margin: 0 0 var(--space-8);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
+  }
+  /* Explore is on screen while the dashboard report is still being calculated.
+   The report's tall placeholder above it then gave way to the one-line archive
+   banner and pulled every tool some 450px up the page. Above Explore the
+   placeholder therefore only keeps the banner's place: same offset, height and
+   gap, with its status line left where it first appeared. Each tool that needs
+   the report shows its own loading state below. */
+  .main > .analytics-loading:has(+ .explore-layout) {
+    display: flex;
     flex-direction: column;
+    box-sizing: border-box;
+    min-height: 48px;
+    margin: 0 0 var(--space-20);
+    padding-top: 2px;
+  }
+  .main > .analytics-loading:has(+ .explore-layout) > p {
+    margin: 0;
+  }
+  .main > .analytics-loading:has(+ .explore-layout) > .analytics-skeleton {
+    display: none;
+  }
+  /* The skeleton stands where a panel will: same surface, same corners. */
+  .analytics-skeleton {
+    padding: var(--space-24);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+  .skeleton-heading,
+  .skeleton-card span,
+  .skeleton-plot span {
+    display: block;
+    border-radius: var(--radius-mark);
+    background: var(--surface-soft);
+  }
+  .skeleton-heading {
+    width: 38%;
+    height: 20px;
+    margin-bottom: var(--space-24);
+  }
+  .skeleton-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin-bottom: var(--space-24);
+  }
+  .skeleton-card {
+    padding: var(--space-16);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+  .skeleton-card span:first-child {
+    width: 60%;
+    height: 12px;
+    margin-bottom: var(--space-16);
+  }
+  .skeleton-card span:last-child {
+    width: 80%;
+    height: 28px;
+  }
+  .skeleton-plot {
+    display: flex;
+    align-items: flex-end;
+    gap: 4%;
+    height: 180px;
+  }
+  .skeleton-plot span {
+    flex: 1;
+    height: 60%;
+  }
+  .skeleton-plot span:nth-child(2n) {
+    height: 85%;
+  }
+  .skeleton-plot span:nth-child(3n) {
+    height: 40%;
+  }
+  .analytics-loading-dashboard .skeleton-plot,
+  .analytics-loading-story .skeleton-plot {
+    height: 260px;
+  }
+  .analytics-loading-story .skeleton-plot span {
+    border-radius: var(--radius-card);
+  }
+  .analytics-loading-table .skeleton-cards {
+    display: none;
+  }
+  .analytics-loading-table .skeleton-plot {
+    display: grid;
+    gap: var(--space-12);
+    height: auto;
+  }
+  .analytics-loading-table .skeleton-plot span {
+    height: 44px;
+  }
+  .analytics-loading-cards .skeleton-plot {
+    display: none;
+  }
+  @media (max-width: 750px) {
+    .main > .analytics-loading:has(+ .explore-layout) {
+      min-height: 72px;
+    }
+    .analytics-skeleton {
+      padding: var(--space-16);
+    }
+    .skeleton-cards {
+      gap: var(--space-8);
+    }
+    .skeleton-card {
+      padding: var(--space-12) var(--space-8);
+    }
+    .query-error {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+  @media (max-width: 480px) {
+    .main > .analytics-loading:has(+ .explore-layout) {
+      min-height: 91px;
+    }
   }
 }

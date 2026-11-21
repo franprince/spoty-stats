@@ -433,7 +433,7 @@ it("TapeDeck draws a blank tape's rules in the label's ink, in both themes", () 
   expect(css).not.toContain('var(--line)');
   const rule = (selector: string) =>
     css.match(
-      new RegExp(`\\n${selector.replace(/[.[\]]/g, '\\$&')} \\{([^}]*)\\}`),
+      new RegExp(`\\n\\s*${selector.replace(/[.[\]]/g, '\\$&')} \\{([^}]*)\\}`),
     )?.[1] ?? '';
   expect(rule('.kit-deck-label')).toMatch(
     /--deck-rule: color-mix\(\s*in srgb,\s*var\(--object-paper-ink\) \d+%,\s*var\(--object-paper\)\s*\);/,

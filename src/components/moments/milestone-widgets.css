@@ -1,286 +1,288 @@
-/* Milestones as objects you could hold: a counter, a calendar page, a clock,
+@layer sections {
+  /* Milestones as objects you could hold: a counter, a calendar page, a clock,
    equalizers for the next goals, an arrivals board for anniversaries. Each is
    a rounded widget tile; the odometer, equalizers and flaps come from the
    motion kit. The motion runs once on arrival, except the dancing bars and
    the live dot, and stops entirely under reduced motion. */
-.milestones {
-  --widget: var(--surface-soft);
-}
-
-/* The selection's totals. */
-.ms-widgets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 12px;
-  margin-top: 4px;
-}
-.ms-widget {
-  display: grid;
-  align-content: space-between;
-  gap: 6px;
-  min-width: 0;
-  min-height: 150px;
-  padding: 18px 20px;
-  border-radius: var(--poster-radius-panel);
-  background: var(--widget);
-  container-type: inline-size;
-}
-.ms-widget-label,
-.ms-widget-note {
-  color: var(--muted);
-  font-size: 13px;
-}
-.ms-widget-count .kit-odo,
-.ms-clock {
-  font-family: var(--font-display);
-  font-size: clamp(30px, 22cqi, 64px);
-  font-weight: 400;
-  letter-spacing: -0.05em;
-  line-height: 1;
-}
-.ms-clock small {
-  margin-left: 4px;
-  color: var(--purple);
-  font-size: 0.45em;
-  letter-spacing: 0;
-}
-.ms-widget-count .kit-odo {
-  color: var(--accent);
-}
-/* A tear-off calendar page. */
-.ms-widget-cal {
-  justify-items: start;
-  align-content: start;
-  padding: 0;
-  overflow: hidden;
-}
-.ms-cal-top {
-  justify-self: stretch;
-  padding: 8px 20px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 13px;
-  font-weight: 700;
-}
-.ms-cal-day {
-  padding: 4px 20px 0;
-  font-family: var(--font-display);
-  font-size: 64px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.05em;
-  line-height: 1;
-}
-.ms-widget-cal .ms-widget-note {
-  padding: 0 20px 16px;
-}
-
-/* Next goals: an equalizer each. */
-.ms-meters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.ms-meters li:only-child {
-  grid-column: 1 / -1;
-}
-.ms-goal {
-  --goal-a: var(--accent);
-  --goal-b: var(--peach);
-  --eq-a: var(--goal-a);
-  --eq-b: var(--goal-b);
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-  padding: 20px 22px;
-  border-radius: var(--poster-radius-panel);
-  background: var(--widget);
-  container-type: inline-size;
-}
-.ms-goal-hours {
-  --goal-a: var(--purple);
-  --goal-b: var(--blue);
-}
-.ms-goal-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.ms-goal-target {
-  color: var(--muted);
-  font-size: 15px;
-}
-.ms-goal-target b {
-  color: var(--text);
-  font-weight: 600;
-}
-.ms-goal-pct {
-  color: var(--goal-a);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 800;
-}
-.ms-goal-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-.ms-goal-left .kit-odo {
-  font-family: var(--font-display);
-  font-size: clamp(56px, 18cqi, 92px);
-  font-weight: 400;
-  letter-spacing: -0.05em;
-}
-.ms-goal-togo {
-  color: var(--muted);
-  font-size: 15px;
-}
-.ms-goal .kit-eq {
-  height: 84px;
-}
-.ms-goal-mood {
-  justify-self: start;
-  color: var(--muted);
-  font-size: 13px;
-}
-.ms-goal.is-near .ms-goal-mood {
-  padding: 4px 12px;
-  border-radius: var(--radius-pill);
-  background: var(--goal-a);
-  color: var(--on-accent);
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 800;
-}
-
-/* Coming up: an arrivals board. */
-.ms-board {
-  overflow: hidden;
-  border-radius: var(--poster-radius-panel);
-  background: var(--widget);
-}
-.ms-board-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 800;
-}
-.ms-board-sub {
-  color: var(--muted);
-  font-family: var(--font-body, inherit);
-  font-size: 13px;
-  font-weight: 400;
-}
-.ms-board-live {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
-  animation: ms-blink 1.4s ease-in-out infinite;
-}
-.milestones .ms-board-rows {
-  display: grid;
-}
-.ms-board-row {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 20px;
-}
-.ms-board-row + .ms-board-row {
-  border-top: 1px solid var(--line);
-}
-.ms-board-pic,
-.ms-board-pic > .frame {
-  display: block;
-  width: 44px;
-  height: 44px;
-  overflow: hidden;
-  border-radius: 50%;
-}
-.ms-board-who {
-  display: grid;
-  min-width: 0;
-}
-.ms-board-who .name-button {
-  font-size: 15px;
-  font-weight: 650;
-}
-.ms-board-who small {
-  color: var(--muted);
-  font-size: 13px;
-}
-.ms-board-when {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ms-board-when small {
-  color: var(--muted);
-  font-size: 13px;
-}
-.ms-board-today {
-  padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 800;
-  animation: ms-glow-pill 1.6s ease-in-out infinite alternate;
-}
-
-@keyframes ms-blink {
-  50% {
-    opacity: 0.25;
+  .milestones {
+    --widget: var(--surface-soft);
   }
-}
-@keyframes ms-glow-pill {
-  to {
-    box-shadow: 0 0 18px var(--accent);
-  }
-}
-@media (max-width: 520px) {
-  /* The counter spans the row; the calendar and clock share the next. */
+
+  /* The selection's totals. */
   .ms-widgets {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ms-widget-count {
-    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: var(--space-12);
+    margin-top: var(--space-4);
   }
   .ms-widget {
-    min-height: 120px;
-    padding: 16px;
+    display: grid;
+    align-content: space-between;
+    gap: var(--space-6);
+    min-width: 0;
+    min-height: 150px;
+    padding: var(--space-20) var(--space-20);
+    border-radius: var(--radius-panel);
+    background: var(--widget);
+    container-type: inline-size;
   }
+  .ms-widget-label,
+  .ms-widget-note {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .ms-widget-count .kit-odo,
+  .ms-clock {
+    font-family: var(--font-display);
+    font-size: clamp(30px, 22cqi, 64px);
+    font-weight: 400;
+    letter-spacing: -0.05em;
+    line-height: 1;
+  }
+  .ms-clock small {
+    margin-left: var(--space-4);
+    color: var(--purple);
+    font-size: 0.45em;
+    letter-spacing: 0;
+  }
+  .ms-widget-count .kit-odo {
+    color: var(--accent);
+  }
+  /* A tear-off calendar page. */
   .ms-widget-cal {
+    justify-items: start;
+    align-content: start;
     padding: 0;
+    overflow: hidden;
   }
-  .ms-cal-top,
-  .ms-cal-day,
-  .ms-widget-cal .ms-widget-note {
-    padding-inline: 16px;
+  .ms-cal-top {
+    justify-self: stretch;
+    padding: var(--space-8) var(--space-20);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--fs-meta);
+    font-weight: 700;
   }
   .ms-cal-day {
-    font-size: 48px;
+    padding: var(--space-4) var(--space-20) 0;
+    font-family: var(--font-display);
+    font-size: 64px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.05em;
+    line-height: 1;
   }
+  .ms-widget-cal .ms-widget-note {
+    padding: 0 var(--space-20) var(--space-16);
+  }
+
+  /* Next goals: an equalizer each. */
   .ms-meters {
-    grid-template-columns: minmax(0, 1fr);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-12);
+  }
+  .ms-meters li:only-child {
+    grid-column: 1 / -1;
+  }
+  .ms-goal {
+    --goal-a: var(--accent);
+    --goal-b: var(--peach);
+    --eq-a: var(--goal-a);
+    --eq-b: var(--goal-b);
+    display: grid;
+    gap: var(--space-16);
+    min-width: 0;
+    padding: var(--space-20) var(--space-24);
+    border-radius: var(--radius-panel);
+    background: var(--widget);
+    container-type: inline-size;
+  }
+  .ms-goal-hours {
+    --goal-a: var(--purple);
+    --goal-b: var(--blue);
+  }
+  .ms-goal-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+  .ms-goal-target {
+    color: var(--muted);
+    font-size: var(--fs-lead);
+  }
+  .ms-goal-target b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .ms-goal-pct {
+    color: var(--goal-a);
+    font-family: var(--font-display);
+    font-size: var(--fs-h3);
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+  }
+  .ms-goal-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4) var(--space-12);
+  }
+  .ms-goal-left .kit-odo {
+    font-family: var(--font-display);
+    font-size: clamp(56px, 18cqi, 92px);
+    font-weight: 400;
+    letter-spacing: -0.05em;
+  }
+  .ms-goal-togo {
+    color: var(--muted);
+    font-size: var(--fs-lead);
+  }
+  .ms-goal .kit-eq {
+    height: 84px;
+  }
+  .ms-goal-mood {
+    justify-self: start;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .ms-goal.is-near .ms-goal-mood {
+    padding: var(--space-4) var(--space-12);
+    border-radius: var(--radius-pill);
+    background: var(--goal-a);
+    color: var(--on-accent);
+    font-family: var(--font-display);
+    font-size: var(--fs-lead);
+    font-weight: 800;
+  }
+
+  /* Coming up: an arrivals board. */
+  .ms-board {
+    overflow: hidden;
+    border-radius: var(--radius-panel);
+    background: var(--widget);
+  }
+  .ms-board-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    padding: var(--space-16) var(--space-20);
+    border-bottom: 1px solid var(--line);
+    font-family: var(--font-display);
+    font-size: var(--fs-h3);
+    font-weight: 800;
+  }
+  .ms-board-sub {
+    color: var(--muted);
+    font-family: var(--font-body, inherit);
+    font-size: var(--fs-meta);
+    font-weight: 400;
+  }
+  .ms-board-live {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+    animation: ms-blink 1.4s ease-in-out infinite;
+  }
+  .milestones .ms-board-rows {
+    display: grid;
   }
   .ms-board-row {
-    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-16);
+    padding: var(--space-12) var(--space-20);
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ms-board-live,
+  .ms-board-row + .ms-board-row {
+    border-top: 1px solid var(--line);
+  }
+  .ms-board-pic,
+  .ms-board-pic > .frame {
+    display: block;
+    width: 44px;
+    height: 44px;
+    overflow: hidden;
+    border-radius: 50%;
+  }
+  .ms-board-who {
+    display: grid;
+    min-width: 0;
+  }
+  .ms-board-who .name-button {
+    font-size: var(--fs-lead);
+    font-weight: 650;
+  }
+  .ms-board-who small {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .ms-board-when {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ms-board-when small {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
   .ms-board-today {
-    animation: none;
+    padding: var(--space-6) var(--space-16);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-family: var(--font-display);
+    font-size: var(--fs-lead);
+    font-weight: 800;
+    animation: ms-glow-pill 1.6s ease-in-out infinite alternate;
+  }
+
+  @keyframes ms-blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  @keyframes ms-glow-pill {
+    to {
+      box-shadow: 0 0 18px var(--accent);
+    }
+  }
+  @media (max-width: 480px) {
+    /* The counter spans the row; the calendar and clock share the next. */
+    .ms-widgets {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ms-widget-count {
+      grid-column: 1 / -1;
+    }
+    .ms-widget {
+      min-height: 120px;
+      padding: var(--space-16);
+    }
+    .ms-widget-cal {
+      padding: 0;
+    }
+    .ms-cal-top,
+    .ms-cal-day,
+    .ms-widget-cal .ms-widget-note {
+      padding-inline: var(--space-16);
+    }
+    .ms-cal-day {
+      font-size: 48px;
+    }
+    .ms-meters {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ms-board-row {
+      padding: var(--space-12) var(--space-16);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ms-board-live,
+    .ms-board-today {
+      animation: none;
+    }
   }
 }

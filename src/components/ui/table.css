@@ -1,0 +1,99 @@
+@layer primitives {
+  /* A table scrolls inside its own frame, so the page never does. */
+  .ui-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .ui-table-scroll:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .ui-table {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--text);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+  }
+  .ui-table th {
+    padding: var(--space-16) var(--space-12);
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-regular);
+    letter-spacing: var(--tracking-kicker);
+    text-align: start;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .ui-table td {
+    padding: var(--space-16) var(--space-12);
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  .ui-table :is(th, td):first-child {
+    padding-inline-start: 0;
+  }
+  .ui-table :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+  .ui-table :is(th, td).is-number {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* The older table helpers, still in most tables' markup. */
+  .table-scroll {
+    overflow-x: auto;
+  }
+  .subtext {
+    display: block;
+    margin-top: var(--space-6);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.5;
+  }
+  .rank {
+    width: 60px;
+    color: var(--muted);
+    font-size: var(--fs-lead);
+    font-variant-numeric: tabular-nums;
+  }
+  .catalog-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+  }
+  .catalog-cell > div {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin-top: var(--space-24);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  @media (max-width: 750px) {
+    .rank {
+      min-width: 45px;
+    }
+    .pagination button {
+      padding: var(--space-8);
+    }
+  }
+  @media (max-width: 480px) {
+    .catalog-cell {
+      gap: var(--space-12);
+    }
+  }
+}

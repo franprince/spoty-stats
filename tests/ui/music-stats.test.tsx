@@ -92,7 +92,7 @@ it('canonicalizes legacy links and restores sections through history', async () 
   history.replaceState(null, '', '/?tab=rankings&kind=artists');
   mockArchive();
   mount();
-  await screen.findByRole('heading', { level: 1, name: 'Favorites' });
+  await screen.findByRole('heading', { level: 1, name: 'Top lists' });
   expect(window.location.search).toBe(
     '?tab=favorites&section=top&kind=artists',
   );
@@ -114,7 +114,8 @@ it('requests insights only on Explore Habits', async () => {
   history.replaceState(null, '', '/?tab=insights');
   const calls = mockArchive();
   mount();
-  await screen.findByRole('heading', { level: 1, name: 'Explore' });
+  // The old Insights link lands on Explore's Habits section.
+  await screen.findByRole('heading', { level: 1, name: 'Habits' });
   await waitFor(() =>
     expect(
       calls.some(

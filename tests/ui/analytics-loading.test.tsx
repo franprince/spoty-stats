@@ -323,7 +323,7 @@ it('does not calculate a dashboard while managing data', async () => {
     calls.push(url);
     return pending.promise;
   });
-  await screen.findByRole('heading', { name: 'Your data' });
+  await screen.findByRole('heading', { level: 1, name: 'Import & backup' });
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });

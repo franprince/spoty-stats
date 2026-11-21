@@ -2,9 +2,9 @@ import { useContext } from 'react';
 import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
 import { SectionTabsSlot } from './section-tabs-slot';
-import './explore.css';
+import { Tabs } from './ui';
 
-/** A slim row of text tabs; the current section is underlined. */
+/** A destination's sections, as the shared tab row, drawn in the app bar. */
 export function SectionTabs({
   label,
   sections,
@@ -18,20 +18,12 @@ export function SectionTabs({
 }) {
   const slot = useContext(SectionTabsSlot);
   const tabs = (
-    <nav className="section-tabs" aria-label={label}>
-      {sections.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          aria-label={item.label}
-          aria-current={current === item.id ? 'page' : undefined}
-          title={item.hint}
-          onClick={() => onSelect(item.id)}
-        >
-          {item.label}
-        </button>
-      ))}
-    </nav>
+    <Tabs
+      label={label}
+      items={sections}
+      current={current}
+      onSelect={onSelect}
+    />
   );
   return slot ? createPortal(tabs, slot) : tabs;
 }

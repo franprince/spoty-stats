@@ -1,44 +1,46 @@
-/* The month share card: a sibling of the On repeat and Weekly favorites cards. */
-.month-card {
-  display: grid;
-  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
-  align-items: end;
-  gap: 8px 24px;
-  margin: 0 0 24px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--poster-radius-card);
-}
-.month-card-poster {
-  grid-row: span 3;
-}
-.month-card-actions {
-  align-items: end;
-  justify-content: flex-start;
-  gap: 12px 16px;
-  padding-top: 0;
-}
-.month-card-actions small {
-  color: var(--muted);
-  font-size: 13px;
-  padding-bottom: 10px;
-}
-.month-card-actions button {
-  min-height: 44px;
-}
-.month-card-actions select {
-  min-height: 44px;
-}
-.month-card-error {
-  margin: 0;
-  font-size: 13px;
-}
-@media (max-width: 640px) {
+@layer sections {
+  /* The month share card: a sibling of the On repeat and Weekly favorites cards. */
   .month-card {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    align-items: end;
+    gap: 8px 24px;
+    margin: 0 0 24px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
   }
   .month-card-poster {
-    grid-row: auto;
+    grid-row: span 3;
+  }
+  .month-card-actions {
+    align-items: end;
+    justify-content: flex-start;
+    gap: 12px 16px;
+    padding-top: 0;
+  }
+  .month-card-actions small {
+    color: var(--muted);
+    font-size: 13px;
+    padding-bottom: 10px;
+  }
+  .month-card-actions button {
+    min-height: 44px;
+  }
+  .month-card-actions select {
+    min-height: 44px;
+  }
+  .month-card-error {
+    margin: 0;
+    font-size: 13px;
+  }
+  @media (max-width: 640px) {
+    .month-card {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px;
+    }
+    .month-card-poster {
+      grid-row: auto;
+    }
   }
 }

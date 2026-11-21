@@ -1,193 +1,193 @@
-/* On repeat: the selected song on a tape deck, its reels turning faster the
+@layer sections {
+  /* On repeat: the selected song on a tape deck, its reels turning faster the
    more it was played, beside a rack of the most-played songs; then the cards
    to share and the soundtrack video. */
-.on-repeat-page {
-  display: grid;
-  gap: 40px;
-  min-width: 0;
-}
-.repeat-tapes-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
-  align-items: start;
-  gap: 24px 40px;
-  margin-top: 18px;
-}
-.repeat-deck {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-}
-.repeat-deck figcaption {
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.5;
-}
-.repeat-deck figcaption strong {
-  color: var(--text);
-}
-.repeat-rack {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  /* Room for the tape pulled out of the rack. */
-  padding: 0 0 0 8px;
-  list-style: none;
-}
-/* Three classes: a bare button round the spine, above the shared pill. */
-.repeat-tapes .repeat-rack .repeat-tape {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--poster-radius-control);
-  background: none;
-  color: inherit;
-  text-align: start;
-}
-.repeat-tapes .repeat-rack .repeat-tape:hover {
-  border: 0;
-  background: none;
-}
-.repeat-tapes .repeat-rack .repeat-tape:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 3px;
-}
-.repeat-empty {
-  color: var(--muted);
-}
-.on-repeat-page .section-heading {
-  align-items: center;
-  flex-wrap: wrap;
-}
-.on-repeat-page .section-heading h2 {
-  font-size: clamp(32px, 4vw, 52px);
-  letter-spacing: -2px;
-  margin: 8px 0;
-}
-.on-repeat-page .section-heading p {
-  color: var(--muted);
-  font-size: 13px;
-}
-.repeat-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 24px;
-}
-.repeat-card {
-  min-width: 0;
-}
-.repeat-poster {
-  width: 100%;
-  height: auto;
-  display: block;
-  border-radius: var(--poster-radius-card);
-  box-shadow: 0 12px 28px
-    color-mix(in srgb, var(--object-shadow) 22%, transparent);
-}
-.repeat-actions {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 16px;
-  flex-wrap: wrap;
-}
-.repeat-actions label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.repeat-actions select {
-  padding: 8px;
-  border-radius: var(--poster-radius-control);
-  border: 1px solid var(--line);
-  color: var(--text);
-  background: var(--surface);
-}
-.repeat-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--poster-radius-control);
-  color: var(--text);
-  background: var(--surface);
-  font-size: 13px;
-  cursor: pointer;
-}
-.repeat-actions button:hover:not(:disabled) {
-  background: var(--purple-soft);
-}
-.repeat-actions button:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-.repeat-actions :focus-visible {
-  outline: 2px solid var(--purple);
-  outline-offset: 3px;
-}
-.repeat-note {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.7;
-  margin: 16px 0;
-}
-.repeat-trio-details {
-  display: none;
-}
-@media (max-width: 900px) {
-  .repeat-tapes-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 680px) {
-  .repeat-card-grid {
-    grid-template-columns: 1fr;
-  }
-  .repeat-actions select {
-    font-size: 16px;
-  }
-  .repeat-trio-details {
+  .on-repeat-page {
     display: grid;
-    gap: 16px;
-    padding-top: 18px;
+    gap: var(--space-40);
+    min-width: 0;
   }
-  .repeat-trio-details section {
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--line);
+  .repeat-tapes-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-24) var(--space-40);
+    margin-top: var(--space-20);
   }
-  .repeat-trio-details h3 {
-    margin: 0 0 12px;
-    font-size: 18px;
-  }
-  .repeat-trio-details ol {
-    padding-left: 20px;
+  .repeat-deck {
+    display: grid;
+    gap: var(--space-16);
     margin: 0;
   }
-  .repeat-trio-details li {
-    padding: 8px 0;
+  .repeat-deck figcaption {
+    color: var(--muted);
+    font-size: var(--fs-lead);
+    line-height: 1.5;
   }
-  .repeat-trio-details li .artwork {
-    float: left;
-    margin-right: 10px;
+  .repeat-deck figcaption strong {
+    color: var(--text);
   }
-  .repeat-trio-details li > div {
+  .repeat-rack {
+    display: grid;
+    gap: var(--space-8);
+    margin: 0;
+    /* Room for the tape pulled out of the rack. */
+    padding: 0 0 0 var(--space-8);
+    list-style: none;
+  }
+  /* Three classes: a bare button round the spine, above the shared pill. */
+  .repeat-tapes .repeat-rack .repeat-tape {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    color: inherit;
+    text-align: start;
+  }
+  .repeat-tapes .repeat-rack .repeat-tape:hover {
+    border: 0;
+    background: none;
+  }
+  .repeat-tapes .repeat-rack .repeat-tape:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 3px;
+  }
+  .repeat-empty {
+    color: var(--muted);
+  }
+  .on-repeat-page .section-heading {
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .on-repeat-page .section-heading h2 {
+    font-size: clamp(32px, 4vw, 52px);
+    letter-spacing: -2px;
+    margin: var(--space-8) 0;
+  }
+  .on-repeat-page .section-heading p {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .repeat-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 24px;
+  }
+  .repeat-card {
+    min-width: 0;
+  }
+  .repeat-poster {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: var(--radius-card);
+    box-shadow: 0 12px 28px
+      color-mix(in srgb, var(--object-shadow) 22%, transparent);
+  }
+  .repeat-actions {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding-top: var(--space-16);
+    flex-wrap: wrap;
+  }
+  .repeat-actions > label {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    overflow-wrap: anywhere;
-  }
-  .repeat-trio-details li strong {
-    font-size: 14px;
-  }
-  .repeat-trio-details li span,
-  .repeat-trio-details li small,
-  .repeat-trio-details p {
-    font-size: 13px;
+    gap: var(--space-6);
     color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .repeat-actions > label > select {
+    padding: var(--space-8);
+    border: 1px solid var(--line);
+    color: var(--text);
+    background: var(--surface);
+  }
+  .repeat-actions > button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-12);
+    border: 1px solid var(--line);
+    color: var(--text);
+    background: var(--surface);
+    font-size: var(--fs-meta);
+    cursor: pointer;
+  }
+  .repeat-actions > button:hover:not(:disabled) {
+    background: var(--purple-soft);
+  }
+  .repeat-actions > button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+  .repeat-actions :focus-visible {
+    outline: 2px solid var(--purple);
+    outline-offset: 3px;
+  }
+  .repeat-note {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.7;
+    margin: var(--space-16) 0;
+  }
+  .repeat-trio-details {
+    display: none;
+  }
+  @media (max-width: 1000px) {
+    .repeat-tapes-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 750px) {
+    .repeat-card-grid {
+      grid-template-columns: 1fr;
+    }
+    .repeat-actions > label > select {
+      font-size: var(--fs-lead);
+    }
+    .repeat-trio-details {
+      display: grid;
+      gap: 16px;
+      padding-top: 18px;
+    }
+    .repeat-trio-details section {
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .repeat-trio-details h3 {
+      margin: 0 0 12px;
+      font-size: 18px;
+    }
+    .repeat-trio-details ol {
+      padding-left: 20px;
+      margin: 0;
+    }
+    .repeat-trio-details li {
+      padding: 8px 0;
+    }
+    .repeat-trio-details li .artwork {
+      float: left;
+      margin-right: 10px;
+    }
+    .repeat-trio-details li > div {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      overflow-wrap: anywhere;
+    }
+    .repeat-trio-details li strong {
+      font-size: 14px;
+    }
+    .repeat-trio-details li span,
+    .repeat-trio-details li small,
+    .repeat-trio-details p {
+      font-size: 13px;
+      color: var(--muted);
+    }
   }
 }

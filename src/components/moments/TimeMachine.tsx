@@ -379,9 +379,12 @@ function Scrub({
   const oldestFirst = [...tapes].reverse();
   return (
     <span className="otd-scrub">
-      <label htmlFor={id}>Wind to a year</label>
+      <label className="otd-scrub-label" htmlFor={id}>
+        Wind to a year
+      </label>
       <input
         id={id}
+        className="otd-scrub-range"
         type="range"
         min={0}
         max={last}

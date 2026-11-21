@@ -1,4 +1,10 @@
-import { useId, useState } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { Clock, ListMusic, Play } from 'lucide-react';
 import { MILESTONE_RULES, type Milestone } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
@@ -13,8 +19,26 @@ import {
   tierOf,
   yearBadges,
   yearSummary,
+  balancedColumns,
 } from './milestone-badges';
 import { plaqueStory } from './unlock-story';
+
+/** Columns for a row of `count` badges, from the list's own width. */
+function useBalancedColumns(count: number) {
+  const ref = useRef<HTMLOListElement>(null);
+  const [columns, setColumns] = useState<number>();
+  useLayoutEffect(() => {
+    const list = ref.current;
+    // Without ResizeObserver the stylesheet's own fill applies.
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    const fit = () => setColumns(balancedColumns(count, list.clientWidth));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [count]);
+  return [ref, columns] as const;
+}
 
 /**
  * One year of reached milestones: its headline badge, which replays its
@@ -40,6 +64,9 @@ export function MilestoneYear({
   const [opened, setOpened] = useState(false);
   const { headline, badges, songs } = yearBadges(items, media);
   const first = number(MILESTONE_RULES.song[0]);
+  const [badgeList, columns] = useBalancedColumns(
+    badges.length + (songs.length > 0 ? 1 : 0),
+  );
   return (
     <article className="ms-year" aria-labelledby={id} data-year={year}>
       <header className="ms-year-head">
@@ -72,7 +99,17 @@ export function MilestoneYear({
           )}
         </div>
         {(badges.length > 0 || songs.length > 0) && (
-          <ol className="ms-badges" aria-label={`More milestones in ${year}`}>
+          <ol
+            ref={badgeList}
+            className="ms-badges"
+            aria-label={`More milestones in ${year}`}
+            data-columns={columns}
+            style={
+              columns
+                ? ({ '--ms-columns': columns } as CSSProperties)
+                : undefined
+            }
+          >
             {badges.map((item) => (
               <li key={item.id}>
                 <MilestoneBadge

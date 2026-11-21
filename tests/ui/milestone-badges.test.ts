@@ -3,6 +3,7 @@ import type { Milestone, MilestoneKind } from '../../src/shared/milestones';
 import type { StoryMedia } from '../../src/shared/listening-stories';
 import {
   albumCertification,
+  balancedColumns,
   goalMood,
   monthDay,
   pillText,
@@ -204,4 +205,18 @@ it('words how close a goal is', () => {
     'So close',
     'So close',
   ]);
+});
+
+it("fills a year's rows of badges evenly", () => {
+  // Five fit in 769px; seven badges then take two rows of four and three.
+  expect(balancedColumns(7, 769)).toBe(4);
+  expect(balancedColumns(8, 769)).toBe(4);
+  expect(balancedColumns(6, 769)).toBe(3);
+  // One row needs no balancing.
+  expect(balancedColumns(4, 769)).toBe(4);
+  expect(balancedColumns(1, 769)).toBe(1);
+  // A phone fits two.
+  expect(balancedColumns(7, 300)).toBe(2);
+  // Never fewer than one, however narrow.
+  expect(balancedColumns(3, 40)).toBe(1);
 });

@@ -1,24 +1,25 @@
-@layer legacy {
+@layer sections {
   .pattern-heading {
-    margin: 38px 0 24px;
+    margin: var(--space-40) 0 var(--space-24);
   }
   .pattern-heading .eyebrow {
     color: var(--purple);
   }
   .pattern-heading h2 {
-    font-size: clamp(23px, 2.3vw, 30px);
-    margin: 10px 0;
+    font-size: var(--fs-panel);
+    margin: var(--space-12) 0;
+    line-height: 1.08;
   }
   .pattern-heading p {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.8;
   }
   .pattern-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
-    margin-bottom: 30px;
+    gap: var(--space-24);
+    margin-bottom: var(--space-32);
   }
   .pattern-panel {
     min-width: 0;
@@ -26,20 +27,20 @@
     display: flex;
     flex-direction: column;
     overflow-wrap: anywhere;
+    border: 0;
+    border-radius: var(--radius-panel);
+    box-shadow: none;
   }
   .pattern-panel > .eyebrow {
     color: var(--purple);
-    font-size: 13px;
-    margin-bottom: 12px;
-  }
-  .pattern-panel h2 {
-    line-height: 1.35;
+    font-size: var(--fs-meta);
+    margin-bottom: var(--space-12);
   }
   .pattern-select {
-    margin: 15px 0 0;
-    gap: 8px;
+    margin: var(--space-16) 0 0;
+    gap: var(--space-8);
   }
-  .pattern-select select {
+  .pattern-select > select {
     width: 100%;
     text-overflow: ellipsis;
   }
@@ -47,11 +48,11 @@
     display: block;
     width: 100%;
     flex-shrink: 0;
-    margin: 12px auto;
+    margin: var(--space-12) auto;
   }
   .pattern-panel svg text {
     fill: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .pattern-panel .clock-graphic {
     max-width: 330px;
@@ -79,15 +80,15 @@
     display: flex;
     justify-content: center;
     flex-wrap: wrap;
-    gap: 10px 18px;
-    font-size: 13px;
+    gap: var(--space-12) var(--space-20);
+    font-size: var(--fs-meta);
     color: var(--muted);
-    margin: 4px 0 18px;
+    margin: var(--space-4) 0 var(--space-20);
   }
-  .pattern-legend span {
+  .pattern-legend > span {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
   }
   .pattern-legend i {
     width: 16px;
@@ -99,37 +100,40 @@
   }
   .pattern-evidence {
     background: var(--surface-soft);
-    padding: 20px;
-    border-radius: 12px;
-    margin: 12px 0;
+    padding: var(--space-20);
+    border-radius: var(--radius-card);
+    margin: var(--space-12) 0;
+    border-left: 2px solid var(--accent);
+    box-shadow: none;
   }
   .pattern-evidence > strong {
-    font-size: 23px;
+    font-size: var(--fs-h2);
     letter-spacing: -0.6px;
     color: var(--accent);
-    font-weight: 550;
+    font-weight: 800;
+    font-family: var(--font-display);
   }
   .pattern-evidence > strong > span {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     color: var(--muted);
     letter-spacing: 0;
     font-weight: 400;
   }
   .pattern-evidence p {
-    margin: 12px 0 0;
-    font-size: 13px;
+    margin: var(--space-12) 0 0;
+    font-size: var(--fs-meta);
   }
   .pattern-panel .pattern-method {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     margin: auto 0 0;
-    padding-top: 18px;
+    padding-top: var(--space-20);
   }
   .pattern-data {
-    margin: 8px 0;
+    margin: var(--space-8) 0;
   }
   .pattern-data .table-scroll {
     max-height: 320px;
-    margin-top: 12px;
+    margin-top: var(--space-12);
   }
   .boomerang-path {
     stroke: var(--chart-green);
@@ -151,49 +155,51 @@
   }
   .pattern-panel svg .pattern-svg-value {
     fill: var(--text);
-    font-size: 25px;
+    font-size: var(--fs-h2);
     font-weight: 550;
   }
   .attraction-names {
     display: flex;
-    gap: 24px;
+    gap: var(--space-24);
     justify-content: space-between;
-    margin: 0 0 12px;
-    font-size: 13px;
+    margin: 0 0 var(--space-12);
+    font-size: var(--fs-meta);
   }
   .attraction-names > div {
     flex: 1;
     min-width: 0;
   }
   .attraction-names > div:last-child,
-  .attraction-names > div:last-child button {
+  .attraction-names > div:last-child > button {
     text-align: right;
   }
   .shared-days-story {
     display: grid;
-    gap: 18px;
-    margin: 22px 0 12px;
-    padding: clamp(16px, 2.5vw, 26px);
+    gap: var(--space-20);
+    margin: var(--space-24) 0 var(--space-12);
+    padding: var(--space-24);
     border: 1px solid var(--line);
-    border-radius: 18px;
-    background: linear-gradient(150deg, var(--surface), var(--surface-soft));
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+    box-shadow: none;
   }
   .shared-days-artists {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
     align-items: center;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .shared-days-artist {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: var(--space-12);
     min-width: 0;
     min-height: 67px;
-    padding: 12px;
+    padding: var(--space-12);
     border: 1px solid color-mix(in srgb, var(--chart-green) 26%, var(--line));
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: var(--surface);
+    box-shadow: none;
   }
   .shared-days-artist.secondary {
     border-color: color-mix(in srgb, var(--chart-purple) 26%, var(--line));
@@ -215,13 +221,13 @@
   .shared-days-artist > div {
     display: grid;
     justify-items: start;
-    gap: 3px;
+    gap: var(--space-4);
     min-width: 0;
   }
   .shared-days-artist .name-button {
     max-width: 100%;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 700;
     line-height: 1.3;
     overflow-wrap: anywhere;
@@ -229,11 +235,11 @@
   }
   .shared-days-artist > div > span {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .shared-days-plus {
     color: var(--muted);
-    font-size: 20px;
+    font-size: var(--fs-h3);
     font-weight: 300;
     text-align: center;
   }
@@ -241,9 +247,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
-    padding: 20px 23px;
-    border-radius: 15px;
+    gap: var(--space-20);
+    padding: var(--space-20) var(--space-24);
+    border-radius: var(--radius-card);
     background: linear-gradient(115deg, var(--accent-soft), var(--purple-soft));
   }
   .shared-days-result > div:first-child {
@@ -253,7 +259,7 @@
   }
   .shared-days-kicker {
     color: var(--accent);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 750;
     letter-spacing: 0.1em;
   }
@@ -266,51 +272,51 @@
   }
   .shared-days-result > div:first-child > span:last-child {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .shared-days-lift {
     display: grid;
     justify-items: center;
     gap: 2px;
     min-width: 120px;
-    padding: 12px 16px;
+    padding: var(--space-12) var(--space-16);
     border: 1px solid color-mix(in srgb, var(--purple) 18%, var(--line));
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: var(--surface);
     text-align: center;
   }
   .shared-days-lift strong {
     color: var(--purple);
-    font-size: 27px;
+    font-size: var(--fs-title);
     letter-spacing: -0.045em;
     line-height: 1.1;
   }
-  .shared-days-lift span {
+  .shared-days-lift > span {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.3;
   }
   .shared-days-meter-label {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: -10px;
+    gap: var(--space-12);
+    margin-bottom: calc(-1 * var(--space-12));
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 700;
     letter-spacing: 0.1em;
   }
   .shared-days-meter-label strong {
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     letter-spacing: 0;
   }
   .shared-days-meter {
     display: flex;
     height: 16px;
     overflow: hidden;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--line);
     animation: shared-days-reveal 560ms ease both;
   }
@@ -330,15 +336,15 @@
   .shared-days-legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px 18px;
-    margin-top: -8px;
+    gap: var(--space-8) var(--space-20);
+    margin-top: calc(-1 * var(--space-8));
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
-  .shared-days-legend span {
+  .shared-days-legend > span {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-6);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -350,10 +356,10 @@
   }
   .shared-days-baseline {
     margin: 0;
-    padding-top: 12px;
+    padding-top: var(--space-12);
     border-top: 1px solid var(--line);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.6;
   }
   @keyframes shared-days-reveal {
@@ -366,19 +372,19 @@
   }
   .pattern-controls {
     display: flex;
-    gap: 12px;
-    margin: 15px 0 0;
+    gap: var(--space-12);
+    margin: var(--space-16) 0 0;
   }
-  .pattern-controls label {
+  .pattern-controls > label {
     flex: 1;
     min-width: 0;
-    gap: 8px;
+    gap: var(--space-8);
   }
   .shift-chart {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 7px;
-    margin: 28px 0 16px;
+    gap: var(--space-8);
+    margin: var(--space-32) 0 var(--space-16);
     background: repeating-linear-gradient(
       to top,
       transparent 0,
@@ -390,15 +396,15 @@
   .shift-column {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-12);
     min-width: 0;
-    font-size: 13px;
+    font-size: var(--fs-meta);
     text-align: center;
     color: var(--muted);
     padding: 0;
     background: transparent;
     border: 0;
-    border-radius: 5px;
+    border-radius: 0;
   }
   .shift-track {
     height: 180px;
@@ -410,7 +416,7 @@
   .shift-track > span {
     display: block;
     min-height: 2px;
-    border-radius: 5px 5px 0 0;
+    border-radius: var(--radius-mark) var(--radius-mark) 0 0;
     background: var(--chart-purple);
   }
   .shift-column[aria-pressed='true'] .shift-track > span {
@@ -429,57 +435,65 @@
   }
   .shift-movers {
     display: flex;
-    gap: 20px;
+    gap: var(--space-20);
     flex-wrap: wrap;
   }
   .shift-movers > p {
     flex: 1;
     min-width: 110px;
   }
-  @media (max-width: 1100px) {
+  @media (max-width: 1000px) {
+    .shared-days-story {
+      padding: var(--space-20);
+    }
     .pattern-grid {
       grid-template-columns: 1fr;
-      gap: 20px;
+      gap: var(--space-20);
     }
     .pattern-panel .boomerang-graphic {
       max-width: 430px;
     }
   }
-  @media (max-width: 500px) {
+  @media (max-width: 750px) {
     .shared-days-story {
-      gap: 15px;
+      padding: var(--space-16);
+    }
+  }
+  @media (max-width: 480px) {
+    .shared-days-story {
+      gap: var(--space-16);
     }
     .shared-days-artists {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+      gap: var(--space-8);
     }
     .shared-days-plus {
       display: none;
     }
     .shared-days-artist {
       align-items: flex-start;
-      gap: 8px;
-      padding: 10px;
+      gap: var(--space-8);
+      padding: var(--space-12);
     }
     .shared-days-artist-marker {
-      margin-top: 5px;
+      margin-top: var(--space-6);
     }
     .shared-days-result {
-      padding: 17px;
+      padding: var(--space-16);
     }
     .shared-days-lift {
       min-width: 100px;
-      padding: 10px;
+      padding: var(--space-12);
     }
     .pattern-evidence {
-      padding: 16px;
+      padding: var(--space-16);
     }
     .pattern-evidence > strong > span {
       display: block;
-      margin-top: 5px;
+      margin-top: var(--space-6);
     }
     .shift-chart {
-      gap: 5px;
+      gap: var(--space-6);
     }
   }
   @media (prefers-reduced-motion: reduce) {

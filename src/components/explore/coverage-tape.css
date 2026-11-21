@@ -1,4 +1,17 @@
 @layer legacy {
+  .coverage-selection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px;
+    padding: 15px;
+    border-radius: var(--radius-card);
+    background: var(--accent-soft);
+    font-size: 13px;
+  }
+  .coverage-selection .explore-card-label {
+    width: 100%;
+  }
   /* Your data › Coverage: the archive as a tape. A deck holds the loaded year,
    a tower holds one tape per year, and the loaded year's months are tapes
    whose blank stretches are the days with no records.

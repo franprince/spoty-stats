@@ -8,12 +8,12 @@ archive: every check runs on an invented one.
 Four standalone Python scripts in `tests/visual/`. They are verification
 tools, not ingestion, and are not part of `bun run test`.
 
-| Script            | Purpose                                                                                                   | Needs                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `make_fixture.py` | Writes a deterministic Spotify extended-history export: 12,943 invented listens, seeded, 2022-11 to 2026-11 | Python 3 standard library               |
-| `capture.py`      | Drives a headless Chromium over the DevTools protocol and saves one full-page PNG per view, theme and width | The `websockets` package, a local Chromium |
-| `compare.py`      | Counts the pixels that differ between two capture folders and writes before, after and difference side by side | The Pillow package                      |
-| `measure_css.py`  | Counts stylesheets, lines, tokens, scale values, breakpoints, colour literals, `html` bumps and `!important` | Python 3 standard library               |
+| Script            | Purpose                                                                                                        | Needs                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `make_fixture.py` | Writes a deterministic Spotify extended-history export: 12,943 invented listens, seeded, 2022-11 to 2026-11    | Python 3 standard library                  |
+| `capture.py`      | Drives a headless Chromium over the DevTools protocol and saves one full-page PNG per view, theme and width    | The `websockets` package, a local Chromium |
+| `compare.py`      | Counts the pixels that differ between two capture folders and writes before, after and difference side by side | The Pillow package                         |
+| `measure_css.py`  | Counts stylesheets, lines, tokens, scale values, breakpoints, colour literals, `html` bumps and `!important`   | Python 3 standard library                  |
 
 How to run a comparison:
 
@@ -176,16 +176,16 @@ Approved decisions now in:
 
 What else changed on screen, for the owner to accept or send back:
 
-| Change                                                                                   | Why                                                |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Period chips read "All history", "Last 12 months" (were capitalised by a style rule)       | The same words are sentence case everywhere else   |
-| The current destination is weight 800 (was 700)                                           | The weight scale is 400, 600 and 800               |
-| The theme switch is 44px tall on sign-in too (was 36px there); its knob is 12px (was 10px) | One switch, one size                               |
-| Page gutters are 24px below 1376px wide (were 28px); destination padding is 12px (was 14px) | Spacing scale                                      |
-| The empty-selection title is 30px (was 32px)                                              | Type scale                                         |
-| The loading skeleton has no outline and the panel's 22px corners (were 16px)              | It stands where a panel will                       |
-| A failed request shows as the shared error notice (10px corners, no outline)              | One error look                                     |
-| The Period button and the "More filters" button are outline pills at 44px and 36px        | The shared button                                  |
+| Change                                                                                      | Why                                              |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Period chips read "All history", "Last 12 months" (were capitalised by a style rule)        | The same words are sentence case everywhere else |
+| The current destination is weight 800 (was 700)                                             | The weight scale is 400, 600 and 800             |
+| The theme switch is 44px tall on sign-in too (was 36px there); its knob is 12px (was 10px)  | One switch, one size                             |
+| Page gutters are 24px below 1376px wide (were 28px); destination padding is 12px (was 14px) | Spacing scale                                    |
+| The empty-selection title is 30px (was 32px)                                                | Type scale                                       |
+| The loading skeleton has no outline and the panel's 22px corners (were 16px)                | It stands where a panel will                     |
+| A failed request shows as the shared error notice (10px corners, no outline)                | One error look                                   |
+| The Period button and the "More filters" button are outline pills at 44px and 36px          | The shared button                                |
 
 Checks:
 
@@ -323,6 +323,87 @@ rules the three legacy sheets kept for Favorites' own classes.
 - `bun run test` (387 server, 894 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
+## Task 9: Explore (2026-11-21)
+
+Explore's eleven stylesheets are in the `sections` layer and pass the gate:
+`explore.css`, `compare.css`, `context.css`, `crate.css`, `discography.css`,
+`habits.css`, `sessions.css`, `listening-stories.css`, `favorites-stage.css`,
+`patterns.css` and a new `insights/insights.css`. The 124 rules the three
+legacy sheets kept for Explore's own classes moved into them and were folded
+into the rules they overrode. Rules for 35 classes that no component uses are
+gone from the legacy sheets, and 39 dead selectors from Explore's own.
+
+- **A new check: computed styles.** A pixel comparison says that something
+  moved. `styles_diff.py` (a working helper, not committed) opens a view on
+  the previous commit's build and on the candidate, and lists every element
+  whose computed style changed, property by property. It was run on all
+  eight tools at 1440, 820 and 360px in both themes, with every disclosure
+  open, and on the chapter form and the two other Listening context views.
+- **The layer move showed twelve masked values.** Each was a value of the
+  page's own that the override sheet had been beating. They are removed, so
+  production's look stays:
+  round artwork on leader cards, the artist strip, the journey portrait and
+  a chapter's artists (production: the 10px artwork corner); 4, 8 and 20px
+  corners on the heatmap cells, "Find cover" and the Stories selects
+  (production: pills); the leader cards' colour stripe (P12); a 1.35 line
+  height on pattern headings; a 16px gap on the journey scrubber; a 16px
+  corner on the race stage on phones. After that the move changed no
+  computed style, apart from the colour of four zero-width borders.
+- **Habits figure tiles keep an accident (P11).** The first tile of a row has
+  no top line and the other three do. That is what production draws; it is
+  now written down in the page's sheet instead of falling out of two sheets.
+- **Then the scale.** About 650 values moved to tokens; 341 of 390 groups of
+  changes are 2px or less. Pages are 0.4 to 2.4% taller (Listening context
+  1779 to 1821px at 1440).
+- **Outside D5's 1 to 2px, named here:** figure values in Habits lists and
+  the shared-days lift go from 27 to 30px (27 sits exactly between two
+  steps; ties go up). Gaps of 28px go to 32px and one of 36px to 40px.
+- **Panel headings have a named size.** `--fs-panel` is
+  `clamp(--fs-h2, 2.3vw, --fs-title)`: 24px up to about 1040px wide, then
+  growing to 30px. Production's rule was `clamp(24px, 2.3vw, 32px)`, so the
+  four Explore headings and the Habits figures that used it are 2px smaller
+  on wide windows only (32 to 30px at 1440). The `ui-title` primitive uses
+  the same token, so the empty-selection heading is 24px at 820px again, as
+  in production (Task 4 had made it 30px there).
+- **Selectors.** 81 rules that styled a bare control, `span` or `div` by
+  descent are direct-child chains. The 18 `html` prefixes are gone.
+- **Breakpoints.** 19 viewport queries moved to the fixed set: 1200px to
+  1280px; 1100, 980, 900 and 860px to 1000px; 800, 760, 640 and 600px to
+  750px; 540, 520, 500 and 370px to 480px. No picture at 360, 820 or 1440px
+  changes because of them. Read at 390, 560, 700, 900 and 1100px: only 700px
+  differs, where the narrow layout now applies (a chapter's plays column
+  hides, the journey hero stacks, the compare thread drops its picture).
+- **Listed exceptions (31):** 25 display sizes (P7): the tool headlines,
+  readouts and stage figures, and the chapter sleeve's three type sizes,
+  which follow the sleeve's width. 6 transitions of the Stories stages
+  (the race, the month ranking, the cover scene, the share bars), whose
+  timing goes with their playback.
+- **Reduced motion in Stories.** The blanket `.motion-off *` rule with
+  `!important` is an explicit list of the stages' own moving parts. Checked
+  with only the in-app choice on (system setting off): no animation differs,
+  loading state included; buttons inside Stories keep their 160ms colour
+  fade, which the blanket rule used to remove. With the system setting on,
+  everything stops as before. With all motion allowed, every animation name
+  matches the previous build in five tools.
+- **Two entrance animations stayed reachable.** The shared panel classes sit
+  in `explore-scaffold.css`, which every page loads; the keyframes they use
+  moved there with them. A new contract test refuses an animation that is
+  defined only in a sheet that may not have loaded.
+- **A Task 4 slip, fixed.** The placeholder that holds the coverage banner's
+  place above Explore while the report loads had lost its spacing to the
+  feedback primitives. The rule is back, in `query-feedback.css`, with the
+  banner's measured heights (48, 72 and 91px). With requests held, Explore's
+  content starts where it does once loaded at 1440, 820, 750, 480, 360 and
+  320px, 1px off at 600px, and 19px off between about 481 and 560px, where
+  the banner's text wraps before the placeholder's height changes.
+- **320px.** All eight tools were captured at 320px: no page is wider than
+  its window.
+- **Compared with task 8:** 106 identical, 62 different, of 168: the eight
+  Explore tools, the loading and error pictures (taken on Habits), and the
+  empty-selection picture at 820px (the heading size above).
+- `bun run test` (387 server, 908 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the
@@ -333,3 +414,8 @@ rules the three legacy sheets kept for Favorites' own classes.
 - A full keyboard walk. The shell's tab order was read and the focus ring
   sampled (2px accent, 3px offset).
 - The first-run empty archive and the server-error screens.
+- Explore states the invented archive cannot draw: genre and turning-point
+  cards in Stories, a journey with returns, a chapter's leading artists and
+  a playing row. Their rules were read, not rendered.
+- Hover and focus states of Explore's cards and buttons. The computed-style
+  check reads resting states only.

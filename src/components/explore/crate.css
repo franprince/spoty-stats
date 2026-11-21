@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* Explore › Rediscovery as a crate of sleeves, in the Discography's
    language: a big title, the crate against the shelf's wall with sleeves
    standing behind the front one and a wooden lip across them, the front
@@ -6,7 +6,7 @@
   .crate {
     --crate-wall: color-mix(in srgb, var(--surface-soft) 75%, var(--line));
     display: grid;
-    gap: 22px;
+    gap: var(--space-24);
   }
   :root[data-theme='dark'] .crate {
     --crate-wall: color-mix(in srgb, var(--bg) 70%, var(--surface-soft));
@@ -14,7 +14,7 @@
   .crate-head {
     display: grid;
     grid-template-columns: auto minmax(0, 46ch);
-    gap: 12px 40px;
+    gap: var(--space-12) var(--space-40);
     align-items: end;
   }
   .crate-head h2 {
@@ -28,33 +28,33 @@
   .crate-lede {
     display: grid;
     justify-items: start;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .crate-lede p {
     max-width: 46ch;
     margin: 0;
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
   .crate-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .crate-body {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--space-24);
     align-items: start;
   }
   /* Clipped, so a sleeve flipping in toward the viewer never widens the page. */
   .crate-box {
     display: grid;
     overflow: clip;
-    gap: 18px;
-    padding: 30px 26px 20px;
-    border-radius: var(--poster-radius-panel);
+    gap: var(--space-20);
+    padding: var(--space-32) var(--space-24) var(--space-20);
+    border-radius: var(--radius-panel);
     background: var(--crate-wall);
   }
   /* The sleeves: the front one whole, the next ones' tops above it. */
@@ -62,7 +62,7 @@
     position: relative;
     justify-self: center;
     width: min(100%, 340px);
-    margin-top: 54px;
+    margin-top: var(--space-56);
   }
   .crate-behind {
     position: absolute;
@@ -92,8 +92,8 @@
     left: -8%;
     z-index: 6;
     height: 18%;
-    border-radius: 4px 4px var(--poster-radius-control)
-      var(--poster-radius-control);
+    border-radius: var(--radius-mark) var(--radius-mark) var(--radius-control)
+      var(--radius-control);
     background: linear-gradient(
       var(--object-tape-groove),
       var(--object-tape) 60%
@@ -106,24 +106,24 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 14px;
-    margin-top: 8px;
+    gap: var(--space-16);
+    margin-top: var(--space-8);
   }
   .crate-flip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     min-height: 40px;
-    padding: 9px 16px;
+    padding: var(--space-8) var(--space-16);
     border: 1px solid var(--line);
     background: transparent;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 600;
   }
   .crate-count {
     min-width: 64px;
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-variant-numeric: tabular-nums;
     text-align: center;
   }
@@ -131,9 +131,9 @@
   .crate-liner {
     display: grid;
     justify-items: start;
-    gap: 10px;
+    gap: var(--space-12);
     min-width: 0;
-    padding: 24px;
+    padding: var(--space-24);
     border: 1px solid var(--line);
     border-top: 6px solid var(--c);
     border-radius: 0;
@@ -148,62 +148,62 @@
     line-height: 1;
     overflow-wrap: anywhere;
   }
-  .crate-liner h3 a {
+  .crate-liner h3 > a {
     color: inherit;
   }
   .crate-liner .name-button {
-    font-size: 16px;
+    font-size: var(--fs-lead);
     font-weight: 600;
   }
   .crate-facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 18px;
+    gap: var(--space-16) var(--space-20);
     width: 100%;
-    margin: 8px 0 0;
+    margin: var(--space-8) 0 0;
   }
   .crate-facts dt {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .crate-facts dd {
     margin: 2px 0 0;
     font-family: var(--font-display);
-    font-size: 30px;
+    font-size: var(--fs-title);
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
   }
   .crate-liner small {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .crate-index h3 {
-    margin: 0 0 10px;
-    font-size: 15px;
+    margin: 0 0 var(--space-12);
+    font-size: var(--fs-lead);
   }
   .crate-index ol {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-    gap: 6px;
+    gap: var(--space-6);
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .crate-index button {
+  .crate-index > ol > li > button {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     justify-items: start;
-    gap: 0 10px;
+    gap: 0 var(--space-12);
     width: 100%;
-    padding: 8px 12px;
+    padding: var(--space-8) var(--space-12);
     border: 1px solid var(--line);
     background: transparent;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 600;
     text-align: start;
   }
-  .crate-index button[aria-current='true'] {
+  .crate-index > ol > li > button[aria-current='true'] {
     border-color: var(--text);
     box-shadow: inset 0 0 0 1px var(--text);
   }
@@ -221,25 +221,25 @@
   }
   .crate-index small {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 400;
   }
 
-  @media (max-width: 860px) {
+  @media (max-width: 1000px) {
     .crate-head,
     .crate-body {
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 750px) {
     .crate-head h2 {
       font-size: 40px;
     }
     .crate-box {
-      padding: 22px 14px 16px;
+      padding: var(--space-24) var(--space-16) var(--space-16);
     }
     .crate-liner {
-      padding: 20px 16px;
+      padding: var(--space-20) var(--space-16);
     }
   }
 }

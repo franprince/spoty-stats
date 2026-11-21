@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
 import { SectionTabsSlot } from './section-tabs-slot';
 import { Tabs } from './ui';
-import './explore.css';
+import './explore-scaffold.css';
 
 /** A destination's sections, as the shared tab row, drawn in the app bar. */
 export function SectionTabs({

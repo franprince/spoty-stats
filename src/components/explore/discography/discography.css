@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* Explore › Life chapters as the Discography (proposal 05): a big title, the
    shelf across the page, the rule, then the deck and the liner notes side by
    side. The deck leads on phones. Colours are tokens and identities; the
@@ -12,14 +12,14 @@
       'add add'
       'deck liner';
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--space-24);
     align-items: start;
   }
   .disco-head {
     display: grid;
     grid-area: head;
     grid-template-columns: auto minmax(0, 46ch);
-    gap: 12px 40px;
+    gap: var(--space-12) var(--space-40);
     align-items: end;
   }
   .disco-head h2 {
@@ -33,13 +33,13 @@
   .disco-lede {
     display: grid;
     justify-items: start;
-    gap: 8px;
+    gap: var(--space-8);
   }
   .disco-lede p {
     max-width: 46ch;
     margin: 0;
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
   .disco-lede strong {
@@ -51,20 +51,20 @@
   }
   .disco-rule {
     grid-area: rule;
-    margin-top: -8px;
+    margin-top: calc(-1 * var(--space-8));
   }
-  .disco-rule summary,
-  .disco-compare summary {
+  .disco-rule > summary,
+  .disco-compare > summary {
     width: fit-content;
     cursor: pointer;
     font-weight: 600;
   }
   .disco-rule ol {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
     max-width: 72ch;
-    margin: 12px 0 0;
-    padding-left: 22px;
+    margin: var(--space-12) 0 0;
+    padding-left: var(--space-24);
     color: var(--muted);
   }
   .disco-rule li::marker {
@@ -76,14 +76,14 @@
   .disco-button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     min-height: 40px;
-    padding: 9px 18px;
+    padding: var(--space-8) var(--space-20);
     border: 1px solid var(--line);
     border-radius: var(--radius-pill);
     background: transparent;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 600;
   }
   .disco-button.is-primary {
@@ -103,8 +103,8 @@
     top: 16px;
     grid-area: deck;
     min-width: 0;
-    padding: 22px 22px 20px;
-    border-radius: var(--poster-radius-panel);
+    padding: var(--space-24) var(--space-24) var(--space-20);
+    border-radius: var(--radius-panel);
     background: var(--surface-soft);
   }
   .disco-stage {
@@ -139,7 +139,7 @@
   }
   .disco-readout {
     min-height: 124px;
-    margin-top: 18px;
+    margin-top: var(--space-20);
   }
   .disco-readout p {
     margin: 0;
@@ -153,24 +153,24 @@
     line-height: 1;
   }
   .disco .disco-readout-line {
-    margin-top: 10px;
-    font-size: 16px;
+    margin-top: var(--space-12);
+    font-size: var(--fs-lead);
   }
   .disco-readout-line b {
     font-weight: 600;
   }
   .disco .disco-readout-track {
-    margin-top: 4px;
+    margin-top: var(--space-4);
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-variant-numeric: tabular-nums;
   }
   .disco-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    margin-top: 16px;
+    gap: var(--space-12);
+    margin-top: var(--space-16);
   }
 
   /* The cover: a picture in one tone over the record's colour, month bars and
@@ -297,7 +297,7 @@
   .disco-liner {
     grid-area: liner;
     min-width: 0;
-    padding: 24px 24px 26px;
+    padding: var(--space-24) var(--space-24) var(--space-24);
     border: 1px solid var(--line);
     border-top: 6px solid var(--c, var(--line));
     border-radius: 0;
@@ -316,18 +316,18 @@
     margin: 0;
   }
   .disco .disco-liner-by {
-    margin-top: 6px;
+    margin-top: var(--space-6);
     font-weight: 600;
   }
   .disco .disco-liner-sub {
-    margin-top: 8px;
+    margin-top: var(--space-8);
     color: var(--muted);
   }
   .disco .disco-liner-open,
   .disco .disco-liner-note {
-    margin-top: 12px;
-    padding: 10px 12px;
-    font-size: 14px;
+    margin-top: var(--space-12);
+    padding: var(--space-12) var(--space-12);
+    font-size: var(--fs-body);
   }
   .disco .disco-liner-open {
     border-left: 3px solid var(--accent);
@@ -340,15 +340,15 @@
   .disco-facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 18px;
-    margin: 20px 0 0;
+    gap: var(--space-16) var(--space-20);
+    margin: var(--space-20) 0 0;
   }
-  .disco-facts div {
+  .disco-facts > div {
     min-width: 0;
   }
   .disco-facts dt {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .disco-facts dd {
     margin: 2px 0 0;
@@ -356,29 +356,29 @@
   .disco-facts dd b {
     display: block;
     font-family: var(--font-display);
-    font-size: 22px;
+    font-size: var(--fs-h2);
     font-variant-numeric: tabular-nums;
     font-weight: 700;
     line-height: 1.1;
   }
   .disco-facts dd small {
     display: block;
-    margin-top: 3px;
+    margin-top: var(--space-4);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.35;
   }
   .disco-sound {
     display: grid;
-    gap: 6px;
-    margin-top: 18px;
-    padding: 14px;
+    gap: var(--space-6);
+    margin-top: var(--space-20);
+    padding: var(--space-16);
     background: var(--surface-soft);
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .disco .disco-kicker {
     color: var(--accent);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 750;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -386,35 +386,34 @@
   .disco-artists {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
-    padding-top: 5px;
+    gap: var(--space-16);
+    padding-top: var(--space-6);
   }
   .disco-artists > div {
     display: grid;
     justify-items: center;
-    gap: 5px;
+    gap: var(--space-6);
     width: 74px;
     text-align: center;
   }
   .disco-artists .artwork {
     width: 54px;
     height: 54px;
-    border-radius: 50%;
   }
   .disco-artists .artwork img {
     object-fit: cover;
   }
-  .disco-artists span {
+  .disco-artists > div > span {
     width: 100%;
     overflow: hidden;
-    font-size: 13px;
+    font-size: var(--fs-meta);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .disco .disco-feat {
-    margin-top: 18px;
+    margin-top: var(--space-20);
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .disco-feat b {
     color: var(--text);
@@ -423,16 +422,16 @@
   .disco-sides {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin: 22px 0 8px;
+    gap: var(--space-6);
+    margin: var(--space-24) 0 var(--space-8);
   }
   .disco-side {
     min-height: 34px;
-    padding: 5px 12px;
+    padding: var(--space-6) var(--space-12);
     border: 1px solid var(--line);
     background: transparent;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
   }
@@ -444,32 +443,32 @@
   }
   .disco-tracks {
     width: 100%;
-    margin-top: 8px;
+    margin-top: var(--space-8);
     border-collapse: collapse;
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-variant-numeric: tabular-nums;
   }
   /* Over the app's monospace table header: liner notes print plainly. */
-  html .disco :is(.disco-tracks, .disco-compare) th {
-    padding: 6px;
+  .disco :is(.disco-tracks, .disco-compare) tr > th {
+    padding: var(--space-6);
     border-bottom: 0;
     background: transparent;
     color: var(--muted);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 500;
     letter-spacing: normal;
     text-align: left;
     text-transform: none;
   }
-  .disco :is(.disco-tracks, .disco-compare) td {
+  .disco :is(.disco-tracks, .disco-compare) tr > td {
     min-width: 0;
-    padding: 8px 6px;
+    padding: var(--space-8) var(--space-6);
     border-top: 1px solid var(--line);
     border-bottom: 0;
     vertical-align: top;
   }
-  html .disco .disco-tracks .disco-r {
+  .disco .disco-tracks .disco-r {
     text-align: right;
   }
   .disco-tracks .disco-num {
@@ -482,9 +481,9 @@
   .disco-when small {
     display: block;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
-  .disco-tracks tr[data-playing] td {
+  .disco-tracks tr[data-playing] > td {
     background: color-mix(in srgb, var(--c) 16%, transparent);
   }
   .disco-tracks tr[data-playing] .disco-num {
@@ -500,14 +499,14 @@
   .disco-share {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
   }
   .disco-share-bar {
     position: relative;
     width: 52px;
     height: 6px;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: var(--radius-mark);
     background: var(--line);
   }
   .disco-share-bar::after {
@@ -520,55 +519,57 @@
   .disco-liner-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 22px;
+    gap: var(--space-12);
+    margin-top: var(--space-24);
   }
   .disco-form {
     display: grid;
-    gap: 12px;
-    margin-top: 18px;
-    padding: 16px;
+    gap: var(--space-12);
+    margin-top: var(--space-20);
+    padding: var(--space-16);
     background: var(--surface-soft);
   }
-  .disco-form label {
+  .disco-form > label,
+  .disco-form-dates > label {
     display: grid;
-    gap: 5px;
-    font-size: 13px;
+    gap: var(--space-6);
+    font-size: var(--fs-meta);
     font-weight: 600;
   }
-  .disco-form input,
-  .disco-form textarea {
+  .disco-form > label > input,
+  .disco-form > label > textarea,
+  .disco-form-dates > label > input {
     width: 100%;
     min-width: 0;
   }
   .disco-form-dates {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: var(--space-12);
   }
   .disco-form-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .disco-compare {
-    margin-top: 18px;
+    margin-top: var(--space-20);
   }
-  .disco-compare table {
+  .disco-compare > table {
     width: 100%;
-    margin: 10px 0 12px;
+    margin: var(--space-12) 0 var(--space-12);
     border-collapse: collapse;
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-variant-numeric: tabular-nums;
   }
-  html .disco .disco-compare tbody th {
+  .disco .disco-compare tbody > tr > th {
     border-top: 1px solid var(--line);
     color: var(--text);
   }
   .disco-head-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--space-12);
   }
   /* A new chapter, on any days: across the page, under the rule. */
   .disco-add {
@@ -579,7 +580,7 @@
     max-width: 640px;
   }
 
-  @media (max-width: 980px) {
+  @media (max-width: 1000px) {
     .disco {
       grid-template-areas: 'head' 'shelf' 'rule' 'add' 'deck' 'liner';
       grid-template-columns: minmax(0, 1fr);
@@ -593,32 +594,32 @@
     }
   }
   /* Phones: the deck comes first, the shelf is a pile under it. */
-  @media (max-width: 640px) {
+  @media (max-width: 750px) {
     .disco {
       grid-template-areas: 'head' 'deck' 'shelf' 'rule' 'add' 'liner';
-      gap: 16px;
+      gap: var(--space-16);
     }
     .disco-head h2 {
       font-size: 46px;
     }
     .disco-lede p {
-      font-size: 14px;
+      font-size: var(--fs-body);
     }
     .disco-deck {
-      padding: 16px 14px;
+      padding: var(--space-16) var(--space-16);
     }
     .disco-readout {
       min-height: 112px;
-      margin-top: 12px;
+      margin-top: var(--space-12);
     }
     .disco .disco-readout-line {
-      font-size: 15px;
+      font-size: var(--fs-lead);
     }
     .disco-liner {
-      padding: 20px 16px 22px;
+      padding: var(--space-20) var(--space-16) var(--space-24);
     }
     .disco-facts dd b {
-      font-size: 20px;
+      font-size: var(--fs-h3);
     }
     .disco-tracks .disco-plays {
       display: none;

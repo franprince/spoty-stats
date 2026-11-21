@@ -10,6 +10,7 @@ import { ArtistConnections } from './insights/ArtistConnections';
 import { ArtistDepth } from './insights/ArtistDepth';
 import { TrackReturns } from './insights/TrackReturns';
 import { MonthlySoundtrack } from './insights/MonthlySoundtrack';
+import './insights/insights.css';
 
 export function Insights({ report, query }: { report: Report; query: string }) {
   const { insights: data } = report;

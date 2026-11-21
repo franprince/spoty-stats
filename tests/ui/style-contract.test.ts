@@ -482,6 +482,75 @@ it('fixes the cascade order before any other stylesheet loads', () => {
   expect(firstImport).toBe("import './styles/layers.css';");
 });
 
+// A lazy sheet arrives with its section. An animation it names must be
+// defined there, or in a sheet every page has, or it silently does not run
+// on a page opened before the sheet that defines it.
+it('defines every animation where it is used, or up front', () => {
+  const entry = read('src/main.tsx');
+  const upFront = [
+    ...[...entry.matchAll(/^import '\.\/([^']+\.css)';/gm)].map(
+      (m) => `src/${m[1]}`,
+    ),
+    ...cssFiles('src/components/ui'),
+    // The section tabs bring it along on every page.
+    'src/components/explore-scaffold.css',
+  ];
+  expect(read('src/components/SectionTabs.tsx')).toContain(
+    "import './explore-scaffold.css';",
+  );
+  const keyframes = (path: string) =>
+    [...read(path).matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]);
+  const shared = new Set(upFront.flatMap(keyframes));
+  const words = new Set([
+    'none',
+    'both',
+    'forwards',
+    'backwards',
+    'infinite',
+    'alternate',
+    'reverse',
+    'normal',
+    'running',
+    'paused',
+    'linear',
+    'ease',
+    'ease-in',
+    'ease-out',
+    'ease-in-out',
+    'step-start',
+    'step-end',
+    'inherit',
+    'initial',
+    'unset',
+  ]);
+  const missing = cssFiles('src')
+    .filter((path) => !path.startsWith('src/video/'))
+    .flatMap((path) => {
+      const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+      const own = new Set(keyframes(path));
+      // Functions (`var()`, `cubic-bezier()`, `steps()`) are not names.
+      const bare = (value: string) => {
+        let flat = value;
+        for (let was = ''; was !== flat;) {
+          was = flat;
+          flat = flat.replace(/[\w-]*\([^()]*\)/g, ' ');
+        }
+        return flat;
+      };
+      return [...css.matchAll(/animation(?:-name)?:\s*([^;}]+)/g)]
+        .flatMap((m) => bare(m[1]).split(/[\s,]+/))
+        .filter(
+          (word) =>
+            /^[a-zA-Z][\w-]*$/.test(word) &&
+            !words.has(word) &&
+            !own.has(word) &&
+            !shared.has(word),
+        )
+        .map((word) => `${path}: ${word}`);
+    });
+  expect([...new Set(missing)]).toEqual([]);
+});
+
 /** The text of a stylesheet with comments and top-level blocks of `names` removed. */
 const withoutTopLevel = (css: string, names: string[]) => {
   let out = '';
@@ -617,6 +686,58 @@ const FAVORITES = [
   'catalog-',
 ];
 // A sheet may name a primitive (`ui-`) only to place it, never to restyle it.
+// Explore's tools, with the shared classes their rules sit beside.
+const EXPLORE = [
+  'explore',
+  'story',
+  'favorites-',
+  'month-',
+  'genre-',
+  'turning-',
+  'visual-stories',
+  'listening-',
+  'layer-',
+  'motion-off',
+  'pattern',
+  'shared-days',
+  'shift-',
+  'clock-',
+  'boomerang-',
+  'attraction-',
+  'baseline-key',
+  'album-run',
+  'context',
+  'crate',
+  'disco',
+  'duo',
+  'rhythm-',
+  'overview-',
+  'session',
+  'insight',
+  'heatmap',
+  'connection-',
+  'daypart-',
+  'discovery-swatch',
+  'return-swatch',
+  'metric',
+  'pulse-detail',
+  'section-index',
+  'two-columns',
+  'week-grid',
+  'journey-scrubber',
+  'rise',
+  'fall',
+  'selected',
+  'secondary',
+  'panel',
+  'eyebrow',
+  'frame',
+  'artwork',
+  'name-button',
+  'table-scroll',
+  'skeleton-plot',
+  'ui-',
+];
 const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
   ...UI.map((path) => ({ path, layer: 'primitives', prefixes: ['ui-'] })),
   {
@@ -687,6 +808,23 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     layer: 'sections',
     prefixes: FAVORITES,
   })),
+  ...[
+    'explore',
+    'explore/compare',
+    'explore/context/context',
+    'explore/crate',
+    'explore/discography/discography',
+    'explore/habits',
+    'explore/sessions',
+    'insights/insights',
+    'listening-stories',
+    'listening-stories/favorites-stage',
+    'patterns',
+  ].map((name) => ({
+    path: `src/components/${name}.css`,
+    layer: 'sections',
+    prefixes: EXPLORE,
+  })),
   {
     path: 'src/sign-in.css',
     layer: 'shell',
@@ -706,7 +844,15 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
   {
     path: 'src/components/query-feedback.css',
     layer: 'primitives',
-    prefixes: ['query-', 'analytics-', 'skeleton-', 'ui-'],
+    // The placeholder above Explore is sized where it stands in the page.
+    prefixes: [
+      'query-',
+      'analytics-',
+      'skeleton-',
+      'main',
+      'explore-layout',
+      'ui-',
+    ],
   },
 ];
 // `path :: selector :: declaration`, each with its reason. Display sizes wait
@@ -737,6 +883,38 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/home/deck.css :: .home-deck-unknown :: font-size: clamp(28px, 3.4vw, 44px)',
   'src/components/home/deck.css :: .home-deck-share dd :: font-size: clamp(56px, 6vw, 88px)',
   'src/components/home/deck.css :: .home-clock-figure, .home-clock-gap :: font-size: clamp(30px, 3.4vw, 46px)',
+  'src/components/explore.css :: .explore-journey-hero h3 :: font-size: clamp(24px, 3vw, 38px)',
+  'src/components/explore/compare.css :: .duo-head h2 :: font-size: clamp(40px, 5.6vw, 72px)',
+  'src/components/explore/compare.css :: .duo-readout > strong :: font-size: clamp(34px, 4vw, 52px)',
+  'src/components/explore/compare.css :: .duo-head h2 :: font-size: 40px',
+  'src/components/explore/crate.css :: .crate-head h2 :: font-size: clamp(40px, 5.6vw, 72px)',
+  'src/components/explore/crate.css :: .crate-liner h3 :: font-size: clamp(28px, 3.2vw, 40px)',
+  'src/components/explore/crate.css :: .crate-head h2 :: font-size: 40px',
+  'src/components/explore/discography/discography.css :: .disco-head h2 :: font-size: clamp(44px, 6.6vw, 84px)',
+  'src/components/explore/discography/discography.css :: .disco-readout-big :: font-size: clamp(34px, 5vw, 58px)',
+  'src/components/explore/discography/discography.css :: .disco-cover-name :: font-size: max(13px, var(--fs, 12cqi))',
+  'src/components/explore/discography/discography.css :: .disco-cover-meta :: font-size: max(13px, 4.6cqi)',
+  'src/components/explore/discography/discography.css :: .disco-cover-stamp :: font-size: max(13px, 6cqi)',
+  'src/components/explore/discography/discography.css :: .disco-liner h3 :: font-size: clamp(30px, 3.6vw, 44px)',
+  'src/components/explore/discography/discography.css :: .disco-head h2 :: font-size: 46px',
+  'src/components/explore/habits.css :: .rhythm-highlight > strong :: font-size: 58px',
+  'src/components/explore/habits.css :: .rhythm-highlight > strong :: font-size: 50px',
+  'src/components/explore/sessions.css :: .session-summary article > strong :: font-size: clamp(26px, 3vw, 36px)',
+  'src/components/explore/sessions.css :: .explore-sessions .session-hour-highlight > strong :: font-size: 38px',
+  'src/components/explore/sessions.css :: .explore-sessions .explore-panel-heading h2 :: font-size: clamp(40px, 5.6vw, 72px)',
+  'src/components/listening-stories.css :: .story-premiere-heading h2 :: font-size: clamp(32px, 4.6vw, 54px)',
+  'src/components/listening-stories.css :: .story-premiere-date strong :: font-size: clamp(16px, 2vw, 23px)',
+  'src/components/listening-stories.css :: .month-spotlight > strong :: font-size: clamp(20px, 2.5vw, 29px)',
+  'src/components/listening-stories.css :: .story-premiere-heading h2 :: font-size: 38px',
+  'src/components/listening-stories/favorites-stage.css :: .favorites-stage-heading strong :: font-size: clamp(24px, 3.5vw, 38px)',
+  'src/components/patterns.css :: .shared-days-result > div:first-child > strong :: font-size: clamp(48px, 5vw, 68px)',
+  // A stage's travel is timed with its playback: these stay as approved.
+  'src/components/listening-stories.css :: .month-cover-scene > button :: transition: transform 500ms ease, opacity 500ms ease',
+  'src/components/listening-stories.css :: .month-rank-row :: transition: transform 550ms cubic-bezier(0.22, 0.7, 0.3, 1), opacity 450ms ease',
+  'src/components/listening-stories.css :: .month-rank-track > span :: transition: width 550ms cubic-bezier(0.22, 0.7, 0.3, 1)',
+  'src/components/listening-stories.css :: .turning-share-track > i, .turning-share-track > b :: transition: width 500ms ease',
+  'src/components/listening-stories/favorites-stage.css :: .favorites-racer :: transition: transform 450ms cubic-bezier(0.2, 0.65, 0.3, 1), opacity 450ms ease, border-color 250ms ease',
+  'src/components/listening-stories/favorites-stage.css :: .favorites-bar :: transition: transform 450ms cubic-bezier(0.2, 0.65, 0.3, 1)',
   // The card's distance from the top follows the window's height; it is not
   // a spacing step.
   'src/sign-in.css :: .login :: margin: 10vh auto',
@@ -853,8 +1031,9 @@ it.each(MIGRATED)(
     expect(flat.match(/@layer ([a-z]+) \{/)?.[1]).toBe(layer);
     // No colour literal, no specificity bump, no new !important.
     expect(flat.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    // A colour whose channels are a token (`rgb(var(--x) / a)`) is not a literal.
     expect(
-      flat.match(/(?<![\w-])(?:rgba?|hsla?|oklch|oklab)\(/g) ?? [],
+      flat.match(/(?<![\w-])(?:rgba?|hsla?|oklch|oklab)\((?!var\(--)/g) ?? [],
     ).toEqual([]);
     expect(flat.match(/!important/g) ?? []).toEqual([]);
     const offenders: string[] = [];

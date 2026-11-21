@@ -1,16 +1,16 @@
-@layer legacy {
+@layer sections {
   /* Explore › Compare eras on twin turntables, in the Discography's language:
    a big title, two deck tiles side by side (stacked on narrow screens), each
    era's record in its top artist's colour (--c), then the thread and the
    artists that changed most in the two eras' colours. */
   .duo {
     display: grid;
-    gap: 22px;
+    gap: var(--space-24);
   }
   .duo-head {
     display: grid;
     grid-template-columns: auto minmax(0, 46ch);
-    gap: 12px 40px;
+    gap: var(--space-12) var(--space-40);
     align-items: end;
   }
   .duo-head h2 {
@@ -24,27 +24,27 @@
   .duo-lede {
     display: grid;
     justify-items: start;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .duo-lede p {
     max-width: 46ch;
     margin: 0;
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
   .duo-decks {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 22px;
+    gap: var(--space-24);
   }
   .duo-deck {
     display: grid;
     align-content: start;
-    gap: 18px;
+    gap: var(--space-20);
     min-width: 0;
-    padding: 22px;
-    border-radius: var(--poster-radius-panel);
+    padding: var(--space-24);
+    border-radius: var(--radius-panel);
     background: var(--surface-soft);
   }
   .duo-stage {
@@ -57,7 +57,7 @@
   }
   .duo-readout {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
   }
   .duo-readout > strong {
     font-family: var(--font-display);
@@ -69,15 +69,15 @@
   }
   .duo-readout > strong small {
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     letter-spacing: 0;
   }
   .duo-readout > span:not(.explore-card-label) {
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .duo-readout > small {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
   .duo-readout b {
@@ -86,7 +86,7 @@
   }
   /* The earlier era is always the lighter tint, so the two read apart even
    when one artist tops both eras. */
-  .duo .explore-relationship-art span {
+  .duo .explore-relationship-art > span {
     background: color-mix(in srgb, var(--duo-earlier) 35%, transparent);
   }
   .duo .explore-relationship-art span + span {
@@ -104,11 +104,8 @@
     height: 100%;
     background: var(--surface-soft);
   }
-  .duo-leader {
-    box-shadow: inset 4px 0 0 var(--c);
-  }
 
-  @media (max-width: 760px) {
+  @media (max-width: 750px) {
     .duo-decks {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -116,12 +113,12 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 750px) {
     .duo-head h2 {
       font-size: 40px;
     }
     .duo-deck {
-      padding: 16px 14px;
+      padding: var(--space-16) var(--space-16);
     }
   }
 }

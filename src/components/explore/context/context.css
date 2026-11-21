@@ -1,44 +1,44 @@
-@layer legacy {
+@layer sections {
   /* Listening context views: shared by the switcher and its lazy panels. */
   .context-views {
     flex-wrap: wrap;
     justify-self: start;
     max-width: 100%;
   }
-  .context-views button {
+  .context-views > button {
     flex: 1 1 auto;
     min-height: 36px;
     text-transform: none;
   }
   .context-view {
     display: grid;
-    gap: 20px;
+    gap: var(--space-20);
     min-width: 0;
   }
   .context-view-heading {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
   }
   .context-view h3 {
-    font-size: clamp(18px, 2vw, 22px);
+    font-size: var(--fs-h3);
     line-height: 1.25;
   }
   .context-view h4 {
-    margin: 4px 0 0;
-    font-size: 16px;
+    margin: var(--space-4) 0 0;
+    font-size: var(--fs-lead);
   }
   .context-view-heading p,
   .context-note,
   .context-empty {
     max-width: 700px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.6;
   }
   .context-empty {
-    padding: 16px;
+    padding: var(--space-16);
     border: 1px dashed var(--line);
-    border-radius: var(--poster-radius-card, 14px);
+    border-radius: var(--radius-card);
   }
   .context-denominator {
     display: block;
@@ -48,7 +48,7 @@
   .context-split {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 13px;
+    gap: var(--space-12);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -57,11 +57,11 @@
   .context-start-lists article {
     display: grid;
     align-content: start;
-    gap: 8px;
+    gap: var(--space-8);
     min-width: 0;
-    padding: 16px;
+    padding: var(--space-16);
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-card, 16px);
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
   }
   .context-split li > div {
@@ -69,35 +69,35 @@
     gap: 2px;
   }
   .context-split strong {
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .context-split li > div > span {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
   }
   .context-split small,
   .context-start-lists small {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
 
   .context-start-group {
     display: grid;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .context-start-lists {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 13px;
+    gap: var(--space-12);
   }
   .context-start-lists article > p {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
   .context-start-lists article > p.context-empty {
-    padding: 12px;
+    padding: var(--space-12);
   }
   .context-start-lists ol {
     display: grid;
@@ -110,17 +110,17 @@
   .context-start-lists li {
     display: grid;
     grid-template-columns: 22px minmax(0, 1fr);
-    gap: 2px 8px;
-    padding: 9px 0;
+    gap: 2px var(--space-8);
+    padding: var(--space-8) 0;
     border-top: 1px solid var(--line);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     counter-increment: context-rank;
   }
   .context-start-lists li::before {
     content: counter(context-rank);
     grid-row: span 2;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
     line-height: 1.7;
   }
@@ -137,30 +137,30 @@
   .context-evidence {
     min-width: 0;
   }
-  .context-evidence summary {
+  .context-evidence > summary {
     min-height: 32px;
     color: var(--text);
   }
   .context-evidence caption {
-    padding: 10px 0;
+    padding: var(--space-12) 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     text-align: left;
   }
-  .context-evidence th[scope='row'] {
-    padding: 12px;
+  .context-evidence tr > th[scope='row'] {
+    padding: var(--space-12);
     border-bottom: 1px solid var(--line);
     border-radius: 0;
     background: transparent;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 500;
     letter-spacing: 0;
     text-transform: none;
     overflow-wrap: anywhere;
   }
-  .context-evidence td {
-    padding: 12px;
+  .context-evidence tr > td {
+    padding: var(--space-12);
     font-variant-numeric: tabular-nums;
   }
 
@@ -191,14 +191,14 @@
   }
   .context-block {
     display: grid;
-    gap: 14px;
+    gap: var(--space-16);
     min-width: 0;
-    padding-top: 18px;
+    padding-top: var(--space-20);
     border-top: 1px solid var(--line);
   }
   .context-block h4 {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--fs-h4);
   }
   .context-note strong {
     color: var(--text);
@@ -206,7 +206,7 @@
   .context-series {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 10px;
+    gap: var(--space-12);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -214,17 +214,17 @@
   .context-series li {
     display: grid;
     grid-template-columns: 12px minmax(0, 1fr);
-    gap: 10px;
-    padding: 12px 14px;
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16);
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-card, 14px);
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
   }
   .context-swatch {
     width: 12px;
     height: 12px;
-    margin-top: 3px;
-    border-radius: 3px;
+    margin-top: var(--space-4);
+    border-radius: var(--radius-mark);
   }
   .context-series li > div {
     display: grid;
@@ -233,45 +233,45 @@
     overflow-wrap: anywhere;
   }
   .context-series strong {
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .context-series li > div > span {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
   }
   .context-series small,
   .context-month small {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
 
   .context-months {
     display: grid;
-    gap: 8px;
+    gap: var(--space-8);
     min-width: 0;
   }
   .context-months details {
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-card, 14px);
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
   }
-  .context-months summary {
+  .context-months > details > summary {
     display: grid;
     grid-template-columns: 14px minmax(0, 1fr);
-    gap: 8px;
-    padding: 12px 14px;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-16);
     color: var(--text);
     list-style: none;
   }
-  .context-months summary::-webkit-details-marker {
+  .context-months > details > summary::-webkit-details-marker {
     display: none;
   }
-  .context-months summary::before {
+  .context-months > details > summary::before {
     content: '▸';
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
   .context-months details[open] > summary::before {
@@ -281,16 +281,16 @@
     display: grid;
     gap: 0;
     margin: 0;
-    padding: 0 14px 6px 36px;
+    padding: 0 var(--space-16) var(--space-6) var(--space-40);
     list-style: none;
   }
   .context-months li {
-    padding: 10px 0;
+    padding: var(--space-12) 0;
     border-top: 1px solid var(--line);
   }
   .context-month {
     display: grid;
-    gap: 5px;
+    gap: var(--space-6);
     min-width: 0;
   }
   .context-month-head {
@@ -298,20 +298,20 @@
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 2px 10px;
-    font-size: 13px;
+    gap: 2px var(--space-12);
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
   }
   .context-month-head > span {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .context-mix {
     display: flex;
     gap: 2px;
     overflow: hidden;
     height: 12px;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
   }
   .context-mix > span {
     flex: 0 0 0;
@@ -324,23 +324,23 @@
       transparent 4px 8px
     );
   }
-  @media (max-width: 900px) {
+  @media (max-width: 1000px) {
     .context-split {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 750px) {
     .context-start-lists {
       grid-template-columns: 1fr;
     }
     .context-months ol {
-      padding-left: 14px;
+      padding-left: var(--space-16);
     }
     .context-views {
       width: 100%;
     }
   }
-  @media (max-width: 370px) {
+  @media (max-width: 480px) {
     .context-split {
       grid-template-columns: 1fr;
     }

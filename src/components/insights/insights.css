@@ -1,0 +1,355 @@
+@layer sections {
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin-bottom: var(--space-24);
+  }
+  .two-columns {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: var(--space-24);
+  }
+  .week-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin-top: var(--space-24);
+  }
+  .insights-metrics .metric {
+    background: var(--metric-bg);
+    box-shadow: none;
+  }
+  /* As in production: the first tile of a row has no top line (P11). */
+  .insights-metrics .metric:nth-child(4n + 1) {
+    border-top-color: transparent;
+  }
+  .insights-metrics .metric strong {
+    font-size: var(--fs-panel);
+  }
+  .heatmap-scroll {
+    overflow-x: auto;
+    padding: var(--space-8) var(--space-4);
+  }
+  .listening-heatmap {
+    display: grid;
+    grid-template-columns: 38px repeat(24, minmax(14px, 1fr));
+    gap: var(--space-6);
+    min-width: 540px;
+  }
+  .heatmap-row {
+    display: contents;
+  }
+  .heatmap-hour,
+  .heatmap-day {
+    font-size: var(--fs-meta);
+    color: var(--muted);
+    align-self: center;
+  }
+  .heatmap-cell {
+    display: block;
+    padding: 0;
+    border: 1px solid var(--line);
+    min-width: 0;
+    height: 28px;
+    background: rgb(var(--heatmap-rgb) / var(--cell-strength));
+  }
+  .heatmap-cell:hover {
+    background: rgb(var(--heatmap-rgb) / var(--cell-strength));
+    outline: 1px solid var(--accent);
+  }
+  .heatmap-cell[aria-pressed='true'] {
+    outline: 2px solid var(--text);
+    outline-offset: 1px;
+  }
+  .heatmap-cell:focus-visible {
+    outline: 3px solid var(--purple);
+    outline-offset: 2px;
+  }
+  .pulse-detail {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-24);
+    padding: var(--space-24);
+    margin-top: var(--space-20);
+    background: var(--surface-soft);
+    border-radius: var(--radius-card);
+  }
+  .pulse-detail > div:last-child {
+    display: flex;
+    gap: var(--space-24);
+    flex-wrap: wrap;
+  }
+  .pulse-detail p {
+    margin: var(--space-8) 0;
+  }
+  .daypart-artists {
+    padding-left: var(--space-20);
+    margin-bottom: 0;
+  }
+  .daypart-artists li {
+    font-size: var(--fs-meta);
+    margin-top: var(--space-16);
+    padding-left: var(--space-4);
+  }
+  .daypart-artists li::marker {
+    color: var(--muted);
+  }
+  .daypart-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .connection-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin: var(--space-24) 0;
+  }
+  .connection-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: var(--space-20);
+  }
+  .connection-card:nth-child(3n + 1) {
+    background: var(--accent-soft);
+  }
+  .connection-card:nth-child(3n + 2) {
+    background: var(--purple-soft);
+  }
+  .connection-card:nth-child(3n + 3) {
+    background: var(--blue-soft);
+  }
+  .connection-names {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-height: 42px;
+    font-size: var(--fs-meta);
+  }
+  .connection-names > button {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .connection-names svg {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  .connection-card p {
+    margin: var(--space-12) 0 var(--space-6);
+    font-size: var(--fs-meta);
+  }
+  .connection-card strong {
+    color: var(--text);
+    font-weight: 550;
+  }
+  .insight-bar {
+    height: 4px;
+    background: var(--surface);
+    border-radius: var(--radius-mark);
+    overflow: hidden;
+    margin-top: var(--space-20);
+  }
+  .insight-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--chart-green);
+    border-radius: inherit;
+  }
+  .connection-card:nth-child(3n + 2) .insight-bar > span {
+    background: var(--chart-purple);
+  }
+  .connection-card:nth-child(3n + 3) .insight-bar > span {
+    background: var(--blue);
+  }
+  .insight-list {
+    list-style: none;
+    padding: 0;
+    margin: var(--space-20) 0 0;
+  }
+  .insight-list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-20);
+    padding: var(--space-20) 0;
+    border-top: 1px solid var(--line);
+  }
+  .insight-list li > div {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .insight-list h3 {
+    margin: 0;
+    line-height: 1.5;
+  }
+  .insight-list p {
+    margin: var(--space-6) 0;
+    font-size: var(--fs-meta);
+  }
+  .insight-value {
+    font-size: var(--fs-title);
+    font-weight: 550;
+    color: var(--accent);
+    text-align: right;
+    letter-spacing: -1px;
+  }
+  .insight-value small {
+    display: block;
+    font-size: var(--fs-meta);
+    font-weight: 400;
+    color: var(--muted);
+    white-space: nowrap;
+    letter-spacing: 0;
+  }
+  .insight-empty {
+    padding: var(--space-24) 0;
+    font-size: var(--fs-meta);
+  }
+  .insight-year {
+    width: 120px;
+    flex-shrink: 0;
+  }
+  .insight-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-16);
+    margin: var(--space-24) 0;
+    font-size: var(--fs-meta);
+    color: var(--muted);
+  }
+  .insight-legend > span {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .insight-legend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+  .discovery-swatch,
+  .month-bar > span {
+    background: var(--chart-green);
+  }
+  .return-swatch,
+  .month-bar {
+    background: var(--chart-purple);
+  }
+  .insight-month {
+    display: grid;
+    grid-template-columns: 65px minmax(0, 1fr) minmax(120px, 0.6fr);
+    gap: var(--space-24);
+    align-items: center;
+    padding: var(--space-16) 0;
+    border-top: 1px solid var(--line);
+  }
+  .insight-month > strong {
+    font-size: var(--fs-meta);
+    color: var(--text);
+    font-weight: 500;
+  }
+  .month-bar {
+    height: 14px;
+    display: flex;
+    overflow: hidden;
+    border-radius: var(--radius-mark);
+  }
+  .month-bar > span {
+    display: block;
+    height: 100%;
+  }
+  .month-leader {
+    font-size: var(--fs-meta);
+    overflow-wrap: anywhere;
+  }
+  .insights-methods > summary {
+    font-size: var(--fs-meta);
+    color: var(--text);
+  }
+  .insights-methods p {
+    max-width: 900px;
+  }
+  @media (max-width: 1280px) {
+    .week-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .daypart-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .connection-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 1000px) {
+    .metric-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .two-columns {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+    .daypart-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 750px) {
+    .metric-grid {
+      gap: var(--space-12);
+    }
+    .week-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 480px) {
+    .insights-metrics .metric strong {
+      font-size: var(--fs-h2);
+    }
+    .connection-grid,
+    .pulse-detail {
+      grid-template-columns: 1fr;
+    }
+    .pulse-detail {
+      gap: var(--space-8);
+      padding: var(--space-16);
+    }
+    .insight-month {
+      grid-template-columns: 58px minmax(0, 1fr);
+      gap: var(--space-12);
+    }
+    .month-leader {
+      grid-column: 2;
+    }
+    .daypart-grid {
+      gap: var(--space-8);
+    }
+  }
+  .section-index {
+    display: flex;
+    gap: var(--space-8);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-24);
+  }
+  .section-index > a {
+    color: var(--text);
+    font-size: var(--fs-meta);
+    border: 1px solid var(--line);
+    background: transparent;
+    padding: var(--space-8) var(--space-16);
+    border-radius: var(--radius-pill);
+    text-decoration: none;
+    font-weight: 600;
+    border-color: var(--line-strong);
+  }
+  .section-index > a:hover {
+    border-color: var(--text);
+    color: var(--text);
+  }
+  .insight-section {
+    scroll-margin-top: 20px;
+  }
+  .insight-section .panel {
+    border: 0;
+    border-radius: var(--radius-panel);
+    box-shadow: none;
+  }
+}

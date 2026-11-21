@@ -120,6 +120,8 @@
     --fs-title: 1.875rem;
     --fs-headline: 2.25rem;
     --fs-page: clamp(2.25rem, 5.4vw, 4.5rem);
+    /* A panel's heading: --fs-h2 on narrow windows, --fs-title on wide ones. */
+    --fs-panel: clamp(var(--fs-h2), 2.3vw, var(--fs-title));
     --weight-regular: 400;
     --weight-strong: 600;
     --weight-display: 800;

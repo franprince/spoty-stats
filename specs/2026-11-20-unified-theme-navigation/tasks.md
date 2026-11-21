@@ -11,7 +11,7 @@ Each task ends in one commit. A task needs the tasks named in brackets.
 - [x] 6. Home. [4]
 - [x] 7. Moments. [4]
 - [x] 8. Favorites (page chrome; the cards keep their look). [4]
-- [ ] 9. Explore, all eight sections. [4]
+- [x] 9. Explore, all eight sections. [4]
 - [ ] 10. Your data, all six sections. [4]
 - [ ] 11. Entity dialog. [4]
 - [ ] 12. The kit moves to its own layer. [6, 7, 8, 9, 10, 11]
@@ -30,3 +30,5 @@ Pending sign-off, not scheduled until the owner answers (see spec.md):
 - [ ] P8. Kit object geometry as listed exceptions.
 - [ ] P9. Optional: section cross-fade; `<meta name="color-scheme">`.
 - [ ] P10. One shape for the tape-deck keys of On this day, Coverage and Import.
+- [ ] P11. Habits figure tiles: a top line on all four, or on none.
+- [ ] P12. Compare eras: bring back the leader cards' colour stripe, or leave them plain.

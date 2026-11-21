@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   .favorites-panel {
     overflow: hidden;
   }
@@ -6,11 +6,13 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 20px;
+    gap: var(--space-20);
   }
   .favorites-heading h2 {
-    margin: 8px 0;
+    margin: var(--space-8) 0;
     letter-spacing: -0.035em;
+    font-size: var(--fs-panel);
+    line-height: 1.08;
   }
   .favorites-heading p {
     margin: 0;
@@ -18,30 +20,33 @@
   .favorites-kicker {
     display: block;
     color: var(--muted);
-    font-size: 13px;
-    font-weight: 750;
+    font-size: var(--fs-meta);
+    font-weight: 400;
     letter-spacing: 0.1em;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
   }
   .favorites-window-badge {
-    padding: 8px 12px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    border-radius: 30px;
-    font-size: 13px;
+    padding: var(--space-8) var(--space-12);
+    background: var(--surface-soft);
+    color: var(--text);
+    border-radius: var(--radius-pill);
+    font-size: var(--fs-meta);
     white-space: nowrap;
+    font-family: var(--font-mono);
+    font-weight: 400;
   }
   .favorites-panel > .story-fields {
-    gap: 10px;
-    margin: 20px 0;
+    gap: var(--space-12);
+    margin: var(--space-20) 0;
   }
-  .favorites-panel > .story-fields label {
+  .favorites-panel > .story-fields > label {
     flex-direction: row;
     align-items: center;
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
-  .favorites-panel > .story-fields select {
-    border-radius: 20px;
-    font-size: 13px;
+  .favorites-panel > .story-fields > label > select {
+    font-size: var(--fs-meta);
   }
   /* The timeline is requested when this stage is shown. Its placeholder stands
    about as tall as the opening chart, so the panels below barely move when it
@@ -50,40 +55,37 @@
     height: 361px;
   }
   .favorites-stage {
-    padding: 24px 20px 12px;
+    padding: var(--space-24) var(--space-20) var(--space-12);
     border: 1px solid var(--line);
-    border-radius: 22px;
-    background:
-      radial-gradient(
-        ellipse at 100% 0%,
-        color-mix(in srgb, var(--accent) 9%, transparent),
-        transparent 60%
-      ),
-      var(--surface-soft);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+    box-shadow: none;
   }
   .favorites-stage-heading {
     display: flex;
     justify-content: space-between;
     align-items: end;
-    gap: 12px;
-    padding: 0 4px 23px;
+    gap: var(--space-12);
+    padding: 0 var(--space-4) var(--space-24);
   }
   .favorites-stage-heading strong {
     display: block;
     font-size: clamp(24px, 3.5vw, 38px);
     line-height: 1.15;
     letter-spacing: -0.045em;
-    margin-top: 8px;
+    margin-top: var(--space-8);
+    font-family: var(--font-display);
+    font-weight: 800;
   }
   .favorites-stage-heading > span {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     text-align: right;
   }
   .favorites-stage-heading small {
     display: block;
-    margin-top: 6px;
-    font-size: 13px;
+    margin-top: var(--space-6);
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
   }
   .favorites-race {
@@ -98,10 +100,10 @@
     height: 72px;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 6px 12px 6px 6px;
+    gap: var(--space-12);
+    padding: var(--space-6) var(--space-12) var(--space-6) var(--space-6);
     border: 1px solid transparent;
-    border-radius: 13px;
+    border-radius: var(--radius-art);
     background: var(--surface);
     color: var(--text);
     text-align: left;
@@ -111,6 +113,7 @@
       opacity 450ms ease,
       border-color 250ms ease;
     will-change: transform;
+    box-shadow: none;
   }
   .favorites-racer:hover {
     border-color: var(--favorite-color);
@@ -122,7 +125,7 @@
   .favorites-rank {
     width: 26px;
     flex-shrink: 0;
-    font-size: 16px;
+    font-size: var(--fs-lead);
     font-weight: 750;
     color: var(--muted);
     text-align: center;
@@ -136,7 +139,7 @@
     width: 58px;
     height: 58px;
     flex: 0 0 58px;
-    border-radius: 8px;
+    border-radius: var(--radius-art);
     overflow: hidden;
     background: color-mix(
       in srgb,
@@ -145,7 +148,7 @@
     );
   }
   .favorites-cover.is-portrait {
-    border-radius: 50%;
+    border-radius: var(--radius-art);
   }
   .favorites-cover img {
     display: block;
@@ -159,13 +162,13 @@
     align-items: center;
     width: 100%;
     height: 100%;
-    gap: 3px;
+    gap: var(--space-4);
     color: var(--favorite-color);
-    font-size: 25px;
+    font-size: var(--fs-h2);
     font-weight: 700;
   }
   .favorites-cover-placeholder small {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     opacity: 0.6;
   }
   .favorites-racer-content {
@@ -176,27 +179,27 @@
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: 10px;
+    gap: var(--space-12);
   }
   .favorites-racer-title > strong {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 720;
     letter-spacing: -0.015em;
   }
   .favorites-racer-value {
     flex-shrink: 0;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
   .favorites-racer-value small {
-    margin-left: 4px;
+    margin-left: var(--space-4);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 400;
   }
   .favorites-racer-subtitle {
@@ -205,22 +208,22 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--muted);
-    font-size: 13px;
-    margin-top: 3px;
+    font-size: var(--fs-meta);
+    margin-top: var(--space-4);
   }
   .favorites-bar-track {
     display: block;
     height: 6px;
     background: var(--surface-soft);
     overflow: hidden;
-    border-radius: 8px;
-    margin-top: 9px;
+    border-radius: var(--radius-control);
+    margin-top: var(--space-8);
   }
   .favorites-bar {
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--favorite-color);
     transform-origin: left;
     transition: transform 450ms cubic-bezier(0.2, 0.65, 0.3, 1);
@@ -229,57 +232,57 @@
     display: flex;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 4px 0;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-4) 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .favorites-playback .story-controls {
-    gap: 8px;
-    margin: 16px 0 12px;
+    gap: var(--space-8);
+    margin: var(--space-16) 0 var(--space-12);
   }
-  .favorites-playback .story-controls label {
-    font-size: 13px;
+  .favorites-playback .story-controls > label {
+    font-size: var(--fs-meta);
     min-width: 120px;
   }
   .favorites-playback .story-controls > span:not(.story-announcement) {
     display: none;
   }
-  .favorites-playback .story-controls button {
-    border-radius: 24px;
-    font-size: 13px;
+  .favorites-playback .story-controls > button {
+    border-radius: var(--radius-panel);
+    font-size: var(--fs-meta);
   }
-  .favorites-playback .story-controls button:first-child {
-    padding-inline: 22px;
+  .favorites-playback .story-controls > button:first-child {
+    padding-inline: var(--space-24);
     background: var(--accent);
     color: var(--surface);
     border-color: var(--accent);
     font-weight: 700;
   }
   .favorites-spotlight {
-    padding: 12px 16px;
+    padding: var(--space-12) var(--space-16);
     border-left: 3px solid var(--accent);
     background: var(--accent-soft);
-    border-radius: 0 10px 10px 0;
-    font-size: 13px;
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+    font-size: var(--fs-meta);
   }
   .favorites-spotlight > span {
     display: block;
     letter-spacing: 0.1em;
-    font-size: 13px;
-    margin-bottom: 4px;
+    font-size: var(--fs-meta);
+    margin-bottom: var(--space-4);
     color: var(--accent);
   }
   .favorites-analysis {
-    margin-top: 12px;
+    margin-top: var(--space-12);
     border-top: 1px solid var(--line);
   }
   .favorites-analysis > summary {
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .favorites-no-ranks {
-    padding: 16px;
-    font-size: 13px;
+    padding: var(--space-16);
+    font-size: var(--fs-meta);
   }
   .favorites-stage[data-reduced-motion='true'] .favorites-racer,
   .favorites-stage[data-reduced-motion='true'] .favorites-bar {
@@ -291,31 +294,30 @@
       transition: none;
     }
   }
-  @media (max-width: 520px) {
+  @media (max-width: 480px) {
     .favorites-timeline[data-loaded='false'] .skeleton-plot {
       height: 425px;
     }
     .favorites-heading {
-      gap: 8px;
+      gap: var(--space-8);
     }
     .favorites-window-badge {
       display: none;
     }
     .favorites-stage {
-      padding: 18px 8px 12px;
-      margin-inline: -6px;
-      border-radius: 16px;
+      padding: var(--space-20) var(--space-8) var(--space-12);
+      margin-inline: calc(-1 * var(--space-6));
     }
     .favorites-stage-heading {
       align-items: start;
     }
     .favorites-stage-heading > span {
       max-width: 115px;
-      font-size: 13px;
+      font-size: var(--fs-meta);
     }
     .favorites-racer {
-      gap: 7px;
-      padding-right: 8px;
+      gap: var(--space-8);
+      padding-right: var(--space-8);
     }
     .favorites-cover {
       width: 48px;
@@ -327,19 +329,28 @@
     }
     .favorites-rank {
       width: 19px;
-      font-size: 13px;
+      font-size: var(--fs-meta);
     }
     .favorites-racer-title > strong {
-      font-size: 13px;
+      font-size: var(--fs-meta);
     }
     .favorites-racer-value {
-      font-size: 13px;
+      font-size: var(--fs-meta);
     }
     .favorites-racer-value small {
       display: none;
     }
     .favorites-racer-subtitle {
-      font-size: 13px;
+      font-size: var(--fs-meta);
     }
+  }
+  .favorites-playback .story-controls > button:first-child {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+  }
+  /* Reduced motion, by the system or the in-app choice: ranks change in place. */
+  .motion-off :is(.favorites-racer, .favorites-bar) {
+    transition: none;
   }
 }

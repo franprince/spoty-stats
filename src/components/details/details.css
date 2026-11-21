@@ -1,16 +1,11 @@
-@layer legacy {
+@layer sections {
   /* An artist's, song's or album's details as Home's Now playing deck at a
    dialog's scale: the dialog is the page (--bg), the deck a lit tile
    (--surface) washed in the entity's colour (--deck-color) with a blurred
    copy of its picture, then the kept sections as tiles. Sized from the
    dialog's own width (a container), so it reads the same opened from any
    page. Text never sits on a picture. */
-  html .entity-dialog.details-dialog {
-    width: min(1040px, calc(100% - 32px));
-    padding: 12px;
-    border: 0;
-    border-radius: var(--poster-radius-panel);
-    background: var(--bg);
+  .details-dialog {
     container: details / inline-size;
   }
 
@@ -24,8 +19,8 @@
     justify-content: flex-end;
     height: 0;
   }
-  html .details-dialog .dialog-close {
-    margin: 12px 12px 0 0;
+  .details-dialog .dialog-close {
+    margin: var(--space-12) var(--space-12) 0 0;
     background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
     backdrop-filter: blur(6px);
   }
@@ -37,9 +32,9 @@
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface);
-    padding: 32px 32px 28px;
+    padding: var(--space-32) var(--space-32) var(--space-32);
   }
   :root[data-theme='light'] .details-deck {
     --deck-wash: 16%;
@@ -91,11 +86,12 @@
   .details-deck-top {
     display: grid;
     grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
-    gap: 36px;
+    gap: var(--space-40);
     align-items: end;
+    animation: details-rise var(--motion-base) var(--ease-out) both;
   }
   /* The picture fills its column, square, glowing in the colour beneath. */
-  html .details-art .artwork {
+  .details-art .artwork {
     display: flex;
     width: 100%;
     height: auto;
@@ -110,7 +106,7 @@
         transparent
       );
   }
-  html .details-art .frame {
+  .details-art .frame {
     width: 100%;
     aspect-ratio: 1;
     border-radius: var(--radius-art);
@@ -121,14 +117,14 @@
         transparent
       );
   }
-  html .details-art .artwork img {
+  .details-art .artwork img {
     object-fit: cover;
   }
-  html .details-art .artwork-placeholder {
+  .details-art .artwork-placeholder {
     background: color-mix(in srgb, var(--deck-color) 30%, var(--surface-soft));
     color: var(--text);
   }
-  html .details-art .artwork-placeholder svg {
+  .details-art .artwork-placeholder svg {
     width: 30%;
     height: 30%;
   }
@@ -136,19 +132,19 @@
   .details-meta {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
     min-width: 0;
     /* Clear of the close button in the corner. */
-    padding: 0 40px 4px 0;
+    padding: 0 var(--space-40) var(--space-4) 0;
   }
   .entity-dialog .details-kicker {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 10px;
+    gap: var(--space-4) var(--space-12);
     margin: 0;
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
   .details-kicker strong {
@@ -180,9 +176,9 @@
     font-size: clamp(32px, 5.4cqi, 60px);
   }
   .entity-dialog .details-by {
-    margin: -6px 0 0;
+    margin: calc(-1 * var(--space-6)) 0 0;
     color: var(--muted);
-    font-size: 16px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
 
@@ -191,7 +187,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 14px 36px;
+    gap: var(--space-16) var(--space-40);
     margin: 0;
   }
   .details-figs > div {
@@ -202,16 +198,16 @@
     min-width: 0;
   }
   .details-figs dt {
-    margin-top: 6px;
+    margin-top: var(--space-6);
     max-width: 20ch;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.35;
   }
   .details-figs dd {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 30px;
+    font-size: var(--fs-title);
     font-weight: 400;
     letter-spacing: -0.03em;
     line-height: 1.1;
@@ -228,7 +224,7 @@
   .details-cert {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--space-16);
   }
   .details-vinyl {
     display: block;
@@ -238,10 +234,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 10px;
+    gap: var(--space-4) var(--space-12);
     margin: 0;
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
     line-height: 1.4;
   }
   .details-cert-words b {
@@ -250,13 +246,14 @@
   }
   .details-cert-rule {
     flex-basis: 100%;
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
 
   /* The months across the bottom of the tile, then its clock and key. */
   .details-wave {
-    margin-top: 32px;
+    margin-top: var(--space-32);
     min-width: 0;
+    animation: details-unroll 900ms var(--ease-roll) 120ms backwards;
   }
   .details-wave-bars {
     --wave-accent: var(--deck-color);
@@ -265,17 +262,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 16px 40px;
-    margin-top: 18px;
+    gap: var(--space-16) var(--space-40);
+    margin-top: var(--space-20);
   }
   .entity-dialog .details-clock p {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-4);
     min-width: 0;
     margin: 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
   .entity-dialog .details-clock .details-clock-peak {
@@ -300,18 +297,18 @@
     color: var(--text);
   }
   .entity-dialog .details-wave-key {
-    margin: 14px 0 0;
+    margin: var(--space-16) 0 0;
     max-width: 70ch;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
 
   /* The kept sections, each a tile under the deck. */
   .details-tiles {
     display: grid;
-    gap: 12px;
-    margin-top: 12px;
+    gap: var(--space-12);
+    margin-top: var(--space-12);
   }
   .details-tiles:empty {
     display: none;
@@ -319,22 +316,22 @@
   .details-lists {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-    gap: 12px;
+    gap: var(--space-12);
   }
-  html .details-tiles > section,
-  html .details-lists > section {
+  .details-tiles > section,
+  .details-lists > section {
     min-width: 0;
     margin: 0;
-    padding: 20px 24px;
+    padding: var(--space-20) var(--space-24);
     border: 0;
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     background: var(--surface);
   }
   .details-tiles h3,
   .details-lists h3 {
-    margin: 0 0 6px;
+    margin: 0 0 var(--space-6);
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: var(--fs-h3);
     font-weight: 800;
     letter-spacing: -0.01em;
   }
@@ -344,15 +341,15 @@
   .details-era-list,
   .details-day-list {
     display: grid;
-    gap: 10px;
-    margin: 12px 0 0;
+    gap: var(--space-12);
+    margin: var(--space-12) 0 0;
     padding: 0;
     list-style: none;
   }
   .details-era-list li {
     display: flex;
     align-items: stretch;
-    gap: 14px;
+    gap: var(--space-16);
     min-width: 0;
   }
   .details-era-spine {
@@ -360,11 +357,11 @@
     flex: 0 0 34px;
     place-items: center;
     min-height: 52px;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
     background: var(--spine-color);
     color: var(--on-accent);
     font-family: var(--font-display);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 800;
     writing-mode: vertical-rl;
     box-shadow: inset -4px 0 0
@@ -377,46 +374,40 @@
     gap: 2px;
     min-width: 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
   .details-era-words strong {
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 18px;
+    font-size: var(--fs-h4);
     font-weight: 800;
     line-height: 1.15;
   }
   .details-day-list li {
     display: flex;
     align-items: baseline;
-    gap: 14px;
+    gap: var(--space-16);
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .details-day-year {
     min-width: 3.2ch;
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 24px;
+    font-size: var(--fs-h2);
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
 
   /* A list shows its first ten until asked for the rest. */
-  html .details-more {
-    margin-top: 12px;
+  .details-more {
+    margin-top: var(--space-12);
   }
 
   /* The tile rises and the months unroll from the left when the dialog opens:
    an answer to the open, not a page moment. */
-  .details-deck-top {
-    animation: details-rise var(--motion-base) var(--ease-out) both;
-  }
-  .details-wave {
-    animation: details-unroll 900ms var(--ease-roll) 120ms backwards;
-  }
   @keyframes details-rise {
     from {
       opacity: 0;
@@ -436,7 +427,7 @@
   @container details (max-width: 720px) {
     .details-deck-top {
       grid-template-columns: minmax(0, 1fr);
-      gap: 22px;
+      gap: var(--space-24);
     }
     .details-art {
       max-width: 420px;
@@ -447,12 +438,12 @@
   }
   @container details (max-width: 520px) {
     .details-deck {
-      padding: 18px 16px 20px;
+      padding: var(--space-20) var(--space-16) var(--space-20);
     }
     .details-figs {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px 20px;
+      gap: var(--space-16) var(--space-20);
       /* Figures level at the top of their row, whatever their labels. */
       align-items: start;
     }
@@ -460,26 +451,19 @@
       grid-column: 1 / -1;
     }
     .details-figs > :not(.details-share) dd {
-      font-size: 24px;
+      font-size: var(--fs-h2);
     }
     .details-clock {
-      gap: 14px 24px;
+      gap: var(--space-16) var(--space-24);
     }
     .entity-dialog .details-clock .details-clock-peak {
       margin-left: 0;
       text-align: left;
       align-items: flex-start;
     }
-    html .details-tiles > section,
-    html .details-lists > section {
-      padding: 16px;
-    }
-  }
-  @media (max-width: 600px) {
-    html .entity-dialog.details-dialog {
-      width: calc(100% - 16px);
-      max-height: calc(100dvh - 16px);
-      padding: 8px;
+    .details-tiles > section,
+    .details-lists > section {
+      padding: var(--space-16);
     }
   }
 
@@ -492,5 +476,73 @@
   :root[data-reduce-motion] .details-deck-top,
   :root[data-reduce-motion] .details-wave {
     animation: none;
+  }
+  .text-button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-weight: 600;
+    font-size: var(--fs-meta);
+    gap: var(--space-6);
+  }
+  .text-button:hover {
+    background: transparent;
+    text-decoration: underline;
+  }
+  .dialog-close {
+    margin: 0 0 var(--space-20) auto;
+    display: flex;
+    padding: var(--space-8);
+    background: var(--surface-soft);
+  }
+  .catalog-note {
+    padding: var(--space-6) 0 var(--space-16);
+    border-bottom: 1px solid var(--line);
+    margin-bottom: var(--space-24);
+  }
+  .genre-list {
+    display: flex;
+    gap: var(--space-8);
+    flex-wrap: wrap;
+  }
+  .entity-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 var(--space-24);
+  }
+  .entity-list li {
+    display: flex;
+    gap: var(--space-12);
+    align-items: center;
+    padding: var(--space-12) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .entity-list-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--fs-meta);
+  }
+  .entity-list-count {
+    text-align: right;
+    font-size: var(--fs-meta);
+  }
+  @media (max-width: 480px) {
+    .entity-list .artwork {
+      width: 40px;
+      height: 40px;
+      flex-basis: 40px;
+    }
+  }
+  @media (max-width: 750px) {
+    .text-button {
+      font-size: var(--fs-meta);
+    }
+  }
+  .entity-dialog p {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.75;
   }
 }

@@ -4,6 +4,7 @@ import { api, hours, number } from '../api';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
+import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
 export function TrackGrouping({ uri }: { uri?: string }) {

@@ -151,7 +151,7 @@ export function ExportControls() {
           void prepare();
         }}
       >
-        <div className="filters">
+        <div className="export-filters">
           <label>
             Export source
             <select

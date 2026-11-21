@@ -1,13 +1,14 @@
-@layer legacy {
+@layer sections {
   .coverage-selection {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 5px;
-    padding: 15px;
+    gap: var(--space-6);
+    padding: var(--space-16);
     border-radius: var(--radius-card);
     background: var(--accent-soft);
-    font-size: 13px;
+    font-size: var(--fs-meta);
+    box-shadow: none;
   }
   .coverage-selection .explore-card-label {
     width: 100%;
@@ -48,14 +49,14 @@
    of tapes on the right; one column below that, the deck first. */
   .cov-machine {
     display: grid;
-    gap: 28px;
+    gap: var(--space-32);
     min-width: 0;
   }
   @media (min-width: 1000px) {
     .cov-machine {
       grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
       align-items: start;
-      gap: 36px;
+      gap: var(--space-40);
     }
     .cov-deck-col {
       position: sticky;
@@ -75,14 +76,14 @@
       display: none;
     }
     .cov-months .cov-selection-near {
-      margin-top: 6px;
+      margin-top: var(--space-6);
     }
   }
   .cov-deck-col,
   .cov-tower-col {
     display: grid;
     align-content: start;
-    gap: 12px;
+    gap: var(--space-12);
     min-width: 0;
   }
 
@@ -100,7 +101,7 @@
   }
   .cov-plate-name {
     font-family: var(--font-display);
-    font-size: 21px;
+    font-size: var(--fs-h3);
     font-stretch: 75%;
     font-weight: 700;
     letter-spacing: 0.01em;
@@ -108,7 +109,7 @@
   }
   .cov-plate-model {
     color: var(--cov-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   /* The label's picture: the year's twelve months, by the share of their days
    on the tape that have records, on the label's own paper. */
@@ -149,13 +150,13 @@
     display: grid;
     flex: 0 0 auto;
     color: var(--cov-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.2;
   }
   .cov-meter-read b {
     color: var(--cov-ink);
     font-family: var(--font-display);
-    font-size: 26px;
+    font-size: var(--fs-h2);
     font-variant-numeric: tabular-nums;
     font-weight: 800;
     line-height: 1;
@@ -166,24 +167,24 @@
     display: grid;
     flex: 1 1 200px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--space-8);
   }
-  html .explore-coverage button.cov-key {
+  .explore-coverage button.cov-key {
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     min-height: 48px;
-    margin-bottom: 5px;
-    padding: 8px 10px;
+    margin-bottom: var(--space-6);
+    padding: var(--space-8) var(--space-12);
     border: 0;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: linear-gradient(
       color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
       color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
     );
     color: var(--cov-ink);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 600;
     line-height: 1.15;
     box-shadow:
@@ -194,23 +195,23 @@
       translate var(--motion-quick) var(--ease-out),
       box-shadow var(--motion-quick) var(--ease-out);
   }
-  html .explore-coverage button.cov-key:hover:not(:disabled) {
+  .explore-coverage button.cov-key:hover:not(:disabled) {
     background: linear-gradient(
       color-mix(in srgb, var(--object-shell) 70%, var(--object-metal)),
       color-mix(in srgb, var(--object-shell) 86%, var(--object-metal))
     );
   }
-  html .explore-coverage button.cov-key:active:not(:disabled) {
+  .explore-coverage button.cov-key:active:not(:disabled) {
     translate: 0 4px;
     box-shadow:
       0 1px 0 var(--object-vinyl),
       inset 0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
   }
-  html .explore-coverage button.cov-key:disabled {
+  .explore-coverage button.cov-key:disabled {
     opacity: 0.42;
     cursor: default;
   }
-  html .explore-coverage button.cov-key:focus-visible {
+  .explore-coverage button.cov-key:focus-visible {
     outline: 2px solid var(--cov-ink);
     outline-offset: 3px;
   }
@@ -220,15 +221,15 @@
   .cov-scrub {
     display: grid;
     flex: 1 1 100%;
-    gap: 6px;
+    gap: var(--space-6);
   }
-  .explore-coverage .cov-scrub label {
+  .explore-coverage .cov-scrub > label {
     display: block;
     color: var(--cov-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 400;
   }
-  html .explore-coverage .cov-scrub input {
+  .explore-coverage .cov-scrub > input {
     width: 100%;
     height: 30px;
     min-height: 0;
@@ -239,18 +240,18 @@
     cursor: pointer;
     appearance: none;
   }
-  .cov-scrub input::-webkit-slider-runnable-track {
+  .cov-scrub > input::-webkit-slider-runnable-track {
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
     background: var(--object-vinyl);
     box-shadow: inset 0 1px 3px var(--object-shadow);
   }
-  .cov-scrub input::-webkit-slider-thumb {
+  .cov-scrub > input::-webkit-slider-thumb {
     width: 22px;
     height: 30px;
-    margin-top: -11px;
+    margin-top: calc(-1 * var(--space-12));
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-mark);
     background: linear-gradient(
       var(--object-paper),
       color-mix(in srgb, var(--object-paper) 80%, var(--object-metal))
@@ -258,30 +259,30 @@
     box-shadow: 0 2px 4px var(--object-shadow);
     appearance: none;
   }
-  .cov-scrub input::-moz-range-track {
+  .cov-scrub > input::-moz-range-track {
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
     background: var(--object-vinyl);
   }
-  .cov-scrub input::-moz-range-thumb {
+  .cov-scrub > input::-moz-range-thumb {
     width: 22px;
     height: 30px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-mark);
     background: var(--object-paper);
   }
-  html .explore-coverage .cov-scrub input:disabled {
+  .explore-coverage .cov-scrub > input:disabled {
     cursor: default;
     opacity: 0.5;
   }
-  html .explore-coverage .cov-scrub input:focus-visible {
+  .explore-coverage .cov-scrub > input:focus-visible {
     outline: 2px solid var(--cov-ink);
     outline-offset: 2px;
   }
   .cov-scrub-dots {
     display: flex;
     justify-content: space-between;
-    padding: 0 11px;
+    padding: 0 var(--space-12);
   }
   .cov-scrub-dots > span {
     position: relative;
@@ -314,7 +315,7 @@
     display: flex;
     justify-content: space-between;
     color: var(--cov-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
 
   /* Under the deck: the year in figures with the legend, the picked day, and
@@ -323,11 +324,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px 18px;
-    padding: 14px 16px;
-    border-radius: var(--poster-radius-card);
+    gap: var(--space-12) var(--space-20);
+    padding: var(--space-16) var(--space-16);
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .cov-summary > span {
     color: var(--muted);
@@ -339,18 +340,18 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-4);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .cov-legend-keys {
-    gap: 4px 12px;
+    gap: var(--space-4) var(--space-12);
   }
   .cov-legend i {
     flex: 0 0 auto;
     width: 13px;
     height: 13px;
-    border-radius: 3px;
+    border-radius: var(--radius-mark);
   }
   .cov-legend i.level-1 {
     background: var(--cov-level-1);
@@ -367,7 +368,7 @@
   .cov-legend-key {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
   }
   .cov-legend i[data-gap] {
     border: 1.5px dashed var(--cov-blank);
@@ -377,21 +378,21 @@
   }
   .cov-sources {
     display: grid;
-    gap: 8px;
-    padding: 14px 16px;
-    border-radius: var(--poster-radius-card);
+    gap: var(--space-8);
+    padding: var(--space-16) var(--space-16);
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
   }
   .explore-coverage .cov-sources h3 {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 750;
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
   .cov-sources ul {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -400,9 +401,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 2px 10px;
+    gap: 2px var(--space-12);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .cov-source-name {
     color: var(--text);
@@ -417,7 +418,7 @@
   }
   .explore-coverage .cov-sources-note {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
 
   /* The tower: one tape per year, newest on top. The tape is the button: no
@@ -425,7 +426,7 @@
    deck, which the kit pulls out 8px. */
   .explore-coverage .cov-tower-sum {
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .cov-tower-sum strong {
     color: var(--text);
@@ -434,19 +435,19 @@
   .cov-tower,
   .cov-months {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .cov-tower {
-    padding-left: 8px;
+    padding-left: var(--space-8);
   }
   .cov-tower > li,
   .cov-months > li {
     min-width: 0;
   }
-  html .explore-coverage .cov-tower button.cov-year {
+  .explore-coverage .cov-tower button.cov-year {
     position: relative;
     display: block;
     width: 100%;
@@ -454,13 +455,13 @@
     min-height: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: none;
     color: inherit;
     font: inherit;
     text-align: start;
   }
-  html .explore-coverage .cov-tower button.cov-year:hover {
+  .explore-coverage .cov-tower button.cov-year:hover {
     background: none;
   }
   /* A hover wash laid over the tape, which keeps its own look. */
@@ -474,7 +475,7 @@
   .cov-tower .cov-year:hover::after {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
   }
-  html .explore-coverage .cov-tower button.cov-year:focus-visible {
+  .explore-coverage .cov-tower button.cov-year:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
@@ -483,10 +484,10 @@
   .cov-strip {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 3px;
+    gap: var(--space-4);
     max-width: 300px;
     height: 12px;
-    margin: 2px 0 6px;
+    margin: 2px 0 var(--space-6);
   }
   .cov-strip > span {
     border-radius: 2px;
@@ -512,12 +513,12 @@
   .cov-words {
     display: block;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.35;
   }
   .cov-count {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.1;
     white-space: nowrap;
   }
@@ -525,7 +526,7 @@
     display: block;
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 24px;
+    font-size: var(--fs-h2);
     font-variant-numeric: tabular-nums;
     font-weight: 800;
     line-height: 1;
@@ -533,12 +534,12 @@
   .cov-tag {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 2px 9px 2px 7px;
+    gap: var(--space-6);
+    padding: 2px var(--space-8) 2px var(--space-8);
     border-radius: var(--radius-pill);
     background: var(--accent);
     color: var(--on-accent);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -551,12 +552,12 @@
   /* The loaded year, month by month: each month a tape of day buttons. */
   .cov-loaded {
     display: grid;
-    gap: 10px;
+    gap: var(--space-12);
     min-width: 0;
-    margin-top: 14px;
+    margin-top: var(--space-16);
   }
   .explore-coverage .cov-loaded h3 {
-    font-size: 20px;
+    font-size: var(--fs-h3);
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
@@ -572,17 +573,17 @@
     min-width: 72px;
     text-align: end;
   }
-  @container cov-months (max-width: 599px) {
+  @container cov-months (max-width: 640px) {
     .cov-months .cov-count {
       display: flex;
       justify-content: flex-end;
       align-items: baseline;
-      gap: 6px;
+      gap: var(--space-6);
       min-width: calc(100cqw - 40px);
     }
     .cov-months .cov-count b {
       display: inline;
-      font-size: 18px;
+      font-size: var(--fs-h4);
     }
   }
 
@@ -593,7 +594,7 @@
     display: block;
     container-type: inline-size;
     width: 100%;
-    margin: 4px 0 8px;
+    margin: var(--space-4) 0 var(--space-8);
   }
   .cov-days-grid {
     display: grid;
@@ -620,16 +621,16 @@
       grid-template-columns: repeat(31, minmax(0, 1fr));
     }
   }
-  html .explore-coverage .cov-days button {
+  .explore-coverage .cov-days-grid > button {
     min-width: 0;
     min-height: 28px;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
     /* Unrecorded days are blank (dashed) or off the tape (faint): no fill. */
     background: transparent;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     line-height: 1;
@@ -637,46 +638,46 @@
       background var(--motion-quick) var(--ease-out),
       outline-color var(--motion-quick) var(--ease-out);
   }
-  html .explore-coverage .cov-days button.recorded {
+  .explore-coverage .cov-days-grid > button.recorded {
     color: var(--hero-ink);
     font-weight: 700;
   }
-  html .explore-coverage .cov-days button.level-1 {
+  .explore-coverage .cov-days-grid > button.level-1 {
     background: var(--cov-level-1);
   }
-  html .explore-coverage .cov-days button.level-2 {
+  .explore-coverage .cov-days-grid > button.level-2 {
     background: var(--cov-level-2);
   }
-  html .explore-coverage .cov-days button.level-3 {
+  .explore-coverage .cov-days-grid > button.level-3 {
     background: var(--cov-level-3);
   }
-  html .explore-coverage .cov-days button.level-4 {
+  .explore-coverage .cov-days-grid > button.level-4 {
     background: var(--cov-level-4);
     color: var(--surface);
   }
   /* A blank day on the tape is dashed; a day off the tape is faint. */
-  html .explore-coverage .cov-days button[data-gap] {
+  .explore-coverage .cov-days-grid > button[data-gap] {
     border: 1.5px dashed var(--cov-blank);
     color: var(--muted);
   }
-  html .explore-coverage .cov-days button[data-off] {
+  .explore-coverage .cov-days-grid > button[data-off] {
     color: var(--muted);
     font-weight: 400;
   }
-  html .explore-coverage .cov-days button:hover,
-  html .explore-coverage .cov-days button[aria-pressed='true'] {
+  .explore-coverage .cov-days-grid > button:hover,
+  .explore-coverage .cov-days-grid > button[aria-pressed='true'] {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html .explore-coverage button.cov-key,
-    html .explore-coverage .cov-days button {
+    .explore-coverage button.cov-key,
+    .explore-coverage .cov-days-grid > button {
       transition: none;
     }
   }
   :root[data-reduce-motion] .explore-coverage button.cov-key,
-  :root[data-reduce-motion] .explore-coverage .cov-days button {
+  :root[data-reduce-motion] .explore-coverage .cov-days-grid > button {
     transition: none;
   }
 }

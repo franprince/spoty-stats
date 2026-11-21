@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* Your data › Import: the import deck (a TapeDeck that fast-forwards while a
    file records) beside its words, and the rack of job tapes. */
   .import-tape {
@@ -8,9 +8,9 @@
       var(--object-shell)
     );
     display: grid;
-    gap: 20px 32px;
+    gap: var(--space-20) var(--space-32);
     align-items: start;
-    margin: 23px 0;
+    margin: var(--space-24) 0;
   }
   .import-deck {
     min-width: 0;
@@ -18,7 +18,7 @@
   }
   .import-words {
     display: grid;
-    gap: 12px;
+    gap: var(--space-12);
     min-width: 0;
   }
   .import-words > p,
@@ -26,7 +26,7 @@
     margin: 0;
   }
   /* The deck beside its words once both fit. */
-  @media (min-width: 900px) {
+  @media (min-width: 1001px) {
     .import-tape {
       grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
     }
@@ -35,7 +35,7 @@
   /* The plate, on the deck's dark shell in both themes. */
   .import-plate-name {
     font-family: var(--font-display);
-    font-size: 19px;
+    font-size: var(--fs-h3);
     font-weight: 700;
     letter-spacing: 0.01em;
     line-height: 1.1;
@@ -49,7 +49,7 @@
   }
   .import-plate-model {
     color: var(--import-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
 
   /* The transport key: the accent key under the cassette, pressed in when
@@ -59,18 +59,18 @@
     flex: 1 1 100%;
     justify-content: center;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     min-height: 48px;
     margin: 0;
-    padding: 8px 14px;
+    padding: var(--space-8) var(--space-16);
     border: 0;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: linear-gradient(
       color-mix(in srgb, var(--accent) 82%, var(--object-paper)),
       var(--accent)
     );
     color: var(--on-accent);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 700;
     box-shadow:
       0 5px 0 color-mix(in srgb, var(--accent) 50%, var(--object-vinyl)),
@@ -96,8 +96,8 @@
   /* The rack: one tape per job, newest last, as the server lists them. */
   .import-rack {
     display: grid;
-    gap: 8px;
-    margin: 4px 0 0;
+    gap: var(--space-8);
+    margin: var(--space-4) 0 0;
     padding: 0;
     list-style: none;
   }
@@ -107,7 +107,7 @@
   .import-line {
     display: block;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
@@ -117,8 +117,8 @@
     background: none;
     color: var(--error-ink);
   }
-  .import-rack button {
-    margin-top: 8px;
+  .import-retry {
+    margin-top: var(--space-8);
   }
 
   @media (prefers-reduced-motion: reduce) {

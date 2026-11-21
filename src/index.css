@@ -28,71 +28,6 @@
   * {
     box-sizing: border-box;
   }
-  .group-search {
-    display: grid;
-    gap: 8px;
-    margin: 18px 0;
-    max-width: 540px;
-  }
-  .group-cards {
-    display: grid;
-    gap: 16px;
-    margin: 18px 0;
-  }
-  .group-card {
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 18px;
-    background: var(--surface);
-    min-width: 0;
-  }
-  .group-card-heading {
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .group-card-heading label {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    cursor: pointer;
-  }
-  .group-card-heading input {
-    width: 18px;
-    height: 18px;
-    flex-shrink: 0;
-  }
-  .group-card-heading h3 {
-    margin: 0;
-  }
-  .group-members {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-    gap: 16px;
-  }
-  .group-members li {
-    display: flex;
-    gap: 12px;
-    min-width: 0;
-  }
-  .group-members li > div {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .group-members p {
-    margin: 4px 0;
-  }
-  .group-members code {
-    display: block;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .group-members button {
-    margin-top: 8px;
-  }
   body {
     margin: 0;
     min-width: 320px;
@@ -234,18 +169,6 @@
   .accent {
     color: var(--accent);
   }
-  .text-button {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    font-weight: 600;
-    font-size: 13px;
-  }
-  .text-button:hover {
-    background: transparent;
-    text-decoration: underline;
-  }
   .eyebrow {
     display: flex;
     align-items: center;
@@ -267,35 +190,6 @@
     font-size: 13px;
     line-height: 1.3;
     white-space: nowrap;
-  }
-  .filters {
-    display: flex;
-    gap: 14px;
-    flex-wrap: wrap;
-    align-items: center;
-    padding: 17px 20px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    margin: 0 0 12px;
-  }
-  .filters label {
-    flex: 1;
-    min-width: 120px;
-    max-width: 260px;
-    gap: 5px;
-    font-size: 13px;
-  }
-  .filters label:last-child {
-    min-width: 170px;
-  }
-  .filters select,
-  .filters input {
-    font-size: 13px;
-    padding: 8px 10px;
-    min-height: 36px;
-    background: var(--surface-soft);
-    border-color: transparent;
   }
   .metric {
     --metric-bg: var(--accent-soft);
@@ -513,66 +407,6 @@
     font-size: 13px;
     color: var(--muted);
   }
-  .coverage-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-    margin: 25px 0;
-  }
-  .coverage-grid > div {
-    background: var(--surface-soft);
-    border-radius: 12px;
-    padding: 18px;
-    min-width: 0;
-  }
-  .coverage-grid strong {
-    display: block;
-    font-size: clamp(20px, 2vw, 28px);
-    color: var(--accent);
-    font-weight: 550;
-    letter-spacing: -0.7px;
-    overflow-wrap: anywhere;
-  }
-  .coverage-grid span {
-    display: block;
-    font-size: 13px;
-    color: var(--muted);
-    margin-top: 8px;
-    line-height: 1.5;
-  }
-  .import-panel {
-    background: var(--blue-soft);
-    padding: 34px;
-  }
-  .archive-layout {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
-    margin-bottom: 24px;
-    align-items: start;
-  }
-  .archive-layout > .panel {
-    margin-bottom: 0;
-  }
-  .archive-wide,
-  .archive-layout > [role='status'] {
-    grid-column: 1 / -1;
-  }
-  .archive-layout > .panel:not(.archive-wide) .coverage-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .connection-panel {
-    border-top: 3px solid var(--chart-green);
-  }
-  .import-panel h2 {
-    font-size: 26px;
-  }
-  .import-panel > p {
-    max-width: 740px;
-  }
-  .import-panel .eyebrow {
-    color: var(--blue);
-  }
   .actions {
     display: flex;
     gap: 10px;
@@ -611,15 +445,6 @@
     color: var(--accent);
     overflow-wrap: anywhere;
   }
-  .review-list {
-    max-height: 400px;
-    overflow: auto;
-    margin-top: 15px;
-  }
-  .review-list p {
-    padding: 10px;
-    border-bottom: 1px solid var(--line);
-  }
   .empty {
     text-align: center;
     padding: 65px 25px;
@@ -631,40 +456,6 @@
   .empty p {
     max-width: 540px;
     margin: 10px auto 20px;
-  }
-  .passkey-panel h2 {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .passkey-form {
-    display: grid;
-    gap: 16px;
-    max-width: 420px;
-    margin-top: 20px;
-  }
-  .passkey-list {
-    list-style: none;
-    padding: 0;
-    margin: 20px 0;
-  }
-  .passkey-list li {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .passkey-list li > div {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .passkey-list .muted {
-    display: block;
-    font-size: 13px;
-    margin-top: 4px;
   }
   .catalog-cell {
     display: flex;
@@ -746,32 +537,6 @@
   .spotify-link span {
     font-size: 13px;
   }
-  .entity-dialog {
-    width: min(820px, calc(100% - 32px));
-    max-height: 90dvh;
-    padding: 32px;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 22px;
-    box-shadow: var(--dialog-shadow);
-  }
-  .entity-dialog::backdrop {
-    background: rgb(18 24 35 / 48%);
-    backdrop-filter: blur(5px);
-  }
-  .entity-dialog p {
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.75;
-  }
-  .dialog-close {
-    margin: 0 0 18px auto;
-    display: flex;
-    padding: 9px;
-    border-radius: 50%;
-    background: var(--surface-soft);
-  }
   .artwork-large {
     width: 145px;
     height: 145px;
@@ -782,91 +547,11 @@
     width: 45px;
     height: 45px;
   }
-  .catalog-note {
-    padding: 6px 0 15px;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 24px;
-  }
-  .genre-list {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .entity-list {
-    list-style: none;
-    padding: 0;
-    margin: 0 0 25px;
-  }
-  .entity-list li {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-    padding: 13px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .entity-list-name {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-  }
-  .entity-list-count {
-    text-align: right;
-    font-size: 13px;
-  }
-  .metadata-controls {
-    padding: 0 0 24px;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 24px;
-  }
-  .metadata-controls details {
-    margin-top: 18px;
-  }
-  .metadata-controls label {
-    margin: 16px 0;
-    gap: 8px;
-  }
-  .metadata-controls .actions {
-    flex-wrap: wrap;
-    margin: 12px 0;
-  }
-  .spotify-embed {
-    border: 0;
-    border-radius: 12px;
-    display: block;
-    margin: 15px 0;
-  }
-  .metadata-budget {
-    max-width: 220px;
-    gap: 8px;
-    margin: 16px 0;
-  }
   summary {
     cursor: pointer;
     color: var(--muted);
     font-size: 13px;
     line-height: 1.6;
-  }
-  .edition-list {
-    list-style: none;
-    padding: 0;
-  }
-  .edition-list li {
-    display: flex;
-    gap: 12px;
-    padding: 16px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .edition-list li > div {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .edition-list p {
-    margin: 8px 0;
-  }
-  .edition-list button {
-    display: block;
-    margin-top: 12px;
   }
   @media (min-width: 1600px) {
     .chart {
@@ -878,24 +563,7 @@
       padding: 18px 16px;
     }
   }
-  @media (max-width: 1000px) {
-    .archive-layout {
-      grid-template-columns: 1fr;
-    }
-    .coverage-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
   @media (max-width: 750px) {
-    .filters {
-      gap: 12px;
-      padding: 15px;
-    }
-    .filters label,
-    .filters label:last-child {
-      max-width: none;
-      min-width: 140px;
-    }
     .metric {
       padding: 18px;
     }
@@ -935,9 +603,6 @@
       font-size: 13px;
       letter-spacing: 1.3px;
     }
-    .import-panel {
-      padding: 26px;
-    }
   }
   @media (max-width: 500px) {
     .metric {
@@ -965,30 +630,13 @@
     .week h3 {
       font-size: 13px;
     }
-    .entity-dialog {
-      padding: 18px;
-    }
     .artwork-large {
       width: 80px;
       height: 80px;
       flex-basis: 80px;
     }
-    .entity-list .artwork {
-      width: 40px;
-      height: 40px;
-      flex-basis: 40px;
-    }
     .catalog-cell {
       gap: 10px;
-    }
-    .metadata-controls .actions button {
-      width: 100%;
-    }
-    .coverage-grid {
-      gap: 10px;
-    }
-    .coverage-grid > div {
-      padding: 14px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -998,54 +646,6 @@
       scroll-behavior: auto !important;
       animation: none !important;
       transition: none !important;
-    }
-  }
-  .artist-options {
-    margin-block: 1.5rem;
-  }
-  .artist-options details {
-    margin-block: 1rem;
-  }
-  .artist-options label {
-    display: grid;
-    gap: 0.4rem;
-    margin-block: 1rem;
-  }
-  .artist-candidates,
-  .artist-members {
-    list-style: none;
-    padding: 0;
-  }
-  .artist-candidates li,
-  .artist-members li {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-    padding-block: 0.7rem;
-  }
-  .artist-candidates li > div,
-  .artist-members li > span {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .artist-candidates code {
-    display: block;
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-  .artist-search-results {
-    max-height: 16rem;
-    overflow-y: auto;
-  }
-  @media (max-width: 600px) {
-    .artist-candidates li {
-      display: grid;
-      grid-template-columns: 48px minmax(0, 1fr);
-    }
-    .artist-candidates li > button {
-      grid-column: 2;
-      justify-self: start;
     }
   }
 

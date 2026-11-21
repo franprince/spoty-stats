@@ -1,28 +1,28 @@
-@layer legacy {
+@layer sections {
   /* Your data › Import: the certified summary a finished import plays once, a
    framed Plaque with its Medal, in 07's language: the recorded tape on the
    left with the medal over its corner, the figure and the lines beside it,
    then the actions under the frame. */
   .import-summary {
     display: grid;
-    gap: 14px;
+    gap: var(--space-16);
     justify-items: start;
-    margin: 8px -8px 23px;
-    padding-inline: 8px;
+    margin: var(--space-8) calc(-1 * var(--space-8)) var(--space-24);
+    padding-inline: var(--space-8);
     /* The medal's notes fly out sideways; they never widen the page. The
      padding keeps the buttons' focus rings inside the clip. */
     overflow-x: clip;
   }
   .import-summary-wait {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .import-summary-top,
   .import-summary-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-12);
     width: min(860px, 100%);
   }
   .import-summary-kicker {
@@ -31,7 +31,7 @@
     margin: 0;
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 17px;
+    font-size: var(--fs-h4);
     font-weight: 800;
     line-height: 1.2;
   }
@@ -55,7 +55,7 @@
     margin: 0 8% 12% 0;
   }
   /* Stacked over the words (a plaque under 560px), the tape takes more room. */
-  @container (max-width: 559px) {
+  @container (max-width: 640px) {
     .import-summary-art {
       width: min(290px, 84%);
       margin-bottom: 16%;
@@ -91,17 +91,17 @@
   /* The milestones it unlocked: each pill with its line. */
   .import-summary-unlocks {
     display: grid;
-    gap: 8px;
+    gap: var(--space-8);
   }
   .import-summary-plaque .import-summary-unlocks h4 {
-    margin: 4px 0 0;
+    margin: var(--space-4) 0 0;
     color: var(--text);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-weight: 700;
   }
   .import-summary-unlocks ul {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -110,7 +110,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: baseline;
-    gap: 8px;
+    gap: var(--space-8);
     color: var(--text);
   }
   .import-summary-unlocks li > span:last-child {
@@ -121,7 +121,7 @@
     justify-content: flex-end;
   }
   .import-summary-actions .button,
-  .import-summary-actions button {
+  .import-summary-actions > button {
     min-height: 44px;
   }
 

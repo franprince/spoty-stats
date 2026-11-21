@@ -77,7 +77,7 @@ export function EntityDetails({
   return createPortal(
     <dialog
       ref={dialog}
-      className="entity-dialog details-dialog"
+      className="ui-dialog entity-dialog details-dialog"
       aria-labelledby="entity-title"
       onCancel={(event) => {
         event.preventDefault();

@@ -404,6 +404,65 @@ gone from the legacy sheets, and 39 dead selectors from Explore's own.
 - `bun run test` (387 server, 908 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
+## Tasks 10 and 11: Your data and the details dialog (2026-11-21)
+
+One commit for both. The catalogue controls (track grouping, edition and
+artist choices) are drawn in Library and in the dialog, and the dialog's own
+sheet restyles them as tiles. That restyling only wins while both sheets are
+in the same layer, so moving one without the other left the dialog's tiles
+with the wrong frame. A first try with Your data alone showed it; the two now
+move together.
+
+Sheets now in the `sections` layer and through the gate: a new
+`archive/archive.css` and `catalog-controls.css` (the 88 rules the legacy
+sheets kept for these classes, rewritten on tokens), `import-summary.css`,
+`import-tape.css`, `coverage-tape.css` and `details/details.css`.
+
+- **The layer move showed four masked values**, all removed so production's
+  look stays: on the Import panel a 36px field height (production: 40px), a
+  26px heading and 34px padding (production: the panel's own); and the round
+  corner on the dialog's close button (production: the pill rule, the same
+  circle). The green top rule of the Connections panel was dead and is gone.
+- **The dialog takes its frame from the `ui-dialog` primitive.** The
+  primitive is matched to production first: 90dvh tall, no shadow, the
+  backdrop's exact colour as a new token (`--scrim`), and the narrow frame
+  under 750px. The page sheet keeps only the dialog's container. Measured at
+  eight widths from 1440 to 320px: same width, padding, corners and backdrop
+  as before, and never wider than the window.
+- **Two changes of the dialog to know about.** The narrow frame (8px padding,
+  up to the window's height less 16px) now starts at 750px instead of 600px.
+  And the dialog and its backdrop carry `overscroll-behavior: contain`, as
+  the approved plan lists: where a browser supports it, the page behind no
+  longer scrolls when the dialog reaches its end.
+- **Then the scale.** Changes are 2px or less, except three ties that go up:
+  the coverage machine's and the dialog deck's 28px to 32px and 36px to 40px.
+  Section headings under "Your data" go from 28 to 30px. Figure tiles'
+  counts are 30px on windows wider than 1280px (were 28px at 1440) and 20px
+  below, where production's fluid size went from 20 to 25px.
+- **Selectors.** The coverage tape and the dialog drop 125 `html`-prefixed
+  declarations; 24 bare-control rules are direct-child chains; the import
+  job's retry button has a class (`import-retry`) and the export filter row
+  is `export-filters`.
+- **Breakpoints.** 900px to 1001px (the import deck sits beside its words
+  from there), 600 and 599px to 750 and 640px, 559px to 640px, 500px to
+  480px. Six fit thresholds are listed exceptions (P8): the four widths at
+  which the coverage tape gains day columns, and the dialog deck's 720 and
+  520px. Moving the deck's 720px either way would change a common tablet
+  width (two columns get tight at 768px, or the 820px picture stacks).
+- **Listed exceptions:** the dialog's four display sizes (P7).
+- **Motion.** With all motion allowed, and with only the in-app choice on,
+  every animation and transition in the six sections and the dialog matches
+  the previous commit.
+- **Hidden states read too:** Library with track grouping open, and the
+  dialog for an artist, a song and an album with every disclosure open.
+- **320px.** The six sections were captured at 320px: no page is wider than
+  its window.
+- **Compared with task 9:** 134 identical, 34 different, of 168: five of
+  Your data's sections (Activity does not change) and the dialog picture.
+  Pages are at most 0.5% taller.
+- `bun run test` (387 server, 916 UI, 10 script tests) and `bun run lint`
+  pass on this commit; `bun run build` was run on the next one.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the
@@ -417,5 +476,7 @@ gone from the legacy sheets, and 39 dead selectors from Explore's own.
 - Explore states the invented archive cannot draw: genre and turning-point
   cards in Stories, a journey with returns, a chapter's leading artists and
   a playing row. Their rules were read, not rendered.
+- The dialog's edition chooser and an import job's retry button: the invented
+  archive has neither. Their rules were read, not rendered.
 - Hover and focus states of Explore's cards and buttons. The computed-style
   check reads resting states only.

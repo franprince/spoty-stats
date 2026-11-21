@@ -26,9 +26,6 @@
     font-size: clamp(24px, 2.3vw, 32px);
     line-height: 1.08;
   }
-  html .archive-group > h2 {
-    font-size: 28px;
-  }
   html .explore-panel-heading h2 {
     font-weight: 800;
   }
@@ -36,29 +33,14 @@
   /* Surfaces: raised and rounded, without coloured top rules. */
   html .panel,
   html .main > .panel,
-  html .explore-panel,
-  html .archive-group > .panel {
+  html .explore-panel {
     border: 0;
     border-radius: var(--poster-radius-panel);
     box-shadow: none;
   }
-  html .filters {
-    border-radius: 0;
-  }
-  html
-    :is(
-      .explore-summary article,
-      .coverage-selection,
-      .group-card,
-      .metric,
-      .coverage-grid > div,
-      .entity-dialog
-    ) {
+  html :is(.explore-summary article, .metric) {
     border-radius: var(--poster-radius-card);
     box-shadow: none;
-  }
-  html .import-panel {
-    background: var(--surface);
   }
 
   /* Controls: pill buttons and fields, one filled accent, inverse for "chosen". */
@@ -108,21 +90,20 @@
   }
 
   /* Figures: solid tiles with one thin hue on top; the number does the talking. */
-  html .metric,
-  html .coverage-grid > div {
+  html .metric {
     --metric-color: var(--text);
     color: var(--text);
     background: var(--surface-soft);
     border: 0;
     border-top: 2px solid var(--poster-lavender);
   }
-  html :is(.metric, .coverage-grid > div):nth-child(4n + 2) {
+  html .metric:nth-child(4n + 2) {
     border-top-color: var(--poster-lime);
   }
-  html :is(.metric, .coverage-grid > div):nth-child(4n + 3) {
+  html .metric:nth-child(4n + 3) {
     border-top-color: var(--poster-peach);
   }
-  html :is(.metric, .coverage-grid > div):nth-child(4n + 4) {
+  html .metric:nth-child(4n + 4) {
     border-top-color: var(--poster-blue);
   }
   html .metric > span {
@@ -131,8 +112,7 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  html .metric strong,
-  html .coverage-grid strong {
+  html .metric strong {
     font-family: var(--font-display);
     font-weight: 800;
   }
@@ -166,15 +146,9 @@
   /* Stages that stay dark in both themes. */
 
   /* Dialogs and sign-in. */
-  html .entity-dialog {
-    border-top: 0;
-  }
   @media (max-width: 750px) {
     html .section-heading h2 {
       font-size: 25px;
-    }
-    html .archive-group > h2 {
-      font-size: 24px;
     }
     html .metric strong {
       font-size: 30px;

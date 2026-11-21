@@ -19,26 +19,6 @@
     outline: 2px solid var(--accent);
     outline-offset: 4px;
   }
-  .filters {
-    gap: 16px;
-    padding: 14px 18px;
-    border-radius: 13px;
-    margin-bottom: 8px;
-  }
-  .filters label {
-    font-size: 13px;
-    min-width: 100px;
-    max-width: none;
-  }
-  .filters select,
-  .filters input {
-    font-size: 13px;
-    min-height: 36px;
-    background: var(--surface-soft);
-  }
-  .filters label:last-child {
-    min-width: 160px;
-  }
   .panel {
     padding: 25px;
     border-radius: 16px;
@@ -60,25 +40,6 @@
   .section-heading p,
   .muted {
     font-size: 13px;
-  }
-  .text-button {
-    font-size: 13px;
-    gap: 6px;
-  }
-  .archive-group {
-    scroll-margin-top: 20px;
-  }
-  .archive-group {
-    display: grid;
-    gap: 20px;
-  }
-  .archive-group > h2 {
-    font-size: 18px;
-    letter-spacing: -0.5px;
-    margin: 12px 0 0;
-  }
-  .archive-layout {
-    gap: 24px;
   }
   .explore-layout {
     gap: 22px;
@@ -108,15 +69,6 @@
     font-size: 20px;
   }
   @media (max-width: 750px) {
-    .filters {
-      gap: 13px;
-      padding: 15px;
-    }
-    .filters label,
-    .filters label:last-child {
-      min-width: 110px;
-      max-width: none;
-    }
     .panel {
       padding: 20px;
     }
@@ -124,9 +76,6 @@
       font-size: 18px;
     }
     .section-heading .eyebrow {
-      font-size: 13px;
-    }
-    .text-button {
       font-size: 13px;
     }
   }

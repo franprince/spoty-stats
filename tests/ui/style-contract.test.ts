@@ -825,6 +825,61 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     layer: 'sections',
     prefixes: EXPLORE,
   })),
+  ...[
+    'archive/archive',
+    'archive/import-summary',
+    'archive/import-tape',
+    'explore/coverage-tape',
+    'catalog-controls',
+  ].map((name) => ({
+    path: `src/components/${name}.css`,
+    layer: 'sections',
+    // Your data's own names, and the shared classes its rules sit beside.
+    prefixes: [
+      'archive-',
+      'coverage-',
+      'cov-',
+      'import-',
+      'export-filters',
+      'passkey-',
+      'review-list',
+      'metadata-',
+      'group-',
+      'spotify-embed',
+      'edition-list',
+      'artist-',
+      'explore-coverage',
+      'explore-card-label',
+      'explore-panel',
+      'level-',
+      'recorded',
+      'kit-',
+      'panel',
+      'eyebrow',
+      'muted',
+      'actions',
+      'error',
+      'button',
+      'ui-',
+    ],
+  })),
+  {
+    path: 'src/components/details/details.css',
+    layer: 'sections',
+    // The dialog's own names, and the shared classes its rules sit beside.
+    prefixes: [
+      'details-',
+      'entity-',
+      'dialog-close',
+      'genre-list',
+      'catalog-note',
+      'text-button',
+      'artwork',
+      'frame',
+      'kit-',
+      'ui-',
+    ],
+  },
   {
     path: 'src/sign-in.css',
     layer: 'shell',
@@ -908,6 +963,10 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/listening-stories.css :: .story-premiere-heading h2 :: font-size: 38px',
   'src/components/listening-stories/favorites-stage.css :: .favorites-stage-heading strong :: font-size: clamp(24px, 3.5vw, 38px)',
   'src/components/patterns.css :: .shared-days-result > div:first-child > strong :: font-size: clamp(48px, 5vw, 68px)',
+  'src/components/details/details.css :: .entity-dialog .details-name :: font-size: clamp(40px, 7.4cqi, 84px)',
+  'src/components/details/details.css :: .entity-dialog .details-name[data-long] :: font-size: clamp(32px, 5.4cqi, 60px)',
+  'src/components/details/details.css :: .details-share dd :: font-size: clamp(48px, 7.6cqi, 80px)',
+  'src/components/details/details.css :: .details-clock-figure :: font-size: clamp(24px, 3.4cqi, 36px)',
   // A stage's travel is timed with its playback: these stay as approved.
   'src/components/listening-stories.css :: .month-cover-scene > button :: transition: transform 500ms ease, opacity 500ms ease',
   'src/components/listening-stories.css :: .month-rank-row :: transition: transform 550ms cubic-bezier(0.22, 0.7, 0.3, 1), opacity 450ms ease',
@@ -923,6 +982,18 @@ const SCALE_EXCEPTIONS: string[] = [
 
 // The frames of the shareable cards (On repeat, weekly and month cards).
 const CARD = /repeat-card|repeat-trio|weekly-poster(?!-actions)|month-card/;
+// P8: a fit threshold is the width at which one more column of an object
+// fits. It comes from the object's own geometry, not from the page's steps.
+const FIT_THRESHOLDS = [
+  'src/components/explore/coverage-tape.css :: @container (min-width: 203px)',
+  'src/components/explore/coverage-tape.css :: @container (min-width: 279px)',
+  'src/components/explore/coverage-tape.css :: @container (min-width: 407px)',
+  'src/components/explore/coverage-tape.css :: @container (min-width: 789px)',
+  // The details deck: where the picture fits beside the words, and where
+  // three figures fit in a row.
+  'src/components/details/details.css :: @container details (max-width: 720px)',
+  'src/components/details/details.css :: @container details (max-width: 520px)',
+];
 const VIEWPORT_WIDTHS = [480, 750, 1000, 1280];
 const CONTAINER_WIDTHS = [360, 480, 640, 800];
 const SCALED =
@@ -1062,7 +1133,7 @@ it.each(MIGRATED)(
           : rule.startsWith('@media')
             ? VIEWPORT_WIDTHS
             : null;
-        if (!allowed) continue;
+        if (!allowed || FIT_THRESHOLDS.includes(`${path} :: ${rule}`)) continue;
         for (const width of rule.matchAll(/width\s*[:<>=]+\s*(\d+)px/g))
           // 751 pairs with 750: the two sides of one breakpoint.
           if (

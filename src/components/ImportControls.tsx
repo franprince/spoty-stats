@@ -381,7 +381,11 @@ export function ImportControls({
           {job.error ? ` — ${job.error}` : ''}
         </span>
         {job.retryable && (
-          <button disabled={disabled} onClick={() => void retryJob(job)}>
+          <button
+            className="import-retry"
+            disabled={disabled}
+            onClick={() => void retryJob(job)}
+          >
             Retry {job.name}
           </button>
         )}

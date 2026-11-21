@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { CatalogItem } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
+import './catalog-controls.css';
 
 export function EditionChooser({
   name,

@@ -316,7 +316,7 @@ rules the three legacy sheets kept for Favorites' own classes.
   between do.
 - **Listed exceptions (11):** the countdown's names and ranks, the weekly
   board, and three section headlines (display sizes, P7).
-- **Compared with task 7:** 130 identical, 38 different, of 168: the four
+- **Compared with task 7:** 128 identical, 40 different, of 168: the four
   Favorites sections, the dialog and the filters pictures taken on Top lists,
   and Home, which shows the weekly cards from the same stylesheet (3 to 10px
   taller).

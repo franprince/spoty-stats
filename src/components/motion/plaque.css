@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* A certification plaque: a card on the surface, framed in its tier's metal
    by a border, an inset ring and a soft glow of the tier, with the art and
    the words, a row of bars in the tier's colours, and a signed foot. The
@@ -28,7 +28,7 @@
     display: grid;
     grid-template-areas: 'art' 'words' 'eq' 'foot';
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--space-16);
     padding: 22px 20px 18px;
   }
   .kit-plaque-art {
@@ -41,12 +41,12 @@
     grid-area: words;
     display: grid;
     align-content: start;
-    gap: 8px;
+    gap: var(--space-8);
     min-width: 0;
   }
   .kit-plaque-title {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
     margin: 0;
     font: inherit;
     letter-spacing: normal;
@@ -96,7 +96,7 @@
   }
   .kit-plaque-lines {
     display: grid;
-    gap: 8px;
+    gap: var(--space-8);
   }
   .kit-plaque-lines > * {
     max-width: 46ch;
@@ -121,11 +121,11 @@
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 4px 12px;
+    gap: var(--space-4) var(--space-12);
     padding-top: 14px;
     border-top: 1px solid var(--line);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.4;
   }
   .kit-plaque-brand {

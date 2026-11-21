@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* Loops rest off-screen: useInView sets data-offscreen on a loop's own node. */
   [data-offscreen],
   [data-offscreen] *,
@@ -32,11 +32,11 @@
   .kit-replay {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     min-height: 40px;
     padding: 0 14px;
     border-radius: var(--radius-pill);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .story-controls {
     display: flex;
@@ -66,26 +66,6 @@
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-  }
-  .story-selected {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .journey-story {
-    width: 100%;
-    height: 180px;
-    overflow: visible;
-  }
-  .journey-story rect {
-    fill: var(--accent);
-  }
-  .journey-story line {
-    stroke: currentColor;
-    stroke-width: 2;
-  }
-  .journey-story text {
-    fill: currentColor;
-    font-size: 13px;
   }
 
   .story-announcement {

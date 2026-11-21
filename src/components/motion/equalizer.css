@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* Equalizer bars: unlit bars are lines, lit bars glow in the caller's two
    colours (--eq-a at the foot, --eq-b at the top) and dance at their own
    tempo. Under a playing moment they also rise from the floor. The row fills
@@ -13,7 +13,7 @@
     --eq-dance: calc(var(--tempo) * 1ms);
     flex: 1;
     height: calc(var(--h) * 1%);
-    border-radius: 4px 4px 2px 2px;
+    border-radius: var(--radius-mark) var(--radius-mark) 2px 2px;
     background: var(--line);
     transform-origin: bottom;
   }

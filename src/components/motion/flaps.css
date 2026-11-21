@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* Split-flap tiles: dark in both themes, with a hinge across the middle.
    Under a playing moment (or on enter) each character flips in after the
    one before; the stagger stops at 800ms, so a long row still ends within

@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* Rolling digits: each column is drawn from its value and, under a playing
    moment, rolls into place one after another; the stagger stops at 800ms, so
    a long number still ends within MOMENT_MS. With data-roll, a changed digit

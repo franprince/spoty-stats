@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* The countdown stage: a lit panel in the page's two colours (--countdown-a
    and --countdown-b, inherited; the accent and peach by default), a podium with the place's numeral and the sleeve, the
    page's callout beside it, and the rack of every entry under both. The
@@ -151,7 +151,7 @@
     line-height: 1;
     -webkit-text-stroke: 2.5px color-mix(in srgb, var(--text) 62%, transparent);
     transition:
-      font-weight 600ms var(--ease-out),
+      font-weight var(--motion-slow) var(--ease-out),
       color 500ms var(--ease-out),
       -webkit-text-stroke-color 500ms var(--ease-out);
   }
@@ -289,12 +289,12 @@
     display: grid;
     grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     gap: 3px;
-    margin-top: 6px;
+    margin-top: var(--space-6);
   }
   .kit-countdown-col {
     display: grid;
     justify-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     min-width: 0;
   }
   .kit-countdown-thumb {
@@ -328,7 +328,7 @@
   }
   .kit-countdown-place {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
     line-height: 1;
@@ -349,10 +349,10 @@
       -webkit-text-stroke-width: 2px;
     }
     .kit-countdown-slot {
-      margin-left: -12px;
+      margin-left: calc(-1 * var(--space-12));
     }
     .kit-countdown-show {
-      gap: 8px;
+      gap: var(--space-8);
     }
     .kit-countdown-bars {
       height: 72px;

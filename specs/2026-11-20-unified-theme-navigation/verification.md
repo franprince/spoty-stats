@@ -461,7 +461,40 @@ sheets kept for these classes, rewritten on tokens), `import-summary.css`,
   Your data's sections (Activity does not change) and the dialog picture.
   Pages are at most 0.5% taller.
 - `bun run test` (387 server, 916 UI, 10 script tests) and `bun run lint`
-  pass on this commit; `bun run build` was run on the next one.
+  pass on this commit; `bun run build` passed on the next one (task 12).
+
+## Task 12: The kit's layer (2026-11-21)
+
+The fifteen kit sheets are in the `kit` layer, above the primitives and below
+the shell and the pages. The month card and the dev gallery's sheet are in
+`sections`.
+
+- **No look change.** Computed styles were compared on 21 views at 1440, 820
+  and 360px in both themes, and on the dialog: no property differs. Then the
+  pictures: **168 identical, 0 different, of 168** against tasks 10 and 11.
+- **What moved inside the kit.** The 68 `html`-prefixed declarations of the
+  shelf and the waveform lost the prefix. 43 measures that already sat on the
+  scale became tokens, only where the whole declaration is on it: a
+  half-converted shorthand reads worse than the literal, and three kit tests
+  pin a part's geometry. A journey's small chart moved to Explore's sheet;
+  one unused rule is gone.
+- **Listed exceptions (P8):** 79 kit declarations keep their own measures,
+  and eight thresholds (six container widths and two window widths) at which
+  a part changes its fit. They are listed part by part in the contract test.
+  The labels inside the parts (13 to 28px) are among them: they are fitted to
+  the objects, so they were not snapped.
+- **The gate grew.** It now covers the kit, the month card and the gallery;
+  it pins the list of `!important` declarations (three, all motion kill
+  switches in the kit's shared sheet) so a new one fails; and it refuses an
+  id used as an ancestor, the same bump as an `html` prefix.
+- **The dev gallery.** Its picture frames fill their boxes again. They had
+  shrunk since task 6, when Home's frame sheet moved above the gallery's own
+  rule; nobody had looked. The gallery was compared between two dev servers:
+  its computed styles match apart from that and the gallery page's own
+  snapped values. Sizes could not be compared there, because the reference
+  dev server did not load the display font.
+- `bun run test` (387 server, 933 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
 
 ## Not verified so far
 

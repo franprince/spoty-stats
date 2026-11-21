@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* A tape's spine in a rack: an identity stripe down its left edge, its name
    and a sub line, the page's body beside it (under it when the spine is
    narrow), a side at the right end and a level bar along the bottom. It
@@ -12,7 +12,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 16px;
+    gap: var(--space-4) var(--space-16);
     min-height: 56px;
     padding: 8px 14px 8px 24px;
     overflow: hidden;
@@ -22,7 +22,7 @@
     background: var(--surface-soft);
     color: var(--text);
     /* Its own type, whatever the button round it sets. */
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 400;
     line-height: 1.3;
     text-align: start;
@@ -57,7 +57,7 @@
     display: -webkit-box;
     overflow: hidden;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.3;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
@@ -72,7 +72,7 @@
     min-width: min(100%, calc((361px - 100%) * 999));
     max-width: 100%;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     text-align: start;
   }
   /* The side: a big count, a tag, at the right end of its line. */
@@ -80,7 +80,7 @@
     display: grid;
     flex: 0 0 auto;
     justify-items: end;
-    gap: 6px;
+    gap: var(--space-6);
     margin-left: auto;
     text-align: end;
   }

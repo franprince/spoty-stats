@@ -1,4 +1,4 @@
-@layer legacy {
+@layer kit {
   /* Records on a shelf: spines standing on a ledge against a recessed wall,
    oldest first. A spine is var(--units) shelf units thick and the unit
    scales so the whole row fits, up to 10px. In a narrow container the shelf
@@ -49,14 +49,14 @@
     align-items: flex-end;
     gap: calc(var(--u) * 0.6);
     margin: 0;
-    padding: 40px 0 0;
+    padding: var(--space-40) 0 0;
     list-style: none;
   }
   .kit-shelf-spines > li {
     position: relative;
     display: flex;
   }
-  html .kit-shelf button.kit-shelf-spine {
+  .kit-shelf button.kit-shelf-spine {
     position: relative;
     display: flex;
     flex-direction: column;
@@ -78,7 +78,7 @@
       inset 3px 0 0 var(--object-sheen),
       inset -5px 0 0 color-mix(in srgb, var(--object-shadow) 30%, transparent),
       0 0 0 1px color-mix(in srgb, var(--object-shadow) 32%, transparent);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 600;
     line-height: 1;
     cursor: pointer;
@@ -87,22 +87,22 @@
   .kit-shelf-spine {
     transition: translate var(--motion-base) var(--ease-spring);
   }
-  html .kit-shelf button.kit-shelf-spine:hover {
+  .kit-shelf button.kit-shelf-spine:hover {
     background: var(--spine);
     translate: 0 -8px;
   }
-  html .kit-shelf button.kit-shelf-spine[aria-pressed='true'] {
+  .kit-shelf button.kit-shelf-spine[aria-pressed='true'] {
     translate: 0 -34px;
   }
-  html .kit-shelf button.kit-shelf-spine:focus-visible {
+  .kit-shelf button.kit-shelf-spine:focus-visible {
     outline: 3px solid var(--text);
     outline-offset: 3px;
   }
-  html .kit-shelf button.kit-shelf-spine[data-short] {
+  .kit-shelf button.kit-shelf-spine[data-short] {
     height: 160px;
   }
   /* The open record: a white-label test pressing with a hand stamp. */
-  html .kit-shelf button.kit-shelf-spine[data-pressing] {
+  .kit-shelf button.kit-shelf-spine[data-pressing] {
     background: var(--object-paper);
     color: var(--object-paper-ink);
   }
@@ -118,7 +118,7 @@
   .kit-shelf-cat,
   .kit-shelf-years {
     flex: none;
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -167,7 +167,7 @@
     align-items: center;
     gap: 7px;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
@@ -183,7 +183,7 @@
   .kit-shelf-legend p {
     margin: 0 0 10px;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 600;
   }
   .kit-shelf-legend ul {
@@ -199,7 +199,7 @@
     align-items: flex-end;
     gap: 10px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .kit-shelf-mini {
     display: block;
@@ -240,26 +240,26 @@
     .kit-shelf-spines > li {
       display: block;
     }
-    html .kit-shelf button.kit-shelf-spine {
+    .kit-shelf button.kit-shelf-spine {
       flex-direction: row;
       align-items: center;
       width: 100%;
       height: max(28px, calc(16px + var(--units) * 2.5px));
-      padding: 0 12px;
+      padding: 0 var(--space-12);
       border-radius: 2px;
       box-shadow:
         inset 0 2px 0 var(--object-sheen),
         inset 0 -3px 0 color-mix(in srgb, var(--object-shadow) 26%, transparent),
         0 0 0 1px color-mix(in srgb, var(--object-shadow) 32%, transparent);
     }
-    html .kit-shelf button.kit-shelf-spine[data-short] {
+    .kit-shelf button.kit-shelf-spine[data-short] {
       width: 64%;
       height: 28px;
     }
-    html .kit-shelf button.kit-shelf-spine:hover {
+    .kit-shelf button.kit-shelf-spine:hover {
       translate: 6px 0;
     }
-    html .kit-shelf button.kit-shelf-spine[aria-pressed='true'] {
+    .kit-shelf button.kit-shelf-spine[aria-pressed='true'] {
       translate: 22px 0;
     }
     .kit-shelf-spine[data-pressing]::after {
@@ -291,7 +291,7 @@
     }
     .kit-shelf-legend ul {
       display: grid;
-      gap: 4px;
+      gap: var(--space-4);
     }
     .kit-shelf-legend li {
       align-items: center;

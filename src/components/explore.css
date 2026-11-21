@@ -495,4 +495,21 @@
       white-space: normal;
     }
   }
+  /* A journey's months, drawn as one small chart. */
+  .journey-story {
+    width: 100%;
+    height: 180px;
+    overflow: visible;
+  }
+  .journey-story rect {
+    fill: var(--accent);
+  }
+  .journey-story line {
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+  .journey-story text {
+    fill: currentColor;
+    font-size: var(--fs-meta);
+  }
 }

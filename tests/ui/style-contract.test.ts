@@ -154,19 +154,18 @@ it('draws the mirrored wave as proposal 01 does', () => {
   // On a phone the bars stay a comb, dense or not, as 01's slots do.
   expect(css).not.toMatch(/\.is-mirrored\.is-dense/);
   expect(
-    rules(
-      css,
-      'html .kit-wave.is-mirrored :is(button, span).kit-wave-bar',
-    ).join(' '),
+    rules(css, '.kit-wave.is-mirrored :is(button, span).kit-wave-bar').join(
+      ' ',
+    ),
   ).toContain('padding: 0 0.5px;');
   // Focus outlines the bar, not its full-height column.
   expect(
-    rules(css, 'html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible'),
+    rules(css, '.kit-wave.is-mirrored button.kit-wave-bar:focus-visible'),
   ).toEqual(['outline: none;']);
   expect(
     rules(
       css,
-      'html .kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill',
+      '.kit-wave.is-mirrored button.kit-wave-bar:focus-visible > .kit-wave-fill',
     ),
   ).toEqual(['outline: 2px solid var(--text); outline-offset: 3px;']);
   // A band's rule is rounded and inset a pixel each side, so a short run
@@ -724,7 +723,7 @@ const EXPLORE = [
   'section-index',
   'two-columns',
   'week-grid',
-  'journey-scrubber',
+  'journey-',
   'rise',
   'fall',
   'selected',
@@ -863,6 +862,31 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'ui-',
     ],
   })),
+  ...readdirSync('src/components/motion')
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => ({
+      path: `src/components/motion/${file}`,
+      layer: 'kit',
+      // motion.css also holds the story controls every stage shares.
+      prefixes: [
+        'kit-',
+        'has-',
+        'story-controls',
+        'story-announcement',
+        'motion-preference',
+      ],
+    })),
+  {
+    // The dev gallery is a page too; its examples place kit parts.
+    path: 'src/dev/kit-gallery/kit-gallery.css',
+    layer: 'sections',
+    prefixes: ['kit-gallery', 'kit-replay', 'motion-preference', 'frame'],
+  },
+  {
+    path: 'src/components/home/month-card.css',
+    layer: 'sections',
+    prefixes: ['month-card'],
+  },
   {
     path: 'src/components/details/details.css',
     layer: 'sections',
@@ -967,6 +991,8 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/details/details.css :: .entity-dialog .details-name[data-long] :: font-size: clamp(32px, 5.4cqi, 60px)',
   'src/components/details/details.css :: .details-share dd :: font-size: clamp(48px, 7.6cqi, 80px)',
   'src/components/details/details.css :: .details-clock-figure :: font-size: clamp(24px, 3.4cqi, 36px)',
+  'src/dev/kit-gallery/kit-gallery.css :: .kit-gallery-header h1 :: font-size: 40px',
+  'src/dev/kit-gallery/kit-gallery.css :: .kit-gallery-number :: font-size: 48px',
   // A stage's travel is timed with its playback: these stay as approved.
   'src/components/listening-stories.css :: .month-cover-scene > button :: transition: transform 500ms ease, opacity 500ms ease',
   'src/components/listening-stories.css :: .month-rank-row :: transition: transform 550ms cubic-bezier(0.22, 0.7, 0.3, 1), opacity 450ms ease',
@@ -981,7 +1007,97 @@ const SCALE_EXCEPTIONS: string[] = [
 ];
 
 // The frames of the shareable cards (On repeat, weekly and month cards).
+// P8: a kit part keeps its own measures, and the labels fitted to them,
+// until the owner settles how objects are drawn. Listed part by part.
+const KIT_GEOMETRY: string[] = [
+  'src/components/motion/countdown.css :: .kit-countdown :: padding: 26px 32px 22px',
+  'src/components/motion/countdown.css :: .kit-countdown::after :: transition: opacity 800ms var(--ease-out)',
+  'src/components/motion/countdown.css :: .kit-countdown-show :: --countdown-case: clamp(64px, 30cqw, 200px)',
+  'src/components/motion/countdown.css :: .kit-countdown-show :: --countdown-numeral: clamp(92px, 44cqw, 300px)',
+  'src/components/motion/countdown.css :: .kit-countdown-show :: gap: 12px 36px',
+  'src/components/motion/countdown.css :: .kit-countdown-show :: margin-top: 18px',
+  'src/components/motion/countdown.css :: .kit-countdown-rank :: transition: font-weight var(--motion-slow) var(--ease-out), color 500ms var(--ease-out), -webkit-text-stroke-color 500ms var(--ease-out)',
+  'src/components/motion/countdown.css :: .kit-countdown-slot :: margin-left: -22px',
+  'src/components/motion/countdown.css :: .kit-countdown-burst :: margin: -5px',
+  'src/components/motion/countdown.css :: .kit-countdown-rack :: margin-top: 18px',
+  'src/components/motion/countdown.css :: .kit-countdown-tracks :: gap: 3px',
+  'src/components/motion/countdown.css :: .kit-countdown-tracks > span :: border-radius: 6px 6px 2px 2px',
+  'src/components/motion/countdown.css :: .kit-countdown-cols :: gap: 3px',
+  'src/components/motion/countdown.css :: .kit-countdown :: padding: 20px 16px 18px',
+  'src/components/motion/equalizer.css :: .kit-eq :: gap: 3px',
+  'src/components/motion/flaps.css :: .kit-flaps :: gap: 3px',
+  'src/components/motion/flaps.css :: .kit-flap :: border-radius: 6px',
+  'src/components/motion/flaps.css :: .kit-flap :: font-size: 26px',
+  'src/components/motion/medal.css :: .kit-medal-text :: font-size: max(13px, min(30cqi, calc(140cqi / var(--medal-chars))))',
+  'src/components/motion/motion.css :: .kit-replay :: padding: 0 14px',
+  'src/components/motion/motion.css :: .story-controls :: gap: 0.6rem',
+  'src/components/motion/motion.css :: .story-controls :: margin: 1rem 0',
+  'src/components/motion/motion.css :: .story-controls label :: gap: 0.3rem',
+  'src/components/motion/motion.css :: .motion-preference :: gap: 0.5rem',
+  'src/components/motion/plaque.css :: .kit-plaque-body :: padding: 22px 20px 18px',
+  'src/components/motion/plaque.css :: .kit-plaque-art :: margin: 8px 0 14px',
+  'src/components/motion/plaque.css :: .kit-plaque-figure :: font-size: clamp(44px, 18cqi, 76px)',
+  'src/components/motion/plaque.css :: .kit-plaque-unit :: font-size: 15px',
+  'src/components/motion/plaque.css :: .kit-plaque-name :: font-size: clamp(24px, 5.5cqi, 44px)',
+  'src/components/motion/plaque.css :: .kit-plaque-by, .kit-plaque-lines > * :: font-size: 15px',
+  'src/components/motion/plaque.css :: .kit-plaque-foot :: padding-top: 14px',
+  'src/components/motion/plaque.css :: .kit-plaque-brand :: font-size: 15px',
+  'src/components/motion/plaque.css :: .kit-plaque-body :: gap: 22px 40px',
+  'src/components/motion/plaque.css :: .kit-plaque-body :: padding: 30px 32px 22px',
+  'src/components/motion/plaque.css :: .kit-plaque-figure :: font-size: clamp(60px, 13cqi, 104px)',
+  'src/components/motion/shelf.css :: .kit-shelf :: --shelf-pad: 26px',
+  'src/components/motion/shelf.css :: .kit-shelf-row :: gap: 44px',
+  'src/components/motion/shelf.css :: .kit-shelf-row :: padding: var(--shelf-pad) var(--shelf-pad) 22px',
+  'src/components/motion/shelf.css :: .kit-shelf-stack :: --u: min( 10px, calc((100cqi - 2 * var(--shelf-pad)) / var(--shelf-units, 1)) )',
+  'src/components/motion/shelf.css :: .kit-shelf-stack :: padding-bottom: 14px',
+  'src/components/motion/shelf.css :: .kit-shelf button.kit-shelf-spine :: padding: 10px 0 12px',
+  'src/components/motion/shelf.css :: .kit-shelf button.kit-shelf-spine :: border-radius: 3px 3px 0 0',
+  'src/components/motion/shelf.css :: .kit-shelf-name :: margin: 12px 0 10px',
+  'src/components/motion/shelf.css :: .kit-shelf-name :: --room: 132px',
+  'src/components/motion/shelf.css :: .kit-shelf-name :: font-size: max( 13px, min( calc(var(--u) * var(--units) * 0.6), calc(var(--room) / (var(--len, 10) * 0.6)), 28px ) )',
+  'src/components/motion/shelf.css :: .kit-shelf-spine[data-short] .kit-shelf-name :: --room: 64px',
+  'src/components/motion/shelf.css :: .kit-shelf-tag :: gap: 7px',
+  'src/components/motion/shelf.css :: .kit-shelf-legend p :: margin: 0 0 10px',
+  'src/components/motion/shelf.css :: .kit-shelf-legend ul :: gap: 8px 22px',
+  'src/components/motion/shelf.css :: .kit-shelf-legend li :: gap: 10px',
+  'src/components/motion/shelf.css :: .kit-shelf-row :: gap: 18px',
+  'src/components/motion/shelf.css :: .kit-shelf-row :: padding: 16px 14px 14px',
+  'src/components/motion/shelf.css :: .kit-shelf-spines :: gap: 3px',
+  'src/components/motion/shelf.css :: .kit-shelf-spines :: padding: 30px 22px 0 0',
+  'src/components/motion/shelf.css :: .kit-shelf-name :: margin: 0 10px',
+  'src/components/motion/shelf.css :: .kit-shelf-name :: font-size: 15px',
+  'src/components/motion/tape-deck.css :: .kit-deck :: --deck-door: clamp(6px, 3cqw, 14px)',
+  'src/components/motion/tape-deck.css :: .kit-deck :: padding: clamp(10px, 4%, 18px)',
+  'src/components/motion/tape-deck.css :: .kit-deck-counter :: border-radius: 6px',
+  'src/components/motion/tape-deck.css :: .kit-deck-counter :: font-size: clamp(20px, 9cqw, 42px)',
+  'src/components/motion/tape-deck.css :: .kit-deck-meter :: border-radius: 6px',
+  'src/components/motion/tape-deck.css :: .kit-deck-cassette :: border-radius: 6px',
+  'src/components/motion/tape-deck.css :: .kit-deck-title :: font-size: clamp(20px, 10cqw, 44px)',
+  'src/components/motion/tape-deck.css :: .kit-deck-subtitle :: font-size: clamp(13px, 3.6cqw, 17px)',
+  'src/components/motion/tape-spine.css :: .kit-spine :: padding: 8px 14px 8px 24px',
+  'src/components/motion/tape-spine.css :: .kit-spine-title :: font-size: 15px',
+  "src/components/motion/tape-spine.css :: .kit-spine[data-size='large'] :: padding: 10px 14px 12px 26px",
+  "src/components/motion/tape-spine.css :: .kit-spine[data-size='large'] .kit-spine-title :: font-size: 28px",
+  "src/components/motion/tier-pill.css :: .kit-pill[data-size='large'] :: padding: 3px 10px",
+  "src/components/motion/tier-pill.css :: .kit-pill[data-size='large'] :: font-size: 15px",
+  'src/components/motion/vinyl.css :: .kit-vinyl[data-band] :: --vinyl-inset: 8px',
+  'src/components/motion/waveform.css :: .kit-wave :: padding-top: 10px',
+  'src/components/motion/waveform.css :: .kit-wave.has-tag :: padding-top: 52px',
+  'src/components/motion/waveform.css :: .kit-wave-playhead::before :: margin-left: -5px',
+  'src/components/motion/waveform.css :: .kit-wave-tag :: padding: 6px 10px',
+  'src/components/motion/waveform.css :: .kit-wave-tag-swatch :: margin: 0 5px 1px 6px',
+  'src/components/motion/waveform.css :: .kit-wave.is-mirrored .kit-wave-playhead::before :: margin-left: -7px',
+  'src/components/motion/waveform.css :: .kit-wave.is-mirrored .kit-wave-playhead::after :: margin-left: -7px',
+  'src/components/motion/waveform.css :: .kit-wave.is-mirrored .kit-wave-band :: padding-top: 10px',
+];
 const CARD = /repeat-card|repeat-trio|weekly-poster(?!-actions)|month-card/;
+// Every `!important` the stylesheets had before this work, each a motion
+// kill switch. The list may shrink; a declaration that is not on it fails.
+const IMPORTANT = [
+  'src/components/motion/motion.css :: [data-offscreen], [data-offscreen] *, [data-offscreen] *::before, [data-offscreen] *::after :: animation-play-state: paused !important',
+  'src/components/motion/motion.css :: [data-moment] *, [data-moment] *::before, [data-moment] *::after :: animation: none !important',
+  'src/components/motion/motion.css :: :root[data-reduce-motion] [data-moment] *, :root[data-reduce-motion] [data-moment] *::before, :root[data-reduce-motion] [data-moment] *::after :: animation: none !important',
+];
 // P8: a fit threshold is the width at which one more column of an object
 // fits. It comes from the object's own geometry, not from the page's steps.
 const FIT_THRESHOLDS = [
@@ -989,6 +1105,13 @@ const FIT_THRESHOLDS = [
   'src/components/explore/coverage-tape.css :: @container (min-width: 279px)',
   'src/components/explore/coverage-tape.css :: @container (min-width: 407px)',
   'src/components/explore/coverage-tape.css :: @container (min-width: 789px)',
+  'src/components/motion/countdown.css :: @container countdown (max-width: 1040px)',
+  'src/components/motion/countdown.css :: @container countdown (max-width: 660px)',
+  'src/components/motion/countdown.css :: @media (max-width: 720px)',
+  'src/components/motion/plaque.css :: @container (min-width: 560px)',
+  'src/components/motion/shelf.css :: @container kit-shelf (max-width: 600px)',
+  'src/components/motion/tape-deck.css :: @container (max-width: 240px)',
+  'src/components/motion/waveform.css :: @media (max-width: 600px)',
   // The details deck: where the picture fits beside the words, and where
   // three figures fit in a row.
   'src/components/details/details.css :: @container details (max-width: 720px)',
@@ -1106,11 +1229,16 @@ it.each(MIGRATED)(
     expect(
       flat.match(/(?<![\w-])(?:rgba?|hsla?|oklch|oklab)\((?!var\(--)/g) ?? [],
     ).toEqual([]);
-    expect(flat.match(/!important/g) ?? []).toEqual([]);
     const offenders: string[] = [];
     for (const { selector, at, name, value } of declarations(css)) {
       const where = `${path} :: ${selector} :: ${name}: ${value}`;
-      if (SCALE_EXCEPTIONS.includes(where)) continue;
+      if (value.includes('!important') && !IMPORTANT.includes(where))
+        offenders.push(`new !important: ${where}`);
+      // An id that something else hangs under is a specificity bump.
+      if (/#[a-zA-Z][\w-]*[^,]*[\s>+~]/.test(selector))
+        offenders.push(`id as an ancestor: ${where}`);
+      if (SCALE_EXCEPTIONS.includes(where) || KIT_GEOMETRY.includes(where))
+        continue;
       // A shareable card keeps its look: its frame is out of scope.
       if (CARD.test(selector)) continue;
       if (/^html\s/.test(selector)) offenders.push(`html prefix: ${where}`);

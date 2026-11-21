@@ -5,13 +5,14 @@ archive: every check runs on an invented one.
 
 ## Tools
 
-Three standalone Python scripts in `tests/visual/`. They are verification
+Four standalone Python scripts in `tests/visual/`. They are verification
 tools, not ingestion, and are not part of `bun run test`.
 
 | Script            | Purpose                                                                                                   | Needs                                   |
 | ----------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | `make_fixture.py` | Writes a deterministic Spotify extended-history export: 12,943 invented listens, seeded, 2022-11 to 2026-11 | Python 3 standard library               |
 | `capture.py`      | Drives a headless Chromium over the DevTools protocol and saves one full-page PNG per view, theme and width | The `websockets` package, a local Chromium |
+| `compare.py`      | Counts the pixels that differ between two capture folders and writes before, after and difference side by side | The Pillow package                      |
 | `measure_css.py`  | Counts stylesheets, lines, tokens, scale values, breakpoints, colour literals, `html` bumps and `!important` | Python 3 standard library               |
 
 How to run a comparison:
@@ -36,8 +37,18 @@ DB_PATH=/tmp/music-stats-scratch/listening.db PORT=3105 HOST=127.0.0.1 bun src/s
 python3 tests/visual/capture.py http://127.0.0.1:3105 temp_data/theme-shots/after
 ```
 
+```bash
+python3 tests/visual/compare.py temp_data/theme-shots/before temp_data/theme-shots/after --sheets temp_data/theme-shots/sheets
+```
+
 "Before" is the same sequence run in a throwaway worktree of `ad70c80` on
 another port. `temp_data/` is git-ignored.
+
+`capture.py` also takes `--signin-url` (a server started with `APP_PASSWORD`,
+for the sign-in page) and `--empty-url` (a server on an empty database, for
+the first-run screen). One run saves 168 pictures: the 21 views plus the
+dialog, the open filters, an empty selection, a loading state, an error
+state, sign-in and first run, in two themes at three widths.
 
 ## Baseline (`ad70c80`, 2026-11-20)
 

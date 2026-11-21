@@ -110,7 +110,7 @@ Create:
 - `src/dev/kit-gallery/sections/ui-*.tsx`: one gallery section per primitive,
   in order slots 600 to 699.
 - `tests/visual/make_fixture.py`, `tests/visual/capture.py`,
-  `tests/visual/measure_css.py`.
+  `tests/visual/compare.py`, `tests/visual/measure_css.py`.
 - `tests/ui/ui-primitives.test.tsx`: behaviour of the primitives.
 - `specs/2026-11-20-unified-theme-navigation/verification.md`.
 
@@ -174,7 +174,7 @@ themes at 360, 820 and 1440px and writes one full-page PNG per state:
 It freezes the page clock, emulates `prefers-reduced-motion: reduce`, and
 starts from a fresh profile, so two runs of the same build are identical.
 "Before" is always rebuilt from `ad70c80` in a throwaway worktree at compare
-time. `magick compare -metric AE` counts the pixels that differ per pair.
+time. `tests/visual/compare.py` counts the pixels that differ per pair.
 
 ## Migration recipe
 
@@ -205,7 +205,7 @@ Each destination task follows these steps and ends in one commit.
 
 ### Task 0: Verification tools and the "before" set
 
-- Create the three tools in `tests/visual/` and `verification.md`.
+- Create the four tools in `tests/visual/` and `verification.md`.
 - Build `ad70c80`, import the fixture into a scratch database, capture the
   full "before" set, and record the baseline table.
 - Run the capture twice and confirm zero difference between the two runs.

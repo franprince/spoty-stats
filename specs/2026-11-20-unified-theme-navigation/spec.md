@@ -390,17 +390,19 @@ The kit keeps its tested convention (each reduced-motion guard mirrored under
     clock and the data.
   - The task that wraps existing rules in the `legacy` layer must produce a
     zero-pixel difference.
+- **Differences.** `tests/visual/compare.py` counts the pixels that differ
+  per picture and writes before, after and difference side by side.
 - **Measurements.** `tests/visual/measure_css.py` prints the baseline table.
 - **Gate.** `tests/ui/style-contract.test.ts` enforces criteria 1 to 5 and 7.
   A sheet joins the gated list when its destination is migrated; at the end
   the list is every in-scope sheet.
 
 `.AGENTS.md` asks for standalone scripts in Python, documented, with their
-purpose explained first. The three tools above are verification tools, not
+purpose explained first. The four tools above are verification tools, not
 ingestion: they are Python, they are documented in
-[verification.md](verification.md), and `capture.py` needs only the
-`websockets` package and a local Chromium. They are not part of
-`bun run test`.
+[verification.md](verification.md). `capture.py` needs the `websockets`
+package and a local Chromium; `compare.py` needs Pillow. They are not part
+of `bun run test`.
 
 The live archive was not walked during the audit; it stayed behind sign-in.
 Only its sign-in page was checked. A walk with real data stays open.

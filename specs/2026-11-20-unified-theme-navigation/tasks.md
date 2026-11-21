@@ -8,7 +8,7 @@ Each task ends in one commit. A task needs the tasks named in brackets.
 - [x] 3. The shared primitives, shown in the dev gallery. [2]
 - [x] 4. Shell and navigation: page heading (D1), Explore order (D2), tab row (D3), control borders (D9). [3]
 - [x] 5. Sign-in. [4]
-- [ ] 6. Home. [4]
+- [x] 6. Home. [4]
 - [ ] 7. Moments. [4]
 - [ ] 8. Favorites (page chrome; the cards keep their look). [4]
 - [ ] 9. Explore, all eight sections. [4]

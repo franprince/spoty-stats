@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* A picture slot: a fixed box with an intentional empty state. Tiles are
    rounded (--radius-art where they sit), and the slot clips its picture to
    that shape. */
@@ -24,7 +24,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: color-mix(in srgb, var(--frame-color, var(--muted)) 62%, #000);
+    color: color-mix(
+      in srgb,
+      var(--frame-color, var(--muted)) 62%,
+      var(--mix-dark)
+    );
     font-family: var(--font-display);
     font-size: 46cqi;
     font-weight: 800;
@@ -33,6 +37,10 @@
     user-select: none;
   }
   :root[data-theme='light'] .frame-empty {
-    color: color-mix(in srgb, var(--frame-color, var(--muted)) 70%, #fff);
+    color: color-mix(
+      in srgb,
+      var(--frame-color, var(--muted)) 70%,
+      var(--mix-light)
+    );
   }
 }

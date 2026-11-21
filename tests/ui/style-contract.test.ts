@@ -192,7 +192,7 @@ it("lines a month's picture up with its kicker and fades the blurred copy in", (
   // A transition from a starting style, not an animation: a paused page
   // still shows the picture.
   expect(rules(css, '.home-deck-amb img').join(' ')).toContain(
-    'transition: opacity 600ms ease;',
+    'transition: opacity var(--motion-slow) ease;',
   );
   expect(css).toMatch(
     /@starting-style \{\s*\.home-deck-amb img \{\s*opacity: 0;/,
@@ -600,6 +600,23 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'ui-',
     ],
   },
+  ...['home', 'deck', 'frame', 'home-names'].map((name) => ({
+    path: `src/components/home/${name}.css`,
+    layer: 'sections',
+    // `primary` is the legacy accent button; the weekly poster is the card
+    // Home places.
+    prefixes: [
+      'home',
+      'frame',
+      'kit-',
+      'ms-',
+      'name-button',
+      'week-',
+      'weekly-poster',
+      'primary',
+      'ui-',
+    ],
+  })),
   {
     path: 'src/sign-in.css',
     layer: 'shell',
@@ -628,6 +645,12 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
 const SCALE_EXCEPTIONS: string[] = [
   // P7: a display size keeps its value until the owner settles a display scale.
   'src/sign-in.css :: .login-title :: font-size: clamp(34px, 6vw, 58px)',
+  'src/components/home/home.css :: .home-section-head :is(h2, h3) :: font-size: clamp(32px, 4vw, 52px)',
+  'src/components/home/deck.css :: .home-deck-name :: font-size: clamp(44px, 6.6vw, 100px)',
+  'src/components/home/deck.css :: .home-deck-name[data-long] :: font-size: clamp(38px, 4.8vw, 72px)',
+  'src/components/home/deck.css :: .home-deck-unknown :: font-size: clamp(28px, 3.4vw, 44px)',
+  'src/components/home/deck.css :: .home-deck-share dd :: font-size: clamp(56px, 6vw, 88px)',
+  'src/components/home/deck.css :: .home-clock-figure, .home-clock-gap :: font-size: clamp(30px, 3.4vw, 46px)',
   // The card's distance from the top follows the window's height; it is not
   // a spacing step.
   'src/sign-in.css :: .login :: margin: 10vh auto',
@@ -638,7 +661,9 @@ const VIEWPORT_WIDTHS = [480, 750, 1000, 1280];
 const CONTAINER_WIDTHS = [360, 480, 640, 800];
 const SCALED =
   /^(border(-(top|bottom|start|end)-(left|right|start|end))?-radius|font-size|(row-|column-)?gap|(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?)$/;
-const TIMED = /^(transition|animation)(-(duration|delay))?$/;
+// A transition is feedback and uses the motion tokens. An animation's timing
+// is choreography: it belongs to the part or page that plays it.
+const TIMED = /^transition(-(duration|delay))?$/;
 
 /** Every declaration of a stylesheet with the selector and at-rules around it. */
 const declarations = (css: string) => {
@@ -684,8 +709,9 @@ const declarations = (css: string) => {
 // is styled through a primitive or its own class, and a bare span or div is
 // reached only as a direct child, so it cannot reach into a part.
 const PLACES = ['shell', 'sections'];
+// `button.own-class` is the section's own control; a bare `button` is not.
 const CONTROLS =
-  /^(button|a|input|select|textarea|label|summary|dialog|table|th|td)(?![\w-])/;
+  /^(button|a|input|select|textarea|label|summary|dialog|table|th|td)(?![\w.#-])/;
 const REACHES_IN = /[\w\])] (span|div|\*)(?![\w-])[^ >+~]*$/;
 /** The last compound of a selector: the element it styles. */
 const subjectOf = (selector: string) => {

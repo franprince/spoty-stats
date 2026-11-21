@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* Life chapters and era names on Home. Markers read as a number first; the
    color underneath only helps the eye follow one chapter from list to list. */
   .home-chapter-mark {
@@ -9,20 +9,20 @@
     box-sizing: border-box;
     min-width: 20px;
     height: 21px;
-    padding: 0 4px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--line);
     border-bottom: 4px solid var(--muted);
     border-radius: 0;
     background: var(--surface);
     color: var(--text);
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
   .home-chapter-more {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 600;
     line-height: 1;
   }
@@ -30,14 +30,14 @@
   .home-chapters {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--space-12);
     min-width: 0;
   }
   /* A year's chapters: the year, then its list. */
   .home-chapters-year {
     display: flex;
     align-items: center;
-    gap: 6px 12px;
+    gap: var(--space-6) var(--space-12);
     min-width: 0;
     max-width: 100%;
   }
@@ -46,7 +46,7 @@
     margin: 0;
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-weight: 800;
     line-height: 21px;
     font-variant-numeric: tabular-nums;
@@ -54,18 +54,18 @@
   .home-year-chapters {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: var(--space-4) var(--space-12);
     min-width: 0;
     margin: 0;
     padding: 0;
     list-style: none;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .home-year-chapters li {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-6);
     min-width: 0;
     max-width: 100%;
   }
@@ -79,14 +79,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 20px;
+    gap: var(--space-6) var(--space-20);
     min-width: 0;
     min-height: 30px;
   }
   .home-names ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 20px;
+    gap: var(--space-6) var(--space-20);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -95,9 +95,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 8px;
+    gap: var(--space-4) var(--space-8);
     min-width: 0;
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .home-names strong {
     min-width: 0;
@@ -105,22 +105,22 @@
   }
   .home-name-kind {
     flex: 0 0 auto;
-    padding: 2px 6px;
+    padding: 2px var(--space-6);
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
   .home-name-range {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .home-names-link {
     justify-self: start;
-    padding: 6px 0;
+    padding: var(--space-6) 0;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .home-names-link:focus-visible {
     outline: 2px solid var(--accent);

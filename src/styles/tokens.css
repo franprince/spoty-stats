@@ -5,6 +5,10 @@
    See specs/2026-11-20-unified-theme-navigation/spec.md. */
 @layer tokens {
   :root {
+    /* Pure black and white, for mixing into another colour only. */
+    --mix-dark: #000;
+    --mix-light: #fff;
+
     /* Physical objects keep their own colour in both themes. */
     --object-vinyl: #121014;
     --object-groove: #211e24;

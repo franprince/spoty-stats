@@ -231,6 +231,34 @@ button and notice primitives. Its legacy rules are gone, and `.login` and
 - `bun run test` (387 server, 877 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
+## Task 6: Home (2026-11-21)
+
+Home's four stylesheets (`home.css`, `deck.css`, `frame.css`,
+`home-names.css`) are in the `sections` layer and pass the gate.
+
+- **The layer move alone changed nothing:** with the sheets moved and no
+  value touched, Home's six pictures were identical.
+- **Then the scale.** 104 values moved to tokens. Ties go up (10px to 12px,
+  14px to 16px, 22px to 24px; 15px text to 16px, 17px to 18px), so Home is
+  about 2% taller: 3344 to 3417px at 1440, 5750 to 5891px at 360. The deck,
+  the wave, the queue and the records keep their composition.
+- **Breakpoints.** The deck's two viewport queries (860 and 600px) are
+  container queries on the page itself (800 and 640px), which trip at almost
+  the same window widths.
+- **By hand:** the queue card's button has its own class
+  (`home-card-open`); the two colour literals in `frame.css` use the new
+  mixing tokens `--mix-dark` and `--mix-light`.
+- **Listed exceptions (6):** the deck's display sizes (the artist's name, the
+  share figure, the clock figures and the section headline), kept as they are
+  under D5 until P7 is settled.
+- **Gate change.** A transition must use a motion token. An animation's
+  timing is choreography and may stay literal: snapping the deck's 420ms drop
+  or its bloom delay would change approved motion.
+- **Compared with task 5:** 162 identical, 6 different, of 168. The six are
+  Home.
+- `bun run test` (387 server, 881 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

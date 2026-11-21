@@ -237,8 +237,9 @@ to the nearest step.
 kit's object shadows stay built from `--object-*`.
 
 **Motion.** `--motion-quick` 160ms, `--motion-base` 320ms, `--motion-slow`
-600ms (new), `--motion-moment` 1200ms, and the three existing easings. Loop
-durations stay the kit's own.
+600ms (new), `--motion-moment` 1200ms, and the three existing easings.
+Transitions use these tokens. The timing of an animation (a moment, a loop,
+an entrance) is choreography: it stays with the part or page that plays it.
 
 **Breakpoints.** Custom properties cannot be used in a media query, so the
 scale is a fixed set that the test enforces.

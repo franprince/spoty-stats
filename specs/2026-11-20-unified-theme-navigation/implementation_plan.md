@@ -145,8 +145,9 @@ Delete at the end: `src/poster-ui.css`, `src/music-stats.css`, and the
 - **Scales:** for `border-radius`, `font-size`, `padding`, `margin`, `gap` and
   their longhands, every length is `var(--token)`, `0`, `1px`, `2px`, a
   percentage, or an `em` or container unit. Media and container width
-  conditions use the fixed sets. Durations in `transition` and `animation`
-  use the motion tokens; a loop's duration may be a part-local property.
+  conditions use the fixed sets. Durations in `transition` use the motion
+  tokens. An animation's timing is choreography and stays with the part or
+  page that plays it.
 - **Colour:** no hex and no `rgb()`, `hsl()` or `oklch()` literal.
 - **No bumps:** no selector starts with `html `, and `!important` appears
   only in the listed motion stops.

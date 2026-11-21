@@ -9,11 +9,11 @@
   inherits: true;
   initial-value: transparent;
 }
-@layer legacy {
+@layer sections {
   .home-view {
     display: flex;
     flex-direction: column;
-    gap: 48px;
+    gap: var(--space-56);
     min-width: 0;
   }
 
@@ -27,8 +27,8 @@
     overflow: hidden;
     border-radius: var(--poster-radius-panel);
     background: var(--surface);
-    padding: 32px 32px 28px;
-    transition: --deck-color 900ms ease;
+    padding: var(--space-32) var(--space-32) var(--space-32);
+    transition: --deck-color var(--motion-slow) ease;
   }
   :root[data-theme='light'] .home-deck {
     --deck-wash: 16%;
@@ -77,7 +77,7 @@
     filter: blur(80px) saturate(1.5);
     opacity: var(--deck-art);
     /* A transition, not an animation, so a paused page still shows it. */
-    transition: opacity 600ms ease;
+    transition: opacity var(--motion-slow) ease;
   }
   /* Each new picture fades into the light, as in 01. */
   @starting-style {
@@ -89,7 +89,7 @@
   .home-deck-top {
     display: grid;
     grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
-    gap: 40px;
+    gap: var(--space-40);
     align-items: end;
   }
   /* A month's words run longer than the picture is tall (its run and note),
@@ -123,21 +123,21 @@
   .home-deck-meta {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: var(--space-20);
     min-width: 0;
-    padding-bottom: 4px;
+    padding-bottom: var(--space-4);
   }
   /* Now playing: bars in the leader's colour, then what is on the deck. */
   .home-kicker {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-12);
     margin: 0;
     /* A clicked bar may bring the heading back into view: keep room above. */
     scroll-margin-top: 32px;
     color: var(--muted);
     font-family: inherit;
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-weight: 400;
     letter-spacing: 0;
     line-height: 1.5;
@@ -185,10 +185,10 @@
     line-height: 1;
   }
   .home-deck-sub {
-    margin: -6px 0 0;
+    margin: calc(-1 * var(--space-6)) 0 0;
     max-width: 46ch;
     color: var(--muted);
-    font-size: 16px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
   .home-deck-sub b {
@@ -201,7 +201,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 14px 40px;
+    gap: var(--space-16) var(--space-40);
     margin: 0;
   }
   .home-deck-figs > div {
@@ -210,16 +210,16 @@
     min-width: 0;
   }
   .home-deck-figs dt {
-    margin-top: 6px;
+    margin-top: var(--space-6);
     max-width: 18ch;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.35;
   }
   .home-deck-figs dd {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 30px;
+    font-size: var(--fs-title);
     font-weight: 400;
     letter-spacing: -0.03em;
     line-height: 1.1;
@@ -236,8 +236,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    margin-top: 6px;
+    gap: var(--space-12);
+    margin-top: var(--space-6);
   }
   .home .home-step {
     display: inline-grid;
@@ -261,16 +261,16 @@
     cursor: default;
   }
   .home .home-deck-play {
-    gap: 12px;
+    gap: var(--space-12);
     min-height: 56px;
-    padding: 0 24px 0 8px;
+    padding: 0 var(--space-24) 0 var(--space-8);
     border: 0;
     border-radius: var(--radius-pill);
     background: var(--deck-color);
     color: var(--on-accent);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-weight: 600;
-    transition: transform 160ms ease;
+    transition: transform var(--motion-quick) ease;
   }
   .home .home-deck-play:active {
     transform: scale(0.97);
@@ -278,18 +278,18 @@
   .home .home-deck-play svg {
     width: 40px;
     height: 40px;
-    padding: 10px;
+    padding: var(--space-12);
     border-radius: 50%;
     background: color-mix(in srgb, var(--on-accent) 18%, transparent);
   }
   .home .home-deck-pill {
-    gap: 6px;
+    gap: var(--space-6);
     min-height: 36px;
-    padding: 0 14px;
+    padding: 0 var(--space-16);
     border: 1px solid var(--line);
     border-radius: var(--radius-pill);
     background: transparent;
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 400;
   }
   .home .home-deck-pill:hover {
@@ -305,7 +305,7 @@
 
   /* The timeline across the bottom of the tile, then its clock and key. */
   .home-scrub {
-    margin-top: 36px;
+    margin-top: var(--space-40);
     min-width: 0;
   }
   .home-wave {
@@ -315,17 +315,17 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
-    gap: 24px;
-    margin-top: 18px;
+    gap: var(--space-24);
+    margin-top: var(--space-20);
   }
   .home-clock p {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-4);
     min-width: 0;
     margin: 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
   .home-clock p > :last-child {
@@ -351,10 +351,10 @@
     color: var(--tier-gold);
   }
   .home-wave-key {
-    margin: 14px 0 0;
+    margin: var(--space-16) 0 0;
     max-width: 70ch;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.5;
   }
 
@@ -387,34 +387,34 @@
   }
 
   /* Narrow screens: the deck becomes a phone's now-playing screen. */
-  @media (max-width: 860px) {
+  @container home (max-width: 800px) {
     .home-deck-top {
       grid-template-columns: minmax(0, 1fr);
-      gap: 24px;
+      gap: var(--space-24);
     }
     .home-deck-art {
       max-width: 520px;
     }
   }
-  @media (max-width: 600px) {
+  @container home (max-width: 640px) {
     .home-deck {
-      padding: 18px 16px 20px;
+      padding: var(--space-20) var(--space-16) var(--space-20);
     }
     .home-deck-figs {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px 20px;
+      gap: var(--space-16) var(--space-20);
     }
     .home-deck-share {
       grid-column: 1 / -1;
     }
     .home-deck-figs > :not(.home-deck-share) dd {
-      font-size: 24px;
+      font-size: var(--fs-h2);
     }
     .home-transport {
       display: grid;
       grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px;
-      gap: 10px 8px;
+      gap: var(--space-12) var(--space-8);
     }
     .home .home-step {
       width: 44px;
@@ -429,7 +429,7 @@
     .home .home-deck-play {
       grid-column: 2 / 4;
       min-width: 0;
-      padding-right: 16px;
+      padding-right: var(--space-16);
     }
     /* Each pill takes the whole row: "Back to" names the selection, which
      can be as long as "2023-01-01 – 2023-03-03", and half a phone's row
@@ -443,7 +443,7 @@
       justify-content: center;
     }
     .home-clock {
-      gap: 16px;
+      gap: var(--space-16);
     }
   }
 

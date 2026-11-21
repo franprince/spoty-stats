@@ -479,7 +479,7 @@ the shell and the pages. The month card and the dev gallery's sheet are in
   pin a part's geometry. A journey's small chart moved to Explore's sheet;
   one unused rule is gone.
 - **Listed exceptions (P8):** 79 kit declarations keep their own measures,
-  and eight thresholds (six container widths and two window widths) at which
+  and seven thresholds (five container widths and two window widths) at which
   a part changes its fit. They are listed part by part in the contract test.
   The labels inside the parts (13 to 28px) are among them: they are fitted to
   the objects, so they were not snapped.
@@ -496,20 +496,125 @@ the shell and the pages. The month card and the dev gallery's sheet are in
 - `bun run test` (387 server, 933 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
-## Not verified so far
+## Task 13: The legacy layer goes (2026-11-21)
 
-- The live archive with real data. It stayed behind sign-in during the
-  audit; only the sign-in page was checked, in both themes at 320, 360, 820
-  and 1440px.
-- Contrast of text that sits on pictures or gradients (9 to 35 nodes per
-  view).
-- A full keyboard walk. The shell's tab order was read and the focus ring
-  sampled (2px accent, 3px offset).
-- The first-run empty archive and the server-error screens.
-- Explore states the invented archive cannot draw: genre and turning-point
-  cards in Stories, a journey with returns, a chapter's leading artists and
-  a playing row. Their rules were read, not rendered.
-- The dialog's edition chooser and an import job's retry button: the invented
-  archive has neither. Their rules were read, not rendered.
-- Hover and focus states of Explore's cards and buttons. The computed-style
-  check reads resting states only.
+`index.css`, `music-stats.css`, `poster-ui.css` and the Explore scaffolding
+sheet are deleted. The layer order is `tokens, base, primitives, kit, shell,
+sections`, and every stylesheet under `src/` is in the contract test's gate.
+
+- **Where the rules went.** Rules for a bare element are `styles/base.css`,
+  written out as what the three sheets together drew: pill buttons and
+  fields, a 40px field height, display headings, the quiet monospace table
+  header, the two focus rings. Rules for a shared class name that most pages
+  still carry (`panel`, `section-heading`, `eyebrow`, `segmented`, `badge`,
+  `artwork`, `muted`, `notice`, `empty` and the `explore-*` panel names) sit
+  in the primitive's sheet for the same thing, in the `primitives` layer, on
+  tokens. Classes that only Habits uses (`metric`, `week`, `chart`) moved to
+  its sheets; the tier names moved to the kit. Markup did not change.
+- **Checked with computed styles, not only pictures.** Against the previous
+  commit: the 21 views at 1440, 820 and 360px in both themes with every
+  disclosure open; the dialog for an artist, a song and an album; the open
+  period panel with its extra filters; sign-in; the empty archive; the
+  loading state; Library with track grouping open. Sign-in is identical. No
+  group of changes is on a `ui-` element, so no older class rule took over a
+  primitive.
+- **Hover and focus, forced.** One control of each kind (323 kinds across the
+  21 views, plus the dialog, sign-in and the open filters) was put in
+  `:hover` and then `:focus-visible` through the DevTools protocol, and its
+  colours, borders, shadow, outline and decoration compared: no visible
+  difference. A name button's border takes its text colour on hover now; the
+  border is 0px wide.
+- **What changed, all on purpose.** 271 of 346 groups are 2px or less: 5 to
+  6px under a sub-line, 10 and 11 to 12px in cells and buttons, 14 to 16px
+  beside artwork, 15 to 16px for ranks and table headers, 22 to 24px between
+  panels, 25 to 24px inside them. Beyond 2px:
+  - Section headings in the older panels (Top lists, Activity, Library) go
+    from 27 to 30px, and from 25 to 24px under 750px. 27 sits between two
+    steps.
+  - A plain panel on a phone has 20px above and below and 16px at the sides.
+    Production had 20px all round from 371 to 750px and 16px all round at
+    370px and under, so a 360px phone gains 4px above and below and a 390px
+    phone loses 4px at each side. This is the `ui-panel` primitive's step.
+  - A tool's panel (Explore, Coverage, Podcasts) had fluid padding from 22
+    to 38px; it is 40px above 1280px, 32px to 1000px, 24px to 750px and 20px
+    below. Its headline keeps its fluid size as a named token, `--fs-tool`.
+  - A name button's corner (seen only in its focus ring) is 10px, was 11px.
+- **Motion.** With only the in-app choice on, every animation and transition
+  matches the previous commit. With all motion allowed the only differences
+  are entrance animations caught mid-play, and the reference differs from
+  itself in the same way from one load to the next.
+- **Keyboard.** Tab was pressed through all 21 views at 1440px and four at
+  360px: every visible control is reached, and each shows an outline or a
+  shadow when it is.
+- **Tokens.** The three `--poster-radius-*` aliases and two unused tokens are
+  gone. `--scrim`, `--fs-panel` and `--fs-tool` are new.
+- **Size.** 68 stylesheets and 16,556 lines (baseline: 50 and 16,821). The
+  startup stylesheet is 39.55 kB, 7.89 kB gzip (baseline 55.51 and 11.96).
+  **Built CSS is not smaller:** 491,559 bytes in 39 files against 476,758 in
+  36, and 135,809 against 135,414 bytes gzipped. A token's name is longer
+  than the literal it replaces, and `var(--…)` appears 4,042 times in the
+  built CSS against 2,003. A scan for classes no component uses found none
+  left to delete. Acceptance criterion 6 asks for fewer built bytes; it is
+  met for lines and for the startup sheet, and missed by 3.1% raw and 0.3%
+  gzipped for the whole.
+- `bun run test` (387 server, 933 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+
+## Task 14: The whole, before and after (2026-11-21)
+
+- **Pictures.** The final capture (168 pictures: 28 states, both themes, 360,
+  820 and 1440px) against the previous step: 32 identical, 136 different.
+  The last step touched nearly every page by a pixel or two (cell, button and
+  paragraph spacing), so that is expected; sign-in, the open filters, the
+  empty selection, On this day and Weekly favorites are identical. Against
+  the site before this work (`ad70c80`) all 168 differ, as they must: the
+  page heading changed everywhere (D1).
+- **Before and after, side by side.** `pairs.py` (a working helper) writes
+  one picture per state, theme and width with the site at `ad70c80` on the
+  left and this branch on the right, and an index page. They are in
+  `temp_data/theme-shots/before-after/` (not committed: 168 pictures, 48 MB).
+- **Page heights, before to after.** Pages are 0 to 4.6% taller, because a
+  value between two steps goes up: Home 3355 to 3420px at 1440, Top lists
+  9566 to 9720px, Podcasts 3055 to 3196px (the most), Access unchanged.
+- **Contrast, overflow and targets, probed on every view** (21 views, both
+  themes, 1440, 820, 360 and 320px, with the audit's probe):
+  - No page is wider than its window at any of the four widths.
+  - Text contrast is AA everywhere the background is a flat colour, except
+    three small labels in Stories on tinted tiles (3.21 and 3.55 to 1 in
+    light, 4.11 to 1 in dark). The site before this work has the same three.
+    They use chart identity tints, which this work leaves alone.
+  - Controls under 24px are the same kinds as before: chart marks (heatmap
+    cells, rhythm bars, wave bars), inline name buttons (now 22 to 23px
+    high, were 21px), a tick box and summary lines.
+- **Keyboard and motion:** see task 13. Both hold for the final build.
+- **Acceptance criteria.** Met: 1 to 5, 7 to 9, 11 to 15, and 10 except as
+  listed under "Not verified". Criterion 6 is met for lines and the startup
+  sheet and missed for built bytes (task 13). Criterion 2: six `!important`
+  declarations remain of the baseline's twelve, all motion kill switches,
+  pinned in the test.
+- **Exceptions in the test, in total:** 54 display sizes and 2 window-height margins (P7 and sign-in), 6 playback-timed transitions, 79 kit declarations and 14 thresholds (P8: the kit's, the coverage tape's, the
+  dialog deck's and the trend chart's).
+
+## Not verified
+
+- **The live archive with real data.** It stayed behind sign-in; only the
+  sign-in page was checked on the live site, during the audit. Everything
+  here was checked on an invented archive of 12,943 listens: real names,
+  real artwork and longer lists may wrap or fit differently.
+- **Contrast of text on pictures or gradients** (9 to 35 nodes per view).
+  The probe only judges text on a flat colour.
+- **States the invented archive cannot draw:** genre cards and a turning
+  point's checkpoints in Stories, a journey with returns, a chapter's
+  leading artists and its playing row, the dialog's edition chooser, an
+  import job's retry button. Their rules were read, not rendered.
+- **Hover and focus by eye.** They were compared by computed style on one
+  control of each kind, not looked at control by control.
+- **Browsers other than Chromium.** Every capture and probe ran in headless
+  Chromium. Cascade layers and container queries are Baseline Widely
+  available; the dialog's scroll containment is a progressive enhancement
+  that Safari does not apply yet.
+- **Widths between the captured ones**, except where a section above says a
+  width was read.
+- **A real device.** Touch targets, the phone tab bar and scrolling were
+  checked at phone widths in a desktop browser only.
+- **The dev gallery's sizes** (task 12).

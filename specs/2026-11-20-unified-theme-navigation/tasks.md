@@ -15,8 +15,8 @@ Each task ends in one commit. A task needs the tasks named in brackets.
 - [x] 10. Your data, all six sections. [4]
 - [x] 11. Entity dialog. [4]
 - [x] 12. The kit moves to its own layer. [6, 7, 8, 9, 10, 11]
-- [ ] 13. Remove the `legacy` layer, `poster-ui.css` and `music-stats.css`; move element defaults to `base.css`; gate every stylesheet. [5 to 12]
-- [ ] 14. Full "after" set, keyboard and motion walk, documents and report. [13]
+- [x] 13. Remove the `legacy` layer, `poster-ui.css` and `music-stats.css`; move element defaults to `base.css`; gate every stylesheet. [5 to 12]
+- [x] 14. Full "after" set, keyboard and motion walk, documents and report. [13]
 
 Pending sign-off, not scheduled until the owner answers (see spec.md):
 

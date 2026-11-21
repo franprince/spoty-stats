@@ -5,6 +5,10 @@ recommended answers to the audit's decisions). The items under
 [Pending sign-off](#pending-sign-off) are not approved and are not built until
 the owner answers them.
 
+Implemented on `feat/unified-theme-navigation` (2026-11-21), not merged. What
+was checked, what changed and what was not verified is in
+[verification.md](verification.md).
+
 ## Why
 
 The app grew one section at a time. Each section brought its own stylesheet,

@@ -4,7 +4,7 @@
 Usage:
   python3 tests/visual/capture.py <base url> <output folder>
       [--signin-url URL] [--empty-url URL] [--only TEXT]
-      [--themes dark,light] [--widths 360,820,1440] [--chromium PATH]
+      [--themes dark,light] [--widths 320,360,820,1440] [--chromium PATH]
 
 Purpose: the before and after pictures of a visual change, taken the same way
 every time, on an invented archive (see make_fixture.py). It drives a local
@@ -19,7 +19,8 @@ open in their finished state.
   --empty-url   a server on an empty database, for the first-run screen
   --only        capture only the states whose name contains TEXT
   --themes      capture only these themes
-  --widths      capture only these widths
+  --widths      capture these widths (default 360,820,1440; 320 is the
+                narrowest width the app supports)
 
 Needs the `websockets` Python package and a Chromium (`chromium-browser`,
 `chromium` or `google-chrome` on PATH, or --chromium). It is not part of
@@ -61,7 +62,8 @@ VIEWS = [
     ("data-access", "?tab=data&section=access"),
     ("data-coverage", "?tab=data&section=coverage"),
 ]
-WIDTHS = {360: 780, 820: 1100, 1440: 900}
+WIDTHS = {320: 700, 360: 780, 820: 1100, 1440: 900}
+DEFAULT_WIDTHS = (360, 820, 1440)
 THEMES = ("dark", "light")
 NOW = "2026-11-20T15:00:00Z"
 TIMEZONE = "America/Argentina/Buenos_Aires"
@@ -204,6 +206,7 @@ class Browser:
         self.replies = {}
         self.events = {}
         self.session = None
+        self.wide = []
         self.reader = asyncio.create_task(self._read())
 
     async def _read(self):
@@ -271,6 +274,12 @@ class Browser:
             }
         shot = await self.send("Page.captureScreenshot", **params)
         path.write_bytes(base64.b64decode(shot["data"]))
+        # A page wider than its window scrolls sideways: report it.
+        extra = await self.run(
+            "document.documentElement.scrollWidth - window.innerWidth"
+        )
+        if extra and extra > 0:
+            self.wide.append(f"{path.name} (+{extra}px)")
 
 
 def find_chromium(explicit):
@@ -327,11 +336,18 @@ async def capture(args):
             )
             await browser.send("Emulation.setTimezoneOverride", timezoneId=TIMEZONE)
             slow = await shoot_all(browser, args, out)
+            wide = browser.wide
             browser.reader.cancel()
         if slow:
             print(f"{len(slow)} pictures were taken before the page settled:")
             for name in slow:
                 print(f"  {name}")
+        if wide:
+            print(f"{len(wide)} pages are wider than their window:")
+            for name in wide:
+                print(f"  {name}")
+        else:
+            print("No page is wider than its window.")
     finally:
         process.terminate()
         try:
@@ -438,7 +454,7 @@ def main():
     parser.add_argument("--empty-url")
     parser.add_argument("--only")
     parser.add_argument("--themes", default=",".join(THEMES))
-    parser.add_argument("--widths", default=",".join(str(w) for w in WIDTHS))
+    parser.add_argument("--widths", default=",".join(str(w) for w in DEFAULT_WIDTHS))
     parser.add_argument("--chromium")
     args = parser.parse_args()
     args.base = args.base.rstrip("/")

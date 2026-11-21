@@ -55,6 +55,20 @@
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
+  /* A select that sits in a row of chips: as tall as they are, as wide as
+     its text, and inverse once its value is the chosen one. */
+  .ui-input.is-compact {
+    width: auto;
+    min-height: var(--control-s);
+    color: var(--muted);
+    font-weight: var(--weight-strong);
+    cursor: pointer;
+  }
+  .ui-input.is-chosen {
+    border-color: var(--text);
+    background-color: var(--text);
+    color: var(--bg);
+  }
   @media (pointer: coarse) {
     .ui-input {
       min-height: var(--control-l);

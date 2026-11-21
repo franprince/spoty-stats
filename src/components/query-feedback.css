@@ -1,75 +1,79 @@
-@layer legacy {
+@layer primitives {
+  /* Loading, updating and failed requests: one look for every view. */
   .query-update {
     display: flex;
     align-items: center;
-    gap: 9px;
-    margin: 12px 0;
+    gap: var(--space-8);
+    margin: var(--space-12) 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .query-update-dot {
+    flex: none;
     width: 7px;
     height: 7px;
-    flex: 0 0 auto;
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     background: var(--accent);
   }
   .query-error {
     display: flex;
+    margin: var(--space-16) 0;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--space-16);
   }
   .query-error strong,
   .query-error span {
     display: block;
   }
   .query-error span {
-    margin-top: 4px;
+    margin-top: var(--space-4);
   }
-  .query-error button {
-    flex-shrink: 0;
+  .query-error > .ui-button {
+    flex: none;
   }
   .analytics-loading {
-    margin: 16px 0;
+    margin: var(--space-16) 0;
   }
   .analytics-loading > p {
+    margin: 0 0 var(--space-8);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
   }
+  /* The skeleton stands where a panel will: same surface, same corners. */
   .analytics-skeleton {
-    padding: clamp(16px, 3vw, 28px);
+    padding: var(--space-24);
+    border-radius: var(--radius-panel);
     background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 16px;
   }
   .skeleton-heading,
   .skeleton-card span,
   .skeleton-plot span {
     display: block;
+    border-radius: var(--radius-mark);
     background: var(--surface-soft);
-    border-radius: 6px;
   }
   .skeleton-heading {
     width: 38%;
     height: 20px;
-    margin-bottom: 24px;
+    margin-bottom: var(--space-24);
   }
   .skeleton-cards {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-bottom: 24px;
+    gap: var(--space-16);
+    margin-bottom: var(--space-24);
   }
   .skeleton-card {
-    padding: 16px;
+    padding: var(--space-16);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
   }
   .skeleton-card span:first-child {
     width: 60%;
     height: 12px;
-    margin-bottom: 16px;
+    margin-bottom: var(--space-16);
   }
   .skeleton-card span:last-child {
     width: 80%;
@@ -96,14 +100,14 @@
     height: 260px;
   }
   .analytics-loading-story .skeleton-plot span {
-    border-radius: 14px;
+    border-radius: var(--radius-card);
   }
   .analytics-loading-table .skeleton-cards {
     display: none;
   }
   .analytics-loading-table .skeleton-plot {
     display: grid;
-    gap: 12px;
+    gap: var(--space-12);
     height: auto;
   }
   .analytics-loading-table .skeleton-plot span {
@@ -112,16 +116,19 @@
   .analytics-loading-cards .skeleton-plot {
     display: none;
   }
-  @media (max-width: 600px) {
+  @media (max-width: 750px) {
+    .analytics-skeleton {
+      padding: var(--space-16);
+    }
     .skeleton-cards {
-      gap: 8px;
+      gap: var(--space-8);
     }
     .skeleton-card {
-      padding: 12px 8px;
+      padding: var(--space-12) var(--space-8);
     }
     .query-error {
-      align-items: flex-start;
       flex-direction: column;
+      align-items: flex-start;
     }
   }
 }

@@ -22,19 +22,24 @@ export function Empty({
   );
 }
 
-/** A message that needs reading. An error is announced at once. */
+/**
+ * A message that needs reading. An error is announced at once; `role` says
+ * so for a warning that must interrupt too.
+ */
 export function Notice({
   tone = 'warning',
+  role = tone === 'error' ? 'alert' : 'status',
   className,
   children,
 }: {
   tone?: 'warning' | 'error';
+  role?: 'alert' | 'status';
   className?: string;
   children: ReactNode;
 }) {
   return (
     <p
-      role={tone === 'error' ? 'alert' : 'status'}
+      role={role}
       className={cx('ui-notice', tone === 'error' && 'is-error', className)}
     >
       {children}

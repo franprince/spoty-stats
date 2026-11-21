@@ -32,6 +32,9 @@
     font-size: var(--fs-meta);
     line-height: var(--leading-body);
   }
+  .ui-notice > .ui-button {
+    margin-inline-start: var(--space-8);
+  }
   .ui-notice.is-error {
     background: var(--error-bg);
     color: var(--error-ink);

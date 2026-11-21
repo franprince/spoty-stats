@@ -29,26 +29,6 @@
   html .eyebrow {
     font-size: 13px;
   }
-  html .page-heading {
-    position: relative;
-    align-items: flex-end;
-    gap: 24px;
-    padding-top: 8px;
-  }
-  html .page-heading .eyebrow {
-    font-size: 13px;
-    margin-bottom: 10px;
-  }
-  html .page-heading h1 {
-    font-size: clamp(40px, 5.4vw, 72px);
-    line-height: 0.94;
-    letter-spacing: -0.04em;
-    margin: 0 0 14px;
-  }
-  html .page-heading p {
-    max-width: 60ch;
-    font-size: 14px;
-  }
   html .section-heading h2 {
     font-size: 27px;
     line-height: 1.05;
@@ -187,7 +167,7 @@
     font-weight: 600;
     background: transparent;
     color: var(--text);
-    border-color: var(--line);
+    border-color: var(--line-strong);
   }
   html .section-index a:hover {
     border-color: var(--text);
@@ -395,10 +375,6 @@
     color: var(--bg);
   }
   @media (max-width: 750px) {
-    html .page-heading h1 {
-      font-size: clamp(36px, 10vw, 56px);
-      margin-bottom: 12px;
-    }
     html .section-heading h2 {
       font-size: 25px;
     }

@@ -110,16 +110,16 @@ export const navigation: {
     description: 'Deeper questions about your listening history.',
     sections: [
       {
-        id: 'habits',
-        label: 'Habits',
-        hint: 'Rhythms and patterns',
-        icon: Sparkles,
-      },
-      {
         id: 'compare',
         label: 'Compare eras',
         hint: 'See what changed',
         icon: Layers3,
+      },
+      {
+        id: 'habits',
+        label: 'Habits',
+        hint: 'Rhythms and patterns',
+        icon: Sparkles,
       },
       {
         id: 'chapters',

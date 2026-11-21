@@ -5,6 +5,7 @@ import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
+import { Button } from '../ui';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -54,8 +55,8 @@ export function PeriodControl({
     (filters.content === 'music' ? 0 : 1);
   return (
     <>
-      <button
-        type="button"
+      <Button
+        size="large"
         className="period-toggle"
         aria-expanded={open}
         aria-controls={id}
@@ -73,7 +74,7 @@ export function PeriodControl({
           </span>
         )}
         <ChevronDown size={14} aria-hidden="true" />
-      </button>
+      </Button>
       {/* Stays mounted while closed so date editing survives a toggle. */}
       <div id={id} className="view-filters period-panel" hidden={!open}>
         <PeriodPicker filters={filters} update={update} archive={archive} />

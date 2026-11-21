@@ -578,8 +578,44 @@ it.each(cssFiles('src').filter((path) => path !== 'src/styles/layers.css'))(
 // and 7). A stylesheet joins MIGRATED when its page has moved off the legacy
 // layer; from then on it may only use the shared scales.
 const UI = cssFiles('src/components/ui');
+// A sheet may name a primitive (`ui-`) only to place it, never to restyle it.
 const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
   ...UI.map((path) => ({ path, layer: 'primitives', prefixes: ['ui-'] })),
+  {
+    path: 'src/shell.css',
+    layer: 'shell',
+    prefixes: [
+      'app-',
+      'main',
+      'skip-link',
+      'sr-only',
+      'theme-',
+      'period-toggle',
+      'period-panel',
+      'sign-out-button',
+      'page-edition',
+      'coverage-banner',
+      'status-dot',
+      'analytics-loading',
+      'ui-',
+    ],
+  },
+  {
+    path: 'src/components/filters/filters.css',
+    layer: 'shell',
+    prefixes: [
+      'view-filters',
+      'period-',
+      'more-filters',
+      'filter-badge',
+      'ui-',
+    ],
+  },
+  {
+    path: 'src/components/query-feedback.css',
+    layer: 'primitives',
+    prefixes: ['query-', 'analytics-', 'skeleton-', 'ui-'],
+  },
 ];
 // `path :: selector :: declaration`, each with its reason. Display sizes wait
 // for the owner's display scale (P7); kit object geometry is drawn in
@@ -631,6 +667,27 @@ const declarations = (css: string) => {
   return out;
 };
 
+// Page and shell sheets sit above the primitives and the kit, so a rule such
+// as `.page button` would beat them whatever its specificity. There a control
+// is styled through a primitive or its own class, and a bare span or div is
+// reached only as a direct child, so it cannot reach into a part.
+const PLACES = ['shell', 'sections'];
+const CONTROLS =
+  /^(button|a|input|select|textarea|label|summary|dialog|table|th|td)(?![\w-])/;
+const REACHES_IN = /[\w\])] (span|div|\*)(?![\w-])[^ >+~]*$/;
+/** The last compound of a selector: the element it styles. */
+const subjectOf = (selector: string) => {
+  let depth = 0;
+  let subject = '';
+  for (const ch of selector) {
+    if (ch === '(' || ch === '[') depth++;
+    if (ch === ')' || ch === ']') depth--;
+    if (depth === 0 && ' >+~'.includes(ch)) subject = '';
+    else subject += ch;
+  }
+  return subject;
+};
+
 /** Lengths written as literals: tokens, hairlines, percentages, em and container units pass. */
 const rawLengths = (value: string) =>
   [
@@ -665,6 +722,16 @@ it.each(MIGRATED)(
       if (/^html\s/.test(selector)) offenders.push(`html prefix: ${where}`);
       if (SCALED.test(name) && rawLengths(value).length)
         offenders.push(`off the scale: ${where}`);
+      // A local variable may combine tokens; it may not smuggle a literal in.
+      if (name.startsWith('--') && rawLengths(value).length)
+        offenders.push(`literal in a local variable: ${where}`);
+      if (PLACES.includes(layer)) {
+        const subject = subjectOf(selector);
+        if (CONTROLS.test(subject))
+          offenders.push(`bare control styled from outside: ${where}`);
+        if (REACHES_IN.test(selector))
+          offenders.push(`bare container reached by descent: ${where}`);
+      }
       if (TIMED.test(name) && rawTimes(value).length)
         offenders.push(`literal duration: ${where}`);
       for (const rule of at) {

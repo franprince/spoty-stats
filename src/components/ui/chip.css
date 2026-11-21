@@ -8,6 +8,12 @@
     margin: 0;
     padding: 0;
   }
+  /* The chips of one choice, drawn as one control. */
+  .ui-chips.is-segmented {
+    padding: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+  }
   .ui-chip {
     display: inline-flex;
     align-items: center;

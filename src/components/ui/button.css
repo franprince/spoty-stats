@@ -1,5 +1,6 @@
 @layer primitives {
-  /* Every button is a pill. Secondary is the default; one primary per view. */
+  /* Every button is a pill. Secondary, an outline, is the default; one
+     primary per view. */
   .ui-button {
     display: inline-flex;
     align-items: center;
@@ -12,7 +13,7 @@
     padding: 0 var(--space-16);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-pill);
-    background: var(--surface);
+    background: transparent;
     color: var(--text);
     font: inherit;
     font-size: var(--fs-meta);
@@ -46,6 +47,9 @@
   .ui-button.is-compact {
     min-height: var(--control-s);
     padding: 0 var(--space-12);
+  }
+  .ui-button.is-large {
+    min-height: var(--control-l);
   }
   .ui-button.is-primary {
     border-color: var(--accent);
@@ -89,6 +93,20 @@
     color: var(--accent);
     text-decoration: underline;
   }
+  /* An action written as a link: accent ink, no chrome. */
+  .ui-button.is-link {
+    min-height: var(--control-s);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-mark);
+    background: transparent;
+    color: var(--accent);
+  }
+  .ui-button.is-link:hover:not(:disabled) {
+    background: transparent;
+    color: var(--text);
+    text-decoration: underline;
+  }
   .ui-button.is-icon {
     width: var(--control-m);
     padding: 0;
@@ -99,7 +117,7 @@
   }
   /* A finger needs more than a pointer does. */
   @media (pointer: coarse) {
-    .ui-button:not(.is-text) {
+    .ui-button:not(.is-text, .is-link) {
       min-height: var(--control-l);
     }
     .ui-button.is-icon {

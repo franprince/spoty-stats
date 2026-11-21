@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { rollingRanges, type Filters } from '../../shared/types';
+import { Button, Field, Select } from '../ui';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -32,8 +33,8 @@ export function MoreFilters({
   const changed = changedFilterCount(filters, defaultTimezone);
   return (
     <div className="more-filters">
-      <button
-        type="button"
+      <Button
+        size="compact"
         className="more-filters-toggle"
         aria-expanded={open}
         aria-controls={id}
@@ -45,13 +46,12 @@ export function MoreFilters({
             {changed}
           </span>
         )}
-      </button>
+      </Button>
       {open && (
-        <div id={id} className="filters">
+        <div id={id} className="more-filters-fields">
           {isRolling(filters.range) && (
-            <label>
-              Window ends
-              <select
+            <Field label="Window ends">
+              <Select
                 aria-label="Window ends"
                 value={filters.anchor}
                 onChange={(e) =>
@@ -60,12 +60,11 @@ export function MoreFilters({
               >
                 <option value="latest">Latest recorded day</option>
                 <option value="today">Today</option>
-              </select>
-            </label>
+              </Select>
+            </Field>
           )}
-          <label>
-            Content
-            <select
+          <Field label="Content">
+            <Select
               aria-label="Content"
               value={filters.content}
               onChange={(e) =>
@@ -77,22 +76,20 @@ export function MoreFilters({
               <option value="audiobook">Audiobooks</option>
               <option value="all">All content</option>
               <option value="unknown">Unidentified</option>
-            </select>
-          </label>
-          <label>
-            Count
-            <select
+            </Select>
+          </Field>
+          <Field label="Count">
+            <Select
               aria-label="Count"
               value={filters.minimum_ms}
               onChange={(e) => update('minimum_ms', Number(e.target.value))}
             >
               <option value={0}>Every event</option>
               <option value={30000}>Measured listens ≥30s</option>
-            </select>
-          </label>
-          <label>
-            Timezone
-            <select
+            </Select>
+          </Field>
+          <Field label="Timezone">
+            <Select
               aria-label="Timezone"
               value={filters.timezone}
               onChange={(e) => update('timezone', e.target.value)}
@@ -106,8 +103,8 @@ export function MoreFilters({
               ].map((t) => (
                 <option key={t}>{t}</option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
         </div>
       )}
     </div>

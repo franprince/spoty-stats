@@ -3,15 +3,16 @@ import { cx } from './classes';
 
 type Look = {
   /** `secondary` is the default. Use one `primary` per view. */
-  variant?: 'secondary' | 'primary' | 'quiet' | 'text';
-  size?: 'default' | 'compact';
+  variant?: 'secondary' | 'primary' | 'quiet' | 'text' | 'link';
+  /** `large` is the height of the app bar's controls. */
+  size?: 'default' | 'compact' | 'large';
 };
 
 const look = ({ variant = 'secondary', size = 'default' }: Look) =>
   cx(
     'ui-button',
     variant !== 'secondary' && `is-${variant}`,
-    size === 'compact' && 'is-compact',
+    size !== 'default' && `is-${size}`,
   );
 
 /** A button in the shared look. */

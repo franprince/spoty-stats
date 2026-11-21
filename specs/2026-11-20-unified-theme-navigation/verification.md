@@ -154,6 +154,61 @@ stylesheet each in the `primitives` layer, loaded up front through
 - `base.css` is not created yet. Element defaults stay in the `legacy` layer
   until task 13 moves them, so nothing changes under unmigrated pages.
 
+## Task 4: shell and navigation (2026-11-21)
+
+The app bar, the destinations, the section tabs, the page heading, the
+Period control and its panel, the theme switch, the coverage banner, the
+footer and the shared loading, empty and error states now sit on the tokens
+and the primitives. `shell.css` and `filters/filters.css` are in the `shell`
+layer; `query-feedback.css` is in `primitives`.
+
+Approved decisions now in:
+
+- **D1.** The h1 names the section; the eyebrow names the destination. Home
+  keeps its screen-reader-only "Home".
+- **D2.** Explore lists Compare eras first. `defaultSection.explore` is still
+  `compare`, pinned by a new test in `tests/ui/navigation.test.ts`.
+- **D3.** On a 360px screen the current tab is in view with the left edge
+  faded on Explore · Stories, Your data · Coverage calendar and
+  Favorites · Podcasts & audiobooks. At audit time all three sat off screen.
+- **D9.** Buttons and fields take `--line-strong`, including the ones still
+  styled by the legacy rules, so the border changed everywhere at once.
+
+What else changed on screen, for the owner to accept or send back:
+
+| Change                                                                                   | Why                                                |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Period chips read "All history", "Last 12 months" (were capitalised by a style rule)       | The same words are sentence case everywhere else   |
+| The current destination is weight 800 (was 700)                                           | The weight scale is 400, 600 and 800               |
+| The theme switch is 44px tall on sign-in too (was 36px there); its knob is 12px (was 10px) | One switch, one size                               |
+| Page gutters are 24px below 1376px wide (were 28px); destination padding is 12px (was 14px) | Spacing scale                                      |
+| The empty-selection title is 30px (was 32px)                                              | Type scale                                         |
+| The loading skeleton has no outline and the panel's 22px corners (were 16px)              | It stands where a panel will                       |
+| A failed request shows as the shared error notice (10px corners, no outline)              | One error look                                     |
+| The Period button and the "More filters" button are outline pills at 44px and 36px        | The shared button                                  |
+
+Checks:
+
+- **Sizes.** Every picture differs from "before", as the heading is on every
+  page. Page heights moved by a few pixels to about 50px. The larger moves:
+  at 820px the wider content lets the weekly flap board fit one line (113px
+  shorter); at 360px the long titles "Podcasts & audiobooks" and
+  "Connections & artwork" take two lines (about 30px taller).
+- **A regression caught and fixed.** Import grew by 117px in the first
+  capture: the export controls still use the `.filters` class whose legacy
+  rules had been deleted. They are restored until Your data is migrated.
+- **320px.** `capture.py` now reports any page wider than its window. One
+  pass at 320px over all 28 states: none.
+- **The gate** covers `shell.css`, `filters.css` and `query-feedback.css`,
+  and gained two rules for the layers that sit above the primitives and the
+  kit: no bare control (`.page button`) styled from outside, and no bare
+  `span` or `div` reached by descent. A local variable may no longer hold a
+  literal length. Fed violations, it reported all three.
+- `bun run test` (387 server, 875 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+- From here on, each task is compared with the previous task's capture, so
+  the destinations it does not touch must show zero difference.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

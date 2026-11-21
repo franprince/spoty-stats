@@ -150,6 +150,12 @@ Delete at the end: `src/poster-ui.css`, `src/music-stats.css`, and the
 - **Colour:** no hex and no `rgb()`, `hsl()` or `oklch()` literal.
 - **No bumps:** no selector starts with `html `, and `!important` appears
   only in the listed motion stops.
+- **No reaching in:** in the `shell` and `sections` layers, which sit above
+  the primitives and the kit, no rule styles a bare control (`.page button`),
+  and a bare `span` or `div` is reached only as a direct child. Otherwise such
+  a rule would beat a primitive or a kit part whatever its specificity.
+- **No hidden literals:** a local custom property may combine tokens; it may
+  not hold a literal length.
 - **Exceptions:** one list, `path :: selector :: declaration :: reason`, for
   display sizes (P7) and kit object geometry (P8). The final report states
   its length.
@@ -185,7 +191,10 @@ Each destination task follows these steps and ends in one commit.
    `poster-ui.css`, `index.css` and `music-stats.css` that match its markup.
 2. **Primitives in the markup.** Replace hand-rolled buttons, fields, panels,
    tables, kickers, headings and state screens with the `ui/` components.
-   Bare `<button>` elements get a `Button` variant. Keep section-specific
+   Bare `<button>` elements get a `Button` variant or a class of their own;
+   the gate refuses `.page button` in a migrated sheet. Before deleting a
+   legacy rule, search the components for the class name in `className`:
+   one class can have a user in another destination. Keep section-specific
    class names that tests rely on.
 3. **Move the sheets** from `@layer legacy` to `@layer sections`. In the same
    edit:
@@ -198,8 +207,10 @@ Each destination task follows these steps and ends in one commit.
      rule is about the component's own width (D6)
 4. **Delete legacy rules** that no unmigrated region still matches.
 5. **Gate.** Add the sheets to `MIGRATED`; run the contract test.
-6. **Look.** Capture the destination's views, compare with "before", and
-   read every difference. Every other destination must show zero difference.
+6. **Look.** Capture every view and compare with the previous task's
+   capture. Read every difference in the destination's own views. Every other
+   destination must show zero difference. Read the size changes in the
+   compare log: a changed page height is a layout shift to explain.
 7. **Checks.** `bun run test`, `bun run lint`, `bun run build`. Commit.
 
 ## Tasks

@@ -19,27 +19,6 @@
     outline: 2px solid var(--accent);
     outline-offset: 4px;
   }
-  .page-heading {
-    margin: 0 0 24px;
-    align-items: flex-start;
-  }
-  .page-heading h1 {
-    font-size: 32px;
-    letter-spacing: -1.2px;
-    line-height: 1.2;
-    margin: 6px 0 10px;
-  }
-  .page-heading .eyebrow {
-    font-size: 13px;
-    letter-spacing: 1.2px;
-    margin-bottom: 8px;
-  }
-  .page-heading p {
-    font-size: 13px;
-    color: var(--muted);
-    margin: 0;
-    max-width: 70ch;
-  }
   .filters {
     gap: 16px;
     padding: 14px 18px;
@@ -59,16 +38,6 @@
   }
   .filters label:last-child {
     min-width: 160px;
-  }
-  .coverage-banner {
-    font-size: 13px;
-    margin-bottom: 20px;
-    padding: 5px 2px 8px;
-    gap: 10px;
-  }
-  .coverage-banner button {
-    font-size: 13px;
-    min-height: 36px;
   }
   .panel {
     padding: 25px;
@@ -184,13 +153,6 @@
   .on-repeat .section-heading h2 {
     font-size: 20px;
   }
-  footer {
-    margin-top: 36px;
-    padding: 22px 0;
-    border-top: 1px solid var(--line);
-    font-size: 13px;
-    line-height: 1.7;
-  }
   .login {
     background: var(--bg);
   }
@@ -209,12 +171,6 @@
       width: 34px;
       height: 34px;
     }
-    .page-heading h1 {
-      font-size: 29px;
-    }
-    .page-heading p {
-      font-size: 13px;
-    }
     .filters {
       gap: 13px;
       padding: 15px;
@@ -223,20 +179,6 @@
     .filters label:last-child {
       min-width: 110px;
       max-width: none;
-    }
-    .coverage-banner {
-      flex-wrap: wrap;
-      gap: 5px;
-      font-size: 13px;
-      margin-bottom: 17px;
-    }
-    .coverage-banner > div {
-      flex-basis: calc(100% - 15px);
-    }
-    .coverage-banner button {
-      margin-left: 14px;
-      min-height: 28px;
-      font-size: 13px;
     }
     .panel {
       padding: 20px;

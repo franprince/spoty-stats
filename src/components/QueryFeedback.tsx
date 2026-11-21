@@ -1,3 +1,4 @@
+import { Button } from './ui';
 import './query-feedback.css';
 
 type SkeletonLayout = 'dashboard' | 'chart' | 'table' | 'cards' | 'story';
@@ -67,7 +68,7 @@ export function QueryFeedback({
     );
   if (query.error && !query.isFetching)
     return (
-      <div className="query-error error" role="alert">
+      <div className="query-error ui-notice is-error" role="alert">
         <div>
           <strong>
             {hasData
@@ -76,7 +77,7 @@ export function QueryFeedback({
           </strong>
           <span>{query.error.message}</span>
         </div>
-        <button onClick={() => void query.refetch()}>Try again</button>
+        <Button onClick={() => void query.refetch()}>Try again</Button>
       </div>
     );
   if (recoveryLabel && query.isFetching)

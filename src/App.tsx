@@ -7,6 +7,7 @@ import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
+import { Button, Empty, Notice, PageHeading } from './components/ui';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { SectionTabsSlot } from './components/section-tabs-slot';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
@@ -229,6 +230,7 @@ export default function App() {
           {navigation.map((n) => (
             <button
               type="button"
+              className="app-nav-item"
               aria-current={tab === n.id ? 'page' : undefined}
               key={n.id}
               onClick={() => openDestination(n.id)}
@@ -248,8 +250,9 @@ export default function App() {
         )}
         <ThemeToggle {...appearance} />
         {session.data.password_required && (
-          <button
-            type="button"
+          <Button
+            variant="quiet"
+            size="large"
             className="sign-out-button"
             aria-label="Sign out"
             onClick={() => {
@@ -260,7 +263,7 @@ export default function App() {
             }}
           >
             <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
-          </button>
+          </Button>
         )}
         {/* Section tabs are drawn here; the row is held open so nothing jumps. */}
         {current.sections.length > 0 && (
@@ -274,20 +277,21 @@ export default function App() {
         data-subsection={section || undefined}
         tabIndex={-1}
       >
-        {/* Home opens on its artwork; its page title is still announced. */}
-        <header className={`page-heading${tab === 'home' ? ' sr-only' : ''}`}>
-          <span className="page-edition" aria-hidden="true">
-            {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
-            {String(navigation.length).padStart(2, '0')}
-          </span>
-          <div>
-            {currentSection && (
-              <span className="eyebrow">{currentSection.label}</span>
-            )}
-            <h1>{current.label}</h1>
-            <p>{current.description}</p>
-          </div>
-        </header>
+        {/* The title names the section; the eyebrow says which destination it
+            belongs to. Home opens on its artwork, so its title is only
+            announced. */}
+        <PageHeading
+          quiet={tab === 'home'}
+          eyebrow={currentSection ? current.label : undefined}
+          title={currentSection ? currentSection.label : current.label}
+          line={current.description}
+          aside={
+            <span className="page-edition" aria-hidden="true">
+              {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
+              {String(navigation.length).padStart(2, '0')}
+            </span>
+          }
+        />
         {c && (
           <div className="coverage-banner">
             <span className="status-dot" />
@@ -315,15 +319,13 @@ export default function App() {
                 </>
               )}
             </div>
-            <button onClick={openImport}>
+            <Button variant="link" onClick={openImport}>
               {c.last ? 'Manage data' : 'Import history'}
-            </button>
+            </Button>
           </div>
         )}
         {showFilters && !customValid && (
-          <p role="alert" className="notice">
-            Choose a valid start and end date.
-          </p>
+          <Notice role="alert">Choose a valid start and end date.</Notice>
         )}
         {needsReport && (
           <QueryFeedback
@@ -342,14 +344,13 @@ export default function App() {
           />
         )}
         {emptySelection ? (
-          <section className="panel empty">
-            <h2>No listening events in this selection</h2>
-            <p>
-              Choose all recorded history, end the window on your latest
-              recorded day, or import a newer export.
-            </p>
-            <button onClick={openImport}>Open your data</button>
-          </section>
+          <Empty
+            title="No listening events in this selection"
+            action={<Button onClick={openImport}>Open your data</Button>}
+          >
+            Choose all recorded history, end the window on your latest recorded
+            day, or import a newer export.
+          </Empty>
         ) : (
           <SectionTabsSlot.Provider value={tabsSlot}>
             <Suspense
@@ -435,12 +436,12 @@ export default function App() {
           </SectionTabsSlot.Provider>
         )}
         {freshness.isError && (
-          <p className="query-error" role="alert">
-            Could not verify whether your listening data is up to date.{' '}
-            <button onClick={() => void freshness.refetch()}>
+          <Notice tone="error">
+            Could not verify whether your listening data is up to date.
+            <Button size="compact" onClick={() => void freshness.refetch()}>
               Check for updates
-            </button>
-          </p>
+            </Button>
+          </Notice>
         )}
         <footer>
           Listening time uses measured source durations. Unknown values stay

@@ -87,19 +87,37 @@ export const goalMood = (share: number) =>
         ? 'Past halfway'
         : 'Under way';
 
-/** The narrowest a badge's column may be, and the gap between columns. */
+/**
+ * A badge's column: no narrower than 128px, no wider than 168px, 16px apart.
+ * The stylesheet reads the result; these are the only copies of the numbers.
+ */
 const BADGE_COLUMN = 128;
-const BADGE_GAP = 16;
+const BADGE_COLUMN_MAX = 168;
+export const BADGE_GAP = 16;
+
+/** How many badge columns fit in a list `width` pixels wide. */
+function columnsThatFit(width: number) {
+  return Math.max(
+    1,
+    Math.floor((width + BADGE_GAP) / (BADGE_COLUMN + BADGE_GAP)),
+  );
+}
+
+/**
+ * The column width for a list `width` pixels wide. It depends on the width
+ * alone, never on a year's badge count, so every year's columns line up down
+ * the page.
+ */
+export function badgeTrack(width: number) {
+  const fit = columnsThatFit(width);
+  return Math.min(BADGE_COLUMN_MAX, (width - (fit - 1) * BADGE_GAP) / fit);
+}
 
 /**
  * As many columns as fit, then as few as still give the same number of rows,
  * so a year's badges fill their rows evenly (four and three, not five and two).
  */
 export function balancedColumns(count: number, width: number) {
-  const fit = Math.max(
-    1,
-    Math.floor((width + BADGE_GAP) / (BADGE_COLUMN + BADGE_GAP)),
-  );
-  const rows = Math.ceil(count / fit);
+  const rows = Math.ceil(count / columnsThatFit(width));
   return Math.max(1, Math.ceil(count / rows));
 }

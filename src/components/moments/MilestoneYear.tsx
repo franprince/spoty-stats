@@ -20,24 +20,30 @@ import {
   yearBadges,
   yearSummary,
   balancedColumns,
+  badgeTrack,
+  BADGE_GAP,
 } from './milestone-badges';
 import { plaqueStory } from './unlock-story';
 
-/** Columns for a row of `count` badges, from the list's own width. */
+/** Columns and their width for a row of `count` badges, from the list's own width. */
 function useBalancedColumns(count: number) {
   const ref = useRef<HTMLOListElement>(null);
-  const [columns, setColumns] = useState<number>();
+  const [grid, setGrid] = useState<{ columns: number; track: number }>();
   useLayoutEffect(() => {
     const list = ref.current;
     // Without ResizeObserver the stylesheet's own fill applies.
     if (!list || typeof ResizeObserver === 'undefined') return;
-    const fit = () => setColumns(balancedColumns(count, list.clientWidth));
+    const fit = () =>
+      setGrid({
+        columns: balancedColumns(count, list.clientWidth),
+        track: badgeTrack(list.clientWidth),
+      });
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(list);
     return () => observer.disconnect();
   }, [count]);
-  return [ref, columns] as const;
+  return [ref, grid] as const;
 }
 
 /**
@@ -64,7 +70,7 @@ export function MilestoneYear({
   const [opened, setOpened] = useState(false);
   const { headline, badges, songs } = yearBadges(items, media);
   const first = number(MILESTONE_RULES.song[0]);
-  const [badgeList, columns] = useBalancedColumns(
+  const [badgeList, grid] = useBalancedColumns(
     badges.length + (songs.length > 0 ? 1 : 0),
   );
   return (
@@ -103,10 +109,14 @@ export function MilestoneYear({
             ref={badgeList}
             className="ms-badges"
             aria-label={`More milestones in ${year}`}
-            data-columns={columns}
+            data-columns={grid?.columns}
             style={
-              columns
-                ? ({ '--ms-columns': columns } as CSSProperties)
+              grid
+                ? ({
+                    '--ms-columns': grid.columns,
+                    '--ms-track': `${grid.track}px`,
+                    '--ms-gap': `${BADGE_GAP}px`,
+                  } as CSSProperties)
                 : undefined
             }
           >

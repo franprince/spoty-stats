@@ -39,4 +39,50 @@
     background: var(--error-bg);
     color: var(--error-ink);
   }
+
+  /* The older state classes, still in most pages' markup. */
+  .muted {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.7;
+  }
+  .notice {
+    margin: var(--space-16) 0 var(--space-24);
+    padding: var(--space-16);
+    border-left: 3px solid var(--warning-ink);
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+    font-size: var(--fs-meta);
+  }
+  .error {
+    padding: var(--space-16) var(--space-20);
+    border: 1px solid color-mix(in srgb, var(--error-ink) 25%, transparent);
+    border-radius: var(--radius-control);
+    background: var(--error-bg);
+    color: var(--error-ink);
+  }
+  .results {
+    padding-left: var(--space-20);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+  }
+  .results a {
+    color: var(--accent);
+    overflow-wrap: anywhere;
+  }
+  .empty {
+    padding: calc(var(--space-32) * 2) var(--space-24);
+    color: var(--muted);
+    text-align: center;
+  }
+  .empty h2 {
+    margin-bottom: var(--space-12);
+  }
+  .empty p {
+    max-width: 540px;
+    margin: var(--space-12) auto var(--space-20);
+  }
 }

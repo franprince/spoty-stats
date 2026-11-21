@@ -213,9 +213,8 @@ it('defines the shape tokens in the token source', () => {
     '--radius-art: var(--radius-control);',
   ])
     expect(css).toContain(token);
-  // The poster pass's names stay only as aliases until their last use moves.
-  for (const alias of ['control', 'card', 'panel'])
-    expect(css).toContain(`--poster-radius-${alias}: var(--radius-${alias});`);
+  // The poster pass's alias names are gone with their last use.
+  expect(css).not.toMatch(/--poster-radius-/);
 });
 
 it('defines object colours once and tiers for both themes in the token source', () => {
@@ -270,7 +269,7 @@ it('defines object colours once and tiers for both themes in the token source', 
     '--object-meter-ink:',
   ])
     expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
-  expect(read('src/index.css')).toMatch(
+  expect(read('src/components/motion/motion.css')).toMatch(
     /\.tier-gold \{\s*--tier: var\(--tier-gold\);/,
   );
 });
@@ -398,13 +397,6 @@ it('leaves no tier, radius or flap definitions in Milestones', () => {
   expect(css).not.toMatch(/--widget-radius|--flap-bg|--flap-ink/);
 });
 
-it('sets no shared label under 13px in poster-ui.css', () => {
-  const sizes = [
-    ...read('src/poster-ui.css').matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g),
-  ].map((m) => Number(m[1]));
-  expect(sizes.filter((n) => n < 13)).toEqual([]);
-});
-
 it.each(OWNED())(
   '%s: no colour literal, no tile-sized literal radius, no text under 13px',
   (path) => {
@@ -462,15 +454,7 @@ it('no CSS file under src declares a text font-size under 13px', () => {
 
 // Cascade layers (specs/2026-11-20-unified-theme-navigation). Unlayered rules
 // beat every layer, so one unlayered stylesheet would bury the shared look.
-const LAYERS = [
-  'tokens',
-  'base',
-  'legacy',
-  'primitives',
-  'kit',
-  'shell',
-  'sections',
-];
+const LAYERS = ['tokens', 'base', 'primitives', 'kit', 'shell', 'sections'];
 
 it('fixes the cascade order before any other stylesheet loads', () => {
   const order = read('src/styles/layers.css').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -491,12 +475,7 @@ it('defines every animation where it is used, or up front', () => {
       (m) => `src/${m[1]}`,
     ),
     ...cssFiles('src/components/ui'),
-    // The section tabs bring it along on every page.
-    'src/components/explore-scaffold.css',
   ];
-  expect(read('src/components/SectionTabs.tsx')).toContain(
-    "import './explore-scaffold.css';",
-  );
   const keyframes = (path: string) =>
     [...read(path).matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]);
   const shared = new Set(upFront.flatMap(keyframes));
@@ -719,10 +698,12 @@ const EXPLORE = [
   'discovery-swatch',
   'return-swatch',
   'metric',
+  'week',
+  'accent',
+  'chart',
   'pulse-detail',
   'section-index',
   'two-columns',
-  'week-grid',
   'journey-',
   'rise',
   'fall',
@@ -737,8 +718,39 @@ const EXPLORE = [
   'skeleton-plot',
   'ui-',
 ];
+// The older shared class names, still in most pages' markup. Each lives in
+// the primitive's sheet for the same thing, in the same layer, so a page
+// meets one definition whichever name its markup uses.
+const SHARED_NAMES: Record<string, string[]> = {
+  'artwork.css': ['artwork', 'spotify-link'],
+  'button.css': [
+    'button',
+    'primary',
+    'name-button',
+    'segmented',
+    'selected',
+    'actions',
+  ],
+  'chip.css': ['badge'],
+  'field.css': ['search'],
+  'kicker.css': ['eyebrow', 'explore-kicker', 'explore-card-label'],
+  'panel.css': ['panel', 'section-heading', 'explore-', 'eyebrow', 'badge'],
+  'state.css': ['muted', 'notice', 'error', 'results', 'empty'],
+  'table.css': [
+    'table-scroll',
+    'subtext',
+    'rank',
+    'catalog-cell',
+    'pagination',
+  ],
+};
 const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
-  ...UI.map((path) => ({ path, layer: 'primitives', prefixes: ['ui-'] })),
+  ...UI.map((path) => ({
+    path,
+    layer: 'primitives',
+    prefixes: ['ui-', ...(SHARED_NAMES[path.split('/').pop()!] ?? [])],
+  })),
+  { path: 'src/styles/base.css', layer: 'base', prefixes: [] },
   {
     path: 'src/shell.css',
     layer: 'shell',
@@ -874,6 +886,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
         'story-controls',
         'story-announcement',
         'motion-preference',
+        'tier-',
       ],
     })),
   {
@@ -1094,6 +1107,9 @@ const CARD = /repeat-card|repeat-trio|weekly-poster(?!-actions)|month-card/;
 // Every `!important` the stylesheets had before this work, each a motion
 // kill switch. The list may shrink; a declaration that is not on it fails.
 const IMPORTANT = [
+  'src/styles/base.css :: *, *::before, *::after :: scroll-behavior: auto !important',
+  'src/styles/base.css :: *, *::before, *::after :: animation: none !important',
+  'src/styles/base.css :: *, *::before, *::after :: transition: none !important',
   'src/components/motion/motion.css :: [data-offscreen], [data-offscreen] *, [data-offscreen] *::before, [data-offscreen] *::after :: animation-play-state: paused !important',
   'src/components/motion/motion.css :: [data-moment] *, [data-moment] *::before, [data-moment] *::after :: animation: none !important',
   'src/components/motion/motion.css :: :root[data-reduce-motion] [data-moment] *, :root[data-reduce-motion] [data-moment] *::before, :root[data-reduce-motion] [data-moment] *::after :: animation: none !important',
@@ -1112,6 +1128,8 @@ const FIT_THRESHOLDS = [
   'src/components/motion/shelf.css :: @container kit-shelf (max-width: 600px)',
   'src/components/motion/tape-deck.css :: @container (max-width: 240px)',
   'src/components/motion/waveform.css :: @media (max-width: 600px)',
+  // The trend chart takes more room on a very wide window.
+  'src/components/explore/habits.css :: @media (min-width: 1600px)',
   // The details deck: where the picture fits beside the words, and where
   // three figures fit in a row.
   'src/components/details/details.css :: @container details (max-width: 720px)',
@@ -1290,6 +1308,30 @@ it.each(MIGRATED)(
   },
 );
 
+it('puts every stylesheet through the gate', () => {
+  const gated = new Set(MIGRATED.map(({ path }) => path));
+  // The order statement and the token source hold no rules to check.
+  const outside = ['src/styles/layers.css', 'src/styles/tokens.css'];
+  expect(
+    cssFiles('src').filter(
+      (path) =>
+        !path.startsWith('src/video/') &&
+        !outside.includes(path) &&
+        !gated.has(path),
+    ),
+  ).toEqual([]);
+  // Nothing on the pinned list of !important declarations has gone stale.
+  const live = MIGRATED.flatMap(({ path }) =>
+    declarations(read(path))
+      .filter(({ value }) => value.includes('!important'))
+      .map(
+        ({ selector, name, value }) =>
+          `${path} :: ${selector} :: ${name}: ${value}`,
+      ),
+  );
+  expect(IMPORTANT.filter((entry) => !live.includes(entry))).toEqual([]);
+});
+
 it('keeps the 13px floor in the type scale', () => {
   const css = read('src/styles/tokens.css');
   const sizes = [
@@ -1318,8 +1360,8 @@ it('no component styles text under 13px, chart ticks included', () => {
   expect(offenders).toEqual([]);
 });
 
-it('keeps no legacy vinyl styles in index.css', () => {
-  expect(read('src/index.css')).not.toMatch(
+it('keeps no legacy vinyl styles in the base sheet', () => {
+  expect(read('src/styles/base.css')).not.toMatch(
     /\.(record-sleeve|vinyl|vinyl-label|record-spark)\b/,
   );
 });

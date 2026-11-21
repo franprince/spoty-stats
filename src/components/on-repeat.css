@@ -41,7 +41,7 @@
     width: 100%;
     padding: 0;
     border: 0;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: none;
     color: inherit;
     text-align: start;
@@ -82,7 +82,7 @@
     width: 100%;
     height: auto;
     display: block;
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     box-shadow: 0 12px 28px
       color-mix(in srgb, var(--object-shadow) 22%, transparent);
   }

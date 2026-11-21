@@ -1,4 +1,112 @@
 @layer sections {
+  /* Figure tiles: a label, a count and a line, one thin hue on top. */
+  .metric {
+    --metric-bg: var(--accent-soft);
+    --metric-color: var(--text);
+    min-width: 0;
+    padding: var(--space-24);
+    border: 0;
+    border-top: 2px solid var(--poster-lavender);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+    box-shadow: none;
+    color: var(--text);
+  }
+  .metric:nth-child(4n + 2) {
+    --metric-bg: var(--purple-soft);
+    --metric-color: var(--purple);
+    border-top-color: var(--poster-lime);
+  }
+  .metric:nth-child(4n + 3) {
+    --metric-bg: var(--peach-soft);
+    --metric-color: var(--peach);
+    border-top-color: var(--poster-peach);
+  }
+  .metric:nth-child(4n + 4) {
+    --metric-bg: var(--blue-soft);
+    --metric-color: var(--blue);
+    border-top-color: var(--poster-blue);
+  }
+  .metric > span {
+    color: var(--metric-color);
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .metric > strong {
+    display: block;
+    margin: var(--space-16) 0 var(--space-8);
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -1.6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric > p {
+    margin: 0;
+    font-size: var(--fs-meta);
+  }
+  /* Parts of the day, each on its own tint. */
+  .week {
+    min-width: 0;
+    padding: var(--space-20);
+    border-radius: var(--radius-card);
+    background: var(--accent-soft);
+  }
+  .week:nth-child(4n + 2) {
+    background: var(--purple-soft);
+  }
+  .week:nth-child(4n + 3) {
+    background: var(--peach-soft);
+  }
+  .week:nth-child(4n + 4) {
+    background: var(--blue-soft);
+  }
+  .week > span {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .week h3 {
+    margin-top: var(--space-16);
+    font-size: var(--fs-meta);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .week p {
+    font-size: var(--fs-meta);
+  }
+  .week strong {
+    display: inline-block;
+    margin-top: var(--space-6);
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--fs-meta);
+    font-weight: 550;
+  }
+  .accent {
+    color: var(--accent);
+  }
+  @media (max-width: 1280px) {
+    .metric {
+      padding: var(--space-20) var(--space-16);
+    }
+  }
+  @media (max-width: 750px) {
+    .metric {
+      padding: var(--space-20);
+    }
+  }
+  @media (max-width: 480px) {
+    .metric {
+      padding: var(--space-16) var(--space-12);
+    }
+    .week {
+      padding: var(--space-16) var(--space-12);
+    }
+  }
   .metric-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

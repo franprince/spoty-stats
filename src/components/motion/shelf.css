@@ -12,7 +12,7 @@
     container: kit-shelf / inline-size;
     position: relative;
     overflow: hidden;
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--shelf-wall);
   }
   :root[data-theme='dark'] .kit-shelf {

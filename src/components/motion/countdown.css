@@ -16,7 +16,7 @@
     /* Clipped, never scrolled: the flare and burst reach past the edges. */
     overflow: clip;
     padding: 26px 32px 22px;
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background:
       radial-gradient(
         90% 70% at 30% 0%,

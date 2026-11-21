@@ -18,7 +18,7 @@
     overflow: hidden;
     /* An overlaid load button and the names over it stack inside the spine. */
     isolation: isolate;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: var(--surface-soft);
     color: var(--text);
     /* Its own type, whatever the button round it sets. */

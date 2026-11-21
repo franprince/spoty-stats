@@ -211,7 +211,7 @@
     min-width: 0;
     padding: var(--space-20);
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
   }
   .ms-year-head {
     display: flex;

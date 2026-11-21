@@ -9,7 +9,7 @@
     min-width: 0;
     container-type: inline-size;
     border: 2px solid var(--line);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface);
     color: var(--text);
     box-shadow:

@@ -25,7 +25,7 @@
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface);
     padding: var(--space-32) var(--space-32) var(--space-32);
     transition: --deck-color var(--motion-slow) ease;

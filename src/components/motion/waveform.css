@@ -211,7 +211,7 @@
     overflow: hidden;
     padding: 6px 10px;
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: var(--surface-soft);
     font-size: var(--fs-meta);
     line-height: 1.3;

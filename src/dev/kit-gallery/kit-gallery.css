@@ -62,7 +62,7 @@
     gap: var(--space-12);
     min-width: 0;
     padding: var(--space-16);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface);
   }
   /* A tile holding a full-width piece takes the whole row. */
@@ -165,7 +165,7 @@
   .kit-gallery .kit-gallery-keys > button {
     min-height: 48px;
     border: 0;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     background: linear-gradient(
       color-mix(in srgb, var(--object-shell) 80%, var(--object-metal)),
       var(--object-shell)

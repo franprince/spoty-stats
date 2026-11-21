@@ -15,7 +15,7 @@
     aspect-ratio: 5 / 4;
     /* The arm's z-index stays inside the deck. */
     isolation: isolate;
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     background: linear-gradient(
       160deg,
       color-mix(in srgb, var(--object-shell) 88%, var(--object-metal)),

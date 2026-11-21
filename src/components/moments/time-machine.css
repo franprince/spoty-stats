@@ -235,7 +235,7 @@
     gap: var(--space-8);
     min-width: 0;
     padding: var(--space-20) var(--space-20);
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
   }
   .otd-loaded h3 {

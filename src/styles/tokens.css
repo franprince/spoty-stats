@@ -74,7 +74,6 @@
     --warning-ink: #6f4a08;
     --error-bg: #f8ddd8;
     --error-ink: #94281f;
-    --shadow: none;
     /* The display face has Latin only; Japanese names fall to system fonts that
     have a real bold before any generic family. */
     --font-display:
@@ -94,9 +93,6 @@
     --poster-lime: #687312;
     --poster-peach: #a34f00;
     --poster-blue: #2a62b8;
-    --poster-radius-control: var(--radius-control);
-    --poster-radius-card: var(--radius-card);
-    --poster-radius-panel: var(--radius-panel);
 
     /* Motion. Loop durations stay with the kit part that owns the loop. */
     --motion-quick: 160ms;
@@ -124,6 +120,8 @@
     --fs-page: clamp(2.25rem, 5.4vw, 4.5rem);
     /* A panel's heading: --fs-h2 on narrow windows, --fs-title on wide ones. */
     --fs-panel: clamp(var(--fs-h2), 2.3vw, var(--fs-title));
+    /* A tool's headline in its panel: the same floor, up to --fs-headline. */
+    --fs-tool: clamp(var(--fs-h2), 2.8vw, var(--fs-headline));
     --weight-regular: 400;
     --weight-strong: 600;
     --weight-display: 800;

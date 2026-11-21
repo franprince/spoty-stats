@@ -1,0 +1,237 @@
+/* The one web font: display headings. Latin only, self-hosted, swapped in. */
+@font-face {
+  font-family: 'Bricolage Grotesque Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@layer base {
+  /* Element defaults. Everything here sits under every class in the app, so
+   nothing needs a prefix or an id to win. */
+  :root {
+    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    /* Weight only: a Japanese or other fallback font without a bold face is
+     emboldened to match a bold Latin name beside it. Italics stay real. */
+    font-synthesis: weight;
+    font-weight: 400;
+    color-scheme: light;
+    color: var(--text);
+    background: var(--bg);
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    min-width: 320px;
+    margin: 0;
+    font-size: var(--fs-body);
+  }
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+
+  /* Type: display headings, system body. */
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    color: var(--text);
+  }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+  h1 {
+    font-size: var(--fs-headline);
+    line-height: 1.2;
+  }
+  h2 {
+    font-size: var(--fs-h3);
+    line-height: 1.4;
+  }
+  h3 {
+    font-size: var(--fs-body);
+    font-weight: 600;
+  }
+  p {
+    margin: var(--space-12) 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.65;
+  }
+  a {
+    color: var(--accent);
+  }
+  strong {
+    font-weight: 600;
+  }
+  summary {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.6;
+    cursor: pointer;
+  }
+
+  /* Controls: pill buttons and fields. */
+  button,
+  input,
+  select {
+    font: inherit;
+    font-size: var(--fs-meta);
+  }
+  button,
+  a,
+  input,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    min-height: var(--control-s);
+    padding: var(--space-12) var(--space-16);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background var(--motion-quick),
+      border-color var(--motion-quick),
+      box-shadow var(--motion-quick);
+  }
+  button:hover {
+    border-color: var(--muted);
+    background: var(--hover);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  button svg {
+    flex-shrink: 0;
+  }
+  input,
+  select,
+  textarea {
+    border-radius: var(--radius-pill);
+    accent-color: var(--accent);
+  }
+  input,
+  select {
+    min-width: 0;
+    min-height: var(--control-m);
+    padding: var(--space-12);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--text);
+  }
+  textarea {
+    border-radius: var(--radius-card);
+  }
+  /* A tick box is not a field: it keeps its own size. */
+  input[type='checkbox'] {
+    flex: none;
+    min-height: 0;
+    padding: 0;
+  }
+  input::placeholder {
+    color: var(--muted);
+    opacity: 0.85;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+  }
+  /* A label stacks over its field, and sits beside its tick box. */
+  label:has(> input[type='checkbox']) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  /* Focus: one ring, a step closer on a control. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+  input:focus,
+  select:focus,
+  button:focus-visible,
+  a:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  /* Tables: a quiet monospace header over thin rules. */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-meta);
+  }
+  th {
+    padding: var(--space-16) var(--space-12);
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    font-weight: 400;
+    letter-spacing: 0.5px;
+    text-align: left;
+    text-transform: uppercase;
+  }
+  td {
+    padding: var(--space-16) var(--space-12);
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  tbody tr:hover {
+    background: color-mix(in srgb, var(--hover) 50%, transparent);
+  }
+  td strong {
+    font-size: var(--fs-meta);
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 750px) {
+    td {
+      min-width: 80px;
+    }
+    td:nth-child(2) {
+      min-width: 180px;
+    }
+  }
+
+  /* The system's reduced-motion setting stops everything. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

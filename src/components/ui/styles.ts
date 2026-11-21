@@ -11,3 +11,4 @@ import './table.css';
 import './state.css';
 import './metric.css';
 import './dialog.css';
+import './artwork.css';

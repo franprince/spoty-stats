@@ -155,7 +155,7 @@
     }
   }
   .ranking-highlight {
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     box-shadow: none;
   }
   .ranking-highlight {

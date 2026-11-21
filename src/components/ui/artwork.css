@@ -1,0 +1,67 @@
+@layer primitives {
+  /* A cover or a portrait, with its placeholder, and the link to Spotify that
+   sits under a name. */
+  .artwork {
+    display: inline-flex;
+    flex: 0 0 48px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-art);
+    background: var(--surface-soft);
+  }
+  .artwork img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .artwork-placeholder {
+    color: var(--purple);
+  }
+  .artwork-placeholder svg {
+    width: 23px;
+    height: 23px;
+  }
+  .artwork-artist.artwork-placeholder {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .artwork-large {
+    flex-basis: 145px;
+    width: 145px;
+    height: 145px;
+  }
+  .artwork-large.artwork-placeholder svg {
+    width: 45px;
+    height: 45px;
+  }
+  .spotify-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    width: fit-content;
+    margin-top: var(--space-6);
+    padding: 2px 0;
+    border-radius: var(--radius-mark);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 550;
+    line-height: 1.5;
+    text-decoration: none;
+  }
+  .spotify-link:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  @media (max-width: 480px) {
+    .artwork-large {
+      flex-basis: 80px;
+      width: 80px;
+      height: 80px;
+    }
+  }
+}

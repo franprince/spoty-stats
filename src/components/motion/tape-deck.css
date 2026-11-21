@@ -16,7 +16,7 @@
     width: 100%;
     min-width: 180px;
     padding: clamp(10px, 4%, 18px);
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     background:
       repeating-linear-gradient(
         90deg,

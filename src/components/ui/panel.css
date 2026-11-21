@@ -62,4 +62,227 @@
     background: var(--surface-soft);
     color: var(--text);
   }
+
+  /* The older panel classes, still in most pages' markup. */
+  .panel {
+    min-width: 0;
+    margin-bottom: var(--space-24);
+    padding: var(--space-24);
+    border: 0;
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    box-shadow: var(--shadow-none);
+  }
+  .panel > h2 {
+    font-size: var(--fs-panel);
+    line-height: 1.08;
+  }
+  .section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-16);
+    margin: 0 0 var(--space-20);
+  }
+  .section-heading h2 {
+    font-size: var(--fs-title);
+    line-height: 1.05;
+    letter-spacing: -0.5px;
+  }
+  .section-heading p {
+    margin-bottom: 0;
+    font-size: var(--fs-meta);
+  }
+  .section-heading .eyebrow {
+    margin-bottom: var(--space-8);
+  }
+
+  /* A page of tools: each tool is a roomy panel that rises in. */
+  .explore-layout {
+    display: grid;
+    /* Let wide tools such as the heatmap scroll inside instead of the page. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-24);
+  }
+  .explore-panel {
+    display: grid;
+    gap: var(--space-24);
+    margin: 0;
+    padding: var(--space-40);
+    border: 0;
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-none);
+    animation: explore-rise 360ms ease both;
+  }
+  .explore-panel h2,
+  .explore-panel h3,
+  .explore-panel p {
+    margin: 0;
+  }
+  .explore-panel label {
+    display: grid;
+    gap: var(--space-8);
+    min-width: 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 650;
+  }
+  .explore-panel input,
+  .explore-panel select,
+  .explore-panel textarea {
+    width: 100%;
+    min-width: 0;
+  }
+  .explore-panel button:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .explore-panel-heading {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-12);
+  }
+  .explore-panel-heading h2 {
+    font-size: var(--fs-tool);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.045em;
+  }
+  .explore-panel-heading p {
+    max-width: 700px;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.65;
+  }
+  .explore-heading-action {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-24);
+  }
+  .explore-heading-action > div {
+    display: grid;
+    gap: var(--space-12);
+  }
+  .explore-heading-action > svg {
+    flex: 0 0 auto;
+    color: var(--accent);
+    opacity: 0.65;
+  }
+  .explore-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: var(--space-12);
+  }
+  .explore-summary article {
+    display: grid;
+    gap: var(--space-8);
+    min-width: 0;
+    padding: var(--space-20);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+    box-shadow: var(--shadow-none);
+  }
+  .explore-empty {
+    display: grid;
+    place-items: center;
+    gap: var(--space-8);
+    min-height: 180px;
+    padding: var(--space-32);
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-panel);
+    text-align: center;
+  }
+  .explore-empty svg {
+    color: var(--accent);
+  }
+  .explore-empty h3 {
+    font-size: var(--fs-lead);
+  }
+  .explore-empty p {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .explore-context-track {
+    display: block;
+    overflow: hidden;
+    height: 7px;
+    border-radius: var(--radius-pill);
+    background: var(--line);
+  }
+  .explore-context-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transform-origin: left;
+    animation: explore-grow 550ms ease both;
+  }
+  @keyframes explore-rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes explore-grow {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @media (max-width: 750px) {
+    .panel {
+      padding: var(--space-20);
+    }
+    .section-heading {
+      gap: var(--space-12);
+    }
+    .section-heading h2 {
+      font-size: var(--fs-h2);
+    }
+    .section-heading > .badge {
+      white-space: normal;
+    }
+    .explore-heading-action {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .explore-heading-action > div {
+      min-width: 0;
+    }
+    .explore-heading-action > svg {
+      display: none;
+    }
+  }
+  @media (max-width: 480px) {
+    .panel {
+      padding: var(--space-20) var(--space-16);
+    }
+    .section-heading {
+      flex-wrap: wrap;
+      align-items: flex-start;
+    }
+  }
+  /* After the plain panel's steps: a tool's panel keeps its own room. */
+  @media (max-width: 1280px) {
+    .explore-panel {
+      padding: var(--space-32);
+    }
+  }
+  @media (max-width: 1000px) {
+    .explore-panel {
+      padding: var(--space-24);
+    }
+  }
+  @media (max-width: 750px) {
+    .explore-panel {
+      padding: var(--space-20);
+    }
+  }
 }

@@ -199,7 +199,7 @@
   }
   .countdown-empty {
     padding: var(--space-24) var(--space-32);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface);
   }
 
@@ -210,13 +210,13 @@
     align-items: center;
     gap: var(--space-12) var(--space-24);
     padding: var(--space-20) var(--space-24);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface-soft);
   }
   .week-teaser-flag .kit-flap {
     width: 48px;
     height: 56px;
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
     font-size: var(--fs-title);
     font-weight: 800;
   }

@@ -480,6 +480,7 @@
   .text-button {
     padding: 0;
     border: 0;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--accent);
     font-weight: 600;

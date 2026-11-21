@@ -61,7 +61,7 @@
     min-width: 0;
     overflow: hidden;
     padding: var(--space-24) var(--space-32);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--object-flap);
     color: var(--object-flap-ink);
   }
@@ -244,8 +244,8 @@
   .weeks-run .weeks-run-grid .weeks-tile {
     border: 1px solid var(--edge);
     border-top: 5px solid var(--c);
-    border-radius: var(--poster-radius-control) var(--poster-radius-control)
-      var(--poster-radius-card) var(--poster-radius-card);
+    border-radius: var(--radius-control) var(--radius-control)
+      var(--radius-card) var(--radius-card);
     background: var(--surface);
   }
   .weeks-tile:hover {
@@ -345,7 +345,7 @@
   .weeks-song {
     min-width: 0;
     padding: var(--space-20) var(--space-24);
-    border-radius: var(--poster-radius-panel);
+    border-radius: var(--radius-panel);
     background: var(--surface-soft);
   }
   .weeks-song-big {
@@ -428,8 +428,8 @@
       min-height: 0;
       border-top: 1px solid var(--edge);
       border-left: 5px solid var(--c);
-      border-radius: var(--poster-radius-control) var(--poster-radius-card)
-        var(--poster-radius-card) var(--poster-radius-control);
+      border-radius: var(--radius-control) var(--radius-card) var(--radius-card)
+        var(--radius-control);
     }
     .weeks-tile-date {
       grid-row: 1 / span 3;
@@ -450,7 +450,7 @@
     width: 100%;
     height: auto;
     display: block;
-    border-radius: var(--poster-radius-card);
+    border-radius: var(--radius-card);
     box-shadow: 0 12px 28px
       color-mix(in srgb, var(--object-shadow) 22%, transparent);
   }
@@ -503,7 +503,7 @@
     display: inline-flex;
     padding: var(--space-8);
     color: var(--muted);
-    border-radius: var(--poster-radius-control);
+    border-radius: var(--radius-control);
   }
   .weekly-poster-actions > a:hover {
     color: var(--accent);

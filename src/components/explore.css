@@ -146,7 +146,7 @@
   .explore-leader:hover {
     border-color: var(--accent);
     transform: translateY(-2px);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-none);
   }
   .explore-leader > .artwork {
     width: 58px;

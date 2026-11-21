@@ -1,0 +1,13 @@
+// Every shared primitive's stylesheet, loaded up front from main.tsx, so the
+// shared look never depends on which section was opened first.
+import './kicker.css';
+import './page-heading.css';
+import './tabs.css';
+import './panel.css';
+import './button.css';
+import './field.css';
+import './chip.css';
+import './table.css';
+import './state.css';
+import './metric.css';
+import './dialog.css';

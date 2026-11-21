@@ -1,0 +1,46 @@
+@layer primitives {
+  /* A table scrolls inside its own frame, so the page never does. */
+  .ui-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .ui-table-scroll:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .ui-table {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--text);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+  }
+  .ui-table th {
+    padding: var(--space-16) var(--space-12);
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-regular);
+    letter-spacing: var(--tracking-kicker);
+    text-align: start;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .ui-table td {
+    padding: var(--space-16) var(--space-12);
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  .ui-table :is(th, td):first-child {
+    padding-inline-start: 0;
+  }
+  .ui-table :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+  .ui-table :is(th, td).is-number {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+}

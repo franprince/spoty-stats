@@ -1,0 +1,28 @@
+@layer primitives {
+  /* The frame of a modal dialog. Scrolling stays inside it. */
+  .ui-dialog {
+    box-sizing: border-box;
+    width: min(1040px, calc(100% - var(--space-32)));
+    max-height: calc(100dvh - var(--space-16));
+    margin: auto;
+    padding: var(--space-12);
+    border: 0;
+    border-radius: var(--radius-panel);
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow-dialog);
+    overscroll-behavior: contain;
+  }
+  .ui-dialog::backdrop {
+    overflow: hidden;
+    background: color-mix(in srgb, var(--object-vinyl) 48%, transparent);
+    backdrop-filter: blur(5px);
+    overscroll-behavior: contain;
+  }
+  .ui-dialog-close {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    float: inline-end;
+  }
+}

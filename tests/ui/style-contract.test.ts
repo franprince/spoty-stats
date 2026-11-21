@@ -574,6 +574,143 @@ it.each(cssFiles('src').filter((path) => path !== 'src/styles/layers.css'))(
   },
 );
 
+// The scale gate (specs/2026-11-20-unified-theme-navigation, criteria 2 to 4
+// and 7). A stylesheet joins MIGRATED when its page has moved off the legacy
+// layer; from then on it may only use the shared scales.
+const UI = cssFiles('src/components/ui');
+const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
+  ...UI.map((path) => ({ path, layer: 'primitives', prefixes: ['ui-'] })),
+];
+// `path :: selector :: declaration`, each with its reason. Display sizes wait
+// for the owner's display scale (P7); kit object geometry is drawn in
+// proportion to its container (P8).
+const SCALE_EXCEPTIONS: string[] = [];
+
+const VIEWPORT_WIDTHS = [480, 750, 1000, 1280];
+const CONTAINER_WIDTHS = [360, 480, 640, 800];
+const SCALED =
+  /^(border(-(top|bottom|start|end)-(left|right|start|end))?-radius|font-size|(row-|column-)?gap|(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?)$/;
+const TIMED = /^(transition|animation)(-(duration|delay))?$/;
+
+/** Every declaration of a stylesheet with the selector and at-rules around it. */
+const declarations = (css: string) => {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out: { selector: string; at: string[]; name: string; value: string }[] =
+    [];
+  const stack: string[] = [];
+  let chunk = '';
+  const flush = () => {
+    for (const part of chunk.split(';')) {
+      const colon = part.indexOf(':');
+      if (colon < 0) continue;
+      const name = part.slice(0, colon).trim();
+      if (!/^-{0,2}[a-z][\w-]*$/i.test(name)) continue;
+      out.push({
+        selector: [...stack].reverse().find((s) => !s.startsWith('@')) ?? '',
+        at: stack.filter((s) => s.startsWith('@')),
+        name,
+        value: part
+          .slice(colon + 1)
+          .trim()
+          .replace(/\s+/g, ' '),
+      });
+    }
+    chunk = '';
+  };
+  for (const ch of text) {
+    if (ch === '{') {
+      const prelude = chunk.split(';').pop()!.trim().replace(/\s+/g, ' ');
+      chunk = chunk.slice(0, chunk.lastIndexOf(';') + 1);
+      flush();
+      stack.push(prelude);
+    } else if (ch === '}') {
+      flush();
+      stack.pop();
+    } else chunk += ch;
+  }
+  return out;
+};
+
+/** Lengths written as literals: tokens, hairlines, percentages, em and container units pass. */
+const rawLengths = (value: string) =>
+  [
+    ...value
+      .replace(/var\(--[\w-]+/g, 'var(')
+      .matchAll(/(-?\d*\.?\d+)(px|rem|vw|vh|vmin|vmax|dvh|svh|lvh|ch|pt)\b/g),
+  ]
+    .filter((m) => !(m[2] === 'px' && Math.abs(Number(m[1])) <= 2))
+    .map((m) => m[0]);
+
+const rawTimes = (value: string) =>
+  [...value.replace(/var\(--[\w-]+/g, 'var(').matchAll(/(\d*\.?\d+)m?s\b/g)]
+    .filter((m) => Number(m[1]) !== 0)
+    .map((m) => m[0]);
+
+it.each(MIGRATED)(
+  '$path uses only the shared scales, in the $layer layer',
+  ({ path, layer, prefixes }) => {
+    const css = read(path);
+    const flat = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(flat.match(/@layer ([a-z]+) \{/)?.[1]).toBe(layer);
+    // No colour literal, no specificity bump, no new !important.
+    expect(flat.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    expect(
+      flat.match(/(?<![\w-])(?:rgba?|hsla?|oklch|oklab)\(/g) ?? [],
+    ).toEqual([]);
+    expect(flat.match(/!important/g) ?? []).toEqual([]);
+    const offenders: string[] = [];
+    for (const { selector, at, name, value } of declarations(css)) {
+      const where = `${path} :: ${selector} :: ${name}: ${value}`;
+      if (SCALE_EXCEPTIONS.includes(where)) continue;
+      if (/^html\s/.test(selector)) offenders.push(`html prefix: ${where}`);
+      if (SCALED.test(name) && rawLengths(value).length)
+        offenders.push(`off the scale: ${where}`);
+      if (TIMED.test(name) && rawTimes(value).length)
+        offenders.push(`literal duration: ${where}`);
+      for (const rule of at) {
+        const allowed = rule.startsWith('@container')
+          ? CONTAINER_WIDTHS
+          : rule.startsWith('@media')
+            ? VIEWPORT_WIDTHS
+            : null;
+        if (!allowed) continue;
+        for (const width of rule.matchAll(/width\s*[:<>=]+\s*(\d+)px/g))
+          // 751 pairs with 750: the two sides of one breakpoint.
+          if (
+            !allowed.includes(Number(width[1])) &&
+            !allowed.includes(Number(width[1]) - 1)
+          )
+            offenders.push(`breakpoint ${width[1]}px: ${path} :: ${rule}`);
+      }
+    }
+    expect([...new Set(offenders)]).toEqual([]);
+    // A lazy sheet styles only its own classes; states (`is-*`) ride along.
+    const classes = [
+      ...new Set(
+        declarations(css).flatMap(({ selector }) =>
+          [...selector.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((m) => m[1]),
+        ),
+      ),
+    ];
+    expect(
+      classes.filter(
+        (name) =>
+          !name.startsWith('is-') &&
+          !prefixes.some((prefix) => name.startsWith(prefix)),
+      ),
+    ).toEqual([]);
+  },
+);
+
+it('keeps the 13px floor in the type scale', () => {
+  const css = read('src/styles/tokens.css');
+  const sizes = [
+    ...css.matchAll(/--fs-[\w-]+:\s*(?:clamp\()?([\d.]+)rem/g),
+  ].map((m) => Number(m[1]) * 16);
+  expect(sizes.length).toBeGreaterThan(5);
+  expect(Math.min(...sizes)).toBe(13);
+});
+
 const tsxFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;

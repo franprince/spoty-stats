@@ -103,10 +103,11 @@ Create:
 - `src/styles/layers.css`: the layer order statement, nothing else.
 - `src/styles/tokens.css`: every token, light and dark, in `@layer tokens`.
 - `src/styles/base.css`: element defaults, fonts and the focus ring, in
-  `@layer base`.
+  `@layer base`. Created in task 13, when the legacy element rules move.
 - `src/components/ui/`: one `.tsx` and one `.css` per primitive (`PageHeading`,
-  `SectionTabs`, `Panel`, `Card`, `Button`, `Field`, `Chip`, `Table`, `State`,
-  `Dialog`, `Kicker`, `Metric`), plus `index.ts`.
+  `Tabs`, `Panel` with `Card`, `Button`, `Field`, `Chip`, `Table`, `State`,
+  `Dialog`, `Kicker`, `Metric`), plus `index.ts` and `styles.ts`, which
+  `main.tsx` imports so the primitives' styles load up front.
 - `src/dev/kit-gallery/sections/ui-*.tsx`: one gallery section per primitive,
   in order slots 600 to 699.
 - `tests/visual/make_fixture.py`, `tests/visual/capture.py`,
@@ -117,7 +118,7 @@ Create:
 Modify:
 
 - `src/main.tsx`: import `./styles/layers.css` first, then `tokens.css` and
-  `base.css`.
+  the primitives' styles.
 - Every in-scope stylesheet: wrapped in a layer (task 1), then moved and
   cleaned in its destination's task.
 - `src/App.tsx`, `src/navigation.ts`, `src/components/SectionTabs.tsx`:
@@ -239,9 +240,9 @@ Each destination task follows these steps and ends in one commit.
 - Verify: zero-pixel difference.
 - Commit: `refactor(ui): gather every token in one source`.
 
-### Task 3: Base and primitives
+### Task 3: The shared primitives
 
-- Create `src/styles/base.css` and the primitives in `src/components/ui/`.
+- Create the primitives in `src/components/ui/`.
 - Add their gallery sections and `tests/ui/ui-primitives.test.tsx`.
 - `SectionTabs` gains the edge fades and scrolls the current tab into view
   (D3). The row is scrolled with `scrollTo` on the row itself, so the page

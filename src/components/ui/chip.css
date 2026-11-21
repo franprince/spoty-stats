@@ -1,0 +1,55 @@
+@layer primitives {
+  /* A row of choices where one is chosen. */
+  .ui-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .ui-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-6);
+    box-sizing: border-box;
+    min-height: var(--control-s);
+    margin: 0;
+    padding: 0 var(--space-12);
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--motion-quick),
+      color var(--motion-quick);
+  }
+  .ui-chip:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .ui-chip[aria-pressed='true'] {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--bg);
+  }
+  .ui-chip:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .ui-chip:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse) {
+    .ui-chip {
+      min-height: var(--control-l);
+    }
+  }
+}

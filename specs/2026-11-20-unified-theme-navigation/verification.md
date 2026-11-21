@@ -123,6 +123,37 @@ them.
 - `bun run test` (387 server, 833 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
+## Task 3: the shared primitives (2026-11-21)
+
+`src/components/ui/` holds twelve primitives (kicker, page heading, tabs,
+panel, card, button, field, chip, table, state, metric, dialog), one
+stylesheet each in the `primitives` layer, loaded up front through
+`src/components/ui/styles.ts`.
+
+- **Gallery.** `?kit=gallery` (development only) shows each one after the kit
+  parts. Looked at in both themes at 1200px: page heading, tab rows with two
+  and with eight tabs (the last one current, scrolled into view, left edge
+  faded), panels, buttons, fields, chips, a table, the empty and notice
+  states, metrics and the dialog.
+- Read from the page in the light theme: button and field borders are
+  `--line-strong` (`#868284`), 40px tall; chips 36px; tabs 44px.
+- **Dev order.** In the Vite dev server the first injected styles are
+  `layers.css`, `tokens.css`, then the primitives.
+- **The app is unchanged:** 168 identical, 0 different, of 168. No page uses
+  a primitive yet.
+- **The scale gate** is in `tests/ui/style-contract.test.ts` and covers the
+  eleven primitive stylesheets. Fed deliberate violations, it reported an
+  off-scale padding, radius, font size and gap, a literal duration, an `html`
+  prefix and a 640px breakpoint.
+- `tests/ui/ui-primitives.test.tsx`: 15 tests, driven with user-event.
+- `bun run test` (387 server, 871 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+- The startup stylesheet is 67.1 kB (13.6 kB gzip) at this point: the
+  primitives and scales are in, and nothing has been deleted yet. The budget
+  of 55.51 kB applies at the end.
+- `base.css` is not created yet. Element defaults stay in the `legacy` layer
+  until task 13 moves them, so nothing changes under unmigrated pages.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

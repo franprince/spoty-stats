@@ -1,0 +1,71 @@
+@layer primitives {
+  /* One scrolling row of tabs. An edge with more tabs behind it fades. */
+  .ui-tabs {
+    display: flex;
+    gap: var(--space-20);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .ui-tabs[data-more-start] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  .ui-tabs[data-more-end] {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  .ui-tabs[data-more-start][data-more-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32),
+      var(--text) calc(100% - var(--space-32)),
+      transparent
+    );
+  }
+  :root:not([data-reduce-motion]) .ui-tabs {
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+    }
+  }
+  .ui-tab {
+    flex: 0 0 auto;
+    min-height: var(--control-l);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--fs-body);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ui-tab:hover {
+    background: transparent;
+    color: var(--text);
+  }
+  /* The underline is a border, so forced colours keep it. */
+  .ui-tab[aria-current='page'] {
+    color: var(--text);
+    border-bottom-color: currentColor;
+  }
+  .ui-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+}

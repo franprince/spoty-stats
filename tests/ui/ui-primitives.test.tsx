@@ -1,0 +1,329 @@
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  Button,
+  Checkbox,
+  Chip,
+  Chips,
+  Dialog,
+  Empty,
+  Field,
+  IconButton,
+  Input,
+  Metric,
+  Notice,
+  PageHeading,
+  Panel,
+  PanelHeading,
+  Table,
+  Tabs,
+} from '../../src/components/ui';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const SECTIONS = [
+  { id: 'compare', label: 'Compare eras', hint: 'See what changed' },
+  { id: 'habits', label: 'Habits' },
+  { id: 'stories', label: 'Stories' },
+];
+
+function TabsExample({ start = 'compare' }: { start?: string }) {
+  const [current, setCurrent] = useState(start);
+  return (
+    <Tabs
+      label="Explore sections"
+      items={SECTIONS}
+      current={current}
+      onSelect={setCurrent}
+    />
+  );
+}
+
+it('PageHeading names the view in the h1 and where it lives above it', () => {
+  render(<PageHeading eyebrow="Explore" title="Compare eras" line="See it." />);
+  const heading = screen.getByRole('heading', { level: 1 });
+  expect(heading).toHaveTextContent('Compare eras');
+  expect(heading.previousElementSibling).toHaveTextContent('Explore');
+  expect(screen.getByText('See it.')).toBeInTheDocument();
+});
+
+it('PageHeading keeps a quiet title for screen readers', () => {
+  render(<PageHeading title="Home" quiet />);
+  expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  expect(screen.getByRole('banner')).toHaveClass('sr-only');
+});
+
+it('Tabs marks the current tab and selects another on click', async () => {
+  const user = userEvent.setup();
+  render(<TabsExample />);
+  const row = screen.getByRole('navigation', { name: 'Explore sections' });
+  const tabs = within(row).getAllByRole('button');
+  expect(tabs.map((tab) => tab.textContent)).toEqual([
+    'Compare eras',
+    'Habits',
+    'Stories',
+  ]);
+  expect(tabs[0]).toHaveAttribute('aria-current', 'page');
+  expect(tabs[0]).toHaveAttribute('title', 'See what changed');
+  await user.click(screen.getByRole('button', { name: 'Stories' }));
+  expect(screen.getByRole('button', { name: 'Stories' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(tabs[0]).not.toHaveAttribute('aria-current');
+});
+
+it('Tabs reaches every tab from the keyboard', async () => {
+  const user = userEvent.setup();
+  render(<TabsExample />);
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Compare eras' })).toHaveFocus();
+  await user.tab();
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('button', { name: 'Habits' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});
+
+it('Tabs scrolls its own row, not the page, to show a current tab that is off screen', () => {
+  const scrollTo = vi.fn();
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 44 }) as DOMRect;
+      if (this.tagName === 'NAV') return box(16, 344);
+      // The last tab starts far to the right of the row's 344px window.
+      return this.textContent === 'Stories' ? box(756, 47) : box(16, 110);
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+  const pageScroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  try {
+    render(<TabsExample start="stories" />);
+    // 756 - 16 from the row's edge, centred in what is left of 344px.
+    expect(scrollTo).toHaveBeenCalledWith({ left: 740 - (344 - 47) / 2 });
+    expect(pageScroll).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+  }
+});
+
+it('Tabs leaves the row alone when the current tab is already in view', () => {
+  const scrollTo = vi.fn();
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 44 }) as DOMRect;
+      return this.tagName === 'NAV' ? box(16, 344) : box(16, 110);
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+  try {
+    render(<TabsExample />);
+    expect(scrollTo).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+  }
+});
+
+it('Tabs fades the edge that hides more tabs', () => {
+  let report: () => void = () => {};
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        report = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  render(<TabsExample />);
+  const row = screen.getByRole('navigation', { name: 'Explore sections' });
+  const measure = (scrollLeft: number) => {
+    Object.defineProperties(row, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: 344 },
+      scrollWidth: { configurable: true, value: 803 },
+    });
+    act(() => report());
+  };
+  measure(0);
+  expect(row).not.toHaveAttribute('data-more-start');
+  expect(row).toHaveAttribute('data-more-end');
+  measure(200);
+  expect(row).toHaveAttribute('data-more-start');
+  expect(row).toHaveAttribute('data-more-end');
+  measure(459);
+  expect(row).toHaveAttribute('data-more-start');
+  expect(row).not.toHaveAttribute('data-more-end');
+});
+
+it('Button never submits a form unless asked, and shows its variant', async () => {
+  const user = userEvent.setup();
+  const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
+  render(
+    <form onSubmit={submit}>
+      <Button>Manage data</Button>
+      <Button variant="primary" type="submit">
+        Open archive
+      </Button>
+    </form>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Manage data' }));
+  expect(submit).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Open archive' }));
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Open archive' })).toHaveClass(
+    'ui-button',
+    'is-primary',
+  );
+});
+
+it('IconButton is named by its label', () => {
+  render(
+    <IconButton label="Play as story">
+      <svg aria-hidden="true" />
+    </IconButton>,
+  );
+  expect(
+    screen.getByRole('button', { name: 'Play as story' }),
+  ).toBeInTheDocument();
+});
+
+it('Field labels its control and announces an error', async () => {
+  const user = userEvent.setup();
+  render(
+    <Field label="Archive password" error="Wrong password.">
+      <Input type="password" />
+    </Field>,
+  );
+  await user.type(screen.getByLabelText(/Archive password/), 'abc');
+  expect(screen.getByLabelText(/Archive password/)).toHaveValue('abc');
+  expect(screen.getByRole('alert')).toHaveTextContent('Wrong password.');
+});
+
+it('Checkbox ticks from its label', async () => {
+  const user = userEvent.setup();
+  render(<Checkbox label="New observations only" />);
+  const box = screen.getByRole('checkbox', { name: 'New observations only' });
+  await user.click(screen.getByText('New observations only'));
+  expect(box).toBeChecked();
+});
+
+it('Chips says which chip is chosen', async () => {
+  const user = userEvent.setup();
+  function Period() {
+    const [chosen, setChosen] = useState('All history');
+    return (
+      <Chips label="Period">
+        {['All history', '28 days'].map((name) => (
+          <Chip
+            key={name}
+            selected={chosen === name}
+            onClick={() => setChosen(name)}
+          >
+            {name}
+          </Chip>
+        ))}
+      </Chips>
+    );
+  }
+  render(<Period />);
+  const group = screen.getByRole('group', { name: 'Period' });
+  await user.click(within(group).getByRole('button', { name: '28 days' }));
+  expect(
+    within(group).getByRole('button', { name: '28 days' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(group).getByRole('button', { name: 'All history' }),
+  ).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('Table sits in a named region a keyboard can scroll', async () => {
+  const user = userEvent.setup();
+  render(
+    <Table label="Top songs">
+      <tbody>
+        <tr>
+          <td>Second Summer</td>
+        </tr>
+      </tbody>
+    </Table>,
+  );
+  const region = screen.getByRole('region', { name: 'Top songs' });
+  expect(within(region).getByRole('table')).toBeInTheDocument();
+  await user.tab();
+  expect(region).toHaveFocus();
+});
+
+it('Panel, Empty, Notice and Metric carry their roles and text', () => {
+  render(
+    <>
+      <Panel aria-labelledby="add">
+        <PanelHeading id="add" kicker="Your data" title="Add your history" />
+      </Panel>
+      <Empty
+        title="No listening events"
+        action={<Button>Open your data</Button>}
+      >
+        Choose all recorded history.
+      </Empty>
+      <Notice>Choose a valid start and end date.</Notice>
+      <Notice tone="error">The report could not be loaded.</Notice>
+      <Metric label="Counted listens" value="11,614" note="all history" />
+    </>,
+  );
+  expect(screen.getByRole('region', { name: 'Add your history' })).toHaveClass(
+    'ui-panel',
+  );
+  expect(
+    screen.getByRole('heading', { level: 2, name: 'No listening events' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Choose a valid');
+  expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
+  expect(screen.getByText('11,614')).toBeInTheDocument();
+});
+
+it('Dialog opens as a modal and reports every way out', async () => {
+  const user = userEvent.setup();
+  const showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  });
+  const close = vi.fn(function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: showModal,
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: close,
+  });
+  const onClose = vi.fn();
+  render(
+    <Dialog labelledBy="song" onClose={onClose} closeLabel="Close details">
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  expect(showModal).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('dialog', { name: 'Second Summer' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

@@ -32,3 +32,4 @@ Pending sign-off, not scheduled until the owner answers (see spec.md):
 - [ ] P10. One shape for the tape-deck keys of On this day, Coverage and Import.
 - [ ] P11. Habits figure tiles: a top line on all four, or on none.
 - [ ] P12. Compare eras: bring back the leader cards' colour stripe, or leave them plain.
+- [ ] P13. Built CSS is 3.1% larger in raw bytes: accept, or shorten the token names.

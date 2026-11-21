@@ -1308,6 +1308,62 @@ it.each(MIGRATED)(
   },
 );
 
+// Names a page's sheet may write a rule beside, never alone: the shared
+// classes, the primitives, the kit's parts and the state words. A selector
+// made only of these would restyle every page that loads after this one.
+const BESIDE =
+  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|search|frame|(panel|section-heading|eyebrow|badge|name-button|spotify-link|button|primary|segmented|selected|actions|muted|notice|error|results|empty|table-scroll|subtext|rank|catalog-cell|pagination|explore-layout|explore-panel|explore-panel-heading|explore-heading-action|explore-kicker|explore-card-label|explore-summary|explore-empty|explore-context-track|motion-preference|story-controls|story-announcement|main|secondary|rise|fall|recorded)$)/;
+// Two sheets own a name that is "beside" for everyone else.
+const OWNS: Record<string, RegExp> = {
+  'src/components/home/frame.css': /^frame/,
+  'src/dev/kit-gallery/kit-gallery.css': /^kit-gallery/,
+};
+
+it.each(MIGRATED.filter(({ layer }) => layer === 'sections'))(
+  '$path: every rule names a class of its own',
+  ({ path }) => {
+    const mine = (name: string) => OWNS[path]?.test(name) || !BESIDE.test(name);
+    const offenders = declarations(read(path))
+      .filter(({ at }) => !at.some((rule) => rule.startsWith('@keyframes')))
+      .flatMap(({ selector }) => selectorsOf(selector))
+      .filter(
+        (selector) =>
+          ![...selector.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].some((m) =>
+            mine(m[1]),
+          ),
+      );
+    expect([...new Set(offenders)]).toEqual([]);
+  },
+);
+
+it('uses no custom property that nothing defines', () => {
+  const sheets = cssFiles('src').filter(
+    (path) => !path.startsWith('src/video/'),
+  );
+  const code = [
+    ...tsxFiles('src/components'),
+    ...tsxFiles('src/dev'),
+    'src/App.tsx',
+  ];
+  const text = (path: string) => read(path).replace(/\/\*[\s\S]*?\*\//g, '');
+  const defined = new Set<string>();
+  for (const path of sheets)
+    for (const m of text(path).matchAll(
+      /(--[\w-]+)\s*:|@property\s+(--[\w-]+)/g,
+    ))
+      defined.add(m[1] ?? m[2]);
+  // A component may set one inline, as a style key or with setProperty.
+  for (const path of code)
+    for (const m of read(path).matchAll(/['"`](--[\w-]+)['"`]|(--[\w-]+)\s*:/g))
+      defined.add(m[1] ?? m[2]);
+  const missing = [...sheets, ...code].flatMap((path) =>
+    [...text(path).matchAll(/var\(\s*(--[\w-]+)\s*\)/g)]
+      .filter((m) => !defined.has(m[1]))
+      .map((m) => `${path}: ${m[1]}`),
+  );
+  expect([...new Set(missing)]).toEqual([]);
+});
+
 it('puts every stylesheet through the gate', () => {
   const gated = new Set(MIGRATED.map(({ path }) => path));
   // The order statement and the token source hold no rules to check.

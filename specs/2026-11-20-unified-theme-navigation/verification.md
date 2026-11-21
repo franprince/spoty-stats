@@ -518,12 +518,27 @@ sections`, and every stylesheet under `src/` is in the contract test's gate.
   loading state; Library with track grouping open. Sign-in is identical. No
   group of changes is on a `ui-` element, so no older class rule took over a
   primitive.
-- **Hover and focus, forced.** One control of each kind (323 kinds across the
-  21 views, plus the dialog, sign-in and the open filters) was put in
-  `:hover` and then `:focus-visible` through the DevTools protocol, and its
-  colours, borders, shadow, outline and decoration compared: no visible
-  difference. A name button's border takes its text colour on hover now; the
-  border is 0px wide.
+- **Hover and focus, forced.** One control of each kind was put in `:hover`
+  and then `:focus-visible` through the DevTools protocol, with transitions
+  off so the end value is read, and its colours, borders, shadow, outline
+  and decoration compared with the previous commit: 620 controls across the
+  21 views in both themes, then the dialog for a song, an artist and an
+  album, the open period panel and sign-in. The one difference is a name
+  button's border colour on hover, on a border that is 0px wide. (A first
+  run of this check left transitions on and so read resting values; it is
+  not counted.)
+- **Opening pages in a different order.** Lazy sheets stay loaded once a
+  page has been opened. Four trails were walked inside the running app, by
+  clicking and without a reload (Habits, Stories, Life chapters, then Top
+  lists; Habits, Stories, then Import; Coverage, Podcasts, then Home; Top
+  lists, Library, Milestones, then Compare eras). Each last page was
+  compared with the same page opened fresh, with up to 19 stylesheets loaded
+  against 5 to 10: no computed style differs. The contract test now also
+  refuses a rule in a page's sheet that names no class of the page's own.
+- **No token is used undefined.** Every `var(--name)` without a fallback, in
+  a stylesheet or a component, resolves to a definition; this is a contract
+  test now. (`--shadow-dialog` had sat undefined in the dialog primitive
+  since task 3.)
 - **What changed, all on purpose.** 271 of 346 groups are 2px or less: 5 to
   6px under a sub-line, 10 and 11 to 12px in cells and buttons, 14 to 16px
   beside artwork, 15 to 16px for ranks and table headers, 22 to 24px between
@@ -557,8 +572,9 @@ sections`, and every stylesheet under `src/` is in the contract test's gate.
   left to delete. Acceptance criterion 6 asks for fewer built bytes; it is
   met for lines and for the startup sheet, and missed by 3.1% raw and 0.3%
   gzipped for the whole.
-- `bun run test` (387 server, 933 UI, 10 script tests), `bun run lint` and
-  `bun run build` pass.
+- `bun run test` (387 server, 968 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass. The UI count grew with the contract test: one test per
+  page sheet for the rule above.
 
 ## Task 14: The whole, before and after (2026-11-21)
 
@@ -586,13 +602,17 @@ sections`, and every stylesheet under `src/` is in the contract test's gate.
   - Controls under 24px are the same kinds as before: chart marks (heatmap
     cells, rhythm bars, wave bars), inline name buttons (now 22 to 23px
     high, were 21px), a tick box and summary lines.
-- **Keyboard and motion:** see task 13. Both hold for the final build.
+- **Keyboard, motion, hover, focus and visit order:** see task 13. They were
+  run on the final build.
 - **Acceptance criteria.** Met: 1 to 5, 7 to 9, 11 to 15, and 10 except as
-  listed under "Not verified". Criterion 6 is met for lines and the startup
+  listed under "Not verified". Criterion 7 rests on the visit-order walk and
+  the own-class test of task 13. Criterion 6 is met for lines and the startup
   sheet and missed for built bytes (task 13). Criterion 2: six `!important`
   declarations remain of the baseline's twelve, all motion kill switches,
   pinned in the test.
-- **Exceptions in the test, in total:** 54 display sizes and 2 window-height margins (P7 and sign-in), 6 playback-timed transitions, 79 kit declarations and 14 thresholds (P8: the kit's, the coverage tape's, the
+- **Exceptions in the test, in total:** 54 display sizes and 2 window-height
+  margins (P7 and sign-in), 6 playback-timed transitions, 79 kit
+  declarations and 14 thresholds (P8: the kit's, the coverage tape's, the
   dialog deck's and the trend chart's).
 
 ## Not verified

@@ -18,6 +18,7 @@ import { api, hours, number } from '../../api';
 import { locationSearch } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import { TimeListened } from './TimeListened';
+import './rankings.css';
 import './metadata-rankings.css';
 
 const EntityDetails = lazy(() =>

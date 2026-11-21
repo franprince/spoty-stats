@@ -34,6 +34,7 @@ const MetadataRankings = lazy(() =>
   })),
 );
 import { ArrowUpRight, Search, Trophy } from 'lucide-react';
+import './favorites/rankings.css';
 
 const pageSize = 50;
 const searchDelayMs = 250;

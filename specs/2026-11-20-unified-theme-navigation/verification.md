@@ -288,6 +288,41 @@ gate.
 - `bun run test` (387 server, 885 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
+## Task 8: Favorites (2026-11-21)
+
+Favorites' stylesheets are in the `sections` layer and pass the gate:
+`favorites.css`, `metadata-rankings.css`, `spoken.css`, the page chrome of
+`on-repeat.css` and `weekly-favorites.css`, and two new sheets,
+`favorites/rankings.css` and `favorites/soundtrack.css`, that hold the 58
+rules the three legacy sheets kept for Favorites' own classes.
+
+- **The layer move showed three masked values.** On repeat's palette select
+  and save buttons and the weekly card's save button carried a 10px radius
+  that the pill rule had been beating. Removed, so they stay pills. After
+  that the move changed no pixel in the four sections.
+- **Then the scale.** 246 values moved to tokens. Sections are 1 to 4%
+  taller (Podcasts 3054 to 3172px at 1440).
+- **The cards keep their look.** Rules for the shareable cards' frames
+  (`repeat-card`, `repeat-trio`, `weekly-poster`, `month-card`) are left as
+  they are and are outside the scale check, as the spec's scope asks.
+- **Selectors.** 28 rules that styled a bare control by descent
+  (`.spoken-pager button`) are direct-child chains (`.spoken-pager > button`).
+  The gate now accepts a bare control as a direct child of the sheet's own
+  class, and refuses it by descent. The rewrite changed no pixel, apart from
+  a 3-level tint where a shadow's colour became a token.
+- **Breakpoints.** Eleven viewport queries moved to the fixed set: 1100 and
+  900px to 1000px; 760, 720 and 680px to 750px; 560, 500, 420 and 380px to
+  480px. No picture at 360, 820 or 1440px changes because of them; widths in
+  between do.
+- **Listed exceptions (11):** the countdown's names and ranks, the weekly
+  board, and three section headlines (display sizes, P7).
+- **Compared with task 7:** 130 identical, 38 different, of 168: the four
+  Favorites sections, the dialog and the filters pictures taken on Top lists,
+  and Home, which shows the weekly cards from the same stylesheet (3 to 10px
+  taller).
+- `bun run test` (387 server, 894 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

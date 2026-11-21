@@ -22,84 +22,6 @@
     color: var(--text);
     background: var(--bg);
   }
-  .soundtrack-studio {
-    margin: 18px 0 28px;
-    padding: 18px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface-soft);
-  }
-  .soundtrack-studio summary {
-    cursor: pointer;
-    font-weight: 650;
-    color: var(--accent);
-  }
-  .soundtrack-workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(230px, 340px);
-    gap: 28px;
-    margin-top: 22px;
-  }
-  .soundtrack-fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 15px;
-    margin: 20px 0;
-  }
-  .soundtrack-fields label {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    font-size: 13px;
-  }
-  .soundtrack-fields input,
-  .soundtrack-fields select {
-    width: 100%;
-    min-width: 0;
-  }
-  .soundtrack-full {
-    display: flex;
-    flex-direction: row;
-    gap: 10px;
-    align-items: center;
-  }
-  .soundtrack-full input {
-    width: auto;
-  }
-  .soundtrack-player {
-    overflow: hidden;
-    border-radius: 12px;
-    background: #11231f;
-  }
-  .soundtrack-workspace p {
-    font-size: 13px;
-    line-height: 1.65;
-  }
-  .soundtrack-placeholder {
-    padding: 40px 25px;
-    border: 1px dashed var(--line);
-    border-radius: 12px;
-  }
-  .soundtrack-workspace progress {
-    display: block;
-    width: 100%;
-    margin-bottom: 12px;
-    accent-color: var(--accent);
-  }
-  @media (max-width: 760px) {
-    .soundtrack-workspace {
-      grid-template-columns: 1fr;
-    }
-    .soundtrack-player {
-      max-width: 340px;
-      margin: auto;
-    }
-  }
-  @media (max-width: 420px) {
-    .soundtrack-fields {
-      grid-template-columns: 1fr;
-    }
-  }
   :root[data-theme='dark'] {
     color-scheme: dark;
   }
@@ -832,59 +754,6 @@
     padding-left: 39px;
     font-size: 13px;
   }
-  .ranking-highlights {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-    margin: 26px 0;
-  }
-  .ranking-highlight {
-    display: flex;
-    align-items: center;
-    flex-direction: column;
-    position: relative;
-    background: var(--accent-soft);
-    border-radius: 16px;
-    padding: 22px 20px;
-    text-align: center;
-    min-width: 0;
-  }
-  .ranking-highlight:nth-child(2) {
-    background: var(--purple-soft);
-  }
-  .ranking-highlight:nth-child(3) {
-    background: var(--peach-soft);
-  }
-  .podium-rank {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    align-self: flex-start;
-    font-size: 13px;
-    color: var(--muted);
-    margin-bottom: 20px;
-  }
-  .ranking-highlight .artwork-large {
-    width: 105px;
-    height: 105px;
-    flex-basis: 105px;
-    box-shadow: 0 8px 20px #18273414;
-    margin-bottom: 18px;
-  }
-  .ranking-highlight .name-button {
-    font-size: 14px;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-  .ranking-highlight .name-button svg {
-    display: inline;
-    vertical-align: middle;
-    margin-left: 4px;
-  }
-  .ranking-highlight p {
-    margin-bottom: 0;
-    font-size: 13px;
-  }
   .pagination {
     display: flex;
     align-items: center;
@@ -893,17 +762,6 @@
     margin-top: 22px;
     font-size: 13px;
     color: var(--muted);
-  }
-  .ranking-count {
-    margin: -10px 0 18px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .ranking-table {
-    scroll-margin-top: 20px;
-  }
-  .ranking-table[aria-busy='true'] {
-    opacity: 0.55;
   }
   .coverage-grid {
     display: grid;
@@ -1707,23 +1565,6 @@
       font-size: 13px;
       letter-spacing: 1.3px;
     }
-    .ranking-highlights {
-      gap: 10px;
-    }
-    .ranking-highlight {
-      padding: 16px 10px;
-    }
-    .ranking-highlight .artwork-large {
-      width: 80px;
-      height: 80px;
-      flex-basis: 80px;
-    }
-    .ranking-highlight .name-button {
-      font-size: 13px;
-    }
-    .ranking-highlight p {
-      font-size: 13px;
-    }
     .import-panel {
       padding: 26px;
     }
@@ -1799,41 +1640,6 @@
     }
     .rotation-list {
       grid-template-columns: 1fr;
-    }
-    .rankings-panel > .section-heading {
-      flex-direction: column;
-    }
-    .ranking-highlights {
-      grid-template-columns: 1fr;
-    }
-    .ranking-highlight {
-      display: grid;
-      grid-template-columns: 62px minmax(0, 1fr);
-      gap: 0 15px;
-      padding: 16px;
-      text-align: left;
-    }
-    .ranking-highlight .artwork-large {
-      grid-column: 1;
-      grid-row: 1 / span 4;
-      width: 62px;
-      height: 62px;
-      flex-basis: 62px;
-      margin: 0;
-    }
-    .podium-rank {
-      grid-column: 2;
-      margin: 0 0 6px;
-      font-size: 13px;
-    }
-    .ranking-highlight .name-button {
-      grid-column: 2;
-      text-align: left;
-    }
-    .ranking-highlight p,
-    .ranking-highlight > .subtext {
-      grid-column: 2;
-      margin-top: 4px;
     }
     .connection-grid,
     .pulse-detail {

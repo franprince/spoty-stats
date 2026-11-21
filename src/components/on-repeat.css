@@ -1,27 +1,27 @@
-@layer legacy {
+@layer sections {
   /* On repeat: the selected song on a tape deck, its reels turning faster the
    more it was played, beside a rack of the most-played songs; then the cards
    to share and the soundtrack video. */
   .on-repeat-page {
     display: grid;
-    gap: 40px;
+    gap: var(--space-40);
     min-width: 0;
   }
   .repeat-tapes-layout {
     display: grid;
     grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
     align-items: start;
-    gap: 24px 40px;
-    margin-top: 18px;
+    gap: var(--space-24) var(--space-40);
+    margin-top: var(--space-20);
   }
   .repeat-deck {
     display: grid;
-    gap: 14px;
+    gap: var(--space-16);
     margin: 0;
   }
   .repeat-deck figcaption {
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     line-height: 1.5;
   }
   .repeat-deck figcaption strong {
@@ -29,10 +29,10 @@
   }
   .repeat-rack {
     display: grid;
-    gap: 8px;
+    gap: var(--space-8);
     margin: 0;
     /* Room for the tape pulled out of the rack. */
-    padding: 0 0 0 8px;
+    padding: 0 0 0 var(--space-8);
     list-style: none;
   }
   /* Three classes: a bare button round the spine, above the shared pill. */
@@ -64,11 +64,11 @@
   .on-repeat-page .section-heading h2 {
     font-size: clamp(32px, 4vw, 52px);
     letter-spacing: -2px;
-    margin: 8px 0;
+    margin: var(--space-8) 0;
   }
   .on-repeat-page .section-heading p {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .repeat-card-grid {
     display: grid;
@@ -90,40 +90,38 @@
     display: flex;
     align-items: end;
     justify-content: space-between;
-    gap: 10px;
-    padding-top: 16px;
+    gap: var(--space-12);
+    padding-top: var(--space-16);
     flex-wrap: wrap;
   }
-  .repeat-actions label {
+  .repeat-actions > label {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: var(--space-6);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
-  .repeat-actions select {
-    padding: 8px;
-    border-radius: var(--poster-radius-control);
+  .repeat-actions > label > select {
+    padding: var(--space-8);
     border: 1px solid var(--line);
     color: var(--text);
     background: var(--surface);
   }
-  .repeat-actions button {
+  .repeat-actions > button {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 10px 12px;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-12);
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-control);
     color: var(--text);
     background: var(--surface);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     cursor: pointer;
   }
-  .repeat-actions button:hover:not(:disabled) {
+  .repeat-actions > button:hover:not(:disabled) {
     background: var(--purple-soft);
   }
-  .repeat-actions button:disabled {
+  .repeat-actions > button:disabled {
     opacity: 0.65;
     cursor: wait;
   }
@@ -133,24 +131,24 @@
   }
   .repeat-note {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.7;
-    margin: 16px 0;
+    margin: var(--space-16) 0;
   }
   .repeat-trio-details {
     display: none;
   }
-  @media (max-width: 900px) {
+  @media (max-width: 1000px) {
     .repeat-tapes-layout {
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 680px) {
+  @media (max-width: 750px) {
     .repeat-card-grid {
       grid-template-columns: 1fr;
     }
-    .repeat-actions select {
-      font-size: 16px;
+    .repeat-actions > label > select {
+      font-size: var(--fs-lead);
     }
     .repeat-trio-details {
       display: grid;

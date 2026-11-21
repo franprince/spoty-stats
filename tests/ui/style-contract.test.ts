@@ -578,6 +578,44 @@ it.each(cssFiles('src').filter((path) => path !== 'src/styles/layers.css'))(
 // and 7). A stylesheet joins MIGRATED when its page has moved off the legacy
 // layer; from then on it may only use the shared scales.
 const UI = cssFiles('src/components/ui');
+// Favorites' own classes, and the shared ones its sheets place. The legacy
+// shared names (panel, segmented, artwork and the like) go when the shared
+// classes move to the primitives.
+const FAVORITES = [
+  'favorites',
+  'top-',
+  'muted',
+  'countdown',
+  'week',
+  'metadata-',
+  'ranking',
+  'podium-rank',
+  'soundtrack',
+  'spoken',
+  'repeat',
+  'on-repeat',
+  'kit-',
+  'ui-',
+  'panel',
+  'section-heading',
+  'segmented',
+  'selected',
+  'artwork',
+  'name-button',
+  'empty',
+  'rank',
+  'eyebrow',
+  'explore-',
+  'analytics-',
+  'frame',
+  'primary',
+  'chart',
+  'notice',
+  'subtext',
+  'search',
+  'table-scroll',
+  'catalog-',
+];
 // A sheet may name a primitive (`ui-`) only to place it, never to restyle it.
 const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
   ...UI.map((path) => ({ path, layer: 'primitives', prefixes: ['ui-'] })),
@@ -636,6 +674,19 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'ui-',
     ],
   })),
+  ...[
+    'favorites/favorites',
+    'favorites/metadata-rankings',
+    'favorites/rankings',
+    'favorites/soundtrack',
+    'favorites/spoken',
+    'on-repeat',
+    'weekly-favorites',
+  ].map((name) => ({
+    path: `src/components/${name}.css`,
+    layer: 'sections',
+    prefixes: FAVORITES,
+  })),
   {
     path: 'src/sign-in.css',
     layer: 'shell',
@@ -669,6 +720,17 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/moments/milestone-widgets.css :: .ms-cal-day :: font-size: 48px',
   'src/components/moments/milestone-widgets.css :: .ms-goal-left .kit-odo :: font-size: clamp(56px, 18cqi, 92px)',
   'src/components/moments/time-machine.css :: .on-this-day .moments-panel-head h2 :: font-size: clamp(34px, 4vw, 44px)',
+  "src/components/favorites/favorites.css :: .countdown-name[data-size='xl'] :: font-size: clamp(52px, 7vw, 100px)",
+  "src/components/favorites/favorites.css :: .countdown-name[data-size='l'] :: font-size: clamp(42px, 5.4vw, 76px)",
+  "src/components/favorites/favorites.css :: .countdown-name[data-size='m'] :: font-size: clamp(32px, 4.2vw, 56px)",
+  "src/components/favorites/favorites.css :: .countdown-name[data-size='s'] :: font-size: clamp(26px, 3vw, 40px)",
+  'src/components/favorites/favorites.css :: .countdown-chart-head h2 :: font-size: 40px',
+  'src/components/favorites/favorites.css :: .countdown-row-rank :: font-size: 52px',
+  'src/components/favorites/favorites.css :: .countdown-row-rank :: font-size: 40px',
+  'src/components/favorites/spoken.css :: .spoken-summary article > strong :: font-size: clamp(24px, 3vw, 34px)',
+  'src/components/on-repeat.css :: .on-repeat-page .section-heading h2 :: font-size: clamp(32px, 4vw, 52px)',
+  'src/components/weekly-favorites.css :: .weeks-head h2 :: font-size: 40px',
+  'src/components/weekly-favorites.css :: .weeks-board .kit-flap :: font-size: 48px',
   'src/components/home/home.css :: .home-section-head :is(h2, h3) :: font-size: clamp(32px, 4vw, 52px)',
   'src/components/home/deck.css :: .home-deck-name :: font-size: clamp(44px, 6.6vw, 100px)',
   'src/components/home/deck.css :: .home-deck-name[data-long] :: font-size: clamp(38px, 4.8vw, 72px)',
@@ -681,6 +743,8 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/sign-in.css :: .login :: margin: 6vh auto',
 ];
 
+// The frames of the shareable cards (On repeat, weekly and month cards).
+const CARD = /repeat-card|repeat-trio|weekly-poster(?!-actions)|month-card/;
 const VIEWPORT_WIDTHS = [480, 750, 1000, 1280];
 const CONTAINER_WIDTHS = [360, 480, 640, 800];
 const SCALED =
@@ -737,18 +801,34 @@ const PLACES = ['shell', 'sections'];
 const CONTROLS =
   /^(button|a|input|select|textarea|label|summary|dialog|table|th|td)(?![\w.#-])/;
 const REACHES_IN = /[\w\])] (span|div|\*)(?![\w-])[^ >+~]*$/;
-/** The last compound of a selector: the element it styles. */
-const subjectOf = (selector: string) => {
+/** A selector list split at its top-level commas. */
+const selectorsOf = (list: string) => {
+  const out = [''];
   let depth = 0;
-  let subject = '';
-  for (const ch of selector) {
+  for (const ch of list) {
     if (ch === '(' || ch === '[') depth++;
     if (ch === ')' || ch === ']') depth--;
-    if (depth === 0 && ' >+~'.includes(ch)) subject = '';
-    else subject += ch;
+    if (ch === ',' && depth === 0) out.push('');
+    else out[out.length - 1] += ch;
   }
-  return subject;
+  return out.map((selector) => selector.trim()).filter(Boolean);
 };
+/**
+ * The selectors of a list that style a bare control by descent. `.own > button`
+ * passes: a direct child is markup the sheet's own element wrote.
+ */
+const bareControls = (list: string) =>
+  selectorsOf(list).filter((selector) => {
+    // Hide what is inside brackets, then read the last compound and the
+    // combinator before it.
+    let flat = selector;
+    for (let was = ''; was !== flat;) {
+      was = flat;
+      flat = flat.replace(/\([^()]*\)|\[[^\][]*\]/g, '_');
+    }
+    const last = flat.match(/(?:^|(\s*[>+~]\s*|\s+))([^\s>+~]+)$/);
+    return !!last && CONTROLS.test(last[2]) && (last[1] ?? '').trim() !== '>';
+  });
 
 /** Lengths written as literals: tokens, hairlines, percentages, em and container units pass. */
 const rawLengths = (value: string) =>
@@ -781,6 +861,8 @@ it.each(MIGRATED)(
     for (const { selector, at, name, value } of declarations(css)) {
       const where = `${path} :: ${selector} :: ${name}: ${value}`;
       if (SCALE_EXCEPTIONS.includes(where)) continue;
+      // A shareable card keeps its look: its frame is out of scope.
+      if (CARD.test(selector)) continue;
       if (/^html\s/.test(selector)) offenders.push(`html prefix: ${where}`);
       if (SCALED.test(name) && rawLengths(value).length)
         offenders.push(`off the scale: ${where}`);
@@ -788,8 +870,7 @@ it.each(MIGRATED)(
       if (name.startsWith('--') && rawLengths(value).length)
         offenders.push(`literal in a local variable: ${where}`);
       if (PLACES.includes(layer)) {
-        const subject = subjectOf(selector);
-        if (CONTROLS.test(subject))
+        if (bareControls(selector).length)
           offenders.push(`bare control styled from outside: ${where}`);
         if (REACHES_IN.test(selector))
           offenders.push(`bare container reached by descent: ${where}`);

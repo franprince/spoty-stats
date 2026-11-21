@@ -152,8 +152,9 @@ Delete at the end: `src/poster-ui.css`, `src/music-stats.css`, and the
 - **No bumps:** no selector starts with `html `, and `!important` appears
   only in the listed motion stops.
 - **No reaching in:** in the `shell` and `sections` layers, which sit above
-  the primitives and the kit, no rule styles a bare control (`.page button`),
-  and a bare `span` or `div` is reached only as a direct child. Otherwise such
+  the primitives and the kit, a bare control, `span` or `div` is styled only
+  as a direct child of the sheet's own class (`.pager > button`), never by
+  descent (`.page button`). Otherwise such
   a rule would beat a primitive or a kit part whatever its specificity.
 - **No hidden literals:** a local custom property may combine tokens; it may
   not hold a literal length.

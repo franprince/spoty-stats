@@ -10,7 +10,7 @@ Each task ends in one commit. A task needs the tasks named in brackets.
 - [x] 5. Sign-in. [4]
 - [x] 6. Home. [4]
 - [x] 7. Moments. [4]
-- [ ] 8. Favorites (page chrome; the cards keep their look). [4]
+- [x] 8. Favorites (page chrome; the cards keep their look). [4]
 - [ ] 9. Explore, all eight sections. [4]
 - [ ] 10. Your data, all six sections. [4]
 - [ ] 11. Entity dialog. [4]

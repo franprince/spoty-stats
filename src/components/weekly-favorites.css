@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* Weeks at number one (Favorites › Weekly favorites), after mockup 03: the
    selected week on a split-flap board with its poster card beside it, then
    the run of weeks, with brackets over each artist's streak, and the tallies.
@@ -16,17 +16,17 @@
   }
   .weeks-head p {
     max-width: 60ch;
-    margin: 8px 0 0;
+    margin: var(--space-8) 0 0;
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
   }
 
   /* The board, and the selected week's card beside it. */
   .weeks-stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 24px;
-    margin-top: 22px;
+    gap: var(--space-24);
+    margin-top: var(--space-24);
   }
   .weeks-card {
     align-self: start;
@@ -60,7 +60,7 @@
     flex-direction: column;
     min-width: 0;
     overflow: hidden;
-    padding: 26px 30px;
+    padding: var(--space-24) var(--space-32);
     border-radius: var(--poster-radius-panel);
     background: var(--object-flap);
     color: var(--object-flap-ink);
@@ -81,9 +81,9 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    gap: 6px 16px;
+    gap: var(--space-6) var(--space-16);
     color: var(--weeks-ink-soft);
-    font-size: 15px;
+    font-size: var(--fs-lead);
   }
   .weeks-flap-meta b {
     color: var(--object-flap-ink);
@@ -92,14 +92,14 @@
   .weeks-board {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 22px;
+    gap: var(--space-12) var(--space-24);
     min-height: 76px;
-    margin: 20px 0 16px;
+    margin: var(--space-20) 0 var(--space-16);
     font-weight: 700;
   }
   .weeks-board .kit-flaps {
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--space-4);
     min-width: 0;
   }
   /* Board-sized tiles, a shade lighter than the board so they read on it. */
@@ -114,42 +114,42 @@
     margin: 0;
     color: var(--object-flap-ink);
     font-family: var(--font-display);
-    font-size: 24px;
+    font-size: var(--fs-h2);
     font-weight: 700;
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
   .weeks-flap-fact {
     min-height: 23px;
-    margin: 6px 0 0;
+    margin: var(--space-6) 0 0;
     color: var(--weeks-ink-soft);
-    font-size: 15px;
+    font-size: var(--fs-lead);
   }
   .weeks-flap-controls {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--space-12);
     margin-top: auto;
-    padding-top: 20px;
+    padding-top: var(--space-20);
   }
-  .weeks-flap-controls button {
+  .weeks-flap-controls > button {
     min-height: 44px;
-    padding: 0 18px;
+    padding: 0 var(--space-20);
     border: 1px solid var(--weeks-ink-line);
     border-radius: var(--radius-pill);
     background: transparent;
     color: var(--object-flap-ink);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-weight: 600;
   }
-  .weeks-flap-controls button:hover {
+  .weeks-flap-controls > button:hover {
     border-color: var(--weeks-ink-line);
     background: transparent;
   }
-  .weeks-flap-controls button:hover:not(:disabled) {
+  .weeks-flap-controls > button:hover:not(:disabled) {
     border-color: var(--weeks-ink-strong);
   }
-  .weeks-flap-controls button:disabled {
+  .weeks-flap-controls > button:disabled {
     opacity: 0.4;
     cursor: default;
   }
@@ -163,22 +163,22 @@
   /* The run: the weeks oldest first, one column each, with a bracket over
    each artist's weeks in a row (wide screens only). */
   .weeks-run {
-    margin-top: 34px;
+    margin-top: var(--space-32);
   }
   .weeks-run h3,
   .weeks-tallies h3 {
-    margin: 0 0 12px;
+    margin: 0 0 var(--space-12);
     font-family: var(--font-display);
-    font-size: 22px;
+    font-size: var(--fs-h2);
     font-weight: 800;
     letter-spacing: -0.02em;
   }
   .weeks-run-grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--space-8);
   }
-  @media (min-width: 1101px) {
+  @media (min-width: 1001px) {
     .weeks-bracket {
       grid-column: var(--span);
     }
@@ -193,11 +193,11 @@
     position: relative;
     grid-row: 1;
     min-width: 0;
-    margin-bottom: 4px;
-    padding-top: 6px;
+    margin-bottom: var(--space-4);
+    padding-top: var(--space-6);
     border-top: 2px solid var(--c);
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 600;
   }
   .weeks-bracket::before,
@@ -215,9 +215,9 @@
   .weeks-bracket::after {
     right: 0;
   }
-  .weeks-bracket span {
+  .weeks-bracket > span {
     display: block;
-    padding-left: 8px;
+    padding-left: var(--space-8);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -228,10 +228,10 @@
     align-content: start;
     align-items: start;
     justify-content: stretch;
-    gap: 4px;
+    gap: var(--space-4);
     min-width: 0;
     min-height: 150px;
-    padding: 12px 10px;
+    padding: var(--space-12) var(--space-12);
     color: var(--text);
     font-weight: 400;
     line-height: 1.3;
@@ -261,14 +261,14 @@
   }
   .weeks-tile-date {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
   }
   .weeks-tile-title {
     display: -webkit-box;
     overflow: hidden;
     font-family: var(--font-display);
-    font-size: 16px;
+    font-size: var(--fs-lead);
     font-weight: 700;
     line-height: 1.2;
     overflow-wrap: anywhere;
@@ -279,13 +279,13 @@
   .weeks-tile-artist {
     overflow: hidden;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .weeks-tile-now {
     color: var(--accent);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 700;
   }
 
@@ -293,13 +293,13 @@
   .weeks-tallies {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 24px 40px;
+    gap: var(--space-24) var(--space-40);
     align-items: start;
-    margin-top: 34px;
+    margin-top: var(--space-32);
   }
   .weeks-tally-list {
     display: grid;
-    gap: 12px;
+    gap: var(--space-12);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -307,26 +307,26 @@
   .weeks-tally {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 14px;
+    gap: var(--space-6) var(--space-16);
     align-items: baseline;
   }
   .weeks-tally-name {
     min-width: 0;
     overflow: hidden;
     font-family: var(--font-display);
-    font-size: 19px;
+    font-size: var(--fs-h3);
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .weeks-tally-count {
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-variant-numeric: tabular-nums;
   }
   .weeks-tally-count b {
     color: var(--text);
-    font-size: 18px;
+    font-size: var(--fs-h4);
   }
   .weeks-tally-bar {
     grid-column: 1 / -1;
@@ -344,15 +344,15 @@
   }
   .weeks-song {
     min-width: 0;
-    padding: 20px 22px;
+    padding: var(--space-20) var(--space-24);
     border-radius: var(--poster-radius-panel);
     background: var(--surface-soft);
   }
   .weeks-song-big {
-    margin: 4px 0 8px;
+    margin: var(--space-4) 0 var(--space-8);
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 28px;
+    font-size: var(--fs-title);
     font-weight: 800;
     letter-spacing: -0.02em;
     line-height: 1.1;
@@ -361,17 +361,17 @@
   .weeks-song-small {
     margin: 0;
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     overflow-wrap: anywhere;
   }
   .weeks-note {
     max-width: 70ch;
-    margin: 22px 0 0;
+    margin: var(--space-24) 0 0;
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 1000px) {
     .weeks-stage {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -389,15 +389,15 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 720px) {
+  @media (max-width: 750px) {
     .weeks-head h2 {
-      font-size: 30px;
+      font-size: var(--fs-title);
     }
     .weeks-flap {
-      padding: 20px 16px;
+      padding: var(--space-20) var(--space-16);
     }
     .weeks-board {
-      gap: 8px 12px;
+      gap: var(--space-8) var(--space-12);
       min-height: 40px;
     }
     .weeks-board .kit-flaps {
@@ -406,12 +406,12 @@
     .weeks-board .kit-flap {
       width: 24px;
       height: 36px;
-      font-size: 21px;
+      font-size: var(--fs-h3);
     }
     .weeks-flap-artist {
-      font-size: 20px;
+      font-size: var(--fs-h3);
     }
-    .weeks-flap-controls button {
+    .weeks-flap-controls > button {
       flex: 1 1 auto;
     }
     .weeks-flap-controls .weeks-flap-replay {
@@ -419,12 +419,12 @@
     }
     .weeks-run-grid {
       grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
+      gap: var(--space-6);
     }
     /* A row each, with the stripe down the left (three classes, as above). */
     .weeks-run .weeks-run-grid .weeks-tile {
       grid-template-columns: 64px minmax(0, 1fr);
-      column-gap: 12px;
+      column-gap: var(--space-12);
       min-height: 0;
       border-top: 1px solid var(--edge);
       border-left: 5px solid var(--c);
@@ -457,56 +457,55 @@
   .weekly-poster-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding-top: 16px;
+    gap: var(--space-8);
+    padding-top: var(--space-16);
   }
   .weekly-poster-actions > div {
     min-width: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    font-size: 13px;
+    gap: var(--space-6);
+    font-size: var(--fs-meta);
     font-weight: 650;
   }
   .weekly-poster-actions small {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 400;
   }
-  .weekly-poster-actions button {
+  .weekly-poster-actions > button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    padding: 10px 12px;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-12);
     border: 1px solid var(--line);
-    border-radius: var(--poster-radius-control);
     color: var(--text);
     background: var(--surface);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 650;
     white-space: nowrap;
     cursor: pointer;
     transition:
-      background 160ms,
-      transform 160ms;
+      background var(--motion-quick),
+      transform var(--motion-quick);
   }
-  .weekly-poster-actions button:hover:not(:disabled) {
+  .weekly-poster-actions > button:hover:not(:disabled) {
     background: var(--purple-soft);
     transform: translateY(-2px);
   }
-  .weekly-poster-actions button:disabled {
+  .weekly-poster-actions > button:disabled {
     cursor: wait;
     opacity: 0.65;
   }
-  .weekly-poster-actions a {
+  .weekly-poster-actions > a {
     display: inline-flex;
-    padding: 8px;
+    padding: var(--space-8);
     color: var(--muted);
     border-radius: var(--poster-radius-control);
   }
-  .weekly-poster-actions a:hover {
+  .weekly-poster-actions > a:hover {
     color: var(--accent);
     background: var(--hover);
   }
@@ -516,8 +515,8 @@
   }
   .weekly-export-status {
     min-height: 15px;
-    margin: 8px 0 0;
-    font-size: 13px;
+    margin: var(--space-8) 0 0;
+    font-size: var(--fs-meta);
     color: var(--muted);
   }
   .weekly-saving {
@@ -529,7 +528,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .weekly-poster-actions button,
+    .weekly-poster-actions > button,
     .weeks-tile {
       transition: none;
     }
@@ -540,7 +539,7 @@
       animation: none;
     }
   }
-  :root[data-reduce-motion] .weekly-poster-actions button,
+  :root[data-reduce-motion] .weekly-poster-actions > button,
   :root[data-reduce-motion] .weeks-tile {
     transition: none;
   }

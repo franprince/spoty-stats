@@ -1,0 +1,85 @@
+@layer sections {
+  .soundtrack-studio {
+    margin: var(--space-20) 0 var(--space-32);
+    padding: var(--space-20);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+  }
+  .soundtrack-studio > summary {
+    cursor: pointer;
+    font-weight: 650;
+    color: var(--accent);
+  }
+  .soundtrack-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 340px);
+    gap: var(--space-32);
+    margin-top: var(--space-24);
+  }
+  .soundtrack-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin: var(--space-20) 0;
+  }
+  .soundtrack-fields > label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    font-size: var(--fs-meta);
+  }
+  .soundtrack-fields > label > input,
+  .soundtrack-fields > label > select {
+    width: 100%;
+    min-width: 0;
+  }
+  .soundtrack-full {
+    display: flex;
+    flex-direction: row;
+    gap: var(--space-12);
+    align-items: center;
+  }
+  .soundtrack-full > input {
+    width: auto;
+  }
+  .soundtrack-player {
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: var(--stage-video);
+  }
+  .soundtrack-workspace p {
+    font-size: var(--fs-meta);
+    line-height: 1.65;
+  }
+  .soundtrack-placeholder {
+    padding: var(--space-40) var(--space-24);
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-card);
+  }
+  .soundtrack-workspace progress {
+    display: block;
+    width: 100%;
+    margin-bottom: var(--space-12);
+    accent-color: var(--accent);
+  }
+  @media (max-width: 750px) {
+    .soundtrack-workspace {
+      grid-template-columns: 1fr;
+    }
+    .soundtrack-player {
+      max-width: 340px;
+      margin: auto;
+    }
+  }
+  @media (max-width: 480px) {
+    .soundtrack-fields {
+      grid-template-columns: 1fr;
+    }
+  }
+  .soundtrack-studio,
+  .soundtrack-placeholder {
+    border-radius: var(--poster-radius-card);
+    box-shadow: none;
+  }
+}

@@ -118,17 +118,6 @@
     color: var(--accent);
     flex-shrink: 0;
   }
-  .ranking-highlights {
-    gap: 18px;
-  }
-  .ranking-highlight {
-    background: var(--surface-soft);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-  }
-  .rankings-panel > .section-heading > div:first-child > .eyebrow {
-    display: none;
-  }
   table {
     font-size: 13px;
   }
@@ -174,28 +163,6 @@
     }
     .text-button {
       font-size: 13px;
-    }
-    .ranking-highlights {
-      gap: 8px;
-    }
-    .ranking-highlight {
-      padding: 14px 10px;
-    }
-    .ranking-highlight .name-button {
-      font-size: 13px;
-    }
-    .ranking-highlight p,
-    .ranking-highlight .subtext {
-      font-size: 13px;
-    }
-    .rankings-panel .section-heading {
-      flex-wrap: wrap;
-    }
-    .rankings-panel .segmented {
-      width: 100%;
-    }
-    .rankings-panel .segmented button {
-      flex: 1;
     }
   }
   @media (max-width: 370px) {

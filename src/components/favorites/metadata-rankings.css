@@ -1,55 +1,55 @@
-@layer legacy {
+@layer sections {
   /* Genres and Decades in Top lists: coverage first, then an expandable ranking. */
   .metadata-coverage {
-    margin: 20px 0 8px;
-    padding: 16px 18px;
+    margin: var(--space-20) 0 var(--space-8);
+    padding: var(--space-16) var(--space-20);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: var(--surface-soft);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.6;
     color: var(--muted);
   }
   .metadata-coverage p {
-    margin: 0 0 8px;
+    margin: 0 0 var(--space-8);
   }
   .metadata-coverage .metadata-coverage-figure {
-    font-size: 13px;
+    font-size: var(--fs-meta);
     color: var(--text);
   }
   .metadata-coverage-figure strong {
-    font-size: 16px;
+    font-size: var(--fs-lead);
   }
   .metadata-coverage-bar {
     height: 8px;
-    margin: 0 0 10px;
-    border-radius: 4px;
+    margin: 0 0 var(--space-12);
+    border-radius: var(--radius-mark);
     background: var(--line);
     overflow: hidden;
   }
-  .metadata-coverage-bar span {
+  .metadata-coverage-bar > span {
     display: block;
     height: 100%;
     background: var(--accent);
   }
-  .metadata-coverage summary {
+  .metadata-coverage > details > summary {
     cursor: pointer;
     color: var(--text);
   }
   .metadata-coverage ul {
-    margin: 8px 0 0;
-    padding-left: 18px;
+    margin: var(--space-8) 0 0;
+    padding-left: var(--space-20);
   }
   .metadata-coverage li + li {
-    margin-top: 4px;
+    margin-top: var(--space-4);
   }
-  .metadata-empty a {
+  .metadata-empty > p > a {
     color: var(--accent);
   }
   .metadata-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     min-height: 28px;
     text-transform: capitalize;
   }
@@ -58,11 +58,11 @@
   }
   .metadata-detail > td {
     background: var(--surface-soft);
-    padding: 16px 18px;
+    padding: var(--space-16) var(--space-20);
   }
   .metadata-detail h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .metadata-detail h3:first-letter {
     text-transform: uppercase;
@@ -70,28 +70,28 @@
   .metadata-years {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
-    margin: 8px 0 16px;
+    gap: var(--space-6) var(--space-16);
+    margin: var(--space-8) 0 var(--space-16);
     padding: 0;
     list-style: none;
-    font-size: 13px;
+    font-size: var(--fs-meta);
     color: var(--muted);
   }
   .metadata-years strong {
     color: var(--text);
   }
   .metadata-leaders {
-    margin: 10px 0 0;
-    padding-left: 22px;
+    margin: var(--space-12) 0 0;
+    padding-left: var(--space-24);
     max-width: 560px;
   }
   .metadata-leaders li {
-    padding: 6px 0;
+    padding: var(--space-6) 0;
     border-top: 1px solid var(--line);
   }
   .metadata-leaders li::marker {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .metadata-leaders li > span {
     display: inline-block;
@@ -107,7 +107,7 @@
     text-align: right;
     white-space: nowrap;
   }
-  @media (max-width: 420px) {
+  @media (max-width: 480px) {
     .metadata-leaders li > span:first-child,
     .metadata-leader-count {
       display: block;

@@ -96,8 +96,7 @@
       .coverage-grid > div,
       .ranking-highlight,
       .entity-dialog,
-      .entity-hero,
-      .login
+      .entity-hero
     ) {
     border-radius: var(--poster-radius-card);
     box-shadow: none;
@@ -115,7 +114,7 @@
 
   /* Controls: pill buttons and fields, one filled accent, inverse for "chosen". */
   html
-    :where(.main, .period-panel, .entity-dialog, .login)
+    :where(.main, .entity-dialog)
     :where(button, .button):not(.name-button):not(.text-button) {
     border-radius: var(--radius-pill);
   }
@@ -123,20 +122,20 @@
    weight for both. */
   html
     :is(#root, body)
-    :is(.main, .period-panel, .entity-dialog, .login)
+    :is(.main, .entity-dialog)
     :is(input, select, textarea) {
     border-radius: var(--radius-pill);
     accent-color: var(--accent);
   }
-  html :is(#root, body) :is(.main, .entity-dialog, .login) textarea {
+  html :is(#root, body) :is(.main, .entity-dialog) textarea {
     border-radius: 14px;
   }
   html
-    :is(.main, .period-panel, .entity-dialog, .login)
+    :is(.main, .entity-dialog)
     :is(input, select):not([type='range']):not([type='checkbox']) {
     min-height: 40px;
   }
-  html :is(.main, .period-panel, .entity-dialog, .login) .primary,
+  html :is(.main, .entity-dialog) .primary,
   html .story-premiere-player .story-controls > button:first-child,
   html .favorites-playback .story-controls > button:first-child {
     background: var(--accent);
@@ -361,18 +360,6 @@
   html .entity-dialog,
   html .entity-hero {
     border-top: 0;
-  }
-  html .login {
-    max-width: 470px;
-  }
-  html .login h1 {
-    line-height: 1;
-    letter-spacing: -0.04em;
-  }
-  html .login > .brand-mark {
-    border-radius: 0;
-    background: var(--text);
-    color: var(--bg);
   }
   @media (max-width: 750px) {
     html .section-heading h2 {

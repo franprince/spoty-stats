@@ -3,7 +3,7 @@
 
 Usage:
   python3 tests/visual/compare.py <before folder> <after folder>
-      [--sheets FOLDER] [--expect-zero]
+      [--sheets FOLDER] [--expect-zero] [--tolerance LEVELS]
 
 Purpose: say, picture by picture, how many pixels a change moved. For every
 pair that differs it can write a sheet with before, after and the changed
@@ -12,6 +12,9 @@ pixels side by side, so a person can read the difference.
   --sheets       write the side-by-side sheets into FOLDER
   --expect-zero  exit with status 1 if any pair differs (for steps that must
                  not change the look at all)
+  --tolerance    ignore a pixel whose channels each differ by at most LEVELS
+                 (of 255). Text under a fading mask can come out one level
+                 apart between two runs of the same build; 2 hides that.
 
 Needs the Pillow package. It is not part of `bun run test`. See
 specs/2026-11-20-unified-theme-navigation/verification.md.
@@ -23,7 +26,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 
-def differing(before, after):
+def differing(before, after, tolerance=0):
     """Pixels that differ, and the two images padded to a common size."""
     size = (max(before.width, after.width), max(before.height, after.height))
     padded = []
@@ -31,7 +34,9 @@ def differing(before, after):
         canvas = Image.new("RGB", size, (255, 0, 255))
         canvas.paste(image.convert("RGB"), (0, 0))
         padded.append(canvas)
-    mask = ImageChops.difference(*padded).convert("L").point(lambda v: 255 if v else 0)
+    bands = ImageChops.difference(*padded).split()
+    worst = ImageChops.lighter(ImageChops.lighter(bands[0], bands[1]), bands[2])
+    mask = worst.point(lambda v: 255 if v > tolerance else 0)
     return mask.histogram()[255], mask, padded
 
 
@@ -41,6 +46,7 @@ def main():
     parser.add_argument("after")
     parser.add_argument("--sheets")
     parser.add_argument("--expect-zero", action="store_true")
+    parser.add_argument("--tolerance", type=int, default=0)
     args = parser.parse_args()
     before_dir, after_dir = Path(args.before), Path(args.after)
     names = sorted(
@@ -58,7 +64,7 @@ def main():
             changed += 1
             continue
         before, after = Image.open(left), Image.open(right)
-        pixels, mask, padded = differing(before, after)
+        pixels, mask, padded = differing(before, after, args.tolerance)
         if pixels == 0:
             same += 1
             continue

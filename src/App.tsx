@@ -12,6 +12,7 @@ import { PeriodControl } from './components/filters/PeriodControl';
 import { SectionTabsSlot } from './components/section-tabs-slot';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
 import { useTheme } from './theme';
+import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
 import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
@@ -179,17 +180,21 @@ export default function App() {
     return (
       <main className="login">
         <ThemeToggle {...appearance} />
-        <p>Opening your archive…</p>
+        <p className="login-line">Opening your archive…</p>
       </main>
     );
   if (session.error)
     return (
       <main className="login">
         <ThemeToggle {...appearance} />
-        <h1>Archive unavailable</h1>
-        <p role="alert">{session.error.message}</p>
-        <button onClick={() => void session.refetch()}>Try again</button>
-        <p>In development, start both the Vite and Bun servers.</p>
+        <h1 className="login-title">Archive unavailable</h1>
+        <p className="login-line" role="alert">
+          {session.error.message}
+        </p>
+        <Button onClick={() => void session.refetch()}>Try again</Button>
+        <p className="login-line">
+          In development, start both the Vite and Bun servers.
+        </p>
       </main>
     );
   if (!session.data?.authenticated)
@@ -197,7 +202,7 @@ export default function App() {
       <Suspense
         fallback={
           <main className="login" role="status">
-            Opening Music Stats…
+            <p className="login-line">Opening Music Stats…</p>
           </main>
         }
       >

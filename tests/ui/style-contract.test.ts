@@ -601,6 +601,11 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     ],
   },
   {
+    path: 'src/sign-in.css',
+    layer: 'shell',
+    prefixes: ['login', 'theme-toggle', 'ui-'],
+  },
+  {
     path: 'src/components/filters/filters.css',
     layer: 'shell',
     prefixes: [
@@ -620,7 +625,14 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
 // `path :: selector :: declaration`, each with its reason. Display sizes wait
 // for the owner's display scale (P7); kit object geometry is drawn in
 // proportion to its container (P8).
-const SCALE_EXCEPTIONS: string[] = [];
+const SCALE_EXCEPTIONS: string[] = [
+  // P7: a display size keeps its value until the owner settles a display scale.
+  'src/sign-in.css :: .login-title :: font-size: clamp(34px, 6vw, 58px)',
+  // The card's distance from the top follows the window's height; it is not
+  // a spacing step.
+  'src/sign-in.css :: .login :: margin: 10vh auto',
+  'src/sign-in.css :: .login :: margin: 6vh auto',
+];
 
 const VIEWPORT_WIDTHS = [480, 750, 1000, 1280];
 const CONTAINER_WIDTHS = [360, 480, 640, 800];

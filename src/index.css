@@ -309,17 +309,6 @@
     background: var(--accent-soft);
     color: var(--text);
   }
-  .brand-mark {
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--accent-soft);
-    color: var(--accent);
-    flex-shrink: 0;
-  }
   .accent {
     color: var(--accent);
   }
@@ -1035,47 +1024,6 @@
     max-width: 540px;
     margin: 10px auto 20px;
   }
-  .login {
-    position: relative;
-    max-width: 450px;
-    margin: 10vh auto;
-    padding: 40px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 24px;
-    box-shadow: var(--dialog-shadow);
-  }
-  .login > .theme-toggle {
-    display: flex;
-    margin: 0 0 28px auto;
-  }
-  .login > .brand-mark {
-    width: 54px;
-    height: 54px;
-    margin-bottom: 25px;
-    border-radius: 17px;
-  }
-  .login h1 {
-    font-size: 43px;
-  }
-  .login form {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    margin-top: 27px;
-  }
-  .login .primary {
-    padding: 13px;
-  }
-  .passkey-login {
-    padding: 13px;
-    background: var(--accent-soft);
-  }
-  .login-divider {
-    color: var(--muted);
-    text-align: center;
-    font-size: 13px;
-  }
   .passkey-panel h2 {
     display: flex;
     align-items: center;
@@ -1618,11 +1566,6 @@
     }
   }
   @media (max-width: 1200px) {
-    .brand-mark {
-      width: 33px;
-      height: 33px;
-      border-radius: 10px;
-    }
     .metric {
       padding: 18px 16px;
     }
@@ -1763,11 +1706,6 @@
     .eyebrow {
       font-size: 13px;
       letter-spacing: 1.3px;
-    }
-    .login {
-      margin: 6vh auto;
-      width: calc(100% - 32px);
-      padding: 30px;
     }
     .ranking-highlights {
       gap: 10px;

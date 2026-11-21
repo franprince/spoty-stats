@@ -209,6 +209,28 @@ Checks:
 - From here on, each task is compared with the previous task's capture, so
   the destinations it does not touch must show zero difference.
 
+## Task 5: sign-in (2026-11-21)
+
+`src/sign-in.css` (shell layer) styles the sign-in card and the two screens
+shown before the archive opens. The page uses the kicker, field, input,
+button and notice primitives. Its legacy rules are gone, and `.login` and
+`.period-panel` left the override sheet's selector lists.
+
+- **Compared with task 4:** 162 identical, 6 different, of 168. The six are
+  the sign-in pictures.
+- **A task 4 slip, fixed here.** In the task 4 commit the theme switch on
+  sign-in sat beside the brand mark instead of top right: the new shell rule
+  for the switch outranked the legacy rule that placed it. Every picture
+  changed in task 4, so it went unseen. Task 5 places it again.
+- **Listed exceptions (3):** the title's `clamp(34px, 6vw, 58px)` (a display
+  size, P7), and the card's `10vh` and `6vh` top margin, which follows the
+  window's height.
+- **Noise.** Three phone pictures differed from task 4 by ten pixels of one
+  level each, in the faded edge of the scrolled tab row. `compare.py` gained
+  `--tolerance`; comparisons from here on use 2 levels of 255.
+- `bun run test` (387 server, 877 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

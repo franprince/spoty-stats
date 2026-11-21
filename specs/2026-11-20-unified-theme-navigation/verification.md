@@ -71,6 +71,17 @@ Cascade behaviour checked in real builds of this repository:
   at the top of `index.css` instead, it lands after the CSS that `App`
   imports, which is too late.
 
+## Task 0: tools and the "before" set (2026-11-21)
+
+- The "before" build is `ad70c80`, kept as a copy of its `dist` and served
+  from its own ports.
+- **Repeatable.** Two captures of that build, one after the other: 168
+  identical, 0 different, of 168. So a difference in a later comparison is a
+  real change.
+- Two pages load a panel only when it scrolls into view (Home's weeks, the
+  Stories timeline). `capture.py` walks each page until nothing is loading,
+  so a full-page picture never catches them half loaded.
+
 ## Task 1: one cascade order (2026-11-21)
 
 Every stylesheet under `src/` is wrapped in `@layer legacy`, and
@@ -88,9 +99,29 @@ Every stylesheet under `src/` is wrapped in `@layer legacy`, and
   to jsdom, which does not apply rules inside a layer; all four were adjusted.
   The contract test now checks the order statement and that every stylesheet
   keeps its rules in one named layer (it fails on a stray rule).
-- `bun run test` (387 server, 841 UI, 10 script tests), `bun run lint` and
+- `bun run test` (387 server, 830 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 - Not checked: the order of injected styles in the Vite dev server.
+
+## Task 2: one token source (2026-11-21)
+
+Every custom property that was set on the root (in `index.css`,
+`poster-ui.css` and `motion/motion.css`) now lives in
+`src/styles/tokens.css`, in the `tokens` layer, with the new scales beside
+them.
+
+- Moved as they were: 68 light, 40 dark, 13 shape, 12 dark identity and hue,
+  10 stage and 6 motion definitions. `--section-ink` had no use and is gone.
+  The eight dark identity colours were defined twice; they are defined once.
+- New and not used yet: `--line-strong`, the type, spacing, radius, shadow
+  and control-height scales, and `--motion-slow`.
+- The `--poster-radius-*` names are now aliases of `--radius-*`.
+- **Same pixels:** 168 identical, 0 different, of 168.
+- The contract test checks that the token source holds only custom
+  properties, defines each once per theme, and that no other stylesheet sets
+  one on the root (it fails on a stray one).
+- `bun run test` (387 server, 833 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
 
 ## Not verified so far
 

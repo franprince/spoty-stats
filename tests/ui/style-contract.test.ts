@@ -202,19 +202,25 @@ it("lines a month's picture up with its kicker and fades the blurred copy in", (
   ]);
 });
 
-it('defines the shape tokens in poster-ui.css', () => {
-  const css = read('src/poster-ui.css');
+it('defines the shape tokens in the token source', () => {
+  const css = read('src/styles/tokens.css');
   for (const token of [
-    '--poster-radius-panel: 22px;',
-    '--poster-radius-card: 14px;',
-    '--poster-radius-control: 10px;',
-    '--radius-art: 10px;',
+    '--radius-mark: 4px;',
+    '--radius-control: 10px;',
+    '--radius-card: 14px;',
+    '--radius-panel: 22px;',
+    '--radius-pill: 999px;',
+    '--radius-round: 50%;',
+    '--radius-art: var(--radius-control);',
   ])
     expect(css).toContain(token);
+  // The poster pass's names stay only as aliases until their last use moves.
+  for (const alias of ['control', 'card', 'panel'])
+    expect(css).toContain(`--poster-radius-${alias}: var(--radius-${alias});`);
 });
 
-it('defines object colours once and tiers for both themes in index.css', () => {
-  const css = read('src/index.css');
+it('defines object colours once and tiers for both themes in the token source', () => {
+  const css = read('src/styles/tokens.css');
   const light = block(css, /\n\s*:root \{([^}]*)\}/);
   const dark = block(css, /\n\s*:root\[data-theme='dark'\] \{([^}]*)\}/);
   for (const token of [
@@ -265,23 +271,26 @@ it('defines object colours once and tiers for both themes in index.css', () => {
     '--object-meter-ink:',
   ])
     expect(css.match(new RegExp(token, 'g'))).toHaveLength(1);
-  expect(css).toMatch(/\.tier-gold \{\s*--tier: var\(--tier-gold\);/);
+  expect(read('src/index.css')).toMatch(
+    /\.tier-gold \{\s*--tier: var\(--tier-gold\);/,
+  );
 });
 
-it('keeps the motion tokens in motion.css and loads it on every page', () => {
-  const css = read('src/components/motion/motion.css');
+it('keeps the motion tokens in the token source and loads the kit rules on every page', () => {
+  const css = read('src/styles/tokens.css');
   for (const token of [
     '--motion-quick: 160ms;',
     '--motion-base: 320ms;',
+    '--motion-slow: 600ms;',
     '--motion-moment: 1200ms;',
     '--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);',
     '--ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);',
     '--ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);',
   ])
     expect(css).toContain(token);
-  expect(read('src/main.tsx')).toContain(
-    "import './components/motion/motion.css';",
-  );
+  const main = read('src/main.tsx');
+  expect(main).toContain("import './styles/tokens.css';");
+  expect(main).toContain("import './components/motion/motion.css';");
 });
 
 it('keeps the kit free of page modules, and Home off Moments', () => {
@@ -497,6 +506,50 @@ const withoutTopLevel = (css: string, names: string[]) => {
   }
   return out.trim();
 };
+
+/** Each rule of a stylesheet as its selectors and its declarations' names. */
+const ruleNames = (css: string) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({
+      selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+      names: [...m[2].matchAll(/(?:^|;)\s*([\w-]+)\s*:/g)].map((d) => d[1]),
+    }))
+    .filter((rule) => !rule.selectors[0].startsWith('@'));
+
+it('defines every token once per theme, in the token source', () => {
+  const tokens = ruleNames(read('src/styles/tokens.css'));
+  expect(tokens.length).toBeGreaterThan(0);
+  for (const rule of tokens) {
+    // The token source holds custom properties and nothing else.
+    expect(rule.names.filter((name) => !name.startsWith('--'))).toEqual([]);
+    // One definition of a name per block.
+    const twice = rule.names.filter(
+      (name, at) => rule.names.indexOf(name) !== at,
+    );
+    expect(twice, rule.selectors.join(', ')).toEqual([]);
+  }
+  // A name set for the dark theme is set there in one block only.
+  const dark = tokens
+    .filter((rule) => rule.selectors.includes(":root[data-theme='dark']"))
+    .flatMap((rule) => rule.names);
+  expect(dark.filter((name, at) => dark.indexOf(name) !== at)).toEqual([]);
+});
+
+it('sets no custom property on the root outside the token source', () => {
+  const root = /^(:root|html)(\[[^\]]*\])?$/;
+  const offenders = cssFiles('src')
+    .filter((path) => path !== 'src/styles/tokens.css')
+    .flatMap((path) =>
+      ruleNames(read(path))
+        .filter((rule) => rule.selectors.some((s) => root.test(s)))
+        .flatMap((rule) =>
+          rule.names
+            .filter((name) => name.startsWith('--'))
+            .map((name) => `${path} :: ${name}`),
+        ),
+    );
+  expect(offenders).toEqual([]);
+});
 
 it.each(cssFiles('src').filter((path) => path !== 'src/styles/layers.css'))(
   '%s keeps every rule inside one named cascade layer',

@@ -1,12 +1,4 @@
 @layer legacy {
-  :root {
-    --motion-quick: 160ms;
-    --motion-base: 320ms;
-    --motion-moment: 1200ms;
-    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-    --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
-    --ease-roll: cubic-bezier(0.15, 0.8, 0.2, 1);
-  }
   /* Loops rest off-screen: useInView sets data-offscreen on a loop's own node. */
   [data-offscreen],
   [data-offscreen] *,

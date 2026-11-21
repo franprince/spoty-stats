@@ -13,80 +13,12 @@
 }
 @layer legacy {
   :root {
-    --object-vinyl: #121014;
-    --object-groove: #211e24;
-    --object-flap: #141215;
-    --object-flap-ink: #f5f3ee;
-    --object-flap-hinge: rgb(0 0 0 / 60%);
-    --object-sheen: rgb(255 255 255 / 13%);
-    --object-sheen-soft: rgb(255 255 255 / 9%);
-    --object-shell: #26232b;
-    --object-platter: #19171b;
-    --object-metal: #c9c3ba;
-    --object-shadow: rgb(0 0 0 / 55%);
-    --object-tape: #3d2a1f;
-    --object-tape-groove: #4c3527;
-    --object-paper: #f1ece2;
-    --object-paper-ink: #17151a;
-    --object-meter: #f7c178;
-    --object-meter-ink: #3a2414;
-    --tier-bronze: #9a5a2a;
-    --tier-silver: #66707c;
-    --tier-gold: #8a6a00;
-    --tier-archive: var(--accent);
-    --tier-ink: #fffdf9;
     font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
     /* Weight only: a Japanese or other fallback font without a bold face is
      emboldened to match a bold Latin name beside it. Italics stay real. */
     font-synthesis: weight;
     font-weight: 400;
     color-scheme: light;
-    /* Gallery, light: paper ground, ink text. Images supply the colour. */
-    --bg: #f5f3ee;
-    --surface: #fbfaf6;
-    --surface-soft: #ebe7de;
-    --text: #17151a;
-    --muted: #5d5962;
-    --line: #d3cec3;
-    --hover: #e2ddd2;
-    --accent: #b3371c;
-    --accent-soft: #f3ddd4;
-    --on-accent: #fffdf9;
-    --purple: #6b4fc4;
-    --purple-soft: #e6e0f5;
-    --peach: #a34f00;
-    --peach-soft: #f3e2cf;
-    --blue: #2a62b8;
-    --blue-soft: #dbe5f5;
-    --chart-green: #1b7a54;
-    --chart-purple: #8f79d6;
-    --heatmap-rgb: 179 55 28;
-    --identity-1: #7d6200;
-    --identity-2: #6b4fc4;
-    --identity-3: #c2401f;
-    --identity-4: #2a62b8;
-    --identity-5: #a34f00;
-    --identity-6: #b03478;
-    --identity-7: #1b7a54;
-    --identity-8: #687312;
-    --hero-bg: #ebe7de;
-    --hero-ink: #17151a;
-    --hero-muted: #5d5962;
-    --warning-bg: #f6e9c8;
-    --warning-ink: #6f4a08;
-    --error-bg: #f8ddd8;
-    --error-ink: #94281f;
-    --shadow: none;
-    --dialog-shadow: 0 24px 100px rgb(12 11 13 / 28%);
-    /* The display face has Latin only; Japanese names fall to system fonts that
-     have a real bold before any generic family. */
-    --font-display:
-      'Bricolage Grotesque Variable', 'Bricolage Fallback', 'Hiragino Sans',
-      'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP',
-      'Inter', 'Segoe UI', system-ui, sans-serif;
-    --font-mono:
-      ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas,
-      'Liberation Mono', monospace;
     color: var(--text);
     background: var(--bg);
   }
@@ -170,46 +102,6 @@
   }
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --tier-bronze: #d9925a;
-    --tier-silver: #b8c0ca;
-    --tier-gold: #e8c44f;
-    --tier-ink: #0c0b0d;
-    /* Gallery, dark: the default. Near-black ground, raised surfaces, thin lines. */
-    --bg: #0c0b0d;
-    --surface: #1b181d;
-    --surface-soft: #252128;
-    --text: #f5f3ee;
-    --muted: #a8a4ab;
-    --line: #36323a;
-    --hover: #2f2a33;
-    --accent: #ff6a4d;
-    --accent-soft: #3a1f18;
-    --on-accent: #1a0d0a;
-    --purple: #b79bff;
-    --purple-soft: #2c2540;
-    --peach: #ff9838;
-    --peach-soft: #3a2815;
-    --blue: #6aa9ff;
-    --blue-soft: #1c2a40;
-    --chart-green: #5fd6a2;
-    --chart-purple: #b79bff;
-    --heatmap-rgb: 255 106 77;
-    --identity-1: #f6c82e;
-    --identity-2: #b79bff;
-    --identity-3: #ff6a4d;
-    --identity-4: #6aa9ff;
-    --identity-5: #ff9838;
-    --identity-6: #ff8fc2;
-    --identity-7: #5fd6a2;
-    --identity-8: #d9e04a;
-    --hero-bg: #1b181d;
-    --hero-ink: #f5f3ee;
-    --hero-muted: #a8a4ab;
-    --warning-bg: #33290f;
-    --warning-ink: #f0c46a;
-    --error-bg: #3b1b18;
-    --error-ink: #ffab9f;
-    --dialog-shadow: 0 24px 100px rgb(0 0 0 / 60%);
   }
   * {
     box-sizing: border-box;

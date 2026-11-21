@@ -2,38 +2,6 @@
   /* Gallery grammar shared by every screen: artwork carries the colour, figures
    sit on solid surfaces, tiles are rounded, rules are thin and buttons are pills.
    The html prefix also wins over lazy page styles. */
-  :root {
-    --poster-ink: #0c0b0d;
-    --poster-paper: #f5f3ee;
-    /* Four hues for thin rules and small marks, never for large fills. */
-    --poster-lavender: #6b4fc4;
-    --poster-lime: #687312;
-    --poster-peach: #a34f00;
-    --poster-blue: #2a62b8;
-    --poster-radius-control: 10px;
-    --poster-radius-card: 14px;
-    --poster-radius-panel: 22px;
-    --radius-art: 10px;
-    --radius-pill: 999px;
-    --section-ink: var(--line);
-  }
-  /* Stages that stay dark in the light theme share the dark inks. */
-  :root[data-theme='dark'],
-  html .story-premiere,
-  html .explore-journey-hero {
-    --poster-lavender: #b79bff;
-    --poster-lime: #d9e04a;
-    --poster-peach: #ff9838;
-    --poster-blue: #6aa9ff;
-    --identity-1: #f6c82e;
-    --identity-2: #b79bff;
-    --identity-3: #ff6a4d;
-    --identity-4: #6aa9ff;
-    --identity-5: #ff9838;
-    --identity-6: #ff8fc2;
-    --identity-7: #5fd6a2;
-    --identity-8: #d9e04a;
-  }
   html[data-theme='dark'] .story-artwork-empty,
   html .story-premiere .story-artwork-empty {
     color: var(--poster-ink);
@@ -390,16 +358,6 @@
   /* Stages that stay dark in both themes. */
   html .explore-journey-hero,
   html .story-premiere {
-    --bg: #0c0b0d;
-    --surface: #1b181d;
-    --surface-soft: #252128;
-    --text: var(--poster-paper);
-    --muted: #a8a4ab;
-    --line: #36323a;
-    --hover: #2f2a33;
-    --accent: #ff6a4d;
-    --accent-soft: #3a1f18;
-    --on-accent: #1a0d0a;
     color: var(--text);
     background: var(--poster-ink);
   }

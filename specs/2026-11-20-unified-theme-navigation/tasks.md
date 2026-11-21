@@ -9,7 +9,7 @@ Each task ends in one commit. A task needs the tasks named in brackets.
 - [x] 4. Shell and navigation: page heading (D1), Explore order (D2), tab row (D3), control borders (D9). [3]
 - [x] 5. Sign-in. [4]
 - [x] 6. Home. [4]
-- [ ] 7. Moments. [4]
+- [x] 7. Moments. [4]
 - [ ] 8. Favorites (page chrome; the cards keep their look). [4]
 - [ ] 9. Explore, all eight sections. [4]
 - [ ] 10. Your data, all six sections. [4]
@@ -29,3 +29,4 @@ Pending sign-off, not scheduled until the owner answers (see spec.md):
 - [ ] P7. Display sizes on a named scale.
 - [ ] P8. Kit object geometry as listed exceptions.
 - [ ] P9. Optional: section cross-fade; `<meta name="color-scheme">`.
+- [ ] P10. One shape for the tape-deck keys of On this day, Coverage and Import.

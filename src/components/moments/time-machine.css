@@ -1,4 +1,4 @@
-@layer legacy {
+@layer sections {
   /* On this day as a time machine (proposal 02): the deck on the left, sticky
    on a wide screen, and the tower of tapes on the right; one column on a
    phone, the deck first. */
@@ -10,15 +10,15 @@
   }
   .otd-machine {
     display: grid;
-    gap: 28px;
+    gap: var(--space-32);
     min-width: 0;
-    margin-top: 10px;
+    margin-top: var(--space-12);
   }
   @media (min-width: 1000px) {
     .otd-machine {
       grid-template-columns: minmax(0, 540px) minmax(0, 1fr);
       align-items: start;
-      gap: 36px;
+      gap: var(--space-40);
     }
     .otd-deck-col {
       position: sticky;
@@ -29,7 +29,7 @@
   .otd-tower-col {
     display: grid;
     align-content: start;
-    gap: 12px;
+    gap: var(--space-12);
     min-width: 0;
   }
 
@@ -47,7 +47,7 @@
   }
   .otd-plate-name {
     font-family: var(--font-display);
-    font-size: 21px;
+    font-size: var(--fs-h3);
     font-stretch: 75%;
     font-weight: 700;
     letter-spacing: 0.01em;
@@ -55,19 +55,19 @@
   }
   .otd-plate-model {
     color: var(--otd-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .otd-meter-read {
     display: grid;
     flex: 0 0 auto;
     color: var(--otd-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.2;
   }
   .otd-meter-read b {
     color: var(--otd-ink);
     font-family: var(--font-display);
-    font-size: 26px;
+    font-size: var(--fs-h2);
     font-variant-numeric: tabular-nums;
     font-weight: 800;
     line-height: 1;
@@ -78,23 +78,22 @@
     flex: 1 1 220px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 8px;
+    gap: var(--space-12) var(--space-8);
   }
   .otd-key {
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     min-height: 48px;
-    padding: 8px 10px;
+    padding: var(--space-8) var(--space-12);
     border: 0;
-    border-radius: var(--poster-radius-control);
     background: linear-gradient(
       color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
       color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
     );
     color: var(--otd-ink);
-    font-size: 14px;
+    font-size: var(--fs-body);
     font-weight: 600;
     line-height: 1.15;
     box-shadow:
@@ -146,13 +145,13 @@
   .otd-scrub {
     display: grid;
     flex: 1 1 100%;
-    gap: 6px;
+    gap: var(--space-6);
   }
-  .otd-scrub label {
+  .otd-scrub-label {
     color: var(--otd-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
-  .moments-panel .otd-scrub input {
+  .moments-panel .otd-scrub-range {
     width: 100%;
     height: 30px;
     min-height: 0;
@@ -164,18 +163,18 @@
     cursor: pointer;
     appearance: none;
   }
-  .otd-scrub input::-webkit-slider-runnable-track {
+  .otd-scrub-range::-webkit-slider-runnable-track {
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
     background: var(--object-vinyl);
     box-shadow: inset 0 1px 3px var(--object-shadow);
   }
-  .otd-scrub input::-webkit-slider-thumb {
+  .otd-scrub-range::-webkit-slider-thumb {
     width: 22px;
     height: 30px;
-    margin-top: -11px;
+    margin-top: calc(-1 * var(--space-12));
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-mark);
     background: linear-gradient(
       var(--object-paper),
       color-mix(in srgb, var(--object-paper) 80%, var(--object-metal))
@@ -183,26 +182,26 @@
     box-shadow: 0 2px 4px var(--object-shadow);
     appearance: none;
   }
-  .otd-scrub input::-moz-range-track {
+  .otd-scrub-range::-moz-range-track {
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-mark);
     background: var(--object-vinyl);
   }
-  .otd-scrub input::-moz-range-thumb {
+  .otd-scrub-range::-moz-range-thumb {
     width: 22px;
     height: 30px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-mark);
     background: var(--object-paper);
   }
-  .otd-scrub input:disabled {
+  .otd-scrub-range:disabled {
     cursor: default;
     opacity: 0.5;
   }
   .otd-scrub-dots {
     display: flex;
     justify-content: space-between;
-    padding: 0 11px;
+    padding: 0 var(--space-12);
   }
   .otd-scrub-dots > span {
     position: relative;
@@ -227,28 +226,28 @@
     display: flex;
     justify-content: space-between;
     color: var(--otd-muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
 
   /* What is in the deck, in words. */
   .otd-loaded {
     display: grid;
-    gap: 8px;
+    gap: var(--space-8);
     min-width: 0;
-    padding: 18px 20px;
+    padding: var(--space-20) var(--space-20);
     border-radius: var(--poster-radius-card);
     background: var(--surface-soft);
   }
   .otd-loaded h3 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--fs-h3);
     font-weight: 800;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
   }
   .moments-panel .otd-loaded-line {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .otd-loaded .otd-art {
     width: 28px;
@@ -259,7 +258,7 @@
    button laid over it, under its name buttons. */
   .moments-panel .otd-tower-sum {
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
   .otd-tower-sum strong {
     color: var(--text);
@@ -267,7 +266,7 @@
   }
   .moments-panel .otd-tower {
     display: grid;
-    gap: 6px;
+    gap: var(--space-6);
   }
   .moments-panel .otd-spine-load {
     position: absolute;
@@ -293,7 +292,7 @@
   .otd-spine-names {
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 17px;
+    font-size: var(--fs-h4);
     font-stretch: 85%;
     font-weight: 600;
     line-height: 1.3;
@@ -318,12 +317,12 @@
   }
   .otd-spine-blank {
     color: var(--text);
-    font-size: 15px;
+    font-size: var(--fs-lead);
     font-weight: 600;
   }
   .otd-spine-count {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     line-height: 1.1;
     white-space: nowrap;
   }
@@ -331,7 +330,7 @@
     display: block;
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 24px;
+    font-size: var(--fs-h2);
     font-variant-numeric: tabular-nums;
     font-weight: 800;
     line-height: 1;
@@ -339,12 +338,12 @@
   .otd-spine-tag {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 2px 9px 2px 7px;
+    gap: var(--space-6);
+    padding: 2px var(--space-8) 2px var(--space-8);
     border-radius: var(--radius-pill);
     background: var(--accent);
     color: var(--on-accent);
-    font-size: 13px;
+    font-size: var(--fs-meta);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -356,7 +355,7 @@
   .moments-panel .otd-tower-foot {
     max-width: 64ch;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-meta);
   }
   .otd-tower-foot strong {
     color: var(--text);

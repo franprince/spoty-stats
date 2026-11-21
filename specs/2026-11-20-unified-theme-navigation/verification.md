@@ -259,6 +259,35 @@ Home's four stylesheets (`home.css`, `deck.css`, `frame.css`,
 - `bun run test` (387 server, 881 UI, 10 script tests), `bun run lint` and
   `bun run build` pass.
 
+## Task 7: Moments (2026-11-21)
+
+Moments' four stylesheets (`moments.css`, `milestone-widgets.css`,
+`time-machine.css`, `unlock.css`) are in the `sections` layer and pass the
+gate.
+
+- **The layer move showed a masked value.** With the sheets moved and nothing
+  else changed, the three tape-deck keys on On this day turned from pills
+  into keys: the page's own rule gives them the 10px control radius, and the
+  override sheet's pill rule had been beating it. The page's radius is
+  removed, so the keys stay the pills that production shows. Coverage and
+  Import draw the same keys as keys, so the three decks differ; see P10 in
+  the spec.
+- **Then the scale.** 139 values moved to tokens. Both sections are about 2%
+  taller (Milestones 2827 to 2883px at 1440).
+- **By hand:** the day stepper and the year scrubber have their own classes;
+  the panel's failure message is the shared error notice and button; three
+  dead rules are gone; the nine `html`-prefixed rules for the fold button
+  lost the prefix.
+- **Breakpoints.** 720 and 640px moved to 750px, 520px to 480px. The 370px
+  rule for very narrow milestone rows is a container query at 360px on the
+  page, so it now applies to windows up to 392px wide (was 370px).
+- **Listed exceptions (5):** the widget and goal figures, the calendar day
+  and On this day's panel title (display sizes, P7).
+- **Compared with task 6:** 156 identical, 12 different, of 168. The twelve
+  are the two Moments sections.
+- `bun run test` (387 server, 885 UI, 10 script tests), `bun run lint` and
+  `bun run build` pass.
+
 ## Not verified so far
 
 - The live archive with real data. It stayed behind sign-in during the

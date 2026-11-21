@@ -84,6 +84,7 @@ export function OnThisDay({ query, timezone }: PanelProps) {
         >
           <button
             type="button"
+            className="moments-step"
             aria-label="Previous day"
             disabled={!current}
             onClick={() => step(-1)}
@@ -92,6 +93,7 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           </button>
           <button
             type="button"
+            className="moments-step"
             disabled={!monthDay}
             onClick={() => setPicked(null)}
           >
@@ -99,6 +101,7 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           </button>
           <button
             type="button"
+            className="moments-step"
             aria-label="Next day"
             disabled={!current}
             onClick={() => step(1)}

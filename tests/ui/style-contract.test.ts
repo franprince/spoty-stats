@@ -332,7 +332,7 @@ it('keeps the pill look and record internals in the kit', () => {
 it("leaves the large pill's size to the kit, and 'plain' to no one", () => {
   const css = read('src/components/moments/moments.css');
   expect(block(css, /\n\s*\.ms-badge-large \.ms-pill \{([^}]*)\}/).trim()).toBe(
-    'margin-top: -13px;',
+    'margin-top: calc(-1 * var(--space-12));',
   );
   expect(read('src/components/moments/Badge.tsx')).not.toMatch(/'plain'/);
   expect(read('src/components/motion/TierPill.tsx')).not.toMatch(/'plain'/);
@@ -617,6 +617,25 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'ui-',
     ],
   })),
+  ...['moments', 'milestone-widgets', 'time-machine', 'unlock'].map((name) => ({
+    path: `src/components/moments/${name}.css`,
+    layer: 'sections',
+    // The shared loading and error states, names and frames are placed here.
+    prefixes: [
+      'moments',
+      'milestones',
+      'on-this-day',
+      'ms-',
+      'otd-',
+      'unlock',
+      'kit-',
+      'analytics-',
+      'query-',
+      'name-button',
+      'frame',
+      'ui-',
+    ],
+  })),
   {
     path: 'src/sign-in.css',
     layer: 'shell',
@@ -645,6 +664,11 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
 const SCALE_EXCEPTIONS: string[] = [
   // P7: a display size keeps its value until the owner settles a display scale.
   'src/sign-in.css :: .login-title :: font-size: clamp(34px, 6vw, 58px)',
+  'src/components/moments/milestone-widgets.css :: .ms-widget-count .kit-odo, .ms-clock :: font-size: clamp(30px, 22cqi, 64px)',
+  'src/components/moments/milestone-widgets.css :: .ms-cal-day :: font-size: 64px',
+  'src/components/moments/milestone-widgets.css :: .ms-cal-day :: font-size: 48px',
+  'src/components/moments/milestone-widgets.css :: .ms-goal-left .kit-odo :: font-size: clamp(56px, 18cqi, 92px)',
+  'src/components/moments/time-machine.css :: .on-this-day .moments-panel-head h2 :: font-size: clamp(34px, 4vw, 44px)',
   'src/components/home/home.css :: .home-section-head :is(h2, h3) :: font-size: clamp(32px, 4vw, 52px)',
   'src/components/home/deck.css :: .home-deck-name :: font-size: clamp(44px, 6.6vw, 100px)',
   'src/components/home/deck.css :: .home-deck-name[data-long] :: font-size: clamp(38px, 4.8vw, 72px)',

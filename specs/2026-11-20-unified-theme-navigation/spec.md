@@ -139,6 +139,7 @@ the build.
 | P7  | Display sizes on a named scale. D5 says they are untouched, and "Done when" says every font size comes from a small scale. Proposal: five fluid display steps (to 44, 56, 72, 84 and 104px); each headline moves to the nearest step, and every move is listed for approval first. | Display sizes keep their current values and are listed as exceptions in the test.    |
 | P8  | Kit object geometry. Grooves, hinges, reels and bars are drawn with container units and fit thresholds, not with UI spacing. Proposal: they stay proportional and are listed as exceptions, part by part.                 | Listed as exceptions in the test.                                                     |
 | P9  | Optional extras: a cross-fade between sections (View Transitions, feature-detected, off under both motion switches), and `<meta name="color-scheme">` in `index.html`.                                                    | Left out.                                                                             |
+| P10 | Tape-deck keys. On this day draws its three keys (Earlier, Later, Rewind) as pills; Coverage and Import draw theirs as keys with 10px corners. On this day's own stylesheet also says 10px, but the override sheet's pill rule had been winning. One shape for all three decks: keys (recommended, it is what each page's own rule asks for) or pills. | On this day keeps the pills that production shows. |
 
 ## The style contract
 

@@ -1,0 +1,31 @@
+# Tasks
+
+Each task ends in one commit. A task needs the tasks named in brackets.
+
+- [ ] 0. Verification tools, the invented archive and the "before" set.
+- [ ] 1. One cascade order: `layers.css` first, every stylesheet in `legacy`; zero-pixel difference. [0]
+- [ ] 2. One token source: `tokens.css` with the scales and `--line-strong`; zero-pixel difference. [1]
+- [ ] 3. Base and the shared primitives, shown in the dev gallery. [2]
+- [ ] 4. Shell and navigation: page heading (D1), Explore order (D2), tab row (D3), control borders (D9). [3]
+- [ ] 5. Sign-in. [4]
+- [ ] 6. Home. [4]
+- [ ] 7. Moments. [4]
+- [ ] 8. Favorites (page chrome; the cards keep their look). [4]
+- [ ] 9. Explore, all eight sections. [4]
+- [ ] 10. Your data, all six sections. [4]
+- [ ] 11. Entity dialog. [4]
+- [ ] 12. The kit moves to its own layer. [6, 7, 8, 9, 10, 11]
+- [ ] 13. Remove the `legacy` layer, `poster-ui.css` and `music-stats.css`; gate every stylesheet. [5 to 12]
+- [ ] 14. Full "after" set, keyboard and motion walk, documents and report. [13]
+
+Pending sign-off, not scheduled until the owner answers (see spec.md):
+
+- [ ] P1. First-visit colour scheme.
+- [ ] P2. Browser support policy.
+- [ ] P3. Destinations and section tabs as links.
+- [ ] P4. Section tabs drawn by the shell.
+- [ ] P5. The line under the new h1.
+- [ ] P6. Remove section h2s that repeat the section's name.
+- [ ] P7. Display sizes on a named scale.
+- [ ] P8. Kit object geometry as listed exceptions.
+- [ ] P9. Optional: section cross-fade; `<meta name="color-scheme">`.

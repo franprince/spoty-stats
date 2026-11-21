@@ -86,3 +86,20 @@ export const goalMood = (share: number) =>
       : share >= 0.5
         ? 'Past halfway'
         : 'Under way';
+
+/** The narrowest a badge's column may be, and the gap between columns. */
+const BADGE_COLUMN = 128;
+const BADGE_GAP = 16;
+
+/**
+ * As many columns as fit, then as few as still give the same number of rows,
+ * so a year's badges fill their rows evenly (four and three, not five and two).
+ */
+export function balancedColumns(count: number, width: number) {
+  const fit = Math.max(
+    1,
+    Math.floor((width + BADGE_GAP) / (BADGE_COLUMN + BADGE_GAP)),
+  );
+  const rows = Math.ceil(count / fit);
+  return Math.max(1, Math.ceil(count / rows));
+}

@@ -231,7 +231,7 @@
     color: var(--muted);
     font-size: var(--fs-meta);
   }
-  /* Narrow, the headline sits above the other badges; from 720px it leads
+  /* Narrow, the headline sits above the other badges; from 1000px it leads
    beside them. */
   .ms-year-body {
     display: grid;
@@ -244,6 +244,12 @@
     grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
     align-items: start;
     gap: var(--space-20) var(--space-16);
+  }
+  /* The year measures its list and sets an even number of columns per row
+   (MilestoneYear.tsx); a column stops growing where a badge would float. */
+  .ms-badges[data-columns] {
+    grid-template-columns: repeat(var(--ms-columns), minmax(0, 168px));
+    justify-content: center;
   }
   /* A badge is a centred column: the ring, the pill over its bottom edge, then
    the name and one line. */
@@ -376,10 +382,19 @@
   .ms-song-list[hidden] {
     display: none;
   }
-  @media (min-width: 751px) {
+  /* Beside the badges once they still get four columns there; the column is
+   wide enough for "150,000th counted listen" on one line, and the badges sit
+   level with the record's middle. */
+  @media (min-width: 1001px) {
     .ms-year-body {
-      grid-template-columns: 200px minmax(0, 1fr);
+      grid-template-columns: 232px minmax(0, 1fr);
       gap: var(--space-24);
+    }
+    .ms-badges {
+      align-self: center;
+    }
+    .ms-badges[data-columns] {
+      justify-content: start;
     }
   }
   @container moments (max-width: 360px) {

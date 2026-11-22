@@ -399,6 +399,21 @@ it("leaves room under a milestone badge's name for descenders", () => {
   );
 });
 
+it("lets a year's measured badge columns shrink with the window", () => {
+  // Fixed columns made the list as wide as its old grid, so narrowing the
+  // window below 1001px left every year too wide and spilling off the page.
+  expect(
+    rules(
+      read('src/components/moments/moments.css'),
+      '.ms-badges[data-columns]',
+    ),
+  ).toContainEqual(
+    expect.stringMatching(
+      /grid-template-columns: repeat\( ?var\(--ms-columns\), minmax\(0, var\(--ms-track\)\) ?\);/,
+    ),
+  );
+});
+
 it('leaves no tier, radius or flap definitions in Milestones', () => {
   const css =
     read('src/components/moments/moments.css') +

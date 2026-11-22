@@ -247,9 +247,14 @@
   }
   /* The year measures its list (MilestoneYear.tsx) and sets how many columns
    fill its rows evenly, and one column width for every year, so badges line
-   up from year to year. */
+   up from year to year beside the record. A column may shrink below that
+   width: fixed columns would hold the list at its old width when the window
+   narrows, so it would never be measured again. */
   .ms-badges[data-columns] {
-    grid-template-columns: repeat(var(--ms-columns), var(--ms-track));
+    grid-template-columns: repeat(
+      var(--ms-columns),
+      minmax(0, var(--ms-track))
+    );
     column-gap: var(--ms-gap);
     justify-content: center;
   }

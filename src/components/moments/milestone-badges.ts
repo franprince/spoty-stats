@@ -89,7 +89,8 @@ export const goalMood = (share: number) =>
 
 /**
  * A badge's column: no narrower than 128px, no wider than 168px, 16px apart.
- * The stylesheet reads the result; these are the only copies of the numbers.
+ * MilestoneYear hands the result to the stylesheet; only the fallback for
+ * browsers without ResizeObserver repeats the 128px in moments.css.
  */
 const BADGE_COLUMN = 128;
 const BADGE_COLUMN_MAX = 168;

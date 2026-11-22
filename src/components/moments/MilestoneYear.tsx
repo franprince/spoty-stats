@@ -33,11 +33,16 @@ function useBalancedColumns(count: number) {
     const list = ref.current;
     // Without ResizeObserver the stylesheet's own fill applies.
     if (!list || typeof ResizeObserver === 'undefined') return;
-    const fit = () =>
-      setGrid({
-        columns: balancedColumns(count, list.clientWidth),
-        track: badgeTrack(list.clientWidth),
-      });
+    const fit = () => {
+      const columns = balancedColumns(count, list.clientWidth);
+      const track = badgeTrack(list.clientWidth);
+      // Keep the same object when nothing changed, so React skips the render.
+      setGrid((grid) =>
+        grid?.columns === columns && grid.track === track
+          ? grid
+          : { columns, track },
+      );
+    };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(list);

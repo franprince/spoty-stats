@@ -201,35 +201,57 @@
   /* Milestone badges: a tier is a ring colour and a pill, and the pill always
    carries the number, so colour is never the only signal. Tier tokens and
    .tier-* classes live in index.css; the pill and the record are the kit's. */
-  /* Reached: one full-width card per year, so a short year leaves no hole
-   beside it. */
+  /* Reached: one --widget tile, like the stat widgets, the Next meters and
+   the Arrivals board, a year per row split by the board's hairline. */
   .ms-years {
     display: grid;
-    gap: var(--space-16);
+    gap: 0;
+    overflow: clip;
+    border-radius: var(--radius-panel);
+    background: var(--widget);
+  }
+  .ms-years > li + li {
+    border-top: 1px solid var(--line);
   }
   .ms-year {
     min-width: 0;
-    padding: var(--space-20);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-panel);
+    padding: var(--space-24) var(--space-20);
   }
+  /* Narrow, the record is centred in its row, so the year is centred over
+   it and the counts hang off its baseline to the right. */
   .ms-year-head {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: baseline;
-    gap: 2px var(--space-12);
+    gap: var(--space-4) var(--space-16);
     margin-bottom: var(--space-16);
   }
+  /* The year is set as Next sets 16,907: display face, regular weight,
+   56px to 92px (--fs-lead x 3.5 to x 5.75). 7cqi resolves against the
+   moments container. */
   .ms-year-head h4 {
+    grid-column: 2;
     margin: 0;
-    font-size: var(--fs-h2);
-    font-weight: 800;
-    line-height: 1.1;
+    font-family: var(--font-display);
+    font-size: clamp(
+      calc(var(--fs-lead) * 3.5),
+      7cqi,
+      calc(var(--fs-lead) * 5.75)
+    );
+    font-weight: var(--weight-regular);
+    letter-spacing: -0.05em;
+    line-height: 0.8;
     font-variant-numeric: tabular-nums;
   }
+  /* Figures have no descenders, so the line box is tight; the focus ring
+   after a celebration's Show stands clear of the digits. */
+  .ms-year-head h4:focus-visible {
+    outline-offset: var(--space-6);
+  }
   .ms-year-head p {
+    grid-column: 3;
     color: var(--muted);
-    font-size: var(--fs-meta);
+    font-size: var(--fs-lead);
   }
   /* Narrow, the headline sits above the other badges; from 1000px it leads
    beside them. */
@@ -258,6 +280,10 @@
     column-gap: var(--ms-gap);
     justify-content: center;
   }
+  /* Two to a row, an odd last badge takes the row and centres. */
+  .ms-badges[data-columns='2'] > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
   /* A badge is a centred column: the ring, the pill over its bottom edge, then
    the name and one line. */
   .ms-badge {
@@ -277,7 +303,7 @@
     overflow: hidden;
     border: 3px solid var(--tier);
     border-radius: 50%;
-    background: var(--surface-soft);
+    background: var(--surface);
   }
   /* The year's headline is a record from the motion kit, with the picture
    turning slowly as its label. */
@@ -302,12 +328,12 @@
     height: 44%;
   }
   /* The pill is the kit's TierPill. Here it is positioned, so it paints over
-   the picture it overlaps, with a cut-out in the card's colour that keeps it
+   the picture it overlaps, with a cut-out in the tile's colour that keeps it
    apart from the picture. */
   .ms-pill {
     position: relative;
     margin-top: calc(-1 * var(--space-12));
-    box-shadow: 0 0 0 2px var(--surface);
+    box-shadow: 0 0 0 2px var(--widget);
   }
   .ms-badge-large .ms-pill {
     margin-top: calc(-1 * var(--space-12));
@@ -393,12 +419,48 @@
    wide enough for "150,000th counted listen" on one line. The first row of
    badges starts level with the record's top. */
   @media (min-width: 1001px) {
+    /* The year is centred over the record's column and the counts start
+     where the badges start; opened, the songs sit under the badges. */
+    .ms-year {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+      column-gap: var(--space-24);
+    }
+    .ms-year-head,
+    .ms-year-body {
+      grid-column: 1 / -1;
+    }
+    .ms-year-head {
+      grid-template-columns: 232px minmax(0, 1fr);
+      column-gap: var(--space-24);
+    }
+    .ms-year-head h4 {
+      grid-column: 1;
+      text-align: center;
+    }
+    .ms-year-head p {
+      grid-column: 2;
+    }
+    .ms-year > .ms-song-list {
+      grid-column: 2;
+    }
     .ms-year-body {
       grid-template-columns: 232px minmax(0, 1fr);
       gap: var(--space-24);
     }
     .ms-badges[data-columns] {
       justify-content: start;
+    }
+  }
+  /* Too narrow for the counts beside a centred year: they go under it. */
+  @container moments (max-width: 640px) {
+    .ms-year-head {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+    }
+    .ms-year-head h4,
+    .ms-year-head p {
+      grid-column: 1;
     }
   }
   @container moments (max-width: 360px) {
@@ -411,8 +473,7 @@
     }
   }
   @media (max-width: 480px) {
-    /* A narrow card keeps each year's picture small beside its heading. */
-    /* A narrow year card: less padding, and two badges to a row. */
+    /* A narrow year: less padding, and two badges to a row. */
     .ms-year {
       padding: var(--space-16);
     }

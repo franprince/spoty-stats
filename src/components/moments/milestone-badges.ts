@@ -89,19 +89,20 @@ export const goalMood = (share: number) =>
 
 /**
  * A badge's column: no narrower than 128px, no wider than 168px, 16px apart.
+ * A phone too narrow for two of those still gets two, down to 96px each.
  * MilestoneYear hands the result to the stylesheet; only the fallback for
  * browsers without ResizeObserver repeats the 128px in moments.css.
  */
 const BADGE_COLUMN = 128;
+const BADGE_COLUMN_PHONE = 96;
 const BADGE_COLUMN_MAX = 168;
 export const BADGE_GAP = 16;
 
 /** How many badge columns fit in a list `width` pixels wide. */
 function columnsThatFit(width: number) {
-  return Math.max(
-    1,
-    Math.floor((width + BADGE_GAP) / (BADGE_COLUMN + BADGE_GAP)),
-  );
+  const fit = Math.floor((width + BADGE_GAP) / (BADGE_COLUMN + BADGE_GAP));
+  if (fit >= 2) return fit;
+  return width >= 2 * BADGE_COLUMN_PHONE + BADGE_GAP ? 2 : 1;
 }
 
 /**

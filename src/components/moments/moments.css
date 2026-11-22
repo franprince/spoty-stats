@@ -245,10 +245,12 @@
     align-items: start;
     gap: var(--space-20) var(--space-16);
   }
-  /* The year measures its list and sets an even number of columns per row
-   (MilestoneYear.tsx); a column stops growing where a badge would float. */
+  /* The year measures its list (MilestoneYear.tsx) and sets how many columns
+   fill its rows evenly, and one column width for every year, so badges line
+   up from year to year. */
   .ms-badges[data-columns] {
-    grid-template-columns: repeat(var(--ms-columns), minmax(0, 168px));
+    grid-template-columns: repeat(var(--ms-columns), var(--ms-track));
+    column-gap: var(--ms-gap);
     justify-content: center;
   }
   /* A badge is a centred column: the ring, the pill over its bottom edge, then
@@ -383,15 +385,12 @@
     display: none;
   }
   /* Beside the badges once they still get four columns there; the column is
-   wide enough for "150,000th counted listen" on one line, and the badges sit
-   level with the record's middle. */
+   wide enough for "150,000th counted listen" on one line. The first row of
+   badges starts level with the record's top. */
   @media (min-width: 1001px) {
     .ms-year-body {
       grid-template-columns: 232px minmax(0, 1fr);
       gap: var(--space-24);
-    }
-    .ms-badges {
-      align-self: center;
     }
     .ms-badges[data-columns] {
       justify-content: start;

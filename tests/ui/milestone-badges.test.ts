@@ -3,6 +3,7 @@ import type { Milestone, MilestoneKind } from '../../src/shared/milestones';
 import type { StoryMedia } from '../../src/shared/listening-stories';
 import {
   albumCertification,
+  badgeTrack,
   balancedColumns,
   goalMood,
   monthDay,
@@ -219,4 +220,12 @@ it("fills a year's rows of badges evenly", () => {
   expect(balancedColumns(7, 300)).toBe(2);
   // Never fewer than one, however narrow.
   expect(balancedColumns(3, 40)).toBe(1);
+});
+
+it('gives every year the same badge column width, from the width alone', () => {
+  // Six fit in 990px; each takes a sixth of it, whatever the year's count.
+  expect(badgeTrack(990)).toBeCloseTo((990 - 5 * 16) / 6);
+  // Never wider than 168px: one fits in 260px, and 260px would be too wide.
+  expect(badgeTrack(260)).toBe(168);
+  expect(badgeTrack(300)).toBe(142);
 });

@@ -480,6 +480,12 @@
     .ms-badges {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    /* Two to a row leaves a badge under 128px on the narrowest phones, where
+     "8,000 measured hours" needs a third line. */
+    .ms-badge-name,
+    .ms-badge-name .name-button {
+      -webkit-line-clamp: 3;
+    }
     /* A phone gives each goal the full width, so the number can stay large. */
     .ms-meters {
       grid-template-columns: minmax(0, 1fr);

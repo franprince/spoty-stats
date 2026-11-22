@@ -216,16 +216,21 @@ it("fills a year's rows of badges evenly", () => {
   // One row needs no balancing.
   expect(balancedColumns(4, 769)).toBe(4);
   expect(balancedColumns(1, 769)).toBe(1);
-  // A phone fits two.
+  // A phone fits two, even the narrowest one (a 222px list at 320px).
   expect(balancedColumns(7, 300)).toBe(2);
+  expect(balancedColumns(7, 222)).toBe(2);
+  expect(balancedColumns(1, 222)).toBe(1);
   // Never fewer than one, however narrow.
+  expect(balancedColumns(3, 200)).toBe(1);
   expect(balancedColumns(3, 40)).toBe(1);
 });
 
 it('gives every year the same badge column width, from the width alone', () => {
   // Six fit in 990px; each takes a sixth of it, whatever the year's count.
   expect(badgeTrack(990)).toBeCloseTo((990 - 5 * 16) / 6);
-  // Never wider than 168px: one fits in 260px, and 260px would be too wide.
-  expect(badgeTrack(260)).toBe(168);
+  // Never wider than 168px: one fits in 200px, and 200px would be too wide.
+  expect(badgeTrack(200)).toBe(168);
   expect(badgeTrack(300)).toBe(142);
+  // The narrowest phone still gets two columns, each a little under 128px.
+  expect(badgeTrack(222)).toBe(103);
 });

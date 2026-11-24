@@ -1,6 +1,6 @@
 # Record wall: every month of the archive, always on Home
 
-Status: Approved (2026-11-24, the owner: "Approve, plan it")
+Status: Implemented (approved 2026-11-24 by the owner: "Approve, plan it")
 
 On November 24, 2026 the owner showed a picture of Home's old month grid (one
 row per year, one portrait per month, the month and the leader's share under

@@ -140,10 +140,12 @@ Keep this volume attached across redeploys. Do not copy only
 SQLite's backup operation.
 
 The application itself runs Spotify polling and metadata completion in the web
-process. Keep one running instance and use the built-in worker; a separate
-Spotify systemd timer is unnecessary. The supported `spotify:sync` command
-authenticates to that same server instead of opening its database. Do not run
-an older direct-database sync worker against the archive volume.
+process. Keep one running instance per archive volume and use the built-in
+worker; a separate Spotify systemd timer is unnecessary. The supported
+`spotify:sync` command authenticates to that same server instead of opening its
+database. Do not run an older direct-database sync worker against the archive
+volume. To host someone else's archive, see
+[Another person's archive](#another-persons-archive).
 
 After an import, redeploy once and verify the archive is still present. Named
 volumes survive container replacement, but deleting a volume or switching to a
@@ -190,6 +192,131 @@ setting.
 Backups on the same disk do not protect against losing the VPS. Sync the folder
 off the machine on a schedule, for example
 `rclone copy /srv/music-stats-backups remote:music-stats --exclude ".*.tmp"`.
+
+## Another person's archive
+
+Each deployment holds exactly one person's archive: one database, one archive
+password, one set of passkeys and one Spotify connection. There are no user
+accounts and no sign-up page. To host someone else's listening history, run a
+second, fully separate instance of the same app for them. It needs no code
+changes, and the two archives never see each other.
+
+Every step below follows one rule: **one running process per archive volume,
+and one archive volume per person.** Two instances must never mount the same
+volume. That would put two servers and two Spotify workers on one SQLite file,
+and the new person would see your listening history.
+
+### 1. Create the service
+
+Create a new Application or Docker Compose service from this repository and
+branch, configured as in [section 1](#1-select-the-deployment-path). These
+settings must differ from your own instance:
+
+| Setting | Your instance | New instance |
+| --- | --- | --- |
+| Volume at `/app/data` | your existing volume | a new volume, e.g. `spoty-stats-data-alex` |
+| Domain | `stats.example.com` | its own hostname, e.g. `alex.stats.example.com` |
+| `PUBLIC_URL` | `https://stats.example.com` | `https://alex.stats.example.com` |
+| `APP_PASSWORD` | your password | a new long random password |
+
+- For an Application, type the new volume name yourself in **Advanced →
+  Volumes**. Never reuse your instance's volume name.
+- For a Compose service, `compose.yaml` always declares a volume called
+  `spoty-stats-data`. Right after the first deploy, before signing in, confirm
+  in Dokploy (or with `docker volume ls` on the VPS) that the new service's
+  volume is a different volume from your instance's. If it isn't, stop the
+  service at once: its Spotify worker starts at boot with whatever connection
+  the mounted archive holds.
+- Give the instance its own hostname, not a subpath: `PUBLIC_URL` must be an
+  origin with no path. Session cookies and passkeys belong to one hostname, so
+  separate hostnames also keep the two sign-ins apart.
+- Point the new hostname's DNS record at the VPS, as you did for your own
+  domain. A wildcard record covers every subdomain at once.
+
+### 2. Configure its environment
+
+```env
+PUBLIC_URL=https://alex.stats.example.com
+APP_PASSWORD=generate-another-long-random-password
+```
+
+The optional variables work as on your own instance, with these notes:
+
+- `SPOTIFY_CLIENT_ID`: see [Spotify](#3-connect-spotify-optional) below.
+- `REDIS_URL`: leave it unset. The bounded memory cache is enough for one
+  person, and your Redis budget stays yours. Sharing your Redis is possible,
+  since cache keys carry tokens unique to each archive and results never mix.
+  But both instances then split one 128 MiB budget, and the new service must
+  reach the `spoty-stats-redis` alias on its network (see
+  [REDIS.md](REDIS.md#existing-dokploy-application)).
+- `ANALYTICS_WARM_TIMEZONE`: the new person's timezone, or unset.
+- `BACKUP_DIR`: `/app/data/backups` is already separate, because it lives on
+  the new volume. If you back up to a host folder instead, give each instance
+  its own folder. Backup file names don't record which archive wrote them, and
+  each instance deletes the oldest backups in its folder beyond `BACKUP_KEEP`,
+  so instances sharing a folder would delete each other's backups.
+
+### 3. Connect Spotify (optional)
+
+Without Spotify, the person can still import their Spotify JSON exports and see
+every report. Catalog completion, which fetches catalog details from Spotify's
+API, waits for a connection, so the archive looks sparser without it.
+Read the README's note on Spotify's Developer Policy under
+[Optional Spotify collection](../README.md#optional-spotify-collection) before
+enabling API collection for someone else.
+
+There are two ways to give them a connection:
+
+- **Share your Spotify app.** Set the same `SPOTIFY_CLIENT_ID` and add
+  `https://alex.stats.example.com/api/spotify/callback` as another redirect URI
+  in the Spotify developer dashboard. A development-mode app only lets in
+  Spotify accounts listed under **User Management**, so add the person there
+  with the email of their Spotify account. The dashboard shows how many users
+  it allows. Spotify counts its rate limit per app, so the instances share it:
+  a large catalog completion on one can briefly pause the other.
+- **Use their own Spotify app.** The person registers an app in their own
+  developer dashboard with the redirect URI above and gives you its client ID.
+  Nothing is shared with your app or your user list.
+
+Either way, they connect from **Your data** after signing in, using their own
+Spotify account.
+
+### 4. Deploy, verify and hand over
+
+Deploy and wait for the health check, as in [section 3](#3-deploy-and-verify).
+Then, before sharing anything:
+
+1. Open the new hostname and sign in with the new password. **The archive must
+   be empty.** If it shows your listening history, the new service is using
+   your volume: stop it at once and fix the volume before anything else.
+2. Sign in to your own instance and check that your archive and passkeys are
+   unchanged.
+3. Send the person the address and password through a private channel. They
+   import their exports from **Your data → Import JSON files** and add a
+   passkey in **Your data → Passkeys**. The password stays for recovery and
+   passkey changes.
+
+Only you can change an instance's `APP_PASSWORD`, in Dokploy. Changing it signs
+everyone out of that instance but keeps its passkeys. Tell the person what you
+can reach: their archive lives on your server, and you hold its password and
+its database file.
+
+### Running several instances
+
+- **Updates.** Each instance deploys on its own. If auto-deploy is on for every
+  service, a push to the branch redeploys all of them; otherwise redeploy each
+  one. A restart signs everyone out of that instance.
+- **Resources.** Every instance runs its own server, analytics worker, Spotify
+  and metadata workers, imports and video rendering. Check the VPS's free memory
+  (for example with `docker stats`) before adding one, and again after the
+  person's first import.
+- **Removing an instance.** Download an archive backup and give it to the
+  person. Remove their redirect URI and **User Management** entry in Spotify,
+  then delete the service. Deleting the volume deletes their archive for good,
+  so keep it until they have their backup.
+
+These steps were written from the app's configuration and code. They have not
+been tested against a live Dokploy setup.
 
 ## Local deployment persistence regression
 

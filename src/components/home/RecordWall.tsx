@@ -1,5 +1,7 @@
 import {
+  useEffect,
   useId,
+  useRef,
   useState,
   type CSSProperties,
   type FocusEvent,
@@ -69,6 +71,7 @@ export function RecordWall({
   onChoose: (month: string, whole: boolean) => void;
 }) {
   const headingId = useId();
+  const hintId = useId();
   const { ref, shown } = useShown<HTMLElement>();
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
@@ -78,7 +81,21 @@ export function RecordWall({
   });
   // The month holding focus while focus is on the wall.
   const [focused, setFocused] = useState<string | null>(null);
+  // "Show all" leaves with its click, so focus goes to the first month it
+  // brought in, once that month is drawn.
+  const arriving = useRef<string | null>(null);
+  useEffect(() => {
+    const month = arriving.current;
+    if (!opened || !month) return;
+    arriving.current = null;
+    ref.current
+      ?.querySelector<HTMLElement>(`button[data-month="${month}"]`)
+      ?.focus();
+  }, [opened, ref]);
   const data = timeline.data;
+  // On the deck's own answer, the deck's loading and error states speak for
+  // it: the wall adds no second skeleton and no second alert.
+  if (!data && shared) return null;
   if (!data)
     return (
       <section ref={ref} className="home-wall" data-waiting="">
@@ -135,7 +152,18 @@ export function RecordWall({
           lead. This wall always shows your whole history.
         </p>
       </div>
-      <div className="home-wall-years" onKeyDown={move} onBlur={leave}>
+      <p id={hintId} className="sr-only">
+        Use the arrow keys to move between months. Enter opens a month on the
+        deck.
+      </p>
+      <div
+        className="home-wall-years"
+        role="group"
+        aria-label="Months by year, newest first"
+        aria-describedby={hintId}
+        onKeyDown={move}
+        onBlur={leave}
+      >
         {shownYears.map((year) => {
           const yearId = `${headingId}-${year.year}`;
           return (
@@ -211,7 +239,14 @@ export function RecordWall({
         <button
           type="button"
           className="home-play home-wall-more"
-          onClick={onOpen}
+          onClick={() => {
+            arriving.current =
+              years
+                .slice(FIRST_YEARS)
+                .flatMap((year) => year.months)
+                .find((m) => m.data.events > 0)?.month ?? null;
+            onOpen();
+          }}
         >
           Show all {years.length} years
         </button>

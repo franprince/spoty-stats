@@ -11,7 +11,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
 import {
@@ -21,6 +21,7 @@ import {
 } from '../filters/selection-label';
 import { dayName } from '../moments/panel-query';
 import { identityColor } from '../motion/identityColor';
+import { useMotionPreference } from '../motion/motion-preference';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
 import { monthNote, wholeHours } from './deck-copy';
@@ -64,7 +65,7 @@ type Props = {
  * answered once (the wall is drawn from then on), whether all its years are
  * open, and a month chosen on it that opens once the period is All history.
  */
-type WallState = {
+type WallHold = {
   ready: boolean;
   opened: boolean;
   pending: { query: string; month: string } | null;
@@ -72,14 +73,13 @@ type WallState = {
 
 /**
  * Brings the deck's heading into view and gives it focus, for a month chosen
- * on the wall far below it.
+ * on the wall far below it. Under reduced motion (the system's or the app's)
+ * it jumps there.
  */
-function reveal(heading: HTMLElement | null) {
+function reveal(heading: HTMLElement | null, reducedMotion: boolean) {
   heading?.scrollIntoView?.({
     block: 'start',
-    behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-      ? 'auto'
-      : 'smooth',
+    behavior: reducedMotion ? 'auto' : 'smooth',
   });
   heading?.focus({ preventScroll: true });
 }
@@ -88,7 +88,7 @@ export function Home(props: Props) {
   // The wall's state and code live above the keyed view, so a new period
   // never reloads the wall, closes its years or drops the month waiting for
   // the switch to All history.
-  const [wall, setWall] = useState<WallState>({
+  const [wall, setWall] = useState<WallHold>({
     ready: false,
     opened: false,
     pending: null,
@@ -119,11 +119,10 @@ function HomeView({
   setWall,
   RecordWall,
 }: Props & {
-  wall: WallState;
-  setWall: Dispatch<SetStateAction<WallState>>;
+  wall: WallHold;
+  setWall: Dispatch<SetStateAction<WallHold>>;
   RecordWall: ReturnType<typeof useRecordWall>;
 }) {
-  const client = useQueryClient();
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
     queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
@@ -137,6 +136,7 @@ function HomeView({
   const top = useRef<HTMLDivElement>(null);
   const nameId = useId();
   const deckHeading = useRef<HTMLHeadingElement>(null);
+  const { reducedMotion } = useMotionPreference();
   const data = timeline.data;
   // Home's first answer fetches the wall's code, for good.
   const answered = !!data;
@@ -230,17 +230,10 @@ function HomeView({
   const choose = (month: string, whole: boolean) => {
     if (whole || isAllHistory(query)) {
       flushSync(() => setPicked(month));
-      reveal(deckHeading.current);
+      reveal(deckHeading.current, reducedMotion);
       return;
     }
     if (!onAllHistory) return;
-    // After the switch the deck asks with the wall's query. That answer is
-    // stamped fresh first, so the deck draws from it at once and asks
-    // nothing, however long ago the wall fetched it.
-    client.setQueryData<HomeTimeline>(
-      ['home-timeline', allQuery],
-      (old) => old,
-    );
     setWall((was) => ({ ...was, pending: { query: allQuery, month } }));
     onAllHistory();
   };
@@ -252,11 +245,11 @@ function HomeView({
     const mine = pending.query === query;
     if (mine && !shown) return;
     arrival.current = null;
-    if (mine) reveal(deckHeading.current);
+    if (mine) reveal(deckHeading.current, reducedMotion);
     setWall((was) =>
       was.pending === pending ? { ...was, pending: null } : was,
     );
-  }, [query, shown, setWall]);
+  }, [query, shown, setWall, reducedMotion]);
   return (
     <div
       className="home"
@@ -364,7 +357,9 @@ function HomeView({
       {/* The record wall: the whole history whatever the period, below the
           parts that follow it. Once Home has answered it is drawn in every
           state of the view: a new period loading, a period with no
-          listening, and the deck. */}
+          listening, and the deck. Over All history it shares the deck's
+          answer, and until that comes the deck's own loading state stands
+          alone. */}
       {RecordWall && (
         <RecordWall
           query={allQuery}

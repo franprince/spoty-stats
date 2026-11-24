@@ -799,7 +799,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     path: `src/components/home/${name}.css`,
     layer: 'sections',
     // `primary` is the legacy accent button; the weekly poster is the card
-    // Home places.
+    // Home places, and the shared loading state is sized where it stands.
     prefixes: [
       'home',
       'frame',
@@ -809,6 +809,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'week-',
       'weekly-poster',
       'primary',
+      'analytics-',
       'ui-',
     ],
   })),

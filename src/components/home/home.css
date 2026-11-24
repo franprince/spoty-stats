@@ -14,6 +14,11 @@
     min-height: 100vh;
     scroll-margin-top: 12px;
   }
+  /* A new period loading holds a screen, so the record wall below it waits
+     out of view and is not pushed down when the deck lands. */
+  .home > .analytics-loading {
+    min-height: 100vh;
+  }
   .home-empty {
     display: flex;
     flex-wrap: wrap;

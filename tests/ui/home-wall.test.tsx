@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { createRef, useImperativeHandle, useState, type Ref } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { installAnalyticsFreshness } from '../../src/analytics-freshness';
 import { Home } from '../../src/components/home/Home';
 import { wallQuery } from '../../src/components/home/wall-query';
 import type { LifeChapter } from '../../src/shared/explore';
@@ -155,11 +157,15 @@ const q = (range: string, extra: Record<string, string> = {}) =>
   }).toString();
 const timelineUrl = (query: string) => '/api/home-timeline?' + query;
 
+/** Each mounted client's freshness model, stopped after its test. */
+const stops: (() => void)[] = [];
 afterEach(() => {
   cleanup();
+  stops.splice(0).forEach((stop) => stop());
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
   // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
   delete Element.prototype.scrollIntoView;
 });
@@ -206,12 +212,17 @@ function mount({
   all = ARCHIVE,
   chapters = [] as LifeChapter[],
   allHistory = 'switch' as AllHistory,
+  /** A query whose timeline answer waits until `release` is called. */
+  held = null as string | null,
 } = {}) {
   const calls: string[] = [];
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
       calls.push(url);
+      if (held && url === timelineUrl(held)) await released;
       return url.startsWith('/api/home-timeline')
         ? new Response(JSON.stringify(answer(url, all)))
         : homeReply(url, { chapters });
@@ -219,10 +230,12 @@ function mount({
   );
   const onAllHistory = vi.fn();
   const control = createRef<Control>();
-  // The app's own client defaults.
+  // The app's own client: its defaults, and the freshness model App installs,
+  // which keeps every analytics answer fresh until the archive changes.
   const client = new QueryClient({
-    defaultOptions: { queries: { staleTime: 30000 } },
+    defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
   });
+  stops.push(installAnalyticsFreshness(client));
   render(
     <QueryClientProvider client={client}>
       <Harness
@@ -240,6 +253,8 @@ function mount({
     asked: (query: string) =>
       calls.filter((url) => url === timelineUrl(query)).length,
     rerender: (next: string) => act(() => control.current!.show(next)),
+    /** Lets the held answer through. */
+    release: () => act(release),
   };
 }
 const WALL = { name: /^Every month since/ };
@@ -329,6 +344,35 @@ it('keeps the wall whole when a period is picked', async () => {
   expect(asked(q('all'))).toBe(1);
 });
 
+it("holds the wall in place under Home's loading state while a new period loads", async () => {
+  const { asked, rerender, release } = mount({
+    query: q('12m'),
+    held: q('6m'),
+  });
+  await findWall();
+  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  const words = wallWords();
+  rerender(q('6m'));
+  await settle();
+  // The new period's answer is held: Home shows its loading state, and the
+  // wall stays under it with the same tiles.
+  const loading = document.querySelector('.home > .analytics-loading')!;
+  expect(loading).toHaveTextContent('Gathering your monthly timeline…');
+  expect(before(loading, wall())).toBe(true);
+  expect(wall()).not.toHaveAttribute('data-waiting');
+  expect(wallWords()).toEqual(words);
+  // The loading state is a screen tall, so the wall waits below the fold
+  // and is not pushed down when the deck lands.
+  expect(readFileSync('src/components/home/home.css', 'utf8')).toMatch(
+    /\.home > \.analytics-loading \{\s*min-height: 100vh;\s*\}/,
+  );
+  await release();
+  await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
+  expect(document.querySelector('.home > .analytics-loading')).toBeNull();
+  expect(wallWords()).toEqual(words);
+  expect(asked(q('all'))).toBe(1);
+});
+
 it('opens a month the period covers in place', async () => {
   const user = userEvent.setup();
   const scroll = vi.fn();
@@ -348,6 +392,28 @@ it('opens a month the period covers in place', async () => {
   expect(onAllHistory).not.toHaveBeenCalled();
   expect(tile(/^March 2025:/)).toHaveAttribute('aria-pressed', 'true');
   expect(asked(q('12m'))).toBe(1);
+});
+
+it("brings the deck back without a smooth scroll under the app's reduced motion", async () => {
+  localStorage.setItem('spotystats-reduced-motion', 'true');
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const { onAllHistory } = mount({ query: q('12m') });
+  await findWall();
+  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  // A month the period covers opens in place; one it does not switches the
+  // period first. Both jump straight to the deck.
+  await user.click(tile(/^March 2025:/));
+  await user.click(tile(/^March 2023:/));
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(
+    screen.getByRole('heading', { name: 'On the deck · March 2023' }),
+  ).toHaveFocus();
+  expect(scroll.mock.calls).toEqual([
+    [{ block: 'start', behavior: 'auto' }],
+    [{ block: 'start', behavior: 'auto' }],
+  ]);
 });
 
 it('switches to All history for a month the period does not cover whole', async () => {
@@ -371,7 +437,9 @@ it('switches to All history for a month the period does not cover whole', async 
     expect(chosen).toHaveAccessibleName(
       new RegExp(`^${name}: ${lead} ${share}%`),
     );
-    // The wall's answer is past the app's 30 seconds of freshness.
+    // Long after the wall's answer came, past the client's 30 seconds: the
+    // freshness model keeps it fresh until the archive changes, so the deck
+    // opens on it and asks nothing.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60000);
     await user.click(chosen);

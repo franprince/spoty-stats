@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -372,6 +372,16 @@ it('is one tab stop and moves with the arrow keys without choosing', async () =>
   const user = userEvent.setup();
   const { onChoose, rerender } = mountWall();
   await findWall();
+  // The years are one group, described by how to move through it; the hint
+  // is for screen readers only.
+  const hint =
+    'Use the arrow keys to move between months. Enter opens a month on the deck.';
+  const group = within(wall()).getByRole('group', {
+    name: 'Months by year, newest first',
+  });
+  expect(group).toHaveAccessibleDescription(hint);
+  expect(within(wall()).getByText(hint)).toHaveClass('sr-only');
+  expect(within(group).getAllByRole('heading', { level: 3 })).toHaveLength(2);
   const stops = () =>
     within(wall())
       .getAllByRole('button')
@@ -488,6 +498,61 @@ it('opens on six years and shows the rest on request', async () => {
   expect(within(wall()).getAllByRole('button')).toEqual([tile(/^March 2025:/)]);
 });
 
+it('moves focus to the first month the button brings in', async () => {
+  const user = userEvent.setup();
+  // Six years with a month each, then 2019 (opening on a silent January)
+  // and 2018 behind the button.
+  const eight = timeline([
+    month('2018-05'),
+    silent('2019-01'),
+    month('2019-03'),
+    month('2019-08'),
+    ...Array.from({ length: 6 }, (_, at) => month(`${2020 + at}-06`)),
+  ]);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(eight))),
+  );
+  /** Holds `opened` as Home does. */
+  function Parent({ start }: { start: boolean }) {
+    const [opened, setOpened] = useState(start);
+    return (
+      <RecordWall
+        query={QUERY}
+        shared
+        deck={null}
+        period={null}
+        selected={null}
+        opened={opened}
+        onOpen={() => setOpened(true)}
+        onChoose={vi.fn()}
+      />
+    );
+  }
+  const client = new QueryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Parent start={false} />
+    </QueryClientProvider>,
+  );
+  await findWall();
+  await user.click(screen.getByRole('button', { name: 'Show all 8 years' }));
+  expect(yearHeadings()).toHaveLength(8);
+  expect(tile(/^March 2019:/)).toHaveFocus();
+  expect(tile(/^March 2019:/)).toHaveAttribute('tabindex', '0');
+
+  // A wall drawn with its years already open leaves focus where it is.
+  view.unmount();
+  render(
+    <QueryClientProvider client={client}>
+      <Parent start />
+    </QueryClientProvider>,
+  );
+  await findWall();
+  expect(yearHeadings()).toHaveLength(8);
+  expect(document.body).toHaveFocus();
+});
+
 it('asks once it nears the screen, or at once when the deck shares its answer', async () => {
   const io = stubObserver();
   const query = 'range=all&timezone=UTC&content=music';
@@ -514,19 +579,30 @@ it('asks once it nears the screen, or at once when the deck shares its answer', 
   await waitFor(() =>
     expect(shared.calls).toEqual(['/api/home-timeline?' + QUERY]),
   );
+  // The deck's own loading state speaks for the shared answer: the wall adds
+  // none of its own.
+  expect(shared.container).toBeEmptyDOMElement();
   await findWall();
   expect(shared.calls).toHaveLength(1);
 });
 
 it('shows the shared error and retries', async () => {
   const user = userEvent.setup();
-  const { calls } = mountWall({}, 'error');
+  const { calls } = mountWall({ shared: false }, 'error');
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent("Couldn't load these results.");
   expect(alert).toHaveTextContent('The archive is busy.');
   expect(calls).toHaveLength(1);
   await user.click(within(alert).getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(calls).toHaveLength(2));
+
+  // On the deck's own answer, the deck's alert is the only one.
+  cleanup();
+  const shared = mountWall({ shared: true }, 'error');
+  await waitFor(() => expect(shared.calls).toHaveLength(1));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shared.container).toBeEmptyDOMElement();
 });
 
 it('draws nothing for an archive with no listening', async () => {

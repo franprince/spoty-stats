@@ -1,0 +1,331 @@
+/* Home's record wall: every month of the whole history, one tile per year,
+   newest first. A month is its leader's sleeve with the record standing out
+   of it by their share, so a year keeps room above its sleeves for its
+   tallest record only and all its sleeves stand on one line. Each tile is
+   lit from its lower corner in the colour of the artist who led most of the
+   year. Text sits under a picture, never on it. */
+@layer sections {
+  .home-wall {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-32);
+    min-width: 0;
+  }
+  /* Room held while the answer loads. */
+  .home-wall[data-waiting] {
+    min-height: 480px;
+  }
+  .home-wall-years {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-20);
+  }
+  .home-wall-more {
+    align-self: flex-start;
+  }
+
+  /* A year: its numeral and leader beside its row, on a tile lit from the
+   lower corner, a quieter cousin of the deck's wash. */
+  .home-wall-year {
+    --wall-wash: 26%;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: clamp(120px, 13cqi, 168px) minmax(0, 1fr);
+    gap: var(--space-24);
+    align-items: end;
+    padding: var(--space-32) var(--space-24) var(--space-24);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+  :root[data-theme='light'] .home-wall-year {
+    --wall-wash: 12%;
+  }
+  /* No leader, no light: --wall-light is set only for a year someone led. */
+  .home-wall-year::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(
+      46% 130% at 0% 100%,
+      color-mix(
+        in srgb,
+        var(--wall-light, transparent) var(--wall-wash),
+        transparent
+      ),
+      transparent 72%
+    );
+  }
+  .home-wall-head h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(44px, 5.4cqi, 76px);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.88;
+    font-variation-settings: 'opsz' 96;
+  }
+  .home-wall-head p {
+    margin: var(--space-12) 0 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.4;
+  }
+  /* The leader's name is the text for the tile's light. */
+  .home-wall-head b {
+    display: block;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* Twelve columns, January to December, then the bands in a second row. A
+   month before the archive's first or after its last leaves its column
+   empty. */
+  .home-wall-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--space-8);
+    align-items: end;
+  }
+  .home-wall-slot {
+    grid-column: var(--wall-column);
+    grid-row: 1;
+    min-width: 0;
+  }
+  /* The period on the deck: a lane behind its months, filling the gaps
+   between them and rounded at the two ends of each run. */
+  .home-wall-slot[data-lane] {
+    background: var(--surface-soft);
+    box-shadow: 0 0 0 var(--space-4) var(--surface-soft);
+  }
+  .home-wall-slot[data-lane-start] {
+    border-start-start-radius: var(--radius-control);
+    border-end-start-radius: var(--radius-control);
+  }
+  .home-wall-slot[data-lane-end] {
+    border-start-end-radius: var(--radius-control);
+    border-end-end-radius: var(--radius-control);
+  }
+
+  /* A month: room for the year's tallest record (92% of the sleeve's side
+   at a share of 1; a percentage padding is a share of the column), the
+   sleeve, then the caption. */
+  .home-wall-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: calc(var(--wall-tallest) * 92%) 0 0;
+    border: 0;
+    border-radius: var(--radius-art);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 400;
+    line-height: inherit;
+    text-align: left;
+  }
+  .home-wall-tile:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 4px;
+  }
+  /* The sleeve's square. It carries the states' outlines, the fade and the
+   lift, so the kit's sleeve inside it is only placed. */
+  .home-wall-case {
+    display: block;
+    border-radius: var(--radius-art);
+    transition: translate var(--motion-quick) ease;
+  }
+  button.home-wall-tile:hover .home-wall-case,
+  .home-wall-tile:focus-visible .home-wall-case {
+    translate: 0 -4px;
+  }
+  /* Partial month: dashed. Few listens: the sleeve and record fade, the
+   caption does not. The month on the deck: a solid outline and its name in
+   full ink. */
+  .home-wall-tile[data-state='partial'] .home-wall-case {
+    outline: 2px dashed var(--line-strong);
+    outline-offset: 3px;
+  }
+  .home-wall-tile[data-state='few'] .home-wall-case {
+    opacity: 0.42;
+  }
+  .home-wall-tile[aria-pressed='true'] .home-wall-case {
+    outline: 2px solid var(--text);
+    outline-offset: 3px;
+  }
+  .home-wall-tile[aria-pressed='true'] .home-wall-month {
+    color: var(--text);
+    font-weight: 600;
+  }
+  /* No known leader: an empty case and no record. Hatched when the month
+   holds no listening at all. */
+  .home-wall-blank {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: var(--radius-art);
+    background: var(--surface-soft);
+  }
+  .home-wall-tile[data-state='none'] .home-wall-blank {
+    border: 1px solid var(--line);
+    background: repeating-linear-gradient(
+      135deg,
+      transparent 0 7px,
+      var(--line) 7px 8px
+    );
+  }
+  .home-wall-caption {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-top: var(--space-12);
+  }
+  .home-wall-month {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.3;
+  }
+  .home-wall-share {
+    font-family: var(--font-display);
+    font-size: var(--fs-h4);
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+  .home-wall-tile:is([data-state='none'], [data-state='unknown'])
+    .home-wall-share {
+    color: var(--muted);
+  }
+
+  /* Under each run of months one artist led, a line in their colour with
+   their name. A run that carries on past June joins its first half. */
+  .home-wall-band {
+    grid-column: var(--wall-start) / span var(--wall-span);
+    grid-row: 2;
+    min-width: 0;
+    margin-top: var(--space-12);
+    padding-top: var(--space-6);
+    overflow: hidden;
+    border-top: 3px solid var(--wall-band);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .home-wall-band[data-joins] {
+    margin-left: calc(-1 * var(--space-8));
+    color: transparent;
+  }
+
+  /* The key: what shaded, dashed, faded and hatched mean. */
+  .home-wall-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8) var(--space-24);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .home-wall-key > li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .home-wall-swatch {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-mark);
+  }
+  .home-wall-swatch[data-swatch='lane'] {
+    border: 1px solid var(--line);
+    background: var(--surface-soft);
+  }
+  .home-wall-swatch[data-swatch='partial'] {
+    border: 2px dashed var(--line-strong);
+  }
+  .home-wall-swatch[data-swatch='few'] {
+    background: var(--muted);
+    opacity: 0.42;
+  }
+  .home-wall-swatch[data-swatch='none'] {
+    border: 1px solid var(--line);
+    background: repeating-linear-gradient(
+      135deg,
+      transparent 0 4px,
+      var(--line) 4px 5px
+    );
+  }
+  .home-wall-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+
+  /* Narrower: the year and its sentence on one line above the row. */
+  @container home (max-width: 800px) {
+    .home-wall-year {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-20);
+      padding: var(--space-20) var(--space-16);
+    }
+    .home-wall-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-4) var(--space-16);
+    }
+    .home-wall-head p {
+      margin: 0;
+    }
+    .home-wall-head b {
+      display: inline;
+    }
+  }
+  /* Phones: each year is two rows of six, January to June and July to
+   December, each with its own bands under it, so nothing scrolls sideways.
+   A run across June shows its name in both rows. */
+  @container home (max-width: 640px) {
+    .home-wall-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .home-wall-slot {
+      grid-column: var(--wall-column-6);
+      grid-row: var(--wall-row-6);
+    }
+    .home-wall-band {
+      grid-column: var(--wall-start-6) / span var(--wall-span);
+      grid-row: var(--wall-row-6);
+      margin-top: var(--space-8);
+      margin-bottom: var(--space-16);
+    }
+    .home-wall-band[data-joins] {
+      margin-left: 0;
+      color: var(--muted);
+    }
+    .home-wall-share {
+      font-size: var(--fs-lead);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .home-wall-case {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .home-wall-case {
+    transition: none;
+  }
+}

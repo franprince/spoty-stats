@@ -1,0 +1,531 @@
+import { readFileSync } from 'node:fs';
+import type { ComponentProps } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { RecordWall } from '../../src/components/home/RecordWall';
+import { identityColor } from '../../src/components/motion/identityColor';
+import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
+import { stubObserver } from './fixtures/observer';
+
+const leader = (key: string, events: number, share: number) => ({
+  key,
+  name: key.toUpperCase(),
+  events,
+  measured_ms: 0,
+  share,
+  time_share: 0,
+});
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
+  month: m,
+  events: 50,
+  measured_ms: 3600000,
+  measured_events: 50,
+  active_days: 9,
+  partial: false,
+  supported: true,
+  leaders: [leader('alpha', 20, 0.4), leader('beta', 10, 0.2)],
+  songs: [],
+  albums: [],
+  ...extra,
+});
+const silent = (m: string) =>
+  month(m, {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    supported: false,
+    leaders: [],
+  });
+const timeline = (
+  months: HomeMonth[],
+  extra: Partial<HomeTimeline> = {},
+): HomeTimeline => ({
+  revision: '1:1',
+  period: { from: null, to: null },
+  from: null,
+  to: null,
+  truncated: false,
+  summary: {
+    events: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    active_days: 0,
+    months: 0,
+    leaders: [],
+    songs: [],
+    albums: [],
+  },
+  months,
+  media: {},
+  ...extra,
+});
+/** Two years: every state, a gap with no listening and three leaders. */
+const archive = timeline([
+  month('2024-10', { partial: true }),
+  month('2024-11', { leaders: [leader('beta', 15, 0.3)] }),
+  month('2024-12', { events: 5, leaders: [] }),
+  silent('2025-01'),
+  month('2025-02', { leaders: [leader('gamma', 30, 0.6)] }),
+  month('2025-03', {
+    supported: false,
+    events: 12,
+    leaders: [leader('alpha', 6, 0.5)],
+  }),
+  month('2025-04', { leaders: [leader('alpha', 18, 0.45)] }),
+]);
+const QUERY = 'range=all&timezone=UTC';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+type WallProps = ComponentProps<typeof RecordWall>;
+/** Renders the wall over a stubbed timeline; `'error'` answers 500. */
+function mountWall(
+  props: Partial<WallProps> = {},
+  body: HomeTimeline | 'error' = archive,
+) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return body === 'error'
+        ? new Response(JSON.stringify({ error: 'The archive is busy.' }), {
+            status: 500,
+          })
+        : new Response(JSON.stringify(body));
+    }),
+  );
+  const onChoose = vi.fn();
+  const onOpen = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const wall = (next: Partial<WallProps>) => (
+    <QueryClientProvider client={client}>
+      <RecordWall
+        query={QUERY}
+        shared
+        deck={null}
+        period={null}
+        selected={null}
+        opened={false}
+        onOpen={onOpen}
+        onChoose={onChoose}
+        {...next}
+      />
+    </QueryClientProvider>
+  );
+  const view = render(wall(props));
+  return {
+    calls,
+    onChoose,
+    onOpen,
+    container: view.container,
+    rerender: (next: Partial<WallProps>) =>
+      view.rerender(wall({ ...props, ...next })),
+  };
+}
+const wall = () =>
+  screen.getByRole('region', { name: /^Every month since \d{4}$/ });
+const findWall = () =>
+  screen.findByRole('region', { name: /^Every month since \d{4}$/ });
+const tile = (name: RegExp | string) =>
+  within(wall()).getByRole('button', { name });
+const yearOf = (year: string) =>
+  within(wall()).getByRole('region', { name: year });
+const yearHeadings = () =>
+  within(wall())
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent);
+const slotOf = (element: HTMLElement) =>
+  element.closest<HTMLElement>('.home-wall-slot')!;
+/** The month a slot holds, as its tile's label opens. */
+const slotMonth = (slot: Element) =>
+  slot
+    .querySelector('.home-wall-tile')!
+    .getAttribute('aria-label')!
+    .split(':')[0];
+
+it('lists every month under its year, newest first, with the copy', async () => {
+  mountWall();
+  const region = await screen.findByRole('region', {
+    name: 'Every month since 2024',
+  });
+  expect(yearHeadings()).toEqual(['2025', '2024']);
+  expect(
+    within(yearOf('2025'))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual([
+    'February 2025: GAMMA 60%, 50 listens',
+    'March 2025: ALPHA 50%, 12 listens, few listens',
+    'April 2025: ALPHA 45%, 50 listens',
+  ]);
+  expect(
+    within(yearOf('2025')).getByRole('img', {
+      name: 'January 2025: no recorded listening',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(yearOf('2024'))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual([
+    'October 2024: ALPHA 40%, 50 listens, partial month',
+    'November 2024: BETA 30%, 50 listens',
+    'December 2024: artist unknown, 5 listens',
+  ]);
+  expect(within(region).getByText(/^The artist who led/)).toHaveTextContent(
+    "The artist who led each month. The record stands out of its sleeve by their share of that month's listens, so a taller record is a bigger lead. This wall always shows your whole history.",
+  );
+  const key = within(region).getByRole('list', { name: 'Wall key' });
+  expect(
+    within(key)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([
+    'Dashed: partial month',
+    'Faded: few listens, shares can swing',
+    'Hatched: no listening recorded',
+  ]);
+  expect(within(region).queryByText(/^Shaded/)).toBeNull();
+  expect(within(region).queryByText(/latest 240 months/)).toBeNull();
+});
+
+it('stands each record by its share and reserves the tallest', async () => {
+  mountWall(
+    {},
+    timeline([
+      month('2024-12', { leaders: [leader('alpha', 1, 0.004)] }),
+      month('2025-01', { leaders: [leader('alpha', 32, 0.64)] }),
+      month('2025-02', { leaders: [leader('beta', 50, 1)] }),
+    ]),
+  );
+  await findWall();
+  const sleeves = [...wall().querySelectorAll<HTMLElement>('.kit-sleeve')];
+  expect(sleeves.map((s) => s.dataset.record)).toEqual(['up', 'up', 'up']);
+  expect(sleeves.map((s) => s.style.getPropertyValue('--sleeve-rise'))).toEqual(
+    ['0.64', '1', '0.004'],
+  );
+  // The year keeps room for its tallest record only.
+  expect(yearOf('2025').style.getPropertyValue('--wall-tallest')).toBe('1');
+  expect(yearOf('2024').style.getPropertyValue('--wall-tallest')).toBe('0.004');
+  // Every record is pressed in its leader's colour.
+  const records = [
+    ...wall().querySelectorAll<HTMLElement>('.kit-sleeve-record > .kit-vinyl'),
+  ];
+  expect(records).toHaveLength(3);
+  for (const record of records) expect(record).toHaveAttribute('data-pressing');
+  expect(
+    records.map((r) => r.style.getPropertyValue('--vinyl-pressing')),
+  ).toEqual([
+    identityColor('alpha'),
+    identityColor('beta'),
+    identityColor('alpha'),
+  ]);
+});
+
+it('shows partial, few, empty and unknown months as the key says', async () => {
+  mountWall();
+  await findWall();
+  const full = tile(/^February 2025:/);
+  expect(full).toHaveAttribute('data-state', 'full');
+  expect(within(full).getByText('Feb')).toBeInTheDocument();
+  expect(within(full).getByText('60%')).toBeInTheDocument();
+  expect(tile(/^October 2024:/)).toHaveAttribute('data-state', 'partial');
+  expect(tile(/^March 2025:/)).toHaveAttribute('data-state', 'few');
+  const empty = within(wall()).getByRole('img', {
+    name: 'January 2025: no recorded listening',
+  });
+  expect(empty).toHaveAttribute('data-state', 'none');
+  expect(empty.closest('button')).toBeNull();
+  expect(
+    within(wall()).queryByRole('button', { name: /^January 2025/ }),
+  ).toBeNull();
+  expect(within(empty).getByText('–')).toBeInTheDocument();
+  expect(empty.querySelector('.kit-sleeve')).toBeNull();
+  const unknown = tile('December 2024: artist unknown, 5 listens');
+  expect(unknown).toHaveAttribute('data-state', 'unknown');
+  expect(within(unknown).getByText('?')).toBeInTheDocument();
+  expect(unknown.querySelector('.kit-sleeve')).toBeNull();
+});
+
+it('falls back to initials when a leader has no saved picture', async () => {
+  mountWall({}, { ...archive, media: {} });
+  await findWall();
+  expect(
+    within(wall()).getAllByRole('img', { name: /No saved artwork for/ }),
+  ).not.toHaveLength(0);
+  expect(
+    within(tile(/^February 2025:/)).getByRole('img', {
+      name: 'No saved artwork for GAMMA',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    tile(/^February 2025:/).querySelector('.kit-sleeve-record'),
+  ).not.toBeNull();
+});
+
+it("names the year's leader and bands each run", async () => {
+  mountWall();
+  await findWall();
+  const sentence = (year: string) =>
+    yearOf(year).querySelector<HTMLElement>('.home-wall-head p')!;
+  expect(sentence('2025')).toHaveTextContent(/^ALPHA led 2 of 3 months$/);
+  expect(within(sentence('2025')).getByText('ALPHA').tagName).toBe('B');
+  // A tie on months goes to the one with more counted listens.
+  expect(sentence('2024')).toHaveTextContent(/^ALPHA led 1 of 3 months$/);
+  expect(yearOf('2025').style.getPropertyValue('--wall-light')).toBe(
+    identityColor('alpha'),
+  );
+  const bands = [...wall().querySelectorAll<HTMLElement>('.home-wall-band')];
+  expect(bands.map((band) => band.textContent)).toEqual([
+    'GAMMA',
+    'ALPHA',
+    'ALPHA',
+    'BETA',
+  ]);
+  for (const band of bands) expect(band).toHaveAttribute('aria-hidden', 'true');
+
+  // A year nobody led has no sentence and no light.
+  cleanup();
+  mountWall(
+    {},
+    timeline([month('2024-12', { events: 5, leaders: [] }), month('2025-01')]),
+  );
+  await findWall();
+  expect(yearOf('2024').querySelector('p')).toBeNull();
+  expect(yearOf('2024').style.getPropertyValue('--wall-light')).toBe('');
+  expect(yearOf('2025').querySelector('p')).toHaveTextContent(
+    /^ALPHA led 1 of 1 month$/,
+  );
+});
+
+it('shades the picked period and names it', async () => {
+  const { rerender } = mountWall({
+    period: 'Last 6 months',
+    deck: [month('2025-03'), month('2025-04')],
+  });
+  await findWall();
+  const lane = () => [...wall().querySelectorAll('.home-wall-slot[data-lane]')];
+  expect(lane().map(slotMonth)).toEqual(['March 2025', 'April 2025']);
+  // The run's two ends are marked, so its outer corners can be rounded.
+  const march = slotOf(tile(/^March 2025:/));
+  const april = slotOf(tile(/^April 2025:/));
+  expect(march).toHaveAttribute('data-lane-start');
+  expect(march).not.toHaveAttribute('data-lane-end');
+  expect(april).toHaveAttribute('data-lane-end');
+  expect(april).not.toHaveAttribute('data-lane-start');
+  const key = within(wall()).getByRole('list', { name: 'Wall key' });
+  expect(within(key).getAllByRole('listitem')[0]).toHaveTextContent(
+    /^Shaded: Last 6 months, the period on the deck$/,
+  );
+
+  rerender({ period: null });
+  expect(lane()).toEqual([]);
+  expect(within(wall()).queryByText(/^Shaded/)).toBeNull();
+});
+
+it('chooses with a click, Enter or Space, and says whether the period covers the month', async () => {
+  const user = userEvent.setup();
+  const { onChoose, rerender } = mountWall({
+    period: '2025',
+    deck: [month('2025-02', { leaders: [leader('gamma', 30, 0.6)] })],
+  });
+  await findWall();
+  await user.click(tile(/^February 2025:/));
+  expect(onChoose).toHaveBeenLastCalledWith('2025-02', true);
+
+  rerender({ deck: [month('2025-02', { events: 40 })] });
+  expect(tile(/^February 2025:/)).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(onChoose).toHaveBeenLastCalledWith('2025-02', false);
+
+  await user.keyboard('{ArrowLeft}{ArrowLeft}');
+  expect(tile(/^November 2024:/)).toHaveFocus();
+  await user.keyboard(' ');
+  expect(onChoose).toHaveBeenLastCalledWith('2024-11', false);
+  expect(onChoose).toHaveBeenCalledTimes(3);
+});
+
+it('is one tab stop and moves with the arrow keys without choosing', async () => {
+  const user = userEvent.setup();
+  const { onChoose, rerender } = mountWall();
+  await findWall();
+  const stops = () =>
+    within(wall())
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+  expect(stops()).toEqual([tile(/^April 2025:/)]);
+  await user.tab();
+  expect(tile(/^April 2025:/)).toHaveFocus();
+  // Time order across years; a month with no listening is not a stop.
+  await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+  expect(tile(/^December 2024:/)).toHaveFocus();
+  expect(stops()).toEqual([tile(/^December 2024:/)]);
+  await user.keyboard('{Home}');
+  expect(tile(/^October 2024:/)).toHaveFocus();
+  await user.keyboard('{ArrowLeft}');
+  expect(tile(/^October 2024:/)).toHaveFocus();
+  await user.keyboard('{End}');
+  expect(tile(/^April 2025:/)).toHaveFocus();
+  await user.keyboard('{ArrowRight}');
+  expect(tile(/^April 2025:/)).toHaveFocus();
+  expect(onChoose).not.toHaveBeenCalled();
+
+  // Away from the wall, the stop rests on the month on the deck.
+  await user.tab();
+  expect(wall()).not.toContainElement(document.activeElement as HTMLElement);
+  rerender({ selected: '2025-02' });
+  expect(stops()).toEqual([tile(/^February 2025:/)]);
+  expect(tile(/^February 2025:/)).toHaveAttribute('aria-pressed', 'true');
+  await user.tab();
+  expect(tile(/^February 2025:/)).toHaveFocus();
+  expect(onChoose).not.toHaveBeenCalled();
+});
+
+it('opens on six years and shows the rest on request', async () => {
+  const user = userEvent.setup();
+  const years = (count: number) =>
+    timeline(
+      Array.from({ length: count }, (_, at) => month(`${2025 - at}-01`)),
+    );
+  const { onOpen, rerender } = mountWall({}, years(8));
+  await screen.findByRole('region', { name: 'Every month since 2018' });
+  expect(yearHeadings()).toEqual([
+    '2025',
+    '2024',
+    '2023',
+    '2022',
+    '2021',
+    '2020',
+  ]);
+  await user.click(screen.getByRole('button', { name: 'Show all 8 years' }));
+  expect(onOpen).toHaveBeenCalledOnce();
+  rerender({ opened: true });
+  expect(yearHeadings()).toHaveLength(8);
+  expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+
+  cleanup();
+  mountWall({}, years(6));
+  await findWall();
+  expect(yearHeadings()).toHaveLength(6);
+  expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+
+  cleanup();
+  mountWall({}, timeline([month('2025-03')]));
+  await screen.findByRole('region', { name: 'Every month since 2025' });
+  expect(yearHeadings()).toEqual(['2025']);
+  expect(within(wall()).getAllByRole('button')).toEqual([tile(/^March 2025:/)]);
+});
+
+it('asks once it nears the screen, or at once when the deck shares its answer', async () => {
+  const io = stubObserver();
+  const query = 'range=all&timezone=UTC&content=music';
+  const { calls } = mountWall({ shared: false, query });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(calls).toEqual([]);
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Hanging the record wall…',
+  );
+  const root = document.querySelector<HTMLElement>('.home-wall')!;
+  expect(root).toHaveAttribute('data-waiting');
+  expect(io.observe).toHaveBeenCalledWith(root);
+  act(() =>
+    io.callback(
+      [{ target: root, isIntersecting: true }] as IntersectionObserverEntry[],
+      {} as IntersectionObserver,
+    ),
+  );
+  await findWall();
+  expect(calls).toEqual(['/api/home-timeline?' + query]);
+
+  cleanup();
+  const shared = mountWall({ shared: true });
+  await waitFor(() =>
+    expect(shared.calls).toEqual(['/api/home-timeline?' + QUERY]),
+  );
+  await findWall();
+  expect(shared.calls).toHaveLength(1);
+});
+
+it('shows the shared error and retries', async () => {
+  const user = userEvent.setup();
+  const { calls } = mountWall({}, 'error');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent("Couldn't load these results.");
+  expect(alert).toHaveTextContent('The archive is busy.');
+  expect(calls).toHaveLength(1);
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+});
+
+it('draws nothing for an archive with no listening', async () => {
+  const { calls, container } = mountWall(
+    {},
+    timeline([silent('2025-01'), silent('2025-02')]),
+  );
+  await waitFor(() => expect(container).toBeEmptyDOMElement());
+  expect(calls).toHaveLength(1);
+});
+
+it('says when the timeline is cut', async () => {
+  mountWall({}, { ...archive, truncated: true });
+  await findWall();
+  expect(
+    within(wall()).getByText('The wall shows the latest 240 months.'),
+  ).toBeInTheDocument();
+});
+
+it('holds the layout rules the spec fixes', () => {
+  const css = readFileSync('src/components/home/record-wall.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .trim();
+  expect(css).toMatch(/^@layer sections \{/);
+  // Only the two container widths the spec names, on Home's container.
+  const containers = [...css.matchAll(/@container[^{]*\{/g)].map((m) =>
+    m[0].replace(/\s*\{$/, ''),
+  );
+  expect(new Set(containers)).toEqual(
+    new Set([
+      '@container home (max-width: 800px)',
+      '@container home (max-width: 640px)',
+    ]),
+  );
+  // The kit's sleeve may be placed; nothing inside a kit part is restyled.
+  expect(
+    [...css.matchAll(/\.(kit-[\w-]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => name !== 'kit-sleeve'),
+  ).toEqual([]);
+  // Twelve columns, six on phones, and room for the year's tallest record.
+  expect(css).toMatch(/grid-template-columns: repeat\(12, minmax\(0, 1fr\)\)/);
+  expect(css).toMatch(
+    /@container home \(max-width: 640px\) \{[^@]*grid-template-columns: repeat\(6, minmax\(0, 1fr\)\)/,
+  );
+  expect(css).toMatch(/padding: calc\(var\(--wall-tallest\) \* 92%\) 0 0;/);
+  // The lift, and both ways of turning its transition off.
+  expect(css).toMatch(
+    /\.home-wall-case \{[^}]*transition: translate var\(--motion-quick\) ease;/,
+  );
+  expect(css).toMatch(
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.home-wall-case \{\s*transition: none;\s*\}/,
+  );
+  expect(css).toMatch(
+    /:root\[data-reduce-motion\] \.home-wall-case \{\s*transition: none;\s*\}/,
+  );
+});

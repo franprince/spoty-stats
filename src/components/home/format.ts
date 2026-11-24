@@ -16,6 +16,12 @@ const shortMonth = new Intl.DateTimeFormat('en', {
 });
 /** "Feb 2025". */
 export const shortMonthName = (month: string) => shortMonth.format(date(month));
+const monthOnly = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  timeZone: 'UTC',
+});
+/** "Feb". */
+export const monthShort = (month: string) => monthOnly.format(date(month));
 export const listens = (n: number) =>
   `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 /** A share of 0.357 as "35.7%". */

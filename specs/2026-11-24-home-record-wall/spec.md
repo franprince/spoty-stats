@@ -118,6 +118,21 @@ The builder's calls, approved with this spec on November 24, 2026:
   styles together, for the record's pressing colour and for mounting the
   wall. Everything else stays out of it.
 
+Recorded after the build (2026-11-24), for the owner to overrule:
+
+- **On an archive longer than the timeline's 240 months, the heading names
+  the oldest year the wall draws**, not the year of the first counted listen
+  (D6): it is the truthful reading of what is on the wall.
+- **Opened years close when Home itself is hidden**, which happens while
+  Custom dates is picked with dates missing or reversed. A period change that
+  keeps Home on screen never closes them.
+- **The wall is re-created with Home's view on a period change** (see "Where
+  it sits"). With pictures on the sleeves this was measured: every picture is
+  ready in the frame it is drawn, so nothing flashes.
+- **While a newly picked period loads, Home's loading state is as tall as the
+  window**, so the wall stays below the fold instead of showing under a short
+  placeholder and being pushed down again.
+
 ## Design
 
 ### Where it sits

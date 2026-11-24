@@ -63,20 +63,17 @@ layers with tokens, Vitest with Testing Library and user-event, Bun, Vite.
   wall's chunk exists, and a bundler does not split a module: in
   `wall-data.ts` it would drag the rows, bands and leader code into Home's
   first chunk, against D8.
-- **Before a switch to All history, Home marks the wall's answer as fresh.**
-  The deck's own query goes stale after 30 seconds (the app's default), so
-  without this the deck would open on the wall's answer and then print
-  "Updating your listening data…" while it asked again. Re-stamping the
-  cached answer (`queryClient.setQueryData` with the same data) lets the deck
-  open on it with no request and no status line. Freshness in this app comes
-  from revision changes, which still invalidate the answer as before.
-- **Tests that count requests use the app's query defaults**
-  (`staleTime: 30000`), because the default test client treats every answer
-  as stale and would hide what the app does.
-- **Existing Home test files stub the wall out.** A wall tile and a waveform
-  bar carry the same spoken label by design, so unscoped queries in the old
-  tests would match twice. The old files keep proving the deck is unchanged;
-  a new file tests Home with the wall.
+- **Corrected after the whole-branch review (2026-11-24): no freshness
+  stamp.** This plan first had Home re-stamp the wall's cached answer before
+  a switch to All history, on the belief that the deck's query goes stale
+  after 30 seconds. That belief was wrong: `installAnalyticsFreshness`
+  (`src/analytics-freshness.ts`) gives every `home-timeline` key
+  `staleTime: Infinity`, and the archive's revision decides freshness. The
+  stamp could only erase an invalidation not yet honoured, so it was removed.
+  Task 5's text below still describes it; the code does not have it.
+- **Tests that count requests install the app's freshness model**
+  (`installAnalyticsFreshness(client)`), because a bare test client treats
+  every answer as stale and would hide what the app does.
 
 ## File structure
 

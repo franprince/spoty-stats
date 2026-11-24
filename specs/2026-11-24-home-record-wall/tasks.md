@@ -23,6 +23,12 @@ task needs the tasks named in brackets.
       in both themes at 1280px and 375px, screenshots to the owner,
       `verification.md`, and the spec and index set to Implemented. [5]
 
+- [x] 7. Whole-branch review and its one fix wave: the freshness stamp
+      removed, Home's loading state held to the window's height, focus after
+      "Show all years", the app's reduce-motion setting on the reveal, a
+      hidden hint for the arrow keys, the phone layout's assertions, quiet
+      test output, README. [6]
+
 Tasks 1 and 3 do not depend on each other.
 
 ## Checks before the owner sees it

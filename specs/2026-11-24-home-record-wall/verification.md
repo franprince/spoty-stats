@@ -101,3 +101,39 @@ its window").
 
 Screenshots of the wall in both themes and at phone width went to the owner
 on 2026-11-24.
+
+## After the whole-branch review
+
+The review (2026-11-24) found no critical issue and three important ones;
+one fix wave followed (`2517452`, `e594aa3`, `6bdcf15`).
+
+| Check at `6bdcf15` | Result |
+| --- | --- |
+| `bun run test` | 75 UI test files, 1,019 tests passed; server and script tests passed |
+| "not wrapped in act" lines in the UI run | 8 (10 before this work, 14 before the fix wave) |
+| `bun run lint`, `bun run format:check`, `bun run build` | passed |
+| Home's first load (`Home-*` and `Frame-*`, scripts and styles, `gzip -9`) | +561 bytes over the baseline (allowance 1,024) |
+| `home-wall-year` | only in the two `RecordWall-*` files |
+
+What the review asked to be seen, and what was seen:
+
+- **A newly picked, uncached period** (Last 28 days after a fresh load): while
+  it loads, Home's loading state is exactly the window's height (841px of
+  841px), and the wall, still holding its 49 tiles, sits below the fold
+  (top at 1,257px). When the answer lands the wall shades the period's two
+  months. The wall asked for nothing.
+- **Pictures on the sleeves.** A scratch proxy gave every leading artist an
+  invented 320px picture. The look is as designed. On a picker change and on
+  the wall's own switch all 49 pictures are re-created, every one is complete
+  when inserted and on each of the next six frames, and `decode()` resolves
+  within 12 ms on the wall's switch (56 ms on a picker change, when the wall
+  is off screen). No flash is expected; larger pictures on a slow device are
+  the remaining risk.
+- **The freshness stamp** is gone; with the app's freshness model installed,
+  a switch still opens the deck at once with no request and no "Updating…"
+  line (`tests/ui/home-wall.test.tsx`).
+- **The arrow keys' hint** and the group's name are present in the running
+  app.
+
+Still not seen in a browser: focus after "Show all N years" (the invented
+archive has five years; covered by a test).

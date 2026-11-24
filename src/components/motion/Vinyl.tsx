@@ -13,8 +13,8 @@ import './vinyl.css';
  * `pressing` presses the record in a colour (any CSS colour): its grooves
  * take that colour, and an empty label becomes plain paper with a spindle
  * hole. The tier is the record's own (`data-tier`), never one inherited from
- * around it. Every element is a span (`face` may add an `aria-hidden` svg), so a
- * record can sit inside a button; the caller decides whether it is read.
+ * around it. Every element is a span (`face` may add an `aria-hidden` svg),
+ * so a record can sit inside a button; the caller decides whether it is read.
  */
 export function Vinyl({
   label,

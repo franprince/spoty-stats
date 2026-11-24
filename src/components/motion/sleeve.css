@@ -75,7 +75,26 @@
     translate: 54% 0;
   }
 
-  [data-moment='play'] .kit-sleeve,
+  /* A standing record: the sleeve is just the case, square, and the record
+   stands above it, --sleeve-rise of its height clear of the top. It neither
+   slides nor turns, so no room is held beside the case, and the page moment
+   leaves it be. */
+  .kit-sleeve[data-record='up'] {
+    width: var(--sleeve-size);
+    aspect-ratio: 1;
+  }
+  .kit-sleeve[data-record='up'] .kit-sleeve-art {
+    width: 100%;
+  }
+  .kit-sleeve[data-record='up'] .kit-sleeve-record {
+    top: calc(var(--sleeve-rise) * -92%);
+    left: 4%;
+    width: 92%;
+    translate: none;
+    transition: none;
+  }
+
+  [data-moment='play'] .kit-sleeve:not([data-record='up']),
   .kit-sleeve[data-enter] {
     animation: kit-sleeve-flip calc(2 * var(--motion-base)) var(--ease-spring)
       both;

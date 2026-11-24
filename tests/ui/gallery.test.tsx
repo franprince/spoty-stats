@@ -25,6 +25,10 @@ import { spotifySrcSet } from '../../src/components/spotify-image';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { Filters } from '../../src/shared/types';
 
+vi.mock('../../src/components/home/RecordWall', () => ({
+  RecordWall: () => null,
+}));
+
 const base: Filters = {
   timezone: 'UTC',
   range: 'all',

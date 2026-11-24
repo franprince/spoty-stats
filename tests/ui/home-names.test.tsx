@@ -17,6 +17,10 @@ import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { EraName } from '../../src/shared/listening-stories';
 import { homeReply } from './fixtures/home-panels';
 
+vi.mock('../../src/components/home/RecordWall', () => ({
+  RecordWall: () => null,
+}));
+
 const leader = (key: string, events: number, share: number) => ({
   key,
   name: key.toUpperCase(),

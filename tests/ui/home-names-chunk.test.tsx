@@ -6,6 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
 import { homeReply } from './fixtures/home-panels';
 
+vi.mock('../../src/components/home/RecordWall', () => ({
+  RecordWall: () => null,
+}));
+
 // The chapters and era names chunk cannot be fetched (offline, stale deploy).
 vi.mock('../../src/components/home/TimelineNames', () => {
   throw new Error('Chunk unavailable.');

@@ -171,11 +171,11 @@
   .home-wall-blank {
     display: block;
     aspect-ratio: 1;
+    border: 1px solid var(--line);
     border-radius: var(--radius-art);
     background: var(--surface-soft);
   }
   .home-wall-tile[data-state='none'] .home-wall-blank {
-    border: 1px solid var(--line);
     background: repeating-linear-gradient(
       135deg,
       transparent 0 7px,

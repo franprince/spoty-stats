@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecordWall } from '../../src/components/home/RecordWall';
+import type { TimelineNames } from '../../src/components/home/names-types';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import { stubObserver } from './fixtures/observer';
@@ -338,6 +339,11 @@ it('shades the picked period and names it', async () => {
   rerender({ period: null });
   expect(lane()).toEqual([]);
   expect(within(wall()).queryByText(/^Shaded/)).toBeNull();
+
+  // A period none of whose months is drawn has no lane, so the key is silent.
+  rerender({ period: '2019', deck: [month('2019-05')] });
+  expect(lane()).toEqual([]);
+  expect(within(wall()).queryByText(/^Shaded/)).toBeNull();
 });
 
 it('chooses with a click, Enter or Space, and says whether the period covers the month', async () => {
@@ -396,6 +402,55 @@ it('is one tab stop and moves with the arrow keys without choosing', async () =>
   await user.tab();
   expect(tile(/^February 2025:/)).toHaveFocus();
   expect(onChoose).not.toHaveBeenCalled();
+});
+
+it('leaves the keys to the browser while a modifier is held', async () => {
+  const user = userEvent.setup();
+  mountWall();
+  await findWall();
+  await user.tab();
+  const april = tile(/^April 2025:/);
+  expect(april).toHaveFocus();
+  // Whether each move key reached the page with its default action intact.
+  const kept: [string, boolean][] = [];
+  const watch = (event: KeyboardEvent) => {
+    if (/^(Arrow|Home$|End$)/.test(event.key))
+      kept.push([event.key, !event.defaultPrevented]);
+  };
+  document.addEventListener('keydown', watch);
+  await user.keyboard(
+    '{Alt>}{ArrowLeft}{/Alt}{Meta>}{ArrowLeft}{/Meta}{Control>}{Home}{/Control}',
+  );
+  expect(april).toHaveFocus();
+  await user.keyboard('{ArrowLeft}');
+  document.removeEventListener('keydown', watch);
+  expect(tile(/^March 2025:/)).toHaveFocus();
+  expect(kept).toEqual([
+    ['ArrowLeft', true],
+    ['ArrowLeft', true],
+    ['Home', true],
+    ['ArrowLeft', false],
+  ]);
+});
+
+it("adds a month's chapters to its label", async () => {
+  const names = {
+    label: (m: string) =>
+      ['2025-01', '2025-02'].includes(m) ? ', chapter: Winter move' : '',
+  } as TimelineNames;
+  mountWall({ names });
+  await findWall();
+  expect(tile(/^February 2025:/)).toHaveAccessibleName(
+    'February 2025: GAMMA 60%, 50 listens, chapter: Winter move',
+  );
+  expect(
+    within(wall()).getByRole('img', {
+      name: 'January 2025: no recorded listening, chapter: Winter move',
+    }),
+  ).toBeInTheDocument();
+  expect(tile(/^April 2025:/)).toHaveAccessibleName(
+    'April 2025: ALPHA 45%, 50 listens',
+  );
 });
 
 it('opens on six years and shows the rest on request', async () => {
@@ -518,6 +573,10 @@ it('holds the layout rules the spec fixes', () => {
     /@container home \(max-width: 640px\) \{[^@]*grid-template-columns: repeat\(6, minmax\(0, 1fr\)\)/,
   );
   expect(css).toMatch(/padding: calc\(var\(--wall-tallest\) \* 92%\) 0 0;/);
+  // An empty case keeps its edge on the shaded lane, which shares its fill.
+  expect(css).toMatch(
+    /^\s*\.home-wall-blank \{[^}]*border: 1px solid var\(--line\);/m,
+  );
   // The lift, and both ways of turning its transition off.
   expect(css).toMatch(
     /\.home-wall-case \{[^}]*transition: translate var\(--motion-quick\) ease;/,

@@ -100,7 +100,13 @@ export function RecordWall({
     (selected && drawn.includes(selected) && selected) ||
     drawn.at(-1);
   const lane = new Set(period ? (deck ?? []).map((m) => m.month) : []);
+  // The key names the lane only while some drawn month stands on it.
+  const laneShown = shownYears.some((year) =>
+    year.months.some((m) => lane.has(m.month)),
+  );
   const move = (event: KeyboardEvent<HTMLElement>) => {
+    // Held with a modifier, the keys are the browser's (Alt+Left is Back).
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
     const at = drawn.indexOf((event.target as HTMLElement).dataset.month ?? '');
     const to = new Map([
       ['ArrowLeft', at - 1],
@@ -212,7 +218,7 @@ export function RecordWall({
       )}
       <ul className="home-wall-key" aria-label="Wall key">
         {[
-          ...(period
+          ...(period && laneShown
             ? [['lane', `Shaded: ${period}, the period on the deck`] as const]
             : []),
           ...KEY,

@@ -10,7 +10,9 @@ import './vinyl.css';
  * records with and without progress lines up. `spin` turns the record's
  * face (the label, and `face`, drawn on the record under it) while the record
  * is in view, one turn per `turn`; the sheen and the tier's ring stay put.
- * The tier is the record's own (`data-tier`), never one inherited from around
+ * `pressing` presses the record in a colour (any CSS colour): its grooves
+ * take that colour, and an empty label becomes plain paper with a spindle
+ * hole. The tier is the record's own (`data-tier`), never one inherited from around
  * it. Every element is a span (`face` may add an `aria-hidden` svg), so a
  * record can sit inside a button; the caller decides whether it is read.
  */
@@ -23,6 +25,7 @@ export function Vinyl({
   spin = false,
   face,
   turn,
+  pressing,
   className = '',
 }: {
   label: ReactNode;
@@ -37,12 +40,15 @@ export function Vinyl({
   face?: ReactNode;
   /** One turn's duration while spinning, such as '1800ms'; 12s by default. */
   turn?: string;
+  /** Press the record in this colour, any CSS colour. */
+  pressing?: string;
   className?: string;
 }) {
   const inView = useInView<HTMLSpanElement>();
   const style = {
     '--vinyl-size': size,
     ...(turn && { '--vinyl-turn': turn }),
+    ...(pressing && { '--vinyl-pressing': pressing }),
     ...(tier && { '--vinyl-tier': `var(--tier-${tier})` }),
     ...(progress !== undefined && {
       '--progress': Math.min(Math.max(progress, 0), 1),
@@ -55,6 +61,7 @@ export function Vinyl({
       data-tier={tier}
       data-band={band || progress !== undefined ? '' : undefined}
       data-spin={spin ? '' : undefined}
+      data-pressing={pressing ? '' : undefined}
       style={style}
     >
       <span className="kit-vinyl-disc">

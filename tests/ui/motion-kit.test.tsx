@@ -288,6 +288,28 @@ it('Vinyl turns its face, label and all, at its own speed', () => {
   ).toBe('');
 });
 
+it('Vinyl is pressed in a colour only when asked', () => {
+  const { container, rerender } = render(<Vinyl label={null} />);
+  const plain = container.firstElementChild as HTMLElement;
+  expect(plain).not.toHaveAttribute('data-pressing');
+  expect(plain.style.getPropertyValue('--vinyl-pressing')).toBe('');
+  rerender(<Vinyl label={null} pressing="var(--identity-2, #765b9e)" />);
+  const pressed = container.firstElementChild as HTMLElement;
+  expect(pressed).toHaveAttribute('data-pressing', '');
+  expect(pressed.style.getPropertyValue('--vinyl-pressing')).toBe(
+    'var(--identity-2, #765b9e)',
+  );
+});
+
+it('draws a pressing from its colour and the object tokens only', () => {
+  const css = readFileSync('src/components/motion/vinyl.css', 'utf8');
+  const rules = css.slice(css.indexOf('[data-pressing]'));
+  expect(rules).toContain('var(--vinyl-pressing)');
+  expect(rules).toContain('var(--mix-dark)');
+  expect(rules).toContain('var(--object-paper)');
+  expect(css).toMatch(/\[data-pressing\][^{]*\.kit-vinyl-label:empty/);
+});
+
 it('Vinyl holds room for a band without drawing one', () => {
   const { container } = render(<Vinyl label="L" band />);
   const root = container.firstElementChild as HTMLElement;

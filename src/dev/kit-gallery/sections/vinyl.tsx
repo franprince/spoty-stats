@@ -1,4 +1,5 @@
 import type { Tier } from '../../../components/motion/certification';
+import { identityColor } from '../../../components/motion/identityColor';
 import { TierPill } from '../../../components/motion/TierPill';
 import { Vinyl } from '../../../components/motion/Vinyl';
 import { NAMES } from '../fixtures';
@@ -49,6 +50,16 @@ export function Section() {
           progress={0.5}
           size="120px"
         />
+      </Tile>
+      <Tile title="Pressings">
+        {[NAMES.short, NAMES.long, NAMES.cjk, NAMES.longCjk].map((name) => (
+          <Vinyl
+            key={name}
+            label={null}
+            pressing={identityColor(name)}
+            size="96px"
+          />
+        ))}
       </Tile>
       <Tile title="Spinning">
         <Vinyl label={<Picture name={NAMES.cjk} />} spin size="160px" />

@@ -17,8 +17,8 @@ import type {
   HomeTimeline,
 } from '../../src/shared/home-timeline';
 
-vi.mock('../../src/components/home/RecordWall', () => ({
-  RecordWall: () => null,
+vi.mock('../../src/components/home/record-wall-loader', () => ({
+  useRecordWall: () => null,
 }));
 
 const leader = (key: string, events: number, share: number) => ({

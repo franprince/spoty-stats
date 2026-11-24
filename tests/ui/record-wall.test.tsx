@@ -316,6 +316,42 @@ it("names the year's leader and bands each run", async () => {
   );
 });
 
+it('places each month and band for the six-wide phone layout', async () => {
+  // One run, May to August, that carries on past June.
+  mountWall(
+    {},
+    timeline([
+      month('2025-05'),
+      month('2025-06'),
+      month('2025-07'),
+      month('2025-08'),
+    ]),
+  );
+  await findWall();
+  const place = (element: HTMLElement, names: string[]) =>
+    names.map((name) => element.style.getPropertyValue(name));
+  const SLOT = ['--wall-column', '--wall-column-6', '--wall-row-6'];
+  // July opens the second row of six, under January.
+  expect(place(slotOf(tile(/^July 2025:/)), SLOT)).toEqual(['7', '1', '3']);
+  expect(place(slotOf(tile(/^May 2025:/)), SLOT)).toEqual(['5', '5', '1']);
+  // The run is drawn in each half, each under its own row of months; the
+  // second half is marked as joining the first.
+  const BAND = [
+    '--wall-start',
+    '--wall-start-6',
+    '--wall-span',
+    '--wall-row-6',
+  ];
+  const [first, second] = [
+    ...wall().querySelectorAll<HTMLElement>('.home-wall-band'),
+  ];
+  expect(place(first, BAND)).toEqual(['5', '5', '2', '2']);
+  expect(first).not.toHaveAttribute('data-joins');
+  expect(place(second, BAND)).toEqual(['7', '1', '2', '4']);
+  expect(second).toHaveAttribute('data-joins');
+  expect(second).toHaveTextContent('ALPHA');
+});
+
 it('shades the picked period and names it', async () => {
   const { rerender } = mountWall({
     period: 'Last 6 months',

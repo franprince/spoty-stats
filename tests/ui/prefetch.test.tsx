@@ -3,10 +3,6 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 
-vi.mock('../../src/components/home/RecordWall', () => ({
-  RecordWall: () => null,
-}));
-
 // The destination chunks render nothing here, so any data request comes from App.
 vi.mock('../../src/components/home/Home', () => ({ Home: () => null }));
 vi.mock('../../src/components/Explore', () => ({ Explore: () => null }));

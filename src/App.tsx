@@ -381,6 +381,7 @@ export default function App() {
                   onOpenWeekly={() =>
                     navigate({ tab: 'favorites', section: 'weekly' })
                   }
+                  onAllHistory={() => update('range', 'all')}
                   onPlayStory={(storyMonth) =>
                     navigate({
                       tab: 'explore',

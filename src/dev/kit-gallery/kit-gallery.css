@@ -127,6 +127,14 @@
     align-items: center;
     gap: var(--space-12);
   }
+  /* Standing records rise above their sleeves; the row's top padding, set
+   inline, keeps the room for the tallest. */
+  .kit-gallery-standing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-12);
+  }
   .kit-gallery-note {
     flex: 1 1 100%;
     margin: 0;

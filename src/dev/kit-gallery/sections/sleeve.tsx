@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { identityColor } from '../../../components/motion/identityColor';
 import { Sleeve } from '../../../components/motion/Sleeve';
 import { NAMES } from '../fixtures';
 import { Picture } from '../Picture';
@@ -17,6 +18,15 @@ const CRATE = [
   { name: NAMES.longCjk },
   { name: 'Leo Ieiri', record: true },
   { name: 'Ran' },
+];
+
+// Standing records: each rises by its share of the record above the case, and
+// the row keeps the room above for the tallest.
+const STANDING = [
+  { name: NAMES.short, rise: 0.13 },
+  { name: NAMES.cjk, rise: 0.26 },
+  { name: NAMES.long, rise: 0.5 },
+  { name: 'Leo Ieiri', rise: 0.64 },
 ];
 
 // The record waits wholly in the case, as a Countdown's does until #1, then
@@ -71,6 +81,23 @@ export function Section() {
             size={`${CASE}px`}
           />
         ))}
+      </Tile>
+      <Tile title="Standing">
+        <div
+          className="kit-gallery-standing"
+          style={{ paddingTop: CASE * 0.64 * 0.92 }}
+        >
+          {STANDING.map(({ name, rise }) => (
+            <Sleeve
+              key={name}
+              art={<Picture name={name} />}
+              record="up"
+              rise={rise}
+              pressing={identityColor(name)}
+              size={`${CASE}px`}
+            />
+          ))}
+        </div>
       </Tile>
       <Tile title="Pull out">
         <PullOut />

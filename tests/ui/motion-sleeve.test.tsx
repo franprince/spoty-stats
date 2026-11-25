@@ -67,7 +67,7 @@ it('Sleeve flips in under the moment or on enter, staggered within MOMENT_MS', (
   );
   // 640ms flip after at most 800ms of stagger: 1440ms.
   expect(css).toContain(
-    "[data-moment='play'] .kit-sleeve, .kit-sleeve[data-enter] { animation: kit-sleeve-flip calc(2 * var(--motion-base)) var(--ease-spring) both; animation-delay: min(var(--i) * 70ms, 800ms); }",
+    "[data-moment='play'] .kit-sleeve:not([data-record='up']), .kit-sleeve[data-enter] { animation: kit-sleeve-flip calc(2 * var(--motion-base)) var(--ease-spring) both; animation-delay: min(var(--i) * 70ms, 800ms); }",
   );
   expect(css).toMatch(
     /\.kit-sleeve-record \{[^}]*transition: translate var\(--motion-base\) var\(--ease-out\);/,
@@ -144,8 +144,50 @@ it("Sleeve slides its record from 'in' to 'out' without moving anything else", (
   expect(sleeve.style.getPropertyValue('--sleeve-size')).toBe('120px');
   expect(sleeve.querySelector('.kit-vinyl')).toHaveAttribute('data-spin');
   // Only the record's translate differs between in, peek and out: the box
-  // is set once for any record.
+  // is set once for any record. A standing record (`up`) has its own box.
   const css = sleeveCss();
-  for (const m of css.matchAll(/\[data-record='\w+'\][^{]*\{([^}]*)\}/g))
+  for (const m of css.matchAll(/\[data-record='(?!up)\w+'\][^{]*\{([^}]*)\}/g))
     expect(m[1].trim()).toMatch(/^translate: [\d%]+ 0;$/);
+});
+
+it('Sleeve stands its record above the case by a share', () => {
+  const sleeve = (rise: number) => {
+    const { container } = render(
+      <Sleeve
+        art={<span>A</span>}
+        record="up"
+        rise={rise}
+        pressing="red"
+        size="100%"
+      />,
+    );
+    return container.firstElementChild as HTMLElement;
+  };
+  const half = sleeve(0.5);
+  expect(half).toHaveAttribute('data-record', 'up');
+  expect(half.style.getPropertyValue('--sleeve-rise')).toBe('0.5');
+  const record = half.querySelector('.kit-vinyl')!;
+  expect(record).toHaveAttribute('data-pressing', '');
+  expect(record).not.toHaveAttribute('data-spin');
+  expect(sleeve(1.7).style.getPropertyValue('--sleeve-rise')).toBe('1');
+  expect(sleeve(-1).style.getPropertyValue('--sleeve-rise')).toBe('0');
+  expect(sleeve(Number.NaN).style.getPropertyValue('--sleeve-rise')).toBe('0');
+  expect(sleeve(0.004).style.getPropertyValue('--sleeve-rise')).toBe('0.004');
+});
+
+it('keeps a standing sleeve square, and out of the page moment', () => {
+  const css = readFileSync('src/components/motion/sleeve.css', 'utf8');
+  const up = css.match(/\.kit-sleeve\[data-record='up'\]\s*\{[^}]*\}/)![0];
+  expect(up).toContain('width: var(--sleeve-size)');
+  expect(up).toContain('aspect-ratio: 1');
+  // The case keeps the whole width: no room is held beside it.
+  expect(css).toMatch(
+    /\[data-record='up'\]\s+\.kit-sleeve-art\s*\{[^}]*width:\s*100%/,
+  );
+  expect(css).toMatch(
+    /\[data-record='up'\]\s+\.kit-sleeve-record\s*\{[^}]*top:\s*calc\(var\(--sleeve-rise\) \* -92%\)/,
+  );
+  expect(css).toContain(
+    "[data-moment='play'] .kit-sleeve:not([data-record='up'])",
+  );
 });

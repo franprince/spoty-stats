@@ -47,6 +47,22 @@
       inset 0 0 0 4px var(--vinyl-tier),
       0 10px 30px -12px var(--vinyl-tier);
   }
+  /* A pressed record: grooves mixed from its colour, and an empty label is
+   paper with a spindle hole. The sheen, tier ring and band are untouched. */
+  .kit-vinyl[data-pressing] > .kit-vinyl-disc {
+    background: repeating-radial-gradient(
+      circle,
+      color-mix(in srgb, var(--vinyl-pressing) 88%, var(--mix-dark)) 0 2px,
+      color-mix(in srgb, var(--vinyl-pressing) 64%, var(--mix-dark)) 2px 4px
+    );
+  }
+  .kit-vinyl[data-pressing] .kit-vinyl-label:empty {
+    background: radial-gradient(
+      circle,
+      var(--object-vinyl) 0 9%,
+      var(--object-paper) 10%
+    );
+  }
   /* What turns: the label and anything drawn on the record. It sits above the
    sheen; a turning face is its own stacking context, so the z-index is here
    rather than on the label, where it would be trapped inside the face. */

@@ -799,7 +799,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     path: `src/components/home/${name}.css`,
     layer: 'sections',
     // `primary` is the legacy accent button; the weekly poster is the card
-    // Home places.
+    // Home places, and the shared loading state is sized where it stands.
     prefixes: [
       'home',
       'frame',
@@ -809,6 +809,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'week-',
       'weekly-poster',
       'primary',
+      'analytics-',
       'ui-',
     ],
   })),
@@ -926,6 +927,11 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     prefixes: ['month-card'],
   },
   {
+    path: 'src/components/home/record-wall.css',
+    layer: 'sections',
+    prefixes: ['home-wall'],
+  },
+  {
     path: 'src/components/details/details.css',
     layer: 'sections',
     // The dialog's own names, and the shared classes its rules sit beside.
@@ -1000,6 +1006,7 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/home/deck.css :: .home-deck-unknown :: font-size: clamp(28px, 3.4vw, 44px)',
   'src/components/home/deck.css :: .home-deck-share dd :: font-size: clamp(56px, 6vw, 88px)',
   'src/components/home/deck.css :: .home-clock-figure, .home-clock-gap :: font-size: clamp(30px, 3.4vw, 46px)',
+  'src/components/home/record-wall.css :: .home-wall-head h3 :: font-size: clamp(44px, 5.4cqi, 76px)',
   'src/components/explore.css :: .explore-journey-hero h3 :: font-size: clamp(24px, 3vw, 38px)',
   'src/components/explore/compare.css :: .duo-head h2 :: font-size: clamp(40px, 5.6vw, 72px)',
   'src/components/explore/compare.css :: .duo-readout > strong :: font-size: clamp(34px, 4vw, 52px)',

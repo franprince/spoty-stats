@@ -1,11 +1,14 @@
 import {
   lazy,
   Suspense,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -18,6 +21,7 @@ import {
 } from '../filters/selection-label';
 import { dayName } from '../moments/panel-query';
 import { identityColor } from '../motion/identityColor';
+import { useMotionPreference } from '../motion/motion-preference';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
 import { monthNote, wholeHours } from './deck-copy';
@@ -30,7 +34,9 @@ import { monthQuery } from './month-query';
 import { MonthScrubber } from './MonthScrubber';
 import { monthTag, restTag } from './month-wave';
 import { NowPlayingDeck } from './NowPlayingDeck';
+import { useRecordWall } from './record-wall-loader';
 import { useTimelineNames } from './timeline-names';
+import { wallQuery } from './wall-query';
 import './home.css';
 
 // The latest week's favorite: its own chunk, loaded as it nears the screen.
@@ -50,12 +56,55 @@ type Props = {
   onOpenData?: () => void;
   onOpenChapters?: () => void;
   onOpenWeekly?: () => void;
+  /** Sets the period to All history, for a month chosen on the record wall. */
+  onAllHistory?: () => void;
 };
 
+/**
+ * What the record wall keeps across a change of period: whether Home has
+ * answered once (the wall is drawn from then on), whether all its years are
+ * open, and a month chosen on it that opens once the period is All history.
+ */
+type WallHold = {
+  ready: boolean;
+  opened: boolean;
+  pending: { query: string; month: string } | null;
+};
+
+/**
+ * Brings the deck's heading into view and gives it focus, for a month chosen
+ * on the wall far below it. Under reduced motion (the system's or the app's)
+ * it jumps there.
+ */
+function reveal(heading: HTMLElement | null, reducedMotion: boolean) {
+  heading?.scrollIntoView?.({
+    block: 'start',
+    behavior: reducedMotion ? 'auto' : 'smooth',
+  });
+  heading?.focus({ preventScroll: true });
+}
+
 export function Home(props: Props) {
+  // The wall's state and code live above the keyed view, so a new period
+  // never reloads the wall, closes its years or drops the month waiting for
+  // the switch to All history.
+  const [wall, setWall] = useState<WallHold>({
+    ready: false,
+    opened: false,
+    pending: null,
+  });
+  const RecordWall = useRecordWall(wall.ready);
   // Keyed on the query: a new selection closes any open month and opens on
-  // its summary.
-  return <HomeView key={props.query} {...props} />;
+  // its summary, or on the month chosen on the wall that asked for it.
+  return (
+    <HomeView
+      key={props.query}
+      {...props}
+      wall={wall}
+      setWall={setWall}
+      RecordWall={RecordWall}
+    />
+  );
 }
 
 function HomeView({
@@ -65,16 +114,35 @@ function HomeView({
   onOpenData,
   onOpenChapters,
   onOpenWeekly,
-}: Props) {
+  onAllHistory,
+  wall,
+  setWall,
+  RecordWall,
+}: Props & {
+  wall: WallHold;
+  setWall: Dispatch<SetStateAction<WallHold>>;
+  RecordWall: ReturnType<typeof useRecordWall>;
+}) {
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
     queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
   });
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() =>
+    wall.pending?.query === query ? wall.pending.month : null,
+  );
+  // The wall's month waiting as this view opened: its own to reveal, or a
+  // leftover from a switch that never came.
+  const arrival = useRef(wall.pending);
   const top = useRef<HTMLDivElement>(null);
   const nameId = useId();
   const deckHeading = useRef<HTMLHeadingElement>(null);
+  const { reducedMotion } = useMotionPreference();
   const data = timeline.data;
+  // Home's first answer fetches the wall's code, for good.
+  const answered = !!data;
+  useEffect(() => {
+    if (answered) setWall((was) => (was.ready ? was : { ...was, ready: true }));
+  }, [answered, setWall]);
   // Life chapters and era names: their own chunk and requests, after the timeline.
   const { names, loader } = useTimelineNames(!!data);
   const listened = data?.months.filter((m) => m.events > 0) ?? [];
@@ -156,6 +224,32 @@ function HomeView({
     flushSync(() => setPicked(null));
     deckHeading.current?.focus();
   };
+  // The wall's whole history: its query differs from the deck's in the
+  // range only.
+  const allQuery = wallQuery(query);
+  const choose = (month: string, whole: boolean) => {
+    if (whole || isAllHistory(query)) {
+      flushSync(() => setPicked(month));
+      reveal(deckHeading.current, reducedMotion);
+      return;
+    }
+    if (!onAllHistory) return;
+    setWall((was) => ({ ...was, pending: { query: allQuery, month } }));
+    onAllHistory();
+  };
+  // The view the switch opens shows the chosen month once its deck is drawn;
+  // any other view drops the leftover.
+  useEffect(() => {
+    const pending = arrival.current;
+    if (!pending) return;
+    const mine = pending.query === query;
+    if (mine && !shown) return;
+    arrival.current = null;
+    if (mine) reveal(deckHeading.current, reducedMotion);
+    setWall((was) =>
+      was.pending === pending ? { ...was, pending: null } : was,
+    );
+  }, [query, shown, setWall, reducedMotion]);
   return (
     <div
       className="home"
@@ -259,6 +353,25 @@ function HomeView({
             />
           )}
         </section>
+      )}
+      {/* The record wall: the whole history whatever the period, below the
+          parts that follow it. Once Home has answered it is drawn in every
+          state of the view: a new period loading, a period with no
+          listening, and the deck. Over All history it shares the deck's
+          answer, and until that comes the deck's own loading state stands
+          alone. */}
+      {RecordWall && (
+        <RecordWall
+          query={allQuery}
+          shared={allQuery === query}
+          deck={data?.months ?? null}
+          period={shown && !isAllHistory(query) ? label : null}
+          selected={selected?.month ?? null}
+          names={names}
+          opened={wall.opened}
+          onOpen={() => setWall((was) => ({ ...was, opened: true }))}
+          onChoose={choose}
+        />
       )}
       {/* Life chapters load after the timeline: below the summary or month
           view, their arrival moves nothing above it. */}

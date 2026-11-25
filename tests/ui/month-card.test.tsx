@@ -19,6 +19,10 @@ import * as exporter from '../../src/components/weekly-favorites';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import { homeReply } from './fixtures/home-panels';
 
+vi.mock('../../src/components/home/record-wall-loader', () => ({
+  useRecordWall: () => null,
+}));
+
 const leader = (key: string, events: number, share: number) => ({
   key,
   name: key.toUpperCase(),

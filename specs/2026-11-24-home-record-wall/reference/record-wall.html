@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Record wall · reference mockup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Inter:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Token values copied from src/styles/tokens.css for this mockup only. */
+      :root {
+        --mix-dark: #000;
+        --mix-light: #fff;
+        --object-vinyl: #121014;
+        --object-paper: #f1ece2;
+        --object-shadow: rgb(0 0 0 / 55%);
+        --object-metal: #c9c3ba;
+        --bg: #f5f3ee;
+        --surface: #fbfaf6;
+        --surface-soft: #ebe7de;
+        --text: #17151a;
+        --muted: #5d5962;
+        --line: #d3cec3;
+        --line-strong: #868284;
+        --identity-2: #6b4fc4;
+        --identity-3: #c2401f;
+        --identity-6: #b03478;
+        --identity-7: #1b7a54;
+        --wash: 12%;
+        --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+        --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+        --gap: 8px;
+      }
+      :root[data-theme='dark'] {
+        --bg: #0c0b0d;
+        --surface: #1b181d;
+        --surface-soft: #252128;
+        --text: #f5f3ee;
+        --muted: #a8a4ab;
+        --line: #36323a;
+        --line-strong: #706c74;
+        --identity-2: #b79bff;
+        --identity-3: #ff6a4d;
+        --identity-6: #ff8fc2;
+        --identity-7: #5fd6a2;
+        --wash: 26%;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          400 14px/1.5 'Inter',
+          system-ui,
+          sans-serif;
+      }
+      .page {
+        max-width: 1368px;
+        margin: 0 auto;
+        padding: 24px 24px 96px;
+        container: home / inline-size;
+      }
+      .mock-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 20px;
+        margin-bottom: 24px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .mock-bar > :first-child {
+        margin-right: auto;
+      }
+      .mock-bar select,
+      .mock-bar button {
+        min-height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--line-strong);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+      }
+      .stub {
+        margin-bottom: 64px;
+        padding: 22px 32px;
+        border-radius: 22px;
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .wall {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .wall-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 8px 32px;
+        margin-bottom: 12px;
+      }
+      .wall-head h2 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(32px, 4vw, 52px);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 0.98;
+      }
+      .wall-head p {
+        max-width: 480px;
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+
+      /* One tile per year, lit from its corner in the colour of the artist who
+         led most of it. */
+      .year {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        display: grid;
+        grid-template-columns: clamp(120px, 13cqi, 168px) minmax(0, 1fr);
+        gap: 24px;
+        align-items: end;
+        padding: 28px 24px 24px;
+        border-radius: 22px;
+        background: var(--surface);
+      }
+      .year::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: radial-gradient(
+          46% 130% at 0% 100%,
+          color-mix(in srgb, var(--yc) var(--wash), transparent),
+          transparent 72%
+        );
+      }
+      .year-head h3 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(44px, 5.4cqi, 76px);
+        font-weight: 800;
+        letter-spacing: -0.045em;
+        line-height: 0.88;
+        font-variation-settings: 'opsz' 96;
+      }
+      .year-head p {
+        margin: 14px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .year-head b {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .months {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        column-gap: var(--gap);
+        align-items: end;
+      }
+      .slot {
+        position: relative;
+        grid-column: var(--m);
+        grid-row: 1;
+        min-width: 0;
+        container-type: inline-size;
+      }
+      /* The period on the deck: a lane behind its months. */
+      .slot.in {
+        background: var(--surface-soft);
+        box-shadow: 0 0 0 calc(var(--gap) / 2) var(--surface-soft);
+      }
+      .slot.in-first {
+        border-radius: 12px 0 0 12px;
+      }
+      .slot.in-last {
+        border-radius: 0 12px 12px 0;
+      }
+      .tile {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        margin: 0;
+        /* Room for the year's tallest record, so every sleeve stands on one line. */
+        padding: calc(var(--max) * 92cqi) 0 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .tile:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 4px;
+        border-radius: 10px;
+      }
+      .sleeve {
+        position: relative;
+        display: block;
+        aspect-ratio: 1;
+        isolation: isolate;
+        transition: translate 160ms ease;
+      }
+      .tile:hover .sleeve {
+        translate: 0 -4px;
+      }
+      /* The record, pressed in the artist's colour. It stands above the sleeve
+         by the artist's share of the month: 50% shows half the record. */
+      .disc {
+        --groove-a: color-mix(in srgb, var(--c) 88%, var(--mix-dark));
+        --groove-b: color-mix(in srgb, var(--c) 64%, var(--mix-dark));
+        position: absolute;
+        top: calc(var(--share) * -92%);
+        left: 4%;
+        width: 92%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background:
+          radial-gradient(
+            circle,
+            var(--object-vinyl) 0 2.4%,
+            var(--object-paper) 2.9% 16.5%,
+            color-mix(in srgb, var(--c) 42%, var(--mix-dark)) 17% 19%,
+            transparent 19.5%
+          ),
+          repeating-radial-gradient(
+            circle,
+            var(--groove-a) 0 1.5px,
+            var(--groove-b) 1.5px 3px
+          );
+        box-shadow: 0 8px 18px -10px var(--object-shadow);
+      }
+      .disc::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: conic-gradient(
+          from 20deg,
+          transparent 0 14%,
+          rgb(255 255 255 / 30%) 21%,
+          transparent 28% 64%,
+          rgb(255 255 255 / 16%) 71%,
+          transparent 78%
+        );
+      }
+      .art {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        overflow: hidden;
+        border-radius: 10px;
+        box-shadow:
+          0 18px 36px -14px var(--object-shadow),
+          0 2px 6px -2px var(--object-shadow);
+        /* Stand-ins for saved portraits and covers. Pictures bring their own
+           colours, so these are plain values, not tokens. */
+        background:
+          radial-gradient(circle at 66% 52%, #26232b 0 7%, transparent 7.6%),
+          radial-gradient(
+            ellipse 9% 22% at 66% 78%,
+            #26232b 0 99%,
+            transparent 100%
+          ),
+          linear-gradient(180deg, #ebe8e2 0 62%, #cfcac2 62.4%);
+      }
+      .k-B .art {
+        background:
+          radial-gradient(circle at 44% 40%, #d8b48c 0 15%, transparent 30%),
+          radial-gradient(
+            ellipse 60% 44% at 46% 108%,
+            #3a2a24 0 99%,
+            transparent 100%
+          ),
+          linear-gradient(200deg, #57483f, #15100e);
+      }
+      .k-C .art {
+        background:
+          radial-gradient(ellipse 7% 20% at 24% 62%, #17151a 0 99%, transparent 100%),
+          radial-gradient(ellipse 7% 23% at 42% 58%, #17151a 0 99%, transparent 100%),
+          radial-gradient(ellipse 7% 21% at 60% 60%, #2a2730 0 99%, transparent 100%),
+          radial-gradient(ellipse 7% 17% at 77% 72%, #17151a 0 99%, transparent 100%),
+          #f6f4f0;
+      }
+      .k-D .art {
+        background:
+          linear-gradient(#f3ede6, #f3ede6) 50% 50% / 76% 9% no-repeat,
+          #b82a26;
+      }
+      .art::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          125deg,
+          color-mix(in srgb, var(--object-metal) 18%, transparent),
+          transparent 38% 70%,
+          color-mix(in srgb, var(--object-shadow) 32%, transparent)
+        );
+      }
+      .cap {
+        display: flex;
+        flex-direction: column;
+        margin-top: 10px;
+      }
+      .mo {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.3;
+      }
+      .sh {
+        font-family: var(--font-display);
+        font-size: 19px;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+      }
+      /* The month on the deck. */
+      .tile[aria-pressed='true'] .art {
+        outline: 2px solid var(--text);
+        outline-offset: 3px;
+      }
+      .tile[aria-pressed='true'] .mo {
+        color: var(--text);
+        font-weight: 600;
+      }
+      /* Partial month, few listens, no listens. */
+      .partial .art {
+        outline: 2px dashed var(--line-strong);
+        outline-offset: 3px;
+      }
+      .few .sleeve {
+        opacity: 0.42;
+      }
+      .none .art {
+        border: 1px solid var(--line);
+        background: repeating-linear-gradient(
+          135deg,
+          transparent 0 7px,
+          var(--line) 7px 8px
+        );
+        box-shadow: none;
+      }
+      .none .art::after,
+      .none .disc {
+        display: none;
+      }
+      .none .tile {
+        cursor: default;
+      }
+      .none .sh {
+        color: var(--muted);
+      }
+
+      /* A band under the months one artist kept the lead. */
+      .reigns {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        column-gap: var(--gap);
+        margin-top: 14px;
+      }
+      .reign {
+        grid-column: var(--s) / span var(--n);
+        grid-row: 1;
+        min-width: 0;
+        overflow: hidden;
+        padding-top: 6px;
+        border-top: 3px solid var(--c);
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.3;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      /* A run that carries on past June joins its first half. */
+      .reign.cont {
+        margin-left: calc(var(--gap) * -1);
+        color: transparent;
+      }
+
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        margin: 8px 0 0;
+        padding: 0;
+        list-style: none;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .sw {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+      }
+      .sw-partial {
+        border: 2px dashed var(--line-strong);
+      }
+      .sw-few {
+        background: var(--muted);
+        opacity: 0.42;
+      }
+      .sw-none {
+        border: 1px solid var(--line);
+        background: repeating-linear-gradient(
+          135deg,
+          transparent 0 4px,
+          var(--line) 4px 5px
+        );
+      }
+      .sw-in {
+        background: var(--surface-soft);
+        border: 1px solid var(--line);
+      }
+
+      @container home (max-width: 800px) {
+        .year {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 20px;
+          padding: 20px 16px;
+        }
+        .year-head {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: baseline;
+          gap: 4px 16px;
+        }
+        .year-head p {
+          margin: 0;
+        }
+      }
+      /* Phones: each year is two rows of six, so nothing scrolls sideways. */
+      @container home (max-width: 640px) {
+        .months,
+        .reigns {
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
+        .slot {
+          grid-column: var(--m6);
+          grid-row: var(--r6);
+        }
+        .months {
+          row-gap: 44px;
+        }
+        .reigns {
+          display: contents;
+        }
+        .reign.cont {
+          margin-left: 0;
+          color: var(--muted);
+        }
+        .body {
+          display: grid;
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          column-gap: var(--gap);
+        }
+        .body > .months {
+          display: contents;
+        }
+        .slot {
+          grid-row: var(--r6);
+        }
+        .reign {
+          grid-column: var(--s6) / span var(--n);
+          grid-row: var(--rr6);
+          margin-top: 10px;
+          margin-bottom: 20px;
+        }
+        .sh {
+          font-size: 16px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sleeve {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="mock-bar">
+        <span
+          >Reference mockup for the record wall. Artist names and pictures are
+          invented stand-ins.</span
+        >
+        <label
+          >Period on the deck
+          <select id="period">
+            <option value="all">All history</option>
+            <option value="6m" selected>Last 6 months</option>
+            <option value="2025">2025</option>
+          </select></label
+        >
+        <button id="theme" type="button">Light theme</button>
+      </div>
+      <div class="stub">
+        Above this point Home is unchanged: the Now playing deck with its
+        waveform, then the selection's or the month's detail.
+      </div>
+
+      <section class="wall" aria-labelledby="wall-h">
+        <div class="wall-head">
+          <h2 id="wall-h">Every month since 2023</h2>
+          <p>
+            The artist who led each month. The record stands out of its sleeve
+            by their share of that month's listens, so a taller record is a
+            bigger lead. This wall always shows your whole history.
+          </p>
+        </div>
+        <div id="years"></div>
+        <ul class="legend" aria-label="Wall key">
+          <li><span class="sw sw-in"></span>Shaded: the period on the deck</li>
+          <li><span class="sw sw-partial"></span>Dashed: partial month</li>
+          <li><span class="sw sw-few"></span>Faded: few listens, shares can swing</li>
+          <li><span class="sw sw-none"></span>Hatched: no listening recorded</li>
+        </ul>
+      </section>
+    </div>
+    <script>
+      const ARTISTS = {
+        A: { name: 'Clara Luz', id: 2 },
+        B: { name: 'Mora Vidal', id: 6 },
+        C: { name: 'Los Cuatro Vientos', id: 7 },
+        D: { name: 'Hierro Viejo', id: 3 },
+      };
+      // '..' before the archive starts, '--' no listening, p partial, f few listens.
+      const YEARS = {
+        2026: 'B20 A21 A26 A22 A15 A14 A42 A50 A27 A26 B49p',
+        2025: 'A13 A13 A18 C19 A64 A31 A44 A21 A18 A35 B27 A19',
+        2024: 'A13 A16 -- A28 D20 D14 A12 A16 A20f A13 A25 A12',
+        2023: '.. .. A37p A46 A41 A15 A43 A21 A22 A28 A14 A20',
+      };
+      const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+      const PERIODS = {
+        all: () => false,
+        '6m': (y, m) => y === '2026' && m >= 6,
+        2025: (y) => y === '2025',
+      };
+      let selected = '2026-8';
+      const color = (k) => `var(--identity-${ARTISTS[k].id})`;
+      const parse = (y) =>
+        YEARS[y].split(' ').map((t, i) => ({
+          m: i + 1,
+          before: t === '..',
+          none: t === '--',
+          k: /[A-D]/.test(t[0]) ? t[0] : null,
+          share: parseInt(t.slice(1), 10) / 100 || 0,
+          partial: t.endsWith('p'),
+          few: t.endsWith('f'),
+        }));
+      // Runs of consecutive months one artist led, split at June so a phone's
+      // two rows each get their own band.
+      function runs(months) {
+        const out = [];
+        for (const o of months) {
+          const last = out.at(-1);
+          const half = o.m > 6 ? 2 : 1;
+          if (o.k && last && last.k === o.k && last.s + last.n === o.m && last.half === half)
+            last.n++;
+          else if (o.k)
+            out.push({
+              k: o.k,
+              s: o.m,
+              n: 1,
+              half,
+              cont: !!last && last.k === o.k && last.s + last.n === o.m,
+            });
+        }
+        return out;
+      }
+      function draw() {
+        const inPeriod = PERIODS[document.getElementById('period').value];
+        document.getElementById('years').innerHTML = Object.keys(YEARS)
+          .sort()
+          .reverse()
+          .map((y) => {
+            const months = parse(y);
+            const led = {};
+            months.forEach((o) => o.k && (led[o.k] = (led[o.k] || 0) + 1));
+            const top = Object.keys(led).sort((a, b) => led[b] - led[a])[0];
+            const counted = months.filter((o) => o.k).length;
+            const max = Math.max(...months.map((o) => o.share));
+            const tiles = months
+              .filter((o) => !o.before)
+              .map((o) => {
+                const inside = inPeriod(y, o.m);
+                const cls = ['slot', o.k ? 'k-' + o.k : 'none', o.partial && 'partial', o.few && 'few', inside && 'in', inside && !inPeriod(y, o.m - 1) && 'in-first', inside && (!inPeriod(y, o.m + 1) || !months[o.m] || months[o.m].before) && 'in-last']
+                  .filter(Boolean)
+                  .join(' ');
+                const vars = `--m:${o.m};--m6:${((o.m - 1) % 6) + 1};--r6:${o.m > 6 ? 3 : 1};--max:${max};--share:${o.share};${o.k ? `--c:${color(o.k)}` : ''}`;
+                const label = o.k
+                  ? `${MONTHS[o.m - 1]} ${y}: ${ARTISTS[o.k].name} led with ${Math.round(o.share * 100)}%`
+                  : `${MONTHS[o.m - 1]} ${y}: no listening recorded`;
+                return `<div class="${cls}" style="${vars}"><button type="button" class="tile" data-key="${y}-${o.m}" aria-label="${label}" aria-pressed="${selected === y + '-' + o.m}" ${o.k ? '' : 'disabled'}><span class="sleeve"><span class="disc"></span><span class="art"></span></span><span class="cap" aria-hidden="true"><span class="mo">${MONTHS[o.m - 1]}</span><span class="sh">${o.k ? Math.round(o.share * 100) + '%' : '–'}</span></span></button></div>`;
+              })
+              .join('');
+            const bands = runs(months)
+              .map(
+                (r) =>
+                  `<span class="reign${r.cont ? ' cont' : ''}" style="--s:${r.s};--s6:${((r.s - 1) % 6) + 1};--rr6:${r.half === 2 ? 4 : 2};--n:${r.n};--c:${color(r.k)}" title="${ARTISTS[r.k].name}">${ARTISTS[r.k].name}</span>`,
+              )
+              .join('');
+            return `<article class="year" style="--yc:${color(top)};margin-bottom:20px"><div class="year-head"><h3>${y}</h3><p><b>${ARTISTS[top].name}</b><br />led ${led[top]} of ${counted} months</p></div><div class="body"><div class="months">${tiles}</div><div class="reigns" aria-hidden="true">${bands}</div></div></article>`;
+          })
+          .join('');
+      }
+      document.getElementById('years').addEventListener('click', (e) => {
+        const tile = e.target.closest('.tile');
+        if (!tile || tile.disabled) return;
+        selected = tile.dataset.key;
+        draw();
+      });
+      document.getElementById('period').addEventListener('change', draw);
+      document.getElementById('theme').addEventListener('click', (e) => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme === 'dark';
+        root.dataset.theme = dark ? 'light' : 'dark';
+        e.target.textContent = dark ? 'Dark theme' : 'Light theme';
+      });
+      // ?theme=light and ?period=all|6m|2025 open the mockup in that state.
+      const query = new URLSearchParams(location.search);
+      if (query.get('theme') === 'light') document.getElementById('theme').click();
+      if (query.get('period') in PERIODS)
+        document.getElementById('period').value = query.get('period');
+      draw();
+    </script>
+  </body>
+</html>

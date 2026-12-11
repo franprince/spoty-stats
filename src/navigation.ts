@@ -35,17 +35,55 @@ export interface Location {
   rankingKind: RankingKind;
   month: string;
 }
-type Section = { id: string; label: string; hint: string; icon: LucideIcon };
+type ViewPolicy = {
+  filters: boolean;
+  report: 'none' | 'dashboard' | 'insights';
+  allowEmpty: boolean;
+  layout: 'dashboard' | 'table' | 'story';
+  prefetch?: 'timeline' | 'stories';
+};
+const independent: ViewPolicy = {
+  filters: true,
+  report: 'none',
+  allowEmpty: true,
+  layout: 'dashboard',
+};
+const dashboard: ViewPolicy = {
+  ...independent,
+  report: 'dashboard',
+  allowEmpty: false,
+};
+const views = {
+  independent,
+  dashboard,
+  settings: { ...independent, filters: false },
+  timeline: { ...independent, prefetch: 'timeline' },
+  stories: { ...independent, prefetch: 'stories', layout: 'story' },
+  topLists: { ...dashboard, layout: 'table' },
+  insights: { ...dashboard, report: 'insights' },
+  // Spoken content ignores the dashboard's music filter.
+  spoken: { ...dashboard, allowEmpty: true },
+  coverage: { ...dashboard, allowEmpty: true, layout: 'table' },
+} satisfies Record<string, ViewPolicy>;
+type Section = {
+  view: ViewPolicy;
+  id: string;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+};
 
 export const navigation: {
   id: Destination;
   label: string;
   icon: LucideIcon;
   description: string;
+  view: ViewPolicy;
   sections: Section[];
 }[] = [
   {
     id: 'home',
+    view: views.timeline,
     label: 'Home',
     icon: House,
     description: 'How your artists change from month to month.',
@@ -53,18 +91,21 @@ export const navigation: {
   },
   {
     id: 'moments',
+    view: views.independent,
     label: 'Moments',
     icon: CalendarClock,
     description: 'Dates and round numbers from your listening.',
     sections: [
       {
         id: 'on-this-day',
+        view: views.independent,
         label: 'On this day',
         hint: 'Earlier years, same date',
         icon: CalendarHeart,
       },
       {
         id: 'milestones',
+        view: views.independent,
         label: 'Milestones',
         hint: 'Round numbers reached',
         icon: Medal,
@@ -73,30 +114,35 @@ export const navigation: {
   },
   {
     id: 'favorites',
+    view: views.dashboard,
     label: 'Favorites',
     icon: Trophy,
     description: 'Your most played artists, songs and albums.',
     sections: [
       {
         id: 'top',
+        view: views.topLists,
         label: 'Top lists',
         hint: 'Search every ranking',
         icon: Library,
       },
       {
         id: 'on-repeat',
+        view: views.dashboard,
         label: 'On repeat',
         hint: 'Cards and videos',
         icon: PanelsTopLeft,
       },
       {
         id: 'weekly',
+        view: views.dashboard,
         label: 'Weekly favorites',
         hint: 'One card per week',
         icon: ListMusic,
       },
       {
         id: 'spoken',
+        view: views.spoken,
         label: 'Podcasts & audiobooks',
         hint: 'Ranked by time',
         icon: Podcast,
@@ -105,54 +151,63 @@ export const navigation: {
   },
   {
     id: 'explore',
+    view: views.dashboard,
     label: 'Explore',
     icon: Compass,
     description: 'Deeper questions about your listening history.',
     sections: [
       {
         id: 'compare',
+        view: views.dashboard,
         label: 'Compare eras',
         hint: 'See what changed',
         icon: Layers3,
       },
       {
         id: 'habits',
+        view: views.insights,
         label: 'Habits',
         hint: 'Rhythms and patterns',
         icon: Sparkles,
       },
       {
         id: 'chapters',
+        view: views.dashboard,
         label: 'Life chapters',
         hint: 'Name your moments',
         icon: StickyNote,
       },
       {
         id: 'rediscovery',
+        view: views.dashboard,
         label: 'Rediscovery',
         hint: 'Return to old favorites',
         icon: RotateCcw,
       },
       {
         id: 'journeys',
+        view: views.dashboard,
         label: 'Discovery journeys',
         hint: 'Follow an artist',
         icon: Route,
       },
       {
         id: 'context',
+        view: views.dashboard,
         label: 'Listening context',
         hint: 'Read the details',
         icon: Compass,
       },
       {
         id: 'sessions',
+        view: views.dashboard,
         label: 'Sessions',
         hint: 'Sittings and album runs',
         icon: Headphones,
       },
       {
         id: 'stories',
+        view: views.stories,
         label: 'Stories',
         hint: 'Watch it unfold',
         icon: Clapperboard,
@@ -161,42 +216,49 @@ export const navigation: {
   },
   {
     id: 'data',
+    view: views.settings,
     label: 'Your data',
     icon: Database,
     description: 'Your recorded history and the tools that manage it.',
     sections: [
       {
         id: 'activity',
+        view: views.independent,
         label: 'Activity',
         hint: 'Every recorded event',
         icon: History,
       },
       {
         id: 'import',
+        view: views.settings,
         label: 'Import & backup',
         hint: 'Bring in and export',
         icon: FolderInput,
       },
       {
         id: 'library',
+        view: views.settings,
         label: 'Library',
         hint: 'Exclusions and grouping',
         icon: Disc3,
       },
       {
         id: 'connections',
+        view: views.settings,
         label: 'Connections & artwork',
         hint: 'Spotify and metadata',
         icon: Plug,
       },
       {
         id: 'access',
+        view: views.settings,
         label: 'Access & security',
         hint: 'Passkeys and password',
         icon: KeyRound,
       },
       {
         id: 'coverage',
+        view: views.coverage,
         label: 'Coverage calendar',
         hint: 'Recorded days',
         icon: CalendarDays,
@@ -205,13 +267,10 @@ export const navigation: {
   },
 ];
 
-export const defaultSection: Record<Destination, string> = {
-  home: '',
-  moments: 'on-this-day',
-  favorites: 'top',
-  explore: 'compare',
-  data: 'activity',
-};
+/** The first registered section is the destination's landing page. */
+export const defaultSection = Object.fromEntries(
+  navigation.map((item) => [item.id, item.sections[0]?.id ?? '']),
+) as Record<Destination, string>;
 const legacy: Record<string, [Destination, string]> = {
   overview: ['home', ''],
   rankings: ['favorites', 'top'],

@@ -112,15 +112,11 @@ export default function App() {
   const customValid =
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const needsReport =
-    tab === 'favorites' ||
-    (tab === 'explore' && section !== 'stories') ||
-    // Activity pages its own history and never waits for the dashboard.
-    (tab === 'data' && section === 'coverage');
-  const showFilters =
-    tab !== 'data' || section === 'activity' || section === 'coverage';
+  const view = currentSection?.view ?? current.view;
+  const needsReport = view.report !== 'none';
+  const showFilters = view.filters;
   const reportQuery =
-    tab === 'explore' && section === 'habits' ? query : query + '&insights=0';
+    view.report === 'insights' ? query : query + '&insights=0';
   const report = useQuery({
     queryKey: ['report', reportQuery],
     queryFn: ({ signal }) =>
@@ -139,17 +135,17 @@ export default function App() {
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
-    if (tab === 'home')
+    if (view.prefetch === 'timeline')
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
         queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
       });
-    if (tab === 'explore' && section === 'stories')
+    if (view.prefetch === 'stories')
       void client.prefetchQuery({
         queryKey: ['listening-stories', query],
         queryFn: () => api<ListeningStories>('/api/listening-stories?' + query),
       });
-  }, [authenticated, client, customValid, query, section, tab]);
+  }, [authenticated, client, customValid, query, view]);
   const recoveringReport =
     report.isFetching &&
     report.failureReason instanceof ApiError &&
@@ -217,11 +213,7 @@ export default function App() {
   const c = needsReport ? report.data?.coverage : undefined;
   const reportReady = needsReport && customValid ? report.data : undefined;
   const emptySelection =
-    !!reportReady &&
-    tab !== 'data' &&
-    // Podcasts & audiobooks ignores the Content filter this report follows.
-    !(tab === 'favorites' && section === 'spoken') &&
-    reportReady.summary.events === 0;
+    !!reportReady && !view.allowEmpty && reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   return (
     <div className="app-shell">
@@ -344,11 +336,7 @@ export default function App() {
                   : undefined
               }
               enabled={customValid}
-              layout={
-                tab === 'data' || (tab === 'favorites' && section === 'top')
-                  ? 'table'
-                  : 'dashboard'
-              }
+              layout={view.layout}
             />
           )}
           {emptySelection ? (
@@ -365,11 +353,7 @@ export default function App() {
                 fallback={
                   <AnalyticsSkeleton
                     label={`Loading ${current.label.toLowerCase()}…`}
-                    layout={
-                      tab === 'explore' && section === 'stories'
-                        ? 'story'
-                        : 'dashboard'
-                    }
+                    layout={view.layout}
                   />
                 }
               >

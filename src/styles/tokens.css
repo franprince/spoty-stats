@@ -5,6 +5,20 @@
    See specs/2026-11-20-unified-theme-navigation/spec.md. */
 @layer tokens {
   :root {
+    --orbit-coral: #ff7a46;
+    --orbit-ink: #121014;
+    --orbit-cream: #fff8ef;
+    --orbit-secondary: #e1d9d8;
+    --orbit-rule: #ffffff45;
+    --orbit-shadow: #10091766;
+    --mat-ink: #222026;
+    --mat-ivory: #f3ead8;
+    --mat-apricot: #ff895c;
+    --mat-lilac: #bda0e1;
+    --mat-sea-glass: #9bc2c3;
+    --fs-poster: clamp(2.25rem, 6.7vw, 6.3rem);
+    --fs-hero: clamp(2.3rem, 7.2cqi, 6rem);
+    --orbit-gutter: clamp(var(--space-16), 3.2vw, var(--space-56));
     /* Pure black and white, for mixing into another colour only. */
     --mix-dark: #000;
     --mix-light: #fff;
@@ -47,7 +61,7 @@
     --muted: #5d5962;
     --line: #d3cec3;
     --hover: #e2ddd2;
-    --accent: #b3371c;
+    --accent: #b4370d;
     --accent-soft: #f3ddd4;
     --on-accent: #fffdf9;
     --purple: #6b4fc4;
@@ -117,7 +131,7 @@
     --fs-h2: 1.5rem;
     --fs-title: 1.875rem;
     --fs-headline: 2.25rem;
-    --fs-page: clamp(2.25rem, 5.4vw, 4.5rem);
+    --fs-page: clamp(2rem, 4vw, 3.25rem);
     /* A panel's heading: --fs-h2 on narrow windows, --fs-title on wide ones. */
     --fs-panel: clamp(var(--fs-h2), 2.3vw, var(--fs-title));
     /* A tool's headline in its panel: the same floor, up to --fs-headline. */
@@ -174,14 +188,14 @@
     --tier-ink: #0c0b0d;
     /* Gallery, dark: the default. Near-black ground, raised surfaces, thin lines. */
     --bg: #0c0b0d;
-    --surface: #1b181d;
+    --surface: #1b1a1e;
     --surface-soft: #252128;
     --text: #f5f3ee;
-    --muted: #a8a4ab;
-    --line: #36323a;
+    --muted: #b5b0ba;
+    --line: #343239;
     --hover: #2f2a33;
-    --accent: #ff6a4d;
-    --accent-soft: #3a1f18;
+    --accent: #ff8457;
+    --accent-soft: #38221b;
     --on-accent: #1a0d0a;
     --purple: #b79bff;
     --purple-soft: #2c2540;

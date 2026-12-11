@@ -15,6 +15,8 @@ export function Frame({
   image,
   name,
   identity,
+  alt,
+  initialsOnly,
   className = '',
   width = '120px',
   eager,
@@ -24,6 +26,8 @@ export function Frame({
   image?: string | null;
   name: string;
   identity?: string;
+  alt?: string;
+  initialsOnly?: boolean;
   className?: string;
   /** The slot's rendered width, for browsers that cannot measure it. */
   width?: string;
@@ -56,7 +60,10 @@ export function Frame({
           key={art.bare ? 'saved' : 'sizes'}
           src={source}
           {...responsive}
-          alt={`${name} · ${media?.artwork_kind === 'artist' ? 'artist portrait' : 'cover artwork'}`}
+          alt={
+            alt ??
+            `${name} · ${media?.artwork_kind === 'artist' ? 'artist portrait' : 'cover artwork'}`
+          }
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           fetchPriority={eager ? 'high' : undefined}
@@ -67,7 +74,11 @@ export function Frame({
         <span
           className="frame-empty"
           role="img"
-          aria-label={`No saved artwork for ${name}`}
+          aria-label={
+            initialsOnly
+              ? `Initials for ${name}`
+              : `No saved artwork for ${name}`
+          }
         >
           <span aria-hidden="true">{name.slice(0, 2).toUpperCase()}</span>
         </span>

@@ -4,7 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
 import { Artwork } from '../Artwork';
-import { Frame } from '../home/Frame';
+import { ArtistThumbnail } from '../artwork/ArtistArt';
+import { Button } from '../ui';
+import { ArrowLeftRight } from 'lucide-react';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
@@ -61,6 +63,8 @@ export function CompareEras({
 }) {
   const archiveYear = yearOf(report.coverage.last);
   const last = date(report.coverage.last);
+  const [swapped, setSwapped] = useState(false);
+  const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
   const [periods, setPeriods] = useState<ComparePeriods>(
     () =>
@@ -130,19 +134,24 @@ export function CompareEras({
         }
       >
         <div className="duo-head">
-          <h2 id="duo-title">Two eras, side by side.</h2>
+          <h2 id="duo-title" className="sr-only">
+            Two eras, side by side.
+          </h2>
+          <p>
+            Choose two date ranges. Each groove shows a top artist’s share of
+            that era’s plays. Measured hours include only recorded listening
+            time.
+          </p>
           <div className="duo-lede">
-            <p>
-              Choose inclusive local dates to see which artists stayed with you
-              and which ones defined a new chapter. Each era plays its own
-              record: a groove per top artist, as long as their share of the
-              era. Measured hours include only source supplied listening time.
-            </p>
+            <Button aria-pressed={swapped} onClick={() => setSwapped(!swapped)}>
+              <ArrowLeftRight aria-hidden size={16} />
+              Swap sides
+            </Button>
             {comparison.data && <MomentReplay moment={moment} />}
           </div>
         </div>
         <div className="duo-decks">
-          {(['earlier', 'later'] as const).map((which) => {
+          {order.map((which) => {
             const era = comparison.data?.[which];
             const top = tops[which];
             // Named on top only when the era's own number one is listed.
@@ -158,10 +167,11 @@ export function CompareEras({
                     className="duo-tt"
                     label={
                       lead ? (
-                        <Frame
+                        <ArtistThumbnail
+                          alt=""
                           image={pictureOf(lead)}
                           name={lead.name}
-                          identity={lead.key}
+                          artistKey={lead.key}
                           width="120px"
                         />
                       ) : top.length ? (
@@ -300,7 +310,11 @@ export function CompareEras({
                     key={item.key}
                     style={{ '--c': identityColor(item.key) } as CSSProperties}
                   >
-                    <Artwork item={item.catalog} name={item.name} artist />
+                    <Artwork
+                      item={item.catalog}
+                      name={item.name}
+                      artistKey={item.key}
+                    />
                     <div className="explore-leader-content">
                       <button
                         className="name-button"

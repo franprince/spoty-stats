@@ -1,0 +1,125 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
+export const mats = ['Ink', 'Ivory', 'Apricot', 'Lilac', 'Sea glass'] as const;
+export const styles = ['Sleeve', 'Gallery', 'Bare'] as const;
+export type Finish = {
+  style: (typeof styles)[number];
+  mat: (typeof mats)[number];
+  size: number;
+  pad: number;
+};
+export type ArtistFrame = Finish & {
+  source: 'Catalog' | 'Initials' | 'Photo';
+  photo?: Blob;
+  fill: boolean;
+  zoom: number;
+  x: number;
+  y: number;
+};
+export const center = { fill: false, zoom: 100, x: 50, y: 50 };
+export const original: Finish = {
+  style: 'Sleeve',
+  mat: 'Ivory',
+  size: 28,
+  pad: 7,
+};
+const base = (finish: Finish): ArtistFrame => ({
+  ...finish,
+  source: 'Catalog',
+  ...center,
+});
+
+// Keep local files out of the catalog and exports. One IndexedDB transaction
+// commits the photo, its framing and (optionally) the default finish together.
+let connection: Promise<IDBDatabase> | undefined;
+function connect() {
+  if (!connection) {
+    connection = new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('music-stats-frames', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('frames');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          connection = undefined;
+        };
+        db.onclose = () => {
+          connection = undefined;
+        };
+        resolve(db);
+      };
+    });
+    connection.catch(() => {
+      connection = undefined;
+    });
+  }
+  return connection;
+}
+async function read<T>(key: string): Promise<T | null> {
+  const db = await connect();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('frames').objectStore('frames').get(key);
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function write(key: string, frame: ArtistFrame | null, finish?: Finish) {
+  const db = await connect();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('frames', 'readwrite'),
+      store = tx.objectStore('frames');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    if (frame) store.put(frame, key);
+    else store.delete(key);
+    if (finish) store.put(finish, 'default');
+  });
+}
+function useStored<T>(key: string, enabled = true) {
+  return useQuery({
+    queryKey: ['frame', key],
+    queryFn: () => read<T>(key),
+    staleTime: Infinity,
+    retry: false,
+    enabled: enabled && typeof indexedDB !== 'undefined',
+  });
+}
+export function useArtistFrame(artistKey: string) {
+  const client = useQueryClient();
+  const key = 'artist:' + artistKey;
+  const defaults = useStored<Finish>('default');
+  const own = useStored<ArtistFrame>(key, !!artistKey);
+  const finish = defaults.data ?? original;
+  const saved = own.data ?? base(finish);
+  const [edit, setEdit] = useState<{
+    key: string;
+    frame: ArtistFrame | null;
+  } | null>(null);
+  if (edit && edit.key !== key) setEdit(null);
+  const editing = edit?.key === key;
+  const frame = editing ? (edit.frame ?? base(finish)) : saved;
+  const update = (patch: Partial<ArtistFrame>) =>
+    setEdit({ key, frame: { ...frame, ...patch } });
+  const save = async (makeDefault: boolean) => {
+    if (!edit || !editing) return;
+    const { style, mat, size, pad } = frame;
+    const next = makeDefault ? { style, mat, size, pad } : undefined;
+    await write(key, edit.frame, next);
+    if (next) client.setQueryData(['frame', 'default'], next);
+    client.setQueryData(['frame', key], edit.frame);
+    setEdit(null);
+  };
+  return {
+    frame,
+    editing,
+    update,
+    save,
+    ready: !own.isLoading && !defaults.isLoading,
+    open: () => setEdit({ key, frame: saved }),
+    cancel: () => setEdit(null),
+    reset: () => setEdit({ key, frame: null }),
+  };
+}
+export type FrameControl = ReturnType<typeof useArtistFrame>;

@@ -11,6 +11,7 @@ import { TierPill } from '../motion/TierPill';
 import { Vinyl } from '../motion/Vinyl';
 import { detailOf, type Detail, type Entity } from './entity-detail';
 import { EntityDialog } from './EntityDialog';
+import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Frame } from './Frame';
 import { listens, shareText } from './format';
 
@@ -129,11 +130,11 @@ export function LeaderDetail({
                   className="home-card-open"
                   onClick={() => open('artist', item)}
                 >
-                  <Frame
+                  <ArtistThumbnail
                     className="home-card-art"
                     media={media['artist:' + item.key]}
                     name={item.name}
-                    identity={item.key}
+                    artistKey={item.key}
                     width="64px"
                   />
                   <span className="home-card-text">

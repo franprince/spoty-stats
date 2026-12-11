@@ -267,6 +267,7 @@ export function Liner({
                         item={artist.catalog}
                         name={artist.name}
                         artist
+                        artistKey={artist.key ?? undefined}
                       />
                       <span>{artist.name}</span>
                     </div>

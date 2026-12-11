@@ -21,9 +21,36 @@
   }
   .home-empty {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-12);
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: var(--space-16);
+    padding: var(--space-40) 6%;
+    min-height: 340px;
+    background: var(--orbit-ink) url('../../assets/orbit-record.webp') 93%
+      center / auto 75% no-repeat;
+    border-radius: var(--radius-panel);
+  }
+  .home-empty > p {
+    color: var(--orbit-cream);
+    font: 750 var(--fs-page)/1.04 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    max-width: 56%;
+  }
+  .home-empty > button {
+    background: var(--orbit-coral);
+    border: none;
+    color: var(--orbit-ink);
+  }
+  @container home (max-width:640px) {
+    .home-empty {
+      background-position: 110% 10%;
+      background-size: 35%;
+      justify-content: flex-end;
+    }
+    .home-empty > p {
+      max-width: 90%;
+    }
   }
   .home-empty,
   .home-notice {
@@ -235,7 +262,7 @@
   .home-queue .home-card-art {
     flex: 0 0 64px;
     width: 64px;
-    border-radius: 50%;
+    border-radius: var(--radius-art);
   }
   .home-queue-gap {
     display: flex;

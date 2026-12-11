@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import { Compass } from 'lucide-react';
 import type { DashboardReport, Report } from '../shared/types';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
@@ -73,6 +72,7 @@ export function Explore({
   const [journeyKey, setJourneyKey] = useState('');
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
+  if (section !== 'journeys' && journeyContent) setJourneyContent(undefined);
   const journeyQuery = new URLSearchParams(query);
   if (journeyContent) journeyQuery.set('content', journeyContent);
   // A record's "Open in Compare eras" seeds both periods.
@@ -93,13 +93,6 @@ export function Explore({
 
   return (
     <div className="explore-layout">
-      <div className="explore-intro">
-        <Compass size={22} aria-hidden="true" />
-        <p>
-          Choose a question to explore. Every tool uses your recorded history.
-        </p>
-      </div>
-
       <SectionTabs
         label="Explore sections"
         sections={sections}

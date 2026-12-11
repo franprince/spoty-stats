@@ -111,7 +111,7 @@ export function DiscoveryJourneys({
                 <Artwork
                   item={item.catalog}
                   name={item.name}
-                  artist
+                  artistKey={item.key}
                   linked={false}
                 />
                 <span>{item.name}</span>
@@ -130,7 +130,11 @@ export function DiscoveryJourneys({
           <>
             <div className="explore-journey-hero">
               <div className="explore-journey-portrait">
-                <Artwork item={journey.catalog} name={journey.name} artist />
+                <Artwork
+                  item={journey.catalog}
+                  name={journey.name}
+                  artistKey={journey.key}
+                />
                 {!journey.catalog?.image && (
                   <ArtworkLookup
                     kind="artist"

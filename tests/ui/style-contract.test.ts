@@ -775,6 +775,11 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     layer: 'primitives',
     prefixes: ['ui-', ...(SHARED_NAMES[path.split('/').pop()!] ?? [])],
   })),
+  {
+    path: 'src/components/artwork/art.css',
+    layer: 'sections',
+    prefixes: ['artist-', 'frame', 'ui-'],
+  },
   { path: 'src/styles/base.css', layer: 'base', prefixes: [] },
   {
     path: 'src/shell.css',
@@ -806,6 +811,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'kit-',
       'ms-',
       'name-button',
+      'artist-',
       'week-',
       'weekly-poster',
       'primary',

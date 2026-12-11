@@ -444,15 +444,17 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
   expect(hero).toHaveAttribute('srcset', spotifySrcSet(portrait));
   // An eager image cannot measure its slot, so it lists its widths itself.
   expect(hero.getAttribute('sizes')).toMatch(
-    /^\(max-width: 860px\) 100vw, 420px$/,
+    /^\(max-width: 750px\) 64vw, 420px$/,
   );
   expect(hero.getAttribute('sizes')).not.toMatch(/auto/);
-  const glow = detail.querySelector('.home-deck-amb')!;
-  expect(glow).toHaveAttribute('aria-hidden', 'true');
-  expect(glow.querySelector('img')).toHaveAttribute('alt', '');
-  expect(glow.querySelector('img')).toHaveAttribute('src', portrait);
+  const sky = detail.querySelector('.home-deck-amb')!;
+  expect(sky).toHaveAttribute('aria-hidden', 'true');
+  expect(sky.querySelector('img')).toHaveAttribute('alt', '');
+  expect(sky.querySelector('img')?.getAttribute('src')).toContain(
+    'orbit-sky.webp',
+  );
   const others = [...document.querySelectorAll('img')].filter(
-    (img) => img !== hero,
+    (img) => img !== hero && !sky.contains(img),
   );
   expect(others.length).toBeGreaterThan(0);
   for (const img of others) {
@@ -461,6 +463,37 @@ it('loads the hero image first and every other picture lazily, at its slot’s s
     expect(img.getAttribute('sizes')).toMatch(/^auto, \d+px$/);
     expect(img).not.toHaveAttribute('fetchpriority');
   }
+});
+
+it('previews a frame without changing the catalog image, and cancels the draft', async () => {
+  mountHome();
+  const view = await openMonth('March 2025');
+  const art = view.querySelector('.home-deck-art > .artist-art');
+  const click = (name: string) =>
+    fireEvent.click(within(view).getByRole('button', { name }));
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  click('Frame art');
+  click('Gallery');
+  click('Lilac');
+  expect(art).toHaveAttribute('data-finish', 'Gallery');
+  expect(within(view).getByAltText('ALPHA · artist portrait')).toHaveAttribute(
+    'src',
+    portrait,
+  );
+  click('Initials');
+  expect(within(view).queryByAltText('ALPHA · artist portrait')).toBeNull();
+  click('Bare');
+  expect(within(view).getByRole('button', { name: 'Lilac' })).toBeDisabled();
+  click('Reset');
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  click('Gallery');
+  click('Cancel');
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  expect(within(view).getByAltText('ALPHA · artist portrait')).toHaveAttribute(
+    'src',
+    portrait,
+  );
+  expect(view.querySelector('.artist-editor')).toBeNull();
 });
 
 it('shows every next leader as a card and keeps the songs reachable', async () => {

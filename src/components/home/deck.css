@@ -1,14 +1,3 @@
-/* Home's Now playing deck, after proposal 01: one tile lit from behind in
-   the leader's colour (--deck-color, which fades from one leader to the
-   next), with the picture beside the name, the sentence, the figures and the
-   transport, then the timeline and its clock across the bottom. The tile
-   clips what spills, such as the blurred copy of the picture and the
-   playhead's ripple. Text never sits on a picture. */
-@property --deck-color {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
 @layer sections {
   .home-view {
     display: flex;
@@ -19,47 +8,26 @@
 
   .home-deck {
     --deck-color: var(--home-accent);
-    --deck-wash: 34%;
-    --deck-art: 0.5;
-    --deck-glow: 1;
+  }
+  .home-deck-top {
     position: relative;
     isolation: isolate;
     overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 35%;
+    column-gap: 5%;
+    align-items: center;
+    padding: var(--space-40) 7% var(--space-40) 4%;
     border-radius: var(--radius-panel);
-    background: var(--surface);
-    padding: var(--space-32) var(--space-32) var(--space-32);
-    transition: --deck-color var(--motion-slow) ease;
+    color: var(--orbit-cream);
+    background: var(--orbit-ink);
+    --text: var(--orbit-cream);
+    --muted: var(--orbit-secondary);
+    --line: var(--orbit-rule);
+    --accent: var(--orbit-coral);
+    --deck-color: var(--orbit-coral);
+    --on-accent: var(--orbit-ink);
   }
-  :root[data-theme='light'] .home-deck {
-    --deck-wash: 16%;
-    --deck-art: 0.2;
-    --deck-glow: 0;
-  }
-  /* Two washes of the leader's colour: one behind the picture, one rising
-   from the far corner. */
-  .home-deck::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(
-        55% 75% at 16% 26%,
-        color-mix(in srgb, var(--deck-color) var(--deck-wash), transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        45% 55% at 96% 108%,
-        color-mix(
-          in srgb,
-          var(--deck-color) calc(var(--deck-wash) * 0.6),
-          transparent
-        ),
-        transparent 70%
-      );
-  }
-  /* The picture again, blurred into the light behind it. */
   .home-deck-amb {
     position: absolute;
     inset: 0;
@@ -69,14 +37,9 @@
   }
   .home-deck-amb img {
     position: absolute;
-    left: -8%;
-    top: -18%;
-    width: 62%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    filter: blur(80px) saturate(1.5);
-    opacity: var(--deck-art);
-    /* A transition, not an animation, so a paused page still shows it. */
+    inset: 0;
+    width: 100%;
+    height: 100%;
     transition: opacity var(--motion-slow) ease;
   }
   /* Each new picture fades into the light, as in 01. */
@@ -86,29 +49,22 @@
     }
   }
 
-  .home-deck-top {
-    display: grid;
-    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
-    gap: var(--space-40);
-    align-items: end;
-  }
-  /* A month's words run longer than the picture is tall (its run and note),
-   so the picture stays level with the kicker. */
   .home-deck[data-view='month'] .home-deck-top {
     align-items: start;
   }
+  .home-deck-art {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    display: grid;
+    align-items: center;
+    min-width: 0;
+    aspect-ratio: 1;
+  }
   .home-deck-art > .frame {
-    width: 100%;
     aspect-ratio: 1;
     border-radius: var(--radius-art);
-    box-shadow: 0 40px 80px -36px
-      color-mix(
-        in srgb,
-        var(--deck-color) calc(var(--deck-glow) * 70%),
-        transparent
-      );
   }
-  /* At this size the initials become the picture. */
   .home-deck-art .frame-empty {
     font-size: 46cqi;
   }
@@ -116,11 +72,13 @@
     background: var(--surface-soft);
   }
   /* A new leader's picture drops in. */
-  .home-deck-art.is-swapped > .frame {
+  .home-deck-art.is-swapped > .artist-art::before {
     animation: home-deck-drop 420ms cubic-bezier(0.2, 1.1, 0.3, 1.05) both;
   }
 
   .home-deck-meta {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     flex-direction: column;
     gap: var(--space-20);
@@ -135,16 +93,10 @@
     margin: 0;
     /* A clicked bar may bring the heading back into view: keep room above. */
     scroll-margin-top: 32px;
-    color: var(--muted);
-    font-family: inherit;
-    font-size: var(--fs-lead);
-    font-weight: 400;
-    letter-spacing: 0;
-    line-height: 1.5;
-  }
-  .home-kicker strong {
-    color: var(--text);
-    font-weight: 600;
+    color: var(--orbit-coral);
+    font: 600 var(--fs-meta)/1.4 var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-kicker);
   }
   .home-kicker .kit-eq {
     --eq-a: var(--deck-color);
@@ -157,7 +109,7 @@
     color: var(--text);
     font-family: var(--font-display);
     font-weight: 800;
-    font-size: clamp(44px, 6.6vw, 100px);
+    font-size: var(--fs-hero);
     line-height: 0.92;
     letter-spacing: -0.045em;
     overflow-wrap: anywhere;
@@ -200,8 +152,8 @@
   .home-deck-figs {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-16) var(--space-40);
+    align-items: flex-start;
+    gap: var(--space-16) var(--space-20);
     margin: 0;
   }
   .home-deck-figs > div {
@@ -220,92 +172,112 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: var(--fs-title);
-    font-weight: 400;
+    font-weight: 650;
     letter-spacing: -0.03em;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
   }
-  .home-deck-share dd {
-    font-size: clamp(56px, 6vw, 88px);
-    letter-spacing: -0.04em;
-    line-height: 1;
+  .home-deck-share {
+    order: 1;
   }
-
-  /* The transport: earlier, replay, later, then the way back and the pause. */
+  .home-deck-figs > div {
+    border-left: 1px solid var(--line);
+    padding-left: var(--space-20);
+  }
+  .home-deck-figs > div:nth-child(2) {
+    padding-left: 0;
+    border: none;
+  }
   .home-transport {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-12);
-    margin-top: var(--space-6);
+    gap: var(--space-8);
   }
-  .home .home-step {
-    display: inline-grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-    background: transparent;
-  }
-  .home .home-step svg {
-    width: 20px;
-    height: 20px;
-  }
-  .home .home-step:hover:not([aria-disabled='true']) {
-    border-color: var(--text);
-  }
-  .home .home-step[aria-disabled='true'] {
-    opacity: 0.35;
-    cursor: default;
-  }
-  .home .home-deck-play {
-    gap: var(--space-12);
-    min-height: 56px;
-    padding: 0 var(--space-24) 0 var(--space-8);
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--deck-color);
-    color: var(--on-accent);
-    font-size: var(--fs-lead);
-    font-weight: 600;
-    transition: transform var(--motion-quick) ease;
-  }
-  .home .home-deck-play:active {
-    transform: scale(0.97);
-  }
-  .home .home-deck-play svg {
-    width: 40px;
-    height: 40px;
-    padding: var(--space-12);
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--on-accent) 18%, transparent);
-  }
-  .home .home-deck-pill {
-    gap: var(--space-6);
-    min-height: 36px;
+  .home .home-step,
+  .home .home-deck-pill,
+  .home .home-deck-play,
+  .home .artist-toggle,
+  .home .home-view-artist {
+    min-height: var(--control-l);
     padding: 0 var(--space-16);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-pill);
+    border: 1px solid var(--orbit-rule);
+    color: var(--orbit-cream);
     background: transparent;
     font-size: var(--fs-body);
-    font-weight: 400;
+    font-weight: 600;
+    border-radius: var(--radius-pill);
   }
-  .home .home-deck-pill:hover {
-    border-color: var(--muted);
+  .home .home-view-artist {
+    background: var(--orbit-coral);
+    border: 0;
+    color: var(--orbit-ink);
   }
+  .home .home-step {
+    width: var(--control-l);
+    padding: 0;
+  }
+  .home .home-step svg,
   .home .home-deck-pill svg {
     width: 16px;
     height: 16px;
   }
-  .home-deck-pause {
-    margin-left: auto;
+  .home .home-step[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
   }
-
-  /* The timeline across the bottom of the tile, then its clock and key. */
+  .home-transport > button:hover:not([aria-disabled='true']) {
+    border-color: var(--orbit-cream);
+    background: var(--orbit-rule);
+    color: var(--orbit-cream);
+  }
+  .home-transport > .home-view-artist:hover:not([aria-disabled='true']) {
+    color: var(--orbit-ink);
+    background: var(--orbit-cream);
+  }
+  .home-cycle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    font: 500 var(--fs-meta)/1 var(--font-mono);
+    color: var(--muted);
+  }
+  .home-cycle > button {
+    width: var(--control-m);
+    min-height: var(--control-m);
+    padding: 0;
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    border-radius: var(--radius-pill);
+  }
+  .home-cycle > button:hover {
+    background: var(--orbit-rule);
+  }
+  .home .home-timeline-head {
+    align-items: center;
+    margin-top: var(--space-32);
+    margin-bottom: var(--space-12);
+    row-gap: var(--space-16);
+  }
+  .home .home-timeline-head > h3 {
+    font-size: var(--fs-title);
+  }
+  .home .home-timeline-controls > button {
+    min-height: var(--control-m);
+    border-color: var(--line);
+    color: var(--text);
+    font-size: var(--fs-meta);
+  }
+  .home .home-timeline-controls > button:hover:not([aria-disabled='true']) {
+    background: var(--surface-soft);
+    color: var(--text);
+    border-color: var(--muted);
+  }
+  .home-timeline-controls > .home-step {
+    width: var(--control-m);
+  }
   .home-scrub {
-    margin-top: var(--space-40);
     min-width: 0;
   }
   .home-wave {
@@ -358,95 +330,85 @@
     line-height: 1.5;
   }
 
-  /* The moment: the light blooms as the timeline lands, and the gap to the
-   next mark rises in after it. */
-  [data-moment='play'] .home-deck::before {
-    animation: home-deck-bloom var(--motion-moment) var(--ease-out) 600ms both;
-  }
-  [data-moment='play'] .home-clock-gap {
-    animation: home-deck-rise var(--motion-base) var(--ease-out)
-      var(--motion-moment) both;
-  }
-
   @keyframes home-deck-drop {
     from {
       opacity: 0;
       transform: translateY(-18px) scale(1.035);
     }
   }
-  @keyframes home-deck-bloom {
-    18% {
-      filter: brightness(1.9) saturate(1.3);
-    }
-  }
-  @keyframes home-deck-rise {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-  }
-
-  /* Narrow screens: the deck becomes a phone's now-playing screen. */
-  @container home (max-width: 800px) {
+  @container home (max-width:800px) {
     .home-deck-top {
+      padding: var(--space-24) var(--space-16);
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-24);
+      row-gap: var(--space-16);
+      text-align: center;
+    }
+    .home-deck-amb img {
+      height: 100%;
+      object-fit: fill;
+      mask-image: linear-gradient(
+        to bottom,
+        var(--orbit-ink) 25%,
+        transparent 56%
+      );
     }
     .home-deck-art {
-      max-width: 520px;
-    }
-  }
-  @container home (max-width: 640px) {
-    .home-deck {
-      padding: var(--space-20) var(--space-16) var(--space-20);
-    }
-    .home-deck-figs {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-16) var(--space-20);
-    }
-    .home-deck-share {
-      grid-column: 1 / -1;
-    }
-    .home-deck-figs > :not(.home-deck-share) dd {
-      font-size: var(--fs-h2);
-    }
-    .home-transport {
-      display: grid;
-      grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px;
-      gap: var(--space-12) var(--space-8);
-    }
-    .home .home-step {
-      width: 44px;
-      height: 44px;
-    }
-    .home-step-earlier {
       grid-column: 1;
+      grid-row: 1;
+      width: min(60%, 320px);
+      justify-self: center;
     }
-    .home-step-later {
-      grid-column: 4;
-    }
-    .home .home-deck-play {
-      grid-column: 2 / 4;
-      min-width: 0;
-      padding-right: var(--space-16);
-    }
-    /* Each pill takes the whole row: "Back to" names the selection, which
-     can be as long as "2023-01-01 – 2023-03-03", and half a phone's row
-     would break it over two lines. */
-    .home-deck-back {
-      grid-column: 1 / -1;
-    }
-    .home-deck-pause {
-      grid-column: 1 / -1;
-      margin-left: 0;
-      justify-content: center;
-    }
-    .home-clock {
+    .home-deck-meta {
+      grid-row: 2;
+      align-items: center;
       gap: var(--space-16);
     }
+    .home-kicker,
+    .home-deck-figs,
+    .home-transport {
+      justify-content: center;
+    }
+    .home-deck-name {
+      font-size: clamp(var(--fs-title), 10cqi, var(--fs-hero));
+    }
+    .home-deck-name[data-long] {
+      font-size: var(--fs-title);
+    }
+    .home-deck-sub {
+      font-size: var(--fs-body);
+      margin: 0;
+    }
+    .home .home-deck-name .name-button {
+      text-align: center;
+    }
+    .home-cycle {
+      flex-basis: 100%;
+      justify-content: center;
+    }
+    .home-deck-figs {
+      gap: var(--space-8);
+      align-items: flex-start;
+    }
+    .home-deck-figs > div {
+      max-width: 31%;
+      padding-left: var(--space-8);
+      border: 0;
+      flex: 1;
+    }
+    .home-deck-figs dd {
+      font-size: var(--fs-h3);
+    }
+    .home-deck-figs dt {
+      overflow-wrap: anywhere;
+    }
+    .home .home-deck-play,
+    .home .home-deck-pill,
+    .home .artist-toggle,
+    .home .home-view-artist {
+      padding-inline: var(--space-12);
+      font-size: var(--fs-meta);
+    }
   }
-
   @media (prefers-reduced-motion: reduce) {
     .home-deck {
       transition: none;

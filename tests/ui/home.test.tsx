@@ -166,6 +166,23 @@ it('has no On this day or Milestones panel and never asks for them', async () =>
   ).toEqual([]);
 });
 
+it('cycles through artist totals and returns to the leader when changing months', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('region', { name: 'All history' });
+  const controls = within(deck());
+  await user.click(controls.getByRole('button', { name: 'Next artist' }));
+  expect(controls.getByRole('button', { name: 'BETA' })).toBeVisible();
+  expect(figure(deck(), 'counted listens')).toHaveTextContent('30');
+  await user.click(controls.getByRole('button', { name: 'Latest month' }));
+  expect(controls.getByRole('button', { name: 'GAMMA' })).toBeVisible();
+  expect(controls.queryByRole('button', { name: 'Next artist' })).toBeNull();
+  await user.click(
+    controls.getByRole('button', { name: 'Back to All history' }),
+  );
+  expect(controls.getByRole('button', { name: 'ALPHA' })).toBeVisible();
+});
+
 it('opens on a summary of the selection with no month selected', async () => {
   mount();
   const view = await screen.findByRole('region', { name: 'All history' });

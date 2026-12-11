@@ -235,7 +235,7 @@ function EntityRankings({
                 item={item.catalog}
                 fallbackImage={item.album_artwork?.image}
                 name={item.name}
-                artist={kind === 'artists'}
+                artistKey={kind === 'artists' ? item.key : undefined}
                 large
               />
               <button className="name-button" onClick={() => open(item)}>
@@ -319,7 +319,7 @@ function EntityRankings({
                         item={item.catalog}
                         fallbackImage={item.album_artwork?.image}
                         name={item.name}
-                        artist={kind === 'artists'}
+                        artistKey={kind === 'artists' ? item.key : undefined}
                       />
                       <div>
                         <button

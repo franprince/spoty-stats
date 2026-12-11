@@ -1,3 +1,4 @@
+import { ArtistThumbnail } from './artwork/ArtistArt';
 import { Disc3, UserRound } from 'lucide-react';
 import type { CatalogItem } from '../shared/types';
 import { responsiveImage } from './spotify-image';
@@ -7,13 +8,15 @@ export function Artwork({
   item,
   fallbackImage,
   name,
-  artist = false,
+  artistKey,
+  artist = !!artistKey,
   large = false,
   linked = true,
 }: {
   item?: CatalogItem | null;
   fallbackImage?: string | null;
   name: string;
+  artistKey?: string;
   artist?: boolean;
   large?: boolean;
   linked?: boolean;
@@ -25,7 +28,7 @@ export function Artwork({
   const art = useImageFallback(image ? attempt : null);
   const responsive = image && !art.bare ? responsiveImage(image) : {};
   const className = `artwork${artist ? ' artwork-artist' : ''}${large ? ' artwork-large' : ''}`;
-  if (!image || art.failed)
+  if (!artistKey && (!image || art.failed))
     return (
       <span
         className={`${className} artwork-placeholder`}
@@ -39,9 +42,17 @@ export function Artwork({
         )}
       </span>
     );
-  const content = (
+  const content = artistKey ? (
+    <ArtistThumbnail
+      artistKey={artistKey}
+      alt={name + ' artist image'}
+      name={name}
+      image={image}
+      width={large ? '145px' : '48px'}
+    />
+  ) : (
     <img
-      src={image}
+      src={image ?? undefined}
       key={art.bare ? 'saved' : 'sizes'}
       {...responsive}
       alt={

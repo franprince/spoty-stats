@@ -17,6 +17,7 @@ export function SectionTabs({
   onSelect: (id: string) => void;
 }) {
   const slot = useContext(SectionTabsSlot);
+  if (slot === false) return null;
   const tabs = (
     <Tabs
       label={label}

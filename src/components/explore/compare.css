@@ -7,31 +7,21 @@
     display: grid;
     gap: var(--space-24);
   }
-  .duo-head {
-    display: grid;
-    grid-template-columns: auto minmax(0, 46ch);
-    gap: var(--space-12) var(--space-40);
-    align-items: end;
-  }
-  .duo-head h2 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: clamp(40px, 5.6vw, 72px);
-    font-weight: 800;
-    letter-spacing: -0.045em;
-    line-height: 0.92;
-  }
+  .duo-head,
   .duo-lede {
-    display: grid;
-    justify-items: start;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: var(--space-12);
+    justify-content: space-between;
   }
-  .duo-lede p {
-    max-width: 46ch;
+  .duo-head > p {
+    flex: 1 1 36ch;
+    max-width: 66ch;
     margin: 0;
     color: var(--muted);
-    font-size: var(--fs-lead);
-    line-height: 1.5;
+    font-size: var(--fs-body);
+    line-height: var(--leading-body);
   }
   .duo-decks {
     display: grid;
@@ -45,11 +35,22 @@
     min-width: 0;
     padding: var(--space-24);
     border-radius: var(--radius-panel);
-    background: var(--surface-soft);
+    background: linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--duo-glow) 15%, var(--surface)),
+      var(--surface) 70%
+    );
+    border: 1px solid var(--line);
+  }
+  .duo-deck-earlier {
+    --duo-glow: var(--orbit-coral);
+  }
+  .duo-deck-later {
+    --duo-glow: var(--mat-lilac);
   }
   .duo-stage {
     justify-self: center;
-    width: min(100%, 440px);
+    width: min(100%, 310px);
   }
   .duo .explore-period {
     border-top-color: var(--c);
@@ -108,14 +109,6 @@
   @media (max-width: 750px) {
     .duo-decks {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .duo-head {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 750px) {
-    .duo-head h2 {
-      font-size: 40px;
     }
     .duo-deck {
       padding: var(--space-16) var(--space-16);

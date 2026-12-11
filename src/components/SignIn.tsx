@@ -1,5 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { AudioLines, Fingerprint } from 'lucide-react';
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  LockKeyhole,
+} from 'lucide-react';
 import { api } from '../api';
 import type { SessionStatus } from '../shared/auth';
 import {
@@ -8,7 +14,8 @@ import {
   signInWithPasskey,
 } from '../passkeys';
 import { ThemeToggle } from './ThemeToggle';
-import { Button, Field, Input, Kicker, Notice } from './ui';
+import { ArchivePoster } from './ArchivePoster';
+import { Button, Input, Notice } from './ui';
 
 type SignInProps = {
   session?: SessionStatus;
@@ -17,6 +24,7 @@ type SignInProps = {
 };
 
 export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
@@ -51,20 +59,13 @@ export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
     }
   }
   return (
-    <main className="login">
-      <ThemeToggle {...appearance} />
-      <span className="login-mark">
-        <AudioLines size={28} />
-      </span>
-      <Kicker as="span">MUSIC STATS</Kicker>
+    <ArchivePoster appearance={appearance}>
       <h1 className="login-title">
         Your listening,
         <br />
-        remembered.
+        <em>remembered.</em>
       </h1>
-      <p className="login-line">
-        A home for every era of you. Sign in to your personal listening archive.
-      </p>
+      <p className="login-line">Sign in to your personal listening archive.</p>
       <form className="login-form" onSubmit={(e) => void login(e)}>
         {session?.passkeys?.available && (
           <>
@@ -88,26 +89,39 @@ export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
             )}
           </>
         )}
-        <Field label="Archive password">
+        <label htmlFor="archive-password">Archive password</label>
+        <div className="login-secret">
+          <LockKeyhole size={18} aria-hidden />
           <Input
-            type="password"
+            id="archive-password"
+            placeholder="Enter your password"
+            type={visible ? 'text' : 'password'}
             autoComplete="current-password"
             required
             value={password}
             disabled={loggingIn}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </Field>
+          <button
+            type="button"
+            disabled={loggingIn}
+            aria-label={visible ? 'Hide password' : 'Show password'}
+            onClick={() => setVisible((v) => !v)}
+          >
+            {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </div>
         <Button
           variant="primary"
           size="large"
           type="submit"
           disabled={loggingIn}
         >
-          {loggingIn ? 'Signing in…' : 'Open archive'}
+          {loggingIn ? 'Signing in…' : 'Open archive'}{' '}
+          <ArrowRight size={18} aria-hidden />
         </Button>
         {loginError && <Notice tone="error">{loginError}</Notice>}
       </form>
-    </main>
+    </ArchivePoster>
   );
 }

@@ -1,7 +1,5 @@
 import { createContext } from 'react';
 
-/**
- * Where section tabs are drawn. The app shell offers a row under its top bar;
- * without one (a section rendered on its own) the tabs stay where they are.
- */
-export const SectionTabsSlot = createContext<HTMLElement | null>(null);
+/** Standalone pages draw their tabs inline or in a host slot.
+ * The app supplies its own persistent section rail (false). */
+export const SectionTabsSlot = createContext<HTMLElement | null | false>(null);

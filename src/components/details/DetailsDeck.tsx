@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { hours, number } from '../../api';
 import type {
   AlbumArtwork,
@@ -20,7 +20,9 @@ import { Odometer } from '../motion/Odometer';
 import { TierPill } from '../motion/TierPill';
 import { Vinyl } from '../motion/Vinyl';
 import { Waveform } from '../motion/Waveform';
-import { spotifySrcSet } from '../spotify-image';
+import { ArtistArt } from '../artwork/ArtistArt';
+import { useArtistFrame } from '../artwork/frames';
+import { FrameToggle, FrameEditor } from '../artwork/FrameEditor';
 import {
   busiestMonth,
   certification,
@@ -91,6 +93,7 @@ export function DetailsDeck({
     artist,
   });
   const color = identityColor(identity);
+  const framing = useArtistFrame(kind === 'artist' ? identity : '');
   const fit = nameFit(name);
   const image =
     catalog?.overrides?.image === null
@@ -110,17 +113,21 @@ export function DetailsDeck({
       className="details-deck"
       style={{ '--deck-color': color } as CSSProperties}
     >
-      <div className="details-deck-amb" aria-hidden="true">
-        {image && <DeckGlow key={image} src={image} />}
-      </div>
       <div className="details-deck-top">
         <div className="details-art">
-          {image ? (
+          {kind === 'artist' ? (
+            <ArtistArt
+              control={framing}
+              artistKey={identity}
+              image={image}
+              name={name}
+            />
+          ) : image ? (
             <Artwork
               item={catalog}
               fallbackImage={albumArtwork?.image}
               name={name}
-              artist={kind === 'artist'}
+
               large
             />
           ) : (
@@ -141,6 +148,7 @@ export function DetailsDeck({
           >
             {name}
           </h2>
+          {kind === 'artist' && <FrameToggle control={framing} />}
           {kind !== 'artist' && (
             <p className="details-by">
               {artist}
@@ -195,12 +203,23 @@ export function DetailsDeck({
                   spin={cert.tier !== null}
                   turn="4800ms"
                   label={
-                    <Frame
-                      image={image}
-                      name={name}
-                      identity={identity}
-                      width="40px"
-                    />
+                    kind === 'artist' ? (
+                      <ArtistArt
+                        control={framing}
+                        artistKey={identity}
+                        name={name}
+                        image={image}
+                        compact
+                        width="40px"
+                      />
+                    ) : (
+                      <Frame
+                        image={image}
+                        name={name}
+                        identity={identity}
+                        width="40px"
+                      />
+                    )
                   }
                 />
               </span>
@@ -249,6 +268,15 @@ export function DetailsDeck({
           />
         </div>
       </div>
+      {kind === 'artist' && framing.editing && (
+        <FrameEditor
+          key={identity}
+          name={name}
+          control={framing}
+          artistKey={identity}
+          image={image}
+        />
+      )}
       {data && (
         <div className="details-wave">
           {months.length >= WAVE_MONTHS && (
@@ -307,23 +335,5 @@ export function DetailsDeck({
         </div>
       )}
     </div>
-  );
-}
-
-/** The picture again, blurred into the tile's light; gone if it fails. */
-function DeckGlow({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return null;
-  return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      sizes="auto, 640px"
-      srcSet={spotifySrcSet(src)}
-      onError={() => setFailed(true)}
-    />
   );
 }

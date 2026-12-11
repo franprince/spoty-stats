@@ -15,7 +15,7 @@ import { QueryFeedback } from '../QueryFeedback';
 import { useShown } from '../use-shown';
 import { identityColor } from '../motion/identityColor';
 import { Sleeve } from '../motion/Sleeve';
-import { Frame } from './Frame';
+import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { monthShort, pct, tileLabel } from './format';
 import type { TimelineNames } from './names-types';
 import { coversWhole, wallYears, type WallMonth } from './wall-data';
@@ -310,10 +310,10 @@ function WallSlot({
             rise={m.share}
             pressing={identityColor(m.lead.key)}
             art={
-              <Frame
+              <ArtistThumbnail
                 media={media['artist:' + m.lead.key]}
                 name={m.lead.name}
-                identity={m.lead.key}
+                artistKey={m.lead.key}
                 width="96px"
               />
             }

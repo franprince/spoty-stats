@@ -70,7 +70,8 @@
     background: var(--hover);
   }
   /* Chosen, for a button that stays pressed. */
-  .ui-button[aria-pressed='true'] {
+  .ui-button[aria-pressed='true'],
+  .ui-button[aria-pressed='true']:hover:not(:disabled) {
     border-color: var(--text);
     background: var(--text);
     color: var(--bg);

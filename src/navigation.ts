@@ -75,7 +75,7 @@ export const navigation: {
     id: 'favorites',
     label: 'Favorites',
     icon: Trophy,
-    description: 'Your top artists, songs and albums, ready to share.',
+    description: 'Your most played artists, songs and albums.',
     sections: [
       {
         id: 'top',

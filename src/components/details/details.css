@@ -1,8 +1,7 @@
 @layer sections {
   /* An artist's, song's or album's details as Home's Now playing deck at a
    dialog's scale: the dialog is the page (--bg), the deck a lit tile
-   (--surface) washed in the entity's colour (--deck-color) with a blurred
-   copy of its picture, then the kept sections as tiles. Sized from the
+   (--surface) washed in the entity's colour (--deck-color) around its picture, then the kept sections as tiles. Sized from the
    dialog's own width (a container), so it reads the same opened from any
    page. Text never sits on a picture. */
   .details-dialog {
@@ -27,18 +26,16 @@
 
   .details-deck {
     --deck-wash: 34%;
-    --deck-art: 0.5;
     --deck-glow: 1;
     position: relative;
     isolation: isolate;
-    overflow: hidden;
+    overflow: clip;
     border-radius: var(--radius-panel);
     background: var(--surface);
     padding: var(--space-32) var(--space-32) var(--space-32);
   }
   :root[data-theme='light'] .details-deck {
     --deck-wash: 16%;
-    --deck-art: 0.2;
     --deck-glow: 0;
   }
   /* Two washes of the colour: one behind the picture, one rising from the far
@@ -65,29 +62,11 @@
         transparent 70%
       );
   }
-  .details-deck-amb {
-    position: absolute;
-    inset: 0;
-    z-index: -2;
-    pointer-events: none;
-    overflow: hidden;
-  }
-  .details-deck-amb img {
-    position: absolute;
-    left: -8%;
-    top: -18%;
-    width: 62%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    filter: blur(80px) saturate(1.5);
-    opacity: var(--deck-art);
-  }
-
   .details-deck-top {
     display: grid;
     grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
     gap: var(--space-40);
-    align-items: end;
+    align-items: center;
     animation: details-rise var(--motion-base) var(--ease-out) both;
   }
   /* The picture fills its column, square, glowing in the colour beneath. */
@@ -106,7 +85,7 @@
         transparent
       );
   }
-  .details-art .frame {
+  .details-art > .frame {
     width: 100%;
     aspect-ratio: 1;
     border-radius: var(--radius-art);
@@ -118,7 +97,7 @@
       );
   }
   .details-art .artwork img {
-    object-fit: cover;
+    object-fit: contain;
   }
   .details-art .artwork-placeholder {
     background: color-mix(in srgb, var(--deck-color) 30%, var(--surface-soft));

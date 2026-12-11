@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { CalendarDays, ChevronDown } from 'lucide-react';
 import type { Filters } from '../../shared/types';
 import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
@@ -63,6 +63,7 @@ export function PeriodControl({
         title="Period and filters"
         onClick={() => setOpen((value) => !value)}
       >
+        <CalendarDays size={16} aria-hidden />
         <span className="sr-only">Period and filters: </span>
         {periodSummary(filters)}
         {others > 0 && (

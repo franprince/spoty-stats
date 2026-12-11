@@ -452,21 +452,6 @@
       flex-basis: auto;
     }
   }
-  .explore-intro {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    color: var(--muted);
-    padding: var(--space-4) 0;
-  }
-  .explore-intro p {
-    margin: 0;
-    font-size: var(--fs-meta);
-  }
-  .explore-intro svg {
-    color: var(--accent);
-    flex-shrink: 0;
-  }
   .journey-scrubber {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

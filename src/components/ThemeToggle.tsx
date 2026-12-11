@@ -17,11 +17,11 @@ export function ThemeToggle({
       title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
       onClick={toggleTheme}
     >
-      <Sun size={16} aria-hidden="true" />
-      <span className="theme-track">
-        <span />
-      </span>
-      <Moon size={15} aria-hidden="true" />
+      {theme === 'dark' ? (
+        <Sun size={18} aria-hidden />
+      ) : (
+        <Moon size={18} aria-hidden />
+      )}
     </button>
   );
 }

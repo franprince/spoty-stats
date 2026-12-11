@@ -3,6 +3,9 @@ import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArchivePoster } from './components/ArchivePoster';
+import { Brand } from './components/Brand';
+import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
@@ -81,7 +84,6 @@ export default function App() {
     retry: false,
   });
   const [location, setLocation] = useState(readLocation);
-  const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {
     // Old links land on their canonical URL without a new history entry.
@@ -185,8 +187,7 @@ export default function App() {
     );
   if (session.error)
     return (
-      <main className="login">
-        <ThemeToggle {...appearance} />
+      <ArchivePoster appearance={appearance}>
         <h1 className="login-title">Archive unavailable</h1>
         <p className="login-line" role="alert">
           {session.error.message}
@@ -195,7 +196,7 @@ export default function App() {
         <p className="login-line">
           In development, start both the Vite and Bun servers.
         </p>
-      </main>
+      </ArchivePoster>
     );
   if (!session.data?.authenticated)
     return (
@@ -228,9 +229,7 @@ export default function App() {
         Skip to content
       </a>
       <header className="app-bar">
-        <a className="app-brand" href="/">
-          Music Stats
-        </a>
+        <Brand />
         <nav className="app-nav" aria-label="Main navigation">
           {navigation.map((n) => (
             <button
@@ -270,190 +269,199 @@ export default function App() {
             <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
           </Button>
         )}
-        {/* Section tabs are drawn here; the row is held open so nothing jumps. */}
-        {current.sections.length > 0 && (
-          <div className="app-bar-sections" ref={setTabsSlot} />
-        )}
       </header>
-      <main
-        className="main"
-        id="main-content"
-        data-section={tab}
-        data-subsection={section || undefined}
-        tabIndex={-1}
-      >
-        {/* The title names the section; the eyebrow says which destination it
-            belongs to. Home opens on its artwork, so its title is only
-            announced. */}
-        <PageHeading
-          quiet={tab === 'home'}
-          eyebrow={currentSection ? current.label : undefined}
-          title={currentSection ? currentSection.label : current.label}
-          line={current.description}
-          aside={
-            <span className="page-edition" aria-hidden="true">
-              {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
-              {String(navigation.length).padStart(2, '0')}
-            </span>
-          }
-        />
-        {c && (
-          <div className="coverage-banner">
-            <span className="status-dot" />
-            <div>
-              {c.last ? (
-                <>
-                  Archive records span <strong>{c.first?.slice(0, 10)}</strong>{' '}
-                  to <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
-                  {report.data?.period.from && (
-                    <>
-                      Selected window: {report.data.period.from} through{' '}
-                      {report.data.period.to}.{' '}
-                    </>
-                  )}
-                  Coverage may contain gaps.
-                </>
-              ) : (
-                'Your archive is empty. Import history to get started.'
-              )}
-              {c.review > 0 && (
-                <>
-                  {' '}
-                  {c.review} ambiguous records are excluded pending
-                  reconciliation.
-                </>
-              )}
-            </div>
-            <Button variant="link" onClick={openImport}>
-              {c.last ? 'Manage data' : 'Import history'}
-            </Button>
-          </div>
-        )}
-        {showFilters && !customValid && (
-          <Notice role="alert">Choose a valid start and end date.</Notice>
-        )}
-        {needsReport && (
-          <QueryFeedback
-            query={report}
-            recoveryLabel={
-              recoveringReport
-                ? 'The report is taking longer than expected. Retrying the same selection…'
-                : undefined
-            }
-            enabled={customValid}
-            layout={
-              tab === 'data' || (tab === 'favorites' && section === 'top')
-                ? 'table'
-                : 'dashboard'
-            }
+      <div className="app-workspace">
+        {current.sections.length > 0 && (
+          <SectionRail
+            key={tab}
+            destination={current}
+            section={section}
+            onSelect={(id) => navigate({ tab, section: id })}
           />
         )}
-        {emptySelection ? (
-          <Empty
-            title="No listening events in this selection"
-            action={<Button onClick={openImport}>Open your data</Button>}
-          >
-            Choose all recorded history, end the window on your latest recorded
-            day, or import a newer export.
-          </Empty>
-        ) : (
-          <SectionTabsSlot.Provider value={tabsSlot}>
-            <Suspense
-              fallback={
-                <AnalyticsSkeleton
-                  label={`Loading ${current.label.toLowerCase()}…`}
-                  layout={
-                    tab === 'explore' && section === 'stories'
-                      ? 'story'
-                      : 'dashboard'
-                  }
-                />
+        <main
+          className="main"
+          id="main-content"
+          data-section={tab}
+          data-subsection={section || undefined}
+          tabIndex={-1}
+        >
+          <PageHeading
+            quiet={tab === 'home'}
+            title={currentSection ? currentSection.label : current.label}
+            line={tab === 'home' ? current.description : undefined}
+            aside={
+              tab === 'home' && (
+                <span className="page-edition" aria-hidden="true">
+                  {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
+                  {String(navigation.length).padStart(2, '0')}
+                </span>
+              )
+            }
+          />
+          {c && (
+            <div className="coverage-banner">
+              <span className="status-dot" />
+              <div>
+                {c.last ? (
+                  <>
+                    Archive records span{' '}
+                    <strong>{c.first?.slice(0, 10)}</strong> to{' '}
+                    <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+                    {report.data?.period.from && (
+                      <>
+                        Selected window: {report.data.period.from} through{' '}
+                        {report.data.period.to}.{' '}
+                      </>
+                    )}
+                    Coverage may contain gaps.
+                  </>
+                ) : (
+                  'Your archive is empty. Import history to get started.'
+                )}
+                {c.review > 0 && (
+                  <>
+                    {' '}
+                    {c.review} ambiguous records are excluded pending
+                    reconciliation.
+                  </>
+                )}
+              </div>
+              <Button variant="link" onClick={openImport}>
+                {c.last ? 'Manage data' : 'Import history'}
+              </Button>
+            </div>
+          )}
+          {showFilters && !customValid && (
+            <Notice role="alert">Choose a valid start and end date.</Notice>
+          )}
+          {needsReport && (
+            <QueryFeedback
+              query={report}
+              recoveryLabel={
+                recoveringReport
+                  ? 'The report is taking longer than expected. Retrying the same selection…'
+                  : undefined
               }
+              enabled={customValid}
+              layout={
+                tab === 'data' || (tab === 'favorites' && section === 'top')
+                  ? 'table'
+                  : 'dashboard'
+              }
+            />
+          )}
+          {emptySelection ? (
+            <Empty
+              title="No listening events in this selection"
+              action={<Button onClick={openImport}>Open your data</Button>}
             >
-              {tab === 'home' && customValid && (
-                <Home
-                  query={query}
-                  timezone={filters.timezone}
-                  onOpenData={openImport}
-                  onOpenChapters={() =>
-                    navigate({ tab: 'explore', section: 'chapters' })
-                  }
-                  onOpenWeekly={() =>
-                    navigate({ tab: 'favorites', section: 'weekly' })
-                  }
-                  onAllHistory={() => update('range', 'all')}
-                  onPlayStory={(storyMonth) =>
-                    navigate({
-                      tab: 'explore',
-                      section: 'stories',
-                      month: storyMonth,
-                    })
-                  }
-                />
-              )}
-              {tab === 'moments' && customValid && (
-                <Moments
-                  section={section}
-                  query={query}
-                  timezone={filters.timezone}
-                  onSection={(id) => navigate({ tab: 'moments', section: id })}
-                />
-              )}
-              {tab === 'favorites' && reportReady && (
-                <Favorites
-                  key={query}
-                  report={reportReady}
-                  query={query}
-                  section={section}
-                  rankingKind={rankingKind}
-                  onSection={(id) =>
-                    navigate({ tab: 'favorites', section: id })
-                  }
-                  onKindChange={(kind) =>
-                    // Replace only: re-rendering would reset the ranking search.
-                    history.replaceState(
-                      null,
-                      '',
-                      locationSearch({ ...location, rankingKind: kind }),
-                    )
-                  }
-                />
-              )}
-              {/* Tools that need the report wait inside Explore; the rest stay usable. */}
-              {tab === 'explore' && customValid && (
-                <Explore
-                  report={reportReady}
-                  query={query}
-                  section={section}
-                  month={month}
-                  onSection={(id) => navigate({ tab: 'explore', section: id })}
-                />
-              )}
-              {tab === 'data' && (
-                <YourData
-                  section={section}
-                  query={query}
-                  timezone={filters.timezone}
-                  report={reportReady}
-                  onSection={(id) => navigate({ tab: 'data', section: id })}
-                />
-              )}
-            </Suspense>
-          </SectionTabsSlot.Provider>
-        )}
-        {freshness.isError && (
-          <Notice tone="error">
-            Could not verify whether your listening data is up to date.
-            <Button size="compact" onClick={() => void freshness.refetch()}>
-              Check for updates
-            </Button>
-          </Notice>
-        )}
-        <footer>
-          Listening time uses measured source durations. Unknown values stay
-          unknown. <span>Music Stats · Your personal listening library</span>
-        </footer>
-      </main>
+              Choose all recorded history, end the window on your latest
+              recorded day, or import a newer export.
+            </Empty>
+          ) : (
+            <SectionTabsSlot.Provider value={false}>
+              <Suspense
+                fallback={
+                  <AnalyticsSkeleton
+                    label={`Loading ${current.label.toLowerCase()}…`}
+                    layout={
+                      tab === 'explore' && section === 'stories'
+                        ? 'story'
+                        : 'dashboard'
+                    }
+                  />
+                }
+              >
+                {tab === 'home' && customValid && (
+                  <Home
+                    query={query}
+                    timezone={filters.timezone}
+                    onOpenData={openImport}
+                    onOpenChapters={() =>
+                      navigate({ tab: 'explore', section: 'chapters' })
+                    }
+                    onOpenWeekly={() =>
+                      navigate({ tab: 'favorites', section: 'weekly' })
+                    }
+                    onAllHistory={() => update('range', 'all')}
+                    onPlayStory={(storyMonth) =>
+                      navigate({
+                        tab: 'explore',
+                        section: 'stories',
+                        month: storyMonth,
+                      })
+                    }
+                  />
+                )}
+                {tab === 'moments' && customValid && (
+                  <Moments
+                    section={section}
+                    query={query}
+                    timezone={filters.timezone}
+                    onSection={(id) =>
+                      navigate({ tab: 'moments', section: id })
+                    }
+                  />
+                )}
+                {tab === 'favorites' && reportReady && (
+                  <Favorites
+                    key={query}
+                    report={reportReady}
+                    query={query}
+                    section={section}
+                    rankingKind={rankingKind}
+                    onSection={(id) =>
+                      navigate({ tab: 'favorites', section: id })
+                    }
+                    onKindChange={(kind) =>
+                      // Replace only: re-rendering would reset the ranking search.
+                      history.replaceState(
+                        null,
+                        '',
+                        locationSearch({ ...location, rankingKind: kind }),
+                      )
+                    }
+                  />
+                )}
+                {/* Tools that need the report wait inside Explore; the rest stay usable. */}
+                {tab === 'explore' && customValid && (
+                  <Explore
+                    report={reportReady}
+                    query={query}
+                    section={section}
+                    month={month}
+                    onSection={(id) =>
+                      navigate({ tab: 'explore', section: id })
+                    }
+                  />
+                )}
+                {tab === 'data' && (
+                  <YourData
+                    section={section}
+                    query={query}
+                    timezone={filters.timezone}
+                    report={reportReady}
+                    onSection={(id) => navigate({ tab: 'data', section: id })}
+                  />
+                )}
+              </Suspense>
+            </SectionTabsSlot.Provider>
+          )}
+          {freshness.isError && (
+            <Notice tone="error">
+              Could not verify whether your listening data is up to date.
+              <Button size="compact" onClick={() => void freshness.refetch()}>
+                Check for updates
+              </Button>
+            </Notice>
+          )}
+          <footer>
+            Listening time uses measured source durations. Unknown values stay
+            unknown. <span>Music Stats · Your personal listening library</span>
+          </footer>
+        </main>
+      </div>
     </div>
   );
 }

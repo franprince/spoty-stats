@@ -18,6 +18,7 @@ import type {
   WeeklyFavorite,
 } from '../../shared/types';
 import { hours, number } from '../../api';
+import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Frame } from '../home/Frame';
 import { Countdown, type CountdownEntry } from '../motion/Countdown';
 import { drum } from '../motion/countdown-sound';
@@ -78,6 +79,20 @@ function periodPhrase(report: DashboardReport): string {
 }
 
 function picture(row: ChartRow, kind: ChartKind, width: string) {
+  if (kind === 'artists')
+    return (
+      <ArtistThumbnail
+        artistKey={row.item.key}
+        name={row.item.name}
+        media={{
+          image: cover(row.item, kind),
+          kind: 'artist',
+          name: row.item.name,
+          artwork_kind: 'artist',
+        }}
+        width={width}
+      />
+    );
   return (
     <Frame
       image={cover(row.item, kind)}
@@ -85,10 +100,10 @@ function picture(row: ChartRow, kind: ChartKind, width: string) {
         image: cover(row.item, kind),
         kind: ENTITY[kind],
         name: row.item.name,
-        artwork_kind: kind === 'artists' ? 'artist' : 'album',
+        artwork_kind: 'album',
       }}
       name={row.item.name}
-      identity={kind === 'artists' ? row.item.key : row.artistKey}
+      identity={row.artistKey}
       width={width}
     />
   );

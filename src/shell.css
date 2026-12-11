@@ -14,31 +14,87 @@
     min-height: 100vh;
   }
   .app-bar,
-  .app-shell .main {
+  .app-workspace {
     width: 100%;
-    max-width: 1368px;
-    min-width: 0;
+    max-width: 1480px;
     margin: 0 auto;
-    padding-right: var(--space-24);
-    padding-left: var(--space-24);
+    min-width: 0;
+    padding-inline: var(--orbit-gutter);
   }
   .app-bar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-4) var(--space-12);
-    padding-top: var(--space-12);
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    padding-block: var(--space-20);
+  }
+  .app-workspace {
+    display: flex;
+    flex: 1;
+    gap: var(--space-32);
+  }
+  .app-rail {
+    flex: 0 0 215px;
+    border-right: 1px solid var(--line);
+    padding: var(--space-32) var(--space-16) 0 0;
+  }
+  .app-bar:has(+ .app-workspace .app-rail) {
+    border-bottom: 1px solid var(--line);
+  }
+  .app-rail > nav {
+    position: sticky;
+    top: var(--space-16);
+    max-height: calc(100dvh - var(--space-32));
+    overflow: auto;
+    display: grid;
+    gap: var(--space-4);
+  }
+  .app-rail-label {
+    color: var(--muted);
+    font: var(--fs-meta) var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-kicker);
+    padding: var(--space-6) var(--space-12) var(--space-16);
+  }
+  .app-section,
+  .app-sections-toggle {
+    min-height: var(--control-l);
+    justify-content: flex-start;
+    gap: var(--space-12);
+    padding: var(--space-12);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--muted);
+    font-weight: 500;
+    text-align: left;
+    font-size: var(--fs-body);
+  }
+  .app-section:hover {
+    color: var(--text);
+    background: var(--surface-soft);
+  }
+  .app-section[aria-current] {
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: var(--weight-strong);
+  }
+  .app-section:focus-visible {
+    outline-offset: -2px;
+  }
+  .app-sections-toggle {
+    display: none;
   }
   .app-shell .main {
-    flex: 1 0 auto;
-    padding-top: var(--space-24);
-    padding-bottom: var(--space-24);
+    flex: 1;
+    min-width: 0;
+    padding-block: var(--space-32);
   }
   .app-shell .main:focus {
     outline: none;
   }
   .app-shell .main[data-section='home'] {
-    padding-top: var(--space-8);
+    padding-top: 0;
   }
   .app-shell .main[data-section='home'] > .analytics-loading {
     min-height: 100vh;
@@ -74,20 +130,23 @@
     margin-right: var(--space-16);
     color: var(--text);
     font-family: var(--font-display);
-    font-size: var(--fs-h3);
+    font-size: var(--fs-h2);
+    gap: var(--space-8);
     font-weight: var(--weight-display);
     letter-spacing: var(--tracking-heading);
     text-decoration: none;
     white-space: nowrap;
   }
 
-  /* The five destinations. The current one is underlined in the view's
-     accent: its leading artist's colour where it has one. */
+  .app-brand > svg {
+    color: var(--orbit-coral);
+  }
   .app-nav {
     display: flex;
     flex: 1 1 auto;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-6);
+    justify-content: center;
   }
   .app-nav-item {
     display: inline-flex;
@@ -115,8 +174,7 @@
   }
   .app-nav-item[aria-current='page'] {
     color: var(--text);
-    font-weight: var(--weight-display);
-    border-bottom-color: var(--view-accent, var(--accent));
+    border-bottom-color: var(--orbit-coral);
   }
   .app-nav-item:focus-visible {
     outline: 2px solid var(--accent);
@@ -127,64 +185,41 @@
   }
 
   /* The bar's own controls: the period, the theme switch and sign out. */
-  .app-bar .period-toggle > svg {
+  .app-bar .period-toggle > svg:last-child,
+  .app-sections-toggle > svg:last-child {
     transition: transform var(--motion-quick);
   }
-  .app-bar .period-toggle[aria-expanded='true'] > svg {
+  .app-bar .period-toggle[aria-expanded='true'] > svg:last-child,
+  .app-sections-toggle[aria-expanded='true'] > svg:last-child {
     transform: rotate(180deg);
   }
-  .theme-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-8);
+  .app-bar .period-toggle,
+  .theme-toggle,
+  .sign-out-button.ui-button {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    border-radius: var(--radius-pill);
     min-height: var(--control-l);
-    margin: 0;
-    padding: 0 var(--space-12);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
   }
-  .theme-toggle:hover {
-    border-color: var(--text);
-    background: transparent;
+  .theme-toggle,
+  .sign-out-button.ui-button {
+    width: var(--control-l);
+    padding: 0;
   }
-  .theme-toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
+  .sign-out-button > span {
+    display: none;
   }
-  .theme-track {
-    display: inline-flex;
-    box-sizing: border-box;
-    width: 26px;
-    height: 16px;
-    padding: var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--line);
-  }
-  .theme-track > span {
-    width: 12px;
-    height: 12px;
-    border-radius: var(--radius-round);
-    background: var(--accent);
-    transition: transform var(--motion-quick);
-  }
-  .theme-toggle[aria-checked='true'] .theme-track > span {
-    transform: translateX(10px);
-  }
-
-  /* Section tabs are drawn here; the row is held open so nothing jumps. */
-  .app-bar-sections {
-    flex: 1 1 100%;
-    order: 2;
-    min-width: 0;
-    min-height: 46px;
+  .theme-toggle:hover,
+  .app-bar .period-toggle:hover,
+  .sign-out-button.ui-button:hover {
+    background: var(--surface-soft);
+    border-color: var(--muted);
   }
   /* Period and filters open as one row under the bar. */
   .app-bar .period-panel {
     flex: 1 1 100%;
-    order: 1;
+    order: 2;
     margin: var(--space-8) 0 0;
     padding: var(--space-12) 0;
     border-top: 1px solid var(--line);
@@ -237,11 +272,71 @@
     line-height: var(--leading-body);
   }
 
+  @media (max-width: 1280px) {
+    .app-nav-item {
+      padding-inline: var(--space-8);
+    }
+    .app-workspace {
+      gap: var(--space-24);
+    }
+    .app-rail {
+      flex-basis: 192px;
+      padding-right: var(--space-12);
+    }
+  }
+  @media (max-width: 1000px) {
+    .app-brand {
+      margin: 0;
+      font-size: var(--fs-h3);
+    }
+    .app-nav {
+      gap: 0;
+    }
+    .app-nav-item {
+      padding-inline: var(--space-6);
+      font-size: var(--fs-meta);
+    }
+    .app-bar .period-toggle {
+      padding-inline: var(--space-8);
+    }
+    .app-bar .period-toggle > svg:first-child {
+      display: none;
+    }
+    .app-workspace {
+      display: block;
+    }
+    .app-rail {
+      border: none;
+      padding: var(--space-12) 0 0;
+    }
+    .app-sections-toggle {
+      width: 100%;
+      display: flex;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--line);
+    }
+    .app-sections-toggle > span {
+      margin-left: auto;
+      font-family: var(--font-mono);
+    }
+    .app-rail > nav {
+      position: static;
+      max-height: none;
+      padding-top: var(--space-8);
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    }
+    .app-rail > nav[data-open='false'],
+    .app-rail-label {
+      display: none;
+    }
+  }
   @media (max-width: 750px) {
-    .app-bar,
-    .app-shell .main {
-      padding-right: var(--space-16);
-      padding-left: var(--space-16);
+    .app-bar {
+      padding-block: var(--space-12);
+    }
+    .app-nav-item {
+      padding-inline: var(--space-2);
     }
     .app-bar {
       padding-top: var(--space-8);
@@ -253,7 +348,7 @@
       );
     }
     .app-shell .main[data-section='home'] {
-      padding-top: var(--space-12);
+      padding-top: 0;
     }
     .app-brand {
       flex: 1 1 auto;
@@ -281,7 +376,7 @@
       font-size: var(--fs-meta);
     }
     .app-nav-item[aria-current='page'] {
-      border-top-color: var(--view-accent, var(--accent));
+      border-top-color: var(--orbit-coral);
     }
     .app-nav-item > svg {
       display: block;
@@ -292,22 +387,7 @@
       justify-content: space-between;
       margin-top: var(--space-4);
     }
-    .theme-toggle > svg {
-      display: none;
-    }
-    .sign-out-button {
-      width: var(--control-l);
-      padding: 0;
-    }
-    .sign-out-button > span {
-      display: none;
-    }
-    /* Run to the screen edge so a cut-off tab hints at scrolling. */
-    .app-bar-sections .ui-tabs {
-      gap: var(--space-16);
-      margin-right: calc(-1 * var(--space-16));
-      padding-right: var(--space-16);
-    }
+
     .coverage-banner {
       flex-wrap: wrap;
       align-items: flex-start;

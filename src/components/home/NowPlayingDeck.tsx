@@ -1,5 +1,14 @@
 import { useState, type ReactNode, type Ref } from 'react';
-import { ArrowLeft, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+} from 'lucide-react';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
 import { Equalizer } from '../motion/Equalizer';
@@ -7,28 +16,20 @@ import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
 import { Odometer } from '../motion/Odometer';
 import type { Moment } from '../motion/useMoment';
-import { spotifySrcSet } from '../spotify-image';
+import { ArtistArt } from '../artwork/ArtistArt';
+import { useArtistFrame } from '../artwork/frames';
+import { FrameToggle, FrameEditor } from '../artwork/FrameEditor';
+import sky from '../../assets/orbit-sky.webp';
+import mobileSky from '../../assets/orbit-sky-small.webp';
 import { deckSentence, nameFit, wholeHours } from './deck-copy';
 import { detailOf, type Detail } from './entity-detail';
 import { EntityDialog } from './EntityDialog';
-import { Frame } from './Frame';
+
 import { monthName, shareText } from './format';
 import type { LeaderCounts } from './LeaderDetail';
 import './deck.css';
 
-/**
- * The page's main image is the leader's square: the full width of a phone,
- * 420px beside the words on a wider screen.
- */
-const artSizes = '(max-width: 860px) 100vw, 420px';
-
-/**
- * Home's Now playing deck, after proposal 01: one tile lit in the leader's
- * colour, with the leader's picture beside its name, the sentence and the
- * figures, a transport row, and the timeline (`children`) drawn across the
- * bottom. It shows the whole selection or the month on the deck, and stays
- * mounted as months change, so only its contents move.
- */
+/** The hero and timeline stay mounted when the listener selects a month. */
 export function NowPlayingDeck({
   counts,
   month,
@@ -86,16 +87,41 @@ export function NowPlayingDeck({
 }) {
   const { reducedMotion } = useMotionPreference();
   const [detail, setDetail] = useState<Detail | null>(null);
-  const lead = counts.leaders[0];
+  const [selection, setSelection] = useState({ query, index: 0 });
+  const index =
+    !month && selection.query === query && counts.leaders[selection.index]
+      ? selection.index
+      : 0;
+  if (index !== selection.index) setSelection({ query, index });
+  const lead = counts.leaders[index];
+  const cycle = (direction: number) =>
+    setSelection({
+      query,
+      index:
+        (index + direction + counts.leaders.length) % counts.leaders.length,
+    });
   // A new leader drops its picture in; the first one, on page open, does not.
   // While motion is paused a new picture simply appears: a drop held at its
   // first frame would hide it.
   const leadKey = lead?.key ?? null;
   const [art, setArt] = useState({ key: leadKey, drop: false });
   if (art.key !== leadKey) setArt({ key: leadKey, drop: !paused });
-  const glow = lead ? media['artist:' + lead.key]?.image : undefined;
+  const framing = useArtistFrame(lead?.key ?? '');
   const fit = lead ? nameFit(lead.name) : null;
-  const sentence = deckSentence(counts, month);
+  const sentence =
+    index === 0
+      ? deckSentence(counts, month)
+      : [
+          'Ranked ',
+          {
+            strong:
+              '#' +
+              (1 +
+                counts.leaders.filter((row) => row.events > lead.events)
+                  .length),
+          },
+          ' by counted listens in this selection.',
+        ];
   const unknownTime = counts.measured_events === 0;
   // A step changes the deck away from the focus, so it is announced; a bar
   // chosen on the waveform says so itself.
@@ -109,18 +135,18 @@ export function NowPlayingDeck({
   };
   return (
     <div className="home-deck" data-view={month ? 'month' : 'summary'}>
-      <div className="home-deck-amb" aria-hidden="true">
-        {glow && <DeckGlow key={glow} src={glow} />}
-      </div>
       <div className="home-deck-top">
+        <picture className="home-deck-amb" aria-hidden="true">
+          <source media="(max-width: 750px)" srcSet={mobileSky} />
+          <img src={sky} alt="" />
+        </picture>
         <div className={`home-deck-art${art.drop ? ' is-swapped' : ''}`}>
           {lead ? (
-            <Frame
-              key={lead.key}
-              media={media['artist:' + lead.key]}
+            <ArtistArt
+              control={framing}
+              artistKey={lead.key}
               name={lead.name}
-              identity={lead.key}
-              eager={{ sizes: artSizes }}
+              media={media['artist:' + lead.key]}
             />
           ) : (
             <span className="frame home-deck-blank" />
@@ -134,6 +160,7 @@ export function NowPlayingDeck({
           </h2>
           {lead ? (
             <p
+              aria-live="polite"
               className="home-deck-name"
               data-cjk={fit?.cjk ? '' : undefined}
               data-long={fit?.long ? '' : undefined}
@@ -219,29 +246,18 @@ export function NowPlayingDeck({
             </dl>
           )}
           <div className="home-transport">
-            <button
-              type="button"
-              className="home-step home-step-earlier"
-              aria-label={month ? 'Earlier month' : 'Latest month'}
-              aria-disabled={!earlier}
-              onClick={() => step(earlier)}
-            >
-              <SkipBack aria-hidden="true" fill="currentColor" />
-            </button>
-            <MomentReplay
-              moment={moment}
-              label={`Replay since ${since}`}
-              className="home-deck-play"
-            />
-            <button
-              type="button"
-              className="home-step home-step-later"
-              aria-label="Later month"
-              aria-disabled={!later}
-              onClick={() => step(later)}
-            >
-              <SkipForward aria-hidden="true" fill="currentColor" />
-            </button>
+            {lead && (
+              <>
+                <button
+                  type="button"
+                  className="home-view-artist"
+                  onClick={() => setDetail(detailOf('artist', lead))}
+                >
+                  View artist <ArrowUpRight size={17} aria-hidden />
+                </button>
+                <FrameToggle control={framing} />
+              </>
+            )}
             {month && (
               <button
                 type="button"
@@ -252,24 +268,83 @@ export function NowPlayingDeck({
                 Back to {label}
               </button>
             )}
-            {!reducedMotion && (
-              <button
-                type="button"
-                className="home-deck-pill home-deck-pause"
-                onClick={onPause}
-              >
-                {paused ? (
-                  <Play aria-hidden="true" fill="currentColor" />
-                ) : (
-                  <Pause aria-hidden="true" fill="currentColor" />
-                )}
-                {paused ? 'Play motion' : 'Pause motion'}
-              </button>
-            )}
+            {!month && counts.leaders.length > 1 && !framing.editing && (
+              <div className="home-cycle">
+                <button
+                  type="button"
+                  aria-label="Previous artist"
+                  onClick={() => cycle(-1)}
+                >
+                  <ChevronLeft size={18} aria-hidden />
+                </button>
+                <span>
+                  {index + 1} / {counts.leaders.length}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Next artist"
+                  onClick={() => cycle(1)}
+                >
+                  <ChevronRight size={18} aria-hidden />
+                </button>
+              </div>
+            )}{' '}
           </div>
           <p className="sr-only" role="status">
             {stepped ? `On the deck: ${monthName(stepped)}` : ''}
           </p>
+        </div>
+      </div>
+      {lead && framing.editing && (
+        <FrameEditor
+          key={lead.key}
+          name={lead.name}
+          control={framing}
+          artistKey={lead.key}
+          image={media['artist:' + lead.key]?.image}
+        />
+      )}
+      <div className="home-section-head home-timeline-head">
+        <h3>Listening timeline</h3>
+        <div className="home-transport home-timeline-controls">
+          {' '}
+          <button
+            type="button"
+            className="home-step home-step-earlier"
+            aria-label={month ? 'Earlier month' : 'Latest month'}
+            aria-disabled={!earlier}
+            onClick={() => step(earlier)}
+          >
+            <SkipBack aria-hidden="true" fill="currentColor" />
+          </button>
+          <MomentReplay
+            moment={moment}
+            label={`Replay since ${since}`}
+            className="home-deck-play"
+          />
+          <button
+            type="button"
+            className="home-step home-step-later"
+            aria-label="Later month"
+            aria-disabled={!later}
+            onClick={() => step(later)}
+          >
+            <SkipForward aria-hidden="true" fill="currentColor" />
+          </button>
+          {!reducedMotion && (
+            <button
+              type="button"
+              className="home-deck-pill home-deck-pause"
+              onClick={onPause}
+            >
+              {paused ? (
+                <Play aria-hidden="true" fill="currentColor" />
+              ) : (
+                <Pause aria-hidden="true" fill="currentColor" />
+              )}
+              {paused ? 'Play motion' : 'Pause motion'}
+            </button>
+          )}
         </div>
       </div>
       {children}
@@ -280,23 +355,5 @@ export function NowPlayingDeck({
         onClose={() => setDetail(null)}
       />
     </div>
-  );
-}
-
-/** The leader's picture again, blurred into the tile's light; gone if it fails. */
-function DeckGlow({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return null;
-  return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      sizes="auto, 640px"
-      srcSet={spotifySrcSet(src)}
-      onError={() => setFailed(true)}
-    />
   );
 }

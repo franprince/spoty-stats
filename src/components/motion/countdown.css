@@ -340,8 +340,11 @@
 
   @container countdown (max-width: 1040px) {
     .kit-countdown-show {
-      grid-template-columns: minmax(0, 1fr);
-      align-items: start;
+      --countdown-case: 17cqi;
+      --countdown-numeral: 22cqi;
+      grid-template-columns: 52% minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-16);
     }
   }
   @container countdown (max-width: 660px) {
@@ -352,6 +355,10 @@
       margin-left: calc(-1 * var(--space-12));
     }
     .kit-countdown-show {
+      --countdown-case: 30cqi;
+      --countdown-numeral: 44cqi;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
       gap: var(--space-8);
     }
     .kit-countdown-bars {

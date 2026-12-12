@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useCoverageYears } from './useCoverageYears';
 import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
-import { api, number } from '../../api';
+import { number } from '../../api';
 import type { DashboardReport } from '../../shared/types';
 import { QueryFeedback } from '../QueryFeedback';
 import { dayName } from '../moments/panel-query';
@@ -16,48 +16,16 @@ import {
   gapWords,
   monthShare,
   tapeLevel,
-  yearTape,
   type CoverageDay,
   type MonthTape,
   type YearTape,
 } from './coverage-tape';
-import { sentence, yearOf } from './format';
+import { sentence } from './format';
 import './coverage-tape.css';
-
-type Coverage = {
-  year: number;
-  first: string | null;
-  last: string | null;
-  days: CoverageDay[];
-};
 
 /** How long the reels wind after a year is loaded. */
 const WIND_MS = 600;
-/**
- * Years read at once. The analytics service takes nine calculations at a
- * time, for the whole app, and answers any more "busy"; a long archive has
- * more years than that.
- */
-const YEARS_AT_ONCE = 4;
-/** Runs at most `limit` of the reads it is given at once, in the order asked. */
-function turns(limit: number) {
-  let running = 0;
-  const waiting: (() => void)[] = [];
-  return async <T,>(read: () => Promise<T>): Promise<T> => {
-    // A read that waited is handed its slot by the one that finished.
-    if (running < limit) running++;
-    else await new Promise<void>((turn) => waiting.push(turn));
-    try {
-      return await read();
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else running--;
-    }
-  };
-}
 const pad = (n: number) => String(n).padStart(2, '0');
-const day10 = (value: string | null | undefined) => value?.slice(0, 10) || null;
 const monthName = (year: number, month: number) =>
   new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' }).format(
     new Date(Date.UTC(year, month, 1)),
@@ -69,30 +37,7 @@ const records = (n: number) => (
     <b>{number(n)}</b> {n === 1 ? 'record' : 'records'}
   </>
 );
-/** Every year from `last` down to `first`, newest first. */
-const span = (first: number, last: number) =>
-  Array.from({ length: Math.max(1, last - first + 1) }, (_, i) => last - i);
 /**
- * The years an instant can fall in: its UTC year and its local year in
- * `timezone`, the way the server counts days (or the years either side, if
- * the zone can't be read here).
- */
-function yearsOf(instant: string | null, timezone: string) {
-  const utc = yearOf(instant);
-  if (!instant) return [utc];
-  try {
-    const local = Number(
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: timezone,
-        year: 'numeric',
-      }).format(new Date(instant)),
-    );
-    if (Number.isInteger(local)) return [utc, local];
-  } catch {
-    // An unknown zone: ask for the years either side as well.
-  }
-  return [utc - 1, utc, utc + 1];
-}
 /**
  * How a year of the tower reads: not yet read (loading or failed), wholly
  * off the tape, on the tape with no records, or recorded.
@@ -122,18 +67,18 @@ export function CoverageCalendar({
   active: boolean;
   report: DashboardReport;
 }) {
-  const timezone = report.filters.timezone;
-  // The report's first and last are UTC instants; the tape runs between the
-  // archive's local days. Ask for every year either could fall in, and for
-  // the archive's own years once an answer says them.
-  const reportFirst = yearsOf(report.coverage.first, timezone);
-  const reportLast = yearsOf(report.coverage.last, timezone);
-  const [archive, setArchive] = useState<[number, number] | null>(null);
-  const asked = span(
-    Math.min(...reportFirst, archive?.[0] ?? Infinity),
-    Math.max(...reportLast, archive?.[1] ?? -Infinity),
-  );
-  const [year, setYear] = useState(() => Math.max(...reportLast));
+  const {
+    initialYear,
+    first,
+    last,
+    firstYear,
+    lastYear,
+    years,
+    tapes,
+    settled,
+    queryOf,
+  } = useCoverageYears(report, active);
+  const [year, setYear] = useState(initialYear);
   const [selectedDay, setSelectedDay] = useState('');
   const [reels, setReels] = useState<Reels>('still');
   // The year the polite line announces: set by the keys and the tower, not
@@ -155,46 +100,6 @@ export function CoverageCalendar({
     refocus.current = null;
   });
 
-  const [inTurn] = useState(() => turns(YEARS_AT_ONCE));
-  const queries = useQueries({
-    queries: asked.map((item) => {
-      const params = new URLSearchParams({ timezone, year: String(item) });
-      return {
-        queryKey: ['explore-coverage', params.toString()],
-        queryFn: () =>
-          inTurn(() => api<Coverage>('/api/explore/coverage?' + params)),
-        enabled: active,
-      };
-    }),
-  });
-  const queryOf = (item: number) =>
-    queries[asked.indexOf(item)] as (typeof queries)[number] | undefined;
-  // Every answer carries the archive's own first and last local days.
-  const answered = queries.find((query) => query.data)?.data;
-  const first = day10(answered ? answered.first : report.coverage.first);
-  const last = day10(answered ? answered.last : report.coverage.last);
-  const own: [number, number] | null =
-    answered?.first && answered.last
-      ? [yearOf(answered.first), yearOf(answered.last)]
-      : null;
-  if (own && (own[0] !== archive?.[0] || own[1] !== archive?.[1]))
-    setArchive(own);
-  // The tower holds the archive's own years once known; until then, every
-  // year asked (none is drawn before its answer is in).
-  const firstYear = own?.[0] ?? asked.at(-1)!;
-  const lastYear = own?.[1] ?? asked[0];
-  const years = span(firstYear, lastYear);
-  const tapes: (YearTape | null)[] = years.map((item) => {
-    const data = queryOf(item)?.data;
-    return data ? yearTape(item, data.days, first, last) : null;
-  });
-  // The tower is drawn once every year is read (or failed), so no year shows
-  // blank before its answer is in. Once drawn it stays: a year asked again
-  // (a retry, a new year after an import) reads as unread meanwhile.
-  const settled = years.every((item) => {
-    const query = queryOf(item);
-    return !!query && (query.data !== undefined || query.isError);
-  });
   const [drawn, setDrawn] = useState(false);
   if (active && settled && !drawn) setDrawn(true);
   const ready = active && (drawn || settled);

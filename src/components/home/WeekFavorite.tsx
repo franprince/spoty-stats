@@ -5,7 +5,7 @@ import type { DashboardReport } from '../../shared/types';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { useShown } from '../use-shown';
-import { FavoriteCard } from '../WeeklyFavorites';
+import { FavoriteCard } from '../FavoriteCard';
 import { favoriteAccents } from '../weekly-favorites';
 
 /**

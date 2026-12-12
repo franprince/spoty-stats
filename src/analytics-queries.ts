@@ -1,23 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-export const dependentAnalyticsKeys = [
-  'activity',
-  'entity',
-  'chapter-report',
-  'explore-compare',
-  'explore-rediscovery',
-  'explore-coverage',
-  'explore-journeys',
-  'explore-context',
-  'explore-sessions',
-  'listening-stories',
-  'home-timeline',
-  'rankings',
-  'on-this-day',
-  'milestones',
-  'spoken',
-  'spoken-episodes',
-] as const;
+import { analyticsQueryNames } from './shared/analytics-cache';
+export const dependentAnalyticsKeys = analyticsQueryNames.filter(
+  (key) => key !== 'report',
+);
 
 /** Revalidate existing keys so matching results stay visible during refresh. */
 export function refreshDependentAnalytics(client: QueryClient) {

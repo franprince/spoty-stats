@@ -3,32 +3,18 @@ import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
 import { normalize } from '../importer';
-import { rollingRanges } from '../../shared/types';
+import {
+  analyticalPaths,
+  type CalculationKind,
+  dependsOnDay,
+  pathPolicy,
+} from '../../shared/analytics-cache';
+export { analyticalPaths, type CalculationKind };
 import { contextView } from '../../shared/explore-context';
 import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
 import { favoriteSelection } from '../favorite-stories';
 
-export const analyticalPaths = [
-  '/api/report',
-  '/api/entity',
-  '/api/history',
-  '/api/listening-stories',
-  '/api/listening-stories/favorites',
-  '/api/home-timeline',
-  '/api/explore/compare',
-  '/api/explore/rediscovery',
-  '/api/explore/coverage',
-  '/api/explore/journeys',
-  '/api/explore/context',
-  '/api/rankings',
-  '/api/on-this-day',
-  '/api/milestones',
-  '/api/explore/sessions',
-  '/api/spoken',
-  '/api/spoken/episodes',
-] as const;
-export type CalculationKind = (typeof analyticalPaths)[number];
 export interface Calculation {
   kind: CalculationKind;
   query: string;
@@ -149,14 +135,8 @@ export function calculationFor(url: URL): Calculation | null {
         params.set(name, String(value));
   }
   // These calculations deliberately ignore dashboard date/minimum-duration filters.
-  if (
-    [
-      '/api/explore/rediscovery',
-      '/api/explore/journeys',
-      '/api/explore/coverage',
-      '/api/explore/compare',
-    ].includes(kind)
-  ) {
+  const policy = pathPolicy(kind);
+  if (policy.clock === 'ignore-period') {
     for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);
     if (kind !== '/api/explore/compare') params.delete('minimum_ms');
     if (kind === '/api/explore/rediscovery' || kind === '/api/explore/coverage')
@@ -167,18 +147,7 @@ export function calculationFor(url: URL): Calculation | null {
     kind,
     query: params.toString(),
     timezone: filters.timezone,
-    catalog: ![
-      '/api/explore/coverage',
-      '/api/explore/context',
-      '/api/spoken',
-      '/api/spoken/episodes',
-    ].includes(kind),
-    clock:
-      // Without a day, On this day means today in the selected timezone.
-      (kind === '/api/on-this-day' && !params.has('day')) ||
-      // Upcoming anniversaries are counted from today.
-      kind === '/api/milestones' ||
-      (params.has('range') &&
-        (rollingRanges as readonly string[]).includes(filters.range)),
+    catalog: policy.catalog,
+    clock: dependsOnDay(policy, params),
   };
 }

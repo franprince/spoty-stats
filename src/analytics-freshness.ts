@@ -6,34 +6,27 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { api, listenToApi } from './api';
-import { rollingRanges } from './shared/types';
+
 import {
   analyticsQueryNames,
+  queryPolicy,
+  dependsOnDay,
   type AnalyticsRevision,
 } from './shared/analytics-cache';
 
-const analytical = (query: Query) =>
-  analyticsQueryNames.some((name) => query.queryKey[0] === name);
-const decorated = (query: Query) =>
-  ![
-    'explore-coverage',
-    'explore-context',
-    'spoken',
-    'spoken-episodes',
-  ].includes(String(query.queryKey[0]));
+const analytical = (query: Query) => !!queryPolicy(query.queryKey[0]);
+const decorated = (query: Query) => !!queryPolicy(query.queryKey[0])?.catalog;
 function clockDependent(query: Query, timezone: string) {
-  return query.queryKey.some(
-    (part) =>
-      typeof part === 'string' &&
-      (() => {
-        const params = new URLSearchParams(part);
-        return (
-          params.get('timezone') === timezone &&
-          (rollingRanges as readonly string[]).includes(
-            params.get('range') || '',
-          )
-        );
-      })(),
+  const policy = queryPolicy(query.queryKey[0]);
+  return (
+    !!policy &&
+    query.queryKey.some((part) => {
+      if (typeof part !== 'string') return false;
+      const params = new URLSearchParams(part);
+      return (
+        params.get('timezone') === timezone && dependsOnDay(policy, params)
+      );
+    })
   );
 }
 function isRevision(value: unknown): value is AnalyticsRevision {

@@ -1,3 +1,5 @@
+import { rollingRanges } from './types';
+
 export const ANALYTICS_VERSION = 'analytics-load-v7';
 export interface AnalyticsRevision {
   revision: number;
@@ -9,22 +11,79 @@ export interface AnalyticsRevision {
   first_day?: string | null;
   last_day?: string | null;
 }
-export const analyticsQueryNames = [
-  'report',
-  'activity',
-  'entity',
-  'chapter-report',
-  'explore-compare',
-  'explore-rediscovery',
-  'explore-coverage',
-  'explore-journeys',
-  'explore-context',
-  'explore-sessions',
-  'listening-stories',
-  'home-timeline',
-  'rankings',
-  'on-this-day',
-  'milestones',
-  'spoken',
-  'spoken-episodes',
-] as const;
+type Policy = {
+  paths: readonly string[];
+  catalog: boolean;
+  clock?: 'today' | 'anniversaries' | 'ignore-period';
+};
+// Chapter reports use the report endpoint with a separate React Query key.
+// Story favorites share their parent key, including invalidation.
+const report = { paths: ['/api/report'], catalog: true } as const;
+const policies = {
+  report,
+  'chapter-report': report,
+  activity: { paths: ['/api/history'], catalog: true },
+  entity: { paths: ['/api/entity'], catalog: true },
+  'explore-compare': {
+    paths: ['/api/explore/compare'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
+  'explore-rediscovery': {
+    paths: ['/api/explore/rediscovery'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
+  'explore-coverage': {
+    paths: ['/api/explore/coverage'],
+    catalog: false,
+    clock: 'ignore-period',
+  },
+  'explore-journeys': {
+    paths: ['/api/explore/journeys'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
+  'explore-context': { paths: ['/api/explore/context'], catalog: false },
+  'explore-sessions': { paths: ['/api/explore/sessions'], catalog: true },
+  'listening-stories': {
+    paths: ['/api/listening-stories', '/api/listening-stories/favorites'],
+    catalog: true,
+  },
+  'home-timeline': { paths: ['/api/home-timeline'], catalog: true },
+  rankings: { paths: ['/api/rankings'], catalog: true },
+  'on-this-day': { paths: ['/api/on-this-day'], catalog: true, clock: 'today' },
+  milestones: {
+    paths: ['/api/milestones'],
+    catalog: true,
+    clock: 'anniversaries',
+  },
+  spoken: { paths: ['/api/spoken'], catalog: false },
+  'spoken-episodes': { paths: ['/api/spoken/episodes'], catalog: false },
+} as const satisfies Record<string, Policy>;
+type Name = keyof typeof policies;
+export type CalculationKind = (typeof policies)[Name]['paths'][number];
+export const analyticsQueryNames = Object.keys(policies) as Name[];
+const byPath = new Map<CalculationKind, Policy>();
+for (const policy of Object.values(policies))
+  for (const path of policy.paths) byPath.set(path, policy);
+export const analyticalPaths = [...byPath.keys()];
+export function pathPolicy(path: CalculationKind) {
+  return byPath.get(path)!;
+}
+export function queryPolicy(name: unknown): Policy | undefined {
+  return typeof name === 'string' && Object.hasOwn(policies, name)
+    ? policies[name as Name]
+    : undefined;
+}
+export function dependsOnDay(policy: Policy, params: URLSearchParams) {
+  if (policy.clock === 'ignore-period') return false;
+  if (
+    policy.clock === 'anniversaries' ||
+    (policy.clock === 'today' && !params.has('day'))
+  )
+    return true;
+  return (rollingRanges as readonly string[]).includes(
+    params.get('range') ?? '',
+  );
+}

@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,11 +18,13 @@ import {
 import { Home } from '../../src/components/home/Home';
 import { monthQuery } from '../../src/components/home/month-query';
 import { identityColor } from '../../src/components/motion/identityColor';
+import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import type {
   HomeMonth,
   HomeSummary,
   HomeTimeline,
 } from '../../src/shared/home-timeline';
+import { homeReply } from './fixtures/home-panels';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
@@ -88,6 +97,7 @@ const showModal = HTMLDialogElement.prototype.showModal;
 const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
   HTMLDialogElement.prototype.showModal = showModal;
@@ -103,11 +113,7 @@ function mount(
     'fetch',
     vi.fn(async (url: string) => {
       calls.push(url);
-      return url.startsWith('/api/entity')
-        ? new Response(JSON.stringify({ error: 'Not stubbed.' }), {
-            status: 404,
-          })
-        : new Response(JSON.stringify(body));
+      return homeReply(url, { timeline: body });
     }),
   );
   const client = new QueryClient();
@@ -117,7 +123,7 @@ function mount(
     </QueryClientProvider>
   );
   const { rerender } = render(home(query));
-  return { calls, rerender: (next: string) => rerender(home(next)) };
+  return { calls, client, rerender: (next: string) => rerender(home(next)) };
 }
 /** The month strip, where at most one month is pressed. */
 const strip = () => screen.getByRole('region', { name: 'Who led each month' });
@@ -533,7 +539,7 @@ it('opens details from the summary over the whole selection', async () => {
   const view = await screen.findByRole('region', { name: 'All history' });
   await user.click(within(view).getByRole('button', { name: 'ALPHA' }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(calls).toContain(
       '/api/entity?range=all&timezone=UTC&kind=artist&key=alpha',
     ),
@@ -709,7 +715,7 @@ it("draws each month as a bar in its leader's colour, with a band under each run
 });
 
 it('puts the waveform inside the deck, under the leader and above Up next', async () => {
-  const { calls, rerender } = mount();
+  const { calls, client, rerender } = mount();
   const view = await screen.findByRole('region', { name: 'All history' });
   expect(deck()).toContainElement(strip());
   const heading = within(view).getByRole('heading', {
@@ -725,8 +731,10 @@ it('puts the waveform inside the deck, under the leader and above Up next', asyn
   ).toBeTruthy();
   // Chapters arrive late, so none sit in the tile.
   expect(deck().querySelector('.home-chapters')).toBeNull();
-  await vi.waitFor(() => expect(calls).toContain('/api/chapters'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => {
+    expect(calls).toContain('/api/chapters');
+    expect(client.isFetching()).toBe(0);
+  });
   expect(document.querySelector('.home-chapters')).toBeNull();
   expect(view.querySelector('.home-clock p')).toHaveTextContent(
     '112 counted listens since Nov 3, 2024, over 2 measured hours',
@@ -882,7 +890,8 @@ it('Pause motion holds the page’s loops, across months, until Play motion', as
 });
 
 it('Replay ends a pause, and a pause during the moment waits for it to land', async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   sessionStorage.setItem('spotystats-moment:home', '1');
   mount();
   await screen.findByRole('region', { name: 'All history' });
@@ -901,9 +910,8 @@ it('Replay ends a pause, and a pause during the moment waits for it to land', as
   expect(pause).toHaveAccessibleName('Play motion');
   expect(home).toHaveAttribute('data-moment', 'play');
   expect(home).not.toHaveAttribute('data-paused');
-  await vi.waitFor(() => expect(home).toHaveAttribute('data-moment', 'still'), {
-    timeout: 3000,
-  });
+  act(() => vi.advanceTimersByTime(MOMENT_MS));
+  expect(home).toHaveAttribute('data-moment', 'still');
   expect(home).toHaveAttribute('data-paused');
 });
 

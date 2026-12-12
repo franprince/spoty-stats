@@ -273,9 +273,7 @@ it('plays the open record once on a first visit', async () => {
   sessionStorage.clear();
   stub();
   mount();
-  await vi.waitFor(() =>
-    expect(screen.getAllByRole('article')).toHaveLength(1),
-  );
+  expect(await screen.findAllByRole('article')).toHaveLength(1);
   const section = document.querySelector('.disco')!;
   expect(section).toHaveAttribute('data-moment', 'play');
   act(() => vi.advanceTimersByTime(DROP_MS + 10));

@@ -3,6 +3,8 @@ import type { DashboardReport, Ranking } from '../../../src/shared/types';
 export const artist: Ranking = {
   key: 'artist',
   name: 'A familiar artist',
+  artist: '',
+  uri: null,
   count: 12,
   measured_ms: 0,
   measured_events: 0,

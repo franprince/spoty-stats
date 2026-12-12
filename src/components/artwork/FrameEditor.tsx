@@ -44,7 +44,7 @@ export function FrameEditor({
       await control.save(makeDefault);
     } catch {
       setError(
-        'Could not save this frame. Check the available storage and site permissions in this browser.',
+        'Could not save this frame. Check your connection and browser storage, then try again.',
       );
     } finally {
       setBusy(false);
@@ -248,9 +248,9 @@ export function FrameEditor({
         {frame.source === 'Photo' && frame.fill
           ? 'Drag the photo to reposition it. '
           : ''}
-        Changes for {name} stay in this browser, including after sign-out.
-        Choose Reset and then Done to remove this artist’s custom frame and
-        photo.
+        Frame settings for {name} follow your archive. Photos and their crop
+        stay in this browser, including after sign-out. Choose Reset and then
+        Done to remove this artist’s custom frame and photo.
       </p>
       {error && (
         <Notice tone="error" role="alert">

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 
+import { usePreferences } from './preferences';
 export type Theme = 'light' | 'dark';
 export const THEME_KEY = 'spotystats-theme';
 export function readTheme(): Theme {
@@ -11,7 +12,9 @@ export function readTheme(): Theme {
   }
 }
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(readTheme);
+  const preferences = usePreferences();
+  const [localTheme, setTheme] = useState<Theme>(readTheme);
+  const theme = preferences?.values.theme ?? localTheme;
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document
@@ -21,6 +24,7 @@ export function useTheme() {
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
+    void preferences?.save({ theme: next }).catch(() => {});
     try {
       localStorage.setItem(THEME_KEY, next);
     } catch {

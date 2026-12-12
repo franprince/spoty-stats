@@ -59,6 +59,68 @@ describe('local HTTP API', () => {
       404,
     );
   });
+  test('syncs validated display settings only for the owner without changing analytics', async () => {
+    const db = database();
+    const app = createApp(db, { publicUrl: base, password: 'owner' });
+    const patch = (data: unknown, headers: Record<string, string> = {}) =>
+      app.handle(request('/api/preferences', 'PATCH', data, headers));
+    const login = await app.handle(
+      request('/api/session', 'POST', { password: 'owner' }),
+    );
+    const cookie = login.headers.get('set-cookie')!.split(';')[0];
+    const session = async (headers: Record<string, string> = {}) =>
+      (
+        await app.handle(request('/api/session', 'GET', undefined, headers))
+      ).json();
+    expect((await patch({ theme: 'dark' })).status).toBe(401);
+    expect(
+      (
+        await patch(
+          { theme: 'dark' },
+          { cookie, Origin: 'https://other.example' },
+        )
+      ).status,
+    ).toBe(403);
+    const finish = { style: 'Gallery', mat: 'Lilac', size: 28, pad: 8 };
+    const frame = { ...finish, source: 'Initials' };
+    const revision = () =>
+      db.query("SELECT value FROM state WHERE key='revision'").get();
+    const before = revision();
+    for (const data of [
+      { theme: 'light' },
+      { timezone: 'America/Argentina/Buenos_Aires' },
+      { reducedMotion: true },
+      { artistKey: 'x', frame, defaultFrame: finish },
+    ])
+      expect((await patch(data, { cookie })).status).toBe(200);
+    for (const data of [
+      { theme: 'blue' },
+      { timezone: 'nowhere' },
+      { artistKey: 'x', frame: { ...frame, photo: 'private' } },
+      { artistKey: 'x', frame: { ...frame, size: 101 } },
+      { artistKey: 'x', frame: { ...frame, source: 'Photo' } },
+    ])
+      expect((await patch(data, { cookie })).status).toBe(400);
+    expect((await session()).preferences).toBeUndefined();
+    expect((await session({ cookie })).preferences).toEqual({
+      theme: 'light',
+      timezone: 'America/Argentina/Buenos_Aires',
+      reducedMotion: true,
+      defaultFrame: finish,
+      frames: { 'artist:x': frame },
+    });
+    await patch({ artistKey: 'x', frame: null }, { cookie });
+    expect(
+      (await session({ cookie })).preferences.frames['artist:x'],
+    ).toBeNull();
+    expect(revision()).toEqual(before);
+    expect(
+      await (
+        await app.handle(request('/api/export', 'GET', undefined, { cookie }))
+      ).text(),
+    ).not.toContain('presentation_v1');
+    app.close();
+  });
   test('local authentication protects every archive route and rejects bogus Spotify bearer tokens', async () => {
     const app = createApp(database(), {
       publicUrl: base,

@@ -14,6 +14,11 @@ import { Button, Empty, Notice, PageHeading } from './components/ui';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { SectionTabsSlot } from './components/section-tabs-slot';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
+import {
+  PreferenceContext,
+  useArchivePreferences,
+  usePreferences,
+} from './preferences';
 import { useTheme } from './theme';
 import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
@@ -74,15 +79,27 @@ function initialFilters(): Filters {
     return defaults;
   }
 }
-export default function App() {
-  const appearance = useTheme();
-  useReduceMotionAttribute();
-  const client = useQueryClient();
-  const session = useQuery({
+function useSession() {
+  return useQuery({
     queryKey: ['session'],
     queryFn: () => api<SessionStatus>('/api/session'),
     retry: false,
   });
+}
+export default function App() {
+  const session = useSession();
+  const settings = useArchivePreferences(session.data);
+  return (
+    <PreferenceContext.Provider value={settings}>
+      <Workspace session={session} />
+    </PreferenceContext.Provider>
+  );
+}
+function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
+  const appearance = useTheme();
+  useReduceMotionAttribute();
+  const client = useQueryClient();
+  const preferences = usePreferences();
   const [location, setLocation] = useState(readLocation);
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {
@@ -101,7 +118,11 @@ export default function App() {
       `Music Stats — ${current.label}` +
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
-  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [localFilters, setFilters] = useState<Filters>(initialFilters);
+  const filters = {
+    ...localFilters,
+    timezone: preferences?.values.timezone ?? localFilters.timezone,
+  };
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
@@ -168,11 +189,17 @@ export default function App() {
     navigate({ tab: id, section: defaultSection[id] });
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
-    if (key === 'timezone')
-      localStorage.setItem(
-        'archive-filters',
-        JSON.stringify({ timezone: value }),
-      );
+    if (key === 'timezone' && typeof value === 'string') {
+      void preferences?.save({ timezone: value }).catch(() => {});
+      try {
+        localStorage.setItem(
+          'archive-filters',
+          JSON.stringify({ timezone: value }),
+        );
+      } catch {
+        /* Local storage may be unavailable. */
+      }
+    }
   }
   if (session.isPending)
     return (
@@ -431,6 +458,11 @@ export default function App() {
                 )}
               </Suspense>
             </SectionTabsSlot.Provider>
+          )}
+          {preferences?.failed && (
+            <Notice tone="error" role="alert">
+              Could not sync display settings. Try the change again.
+            </Notice>
           )}
           {freshness.isError && (
             <Notice tone="error">

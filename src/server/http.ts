@@ -3,6 +3,7 @@ import { createAnalytics, parseFilters } from './analytics';
 import { createAnalyticsService } from './analytics-cache/service';
 import { AnalyticsError } from './analytics-cache/worker';
 
+import { updatePreferences } from './preferences';
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog } from './catalog';
 import { createMetadata } from './metadata';
@@ -237,6 +238,8 @@ export function createApp(db: Database, options: Options) {
           return json(await exports.confirm(match[1]));
         return json({ error: 'Prepared export not found.' }, 404);
       }
+      if (path === '/api/preferences' && req.method === 'PATCH')
+        return await updatePreferences(db, req);
       const backupResponse = await routeBackups(req, url, options.backups);
       if (backupResponse) return backupResponse;
       const exclusionResponse = await routeExclusions(req, url, db);

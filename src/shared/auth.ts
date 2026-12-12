@@ -6,6 +6,7 @@ export interface PasskeyStatus {
 }
 
 export interface SessionStatus {
+  preferences?: import('./preferences').Preferences;
   authenticated: boolean;
   password_required: boolean;
   passkeys: PasskeyStatus;

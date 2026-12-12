@@ -1,5 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 
+import { usePreferences } from '../../preferences';
 const preferenceKey = 'spotystats-reduced-motion';
 const preferenceEvent = 'spotystats-motion-change';
 const systemQuery = '(prefers-reduced-motion: reduce)';
@@ -28,17 +29,16 @@ const subscribe = (notify: () => void) => {
  * setting.
  */
 export function useMotionPreference() {
-  const appReduced = useSyncExternalStore(
-    subscribe,
-    readPreference,
-    () => false,
-  );
+  const preferences = usePreferences();
+  const local = useSyncExternalStore(subscribe, readPreference, () => false);
+  const appReduced = preferences?.values.reducedMotion ?? local;
   const reducedMotion = useSyncExternalStore(
     subscribe,
-    () => readPreference() || Boolean(window.matchMedia?.(systemQuery).matches),
+    () => appReduced || Boolean(window.matchMedia?.(systemQuery).matches),
     () => true,
   );
   const setAppReduced = (value: boolean) => {
+    void preferences?.save({ reducedMotion: value }).catch(() => {});
     try {
       localStorage.setItem(preferenceKey, String(value));
     } catch {

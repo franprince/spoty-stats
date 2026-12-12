@@ -1,14 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-export const mats = ['Ink', 'Ivory', 'Apricot', 'Lilac', 'Sea glass'] as const;
-export const styles = ['Sleeve', 'Gallery', 'Bare'] as const;
-export type Finish = {
-  style: (typeof styles)[number];
-  mat: (typeof mats)[number];
-  size: number;
-  pad: number;
-};
+import { usePreferences } from '../../preferences';
+import type { Finish } from '../../shared/preferences';
+export { mats, styles, type Finish } from '../../shared/preferences';
 export type ArtistFrame = Finish & {
   source: 'Catalog' | 'Initials' | 'Photo';
   photo?: Blob;
@@ -91,8 +86,22 @@ export function useArtistFrame(artistKey: string) {
   const key = 'artist:' + artistKey;
   const defaults = useStored<Finish>('default');
   const own = useStored<ArtistFrame>(key, !!artistKey);
-  const finish = defaults.data ?? original;
-  const saved = own.data ?? base(finish);
+  const preferences = usePreferences();
+  const finish = preferences?.values.defaultFrame ?? defaults.data ?? original;
+  const shared = preferences?.values.frames?.[key];
+  // A local photo and crop never leave this device. Synced frames override
+  // legacy finishes. An explicit reset also suppresses stale device overrides.
+  const local = own.data;
+  const saved: ArtistFrame =
+    shared === undefined
+      ? (local ?? base(finish))
+      : {
+          ...base(finish),
+          ...local,
+          ...(shared ?? finish),
+          source:
+            local?.source === 'Photo' ? 'Photo' : (shared?.source ?? 'Catalog'),
+        };
   const [edit, setEdit] = useState<{
     key: string;
     frame: ArtistFrame | null;
@@ -106,7 +115,27 @@ export function useArtistFrame(artistKey: string) {
     if (!edit || !editing) return;
     const { style, mat, size, pad } = frame;
     const next = makeDefault ? { style, mat, size, pad } : undefined;
-    await write(key, edit.frame, next);
+    if (
+      typeof indexedDB !== 'undefined' &&
+      (local || edit.frame?.photo || !preferences)
+    ) {
+      await write(key, edit.frame, next);
+    } else if (!preferences || edit.frame?.photo)
+      throw new Error('Local photo storage is unavailable.');
+    if (preferences)
+      await preferences.save({
+        artistKey,
+        frame: edit.frame
+          ? {
+              style,
+              mat,
+              size,
+              pad,
+              source: frame.source === 'Initials' ? 'Initials' : 'Catalog',
+            }
+          : null,
+        defaultFrame: next,
+      });
     if (next) client.setQueryData(['frame', 'default'], next);
     client.setQueryData(['frame', key], edit.frame);
     setEdit(null);

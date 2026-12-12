@@ -98,6 +98,7 @@ export function MoreFilters({
                 ...new Set([
                   'UTC',
                   defaultTimezone,
+                  filters.timezone,
                   ...Intl.supportedValuesOf('timeZone'),
                 ]),
               ].map((t) => (

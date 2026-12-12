@@ -97,6 +97,7 @@ export function installAnalyticsFreshness(
           });
           client.setQueryData(['session'], (previous: object | undefined) => ({
             ...previous,
+            preferences: undefined,
             ...event.session,
             authenticated: false,
           }));

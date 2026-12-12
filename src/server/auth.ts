@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import type { Options } from './auth/types';
 import { hash, input, json } from './auth/request';
 import { createSessions } from './auth/sessions';
+import { readPreferences } from './preferences';
 import { createOrigins } from './auth/origins';
 import { createCeremonies } from './auth/ceremonies';
 import { createPasskeys } from './auth/passkeys';
@@ -32,12 +33,15 @@ export function createAuth(db: Database, options: Options) {
   const { status, originAllowed } = origins;
   async function handle(req: Request): Promise<Response | null> {
     const path = new URL(req.url).pathname;
-    if (path === '/api/session' && req.method === 'GET')
+    if (path === '/api/session' && req.method === 'GET') {
+      const authenticated = authorized(req);
       return json({
-        authenticated: authorized(req),
+        authenticated,
+        ...(authenticated && { preferences: readPreferences(db) }),
         password_required: !!options.password,
         passkeys: status(),
       });
+    }
     if (path === '/api/session' && req.method === 'POST') {
       // Preserve the existing CLI/password endpoint's JSON-without-a-header contract.
       checkPassword((await input(req, false)).password);

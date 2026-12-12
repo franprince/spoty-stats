@@ -16,7 +16,7 @@ afterEach(() => {
   document.querySelector('meta[name="theme-color"]')?.remove();
   history.replaceState(null, '', '/');
 });
-function mount(authenticated = true) {
+function mount(authenticated = true, preferences?: object) {
   vi.stubGlobal(
     'fetch',
     vi.fn(
@@ -24,7 +24,11 @@ function mount(authenticated = true) {
         new Response(
           JSON.stringify(
             url === '/api/session'
-              ? { authenticated, password_required: !authenticated }
+              ? {
+                  authenticated,
+                  password_required: !authenticated,
+                  preferences,
+                }
               : url.startsWith('/api/home-timeline')
                 ? emptyTimeline
                 : {
@@ -48,6 +52,21 @@ function mount(authenticated = true) {
   );
 }
 
+it('uses signed-in settings before local choices and sends only the changed field', async () => {
+  const user = userEvent.setup();
+  mount(true, { theme: 'light', reducedMotion: true, timezone: 'UTC' });
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(document.documentElement).toHaveAttribute('data-reduce-motion');
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/preferences',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ theme: 'dark' }),
+    }),
+  );
+});
 it('starts in dark mode and exposes an accessible keyboard-operated dark switch', async () => {
   const user = userEvent.setup();
   mount();

@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { createAnalytics, parseFilters } from './analytics';
+import { parseFilters } from './analytics';
 import { createAnalyticsService } from './analytics-cache/service';
 import { AnalyticsError } from './analytics-cache/worker';
 
@@ -7,26 +7,16 @@ import { updatePreferences } from './preferences';
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog } from './catalog';
 import { createMetadata } from './metadata';
-import type { TrackGroupSet } from '../shared/types';
-import { createTrackGroups } from './track-groups';
-import { createArtists } from './artists';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
 import { soundtrackBounds } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
-import { createListeningStories } from './listening-stories';
-import { createFavoriteStories } from './favorite-stories';
-import { createMetadataRankings } from './metadata-rankings';
-import { createHomeTimeline } from './home-timeline';
 import { routeListeningStories } from './routes/listening-stories';
-import { createHomePanels } from './home-panels';
-import { routeHomePanels } from './routes/home-panels';
-import { createExplore } from './explore';
 import { json } from './routes/response';
 import { routeExclusions } from './routes/exclusions';
-import { routeReports } from './routes/reports';
-import { routeExplore } from './routes/explore';
+import { createLibrary, routeLibrary } from './routes/library';
+import { routeChapters } from './routes/explore';
 import { routeArchive } from './routes/archive';
 import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
@@ -49,23 +39,8 @@ interface Options {
 export function createApp(db: Database, options: Options) {
   const analyticsService =
     options.analyticsService ?? createAnalyticsService(db);
-  const analytics = createAnalytics(db);
-  const explore = createExplore(db, analytics);
-  const listeningStories = createListeningStories(db, analytics);
-  const favoriteStories = createFavoriteStories(db, analytics);
-  const metadataRankings = createMetadataRankings(db, analytics);
-  const homeTimeline = createHomeTimeline(db, analytics);
-  const homePanels = createHomePanels(db, analytics);
   const catalog = createCatalog(db);
-  const trackGroups = createTrackGroups(db);
-  const artists = createArtists(db);
-  const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
-    ...group,
-    members: group.members.map((member) => ({
-      ...member,
-      catalog: catalog.find('track', member.name, member.artist, member.uri),
-    })),
-  });
+  const library = createLibrary(db, catalog);
   const spotify = createSpotify(db, {
     clientId: options.clientId,
     redirectUri: options.publicUrl + '/api/spotify/callback',
@@ -118,8 +93,9 @@ export function createApp(db: Database, options: Options) {
         const { timezone } = parseFilters(url.searchParams);
         return json(analyticsService.revision(timezone));
       }
-      const cachedResponse = await analyticsService.handle(req, url);
-      if (cachedResponse) return cachedResponse;
+      // Both cache hits and fresh calculations use this single authenticated path.
+      const report = await analyticsService.handle(req, url);
+      if (report) return report;
       if (path === '/api/soundtrack' && req.method === 'GET')
         return json(
           soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC'),
@@ -244,61 +220,12 @@ export function createApp(db: Database, options: Options) {
       if (backupResponse) return backupResponse;
       const exclusionResponse = await routeExclusions(req, url, db);
       if (exclusionResponse) return exclusionResponse;
-      const reportsResponse = routeReports(req, url, {
-        analytics,
-        catalog,
-        artists,
-        trackGroups,
-        decorateGroup,
-        metadataRankings,
-      });
-      if (reportsResponse) return reportsResponse;
-      const storyResponse = await routeListeningStories(
-        req,
-        url,
-        db,
-        listeningStories,
-        homeTimeline,
-        favoriteStories,
-      );
+      const storyResponse = await routeListeningStories(req, url, db);
       if (storyResponse) return storyResponse;
-      const panelResponse = routeHomePanels(req, url, homePanels);
-      if (panelResponse) return panelResponse;
-      const exploreResponse = await routeExplore(
-        req,
-        url,
-        db,
-        explore,
-        catalog,
-        artists,
-      );
-      if (exploreResponse) return exploreResponse;
-      if (path === '/api/track-groups' && req.method === 'GET') {
-        const review = trackGroups.review();
-        const uri = url.searchParams.get('uri');
-        const relevant = (group: TrackGroupSet) =>
-          !uri || group.members.some((member) => member.uri === uri);
-        return json({
-          ...review,
-          suggestions: review.suggestions.filter(relevant).map(decorateGroup),
-          groups: review.groups.filter(relevant).map(decorateGroup),
-        });
-      }
-      if (path === '/api/track-groups' && req.method === 'POST')
-        return json(trackGroups.join(await req.json()));
-      if (path === '/api/track-groups' && req.method === 'DELETE')
-        return json(trackGroups.undo(await req.json()));
-      if (path === '/api/artists' && req.method === 'GET')
-        return json(artists.list(url.searchParams.get('search') || ''));
-      if (
-        path === '/api/artists/profile' &&
-        ['POST', 'DELETE'].includes(req.method)
-      )
-        return json(artists.profile(await req.json(), req.method === 'DELETE'));
-      if (path === '/api/artist-groups' && req.method === 'POST')
-        return json(artists.group(await req.json()));
-      if (path === '/api/artist-groups' && req.method === 'DELETE')
-        return json(artists.undo(await req.json()));
+      const chapters = await routeChapters(req, url, db);
+      if (chapters) return chapters;
+      const libraryResponse = await routeLibrary(req, url, library);
+      if (libraryResponse) return libraryResponse;
       const archiveResponse = await routeArchive(req, url, db, spotify);
       if (archiveResponse) return archiveResponse;
       const metadataResponse = await routeMetadata(

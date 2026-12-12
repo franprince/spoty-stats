@@ -1,9 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import type { TrackGroupSet } from '../../shared/types';
+import { createLibrary } from '../routes/library';
 import { createAnalytics, parseFilters } from '../analytics';
-import { createArtists } from '../artists';
 import { createCatalog } from '../catalog';
-import { createTrackGroups } from '../track-groups';
 import { createExplore } from '../explore';
 import { createListeningStories } from '../listening-stories';
 import { createFavoriteStories, favoriteSelection } from '../favorite-stories';
@@ -36,21 +34,10 @@ export function createCalculator(db: Database) {
   function services() {
     const analytics = createAnalytics(db, () => clock);
     const catalog = createCatalog(db);
-    const artists = createArtists(db);
-    const trackGroups = createTrackGroups(db);
-    const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
-      ...group,
-      members: group.members.map((member) => ({
-        ...member,
-        catalog: catalog.find('track', member.name, member.artist, member.uri),
-      })),
-    });
     return {
       analytics,
       catalog,
-      artists,
-      trackGroups,
-      decorateGroup,
+      ...createLibrary(db, catalog),
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
       favoriteStories: createFavoriteStories(db, analytics),
@@ -77,24 +64,19 @@ export function createCalculator(db: Database) {
       request.clock &&
       (homePanelPaths.includes(request.kind) ||
         current.analytics.dependsOnClock(filters));
-    const response = routeReports(new Request(url), url, current);
+    const req = new Request(url);
+    const response =
+      routeReports(req, url, current) ??
+      routeExploreReports(
+        req,
+        url,
+        current.explore,
+        current.catalog,
+        current.artists,
+      ) ??
+      routeHomePanels(req, url, current.panels) ??
+      routeSpoken(req, url, current.spoken);
     if (response) return { response, stamp, clock };
-    const exploreResponse = routeExploreReports(
-      new Request(url),
-      url,
-      current.explore,
-      current.catalog,
-      current.artists,
-    );
-    if (exploreResponse) return { response: exploreResponse, stamp, clock };
-    const panelResponse = routeHomePanels(
-      new Request(url),
-      url,
-      current.panels,
-    );
-    if (panelResponse) return { response: panelResponse, stamp, clock };
-    const spokenResponse = routeSpoken(new Request(url), url, current.spoken);
-    if (spokenResponse) return { response: spokenResponse, stamp, clock };
     let body: unknown;
     switch (request.kind) {
       case '/api/listening-stories':

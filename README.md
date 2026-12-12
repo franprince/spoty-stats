@@ -427,6 +427,8 @@ The September 2026 refactor retains the original implementation under `legacy/`.
 
 ## Verification
 
+The [analytics performance baseline](docs/analytics-profile.md) covers cold and cached requests on synthetic archives of 25,000 to 250,000 events.
+
 ```sh
 bun run test       # Bun server tests + Vitest component tests
 bun run lint

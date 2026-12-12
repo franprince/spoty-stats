@@ -14,7 +14,10 @@ import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
-import { calculationFor } from '../../src/server/analytics-cache/request';
+import {
+  analyticalPaths,
+  calculationFor,
+} from '../../src/server/analytics-cache/request';
 import {
   createResultStore,
   MAX_RESULT_BYTES,
@@ -86,8 +89,15 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
   );
   const cache = service(db);
   const calculate = createCalculator(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
   const paths = [
     '/api/report',
+    '/api/rankings?kind=artists',
+    '/api/on-this-day?day=2026-01-01',
+    '/api/milestones',
+    '/api/home-timeline',
+    '/api/spoken',
+    '/api/spoken/episodes?kind=podcast&show=sample',
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',
@@ -99,13 +109,16 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/explore/sessions',
     '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31',
   ];
+  expect(paths.map((path) => new URL(path, base).pathname).sort()).toEqual(
+    [...analyticalPaths].sort(),
+  );
   for (const path of paths) {
     const expected = await calculate(
       calculationFor(new URL(path, base))!,
       Date.now(),
     );
-    const cold = await get(cache, path);
-    const warm = await get(cache, path);
+    const cold = await app.handle(new Request(base + path));
+    const warm = await app.handle(new Request(base + path));
     expect(cold.status).toBe(expected.status);
     expect(await cold.text()).toBe(new TextDecoder().decode(expected.bytes));
     expect(await warm.text()).toBe(new TextDecoder().decode(expected.bytes));

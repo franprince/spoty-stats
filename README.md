@@ -197,6 +197,12 @@ Click an artist or track name to open its details under the current filters. For
 
 Filtered-out events break adjacency instead of creating new pairings or runs. Connections also exclude tied timestamp groups, mixed content types and differing timestamp conventions. Gaps in the archive are not proof of silence or continuous listening sessions. Every percentage and measurement states its denominator in the interface.
 
+## Display preferences
+
+Once signed in, changes to appearance, timezone, reduced motion, and frame styles are saved to this instance's SQLite database. Reload another signed-in device to see them. Existing browser settings remain the fallback until you save a choice. The system's reduced-motion setting still takes priority.
+
+**Frame art** can use a custom picture on this device. The image and its crop remain in browser storage after sign-out. Use **Remove local photo** and **Done** to delete it. Other devices use catalog artwork or initials. The portable listening-history export excludes display preferences and local images.
+
 ## Artist and album artwork and details
 
 Open a track name in **Activity**, or a track, artist or album name in **Favorites → Top lists** or a Home month to see its listening statistics for the current filters, recorded tracks and albums, and saved catalog data. Detail lists rank up to 50 items within the selected entity, independently of the global top 100. Artist albums describe your recorded history, not a complete discography. Rankings and activity display saved artwork where available.
@@ -420,6 +426,8 @@ The JSON request limit is 512 MiB. For larger backups, use the local CLI. For fi
 The September 2026 refactor retains the original implementation under `legacy/`. Those scripts and tests are obsolete and some are destructive. Do not run them. A preserved history backup is at `data/backups/2026-09-08-legacy-history.db`; the original databases and exports remain untouched. The new archive was populated from the available raw exports, not from the old filtered database.
 
 ## Verification
+
+The [analytics performance baseline](docs/analytics-profile.md) covers cold and cached requests on synthetic archives of 25,000 to 250,000 events.
 
 ```sh
 bun run test       # Bun server tests + Vitest component tests

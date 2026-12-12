@@ -1,10 +1,35 @@
 import { expect, it } from 'vitest';
 import {
+  defaultSection,
   locationSearch,
   navigation,
   parseLocation,
 } from '../../src/navigation';
 
+it('registers loading, filtering and report requirements for every view', () => {
+  const sections = navigation.flatMap((n) => n.sections);
+  for (const dest of navigation)
+    expect(defaultSection[dest.id]).toBe(dest.sections[0]?.id ?? '');
+  expect(
+    sections.filter((s) => s.view.report === 'insights').map((s) => s.id),
+  ).toEqual(['habits']);
+  expect(sections.filter((s) => !s.view.filters).map((s) => s.id)).toEqual([
+    'import',
+    'library',
+    'connections',
+    'access',
+  ]);
+  expect(
+    sections
+      .filter((s) => s.view.report !== 'none' && s.view.allowEmpty)
+      .map((s) => s.id),
+  ).toEqual(['spoken', 'coverage']);
+  expect(sections.find((s) => s.id === 'stories')?.view).toMatchObject({
+    report: 'none',
+    layout: 'story',
+    prefetch: 'stories',
+  });
+});
 it.each([
   ['', 'home', ''],
   ['?tab=missing', 'home', ''],

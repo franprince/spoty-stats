@@ -98,6 +98,29 @@ test('catalog changes invalidate decorated queries; local midnight invalidates r
   expect(client.getQueryState(relative)?.isInvalidated).toBe(true);
 });
 
+test('midnight refreshes today and anniversaries even before a response supplies clock headers', async () => {
+  const client = setup();
+  let stamp = revision();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json(stamp)),
+  );
+  await api('/api/analytics/revision?timezone=UTC');
+  const today = ['on-this-day', 'range=all&timezone=UTC'];
+  const fixed = ['on-this-day', 'range=all&timezone=UTC&day=2026-09-20'];
+  const upcoming = ['milestones', 'range=all&timezone=UTC'];
+  const compare = ['explore-compare', 'range=28d&timezone=UTC'];
+  for (const key of [today, fixed, upcoming, compare])
+    client.setQueryData(key, { events: 1 });
+  stamp = revision(1, 0, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  for (const key of [today, upcoming])
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  for (const key of [fixed, compare])
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+});
+
 test('an older response cannot become fresh after a newer revision or server instance', async () => {
   setup();
   vi.stubGlobal(

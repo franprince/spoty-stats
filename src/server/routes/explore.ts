@@ -104,16 +104,11 @@ export function routeExploreReports(
   return null;
 }
 
-export async function routeExplore(
+export async function routeChapters(
   req: Request,
   url: URL,
   db: Database,
-  explore: ReturnType<typeof createExplore>,
-  catalog: ReturnType<typeof createCatalog>,
-  artists: ReturnType<typeof createArtists>,
 ): Promise<Response | null> {
-  const response = routeExploreReports(req, url, explore, catalog, artists);
-  if (response) return response;
   const path = url.pathname;
   if (path === '/api/chapters' && req.method === 'GET')
     return json({ chapters: listChapters(db) });

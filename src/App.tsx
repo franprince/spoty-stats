@@ -14,6 +14,11 @@ import { Button, Empty, Notice, PageHeading } from './components/ui';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { SectionTabsSlot } from './components/section-tabs-slot';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
+import {
+  PreferenceContext,
+  useArchivePreferences,
+  usePreferences,
+} from './preferences';
 import { useTheme } from './theme';
 import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
@@ -74,15 +79,27 @@ function initialFilters(): Filters {
     return defaults;
   }
 }
-export default function App() {
-  const appearance = useTheme();
-  useReduceMotionAttribute();
-  const client = useQueryClient();
-  const session = useQuery({
+function useSession() {
+  return useQuery({
     queryKey: ['session'],
     queryFn: () => api<SessionStatus>('/api/session'),
     retry: false,
   });
+}
+export default function App() {
+  const session = useSession();
+  const settings = useArchivePreferences(session.data);
+  return (
+    <PreferenceContext.Provider value={settings}>
+      <Workspace session={session} />
+    </PreferenceContext.Provider>
+  );
+}
+function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
+  const appearance = useTheme();
+  useReduceMotionAttribute();
+  const client = useQueryClient();
+  const preferences = usePreferences();
   const [location, setLocation] = useState(readLocation);
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {
@@ -101,7 +118,11 @@ export default function App() {
       `Music Stats — ${current.label}` +
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
-  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [localFilters, setFilters] = useState<Filters>(initialFilters);
+  const filters = {
+    ...localFilters,
+    timezone: preferences?.values.timezone ?? localFilters.timezone,
+  };
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
@@ -112,15 +133,11 @@ export default function App() {
   const customValid =
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const needsReport =
-    tab === 'favorites' ||
-    (tab === 'explore' && section !== 'stories') ||
-    // Activity pages its own history and never waits for the dashboard.
-    (tab === 'data' && section === 'coverage');
-  const showFilters =
-    tab !== 'data' || section === 'activity' || section === 'coverage';
+  const view = currentSection?.view ?? current.view;
+  const needsReport = view.report !== 'none';
+  const showFilters = view.filters;
   const reportQuery =
-    tab === 'explore' && section === 'habits' ? query : query + '&insights=0';
+    view.report === 'insights' ? query : query + '&insights=0';
   const report = useQuery({
     queryKey: ['report', reportQuery],
     queryFn: ({ signal }) =>
@@ -139,17 +156,17 @@ export default function App() {
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
-    if (tab === 'home')
+    if (view.prefetch === 'timeline')
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
         queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
       });
-    if (tab === 'explore' && section === 'stories')
+    if (view.prefetch === 'stories')
       void client.prefetchQuery({
         queryKey: ['listening-stories', query],
         queryFn: () => api<ListeningStories>('/api/listening-stories?' + query),
       });
-  }, [authenticated, client, customValid, query, section, tab]);
+  }, [authenticated, client, customValid, query, view]);
   const recoveringReport =
     report.isFetching &&
     report.failureReason instanceof ApiError &&
@@ -172,11 +189,17 @@ export default function App() {
     navigate({ tab: id, section: defaultSection[id] });
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
-    if (key === 'timezone')
-      localStorage.setItem(
-        'archive-filters',
-        JSON.stringify({ timezone: value }),
-      );
+    if (key === 'timezone' && typeof value === 'string') {
+      void preferences?.save({ timezone: value }).catch(() => {});
+      try {
+        localStorage.setItem(
+          'archive-filters',
+          JSON.stringify({ timezone: value }),
+        );
+      } catch {
+        /* Local storage may be unavailable. */
+      }
+    }
   }
   if (session.isPending)
     return (
@@ -217,11 +240,7 @@ export default function App() {
   const c = needsReport ? report.data?.coverage : undefined;
   const reportReady = needsReport && customValid ? report.data : undefined;
   const emptySelection =
-    !!reportReady &&
-    tab !== 'data' &&
-    // Podcasts & audiobooks ignores the Content filter this report follows.
-    !(tab === 'favorites' && section === 'spoken') &&
-    reportReady.summary.events === 0;
+    !!reportReady && !view.allowEmpty && reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   return (
     <div className="app-shell">
@@ -344,11 +363,7 @@ export default function App() {
                   : undefined
               }
               enabled={customValid}
-              layout={
-                tab === 'data' || (tab === 'favorites' && section === 'top')
-                  ? 'table'
-                  : 'dashboard'
-              }
+              layout={view.layout}
             />
           )}
           {emptySelection ? (
@@ -365,11 +380,7 @@ export default function App() {
                 fallback={
                   <AnalyticsSkeleton
                     label={`Loading ${current.label.toLowerCase()}…`}
-                    layout={
-                      tab === 'explore' && section === 'stories'
-                        ? 'story'
-                        : 'dashboard'
-                    }
+                    layout={view.layout}
                   />
                 }
               >
@@ -447,6 +458,11 @@ export default function App() {
                 )}
               </Suspense>
             </SectionTabsSlot.Provider>
+          )}
+          {preferences?.failed && (
+            <Notice tone="error" role="alert">
+              Could not sync display settings. Try the change again.
+            </Notice>
           )}
           {freshness.isError && (
             <Notice tone="error">

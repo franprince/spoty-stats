@@ -144,8 +144,9 @@ function RepeatTapes({
     >
       <div className="section-heading">
         <div>
-          <span className="eyebrow">YOUR MUSIC, ON A LOOP</span>
-          <h2 id="repeat-heading">On repeat.</h2>
+          <h2 className="sr-only" id="repeat-heading">
+            On repeat.
+          </h2>
           <p>
             {period} · {report.filters.timezone}
           </p>

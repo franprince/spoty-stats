@@ -36,7 +36,7 @@ export function Archive({
       {isPending && <p role="status">Loading archive details…</p>}
       {section === 'import' && (
         <section className="archive-group archive-wide" id="archive-files">
-          <h2>Import & backup</h2>
+          <h2 className="sr-only">Import & backup</h2>
           <ArchiveImportPanel
             busy={busy}
             error={error || queryError?.message}
@@ -57,7 +57,7 @@ export function Archive({
       )}
       {section === 'library' && (
         <section className="archive-group archive-wide" id="archive-library">
-          <h2>Library management</h2>
+          <h2 className="sr-only">Library management</h2>
           <ExclusionsPanel />
           <TrackGrouping />
           <CatalogSummary catalog={data?.catalog} />
@@ -68,7 +68,7 @@ export function Archive({
           className="archive-group archive-wide"
           id="archive-connections"
         >
-          <h2>Connections & artwork</h2>
+          <h2 className="sr-only">Connections & artwork</h2>
           <SpotifyConnection
             spotify={data?.spotify}
             attempts={data?.spotify_attempts}
@@ -81,7 +81,7 @@ export function Archive({
       )}
       {section === 'access' && (
         <section className="archive-group archive-wide" id="archive-security">
-          <h2>Access & security</h2>
+          <h2 className="sr-only">Access & security</h2>
           <PasskeyPanel />
         </section>
       )}

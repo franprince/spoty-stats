@@ -92,13 +92,14 @@ export function SpokenContent({ query }: { query: string }) {
         layout="cards"
       />
       <section
-        className="panel explore-panel spoken"
+        className="panel ui-section-body explore-panel spoken"
         aria-labelledby="spoken-title"
       >
         <header className="explore-panel-heading explore-heading-action">
           <div>
-            <span className="explore-kicker">TIME WITH SPOKEN WORD</span>
-            <h2 id="spoken-title">Podcasts &amp; audiobooks</h2>
+            <h2 className="sr-only" id="spoken-title">
+              Podcasts &amp; audiobooks
+            </h2>
             <p>
               Shows and books ranked by measured listening time. This section
               always reads your podcast and audiobook records, whatever the
@@ -107,7 +108,6 @@ export function SpokenContent({ query }: { query: string }) {
               episode lengths, so nothing here says an episode was finished.
             </p>
           </div>
-          <Podcast size={38} aria-hidden="true" />
         </header>
         {data && (
           <p className="spoken-period">

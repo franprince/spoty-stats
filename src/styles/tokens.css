@@ -16,6 +16,11 @@
     --mat-apricot: #ff895c;
     --mat-lilac: #bda0e1;
     --mat-sea-glass: #9bc2c3;
+    --orbit-stage:
+      linear-gradient(90deg, var(--orbit-shadow), transparent 85%),
+      url('../assets/orbit-sky.webp') center / 100% 100% var(--orbit-ink);
+    --fs-section: clamp(2.125rem, 5.65cqi, 4rem);
+    --fs-section-mobile: clamp(1.625rem, 8.3cqi, 2.375rem);
     --fs-poster: clamp(2.25rem, 6.7vw, 6.3rem);
     --fs-hero: clamp(2.3rem, 7.2cqi, 6rem);
     --orbit-gutter: clamp(var(--space-16), 3.2vw, var(--space-56));
@@ -235,6 +240,11 @@
     --identity-8: #d9e04a;
   }
   /* Stages that stay dark in both themes. */
+  .top-countdown {
+    --purple: var(--mat-lilac);
+    --blue: var(--mat-sea-glass);
+  }
+  .top-countdown,
   .explore-journey-hero,
   .story-premiere {
     --bg: #0c0b0d;

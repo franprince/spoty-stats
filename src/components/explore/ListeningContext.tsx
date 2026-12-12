@@ -1,7 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
-import { AudioLines } from 'lucide-react';
 import { api, number } from '../../api';
 import type { ContextField } from '../../shared/explore';
 import { sentence } from './format';
@@ -50,18 +49,16 @@ export function ListeningContext({
         layout="cards"
         enabled={view === 'details'}
       />
-      <section className="panel explore-panel explore-context">
+      <section className="panel ui-section-body explore-panel explore-context">
         <header className="explore-panel-heading explore-heading-action">
           <div>
-            <span className="explore-kicker">06 / BEHIND THE LISTEN</span>
-            <h2>Listening context</h2>
+            <h2 className="sr-only">Listening context</h2>
             <p>
               See the details supplied by extended exports. These describe
               recorded events, not every listening session. Missing fields stay
               unknown.
             </p>
           </div>
-          <AudioLines size={38} aria-hidden="true" />
         </header>
         <div
           className="segmented context-views"

@@ -84,7 +84,12 @@ function WeeksAtNumberOne({
   return (
     <section className="weeks" aria-labelledby={`${id}-heading`}>
       <div className="weeks-head">
-        <h2 ref={heading} id={`${id}-heading`} tabIndex={-1}>
+        <h2
+          className="sr-only"
+          ref={heading}
+          id={`${id}-heading`}
+          tabIndex={-1}
+        >
           Weeks at number one
         </h2>
         <p>

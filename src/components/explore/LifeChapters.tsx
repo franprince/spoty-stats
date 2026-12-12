@@ -290,7 +290,9 @@ export function LifeChapters({
         data-moment={moment.state}
       >
         <div className="disco-head">
-          <h2 id="disco-title">Your discography</h2>
+          <h2 className="sr-only" id="disco-title">
+            Your discography
+          </h2>
           <div className="disco-lede">
             <p>
               {records.length ? (

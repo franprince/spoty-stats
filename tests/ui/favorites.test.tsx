@@ -39,6 +39,7 @@ const mount = (section: string, onSection = vi.fn()) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Favorites
+        coverage={<p>Coverage may contain gaps.</p>}
         report={withWeek}
         query="timezone=UTC"
         section={section}
@@ -57,6 +58,11 @@ it('Top lists counts the chart down above the rankings', async () => {
   expect(
     screen.getByRole('heading', { name: 'The full chart' }),
   ).toBeInTheDocument();
+  const warning = screen.getByText('Coverage may contain gaps.');
+  expect(screen.getByText('Favorites / Top lists')).toAppearBefore(warning);
+  expect(warning).toAppearBefore(
+    screen.getByRole('heading', { name: 'The full chart' }),
+  );
   // The latest week's number one links to its own section.
   expect(
     screen.getByRole('complementary', {

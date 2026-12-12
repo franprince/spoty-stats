@@ -76,7 +76,18 @@ export function OnThisDay({ query, timezone }: PanelProps) {
       data-moment={moment.state}
     >
       <header className="moments-panel-head">
-        <h2 id={headingId}>On this day</h2>
+        <h2 className="sr-only" id={headingId}>
+          On this day
+        </h2>
+        <p className="moments-panel-sub">
+          {current && (
+            <>
+              <strong>{monthDayName(current)}</strong>
+              {!monthDay && ' · today'} ·{' '}
+            </>
+          )}
+          {label} · {contentLabel(new URLSearchParams(query).get('content'))}
+        </p>
         <div
           className="moments-panel-steps"
           role="group"
@@ -110,15 +121,6 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           </button>
         </div>
       </header>
-      <p className="moments-panel-sub">
-        {current && (
-          <>
-            <strong>{monthDayName(current)}</strong>
-            {!monthDay && ' · today'} ·{' '}
-          </>
-        )}
-        {label} · {contentLabel(new URLSearchParams(query).get('content'))}
-      </p>
       <QueryFeedback query={shown} label="Looking up this date…" />
       {data && !tapes.length && (
         <Empty data={data} period={wholeHistory ? null : period} />

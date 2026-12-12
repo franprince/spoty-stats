@@ -36,11 +36,10 @@ export function Activity({
     timeStyle: 'short',
   });
   return (
-    <section className="panel activity-panel">
+    <section className="panel ui-section-body activity-panel">
       <div className="section-heading">
         <div>
-          <span className="eyebrow">YOUR LISTENING JOURNAL</span>
-          <h2>Listening history</h2>
+          <h2 className="sr-only">Listening history</h2>
           <p>
             Original source timestamps in {timezone}. Exports report end time;
             API timestamps are provisional.

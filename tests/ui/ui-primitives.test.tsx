@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { Library } from 'lucide-react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   Button,
@@ -52,6 +53,24 @@ it('PageHeading names the view in the h1 and where it lives above it', () => {
   expect(heading).toHaveTextContent('Compare eras');
   expect(heading.previousElementSibling).toHaveTextContent('Explore');
   expect(screen.getByText('See it.')).toBeInTheDocument();
+});
+
+it('uses the section icon decoratively and keeps a single accessible page title', () => {
+  const { rerender } = render(
+    <PageHeading icon={Library} title="Library" eyebrow="Your data" compact />,
+  );
+  const banner = screen.getByRole('banner');
+  expect(banner).toHaveClass('ui-orbit-heading', 'ui-orbit-compact');
+  expect(
+    within(banner).getByRole('heading', { level: 1 }),
+  ).toHaveAccessibleName('Library');
+  expect(banner.querySelector('.ui-orbit-vinyl')).toHaveAttribute(
+    'aria-hidden',
+    'true',
+  );
+  rerender(<PageHeading icon={Library} title="Library" quiet />);
+  expect(banner).not.toHaveClass('ui-orbit-heading');
+  expect(banner.querySelector('.ui-orbit-vinyl')).toBeNull();
 });
 
 it('PageHeading keeps a quiet title for screen readers', () => {

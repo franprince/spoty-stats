@@ -96,12 +96,14 @@ export function Sessions({
         layout="cards"
       />
       <section
-        className="panel explore-panel explore-sessions"
+        className="panel ui-section-body explore-panel explore-sessions"
         aria-labelledby="sessions-title"
       >
         <header className="explore-panel-heading explore-heading-action">
           <div>
-            <h2 id="sessions-title">Estimated sessions</h2>
+            <h2 className="sr-only" id="sessions-title">
+              Estimated sessions
+            </h2>
             <p>
               Your counted events grouped into sittings. A new estimated session
               begins when more than 30 minutes pass between one event ending and
@@ -109,7 +111,6 @@ export function Sessions({
               boundary is not proof that you stopped listening.
             </p>
           </div>
-          <Headphones size={38} aria-hidden="true" />
         </header>
         {sessions.data && (
           <SessionsBody

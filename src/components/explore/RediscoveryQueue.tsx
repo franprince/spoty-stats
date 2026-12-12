@@ -127,7 +127,9 @@ export function RediscoveryQueue({
         data-moment={moment.state}
       >
         <div className="crate-head">
-          <h2 id="crate-title">Rediscovery queue</h2>
+          <h2 className="sr-only" id="crate-title">
+            Rediscovery queue
+          </h2>
           <div className="crate-lede">
             <p>
               Former favorites with at least three counted plays and no counted

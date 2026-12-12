@@ -1,6 +1,6 @@
 # UI test cleanup
 
-In progress · 2026-12-12
+Implemented · 2026-12-12
 
 The user approved the three-PR review plan. Repeated renders and large fixtures slow down feedback. Some tests match entire CSS rules or repeat checks made elsewhere.
 

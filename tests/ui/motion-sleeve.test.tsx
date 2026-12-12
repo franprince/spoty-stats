@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Sleeve } from '../../src/components/motion/Sleeve';
+import { renderKitStyles } from './fixtures/kit-styles';
 import { stubObserver } from './fixtures/observer';
 
 afterEach(() => {
@@ -61,14 +62,19 @@ it('Sleeve turns the record it has pulled out, paused off-screen', () => {
 });
 
 it('Sleeve flips in under the moment or on enter, staggered within MOMENT_MS', () => {
-  const css = readFileSync('src/components/motion/sleeve.css', 'utf8').replace(
-    /\s+/g,
-    ' ',
-  );
-  // 640ms flip after at most 800ms of stagger: 1440ms.
-  expect(css).toContain(
-    "[data-moment='play'] .kit-sleeve:not([data-record='up']), .kit-sleeve[data-enter] { animation: kit-sleeve-flip calc(2 * var(--motion-base)) var(--ease-spring) both; animation-delay: min(var(--i) * 70ms, 800ms); }",
-  );
+  renderKitStyles('sleeve');
+  const { container, rerender } = render(<Sleeve art="A" enter />);
+  const style = () => getComputedStyle(container.firstElementChild!);
+  const flip = style().animation;
+  expect(flip).toContain('kit-sleeve-flip calc(2 * var(--motion-base))');
+  expect(style().animationDelay).toContain('min(var(--i)');
+  rerender(<Sleeve art="A" />);
+  expect(style().animation).toBe('');
+  container.dataset.moment = 'play';
+  expect(style().animation).toBe(flip);
+  rerender(<Sleeve art="A" record="up" />);
+  expect(style().animation).toBe('');
+  const css = sleeveCss();
   expect(css).toMatch(
     /\.kit-sleeve-record \{[^}]*transition: translate var\(--motion-base\) var\(--ease-out\);/,
   );
@@ -186,8 +192,5 @@ it('keeps a standing sleeve square, and out of the page moment', () => {
   );
   expect(css).toMatch(
     /\[data-record='up'\]\s+\.kit-sleeve-record\s*\{[^}]*top:\s*calc\(var\(--sleeve-rise\) \* -92%\)/,
-  );
-  expect(css).toContain(
-    "[data-moment='play'] .kit-sleeve:not([data-record='up'])",
   );
 });

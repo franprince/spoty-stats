@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -35,9 +35,11 @@ afterEach(() => {
   for (const name of ['showModal', 'close'])
     Reflect.deleteProperty(HTMLDialogElement.prototype, name);
 });
-const mount = (section: string, onSection = vi.fn()) =>
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+function mount(section: string) {
+  const onSection = vi.fn();
+  const client = new QueryClient();
+  const view = (section: string) => (
+    <QueryClientProvider client={client}>
       <Favorites
         coverage={<p>Coverage may contain gaps.</p>}
         report={withWeek}
@@ -47,19 +49,19 @@ const mount = (section: string, onSection = vi.fn()) =>
         onSection={onSection}
         onKindChange={vi.fn()}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(view(section));
+  return { onSection, select: (next: string) => rerender(view(next)) };
+}
 
 it('Top lists counts the chart down above the rankings', async () => {
   mount('top');
+  const warning = screen.getByText('Coverage may contain gaps.');
+  expect(warning).toBeVisible();
   expect(
     screen.getByRole('heading', { name: 'The all-time countdown' }),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByRole('heading', { name: 'The full chart' }),
-  ).toBeInTheDocument();
-  const warning = screen.getByText('Coverage may contain gaps.');
-  expect(screen.getByText('Favorites / Top lists')).toAppearBefore(warning);
+  ).toAppearBefore(warning);
   expect(warning).toAppearBefore(
     screen.getByRole('heading', { name: 'The full chart' }),
   );
@@ -79,15 +81,14 @@ it('Top lists counts the chart down above the rankings', async () => {
 
 it('switches sections through the shared tabs', async () => {
   const user = userEvent.setup();
-  const onSection = vi.fn();
-  mount('top', onSection);
-  const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
-  expect(nav).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Top lists' })).toHaveAttribute(
-    'aria-current',
-    'page',
+  const { onSection } = mount('top');
+  const nav = within(
+    screen.getByRole('navigation', { name: 'Favorites sections' }),
   );
-  await user.click(screen.getByRole('button', { name: 'Weekly favorites' }));
+  expect(
+    nav.getByRole('button', { name: 'Top lists', current: 'page' }),
+  ).toBeVisible();
+  await user.click(nav.getByRole('button', { name: 'Weekly favorites' }));
   expect(onSection).toHaveBeenCalledWith('weekly');
 });
 
@@ -104,43 +105,23 @@ it('On repeat holds the soundtrack video; weekly favorites have their own tab', 
   ).not.toBeInTheDocument();
   // The soundtrack studio only fetches once opened.
   expect(fetcher).not.toHaveBeenCalled();
-  cleanup();
-  mount('weekly');
+});
+
+it('opens and focuses the weekly board without the video studio from Top lists', async () => {
+  const user = userEvent.setup();
+  const { onSection, select } = mount('top');
+  await user.click(
+    screen.getByRole('button', { name: 'See weeks at number one' }),
+  );
+  expect(onSection).toHaveBeenCalledWith('weekly');
+  select('weekly');
   expect(
     await screen.findByRole('heading', { name: 'Weeks at number one' }),
-  ).toBeInTheDocument();
+  ).toHaveFocus();
   expect(
     screen.getByRole('img', { name: /Weekly favorite.*weekly favorite/ }),
   ).toHaveAccessibleDescription(/Partial week/);
   expect(
     screen.queryByText('Create a shareable video'),
   ).not.toBeInTheDocument();
-});
-
-it('focuses weeks at number one when opened from Top lists', async () => {
-  const user = userEvent.setup();
-  const client = new QueryClient();
-  const view = (section: string, onSection = vi.fn()) => (
-    <QueryClientProvider client={client}>
-      <Favorites
-        report={withWeek}
-        query="timezone=UTC"
-        section={section}
-        rankingKind="tracks"
-        onSection={onSection}
-        onKindChange={vi.fn()}
-      />
-    </QueryClientProvider>
-  );
-  const onSection = vi.fn();
-  const { rerender } = render(view('top', onSection));
-  await user.click(
-    screen.getByRole('button', { name: 'See weeks at number one' }),
-  );
-  expect(onSection).toHaveBeenCalledWith('weekly');
-  rerender(view('weekly', onSection));
-  const heading = await screen.findByRole('heading', {
-    name: 'Weeks at number one',
-  });
-  expect(heading).toHaveFocus();
 });

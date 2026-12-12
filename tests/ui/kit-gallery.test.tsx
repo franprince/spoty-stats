@@ -49,16 +49,17 @@ it('shows each kit part and each shared primitive as a section of tiles, in orde
   expect(
     screen.getByRole('heading', { level: 1, name: 'Kit gallery' }),
   ).toBeInTheDocument();
-  // A section's own heading; examples inside tiles may hold headings too.
-  const parts = [...document.querySelectorAll('main > section > h2')].map(
-    (h) => h.textContent!,
-  );
-  expect(parts).toEqual([...KIT, ...UI]);
-  for (const part of parts)
-    expect(
-      within(screen.getByRole('region', { name: part })).getAllByRole('article')
-        .length,
-    ).toBeGreaterThan(0);
+  const parts = [...KIT, ...UI];
+  // Some examples contain their own nested regions.
+  const sections = document.querySelectorAll<HTMLElement>('main > section');
+  expect(sections).toHaveLength(parts.length);
+  sections.forEach((section, index) => {
+    const part = parts[index];
+    expect(section).toHaveRole('region');
+    expect(section).toHaveAccessibleName(part);
+    expect(section.querySelector(':scope > h2')?.textContent).toBe(part);
+    expect(within(section).getAllByRole('article').length).toBeGreaterThan(0);
+  });
 });
 
 it("replays one tile's moment without touching the others", async () => {
@@ -82,14 +83,16 @@ it('follows the theme and the motion choice', async () => {
   const before = html.dataset.theme;
   await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
   expect(html.dataset.theme).not.toBe(before);
-  expect(
-    screen.getAllByRole('button', { name: 'Replay' }).length,
-  ).toBeGreaterThan(0);
+  // The replay interaction above checks its accessible name. Here every tile
+  // must remove the control when the motion preference changes.
+  const replayButtons = () =>
+    screen.queryAllByText('Replay', { selector: 'button' });
+  expect(replayButtons().length).toBeGreaterThan(0);
   await user.click(
     screen.getByRole('checkbox', { name: 'Reduce graph motion' }),
   );
   expect(html).toHaveAttribute('data-reduce-motion');
-  expect(screen.queryAllByRole('button', { name: 'Replay' })).toHaveLength(0);
+  expect(replayButtons()).toHaveLength(0);
   expect(document.querySelector("[data-moment='play']")).toBeNull();
 });
 

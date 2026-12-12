@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { createRef, useImperativeHandle, useState, type Ref } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -105,6 +112,9 @@ const ARCHIVE = timeline(
     });
   }),
 );
+// One month outside the longest preset, then its partial and complete months.
+const RECENT = timeline(ARCHIVE.months.slice(-13));
+
 /**
  * The deck's answer for a picked period: the archive's months inside it, the
  * first one only partly covered, so its count is lower than the wall's.
@@ -209,7 +219,7 @@ function Harness({
 }
 function mount({
   query = q('all'),
-  all = ARCHIVE,
+  all = RECENT,
   chapters = [] as LifeChapter[],
   allHistory = 'switch' as AllHistory,
   /** A query whose timeline answer waits until `release` is called. */
@@ -249,6 +259,7 @@ function mount({
   return {
     calls,
     onAllHistory,
+    idle: () => waitFor(() => expect(client.isFetching()).toBe(0)),
     /** The timeline requests made for `query`. */
     asked: (query: string) =>
       calls.filter((url) => url === timelineUrl(query)).length,
@@ -259,7 +270,11 @@ function mount({
 }
 const WALL = { name: /^Every month since/ };
 const wall = () => screen.getByRole('region', WALL);
-const findWall = () => screen.findByRole('region', WALL);
+const findWall = async () => {
+  // Wait for the lazy section before computing accessible names across Home.
+  await screen.findByText(WALL.name, { selector: 'h2' });
+  return wall();
+};
 const tile = (name: RegExp) => within(wall()).getByRole('button', { name });
 const strip = () => screen.getByRole('region', { name: 'Who led each month' });
 const yearHeadings = () =>
@@ -267,12 +282,12 @@ const yearHeadings = () =>
     .getAllByRole('heading', { level: 3 })
     .map((heading) => heading.textContent);
 /** What the wall says: every month's label and caption, and every year's head. */
-const wallWords = () => ({
-  months: [...wall().querySelectorAll('.home-wall-tile')].map((t) => [
+const wallWords = (section = wall()) => ({
+  months: [...section.querySelectorAll('.home-wall-tile')].map((t) => [
     t.getAttribute('aria-label'),
     t.textContent,
   ]),
-  years: [...wall().querySelectorAll('.home-wall-head')].map(
+  years: [...section.querySelectorAll('.home-wall-head')].map(
     (head) => head.textContent,
   ),
 });
@@ -281,11 +296,18 @@ const before = (a: Element, b: Element) =>
 /** A figure on the deck: the words under it, then its value. */
 const figure = (root: HTMLElement, term: string) =>
   within(root).getByText(term).parentElement!;
-const settle = () =>
-  act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+async function mountPeriod(allHistory: AllHistory = 'switch') {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const app = mount({ query: q('12m'), allHistory });
+  await findWall();
+  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  return { ...app, scroll };
+}
 
 it('draws the wall under the detail and above the chapters, and asks nothing more over All history', async () => {
-  const { calls } = mount({
+  const { calls, idle } = mount({
     chapters: [
       {
         id: 'c1',
@@ -298,13 +320,12 @@ it('draws the wall under the detail and above the chapters, and asks nothing mor
       },
     ],
   });
-  await findWall();
+  const section = await findWall();
   const chapters = await screen.findByRole('region', {
     name: 'Your life chapters',
   });
   const view = document.querySelector('.home-view')!;
-  const section = document.querySelector('.home-wall')!;
-  expect(section).toBe(wall());
+  expect(section).toHaveClass('home-wall');
   expect(before(view, section)).toBe(true);
   expect(view.contains(section)).toBe(false);
   expect(before(section, chapters)).toBe(true);
@@ -313,17 +334,17 @@ it('draws the wall under the detail and above the chapters, and asks nothing mor
   expect(document.querySelector('.home')).toContainElement(section);
   // The months carry their chapters in their labels, as on the waveform.
   expect(tile(/^October 2024:/)).toHaveAccessibleName(/, chapter: Berlin$/);
-  await settle();
+  await idle();
   expect(calls.filter((url) => url.startsWith('/api/home-timeline'))).toEqual([
     timelineUrl(q('all')),
   ]);
 });
 
 it('keeps the wall whole when a period is picked', async () => {
-  const { asked, rerender } = mount({ query: q('12m') });
-  await findWall();
+  const { asked, rerender, idle } = mount({ query: q('12m'), all: ARCHIVE });
+  const section = await findWall();
   await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
-  const words = wallWords();
+  const words = wallWords(section);
   expect(words.months).toHaveLength(40);
   expect(words.years).toHaveLength(4);
   for (const [range, label] of [
@@ -340,7 +361,7 @@ it('keeps the wall whole when a period is picked', async () => {
       within(wall()).getByText(`Shaded: ${label}, the period on the deck`),
     ).toBeInTheDocument();
   }
-  await settle();
+  await idle();
   expect(asked(q('all'))).toBe(1);
 });
 
@@ -349,11 +370,11 @@ it("holds the wall in place under Home's loading state while a new period loads"
     query: q('12m'),
     held: q('6m'),
   });
-  await findWall();
+  const section = await findWall();
   await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
-  const words = wallWords();
+  const words = wallWords(section);
   rerender(q('6m'));
-  await settle();
+  await waitFor(() => expect(asked(q('6m'))).toBe(1));
   // The new period's answer is held: Home shows its loading state, and the
   // wall stays under it with the same tiles.
   const loading = document.querySelector('.home > .analytics-loading')!;
@@ -375,11 +396,7 @@ it("holds the wall in place under Home's loading state while a new period loads"
 
 it('opens a month the period covers in place', async () => {
   const user = userEvent.setup();
-  const scroll = vi.fn();
-  Element.prototype.scrollIntoView = scroll;
-  const { onAllHistory, asked } = mount({ query: q('12m') });
-  await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  const { onAllHistory, asked, scroll } = await mountPeriod();
   await user.click(tile(/^March 2025:/));
   const view = screen.getByRole('region', { name: 'March 2025' });
   const heading = within(view).getByRole('heading', {
@@ -397,18 +414,14 @@ it('opens a month the period covers in place', async () => {
 it("brings the deck back without a smooth scroll under the app's reduced motion", async () => {
   localStorage.setItem('spotystats-reduced-motion', 'true');
   const user = userEvent.setup();
-  const scroll = vi.fn();
-  Element.prototype.scrollIntoView = scroll;
-  const { onAllHistory } = mount({ query: q('12m') });
-  await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  const { onAllHistory, scroll } = await mountPeriod();
   // A month the period covers opens in place; one it does not switches the
   // period first. Both jump straight to the deck.
   await user.click(tile(/^March 2025:/));
-  await user.click(tile(/^March 2023:/));
+  await user.click(tile(/^June 2024:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
-    screen.getByRole('heading', { name: 'On the deck · March 2023' }),
+    screen.getByRole('heading', { name: 'On the deck · June 2024' }),
   ).toHaveFocus();
   expect(scroll.mock.calls).toEqual([
     [{ block: 'start', behavior: 'auto' }],
@@ -416,23 +429,16 @@ it("brings the deck back without a smooth scroll under the app's reduced motion"
   ]);
 });
 
-it('switches to All history for a month the period does not cover whole', async () => {
-  const user = userEvent.setup();
-  // March 2023 is outside the last 12 months; July 2024 is their first
-  // month, which the period covers only in part.
-  for (const [name, lead, share] of [
-    ['March 2023', 'BETA', '22'],
-    ['July 2024', 'GAMMA', '38'],
-  ]) {
-    cleanup();
-    vi.useRealTimers();
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
-    const { onAllHistory, asked } = mount({ query: q('12m') });
-    await findWall();
-    await screen.findByRole('heading', {
-      name: 'Now playing · Last 12 months',
-    });
+// June is outside the period. July is its first, partially covered month.
+it.each([
+  ['June 2024', '34'],
+  ['July 2024', '38'],
+])(
+  'opens %s from the cached full archive when the period does not cover it whole',
+  async (name, share) => {
+    const user = userEvent.setup();
+    const { onAllHistory, asked, idle, scroll } = await mountPeriod();
+    const lead = 'GAMMA';
     const chosen = tile(new RegExp(`^${name}:`));
     expect(chosen).toHaveAccessibleName(
       new RegExp(`^${name}: ${lead} ${share}%`),
@@ -461,27 +467,27 @@ it('switches to All history for a month the period does not cover whole', async 
     expect(
       within(wall()).getByRole('button', { pressed: true }),
     ).toHaveAccessibleName(new RegExp(`^${name}:`));
-    await settle();
+    await idle();
     expect(screen.queryByText('Updating your listening data…')).toBeNull();
     expect(asked(q('all'))).toBe(1);
-  }
-});
+  },
+);
 
 it('still draws the wall when the period holds no listening', async () => {
   const user = userEvent.setup();
   const empty = q('custom', { from: '2023-07-01', to: '2023-09-30' });
-  const { onAllHistory } = mount({ query: empty });
+  const { onAllHistory } = mount({ query: empty, all: ARCHIVE });
   const notice = await screen.findByText('No listening in this selection.');
-  await findWall();
-  expect(before(notice, wall())).toBe(true);
+  const section = await findWall();
+  expect(before(notice, section)).toBe(true);
   // The period's months are on the wall, silent, and no lane is drawn.
   expect(
-    within(wall()).getByRole('img', {
+    within(section).getByRole('img', {
       name: 'August 2023: no recorded listening',
     }),
   ).toBeInTheDocument();
-  expect(wall().querySelector('[data-lane]')).toBeNull();
-  expect(within(wall()).queryByText(/^Shaded/)).toBeNull();
+  expect(section.querySelector('[data-lane]')).toBeNull();
+  expect(within(section).queryByText(/^Shaded/)).toBeNull();
   await user.click(tile(/^March 2023:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
@@ -492,18 +498,13 @@ it('still draws the wall when the period holds no listening', async () => {
 
 it('drops a month left waiting when the switch never comes', async () => {
   const user = userEvent.setup();
-  const { onAllHistory, rerender } = mount({
-    query: q('12m'),
-    allHistory: 'stay',
-  });
-  await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
-  await user.click(tile(/^March 2023:/));
+  const { onAllHistory, rerender } = await mountPeriod('stay');
+  await user.click(tile(/^June 2024:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
     screen.getByRole('heading', { name: 'Now playing · Last 12 months' }),
   ).toBeInTheDocument();
-  // Another period opens first, so March is forgotten: All history opens
+  // Another period opens first, so June is forgotten: All history opens
   // later on its summary.
   rerender(q('6m'));
   await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
@@ -511,15 +512,13 @@ it('drops a month left waiting when the switch never comes', async () => {
   expect(
     screen.getByRole('heading', { name: 'Now playing · All history' }),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('region', { name: 'March 2023' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'June 2024' })).toBeNull();
   expect(within(wall()).queryByRole('button', { pressed: true })).toBeNull();
 });
 
 it('leaves an uncovered month alone when Home has no way to All history', async () => {
   const user = userEvent.setup();
-  const { asked } = mount({ query: q('12m'), allHistory: 'none' });
-  await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  const { asked, idle } = await mountPeriod('none');
   // July 2024 is the period's first month, which it covers only in part.
   await user.click(tile(/^July 2024:/));
   expect(
@@ -527,7 +526,7 @@ it('leaves an uncovered month alone when Home has no way to All history', async 
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'July 2024' })).toBeNull();
   expect(within(wall()).queryByRole('button', { pressed: true })).toBeNull();
-  await settle();
+  await idle();
   expect(asked(q('all'))).toBe(1);
   expect(asked(q('12m'))).toBe(1);
 });
@@ -570,24 +569,24 @@ it('marks the month on the deck', async () => {
 
 it("does not flip the wall's sleeves under the moment or Replay", async () => {
   const user = userEvent.setup();
-  const still = () => {
-    const sleeves = [...wall().querySelectorAll<HTMLElement>('.kit-sleeve')];
+  const still = (section: HTMLElement) => {
+    const sleeves = section.querySelectorAll('.kit-sleeve');
     expect(sleeves.length).toBeGreaterThan(30);
     for (const sleeve of sleeves) {
       expect(sleeve).toHaveAttribute('data-record', 'up');
       expect(sleeve).not.toHaveAttribute('data-enter');
     }
   };
-  mount();
-  await findWall();
+  mount({ all: ARCHIVE });
+  const first = await findWall();
   expect(document.querySelector('.home')).toHaveAttribute(
     'data-moment',
     'play',
   );
-  still();
+  still(first);
 
   cleanup();
-  mount();
+  mount({ all: ARCHIVE });
   await findWall();
   expect(document.querySelector('.home')).toHaveAttribute(
     'data-moment',
@@ -598,27 +597,20 @@ it("does not flip the wall's sleeves under the moment or Replay", async () => {
     'data-moment',
     'play',
   );
-  still();
+  still(wall());
 });
 
 it('follows content and minimum length', async () => {
-  const { asked, rerender } = mount({ query: q('12m') });
+  const { asked, rerender, idle } = mount({ query: q('12m') });
   await findWall();
-  expect(asked(q('all'))).toBe(1);
-  rerender(q('12m', { content: 'podcast' }));
-  await vi.waitFor(() =>
-    expect(asked(q('all', { content: 'podcast' }))).toBe(1),
-  );
-  await findWall();
-  rerender(q('12m', { content: 'podcast', minimum_ms: '30000' }));
-  await vi.waitFor(() =>
-    expect(asked(q('all', { content: 'podcast', minimum_ms: '30000' }))).toBe(
-      1,
-    ),
-  );
-  await findWall();
-  await settle();
-  expect(asked(q('all'))).toBe(1);
-  expect(asked(q('all', { content: 'podcast' }))).toBe(1);
-  expect(asked(q('all', { content: 'podcast', minimum_ms: '30000' }))).toBe(1);
+  const podcast = { content: 'podcast' };
+  const filters = [podcast, { ...podcast, minimum_ms: '30000' }];
+  for (const filter of filters) {
+    rerender(q('12m', filter));
+    await waitFor(() => expect(asked(q('all', filter))).toBe(1));
+    await findWall();
+  }
+  await idle();
+  for (const filter of [{}, ...filters])
+    expect(asked(q('all', filter))).toBe(1);
 });

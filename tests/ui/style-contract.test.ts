@@ -1,78 +1,84 @@
+// @vitest-environment node
+import { list, parse, type Rule } from 'postcss';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const block = (css: string, start: RegExp) => css.match(start)?.[1] ?? '';
-const motion = () =>
-  readdirSync('src/components/motion')
-    .filter((file) => file.endsWith('.css'))
-    .map((file) => `src/components/motion/${file}`);
-const OWNED = () => [
-  ...motion(),
-  'src/components/moments/moments.css',
-  'src/components/moments/milestone-widgets.css',
-  'src/components/moments/time-machine.css',
-  'src/components/moments/unlock.css',
-  'src/components/home/home.css',
-  'src/components/home/deck.css',
-  'src/components/details/details.css',
-  'src/components/home/home-names.css',
-  'src/components/home/month-card.css',
-  'src/components/explore/discography/discography.css',
-  'src/components/explore/compare.css',
-  'src/components/explore/crate.css',
-  'src/components/explore/sessions.css',
-  'src/dev/kit-gallery/kit-gallery.css',
-  'src/components/favorites/spoken.css',
-  'src/components/favorites/favorites.css',
-  'src/components/weekly-favorites.css',
-  'src/components/on-repeat.css',
-  'src/components/archive/import-tape.css',
-  'src/components/archive/import-summary.css',
-  'src/components/explore/coverage-tape.css',
-];
+const files = (dir: string, ext: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return files(path, ext);
+    return path.endsWith(ext) ? [path] : [];
+  });
 
-/** Each rule inside `@media (prefers-reduced-motion: reduce)` blocks. */
-const reducedMotionRules = (css: string) => {
-  const rules: { selectors: string[]; body: string }[] = [];
-  const opener = '@media (prefers-reduced-motion: reduce) {';
-  for (let at = css.indexOf(opener); at >= 0; at = css.indexOf(opener, at)) {
-    let depth = 1;
-    let end = at + opener.length;
-    while (depth > 0) {
-      if (css[end] === '{') depth++;
-      if (css[end] === '}') depth--;
-      end++;
+const cssFiles = files('src', '.css');
+const motion = cssFiles.filter((path) =>
+  path.startsWith('src/components/motion/'),
+);
+const UI = cssFiles.filter((path) => path.startsWith('src/components/ui/'));
+const normalize = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+function parseSheet(path: string) {
+  const root = parse(read(path), { from: path });
+  const rules: Rule[] = [];
+  const declarations: {
+    selector: string;
+    at: string[];
+    name: string;
+    value: string;
+  }[] = [];
+  root.walkRules((rule) => {
+    rules.push(rule);
+  });
+  root.walkDecls((decl) => {
+    const at: string[] = [];
+    let selector = '';
+    for (
+      let node = decl.parent;
+      node && node.type !== 'root';
+      node = node.parent
+    ) {
+      if (node.type === 'rule' && !selector)
+        selector = normalize(node.selector);
+      if (node.type === 'atrule')
+        at.push(normalize(`@${node.name} ${node.params}`));
     }
-    const inner = css.slice(at + opener.length, end - 1);
-    for (const m of inner.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-      rules.push({
-        selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
-        body: m[2].replace(/\s+/g, ' ').trim(),
-      });
-    at = end;
-  }
-  return rules;
-};
+    declarations.push({
+      selector,
+      at,
+      name: decl.prop,
+      value: normalize(decl.value) + (decl.important ? ' !important' : ''),
+    });
+  });
+  return { root, rules, declarations };
+}
 
-it.each(motion())(
+const styles = new Map(cssFiles.map((path) => [path, parseSheet(path)]));
+const sheet = (path: string) => styles.get(path)!;
+
+it.each(motion)(
   '%s mirrors every reduced-motion guard under :root[data-reduce-motion]',
   (path) => {
-    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
-    const top = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
-      selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
-      body: m[2].replace(/\s+/g, ' ').trim(),
-    }));
-    for (const guard of reducedMotionRules(css))
-      for (const selector of guard.selectors)
-        expect(
-          top.some(
-            (rule) =>
-              rule.body === guard.body &&
-              rule.selectors.includes(`:root[data-reduce-motion] ${selector}`),
-          ),
-          `${selector} { ${guard.body} }`,
-        ).toBe(true);
+    const guards: string[] = [];
+    const overrides = new Set<string>();
+    for (const rule of sheet(path).rules) {
+      const parent = rule.parent;
+      if (parent?.type !== 'atrule') continue;
+      const reduced =
+        parent.name === 'media' &&
+        /prefers-reduced-motion:\s*reduce/.test(parent.params);
+      const body = rule.nodes
+        .filter((n) => n.type === 'decl')
+        .map((n) => normalize(n.toString()))
+        .join('; ');
+      for (const selector of rule.selectors) {
+        const key = `${normalize(selector)} { ${body} }`;
+        if (reduced) guards.push(`:root[data-reduce-motion] ${key}`);
+        if (parent.name === 'layer') overrides.add(key);
+      }
+    }
+    expect(guards.filter((key) => !overrides.has(key))).toEqual([]);
   },
 );
 
@@ -97,36 +103,27 @@ it('pauses loops off-screen, and only loops under [data-paused]', () => {
   expect(css).not.toMatch(/\[data-paused\] \*/);
 });
 
-/** Splits a declaration's value at its top-level commas. */
-const layers = (value: string) => {
-  const out = [''];
-  let depth = 0;
-  for (const ch of value) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) out.push('');
-    else out[out.length - 1] += ch;
-  }
-  return out.map((part) => part.trim());
-};
-
-it.each(motion())(
+it.each(motion)(
   '%s: every loop reads its play state from --kit-loop',
   (path) => {
-    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const body = rule[2].replace(/\s+/g, ' ');
-      const animation = body.match(/(?:^|;)\s*animation:([^;]+);/)?.[1];
-      if (!animation?.includes('infinite')) continue;
-      const selector = rule[1].trim().replace(/\s+/g, ' ');
-      // A loop, an infinite animation, pauses under [data-paused]; the
-      // entrances declared with it don't.
-      const want = layers(animation).map((layer) =>
-        / infinite\b/.test(layer) ? 'var(--kit-loop, running)' : 'running',
+    sheet(path).root.walkDecls('animation', (animation) => {
+      if (!animation.value.includes('infinite')) return;
+      const rule = animation.parent;
+      if (rule?.type !== 'rule') return;
+      // Only the infinite layers pause. Entrances must finish.
+      const expected = list
+        .comma(animation.value)
+        .map((layer) =>
+          /\binfinite\b/.test(layer) ? 'var(--kit-loop, running)' : 'running',
+        );
+      const state = rule.nodes.find(
+        (node) => node.type === 'decl' && node.prop === 'animation-play-state',
       );
-      const state = body.match(/animation-play-state:([^;]+);/)?.[1];
-      expect(state && layers(state), selector).toEqual(want);
-    }
+      expect(
+        state?.type === 'decl' && list.comma(state.value),
+        rule.selector,
+      ).toEqual(expected);
+    });
   },
 );
 
@@ -369,7 +366,7 @@ it('owns a name only at a dash boundary', () => {
   expect(owns('kit-deck', 'kit-decks')).toBe(false);
 });
 
-it.each(motion().filter((path) => !path.endsWith('/motion.css')))(
+it.each(motion.filter((path) => !path.endsWith('/motion.css')))(
   '%s names only its own kit classes and keyframes',
   (path) => {
     const part = path.slice(path.lastIndexOf('/') + 1, -'.css'.length);
@@ -422,56 +419,14 @@ it('leaves no tier, radius or flap definitions in Milestones', () => {
   expect(css).not.toMatch(/--widget-radius|--flap-bg|--flap-ink/);
 });
 
-it.each(OWNED())(
-  '%s: no colour literal, no tile-sized literal radius, no text under 13px',
-  (path) => {
-    const css = read(path);
-    expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
-    expect(css.match(/(?<![\w-])(?:rgba?|hsla?)\(/g) ?? []).toEqual([]);
-    const radii = [...css.matchAll(/border-radius:\s*([^;]+);/g)]
-      .flatMap((m) => m[1].trim().split(/\s+/))
-      .filter((v) => /^\d+(\.\d+)?px$/.test(v) && parseFloat(v) >= 8);
-    expect(radii).toEqual([]);
-    const sizes = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map(
-      (m) => Number(m[1]),
-    );
-    expect(sizes.filter((n) => n < 13)).toEqual([]);
-    // A clamp() floor is text at its smallest.
-    const floors = [
-      ...css.matchAll(/font-size:\s*clamp\(\s*(\d+(?:\.\d+)?)px/g),
-    ].map((m) => Number(m[1]));
-    expect(floors.filter((n) => n < 13)).toEqual([]);
-  },
-);
-
-const cssFiles = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return cssFiles(path);
-    return entry.name.endsWith('.css') ? [path] : [];
-  });
-
-// Selectors allowed to stay under 13px: decorative, aria-hidden text that
-// scales with its container (ruling R4), or font-size on non-text. Format:
-// "path :: selector". None are needed today (the aria-hidden initials use
-// container-query units, which are not px and so are never flagged).
-const SMALL_TEXT_ALLOWED: string[] = [];
-
-it('no CSS file under src declares a text font-size under 13px', () => {
+it('keeps literal type sizes and clamp floors at or above 13px', () => {
   const offenders: string[] = [];
-  for (const path of cssFiles('src')) {
-    const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const selector = rule[1].trim().replace(/\s+/g, ' ');
-      for (const decl of rule[2].matchAll(
-        /font-size:\s*(\d+(?:\.\d+)?)(px|rem|em)/g,
-      )) {
-        const px = Number(decl[1]) * (decl[2] === 'px' ? 1 : 16);
-        if (decl[2] !== 'em' && px < 13) {
-          if (!SMALL_TEXT_ALLOWED.includes(`${path} :: ${selector}`))
-            offenders.push(`${path} :: ${selector} :: ${decl[0]}`);
-        }
-      }
+  for (const path of cssFiles) {
+    for (const { selector, name, value } of sheet(path).declarations) {
+      if (name !== 'font-size') continue;
+      const floor = value.match(/^(?:clamp\(\s*)?([\d.]+)(px|rem)\b/);
+      if (floor && Number(floor[1]) * (floor[2] === 'px' ? 1 : 16) < 13)
+        offenders.push(`${path} :: ${selector} :: font-size: ${value}`);
     }
   }
   expect(offenders).toEqual([]);
@@ -499,7 +454,7 @@ it('defines every animation where it is used, or up front', () => {
     ...[...entry.matchAll(/^import '\.\/([^']+\.css)';/gm)].map(
       (m) => `src/${m[1]}`,
     ),
-    ...cssFiles('src/components/ui'),
+    ...UI,
   ];
   const keyframes = (path: string) =>
     [...read(path).matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]);
@@ -526,7 +481,7 @@ it('defines every animation where it is used, or up front', () => {
     'initial',
     'unset',
   ]);
-  const missing = cssFiles('src')
+  const missing = cssFiles
     .filter((path) => !path.startsWith('src/video/'))
     .flatMap((path) => {
       const css = read(path).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -554,42 +509,16 @@ it('defines every animation where it is used, or up front', () => {
   expect([...new Set(missing)]).toEqual([]);
 });
 
-/** The text of a stylesheet with comments and top-level blocks of `names` removed. */
-const withoutTopLevel = (css: string, names: string[]) => {
-  let out = '';
-  let depth = 0;
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  for (let at = 0; at < text.length; at++) {
-    if (depth === 0) {
-      const rule = names.find((name) => text.startsWith(name, at));
-      if (rule) {
-        let end = text.indexOf('{', at) + 1;
-        for (let open = 1; open > 0; end++) {
-          if (text[end] === '{') open++;
-          if (text[end] === '}') open--;
-        }
-        at = end - 1;
-        continue;
-      }
-    }
-    if (text[at] === '{') depth++;
-    if (text[at] === '}') depth--;
-    out += text[at];
-  }
-  return out.trim();
-};
-
-/** Each rule of a stylesheet as its selectors and its declarations' names. */
-const ruleNames = (css: string) =>
-  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .map((m) => ({
-      selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
-      names: [...m[2].matchAll(/(?:^|;)\s*([\w-]+)\s*:/g)].map((d) => d[1]),
-    }))
-    .filter((rule) => !rule.selectors[0].startsWith('@'));
+const ruleNames = (path: string) =>
+  sheet(path).rules.map((rule) => ({
+    selectors: rule.selectors.map(normalize),
+    names: rule.nodes
+      .filter((node) => node.type === 'decl')
+      .map((decl) => decl.prop),
+  }));
 
 it('defines every token once per theme, in the token source', () => {
-  const tokens = ruleNames(read('src/styles/tokens.css'));
+  const tokens = ruleNames('src/styles/tokens.css');
   expect(tokens.length).toBeGreaterThan(0);
   for (const rule of tokens) {
     // The token source holds custom properties and nothing else.
@@ -609,10 +538,10 @@ it('defines every token once per theme, in the token source', () => {
 
 it('sets no custom property on the root outside the token source', () => {
   const root = /^(:root|html)(\[[^\]]*\])?$/;
-  const offenders = cssFiles('src')
+  const offenders = cssFiles
     .filter((path) => path !== 'src/styles/tokens.css')
     .flatMap((path) =>
-      ruleNames(read(path))
+      ruleNames(path)
         .filter((rule) => rule.selectors.some((s) => root.test(s)))
         .flatMap((rule) =>
           rule.names
@@ -623,33 +552,32 @@ it('sets no custom property on the root outside the token source', () => {
   expect(offenders).toEqual([]);
 });
 
-it.each(cssFiles('src').filter((path) => path !== 'src/styles/layers.css'))(
+it.each(cssFiles.filter((path) => path !== 'src/styles/layers.css'))(
   '%s keeps every rule inside one named cascade layer',
   (path) => {
-    // Font faces and registered properties are not cascaded; they stay outside.
-    const css = withoutTopLevel(read(path), ['@font-face', '@property']);
-    const layer = css.match(/^@layer ([a-z]+) \{/)?.[1];
-    expect(LAYERS, `${path} opens with a known layer`).toContain(layer);
-    // One block: the brace that opens the layer closes at the very end.
-    let depth = 0;
-    let closedAt = -1;
-    for (let at = css.indexOf('{'); at < css.length; at++) {
-      if (css[at] === '{') depth++;
-      if (css[at] === '}' && --depth === 0) {
-        closedAt = at;
-        break;
-      }
-    }
-    expect(closedAt, `${path} has rules outside its layer`).toBe(
-      css.length - 1,
+    // Font faces and registered properties do not participate in the cascade.
+    const blocks = sheet(path).root.nodes.filter(
+      (node) =>
+        node.type !== 'comment' &&
+        !(
+          node.type === 'atrule' &&
+          ['font-face', 'property'].includes(node.name)
+        ),
     );
+    expect(blocks.length).toBe(1);
+    const [layer] = blocks;
+    expect(
+      layer.type === 'atrule' &&
+        layer.name === 'layer' &&
+        layer.nodes &&
+        layer.params,
+    ).toBeOneOf(LAYERS);
   },
 );
 
 // The scale gate (specs/2026-11-20-unified-theme-navigation, criteria 2 to 4
 // and 7). A stylesheet joins MIGRATED when its page has moved off the legacy
 // layer; from then on it may only use the shared scales.
-const UI = cssFiles('src/components/ui');
 // Favorites' own classes, and the shared ones its sheets place. The legacy
 // shared names (panel, segmented, artwork and the like) go when the shared
 // classes move to the primitives.
@@ -906,21 +834,19 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'ui-',
     ],
   })),
-  ...readdirSync('src/components/motion')
-    .filter((file) => file.endsWith('.css'))
-    .map((file) => ({
-      path: `src/components/motion/${file}`,
-      layer: 'kit',
-      // motion.css also holds the story controls every stage shares.
-      prefixes: [
-        'kit-',
-        'has-',
-        'story-controls',
-        'story-announcement',
-        'motion-preference',
-        'tier-',
-      ],
-    })),
+  ...motion.map((path) => ({
+    path,
+    layer: 'kit',
+    // motion.css also holds the story controls every stage shares.
+    prefixes: [
+      'kit-',
+      'has-',
+      'story-controls',
+      'story-announcement',
+      'motion-preference',
+      'tier-',
+    ],
+  })),
   {
     // The dev gallery is a page too; its examples place kit parts.
     path: 'src/dev/kit-gallery/kit-gallery.css',
@@ -989,7 +915,6 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
 // proportion to its container (P8).
 const SCALE_EXCEPTIONS: string[] = [
   // P7: a display size keeps its value until the owner settles a display scale.
-  'src/sign-in.css :: .login-title :: font-size: clamp(34px, 6vw, 58px)',
   'src/components/moments/milestone-widgets.css :: .ms-widget-count .kit-odo, .ms-clock :: font-size: clamp(30px, 22cqi, 64px)',
   'src/components/moments/milestone-widgets.css :: .ms-cal-day :: font-size: 64px',
   'src/components/moments/milestone-widgets.css :: .ms-cal-day :: font-size: 48px',
@@ -1007,35 +932,25 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/weekly-favorites.css :: .weeks-head h2 :: font-size: 40px',
   'src/components/weekly-favorites.css :: .weeks-board .kit-flap :: font-size: 48px',
   'src/components/home/home.css :: .home-section-head :is(h2, h3) :: font-size: clamp(32px, 4vw, 52px)',
-  'src/components/home/deck.css :: .home-deck-name :: font-size: clamp(44px, 6.6vw, 100px)',
   'src/components/home/deck.css :: .home-deck-name[data-long] :: font-size: clamp(38px, 4.8vw, 72px)',
   'src/components/home/deck.css :: .home-deck-unknown :: font-size: clamp(28px, 3.4vw, 44px)',
-  'src/components/home/deck.css :: .home-deck-share dd :: font-size: clamp(56px, 6vw, 88px)',
   'src/components/home/deck.css :: .home-clock-figure, .home-clock-gap :: font-size: clamp(30px, 3.4vw, 46px)',
   'src/components/home/record-wall.css :: .home-wall-head h3 :: font-size: clamp(44px, 5.4cqi, 76px)',
   'src/components/explore.css :: .explore-journey-hero h3 :: font-size: clamp(24px, 3vw, 38px)',
-  'src/components/explore/compare.css :: .duo-head h2 :: font-size: clamp(40px, 5.6vw, 72px)',
   'src/components/explore/compare.css :: .duo-readout > strong :: font-size: clamp(34px, 4vw, 52px)',
-  'src/components/explore/compare.css :: .duo-head h2 :: font-size: 40px',
-  'src/components/explore/crate.css :: .crate-head h2 :: font-size: clamp(40px, 5.6vw, 72px)',
   'src/components/explore/crate.css :: .crate-liner h3 :: font-size: clamp(28px, 3.2vw, 40px)',
-  'src/components/explore/crate.css :: .crate-head h2 :: font-size: 40px',
-  'src/components/explore/discography/discography.css :: .disco-head h2 :: font-size: clamp(44px, 6.6vw, 84px)',
   'src/components/explore/discography/discography.css :: .disco-readout-big :: font-size: clamp(34px, 5vw, 58px)',
   'src/components/explore/discography/discography.css :: .disco-cover-name :: font-size: max(13px, var(--fs, 12cqi))',
   'src/components/explore/discography/discography.css :: .disco-cover-meta :: font-size: max(13px, 4.6cqi)',
   'src/components/explore/discography/discography.css :: .disco-cover-stamp :: font-size: max(13px, 6cqi)',
   'src/components/explore/discography/discography.css :: .disco-liner h3 :: font-size: clamp(30px, 3.6vw, 44px)',
-  'src/components/explore/discography/discography.css :: .disco-head h2 :: font-size: 46px',
   'src/components/explore/habits.css :: .rhythm-highlight > strong :: font-size: 58px',
   'src/components/explore/habits.css :: .rhythm-highlight > strong :: font-size: 50px',
   'src/components/explore/sessions.css :: .session-summary article > strong :: font-size: clamp(26px, 3vw, 36px)',
   'src/components/explore/sessions.css :: .explore-sessions .session-hour-highlight > strong :: font-size: 38px',
   'src/components/explore/sessions.css :: .explore-sessions .explore-panel-heading h2 :: font-size: clamp(40px, 5.6vw, 72px)',
-  'src/components/listening-stories.css :: .story-premiere-heading h2 :: font-size: clamp(32px, 4.6vw, 54px)',
   'src/components/listening-stories.css :: .story-premiere-date strong :: font-size: clamp(16px, 2vw, 23px)',
   'src/components/listening-stories.css :: .month-spotlight > strong :: font-size: clamp(20px, 2.5vw, 29px)',
-  'src/components/listening-stories.css :: .story-premiere-heading h2 :: font-size: 38px',
   'src/components/listening-stories/favorites-stage.css :: .favorites-stage-heading strong :: font-size: clamp(24px, 3.5vw, 38px)',
   'src/components/patterns.css :: .shared-days-result > div:first-child > strong :: font-size: clamp(48px, 5vw, 68px)',
   'src/components/details/details.css :: .entity-dialog .details-name :: font-size: clamp(40px, 7.4cqi, 84px)',
@@ -1054,7 +969,6 @@ const SCALE_EXCEPTIONS: string[] = [
   // The card's distance from the top follows the window's height; it is not
   // a spacing step.
   'src/sign-in.css :: .login :: margin: 10vh auto',
-  'src/sign-in.css :: .login :: margin: 6vh auto',
 ];
 
 // The frames of the shareable cards (On repeat, weekly and month cards).
@@ -1181,45 +1095,6 @@ const SCALED =
 // is choreography: it belongs to the part or page that plays it.
 const TIMED = /^transition(-(duration|delay))?$/;
 
-/** Every declaration of a stylesheet with the selector and at-rules around it. */
-const declarations = (css: string) => {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const out: { selector: string; at: string[]; name: string; value: string }[] =
-    [];
-  const stack: string[] = [];
-  let chunk = '';
-  const flush = () => {
-    for (const part of chunk.split(';')) {
-      const colon = part.indexOf(':');
-      if (colon < 0) continue;
-      const name = part.slice(0, colon).trim();
-      if (!/^-{0,2}[a-z][\w-]*$/i.test(name)) continue;
-      out.push({
-        selector: [...stack].reverse().find((s) => !s.startsWith('@')) ?? '',
-        at: stack.filter((s) => s.startsWith('@')),
-        name,
-        value: part
-          .slice(colon + 1)
-          .trim()
-          .replace(/\s+/g, ' '),
-      });
-    }
-    chunk = '';
-  };
-  for (const ch of text) {
-    if (ch === '{') {
-      const prelude = chunk.split(';').pop()!.trim().replace(/\s+/g, ' ');
-      chunk = chunk.slice(0, chunk.lastIndexOf(';') + 1);
-      flush();
-      stack.push(prelude);
-    } else if (ch === '}') {
-      flush();
-      stack.pop();
-    } else chunk += ch;
-  }
-  return out;
-};
-
 // Page and shell sheets sit above the primitives and the kit, so a rule such
 // as `.page button` would beat them whatever its specificity. There a control
 // is styled through a primitive or its own class, and a bare span or div is
@@ -1229,24 +1104,12 @@ const PLACES = ['shell', 'sections'];
 const CONTROLS =
   /^(button|a|input|select|textarea|label|summary|dialog|table|th|td)(?![\w.#-])/;
 const REACHES_IN = /[\w\])] (span|div|\*)(?![\w-])[^ >+~]*$/;
-/** A selector list split at its top-level commas. */
-const selectorsOf = (list: string) => {
-  const out = [''];
-  let depth = 0;
-  for (const ch of list) {
-    if (ch === '(' || ch === '[') depth++;
-    if (ch === ')' || ch === ']') depth--;
-    if (ch === ',' && depth === 0) out.push('');
-    else out[out.length - 1] += ch;
-  }
-  return out.map((selector) => selector.trim()).filter(Boolean);
-};
 /**
  * The selectors of a list that style a bare control by descent. `.own > button`
  * passes: a direct child is markup the sheet's own element wrote.
  */
-const bareControls = (list: string) =>
-  selectorsOf(list).filter((selector) => {
+const bareControls = (selectors: string) =>
+  list.comma(selectors).filter((selector) => {
     // Hide what is inside brackets, then read the last compound and the
     // combinator before it.
     let flat = selector;
@@ -1286,13 +1149,20 @@ it.each(MIGRATED)(
       flat.match(/(?<![\w-])(?:rgba?|hsla?|oklch|oklab)\((?!var\(--)/g) ?? [],
     ).toEqual([]);
     const offenders: string[] = [];
-    for (const { selector, at, name, value } of declarations(css)) {
+    for (const { selector, at, name, value } of sheet(path).declarations) {
       const where = `${path} :: ${selector} :: ${name}: ${value}`;
       if (value.includes('!important') && !IMPORTANT.includes(where))
         offenders.push(`new !important: ${where}`);
       // An id that something else hangs under is a specificity bump.
       if (/#[a-zA-Z][\w-]*[^,]*[\s>+~]/.test(selector))
         offenders.push(`id as an ancestor: ${where}`);
+      if (
+        name === 'border-radius' &&
+        value
+          .split(/[\s/]+/)
+          .some((v) => /^[\d.]+px$/.test(v) && parseFloat(v) >= 8)
+      )
+        offenders.push(`literal tile radius: ${where}`);
       if (SCALE_EXCEPTIONS.includes(where) || KIT_GEOMETRY.includes(where))
         continue;
       // A shareable card keeps its look: its frame is out of scope.
@@ -1331,7 +1201,7 @@ it.each(MIGRATED)(
     // A lazy sheet styles only its own classes; states (`is-*`) ride along.
     const classes = [
       ...new Set(
-        declarations(css).flatMap(({ selector }) =>
+        sheet(path).declarations.flatMap(({ selector }) =>
           [...selector.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((m) => m[1]),
         ),
       ),
@@ -1361,9 +1231,11 @@ it.each(MIGRATED.filter(({ layer }) => layer === 'sections'))(
   '$path: every rule names a class of its own',
   ({ path }) => {
     const mine = (name: string) => OWNS[path]?.test(name) || !BESIDE.test(name);
-    const offenders = declarations(read(path))
-      .filter(({ at }) => !at.some((rule) => rule.startsWith('@keyframes')))
-      .flatMap(({ selector }) => selectorsOf(selector))
+    const offenders = sheet(path)
+      .declarations.filter(
+        ({ at }) => !at.some((rule) => rule.startsWith('@keyframes')),
+      )
+      .flatMap(({ selector }) => list.comma(selector))
       .filter(
         (selector) =>
           ![...selector.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].some((m) =>
@@ -1375,12 +1247,10 @@ it.each(MIGRATED.filter(({ layer }) => layer === 'sections'))(
 );
 
 it('uses no custom property that nothing defines', () => {
-  const sheets = cssFiles('src').filter(
-    (path) => !path.startsWith('src/video/'),
-  );
+  const sheets = cssFiles.filter((path) => !path.startsWith('src/video/'));
   const code = [
-    ...tsxFiles('src/components'),
-    ...tsxFiles('src/dev'),
+    ...files('src/components', '.tsx'),
+    ...files('src/dev', '.tsx'),
     'src/App.tsx',
   ];
   const text = (path: string) => read(path).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -1407,23 +1277,26 @@ it('puts every stylesheet through the gate', () => {
   // The order statement and the token source hold no rules to check.
   const outside = ['src/styles/layers.css', 'src/styles/tokens.css'];
   expect(
-    cssFiles('src').filter(
+    cssFiles.filter(
       (path) =>
         !path.startsWith('src/video/') &&
         !outside.includes(path) &&
         !gated.has(path),
     ),
   ).toEqual([]);
-  // Nothing on the pinned list of !important declarations has gone stale.
-  const live = MIGRATED.flatMap(({ path }) =>
-    declarations(read(path))
-      .filter(({ value }) => value.includes('!important'))
-      .map(
+  const live = new Set(
+    MIGRATED.flatMap(({ path }) =>
+      sheet(path).declarations.map(
         ({ selector, name, value }) =>
           `${path} :: ${selector} :: ${name}: ${value}`,
       ),
+    ),
   );
-  expect(IMPORTANT.filter((entry) => !live.includes(entry))).toEqual([]);
+  expect(
+    [...IMPORTANT, ...SCALE_EXCEPTIONS, ...KIT_GEOMETRY].filter(
+      (entry) => !live.has(entry),
+    ),
+  ).toEqual([]);
 });
 
 it('keeps the 13px floor in the type scale', () => {
@@ -1435,18 +1308,11 @@ it('keeps the 13px floor in the type scale', () => {
   expect(Math.min(...sizes)).toBe(13);
 });
 
-const tsxFiles = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return tsxFiles(path);
-    return entry.name.endsWith('.tsx') ? [path] : [];
-  });
-
 // Style and chart-tick objects (`fontSize: 12`) are drawn in CSS pixels.
 // Export cards' SVG attributes (`fontSize="12"`) are viewBox units of an
 // image scaled to fit, so they are not counted here.
 it('no component styles text under 13px, chart ticks included', () => {
-  const offenders = tsxFiles('src/components').flatMap((path) =>
+  const offenders = files('src/components', '.tsx').flatMap((path) =>
     [...read(path).matchAll(/fontSize:\s*(\d+(?:\.\d+)?)\b/g)]
       .filter((m) => Number(m[1]) < 13)
       .map((m) => `${path} :: ${m[0]}`),

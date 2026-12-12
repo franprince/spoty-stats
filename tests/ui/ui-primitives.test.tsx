@@ -47,36 +47,36 @@ function TabsExample({ start = 'compare' }: { start?: string }) {
   );
 }
 
-it('PageHeading names the view in the h1 and where it lives above it', () => {
-  render(<PageHeading eyebrow="Explore" title="Compare eras" line="See it." />);
-  const heading = screen.getByRole('heading', { level: 1 });
-  expect(heading).toHaveTextContent('Compare eras');
-  expect(heading.previousElementSibling).toHaveTextContent('Explore');
-  expect(screen.getByText('See it.')).toBeInTheDocument();
-});
-
-it('uses the section icon decoratively and keeps a single accessible page title', () => {
-  const { rerender } = render(
-    <PageHeading icon={Library} title="Library" eyebrow="Your data" compact />,
+it('names the section once and keeps its record decorative', () => {
+  render(
+    <PageHeading
+      icon={Library}
+      title="Library"
+      eyebrow="Your data"
+      line="See it."
+      compact
+    />,
   );
+  const heading = screen.getByRole('heading', { level: 1 });
+  expect(heading).toHaveAccessibleName('Library');
+  expect(screen.getByText('Your data')).toAppearBefore(heading);
+  expect(screen.getByText('See it.')).toBeVisible();
   const banner = screen.getByRole('banner');
-  expect(banner).toHaveClass('ui-orbit-heading', 'ui-orbit-compact');
-  expect(
-    within(banner).getByRole('heading', { level: 1 }),
-  ).toHaveAccessibleName('Library');
+  expect(banner).toHaveClass('ui-orbit-compact');
   expect(banner.querySelector('.ui-orbit-vinyl')).toHaveAttribute(
     'aria-hidden',
     'true',
   );
-  rerender(<PageHeading icon={Library} title="Library" quiet />);
-  expect(banner).not.toHaveClass('ui-orbit-heading');
-  expect(banner.querySelector('.ui-orbit-vinyl')).toBeNull();
 });
 
-it('PageHeading keeps a quiet title for screen readers', () => {
-  render(<PageHeading title="Home" quiet />);
-  expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
-  expect(screen.getByRole('banner')).toHaveClass('sr-only');
+it('keeps a quiet title accessible without drawing another record', () => {
+  render(<PageHeading icon={Library} title="Top lists" quiet />);
+  expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName(
+    'Top lists',
+  );
+  const banner = screen.getByRole('banner');
+  expect(banner).toHaveClass('sr-only');
+  expect(banner.querySelector('.ui-orbit-vinyl')).toBeNull();
 });
 
 it('Tabs marks the current tab and selects another on click', async () => {

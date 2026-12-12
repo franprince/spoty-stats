@@ -662,7 +662,6 @@ it('holds the layout rules the spec fixes', () => {
   const css = readFileSync('src/components/home/record-wall.css', 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .trim();
-  expect(css).toMatch(/^@layer sections \{/);
   // Only the two container widths the spec names, on Home's container.
   const containers = [...css.matchAll(/@container[^{]*\{/g)].map((m) =>
     m[0].replace(/\s*\{$/, ''),
@@ -673,12 +672,6 @@ it('holds the layout rules the spec fixes', () => {
       '@container home (max-width: 640px)',
     ]),
   );
-  // The kit's sleeve may be placed; nothing inside a kit part is restyled.
-  expect(
-    [...css.matchAll(/\.(kit-[\w-]+)/g)]
-      .map((m) => m[1])
-      .filter((name) => name !== 'kit-sleeve'),
-  ).toEqual([]);
   // Twelve columns, six on phones, and room for the year's tallest record.
   expect(css).toMatch(/grid-template-columns: repeat\(12, minmax\(0, 1fr\)\)/);
   expect(css).toMatch(

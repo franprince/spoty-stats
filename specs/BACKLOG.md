@@ -40,5 +40,5 @@ Authorized on 2026-09-28. Execute in dependency order on the Redis feature branc
 | Milestone | Dependency | Status |
 | --- | --- | --- |
 | Assertion cleanup | Merged Orbit layout | Done |
-| Style checks | Assertion cleanup | In Progress |
-| UI fixtures and timing | Style checks | Planned |
+| Style checks | Assertion cleanup | Done |
+| UI fixtures and timing | Style checks | In Progress |

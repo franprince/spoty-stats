@@ -58,10 +58,9 @@ export function DiscoveryJourneys({
         label="Reading your archive…"
         layout="chart"
       />
-      <section className="panel explore-panel explore-journeys">
+      <section className="panel ui-section-body explore-panel explore-journeys">
         <header className="explore-panel-heading">
-          <span className="explore-kicker">05 / ARTIST STORIES</span>
-          <h2>Discovery journeys</h2>
+          <h2 className="sr-only">Discovery journeys</h2>
           <p>
             Trace an artist from their first counted appearance through active
             months and returns after 30 days away. This follows full history for

@@ -177,13 +177,12 @@ export function CoverageCalendar({
       />
       <section
         ref={root}
-        className="panel explore-panel explore-coverage"
+        className="panel ui-section-body explore-panel explore-coverage"
         data-moment={moment.state}
       >
         <header className="explore-panel-heading explore-heading-action cov-head">
           <div>
-            <span className="explore-kicker">04 / THE RECORDED DAYS</span>
-            <h2>A year, day by day.</h2>
+            <h2 className="sr-only">A year, day by day.</h2>
             <p>
               Each colored day has a retained effective record. An uncolored day
               means no record here; it does not prove you did not listen.

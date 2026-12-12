@@ -301,16 +301,10 @@
     text-transform: uppercase;
   }
   .story-premiere-heading h2 {
-    font-size: clamp(32px, 4.6vw, 54px);
-    line-height: 1.06;
-    letter-spacing: -0.04em;
+    font-size: var(--fs-panel);
+    line-height: 1.1;
+    letter-spacing: var(--tracking-heading);
     margin: 0;
-    font-weight: 720;
-  }
-  .story-premiere-heading h2 em {
-    font-family: Georgia, serif;
-    font-weight: 400;
-    color: var(--accent);
   }
   .story-premiere-date {
     text-align: right;
@@ -893,9 +887,7 @@
     .story-premiere-heading {
       display: block;
     }
-    .story-premiere-heading h2 {
-      font-size: 38px;
-    }
+
     .story-premiere-date {
       text-align: left;
       margin-top: var(--space-20);

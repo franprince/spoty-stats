@@ -35,8 +35,7 @@
   }
   .app-rail {
     flex: 0 0 215px;
-    border-right: 1px solid var(--line);
-    padding: var(--space-32) var(--space-16) 0 0;
+    padding-top: var(--space-24);
   }
   .app-bar:has(+ .app-workspace .app-rail) {
     border-bottom: 1px solid var(--line);
@@ -88,7 +87,7 @@
   .app-shell .main {
     flex: 1;
     min-width: 0;
-    padding-block: var(--space-32);
+    padding-block: var(--space-24) var(--space-32);
   }
   .app-shell .main:focus {
     outline: none;
@@ -111,6 +110,12 @@
   }
   .skip-link:focus {
     top: var(--space-16);
+  }
+  /* A replay or a link from Top lists can restore focus to the
+     visually hidden section heading. Show its ring on the visible intro. */
+  .main :has(> h2.sr-only:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
   }
   .sr-only {
     position: absolute;
@@ -242,8 +247,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    margin: 0 0 var(--space-20);
-    padding: var(--space-4) 0 var(--space-8);
+    margin: 0 0 var(--space-16);
+    padding: 0;
     color: var(--muted);
     font-size: var(--fs-meta);
     line-height: var(--leading-body);

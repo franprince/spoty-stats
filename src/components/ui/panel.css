@@ -149,9 +149,9 @@
     letter-spacing: -0.045em;
   }
   .explore-panel-heading p {
-    max-width: 700px;
+    max-width: 66ch;
     color: var(--muted);
-    font-size: var(--fs-meta);
+    font-size: var(--fs-body);
     line-height: 1.65;
   }
   .explore-heading-action {
@@ -284,5 +284,18 @@
     .explore-panel {
       padding: var(--space-20);
     }
+  }
+  .panel.ui-section-body {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  .ui-section-body .section-heading {
+    flex-wrap: wrap;
+  }
+  .ui-section-body .explore-heading-action {
+    flex-wrap: wrap;
+    gap: var(--space-12);
   }
 }

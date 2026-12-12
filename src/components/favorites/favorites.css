@@ -509,4 +509,52 @@
   :root[data-reduce-motion] .countdown-row-count {
     transition: none;
   }
+
+  /* The countdown doubles as the section hero, including in the light theme. */
+  .top-countdown .kit-countdown,
+  .top-countdown .countdown-empty {
+    background: var(--orbit-stage);
+    color: var(--orbit-cream);
+    border-radius: var(--radius-panel);
+    padding: var(--space-32) 3.5%;
+  }
+  .top-countdown .kit-countdown-lights,
+  .top-countdown .kit-countdown-rank {
+    display: none;
+  }
+  .top-countdown .kit-countdown-show {
+    align-items: center;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    margin-bottom: var(--space-16);
+  }
+  .top-countdown .kit-countdown-podium {
+    order: 2;
+    justify-content: center;
+  }
+  .top-countdown .kit-countdown-slot {
+    margin: 0;
+    max-width: 100%;
+  }
+  .top-countdown .countdown-head h2 {
+    font: 700 var(--fs-meta) var(--font-mono);
+    letter-spacing: var(--tracking-kicker);
+    text-transform: uppercase;
+    color: var(--mat-apricot);
+  }
+  .top-countdown .countdown-head p {
+    font-size: var(--fs-body);
+    color: var(--orbit-secondary);
+  }
+  .top-countdown .countdown-name:is([data-size='xl'], [data-size='l']) {
+    font-size: var(--fs-section);
+    line-height: 1.03;
+  }
+  @container countdown (max-width: 640px) {
+    .top-countdown .kit-countdown-show {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .top-countdown .kit-countdown-podium {
+      order: 0;
+    }
+  }
 }

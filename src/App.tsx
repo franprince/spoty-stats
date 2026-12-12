@@ -242,6 +242,42 @@ function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
   const emptySelection =
     !!reportReady && !view.allowEmpty && reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
+  const countdownHero =
+    tab === 'favorites' &&
+    section === 'top' &&
+    !!reportReady &&
+    !emptySelection;
+  const coverageBanner = c && (
+    <div className="coverage-banner">
+      <span className="status-dot" />
+      <div>
+        {c.last ? (
+          <>
+            Archive records span <strong>{c.first?.slice(0, 10)}</strong> to{' '}
+            <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+            {report.data?.period.from && (
+              <>
+                Selected window: {report.data.period.from} through{' '}
+                {report.data.period.to}.{' '}
+              </>
+            )}
+            Coverage may contain gaps.
+          </>
+        ) : (
+          'Your archive is empty. Import history to get started.'
+        )}
+        {c.review > 0 && (
+          <>
+            {' '}
+            {c.review} ambiguous records are excluded pending reconciliation.
+          </>
+        )}
+      </div>
+      <Button variant="link" onClick={openImport}>
+        {c.last ? 'Manage data' : 'Import history'}
+      </Button>
+    </div>
+  );
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -306,7 +342,10 @@ function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
           tabIndex={-1}
         >
           <PageHeading
-            quiet={tab === 'home'}
+            quiet={tab === 'home' || countdownHero}
+            icon={currentSection?.icon}
+            eyebrow={currentSection && current.label}
+            compact={tab === 'data'}
             title={currentSection ? currentSection.label : current.label}
             line={tab === 'home' ? current.description : undefined}
             aside={
@@ -318,39 +357,7 @@ function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
               )
             }
           />
-          {c && (
-            <div className="coverage-banner">
-              <span className="status-dot" />
-              <div>
-                {c.last ? (
-                  <>
-                    Archive records span{' '}
-                    <strong>{c.first?.slice(0, 10)}</strong> to{' '}
-                    <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
-                    {report.data?.period.from && (
-                      <>
-                        Selected window: {report.data.period.from} through{' '}
-                        {report.data.period.to}.{' '}
-                      </>
-                    )}
-                    Coverage may contain gaps.
-                  </>
-                ) : (
-                  'Your archive is empty. Import history to get started.'
-                )}
-                {c.review > 0 && (
-                  <>
-                    {' '}
-                    {c.review} ambiguous records are excluded pending
-                    reconciliation.
-                  </>
-                )}
-              </div>
-              <Button variant="link" onClick={openImport}>
-                {c.last ? 'Manage data' : 'Import history'}
-              </Button>
-            </div>
-          )}
+          {!countdownHero && coverageBanner}
           {showFilters && !customValid && (
             <Notice role="alert">Choose a valid start and end date.</Notice>
           )}
@@ -417,6 +424,7 @@ function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
                 )}
                 {tab === 'favorites' && reportReady && (
                   <Favorites
+                    coverage={countdownHero ? coverageBanner : null}
                     key={query}
                     report={reportReady}
                     query={query}

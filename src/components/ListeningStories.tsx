@@ -138,14 +138,7 @@ function StoryWorkspace({
     >
       <section className="panel story-panel story-premiere">
         <div className="story-premiere-heading">
-          <div>
-            <span className="story-eyebrow">YOUR MUSIC, MONTH BY MONTH</span>
-            <h2>
-              Your soundtrack.
-              <br />
-              <em>Always changing.</em>
-            </h2>
-          </div>
+          <h2>Your soundtrack by month</h2>
           <div className="story-premiere-date">
             <strong>
               {month

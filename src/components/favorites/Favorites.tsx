@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { type ReactNode, lazy, Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
 import { navigation, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
@@ -21,6 +21,7 @@ const SpokenContent = lazy(() =>
 const sections = navigation.find((n) => n.id === 'favorites')!.sections;
 
 export function Favorites({
+  coverage,
   report,
   query,
   section,
@@ -28,6 +29,7 @@ export function Favorites({
   onSection,
   onKindChange,
 }: {
+  coverage?: ReactNode;
   report: DashboardReport;
   query: string;
   section: string;
@@ -48,6 +50,7 @@ export function Favorites({
       {/* Top lists render immediately; only the lazy sections wait. */}
       {section === 'top' && (
         <TopLists
+          coverage={coverage}
           report={report}
           onSection={(id) => {
             // Arriving from Top lists' teaser, focus lands on the heading.

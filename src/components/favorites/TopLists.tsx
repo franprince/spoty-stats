@@ -110,9 +110,11 @@ function picture(row: ChartRow, kind: ChartKind, width: string) {
 }
 
 export function TopLists({
+  coverage,
   report,
   onSection,
 }: {
+  coverage?: ReactNode;
   report: DashboardReport;
   onSection?: (id: string) => void;
 }) {
@@ -297,6 +299,7 @@ export function TopLists({
           {status}
         </p>
       </section>
+      {coverage}
       {report.weekly.length > 0 && (
         <WeekTeaser
           weeks={report.weekly}
@@ -422,7 +425,10 @@ function Head({
   return (
     <div className="countdown-head">
       <div>
-        <h2 id={id}>{title}</h2>
+        <h2 id={id}>
+          <span aria-hidden="true">Favorites / Top lists</span>
+          <span className="sr-only">{title}</span>
+        </h2>
         <p>{sub}</p>
       </div>
       <div

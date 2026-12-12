@@ -194,7 +194,7 @@ export function Milestones({ query, timezone }: PanelProps) {
       data-moment={quiet ? 'still' : moment.state}
     >
       <header className="moments-panel-head">
-        <h2 id={headingId} ref={heading} tabIndex={-1}>
+        <h2 className="sr-only" id={headingId} ref={heading} tabIndex={-1}>
           Milestones
         </h2>
         <span className="moments-panel-sub">

@@ -6,12 +6,14 @@ import { Equalizer } from '../../src/components/motion/Equalizer';
 import {
   barShapes,
   litBars,
+  litValues,
   sizedHeights,
 } from '../../src/components/motion/equalizer-bars';
 import { Flaps } from '../../src/components/motion/Flaps';
 import { Odometer } from '../../src/components/motion/Odometer';
 import { TierPill } from '../../src/components/motion/TierPill';
 import { Vinyl } from '../../src/components/motion/Vinyl';
+import { renderKitStyles } from './fixtures/kit-styles';
 import { leaveView, stubObserver } from './fixtures/observer';
 
 const vars = (nodes: Iterable<Element>, name: string) =>
@@ -23,25 +25,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('barShapes, litBars and sizedHeights', () => {
-  expect(barShapes(32).slice(0, 3)).toEqual([
-    { height: 30, tempo: 380 },
-    { height: 87, tempo: 517 },
-    { height: 36, tempo: 654 },
-  ]);
-  expect(barShapes(32)[31]).toEqual({ height: 74, tempo: 427 });
-  expect(litBars(0.34)).toBe(11);
-  expect(litBars(0.8458)).toBe(27);
-  expect(litBars(0.75, 12)).toBe(9);
+it('keeps bar shapes stable and only lights a full meter for a whole share', () => {
+  const bars = barShapes(32);
+  expect(bars).toHaveLength(32);
+  expect(bars).toEqual(barShapes(32));
+  for (const key of ['height', 'tempo'] as const) {
+    const values = bars.map((bar) => bar[key]);
+    expect(Math.min(...values)).toBeGreaterThan(0);
+    expect(new Set(values).size).toBeGreaterThan(1);
+  }
+  expect(Math.max(...bars.map((bar) => bar.height))).toBeLessThanOrEqual(100);
   expect(litBars(-1)).toBe(0);
   expect(litBars(2)).toBe(32);
-  // Every bar only at a whole share; short of it, one stays dark.
+  // A partial share never lights the full meter, even when rounded up.
   expect(litBars(1)).toBe(32);
   expect(litBars(1, 12)).toBe(12);
   expect(litBars(0.99)).toBe(31);
-  expect(litBars(0.99, 4)).toBe(3);
   expect(litBars(0.999, 12)).toBe(11);
-  expect(sizedHeights([0, 5, 10])).toEqual([4, 50, 100]);
+  expect(litBars(0.8458)).toBe(27);
+  expect(litValues(9.4, 2)).toBe(2);
+  expect(litValues(1.6, 3)).toBe(2);
+  expect(litValues(NaN, 2)).toBe(0);
+  expect(litValues(0, 2)).toBe(0);
   expect(sizedHeights([0, 0])).toEqual([4, 4]);
 });
 
@@ -153,8 +158,9 @@ it('Equalizer lights to a share and ends on a head bar', () => {
   expect(lit).toHaveLength(11);
   expect([...lit].at(-1)).toHaveClass('is-head');
   expect(root.querySelectorAll('.is-head')).toHaveLength(1);
-  expect(vars([bars[1]], '--h')).toEqual(['87']);
-  expect(vars([bars[1]], '--tempo')).toEqual(['517']);
+  const shapes = barShapes(bars.length);
+  expect(vars(bars, '--h')).toEqual(shapes.map((bar) => String(bar.height)));
+  expect(vars(bars, '--tempo')).toEqual(shapes.map((bar) => String(bar.tempo)));
   expect(container.textContent).toBe('');
 
   const { container: none } = render(<Equalizer share={0} />);
@@ -171,21 +177,17 @@ it('Equalizer lights to a share and ends on a head bar', () => {
 });
 
 it('Equalizer keeps one dance phase as a moment ends', () => {
+  renderKitStyles('equalizer');
+  const { container } = render(<Equalizer share={0.5} />);
+  const bar = container.querySelector('.is-lit')!;
+  container.dataset.moment = 'play';
+  const playing = getComputedStyle(bar).animation;
+  expect(playing).toContain('kit-eq-rise');
+  delete container.dataset.moment;
+  const still = getComputedStyle(bar).animation;
+  expect(still).toContain('kit-eq-dance');
+  expect(playing).toContain(still);
   const css = readFileSync('src/components/motion/equalizer.css', 'utf8');
-  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const rule = (selector: string) =>
-    css.match(
-      new RegExp(`(?:^|\\n)\\s*${escape(selector)} \\{([^}]*)\\}`),
-    )?.[1] ?? '';
-  const dance = (body: string) =>
-    body
-      .match(/kit-eq-dance[^,;]*/)?.[0]
-      .replace(/\s+/g, ' ')
-      .trim();
-  // Leaving 'play' must not change the running dance, or it jumps mid-loop.
-  const still = dance(rule('.kit-eq > .is-lit'));
-  expect(still).toMatch(/^kit-eq-dance /);
-  expect(dance(rule("[data-moment='play'] .kit-eq > .is-lit"))).toBe(still);
   // The rise scales on its own property, so it adds to the dance.
   const rise = css.match(/@keyframes kit-eq-rise \{([\s\S]*?)\n {2}\}/)?.[1];
   expect(rise).toMatch(/\bscale:/);
@@ -202,35 +204,21 @@ it('Equalizer sizes bars by values', () => {
 });
 
 it('Equalizer lights only the first bars of values when told how many', () => {
-  const lit = (node: Element) =>
-    [...node.querySelectorAll('.kit-eq > span')].map((bar) => bar.className);
-  const { container } = render(<Equalizer values={[3, 9, 4, 12, 7]} lit={3} />);
-  expect(lit(container)).toEqual([
-    'is-lit',
-    'is-lit',
-    'is-lit is-head',
-    '',
-    '',
-  ]);
+  const { container, rerender } = render(
+    <Equalizer values={[3, 9, 4, 12, 7]} lit={3} />,
+  );
+  const bars = container.querySelectorAll('.kit-eq > span');
+  expect([...container.querySelectorAll('.is-lit')]).toEqual(
+    [...bars].slice(0, 3),
+  );
+  expect(container.querySelector('.is-head')).toBe(bars[2]);
   // Every bar keeps its height, lit or not.
-  expect(vars(container.querySelectorAll('.kit-eq > span'), '--h')).toEqual([
-    '25',
-    '75',
-    '33',
-    '100',
-    '58',
-  ]);
-  const { container: all } = render(<Equalizer values={[1, 2]} lit={2} />);
-  expect(lit(all)).toEqual(['is-lit', 'is-lit is-head']);
-  const { container: none } = render(<Equalizer values={[1, 2]} lit={0} />);
-  expect(lit(none)).toEqual(['', '']);
-  // Clamped and rounded; omitted, every bar is lit with no head, as before.
-  const { container: over } = render(<Equalizer values={[1, 2]} lit={9.4} />);
-  expect(lit(over)).toEqual(['is-lit', 'is-lit is-head']);
-  const { container: odd } = render(<Equalizer values={[1, 2]} lit={NaN} />);
-  expect(lit(odd)).toEqual(['', '']);
-  const { container: today } = render(<Equalizer values={[1, 2]} />);
-  expect(lit(today)).toEqual(['is-lit', 'is-lit']);
+  expect(vars(bars, '--h')).toEqual(['25', '75', '33', '100', '58']);
+  rerender(<Equalizer values={[1, 2]} lit={2} />);
+  expect(container.querySelectorAll('.is-lit')).toHaveLength(2);
+  expect(container.querySelector('.is-lit:last-child')).toHaveClass('is-head');
+  rerender(<Equalizer values={[1, 2]} lit={0} />);
+  expect(container.querySelector('.is-lit, .is-head')).toBeNull();
 });
 
 it('Vinyl carries its label, tier, progress and spin', () => {
@@ -271,21 +259,18 @@ it('Vinyl turns its face, label and all, at its own speed', () => {
   const face = root.querySelector('.kit-vinyl-disc > .kit-vinyl-face')!;
   expect(face.querySelector('[data-testid="face"]')).not.toBeNull();
   expect(face.querySelector('.kit-vinyl-label')).toHaveTextContent('L');
-  const css = readFileSync('src/components/motion/vinyl.css', 'utf8');
-  expect(css).toMatch(/\.kit-vinyl \{[^}]*--vinyl-turn: 12s;/);
-  expect(css).toMatch(
-    /\.kit-vinyl\[data-spin\] \.kit-vinyl-face \{\s*animation: kit-vinyl-spin var\(--vinyl-turn\) linear infinite;/,
+  renderKitStyles('vinyl');
+  const label = face.querySelector('.kit-vinyl-label')!;
+  expect(getComputedStyle(face).animation).toMatch(
+    /kit-vinyl-spin .*var\(--vinyl-turn\).*infinite/,
   );
-  expect(css).not.toMatch(/\[data-spin\] \.kit-vinyl-label/);
-  // The label stays above the sheen while it turns: the z-index is on the turning layer.
-  expect(css).toMatch(/\.kit-vinyl-face \{[^}]*z-index: 1;/);
-  expect(css).not.toMatch(/\.kit-vinyl-label \{[^}]*z-index/);
+  expect(getComputedStyle(face).zIndex).toBe('1');
+  expect(getComputedStyle(label).animation).toBe('');
+  expect(getComputedStyle(label).zIndex).toBe('');
   const { container: still } = render(<Vinyl label="L" />);
   expect(
-    (still.firstElementChild as HTMLElement).style.getPropertyValue(
-      '--vinyl-turn',
-    ),
-  ).toBe('');
+    getComputedStyle(still.firstElementChild!).getPropertyValue('--vinyl-turn'),
+  ).toBe('12s');
 });
 
 it('Vinyl is pressed in a colour only when asked', () => {

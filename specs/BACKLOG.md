@@ -34,3 +34,11 @@ Authorized on 2026-09-28. Execute in dependency order on the Redis feature branc
 | Browser revision coordination and private cache bounds | Source headers and revision endpoint | Implemented |
 | Private VPS packaging and rollback guide | Redis client contract | Implemented |
 | Full tests, image persistence and real Redis verification | All preceding milestones | Done — [verification](2026-09-27-analytics-cache/validation.md) |
+
+## [UI test cleanup](2026-12-12-test-cleanup/tasks.md)
+
+| Milestone | Dependency | Status |
+| --- | --- | --- |
+| Assertion cleanup | Merged Orbit layout | Done |
+| Style checks | Assertion cleanup | In Progress |
+| UI fixtures and timing | Style checks | Planned |

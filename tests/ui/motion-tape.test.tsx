@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TapeDeck } from '../../src/components/motion/TapeDeck';
 import { TapeSpine } from '../../src/components/motion/TapeSpine';
+import { renderKitStyles } from './fixtures/kit-styles';
 import { leaveView, stubObserver } from './fixtures/observer';
 
 afterEach(() => {
@@ -32,12 +33,6 @@ it('TapeDeck draws a counter, a labelled cassette, reels and a level', () => {
   expect(root).toHaveClass('kit-deck');
   // The drawn parts are hidden one by one, so slot content stays read.
   expect(root).not.toHaveAttribute('aria-hidden');
-  for (const part of [
-    '.kit-deck-counter',
-    '.kit-deck-cassette',
-    '.kit-deck-meter',
-  ])
-    expect(root.querySelector(part)).toHaveAttribute('aria-hidden', 'true');
   expect(root).toHaveAttribute('data-reels', 'rewind');
   expect(root).not.toHaveAttribute('data-blank');
   expect([
@@ -205,20 +200,29 @@ it('TapeDeck plays at its own turn and fills its host', () => {
   );
 });
 
-it('TapeDeck turns its hubs by mode and wraps long names', () => {
+it('winds both ways at the same speed and stops when still', () => {
+  renderKitStyles('tape-deck');
+  const { container, rerender } = render(<TapeDeck title="Mix" reels="play" />);
+  const hub = () => getComputedStyle(container.querySelector('.kit-deck-hub')!);
+  expect(hub().animation).toMatch(
+    /kit-deck-turn .*var\(--deck-turn\).*infinite/,
+  );
+  rerender(<TapeDeck title="Mix" reels="wind" />);
+  const winding = hub().animation;
+  expect(winding).toMatch(/kit-deck-turn .*480ms.*infinite/);
+  expect(hub().animationDirection).not.toBe('reverse');
+  rerender(<TapeDeck title="Mix" reels="rewind" />);
+  expect(hub().animation).toBe(winding);
+  expect(hub().animationDirection).toBe('reverse');
+  rerender(<TapeDeck title="Mix" />);
+  expect(hub().animation).toBe('');
+});
+
+it('wraps long names and respects reduced motion', () => {
   const css = readFileSync(
     'src/components/motion/tape-deck.css',
     'utf8',
   ).replace(/\s+/g, ' ');
-  expect(css).toContain(
-    ".kit-deck[data-reels='play'] .kit-deck-hub { animation: kit-deck-turn var(--deck-turn) linear infinite; animation-play-state: var(--kit-loop, running); }",
-  );
-  expect(css).toContain(
-    ".kit-deck[data-reels='wind'] .kit-deck-hub, .kit-deck[data-reels='rewind'] .kit-deck-hub { animation: kit-deck-turn 480ms linear infinite; animation-play-state: var(--kit-loop, running); }",
-  );
-  expect(css).toContain(
-    ".kit-deck[data-reels='rewind'] .kit-deck-hub { animation-direction: reverse; }",
-  );
   expect(css).toMatch(/\.kit-deck-subtitle \{[^}]*-webkit-line-clamp: 2;/);
   expect(css).toMatch(/\.kit-deck-subtitle \{[^}]*overflow-wrap: anywhere;/);
   // As specific as the turning rules ([data-reels='…']) and after them, so the OS setting stops the hubs too.

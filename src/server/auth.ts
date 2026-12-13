@@ -31,16 +31,19 @@ export function createAuth(db: Database, options: Options) {
   } = sessionState;
   const { ceremonies } = ceremonyState;
   const { status, originAllowed } = origins;
+  function sessionStatus(req: Request) {
+    const authenticated = authorized(req);
+    return {
+      authenticated,
+      ...(authenticated && { preferences: readPreferences(db) }),
+      password_required: !!options.password,
+      passkeys: status(),
+    };
+  }
   async function handle(req: Request): Promise<Response | null> {
     const path = new URL(req.url).pathname;
     if (path === '/api/session' && req.method === 'GET') {
-      const authenticated = authorized(req);
-      return json({
-        authenticated,
-        ...(authenticated && { preferences: readPreferences(db) }),
-        password_required: !!options.password,
-        passkeys: status(),
-      });
+      return json(sessionStatus(req));
     }
     if (path === '/api/session' && req.method === 'POST') {
       // Preserve the existing CLI/password endpoint's JSON-without-a-header contract.
@@ -60,5 +63,5 @@ export function createAuth(db: Database, options: Options) {
     }
     return passkeys.handle(req);
   }
-  return { handle, authorized, originAllowed };
+  return { handle, authorized, sessionStatus, originAllowed };
 }

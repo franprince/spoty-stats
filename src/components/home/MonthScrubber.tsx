@@ -1,10 +1,9 @@
 import { useId } from 'react';
 import type { HomeMonth } from '../../shared/home-timeline';
-import { number } from '../../api';
 import { Odometer } from '../motion/Odometer';
 import { Waveform, type WaveTag } from '../motion/Waveform';
 import { gapFigure, goalWords, type HomeGoal } from './deck-goal';
-import { monthName } from './format';
+import { number, monthName } from './format';
 import { monthBars, monthReigns } from './month-wave';
 import type { TimelineNames } from './names-types';
 

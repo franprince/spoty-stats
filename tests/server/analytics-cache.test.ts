@@ -1003,3 +1003,51 @@ test('the real server startup honors the warm timezone without an owner visit', 
 test('the cache version moves with the new answer shapes', () => {
   expect(ANALYTICS_VERSION).toBe('analytics-load-v7');
 });
+
+test('Home-only startup and idle refresh follow archive, catalog and timezone changes', async () => {
+  const { db } = database();
+  importHistory(db, 'home.json', [row(1)]);
+  let timezone = 'UTC';
+  let busy = true;
+  const cache = service(db, { warmTimezone: timezone, homeOnly: true });
+  await cache.startWarmup();
+  expect(cache.diagnostics().warmup.completed).toBe(1);
+  cache.watchHome(
+    () => timezone,
+    () => busy,
+    10,
+  );
+  const warmed = async (count: number) => {
+    const deadline = Date.now() + 2000;
+    while (
+      (cache.stats.computations < count || cache.diagnostics().in_flight) &&
+      Date.now() < deadline
+    )
+      await Bun.sleep(10);
+    const response = await get(
+      cache,
+      '/api/home-timeline?timezone=' + timezone,
+    );
+    expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
+    expect(cache.stats.computations).toBe(count);
+    return response.json();
+  };
+  await warmed(1);
+  importHistory(db, 'second.json', [row(2)]);
+  importHistory(db, 'third.json', [row(3)]);
+  await Bun.sleep(45);
+  expect(cache.stats.computations).toBe(1);
+  busy = false;
+  expect((await warmed(2)).summary.events).toBe(3);
+  writeState(
+    db,
+    'catalog_revision',
+    String(Number(readState(db, 'catalog_revision')) + 1),
+  );
+  await warmed(3);
+  timezone = 'Asia/Tokyo';
+  await warmed(4);
+  await Bun.sleep(45);
+  expect(cache.stats.computations).toBe(4);
+  expect(cache.stats.hits).toBe(4);
+});

@@ -71,6 +71,7 @@ export function createAnalyticsService(
     databasePath?: string;
     redisUrl?: string;
     warmTimezone?: string;
+    homeOnly?: boolean;
     store?: ResultStore;
     execute?: Executor;
     deadlineMs?: number;
@@ -309,19 +310,56 @@ export function createAnalyticsService(
       );
     });
   }
+  let warmedHome: { stamp: Stamp; timezone: string } | undefined;
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
   const warmup = createWarmup({
     timezone: options.warmTimezone,
+    homeOnly: options.homeOnly,
     async run(request, signal) {
       const result = await join(request, signal);
       if (!result.retained) return false;
       signal.throwIfAborted();
-      return sameStamp(result.stamp, readStamp(db), request.catalog);
+      if (!sameStamp(result.stamp, readStamp(db), request.catalog))
+        return false;
+      if (request.kind === '/api/home-timeline')
+        warmedHome = { stamp: result.stamp, timezone: request.timezone };
+      return true;
     },
   });
   return {
     stats,
     startWarmup(isBusy: () => boolean = () => false) {
       return warmup.start(() => flights.size > 0 || isBusy());
+    },
+    // Poll the durable stamp so imports and syncs in other processes count too.
+    // A burst of writes only queues work once the worker and writers are idle.
+    watchHome(timezone: () => string, busy: () => boolean, intervalMs = 5000) {
+      if (closed || refreshTimer) return;
+      const signal = new AbortController().signal;
+      let pending = false;
+      let retryAt = 0;
+      refreshTimer = setInterval(async () => {
+        if (pending || flights.size || busy() || now() < retryAt) return;
+        pending = true;
+        try {
+          const url = new URL('http://analytics.local/api/home-timeline');
+          url.searchParams.set('timezone', timezone());
+          const request = calculationFor(url)!;
+          if (
+            warmedHome?.timezone === request.timezone &&
+            sameStamp(warmedHome.stamp, readStamp(db), true)
+          )
+            return;
+          const result = await join(request, signal);
+          if (result.retained)
+            warmedHome = { stamp: result.stamp, timezone: request.timezone };
+          else retryAt = now() + 60000;
+        } catch {
+          retryAt = now() + 60000;
+        } finally {
+          pending = false;
+        }
+      }, intervalMs);
     },
     diagnostics() {
       const storage = store.diagnostics?.();
@@ -397,6 +435,7 @@ export function createAnalyticsService(
     close() {
       closed = true;
       warmup.close();
+      clearInterval(refreshTimer);
       compressed.close();
       for (const flight of flights.values()) flight.controller.abort();
       worker?.close();

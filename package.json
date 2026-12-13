@@ -12,7 +12,7 @@
     "server": "bun src/server/index.ts",
     "server:dev": "bun --watch src/server/index.ts",
     "start": "bun src/server/index.ts",
-    "build": "tsc -b && vite build && bun run build:video",
+    "build": "tsc -b && vite build --manifest && vite build --ssr src/entry-server.tsx --outDir dist-ssr && bun run build:video",
     "build:video": "node src/video/build.ts",
     "lint": "eslint .",
     "format": "prettier --write src tests package.json vite.config.ts vitest.config.ts eslint.config.js",

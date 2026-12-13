@@ -381,7 +381,7 @@ function HomeView({
           months={data.months.map((m) => m.month)}
         />
       )}
-      {shown && (
+      {shown && wall.ready && (
         // Space for the card is held, so nothing below moves when it arrives.
         <Suspense fallback={<div className="home-week" />}>
           <WeekFavorite

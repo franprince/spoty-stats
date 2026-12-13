@@ -1,5 +1,6 @@
 import type { HomeMonth } from '../../shared/home-timeline';
-import { number } from '../../api';
+// Use the same separators in the server HTML and every browser locale.
+export const number = new Intl.NumberFormat('en-US').format;
 
 const longMonth = new Intl.DateTimeFormat('en', {
   month: 'long',

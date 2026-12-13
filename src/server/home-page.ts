@@ -1,0 +1,109 @@
+import { resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import type { Database } from 'bun:sqlite';
+import type { HomeBootstrap } from '../home-bootstrap';
+import type { createApp } from './http';
+import type { createAnalyticsService } from './analytics-cache/service';
+import { readStamp, sameStamp } from './analytics-cache/request';
+import { acceptsGzip } from './compression';
+
+const compress = promisify(gzip);
+type Manifest = Record<
+  string,
+  { file: string; imports?: string[]; css?: string[] }
+>;
+type Render = (initial: HomeBootstrap) => string;
+
+export function homeTemplate(html: string, manifest: Manifest, render: Render) {
+  // Include the lazy Home chunk's static dependencies before the first paint.
+  const links = new Set<string>();
+  const visited = new Set(['index.html']);
+  function include(key: string) {
+    if (visited.has(key)) return;
+    visited.add(key);
+    const chunk = manifest[key];
+    links.add(`<link rel="modulepreload" crossorigin href="/${chunk.file}">`);
+    for (const dependency of chunk.imports ?? []) include(dependency);
+    for (const css of chunk.css ?? [])
+      links.add(`<link rel="stylesheet" crossorigin href="/${css}">`);
+  }
+  include('src/components/home/Home.tsx');
+  const template = html.replace('</head>', [...links].join('\n') + '</head>');
+  return (initial: HomeBootstrap) => {
+    const markup = render(initial);
+    if (markup.includes('<!--$!-->'))
+      throw new Error('Home suspended during SSR.');
+    // Archive strings may include closing script tags or replacement tokens.
+    const data = JSON.stringify(initial).replaceAll('<', '\\u003c');
+    return template.replace(
+      '<div id="root"></div>',
+      () =>
+        `<div id="root">${markup}</div><script id="home-bootstrap" type="application/json">${data}</script>`,
+    );
+  };
+}
+
+export async function loadHomeTemplate() {
+  const entry = resolve('dist-ssr/entry-server.js');
+  const manifest = Bun.file('dist/.vite/manifest.json');
+  if (!(await Bun.file(entry).exists()) || !(await manifest.exists())) return;
+  const { renderHome } = await import(entry);
+  return homeTemplate(
+    await Bun.file('dist/index.html').text(),
+    await manifest.json(),
+    renderHome,
+  );
+}
+
+export function createHomePage(
+  db: Database,
+  app: Pick<ReturnType<typeof createApp>, 'pageSession'>,
+  analytics: ReturnType<typeof createAnalyticsService>,
+  template: ReturnType<typeof homeTemplate>,
+  fallbackTimezone: string,
+) {
+  return async (req: Request, url: URL) => {
+    if (
+      req.method !== 'GET' ||
+      !['/', '/index.html'].includes(url.pathname) ||
+      !['', 'home', 'overview'].includes(url.searchParams.get('tab') ?? '')
+    )
+      return null;
+    const session = app.pageSession(req);
+    if (!session?.authenticated) return null;
+    const timezone = session.preferences?.timezone ?? fallbackTimezone;
+    const stamp = readStamp(db);
+    const endpoint = new URL('/api/home-timeline', url);
+    endpoint.searchParams.set('timezone', timezone);
+    // On a cold miss, let the browser open the shell and join the same worker.
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(150)]);
+    const answer = await analytics
+      .handle(new Request(endpoint, { signal }), endpoint)
+      .catch((error) => {
+        if (!signal.aborted) throw error;
+        return null;
+      });
+    if (!answer?.ok) return null;
+    const timeline = await answer.json();
+    const revision = analytics.revision(timezone);
+    const html = template({ session, timezone, timeline, revision });
+    const gzip = acceptsGzip(req.headers.get('Accept-Encoding'));
+    const body = gzip ? await compress(html, { level: 4 }) : html;
+    // A logout or archive change can race the worker or compression.
+    if (
+      !app.pageSession(req)?.authenticated ||
+      !sameStamp(stamp, readStamp(db), true)
+    )
+      return null;
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+        Vary: 'Cookie, Accept-Encoding',
+        'X-Content-Type-Options': 'nosniff',
+        ...(gzip && { 'Content-Encoding': 'gzip' }),
+      },
+    });
+  };
+}

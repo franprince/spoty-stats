@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 
+import { useHydrating } from './hydration';
 import { usePreferences } from './preferences';
 export type Theme = 'light' | 'dark';
 export const THEME_KEY = 'spotystats-theme';
@@ -14,7 +15,8 @@ export function readTheme(): Theme {
 export function useTheme() {
   const preferences = usePreferences();
   const [localTheme, setTheme] = useState<Theme>(readTheme);
-  const theme = preferences?.values.theme ?? localTheme;
+  const hydrating = useHydrating();
+  const theme = preferences?.values.theme ?? (hydrating ? 'dark' : localTheme);
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document

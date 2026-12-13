@@ -40,6 +40,14 @@ For development, run `bun run server:dev` and `bun run dev` in separate terminal
 
 To run the full CI checks before each push, enable the repository pre-push hook with `bun run hooks:install`. It runs `bun run ci` and cancels the push if any check fails. Hook setup is local to each clone.
 
+### Home startup and rendering
+
+The production build includes a server renderer for Home. Bun prepares the all-time music timeline at startup and checks for archive, catalog and saved timezone changes every five seconds. Refreshes use the analytics worker when background work and foreground queries are idle. This also covers imports and syncs run in a separate process. Redis is optional.
+
+On an authenticated Home visit, Bun includes the deck, timeline and initial query data in private, non-cacheable HTML. React hydrates that page and checks the archive revision. If the timeline takes longer than 150 ms to arrive, the browser opens the usual shell and shares the calculation in progress. Signed-out visitors, other destinations and the Vite development server use client rendering.
+
+Home uses the archive's saved timezone first, then `ANALYTICS_WARM_TIMEZONE`, with `America/Argentina/Buenos_Aires` as the fallback. If you use a different browser timezone, save it under **Period and filters → More filters** so the initial render matches. Without a saved choice, a different browser timezone takes effect after hydration. Setting the environment variable also enables the [additional startup calculations](deploy/REDIS.md#warm-the-cache-after-deployment).
+
 ## Import your history
 
 Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and version 2 through 9 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.

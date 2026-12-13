@@ -1,0 +1,119 @@
+import { StrictMode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, waitFor } from '@testing-library/react';
+import App from '../../src/App';
+import { Home } from '../../src/components/home/Home';
+import { renderHome } from '../../src/entry-server';
+import {
+  createQueryClient,
+  type HomeBootstrap,
+} from '../../src/home-bootstrap';
+import { homeReply, oneMonthTimeline } from './fixtures/home-panels';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const timezone = 'America/Argentina/Buenos_Aires';
+const initial: HomeBootstrap = {
+  timezone,
+  session: {
+    authenticated: true,
+    password_required: true,
+    preferences: { timezone },
+    passkeys: {
+      enabled: false,
+      available: false,
+      rp_id: 'localhost',
+      reason: null,
+    },
+  },
+  revision: {
+    revision: 1,
+    catalog_revision: 1,
+    instance: 'test',
+    version: 'test',
+    day: '2026-01-01',
+  },
+  timeline: {
+    ...oneMonthTimeline,
+    summary: {
+      ...oneMonthTimeline.summary,
+      events: 1234,
+      months: 1,
+      leaders: [
+        {
+          key: 'artist',
+          name: 'Archive Artist',
+          events: 1234,
+          measured_ms: 0,
+          share: 1,
+          time_share: 0,
+        },
+      ],
+    },
+  },
+};
+
+it('renders the deck before JavaScript and hydrates it without a session or timeline fetch', async () => {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    calls.push(url);
+    if (url.startsWith('/api/analytics/revision'))
+      return Response.json(initial.revision);
+    return homeReply(url);
+  });
+  const container = document.body.appendChild(document.createElement('div'));
+  container.innerHTML = renderHome(initial);
+  const deck = container.querySelector('.home-deck');
+  expect(deck?.textContent).toContain('Archive Artist');
+  expect(deck?.textContent).toContain('1,234');
+  localStorage.setItem('spotystats-theme', 'light');
+  const client = createQueryClient(initial);
+  const onRecoverableError = vi.fn();
+  const view = render(
+    <StrictMode>
+      <QueryClientProvider client={client}>
+        <App initialHome={Home} initialTimezone={timezone} />
+      </QueryClientProvider>
+    </StrictMode>,
+    { container, hydrate: true, onRecoverableError },
+  );
+  await waitFor(() =>
+    expect(calls.some((url) => url.startsWith('/api/chapters'))).toBe(true),
+  );
+  expect(container.querySelector('.home-deck')).toBe(deck);
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  expect(calls.some((url) => /^\/api\/(session|home-timeline)/.test(url))).toBe(
+    false,
+  );
+  expect(document.documentElement.dataset.theme).toBe('light');
+  view.unmount();
+  client.clear();
+});
+
+it('refreshes a server snapshot if the very first revision check has moved', async () => {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    calls.push(url);
+    if (url.startsWith('/api/analytics/revision'))
+      return Response.json({ ...initial.revision, catalog_revision: 2 });
+    return homeReply(url);
+  });
+  const client = createQueryClient(initial);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <App initialHome={Home} initialTimezone={timezone} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(
+      calls.filter((url) => url.startsWith('/api/home-timeline')),
+    ).toHaveLength(1),
+  );
+  view.unmount();
+  client.clear();
+});

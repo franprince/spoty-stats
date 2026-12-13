@@ -13,6 +13,7 @@ type State =
 /** One bounded startup pass. It schedules no external requests or archive writes. */
 export function createWarmup(options: {
   timezone?: string;
+  homeOnly?: boolean;
   run: (request: Calculation, signal: AbortSignal) => Promise<boolean>;
   delayMs?: number;
   deadlineMs?: number;
@@ -25,11 +26,13 @@ export function createWarmup(options: {
         '/api/report',
         // The timeline Stories requests as soon as its favorites stage is shown.
         '/api/listening-stories/favorites',
-      ].map((path) => {
-        const url = new URL(path, 'http://analytics.local');
-        url.searchParams.set('timezone', options.timezone!);
-        return calculationFor(url)!;
-      })
+      ]
+        .slice(0, options.homeOnly ? 1 : undefined)
+        .map((path) => {
+          const url = new URL(path, 'http://analytics.local');
+          url.searchParams.set('timezone', options.timezone!);
+          return calculationFor(url)!;
+        })
     : [];
   const progress = {
     state: (requests.length ? 'pending' : 'disabled') as State,

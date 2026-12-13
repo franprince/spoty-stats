@@ -52,7 +52,12 @@ export function installAnalyticsFreshness(
       gcTime: 300000,
       structuralSharing: false,
     });
-  let known: AnalyticsRevision | undefined;
+  // Compare even the first revision poll with the server-rendered snapshot.
+  let known = client
+    .getQueriesData<AnalyticsRevision>({
+      queryKey: ['analytics-revision'],
+    })
+    .find(([, data]) => isRevision(data))?.[1];
   let lastRevisionRequest = 0;
   const days = new Map<string, string>();
   const sizes = new WeakMap<object, number>();

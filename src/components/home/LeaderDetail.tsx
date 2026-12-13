@@ -2,7 +2,6 @@ import { useState, type CSSProperties } from 'react';
 import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
-import { number } from '../../api';
 import { isAllHistory, selectionPhrase } from '../filters/selection-label';
 import { albumCertification, pillText } from '../motion/certification';
 import { Equalizer } from '../motion/Equalizer';
@@ -13,7 +12,7 @@ import { detailOf, type Detail, type Entity } from './entity-detail';
 import { EntityDialog } from './EntityDialog';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Frame } from './Frame';
-import { listens, shareText } from './format';
+import { number, listens, shareText } from './format';
 
 /** What the view counts: one month and the whole selection both have it. */
 export type LeaderCounts = Pick<

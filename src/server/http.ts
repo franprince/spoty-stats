@@ -52,29 +52,28 @@ export function createApp(db: Database, options: Options) {
     fetch: options.metadataFetch,
   });
   const auth = createAuth(db, options);
+  // Private HTML and the API must apply the same host and session checks.
+  const expected = new URL(options.publicUrl);
+  const permittedHosts = new Set([expected.host]);
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+  const expectedLoopback = loopbackHosts.has(expected.hostname);
+  if (expectedLoopback) {
+    permittedHosts.add('127.0.0.1:' + expected.port);
+    permittedHosts.add('localhost:' + expected.port);
+  }
+  function acceptsHost(url: URL) {
+    return (
+      permittedHosts.has(url.host) ||
+      (expectedLoopback && !options.password && loopbackHosts.has(url.hostname))
+    );
+  }
   let mutations = 0;
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
     let writing = false;
     try {
-      // The expected public origin is configuration, never an untrusted forwarded header.
-      const expected = new URL(options.publicUrl);
-      const requestHostname = url.hostname;
-      const permittedHosts = new Set([expected.host]);
-      const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-      const expectedLoopback = loopbackHosts.has(expected.hostname);
-      if (expectedLoopback) {
-        permittedHosts.add('127.0.0.1:' + expected.port);
-        permittedHosts.add('localhost:' + expected.port);
-      }
-      if (!(
-        permittedHosts.has(url.host) ||
-        (expectedLoopback &&
-          !options.password &&
-          loopbackHosts.has(requestHostname))
-      ))
-        return json({ error: 'Unexpected host.' }, 403);
+      if (!acceptsHost(url)) return json({ error: 'Unexpected host.' }, 403);
       if (!['GET', 'HEAD'].includes(req.method)) {
         if (
           !auth.originAllowed(req.headers.get('Origin')) ||
@@ -265,6 +264,9 @@ export function createApp(db: Database, options: Options) {
   }
   return {
     handle,
+    pageSession(req: Request) {
+      return acceptsHost(new URL(req.url)) ? auth.sessionStatus(req) : null;
+    },
     close: () => analyticsService.close(),
     spotify,
     metadata,

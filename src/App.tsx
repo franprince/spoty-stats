@@ -19,6 +19,8 @@ import {
   useArchivePreferences,
   usePreferences,
 } from './preferences';
+import { defaultFilters, filterQuery } from './home-bootstrap';
+import { useHydrating } from './hydration';
 import { useTheme } from './theme';
 import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
@@ -29,11 +31,12 @@ import {
   locationSearch,
   navigation,
   readLocation,
+  parseLocation,
   type Destination,
   type Location,
 } from './navigation';
 
-const Home = lazy(() =>
+const LazyHome = lazy(() =>
   import('./components/home/Home').then((module) => ({
     default: module.Home,
   })),
@@ -62,15 +65,9 @@ const SignIn = lazy(() =>
   import('./components/SignIn').then((module) => ({ default: module.SignIn })),
 );
 
-const defaults: Filters = {
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  range: 'all',
-  anchor: 'latest',
-  from: '',
-  to: '',
-  content: 'music',
-  minimum_ms: 0,
-};
+const defaults = defaultFilters(
+  Intl.DateTimeFormat().resolvedOptions().timeZone,
+);
 function initialFilters(): Filters {
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -86,21 +83,33 @@ function useSession() {
     retry: false,
   });
 }
-export default function App() {
+type InitialView = {
+  initialHome?: typeof LazyHome | typeof import('./components/home/Home').Home;
+  initialTimezone?: string;
+};
+
+export default function App(props: InitialView) {
   const session = useSession();
   const settings = useArchivePreferences(session.data);
   return (
     <PreferenceContext.Provider value={settings}>
-      <Workspace session={session} />
+      <Workspace session={session} {...props} />
     </PreferenceContext.Provider>
   );
 }
-function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
+function Workspace({
+  session,
+  initialHome: Home = LazyHome,
+  initialTimezone,
+}: InitialView & { session: ReturnType<typeof useSession> }) {
+  const hydrating = useHydrating();
   const appearance = useTheme();
   useReduceMotionAttribute();
   const client = useQueryClient();
   const preferences = usePreferences();
-  const [location, setLocation] = useState(readLocation);
+  const [location, setLocation] = useState(() =>
+    typeof window === 'undefined' ? parseLocation('') : readLocation(),
+  );
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {
     // Old links land on their canonical URL without a new history entry.
@@ -119,17 +128,32 @@ function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
   const [localFilters, setFilters] = useState<Filters>(initialFilters);
+  // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
+  // Keep the seeded query key for aliases, but respect a genuinely different zone.
+  const [browserZone] = useState(() =>
+    initialTimezone
+      ? new Intl.DateTimeFormat('en', {
+          timeZone: initialTimezone,
+        }).resolvedOptions().timeZone
+      : undefined,
+  );
+  const bootZone =
+    hydrating || localFilters.timezone === browserZone
+      ? initialTimezone
+      : undefined;
+  const defaultZone =
+    hydrating || defaults.timezone === browserZone
+      ? initialTimezone
+      : undefined;
   const filters = {
     ...localFilters,
-    timezone: preferences?.values.timezone ?? localFilters.timezone,
+    timezone: preferences?.values.timezone ?? bootZone ?? localFilters.timezone,
   };
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
   );
-  const query = new URLSearchParams(
-    Object.entries(filters).map(([key, value]) => [key, String(value)]),
-  ).toString();
+  const query = filterQuery(filters);
   const customValid =
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
@@ -302,7 +326,7 @@ function Workspace({ session }: { session: ReturnType<typeof useSession> }) {
         {showFilters && (
           <PeriodControl
             filters={filters}
-            defaultTimezone={defaults.timezone}
+            defaultTimezone={defaultZone ?? defaults.timezone}
             update={update}
             archive={freshness.data}
           />

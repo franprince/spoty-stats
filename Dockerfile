@@ -32,6 +32,7 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 RUN bun --no-env-file -e 'import {ensureBrowser} from "@remotion/renderer"; await ensureBrowser(); process.exit(0)'
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/dist-ssr ./dist-ssr
 COPY --from=build /app/dist-video ./dist-video
 COPY --from=build /app/src ./src
 

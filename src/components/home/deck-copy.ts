@@ -1,6 +1,5 @@
-import { number } from '../../api';
 import type { HomeMonth, HomeSummary } from '../../shared/home-timeline';
-import { listens, monthName } from './format';
+import { number, listens, monthName } from './format';
 
 /** Plain text, or the part the sentence stresses. */
 export type Segment = string | { strong: string };

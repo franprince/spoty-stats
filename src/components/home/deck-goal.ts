@@ -1,7 +1,6 @@
-import { number } from '../../api';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { MILESTONE_RULES } from '../../shared/milestones';
-import { monthName } from './format';
+import { number, monthName } from './format';
 
 const HOUR = 3_600_000;
 

@@ -21,28 +21,31 @@ obsolete calculations. Results are stored gzip-compressed in Redis.
 Large analytical responses use gzip when accepted, with up to 8 MiB of locally
 cached compressed representations and two concurrent compression jobs (32 MiB
 of input). Private JSON remains `Cache-Control: no-store`. Hashed public assets
-are compressed and browser-cacheable; HTML revalidates. No proxy change is needed.
+are compressed and browser-cacheable. The public shell revalidates and
+authenticated Home HTML uses `private, no-store`.
 Overview, Rankings and Explore skip Insights aggregation; Stories and Activity
 start their own requests without first loading the dashboard.
 
 ## Warm the cache after deployment
 
-Set this runtime environment variable on the **Spoty Stats application**:
+Home warms automatically with or without Redis. The server checks for archive,
+catalog and saved timezone changes every five seconds and refreshes Home when
+idle. To prepare additional views, set this runtime variable on the application
 
 ~~~dotenv
 ANALYTICS_WARM_TIMEZONE=America/Argentina/Buenos_Aires
 ~~~
 
-Use the timezone selected in your browser filters. The root Compose file passes
-this variable through; for a Dokploy Application, add it in the application's
-Environment settings and deploy the new build. Leave it unset to disable warming.
-An invalid timezone fails startup with a configuration error.
+The saved archive timezone takes priority. Otherwise the server uses the
+configured timezone or defaults to `America/Argentina/Buenos_Aires`. The root
+Compose file passes the variable through. For a Dokploy Application, set it in
+the application's Environment settings and deploy the new build.
 
-Once the HTTP server is listening, one background pass prepares the all-time
-music dashboard, Stories and Insights, including gzip. It uses the mounted
-archive and the running process's cache namespace, so it belongs at application
-startup rather than the Docker image build. It requires no app password or
-Spotify request and works with Redis or the bounded memory fallback.
+Once HTTP is listening, one background pass prepares the all-time Home music
+timeline. With the variable set, it continues with the dashboard, Stories,
+Insights and the Stories favorites timeline. Calculations use the mounted archive
+and running process's cache namespace. They require no app password or Spotify
+request.
 
 Views run sequentially. Foreground analytics, imports, synchronization and
 metadata work already in progress go first between views; an active calculation
@@ -51,11 +54,11 @@ The pass has a five-minute deadline; a shared fill already running retains its
 normal calculation deadline. Failures do not block startup or later views.
 
 The authenticated `/api/analytics/cache-status` endpoint includes a `warmup`
-object with `state`, `total`, `completed` and `failed`. `complete` means the three
-views were successfully retained during the pass, not that future changes or
-cache eviction cannot invalidate them. Other ranges, content types and timezones
-are still calculated on demand. Remove the variable and redeploy to disable the
-pass; no archive changes or migration are involved.
+object with `state`, `total`, `completed` and `failed`. A state of `complete`
+means the startup results were retained during that pass. Later changes or
+cache eviction can invalidate them. Other ranges, content types and timezones
+are calculated on demand. Remove the variable and redeploy to return to
+Home-only warming.
 
 ## Existing Dokploy Application
 

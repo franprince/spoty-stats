@@ -10,7 +10,6 @@ import {
   SkipForward,
 } from 'lucide-react';
 import type { StoryMedia } from '../../shared/listening-stories';
-import { number } from '../../api';
 import { Equalizer } from '../motion/Equalizer';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
@@ -25,7 +24,7 @@ import { deckSentence, nameFit, wholeHours } from './deck-copy';
 import { detailOf, type Detail } from './entity-detail';
 import { EntityDialog } from './EntityDialog';
 
-import { monthName, shareText } from './format';
+import { number, monthName, shareText } from './format';
 import type { LeaderCounts } from './LeaderDetail';
 import './deck.css';
 

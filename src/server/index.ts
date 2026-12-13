@@ -1,3 +1,5 @@
+import { createHomePage, loadHomeTemplate } from './home-page';
+import { readPreferences } from './preferences';
 import { createStaticHandler } from './static';
 import { chmodSync } from 'node:fs';
 import { openDatabase } from './database';
@@ -84,10 +86,14 @@ if (args[0] === '--import-catalog') {
   );
   // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
   db.exec('PRAGMA busy_timeout=0');
+  const configuredZone = process.env.ANALYTICS_WARM_TIMEZONE?.trim();
+  const fallbackZone = configuredZone || 'America/Argentina/Buenos_Aires';
+  const homeZone = () => readPreferences(db).timezone ?? fallbackZone;
   const analyticsService = createAnalyticsService(db, {
     databasePath: process.env.DB_PATH || 'data/listening.db',
     redisUrl: process.env.REDIS_URL || undefined,
-    warmTimezone: process.env.ANALYTICS_WARM_TIMEZONE?.trim() || undefined,
+    warmTimezone: homeZone(),
+    homeOnly: !configuredZone,
   });
   const app: ReturnType<typeof createApp> = createApp(db, {
     analyticsService,
@@ -102,6 +108,10 @@ if (args[0] === '--import-catalog') {
     backups,
   });
   const staticFiles = createStaticHandler('dist');
+  const template = await loadHomeTemplate();
+  const homePage =
+    template &&
+    createHomePage(db, app, analyticsService, template, fallbackZone);
   const server = Bun.serve({
     port,
     hostname,
@@ -109,13 +119,23 @@ if (args[0] === '--import-catalog') {
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname.startsWith('/api/')) return app.handle(req);
+      if (homePage) {
+        try {
+          const page = await homePage(req, url);
+          if (page) return page;
+        } catch {
+          console.warn(
+            'Home rendering failed. Serving the client application.',
+          );
+        }
+      }
       return staticFiles.handle(req);
     },
   });
   const stop = app.spotify.start();
-  void analyticsService.startWarmup(
-    () => app.backgroundBusy() || importJobs.busy(),
-  );
+  const busy = () => app.backgroundBusy() || importJobs.busy();
+  void analyticsService.startWarmup(busy);
+  analyticsService.watchHome(homeZone, busy);
   const metadataTimer = setInterval(() => {
     if (!importJobs.busy()) void app.metadata.tick().catch(() => {});
   }, 15000);

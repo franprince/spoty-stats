@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -32,7 +32,10 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { 'Content-Type': 'application/json' },
   });
-function mount(handler: (url: string, init?: RequestInit) => Response) {
+function mount(
+  handler: (url: string, init?: RequestInit) => Response,
+  refreshMs?: number,
+) {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) =>
     handler(url, init),
   );
@@ -43,7 +46,7 @@ function mount(handler: (url: string, init?: RequestInit) => Response) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <PublicPagePanel />
+      <PublicPagePanel refreshMs={refreshMs} />
     </QueryClientProvider>,
   );
   return fetcher;
@@ -79,11 +82,28 @@ it('switching on shows the full link and when it was built', async () => {
   expect(JSON.parse(put[1]!.body as string)).toEqual({ enabled: true });
 });
 
-it('says the page is not built yet while the copy is missing', async () => {
+it('says the page is being built while the copy is missing', async () => {
   mount(() => json({ ...on, built_at: null }));
   expect(await screen.findByText(/^Last built:/)).toHaveTextContent(
-    'not built yet',
+    'The page is being built.',
   );
+});
+
+it('shows that the page is being built and picks up the build when it finishes', async () => {
+  let built = false;
+  const fetcher = mount(() => json(built ? on : { ...on, built_at: null }), 20);
+  expect(await screen.findByText(/^Last built:/)).toHaveTextContent(
+    'The page is being built.',
+  );
+  built = true;
+  await waitFor(() =>
+    expect(screen.getByText(/^Last built:/)).toHaveTextContent(
+      new Date(on.built_at!).toLocaleString(),
+    ),
+  );
+  const calls = fetcher.mock.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetcher.mock.calls.length).toBe(calls);
 });
 
 it('Copy link writes the link to the clipboard', async () => {

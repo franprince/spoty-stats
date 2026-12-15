@@ -131,7 +131,8 @@ daily rebuild. It could also mean B; see Decisions.
   if the stored copy is missing, from an earlier day or from a different
   build of the app, and once per local day
   after midnight in the owner's timezone. A build waits while an import, a
-  Spotify update or another calculation is running, and tries again later.
+  Spotify update, a metadata update or an owner change is running, and tries
+  again later.
 - If a build fails, the previous copy stays in place and the build is retried
   after a pause.
 - Stored under the data directory (HTML plus its compressed forms, an ETag
@@ -290,7 +291,7 @@ daily rebuild. It could also mean B; see Decisions.
 9. **Visitors get All history only**, with month browsing but no period
    picker.
 10. **The Cloudflare Cache Rule is yours to add**; the app does not talk to
-   Cloudflare.
+    Cloudflare.
 
 ## Left to the builder
 

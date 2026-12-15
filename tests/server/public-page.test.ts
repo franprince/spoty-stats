@@ -294,17 +294,44 @@ test('replaceLink makes the old path 404 and the new one 200 without rebuilding'
   expect(reloaded.state().path).toBe(next.path);
 });
 
-test('switching off answers 404; switching on again keeps the same token', async () => {
+test('switching off answers 404; switching on again keeps the same token and rebuilds', async () => {
   const f = await fixture();
   const on = await f.page.setEnabled(true);
+  const firstBuilt = on.built_at!;
   const off = await f.page.setEnabled(false);
   expect(off.enabled).toBe(false);
   expect(off.path).toBeNull();
   expect(f.visit(on.path!)?.status).toBe(404);
+  f.state.now += 60000;
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
   const again = await f.page.setEnabled(true);
   expect(again.path).toBe(on.path);
   expect(f.visit(on.path!)?.status).toBe(200);
-  expect(f.state.calculations).toBe(1);
+  expect(f.state.calculations).toBe(2);
+  expect(Date.parse(again.built_at!)).toBeGreaterThan(Date.parse(firstBuilt));
+});
+
+test('switching on again the same day rebuilds the copy', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  await f.page.setEnabled(false);
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  await f.page.setEnabled(true);
+  expect(await f.visit(path!)!.text()).toContain('<p>2</p>');
+});
+
+test('switching on while the server is busy leaves the page on and the next refresh builds it', async () => {
+  const f = await fixture();
+  f.state.busy = true;
+  const state = await f.page.setEnabled(true);
+  expect(state.enabled).toBe(true);
+  expect(state.built_at).toBeNull();
+  expect(f.state.calculations).toBe(0);
+  expect(f.visit(state.path!)?.status).toBe(404);
+  f.state.busy = false;
+  await f.page.refresh();
+  expect(f.page.state().built_at).not.toBeNull();
+  expect(f.visit(state.path!)?.status).toBe(200);
 });
 
 test('an empty archive builds nothing and reports empty', async () => {

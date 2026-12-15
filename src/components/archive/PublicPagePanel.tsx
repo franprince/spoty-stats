@@ -12,13 +12,19 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export function PublicPagePanel() {
+export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   const client = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
   const query = useQuery({
     queryKey,
     queryFn: () => api<PublicPageState>('/api/public-page'),
+    refetchInterval: (current) => {
+      const data = current.state.data;
+      return data?.available && data.enabled && !data.built_at && !data.empty
+        ? refreshMs
+        : false;
+    },
   });
   const state = query.data;
   const change = useMutation({
@@ -103,7 +109,7 @@ export function PublicPagePanel() {
                 Last built:{' '}
                 {state.built_at
                   ? new Date(state.built_at).toLocaleString()
-                  : 'not built yet'}
+                  : 'The page is being built.'}
               </p>
               <div className="actions">
                 <Button onClick={() => void copy()}>Copy link</Button>

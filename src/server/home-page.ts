@@ -88,10 +88,7 @@ export async function loadPublicTemplate() {
   const { renderPublicHome } = await import(entry);
   if (typeof renderPublicHome !== 'function') return;
   const manifestText = await manifestFile.text();
-  const html = (await shell.text()).replace(
-    '</head>',
-    '<meta name="robots" content="noindex, nofollow"></head>',
-  );
+  const html = await shell.text();
   return {
     template: pageTemplate<PublicHomeBootstrap>(
       html,

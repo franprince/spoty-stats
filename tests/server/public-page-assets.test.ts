@@ -28,4 +28,10 @@ describe('public page build files', () => {
       handler.close();
     },
   );
+
+  test.skipIf(!built)('the built public page has one robots meta', () => {
+    const html = readFileSync(join(dist, 'share.html'), 'utf8');
+    expect(html.match(/<meta name="robots"[^>]*>/g)?.length).toBe(1);
+    expect(html).toContain('content="noindex, nofollow"');
+  });
 });

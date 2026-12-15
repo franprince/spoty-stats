@@ -52,8 +52,8 @@ export async function createPublicPage(
         now: now(),
       });
       if (result.empty) {
-        await store.clearCopy();
         copy = null;
+        await store.clearCopy();
         empty = true;
         emptyMark = stamp();
         return;
@@ -73,7 +73,7 @@ export async function createPublicPage(
 
   async function attempt(force: boolean) {
     if (inflight) return inflight;
-    if (!rendering || !setting.enabled || !due()) return;
+    if (!rendering || !setting.enabled || (!force && !due())) return;
     if (!force && emptyMark === stamp()) return;
     if (!force && now() < pausedUntil) return;
     if (options.busy()) return;
@@ -136,7 +136,13 @@ export async function createPublicPage(
     },
     refresh,
     start(intervalMs = 60000) {
-      const tick = () => void refresh().catch(() => {});
+      const tick = () =>
+        void refresh().catch((error) =>
+          console.warn(
+            'Public page refresh failed:',
+            error instanceof Error ? error.message : String(error),
+          ),
+        );
       tick();
       const timer = setInterval(tick, intervalMs);
       timer.unref?.();

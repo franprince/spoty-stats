@@ -28,14 +28,14 @@ them again before relying on a detail, and treat them as reference only.
 
 In the Cloudflare dashboard open **Cache Rules**, select **Create rule**, then:
 
-| Setting | Value | Confirmed from the documentation |
-|---|---|---|
-| Rule name | `Public page` | n/a |
-| When incoming requests match | Custom filter expression: URI Path starts with `/share/` (in **Edit expression**: `starts_with(http.request.uri.path, "/share/")`) | The dashboard steps (custom filter expression, field, operator, value, Edit expression) are confirmed. The fetched pages do not name the URI Path field or the "starts with" operator, so the expression text is not confirmed from them. Check that the dashboard offers it. |
-| Cache eligibility | **Eligible for cache** | Confirmed (settings page). |
-| Edge TTL | **Use cache-control header if present, use default Cloudflare caching behavior if not** (`respect_origin`) | Confirmed (settings page). The page also offers **Use cache-control header if present, bypass cache if not** (`bypass_by_default`); either works here because the page always carries `Cache-Control`. The third mode, **Ignore cache-control header and use this TTL**, would discard the origin's `s-maxage=3600` and must not be picked. |
-| Cache key, Query string | **Ignore query string** | See below. |
-| Browser TTL | Respect origin (leave at its default) | Confirmed to exist (settings page). |
+| Setting                      | Value                                                                                                                              | Confirmed from the documentation                                                                                                                                                                                                                                                                                                            |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rule name                    | `Public page`                                                                                                                      | n/a                                                                                                                                                                                                                                                                                                                                         |
+| When incoming requests match | Custom filter expression: URI Path starts with `/share/` (in **Edit expression**: `starts_with(http.request.uri.path, "/share/")`) | The dashboard steps (custom filter expression, field, operator, value, Edit expression) are confirmed. The fetched pages do not name the URI Path field or the "starts with" operator, so the expression text is not confirmed from them. Check that the dashboard offers it.                                                               |
+| Cache eligibility            | **Eligible for cache**                                                                                                             | Confirmed (settings page).                                                                                                                                                                                                                                                                                                                  |
+| Edge TTL                     | **Use cache-control header if present, use default Cloudflare caching behavior if not** (`respect_origin`)                         | Confirmed (settings page). The page also offers **Use cache-control header if present, bypass cache if not** (`bypass_by_default`); either works here because the page always carries `Cache-Control`. The third mode, **Ignore cache-control header and use this TTL**, would discard the origin's `s-maxage=3600` and must not be picked. |
+| Cache key, Query string      | **Ignore query string**                                                                                                            | See below.                                                                                                                                                                                                                                                                                                                                  |
+| Browser TTL                  | Respect origin (leave at its default)                                                                                              | Confirmed to exist (settings page).                                                                                                                                                                                                                                                                                                         |
 
 Select **Deploy**. **Save as Draft** keeps it inactive.
 
@@ -90,10 +90,17 @@ curl -sI https://<your host>/share/<token> | grep -i '^cf-cache-status\|^cache-c
 curl -sI https://<your host>/share/<token> | grep -i '^cf-cache-status\|^age'
 ```
 
-Cloudflare documents these values: `MISS` (not in cache; also what you see
-right after a purge), `HIT` or `REVALIDATED` (served from cache), `DYNAMIC`
-(not cached). The first request after a purge should be `MISS`, the second
+Cloudflare documents these values
+(https://developers.cloudflare.com/cache/concepts/cache-responses/, read
+2026-12-15): `HIT` (found in cache), `MISS` (eligible for cache but not
+cached, so it came from the origin), `REVALIDATED` (origin confirmed the cached
+copy is unchanged), `DYNAMIC` (not eligible for cache), plus `EXPIRED`,
+`STALE`, `UPDATING`, `BYPASS` and `NONE/UNKNOWN`. The first request after a purge should be `MISS`, the second
 `HIT`. `DYNAMIC` on both means the rule is not matching (check the expression
-and that the rule is deployed). There must be no `set-cookie` line. The
-build files under `/assets/` are cached by Cloudflare already, as they carry
-`public, max-age=31536000, immutable`.
+and that the rule is deployed). There must be no `set-cookie` line. Build
+files under `/assets/` are `.js`, `.css` and font files, whose extensions are on
+Cloudflare's default cached list
+(https://developers.cloudflare.com/cache/concepts/default-cache-behavior/, read
+2026-12-15; the page says caching goes by file extension). Whether a path
+matters, and how the `immutable` header interacts, was not confirmed from the
+documentation read.

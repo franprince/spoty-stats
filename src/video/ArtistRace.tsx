@@ -112,8 +112,10 @@ export function ArtistRace({
       : options.mode === 'year'
         ? 'Year to date'
         : 'Since ' + options.from;
-  const lane = 1170 / options.top;
-  const font = { 5: 91, 7: 71, 10: 55 }[options.top];
+  // Keep the bottom clear of playback controls at the studio's 230px minimum.
+  const chartHeight = 1030;
+  const lane = chartHeight / options.top;
+  const font = { 5: 83, 7: 65, 10: 50 }[options.top];
   const maximum = artists[0]?.value ?? 0;
   const shared = artists.length > 0 && !leader;
   const gap = artists[1] && maximum - artists[1].value;
@@ -203,14 +205,14 @@ export function ArtistRace({
         />
       ))}
       <g fontSize="34" fill={muted}>
-        <text x="69" y="409">
+        <text x="69" y="395">
           {year} · Top {options.top}
         </text>
-        <text x="972" y="409" textAnchor="end">
+        <text x="972" y="395" textAnchor="end">
           {windowLabel} · {unit}
         </text>
       </g>
-      <svg y="445" width="1080" height="1170" overflow="hidden">
+      <svg y="427" width="1080" height={chartHeight} overflow="hidden">
         {Array.from(
           { length: options.top },
           (_, i) =>
@@ -280,21 +282,21 @@ export function ArtistRace({
           );
         })}
       </svg>
-      <path d="M69 1645H972" stroke={muted} strokeWidth="2" />
+      <path d="M69 1480H972" stroke={muted} strokeWidth="2" />
       <rect
         x="69"
-        y="1681"
+        y="1500"
         width="156"
         height="64"
         rx="5"
         fill={paper ? ink : accent}
       />
-      <text x="147" y="1725" textAnchor="middle" fontSize={34} fill={bg}>
+      <text x="147" y="1544" textAnchor="middle" fontSize={34} fill={bg}>
         {status}
       </text>
       <Label
         x={249}
-        y={1711}
+        y={1530}
         size={56}
         width={728}
         text={message}
@@ -302,12 +304,32 @@ export function ArtistRace({
       />
       <Label
         x={69}
-        y={1795}
-        size={30}
+        y={1600}
+        size={32}
         width={923}
         text={notes.join(' · ') || options.from + ' — ' + options.to}
         color={muted}
       />
+      <g opacity={0.45}>
+        {Array.from({ length: 72 }, (_, i) => {
+          const height =
+            18 +
+            58 *
+              (0.5 + 0.5 * Math.sin(i * 0.38 + frame / 12)) *
+              (0.6 + 0.4 * Math.sin(i * 3));
+          return (
+            <rect
+              key={i}
+              x={69 + i * 12.6}
+              y={1760 - height / 2}
+              width={7}
+              height={height}
+              rx={3}
+              fill={accent}
+            />
+          );
+        })}
+      </g>
     </svg>
   );
 }

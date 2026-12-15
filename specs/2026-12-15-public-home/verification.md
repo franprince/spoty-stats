@@ -40,6 +40,15 @@ Local check by the controller on 2026-12-15: production build, one Bun process o
 
 Criterion 17 (live `cf-cache-status: HIT`) stays pending until the owner deploys and adds the Cache Rule.
 
+## Second local check, at the final code commit
+
+By the controller on 2026-12-15 at 7f65de5 (the code under bb496f2), same setup as above (production build, 127.0.0.1:3105, invented archive, no `APP_PASSWORD`, so this run says nothing about the sign-in gate; criterion 4 rests on the server tests).
+
+- Switching on with the switch in Your data → Import & backup showed the link and "Last built" within two seconds, and the link answered 200 at once.
+- Switching off made the server answer 404 for the link (request sent with `cache: 'no-store'`). The same browser kept showing its own copy without asking the server, because the page is sent with `max-age=300`: a visitor who has just opened the page can keep it for up to five minutes, on top of the CDN's hour.
+- Switching on again kept the same link and gave a newer "Last built".
+- The served page had exactly one robots meta, made no request to `/api/`, requested nothing from this server outside `/assets/`, drew 49 months on the record wall and contained no links.
+
 ## Deviations from the spec
 
 - The spec says the copy is built "when the owner switches the page on or replaces the link". Replace link only swaps the token and does not rebuild: the copy contains no token, so a rebuild would produce the same page. The spec sentence, README and TECHNICAL_SPEC now say "when the owner switches the page on".

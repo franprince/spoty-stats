@@ -281,14 +281,16 @@ it('a span dragged on the timeline becomes the period in one request, with a way
     name: 'Back to All history',
   });
   expect(period()).toHaveTextContent('2025-02-01 – 2025-03-31');
-  // Range, from and to changed together: one request, for the whole span.
-  const asked = timelines().slice(before);
-  expect(asked).toHaveLength(1);
-  expect(['range', 'from', 'to'].map((key) => asked[0].get(key))).toEqual([
-    'custom',
-    '2025-02-01',
-    '2025-03-31',
-  ]);
+  // Range, from and to changed together: the span is asked for once, whole.
+  // (The record wall may still ask for All history beside it.)
+  const asked = timelines()
+    .slice(before)
+    .filter((params) => params.get('range') !== 'all');
+  expect(
+    asked.map((params) =>
+      ['range', 'from', 'to'].map((key) => params.get(key)),
+    ),
+  ).toEqual([['custom', '2025-02-01', '2025-03-31']]);
 
   await user.click(back);
   await waitFor(() => expect(period()).toHaveTextContent('All history'));

@@ -1035,13 +1035,16 @@ it('detects All history by the range', () => {
  * Home as the app mounts it: a span becomes the custom period in the same
  * update, and the earlier period is offered as the way back.
  */
-function mountSpans(first = 'range=12m&timezone=UTC') {
+function mountSpans(
+  first = 'range=12m&timezone=UTC',
+  body: HomeTimeline = timeline,
+) {
   const calls: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
       calls.push(url);
-      return homeReply(url, { timeline });
+      return homeReply(url, { timeline: body });
     }),
   );
   const onSelectPeriod = vi.fn();
@@ -1197,5 +1200,30 @@ it('without a way to set the period, a drag browses months as before', async () 
   expect(pressed().map((bar) => bar.getAttribute('aria-label'))).toEqual([
     expect.stringMatching(/^January 2025/),
   ]);
+  expect(document.querySelector('.kit-wave-span')).toBeNull();
+});
+
+it('a span of months with no listening is not made the period', async () => {
+  const user = userEvent.setup();
+  const quiet = { events: 0, leaders: [], songs: [], active_days: 0 };
+  const { timelines, onSelectPeriod } = mountSpans(undefined, {
+    ...timeline,
+    months: timeline.months.map((m) =>
+      m.month === '2025-01' ? { ...m, ...quiet } : m,
+    ),
+  });
+  await screen.findByRole('heading', { name: /Now playing/ });
+  measured();
+  // December 2024 and January 2025 are both gaps.
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: months(), coords: { clientX: 110 } },
+    { coords: { clientX: 250 } },
+  ]);
+  expect(document.querySelector('.kit-wave-tag')).toHaveTextContent(
+    'Dec 2024 – Jan 2025 0 listens',
+  );
+  await user.pointer({ keys: '[/MouseLeft]' });
+  expect(onSelectPeriod).not.toHaveBeenCalled();
+  expect(timelines()).toHaveLength(1);
   expect(document.querySelector('.kit-wave-span')).toBeNull();
 });

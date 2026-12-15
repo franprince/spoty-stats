@@ -46,12 +46,11 @@ export function MonthScrubber({
   const headingId = useId();
   const keyId = useId();
   const ordered = months.map((m) => m.month).sort();
-  const counted = (first: string, last: string) =>
-    listens(
-      months
-        .filter((m) => m.month >= first && m.month <= last)
-        .reduce((sum, m) => sum + m.events, 0),
-    );
+  const events = (first: string, last: string) =>
+    months
+      .filter((m) => m.month >= first && m.month <= last)
+      .reduce((sum, m) => sum + m.events, 0);
+  const counted = (first: string, last: string) => listens(events(first, last));
   return (
     <section className="home-scrub" aria-labelledby={headingId}>
       <h3 id={headingId} className="sr-only">
@@ -66,7 +65,11 @@ export function MonthScrubber({
         onSelect={onSelect}
         span={
           onSelectSpan && {
-            onSelect: onSelectSpan,
+            // A span with no listening would be a period with nothing to
+            // show, and no deck to come back from.
+            onSelect: (first, last) => {
+              if (events(first, last) > 0) onSelectSpan(first, last);
+            },
             describe: (first, last) => ({
               tag: {
                 title: `${shortMonthName(first)} – ${shortMonthName(last)}`,

@@ -99,6 +99,8 @@ owner to check.
   changes nothing.
 - A span that ends on the month it began on applies nothing and opens no
   month.
+- A span whose months have no counted listens applies nothing: its period
+  would have nothing to show and no deck to come back from.
 - Nothing is announced per pointer move. Once a span is applied, focus moves
   to the deck's heading, which names the new period.
 

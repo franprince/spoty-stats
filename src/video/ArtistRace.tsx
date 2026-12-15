@@ -1,8 +1,9 @@
 import '@fontsource-variable/bricolage-grotesque/standard.css';
 import { identityIndex } from '../components/motion/identityColor';
-import type { RaceTheme, SoundtrackData } from '../shared/soundtrack';
+import type { SoundtrackTheme, SoundtrackData } from '../shared/soundtrack';
 import { RaceBar, RaceEmblem } from './RaceArt';
 import { raceFrame } from './race';
+import { videoText } from './text';
 
 // Embedded colors keep the standalone renderer independent of the page theme.
 const palettes = {
@@ -37,10 +38,6 @@ const palettes = {
     '#e4ff52',
   ],
 };
-const months =
-  'January February March April May June July August September October November December'.split(
-    ' ',
-  );
 
 function Label({
   x,
@@ -86,7 +83,7 @@ export function ArtistRace({
 }: {
   data: SoundtrackData;
   frame: number;
-  theme: RaceTheme;
+  theme: SoundtrackTheme;
 }) {
   const { options } = data;
   const { lanes, artists, leader, step, progress, finished, takeover } =
@@ -99,19 +96,20 @@ export function ArtistRace({
   const colorFor = (key: string) => palettes[theme][identityIndex(key)];
   const accent = leader ? colorFor(leader.key) : ink;
   const year = step.date.slice(0, 4);
-  const month = months[Number(step.date.slice(5, 7)) - 1];
+  const text = videoText(options.language);
+  const month = text.months[Number(step.date.slice(5, 7)) - 1];
   const hours = options.metric === 'hours';
-  const format = new Intl.NumberFormat('en', {
+  const format = new Intl.NumberFormat(text.locale, {
     minimumFractionDigits: hours ? 1 : 0,
     maximumFractionDigits: hours ? 1 : 0,
   });
-  const unit = hours ? 'hours' : 'events';
+  const unit = hours ? text.hours : text.events;
   const windowLabel =
     options.mode === 'rolling'
-      ? 'Last 12 months'
+      ? text.last12
       : options.mode === 'year'
-        ? 'Year to date'
-        : 'Since ' + options.from;
+        ? text.yearToDate
+        : text.since(options.from);
   // Keep the bottom clear of playback controls at the studio's 230px minimum.
   const chartHeight = 1030;
   const lane = chartHeight / options.top;
@@ -120,31 +118,34 @@ export function ArtistRace({
   const shared = artists.length > 0 && !leader;
   const gap = artists[1] && maximum - artists[1].value;
   const status = finished
-    ? 'FINAL'
+    ? text.final
     : !artists.length
-      ? 'GAP'
+      ? text.gap
       : shared
-        ? 'TIE'
+        ? text.tie
         : takeover
-          ? 'NEW #1'
-          : 'LEAD';
+          ? text.newLeader
+          : text.lead;
   const message = shared
-    ? 'Shared lead'
+    ? text.sharedLead
     : !leader
-      ? 'No ranking yet'
+      ? text.noRanking
       : finished
-        ? `${leader.name} finishes first`
+        ? text.finishesFirst(leader.name)
         : takeover
-          ? `${leader.name} takes the lead`
+          ? text.takesLead(leader.name)
           : gap && gap >= (hours ? 0.1 : 1)
-            ? `${leader.name} leads by ${format.format(gap)} ${hours ? 'h' : unit}`
-            : `${leader.name} leads`;
+            ? text.leadsBy(
+                leader.name,
+                `${format.format(gap)} ${hours ? text.hoursShort : unit}`,
+              )
+            : text.leads(leader.name);
   const notes = [
-    step.partial && 'Partial window',
-    !step.new_events && 'No new records',
+    step.partial && text.partial,
+    !step.new_events && text.noNew,
     hours &&
       data.unknown_events > 0 &&
-      `${data.unknown_events} events excluded from hours`,
+      text.excluded(String(data.unknown_events)),
   ].filter(Boolean);
   return (
     <svg
@@ -167,6 +168,7 @@ export function ArtistRace({
         frame={frame}
         color={accent}
         name={leader?.name}
+        idle={text.onRepeat}
       />
       <Label
         x={66}
@@ -179,7 +181,7 @@ export function ArtistRace({
       <text
         x="62"
         y="264"
-        fontSize={Math.min(148, (night ? 905 : 965) / month.length)}
+        fontSize={148}
         fill={paper || night ? ink : accent}
         style={
           night
@@ -191,7 +193,7 @@ export function ArtistRace({
             : {}
         }
       >
-        {night ? month.toUpperCase() : month}
+        {year}
       </text>
       {Array.from({ length: 12 }, (_, j) => (
         <rect
@@ -206,7 +208,10 @@ export function ArtistRace({
       ))}
       <g fontSize="34" fill={muted}>
         <text x="69" y="395">
-          {year} · Top {options.top}
+          <tspan fontSize="46" fill={ink}>
+            {month}
+          </tspan>{' '}
+          · Top {options.top}
         </text>
         <text x="972" y="395" textAnchor="end">
           {windowLabel} · {unit}
@@ -230,8 +235,7 @@ export function ArtistRace({
         )}
         {!artists.length && (
           <text x="70" y="175" fontSize="48">
-            {hours ? 'No measured listening' : 'No music records'} in this
-            window
+            {hours ? text.emptyHours : text.emptyEvents}
           </text>
         )}
         {lanes.map((artist) => {

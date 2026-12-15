@@ -2,12 +2,18 @@ import { lazy, Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type {
-  SoundtrackBounds,
   SoundtrackJob,
   SoundtrackOptions,
   SoundtrackPreview,
+  SoundtrackSetup,
 } from '../shared/soundtrack';
-import { soundtrackModeLabels, soundtrackThemes } from '../shared/soundtrack';
+import {
+  soundtrackDefaultTitles,
+  soundtrackLanguages,
+  soundtrackModeLabels,
+  soundtrackThemes,
+} from '../shared/soundtrack';
+import { SoundtrackExclusions } from './SoundtrackExclusions';
 import './favorites/soundtrack.css';
 
 const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
@@ -18,7 +24,6 @@ export function SoundtrackStudio({
   timezone: string;
   revision: number;
 }) {
-  const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<Omit<SoundtrackOptions, 'timezone'>>(
     {
       period: 'full',
@@ -29,7 +34,10 @@ export function SoundtrackStudio({
       top: 7,
       seconds: 45,
       theme: 'mixtape',
-      title: 'My changing soundtrack',
+      title: soundtrackDefaultTitles.en,
+      language: 'en',
+      exclude_genres: [],
+      exclude_artists: [],
     },
   );
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
@@ -40,16 +48,15 @@ export function SoundtrackStudio({
   const bounds = useQuery({
     queryKey: ['soundtrack-bounds', timezone, revision],
     queryFn: () =>
-      api<SoundtrackBounds>(
+      api<SoundtrackSetup>(
         '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
       ),
-    enabled: open,
     refetchInterval: 60000,
   });
   const previous = useQuery({
     queryKey: ['soundtrack-jobs'],
     queryFn: () => api<{ jobs: SoundtrackJob[] }>('/api/soundtrack/jobs'),
-    enabled: open && !job,
+    enabled: !job,
     staleTime: 0,
   });
   const activeJob = job ?? previous.data?.jobs?.[0] ?? null;
@@ -76,7 +83,8 @@ export function SoundtrackStudio({
     preview &&
     Object.entries(options).every(
       ([key, value]) =>
-        preview.data.options[key as keyof SoundtrackOptions] === value,
+        JSON.stringify(preview.data.options[key as keyof SoundtrackOptions]) ===
+        JSON.stringify(value),
     );
   const stale =
     preview && bounds.data && preview.data.revision !== bounds.data.revision;
@@ -109,12 +117,17 @@ export function SoundtrackStudio({
     }
   }
   return (
-    <details
-      className="soundtrack-studio"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>Create a shareable video</summary>
-      {open && !bounds.data && (
+    <section className="soundtrack-studio" aria-labelledby="soundtrack-heading">
+      <div className="soundtrack-head">
+        <h2 className="sr-only" id="soundtrack-heading">
+          Soundtrack video
+        </h2>
+        <p>
+          Make a vertical artist race from your listening history. Its period is
+          independent of the dashboard filters.
+        </p>
+      </div>
+      {!bounds.data && (
         <p role="status">
           {bounds.error?.message || 'Loading your full listening period…'}
         </p>
@@ -127,23 +140,28 @@ export function SoundtrackStudio({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void action(async () =>
-                setPreview(
-                  await api<SoundtrackPreview>('/api/soundtrack/previews', {
+              void action(async () => {
+                const built = await api<SoundtrackPreview>(
+                  '/api/soundtrack/previews',
+                  {
                     method: 'POST',
                     body: JSON.stringify({
                       ...options,
                       title: options.title.trim(),
                     }),
-                  }),
-                ),
-              );
+                  },
+                );
+                // New listens may have arrived since the period was read. The
+                // preview carries the period it was built from, so adopt it;
+                // otherwise the export waits for the next poll.
+                client.setQueryData<SoundtrackSetup>(
+                  ['soundtrack-bounds', timezone, revision],
+                  (old) => old && { ...old, ...built.data.bounds },
+                );
+                setPreview(built);
+              });
             }}
           >
-            <p>
-              Make a vertical artist race from your listening history. This
-              period is independent of the dashboard filters.
-            </p>
             <label className="soundtrack-full">
               <input
                 type="checkbox"
@@ -270,6 +288,30 @@ export function SoundtrackStudio({
                 </select>
               </label>
               <label>
+                Video language
+                <select
+                  value={settings.language}
+                  onChange={(event) => {
+                    const language = event.target
+                      .value as SoundtrackOptions['language'];
+                    setSettings((old) => ({
+                      ...old,
+                      language,
+                      title:
+                        old.title === soundtrackDefaultTitles[old.language]
+                          ? soundtrackDefaultTitles[language]
+                          : old.title,
+                    }));
+                  }}
+                >
+                  {Object.entries(soundtrackLanguages).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
                 Video title
                 <input
                   maxLength={70}
@@ -278,6 +320,23 @@ export function SoundtrackStudio({
                   required
                 />
               </label>
+              <SoundtrackExclusions
+                label="Exclude genres"
+                noun="genre"
+                choices={bounds.data.genres.map((genre) => ({
+                  key: genre,
+                  name: genre,
+                }))}
+                selected={settings.exclude_genres}
+                onChange={(genres) => update('exclude_genres', genres)}
+              />
+              <SoundtrackExclusions
+                label="Exclude artists"
+                noun="artist"
+                choices={bounds.data.artists}
+                selected={settings.exclude_artists}
+                onChange={(artists) => update('exclude_artists', artists)}
+              />
             </div>
             <p className="muted">
               Available: {bounds.data.from} to {bounds.data.to} · {timezone}.
@@ -405,6 +464,6 @@ export function SoundtrackStudio({
           </div>
         </div>
       )}
-    </details>
+    </section>
   );
 }

@@ -36,6 +36,9 @@ const data: SoundtrackData = {
     to: '2025-02-28',
     seconds: 15,
     timezone: 'UTC',
+    language: 'en',
+    exclude_genres: [],
+    exclude_artists: [],
   },
   steps: [
     step('2025-01-01', { A: 1 }),
@@ -123,5 +126,31 @@ it.each(['mixtape', 'phase-shift', 'night-drive'] as const)(
     expect(empty).toContain('Partial window');
     expect(empty).toContain('No new records');
     expect(empty).toContain('2 events excluded from hours');
+    const spanish = (frame: number, patch = {}) =>
+      renderToStaticMarkup(
+        <ArtistRace
+          data={{
+            ...data,
+            ...patch,
+            options: { ...data.options, language: 'es' },
+          }}
+          theme={theme}
+          frame={frame}
+        />,
+      );
+    const vacio = spanish(0, gap);
+    expect(vacio).toMatch(/febrero/i);
+    for (const text of [
+      'Sin escucha medida en esta ventana',
+      'Ventana parcial',
+      'Sin registros nuevos',
+      '2 sin duración medida',
+      'Desde 2025-01-01 · horas',
+    ])
+      expect(vacio).toContain(text);
+    expect(vacio).not.toMatch(/No measured|Partial|GAP|ON REPEAT/);
+    // 4,3 h: the decimal comma follows the language.
+    expect(spanish(60)).toMatch(/A lidera por \d,\d h/);
+    expect(spanish(449)).toContain('B termina primero');
   },
 );

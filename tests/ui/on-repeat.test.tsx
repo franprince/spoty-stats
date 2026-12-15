@@ -158,7 +158,7 @@ it('says so when the selection has no songs', () => {
   expect(document.querySelector('.kit-deck')).toBeNull();
 });
 
-it('shows period totals, missing albums honestly and the soundtrack video', () => {
+it('shows period totals and missing albums honestly, without the video studio', () => {
   render(<OnRepeat report={report} />);
   expect(screen.getAllByText('All recorded history').length).toBeGreaterThan(0);
   const albums = screen.getByRole('article', { name: 'Albums recap' });
@@ -167,7 +167,9 @@ it('shows period totals, missing albums honestly and the soundtrack video', () =
   expect(
     screen.queryByText('Your week. Their soundtrack.'),
   ).not.toBeInTheDocument();
-  expect(screen.getByText('Create a shareable video')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Soundtrack video' }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Play' }),
   ).not.toBeInTheDocument();

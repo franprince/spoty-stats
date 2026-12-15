@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -27,11 +33,15 @@ const bounds = {
   to: '2026-09-12',
   first: '2015-09-06T12:00:00Z',
   last: '2026-09-12T12:00:00Z',
+  genres: ['indie rock', 'jazz', 'rock', 'rock argentino', 'tango'],
+  artists: [
+    { key: 'vera molina', name: 'Vera Molina' },
+    { key: 'group:1', name: 'Los Verdes' },
+  ],
 };
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status });
 async function mount() {
-  const user = userEvent.setup();
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -43,7 +53,6 @@ async function mount() {
       <SoundtrackStudio timezone="UTC" revision={2} />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByText('Create a shareable video'));
   return { ...view, client };
 }
 it('defaults to real history bounds and sends independent configurable custom dates into a frozen preview', async () => {
@@ -80,8 +89,6 @@ it('defaults to real history bounds and sends independent configurable custom da
   await user.type(screen.getByLabelText('Video length (seconds)'), '30');
   const theme = screen.getByLabelText('Video theme');
   expect(theme).toHaveValue('mixtape');
-  await user.selectOptions(theme, 'Paper');
-  expect(theme).toHaveValue('light');
   await user.selectOptions(theme, 'Phase Shift');
   expect(theme).toHaveValue('phase-shift');
   await user.selectOptions(theme, 'Night Drive');
@@ -111,6 +118,78 @@ it('defaults to real history bounds and sends independent configurable custom da
   expect(
     screen.getByRole('button', { name: 'Update video preview' }),
   ).toBeDisabled();
+});
+it('switches the video to Spanish and excludes genres suggested while typing', async () => {
+  const user = userEvent.setup();
+  let payload: SoundtrackOptions | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      payload = JSON.parse(init!.body as string);
+      return json({
+        id: 'preview',
+        expires_at: '2099-01-01',
+        data: { options: payload, revision: 2 },
+      });
+    }),
+  );
+  await mount();
+  const title = await screen.findByLabelText('Video title');
+  await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
+  expect(title).toHaveValue('Mi banda sonora');
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  await user.type(genres, 'ro');
+  const options = () =>
+    within(screen.getByRole('listbox', { name: 'Matching genres' }))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+  // Genres that start with the typed text come first.
+  expect(options()).toEqual(['rock', 'rock argentino', 'indie rock']);
+  await user.click(screen.getByRole('button', { name: 'rock argentino' }));
+  expect(genres).toHaveValue('');
+  await user.type(genres, 'Tan{Enter}');
+  await user.type(genres, 'ro');
+  expect(options()).toEqual(['rock', 'indie rock']);
+  await user.clear(genres);
+  await user.type(genres, 'polka');
+  expect(
+    screen.getByText('No matching genre in your archive.'),
+  ).toBeInTheDocument();
+  await user.clear(genres);
+  // Artists are found by name and sent by key.
+  await user.type(
+    screen.getByRole('combobox', { name: 'Exclude artists' }),
+    'ver',
+  );
+  await user.click(screen.getByRole('button', { name: 'Los Verdes' }));
+  expect(
+    screen.getByRole('button', { name: 'Stop excluding Los Verdes' }),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
+  const exportButton = await screen.findByRole('button', {
+    name: 'Export MP4',
+  });
+  expect(payload).toMatchObject({
+    language: 'es',
+    title: 'Mi banda sonora',
+    exclude_genres: ['rock argentino', 'tango'],
+    exclude_artists: ['group:1'],
+  });
+  expect(exportButton).toBeEnabled();
+  await user.click(
+    screen.getByRole('button', { name: 'Stop excluding tango' }),
+  );
+  expect(exportButton).toBeDisabled();
+  // An edited title survives a language change.
+  await user.clear(title);
+  await user.type(title, 'Mine');
+  await user.selectOptions(screen.getByLabelText('Video language'), 'English');
+  expect(title).toHaveValue('Mine');
 });
 it('tracks progress, supports cancellation, and makes only completed MP4s downloadable', async () => {
   const user = userEvent.setup();
@@ -161,6 +240,35 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
       body: JSON.stringify({ preview_id: 'preview' }),
     }),
   );
+});
+it('keeps Export available when new listens arrived just before the preview was built', async () => {
+  const user = userEvent.setup();
+  const later = { ...bounds, revision: 3, to: '2026-09-13' };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs') return json({ jobs: [] });
+      const sent = JSON.parse(init!.body as string);
+      return json({
+        id: 'preview',
+        expires_at: '2099-01-01',
+        data: {
+          options: { ...sent, to: later.to },
+          bounds: later,
+          revision: 3,
+        },
+      });
+    }),
+  );
+  await mount();
+  await user.click(
+    await screen.findByRole('button', { name: 'Update video preview' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Export MP4' }),
+  ).toBeEnabled();
+  expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-13');
 });
 it('refreshes full-history dates when the archive changes and surfaces empty archives and preview errors', async () => {
   const user = userEvent.setup();

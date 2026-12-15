@@ -55,7 +55,7 @@ const video = {
   metric: 'events',
   top: 5,
   seconds: 15,
-  theme: 'light',
+  theme: 'mixtape',
   title: 'Music',
   from: '',
   to: '',

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { acceptsBrotli, acceptsGzip } from '../compression';
+import { acceptsBrotli, acceptsGzip } from '../accept-encoding';
 import type { Copy, Setting } from './store';
 
 export interface Served {
@@ -68,10 +68,6 @@ export function servePublicPage(
       ETag: copy.etag,
     });
 
-    if (etagMatches(req.headers.get('If-None-Match'), copy.etag)) {
-      return new Response(null, { status: 304, headers });
-    }
-
     const accept = req.headers.get('Accept-Encoding');
     let body = copy.html;
     if (acceptsBrotli(accept)) {
@@ -82,6 +78,9 @@ export function servePublicPage(
       headers.set('Content-Encoding', 'gzip');
     }
     headers.set('Content-Type', 'text/html; charset=utf-8');
+    if (etagMatches(req.headers.get('If-None-Match'), copy.etag)) {
+      return new Response(null, { status: 304, headers });
+    }
     headers.set('Content-Length', String(body.byteLength));
     return new Response(req.method === 'HEAD' ? null : (body as BodyInit), {
       status: 200,

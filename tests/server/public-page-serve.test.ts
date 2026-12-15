@@ -70,13 +70,23 @@ describe('servePublicPage', () => {
   });
 
   test('HEAD answers 200 with no body', async () => {
-    const res = call(`/share/${TOKEN}`, { method: 'HEAD' })!;
-    expect(res.status).toBe(200);
-    expect(res.headers.get('ETag')).toBe(ETAG);
-    expect(res.headers.get('Cache-Control')).toBe(
-      'public, max-age=300, s-maxage=3600',
-    );
-    expect((await res.arrayBuffer()).byteLength).toBe(0);
+    for (const enc of ['br', 'gzip', 'identity']) {
+      const init = { headers: { 'Accept-Encoding': enc } };
+      const get = call(`/share/${TOKEN}`, init)!;
+      const head = call(`/share/${TOKEN}`, { ...init, method: 'HEAD' })!;
+      expect(head.status).toBe(200);
+      for (const name of [
+        'Content-Type',
+        'Content-Encoding',
+        'Content-Length',
+        'ETag',
+        'Cache-Control',
+        'Vary',
+      ]) {
+        expect(head.headers.get(name)).toBe(get.headers.get(name));
+      }
+      expect((await head.arrayBuffer()).byteLength).toBe(0);
+    }
   });
 
   test('a matching If-None-Match answers 304 with no body and the same Cache-Control', async () => {
@@ -104,6 +114,7 @@ describe('servePublicPage', () => {
       const res = call(`/share/${TOKEN}`, { method })!;
       expect(res.status).toBe(405);
       expect(res.headers.get('Allow')).toBe('GET, HEAD');
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
     }
   });
 

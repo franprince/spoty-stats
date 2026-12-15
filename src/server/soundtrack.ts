@@ -1,3 +1,4 @@
+import { soundtrackThemes } from '../shared/soundtrack';
 import type { Database } from 'bun:sqlite';
 import type {
   SoundtrackBounds,
@@ -86,7 +87,7 @@ export function soundtrackOptions(
     !Number.isInteger(value.seconds) ||
     Number(value.seconds) < 15 ||
     Number(value.seconds) > 90 ||
-    !['light', 'dark'].includes(String(value.theme)) ||
+    !Object.hasOwn(soundtrackThemes, String(value.theme)) ||
     typeof value.title !== 'string' ||
     !value.title.trim() ||
     value.title.length > 70 ||

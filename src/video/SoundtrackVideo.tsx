@@ -1,6 +1,7 @@
 import { AbsoluteFill, useCurrentFrame } from 'remotion';
 import type { SoundtrackData } from '../shared/soundtrack';
 import { soundtrackModeLabels } from '../shared/soundtrack';
+import { ArtistRace } from './ArtistRace';
 import { artistColor, soundtrackFrame } from './frames';
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
@@ -9,6 +10,10 @@ import '@fontsource/noto-sans-jp/700.css';
 
 export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
   const frame = useCurrentFrame();
+  const { theme } = data.options;
+  if (theme !== 'dark' && theme !== 'light') {
+    return <ArtistRace data={data} frame={frame} theme={theme} />;
+  }
   const current = soundtrackFrame(data, frame);
   const dark = data.options.theme === 'dark';
   const ink = dark ? '#f4f4ee' : '#243632';
@@ -175,7 +180,7 @@ export function SoundtrackVideo({ data }: { data: SoundtrackData }) {
                   height: Math.min(45, height * 0.28),
                   marginLeft: 55,
                   width: Math.max(0.5, (artist.value / current.max) * 92) + '%',
-                  background: artistColor(artist.key, data.options.theme),
+                  background: artistColor(artist.key, theme),
                   borderRadius: 5,
                 }}
               />

@@ -20,6 +20,10 @@ In **Favorites → On repeat → Create a shareable video**, select full music h
 
 Choose a moving 12-month window, calendar years or cumulative totals; listening hours or events; 5, 7 or 10 artists; 15–90 seconds; a theme and title. Update the playable preview, then export a silent vertical H.264 MP4 (1080 × 1920, 30 fps). Add music in Instagram when sharing. Merged artists use their chosen group name and combined listening; unknown durations do not become listening hours.
 
+The artist race keeps the rankings on screen through the finish. Choose **Mixtape** for cassette reels, **Phase Shift** for geometric waves, or **Night Drive** for pixel cars. Bar lengths compare artists with the current leader. The numbers show listening totals for the selected window. The race opens on the first monthly snapshot and animates between snapshots. **Forest** and **Paper** retain the original chart.
+
+![Mixtape, Phase Shift and Night Drive with sample listening data](docs/previews/artist-race.webp)
+
 Rendering runs separately from the HTTP server. Progress, cancellation and finished downloads remain available when you reopen the controls. Each video freezes its preview data, lasts one hour, and is removed on server restart. The server permits one render at a time, keeps at most two video jobs and three previews, limits each video to 256 MiB and rendering to ten minutes. Files live in a private `soundtrack-videos` folder beside the database and are excluded from JSON backups.
 
 The Docker image includes the composition, local Latin/Japanese fonts and Chrome Headless Shell; rendering needs no network access. Local development requires `bun run build:video` and a supported Chrome installation. Set `VIDEO_BROWSER_EXECUTABLE` to its absolute path, or install Remotion's matching browser once with `bun --no-env-file -e 'import {ensureBrowser} from "@remotion/renderer"; await ensureBrowser(); process.exit(0)'`. The full `bun run build` also builds the video composition. All Remotion packages are pinned to the same version; update them together.

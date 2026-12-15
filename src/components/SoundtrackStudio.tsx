@@ -7,7 +7,7 @@ import type {
   SoundtrackOptions,
   SoundtrackPreview,
 } from '../shared/soundtrack';
-import { soundtrackModeLabels } from '../shared/soundtrack';
+import { soundtrackModeLabels, soundtrackThemes } from '../shared/soundtrack';
 import './favorites/soundtrack.css';
 
 const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
@@ -28,7 +28,7 @@ export function SoundtrackStudio({
       metric: 'hours',
       top: 7,
       seconds: 45,
-      theme: 'dark',
+      theme: 'mixtape',
       title: 'My changing soundtrack',
     },
   );
@@ -262,8 +262,11 @@ export function SoundtrackStudio({
                     )
                   }
                 >
-                  <option value="dark">Forest</option>
-                  <option value="light">Paper</option>
+                  {Object.entries(soundtrackThemes).map(([theme, label]) => (
+                    <option key={theme} value={theme}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label>

@@ -1,3 +1,15 @@
+export const raceThemes = {
+  mixtape: 'Mixtape',
+  'phase-shift': 'Phase Shift',
+  'night-drive': 'Night Drive',
+};
+export type RaceTheme = keyof typeof raceThemes;
+export const soundtrackThemes = {
+  ...raceThemes,
+  dark: 'Forest',
+  light: 'Paper',
+};
+
 export type SoundtrackMode = 'rolling' | 'year' | 'cumulative';
 export interface SoundtrackOptions {
   period: 'full' | 'custom';
@@ -8,7 +20,7 @@ export interface SoundtrackOptions {
   metric: 'hours' | 'events';
   top: 5 | 7 | 10;
   seconds: number;
-  theme: 'light' | 'dark';
+  theme: keyof typeof soundtrackThemes;
   title: string;
 }
 export interface SoundtrackBounds {

@@ -134,6 +134,16 @@ test('all modes respect selected boundaries and represent missing months and unk
     { key: 'beta', name: 'Beta', value: 2, rank: 0 },
   ]);
 });
+test('every video theme preserves the same frozen rankings', () => {
+  const db = fixture();
+  const original = buildSoundtrack(db, options);
+  for (const theme of ['mixtape', 'phase-shift', 'night-drive', 'light']) {
+    const snapshot = buildSoundtrack(db, { ...options, theme });
+    expect(snapshot.options.theme).toBe(theme);
+    expect(snapshot.steps).toEqual(original.steps);
+  }
+});
+
 test('artist groups aggregate into stable chosen names without rewriting source observations', () => {
   const db = fixture();
   const artists = createArtists(db);
@@ -173,6 +183,8 @@ test('options reject malformed dates, ranges, enums and empty periods while full
   for (const patch of [
     { period: ['full'] },
     { mode: ['rolling'] },
+    { theme: 'toString' },
+    { theme: 'unknown' },
     { seconds: 14 },
     { seconds: 15.5 },
     { top: '5' },

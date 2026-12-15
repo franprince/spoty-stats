@@ -78,7 +78,13 @@ it('defaults to real history bounds and sends independent configurable custom da
   await user.selectOptions(screen.getByLabelText('Artists shown'), '10');
   await user.clear(screen.getByLabelText('Video length (seconds)'));
   await user.type(screen.getByLabelText('Video length (seconds)'), '30');
-  await user.selectOptions(screen.getByLabelText('Video theme'), 'light');
+  const theme = screen.getByLabelText('Video theme');
+  expect(theme).toHaveValue('mixtape');
+  await user.selectOptions(theme, 'Paper');
+  expect(theme).toHaveValue('light');
+  await user.selectOptions(theme, 'Phase Shift');
+  expect(theme).toHaveValue('phase-shift');
+  await user.selectOptions(theme, 'Night Drive');
   await user.click(
     screen.getByRole('button', { name: 'Update video preview' }),
   );
@@ -94,7 +100,7 @@ it('defaults to real history bounds and sends independent configurable custom da
     metric: 'events',
     top: 10,
     seconds: 30,
-    theme: 'light',
+    theme: 'night-drive',
   });
   expect(screen.getByRole('button', { name: 'Export MP4' })).toBeEnabled();
   await user.clear(screen.getByLabelText('Video title'));

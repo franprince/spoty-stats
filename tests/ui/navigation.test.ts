@@ -45,6 +45,7 @@ it.each([
   ['?tab=explore&section=sessions', 'explore', 'sessions'],
   ['?tab=explore&section=bogus', 'explore', 'compare'],
   ['?tab=favorites&section=spoken', 'favorites', 'spoken'],
+  ['?tab=favorites&section=video', 'favorites', 'video'],
   ['?tab=favorites', 'favorites', 'top'],
   ['?tab=moments', 'moments', 'on-this-day'],
   ['?tab=moments&section=milestones', 'moments', 'milestones'],
@@ -81,6 +82,7 @@ it('lists Podcasts & audiobooks after Weekly favorites with a canonical link', (
   expect(favorites.sections.map((item) => item.id)).toEqual([
     'top',
     'on-repeat',
+    'video',
     'weekly',
     'spoken',
   ]);

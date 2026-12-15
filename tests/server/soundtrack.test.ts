@@ -12,14 +12,16 @@ import { join } from 'node:path';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createArtists } from '../../src/server/artists';
+import { mergeCatalog } from '../../src/server/catalog';
 import {
   buildSoundtrack,
   soundtrackBounds,
+  soundtrackGenres,
   soundtrackOptions,
 } from '../../src/server/soundtrack';
 import { createVideos } from '../../src/server/videos';
 import { createApp } from '../../src/server/http';
-import { artistColor, soundtrackFrame } from '../../src/video/frames';
+import { raceFrame } from '../../src/video/race';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
 
 const databases: ReturnType<typeof openDatabase>[] = [];
@@ -40,8 +42,10 @@ const options: SoundtrackOptions = {
   metric: 'events',
   top: 5,
   seconds: 15,
-  theme: 'dark',
+  theme: 'mixtape',
   title: 'My soundtrack',
+  language: 'en',
+  exclude_genres: [],
 };
 const event = (day: string, artist = 'Alpha', ms: number | null = 3600000) => ({
   ts: day.includes('T') ? day : day + 'T12:00:00Z',
@@ -102,8 +106,8 @@ test('bounds follow effective music records and timezone, including unknown dura
   });
   expect(data.events).toBe(2);
   expect(data.steps).toHaveLength(1);
-  expect(soundtrackFrame(data, 449).progress).toBe(1);
-  expect(soundtrackFrame(data, 449).artists).toHaveLength(2);
+  expect(raceFrame(data, 449).finished).toBe(true);
+  expect(raceFrame(data, 449).artists).toHaveLength(2);
 });
 test('all modes respect selected boundaries and represent missing months and unknown listening time', () => {
   const db = fixture();
@@ -137,13 +141,60 @@ test('all modes respect selected boundaries and represent missing months and unk
 test('every video theme preserves the same frozen rankings', () => {
   const db = fixture();
   const original = buildSoundtrack(db, options);
-  for (const theme of ['mixtape', 'phase-shift', 'night-drive', 'light']) {
+  for (const theme of ['mixtape', 'phase-shift', 'night-drive']) {
     const snapshot = buildSoundtrack(db, { ...options, theme });
     expect(snapshot.options.theme).toBe(theme);
     expect(snapshot.steps).toEqual(original.steps);
   }
 });
 
+test('excluded genres drop their listens, keep unknown genres and are canonical in the frozen options', () => {
+  const db = fixture();
+  mergeCatalog(
+    db,
+    'artist',
+    'b'.repeat(22),
+    { name: 'Beta', genres: ['Rock', ' indie '] },
+    'spotify-api',
+  );
+  expect(soundtrackGenres(db)).toEqual(['indie', 'rock']);
+  const all = buildSoundtrack(db, options);
+  const data = buildSoundtrack(db, {
+    ...options,
+    language: 'es',
+    exclude_genres: [' ROCK', 'rock', 'ambient'],
+  });
+  expect(data.options).toMatchObject({
+    language: 'es',
+    exclude_genres: ['ambient', 'rock'],
+  });
+  expect(data.events).toBe(all.events - 2);
+  expect(
+    data.steps.flatMap((step) => step.artists.map((artist) => artist.name)),
+  ).not.toContain('Beta');
+  // Older clients send neither option.
+  const { language, exclude_genres, ...legacy } = options;
+  expect(buildSoundtrack(db, legacy).options).toMatchObject({
+    language,
+    exclude_genres,
+  });
+  for (const patch of [
+    { language: 'fr' },
+    { exclude_genres: 'rock' },
+    { exclude_genres: [''] },
+    { exclude_genres: Array.from({ length: 51 }, (_, i) => 'g' + i) },
+  ])
+    expect(() => buildSoundtrack(db, { ...options, ...patch })).toThrow();
+  expect(() =>
+    buildSoundtrack(db, {
+      ...options,
+      period: 'custom',
+      from: '2023-06-01',
+      to: '2023-06-30',
+      exclude_genres: ['indie'],
+    }),
+  ).toThrow('No music records');
+});
 test('artist groups aggregate into stable chosen names without rewriting source observations', () => {
   const db = fixture();
   const artists = createArtists(db);
@@ -161,21 +212,16 @@ test('artist groups aggregate into stable chosen names without rewriting source 
   expect(db.query('SELECT * FROM observations ORDER BY id').all()).toEqual(
     source,
   );
-  expect(artistColor(group.key)).toBe(artistColor(group.key));
   for (const frame of [0, 60, 110, 240, 449]) {
-    const current = soundtrackFrame(data, frame);
-    expect(current).toEqual(soundtrackFrame(data, frame));
+    const current = raceFrame(data, frame);
+    expect(current).toEqual(raceFrame(data, frame));
     expect(
       current.artists.every(
         (a) => Number.isFinite(a.value) && Number.isFinite(a.rank),
       ),
     ).toBe(true);
   }
-  expect(soundtrackFrame(data, 0).intro).toBe(true);
-  expect(soundtrackFrame(data, 449)).toMatchObject({
-    outro: true,
-    progress: 1,
-  });
+  expect(raceFrame(data, 449)).toMatchObject({ finished: true, progress: 1 });
 });
 test('options reject malformed dates, ranges, enums and empty periods while full history follows new imports', () => {
   const db = fixture();
@@ -185,6 +231,7 @@ test('options reject malformed dates, ranges, enums and empty periods while full
     { mode: ['rolling'] },
     { theme: 'toString' },
     { theme: 'unknown' },
+    { theme: 'dark' },
     { seconds: 14 },
     { seconds: 15.5 },
     { top: '5' },

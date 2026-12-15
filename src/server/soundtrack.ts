@@ -1,4 +1,4 @@
-import { soundtrackThemes } from '../shared/soundtrack';
+import { soundtrackLanguages, soundtrackThemes } from '../shared/soundtrack';
 import type { Database } from 'bun:sqlite';
 import type {
   SoundtrackBounds,
@@ -7,7 +7,9 @@ import type {
   SoundtrackStep,
 } from '../shared/soundtrack';
 import { calendar } from './analytics';
-import { artistResolver } from './artists';
+import { artistResolver, exportArtistSettings } from './artists';
+import { createCatalog } from './catalog';
+import { genreAllocator, unknownGenre } from './genre-attribution';
 import { readState } from './database';
 import { statisticalEvents } from './activity-estimates';
 
@@ -69,6 +71,8 @@ export function soundtrackOptions(
           'seconds',
           'theme',
           'title',
+          'language',
+          'exclude_genres',
         ].includes(k),
     )
   )
@@ -96,6 +100,24 @@ export function soundtrackOptions(
     throw new Error(
       'Choose a ranking mode, metric, 5/7/10 artists, a 15–90 second duration, theme and title (up to 70 characters).',
     );
+  const language = value.language ?? 'en';
+  if (
+    typeof language !== 'string' ||
+    !Object.hasOwn(soundtrackLanguages, language)
+  )
+    throw new Error('Choose English or Spanish for the video.');
+  const excluded = value.exclude_genres ?? [];
+  if (
+    !Array.isArray(excluded) ||
+    excluded.length > 50 ||
+    excluded.some(
+      (genre) =>
+        typeof genre !== 'string' || !genre.trim() || genre.length > 80,
+    )
+  )
+    throw new Error(
+      'Exclude at most 50 genres, each up to 80 characters long.',
+    );
   if (timezone(value.timezone) !== bounds.timezone)
     throw new Error('Video timezone does not match its bounds.');
   const from = value.period === 'full' ? bounds.from : value.from;
@@ -121,7 +143,52 @@ export function soundtrackOptions(
     seconds: Number(value.seconds),
     theme: value.theme as SoundtrackOptions['theme'],
     title: value.title.trim(),
+    language: language as SoundtrackOptions['language'],
+    exclude_genres: [
+      ...new Set(
+        (excluded as string[]).map((genre) => genre.trim().toLocaleLowerCase()),
+      ),
+    ].sort(),
   };
+}
+/** The genres of one counted music listen, by the Genres ranking's allocation. */
+function genreReader(db: Database) {
+  const allocate = genreAllocator(
+    createCatalog(db),
+    new Map(
+      exportArtistSettings(db).artist_profiles.map((profile) => [
+        profile.artist_key,
+        profile.artist_id,
+      ]),
+    ),
+  );
+  const artistFor = artistResolver(db);
+  return (row: ReturnType<typeof statisticalEvents>[number]) => [
+    ...allocate(row, artistFor(row)).keys(),
+  ];
+}
+const genreLists = new WeakMap<Database, { stamp: string; genres: string[] }>();
+/**
+ * Every known genre among the counted music listens, in alphabetical order.
+ * The studio asks on every poll, so the list is kept until the archive or
+ * the catalog changes.
+ */
+export function soundtrackGenres(db: Database): string[] {
+  const stamp = [
+    readState(db, 'revision'),
+    readState(db, 'catalog_revision'),
+  ].join(':');
+  const kept = genreLists.get(db);
+  if (kept?.stamp === stamp) return kept.genres;
+  const genresOf = genreReader(db);
+  const genres = new Set<string>();
+  for (const row of statisticalEvents(db))
+    if (row.content_type === 'music')
+      for (const genre of genresOf(row)) genres.add(genre);
+  genres.delete(unknownGenre);
+  const list = [...genres].sort((a, b) => a.localeCompare(b));
+  genreLists.set(db, { stamp, genres: list });
+  return list;
 }
 const monthEnd = (day: string) =>
   new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0))
@@ -143,12 +210,15 @@ export function buildSoundtrack(db: Database, input: unknown): SoundtrackData {
     const options = soundtrackOptions(input, bounds);
     const local = calendar(options.timezone);
     const artistFor = artistResolver(db);
+    const excluded = new Set(options.exclude_genres);
+    const genresOf = excluded.size ? genreReader(db) : null;
     const rows = statisticalEvents(db)
       .filter(
         (row) =>
           row.content_type === 'music' &&
           row.occurred_at >= Date.parse(options.from) - 86400000 &&
-          row.occurred_at < Date.parse(options.to) + 2 * 86400000,
+          row.occurred_at < Date.parse(options.to) + 2 * 86400000 &&
+          !genresOf?.(row).some((genre) => excluded.has(genre)),
       )
       .map((row) => ({
         day: local(row.occurred_at).day,

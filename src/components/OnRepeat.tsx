@@ -9,7 +9,6 @@ import { MomentReplay } from './motion/MomentReplay';
 import { TapeDeck } from './motion/TapeDeck';
 import { TapeSpine } from './motion/TapeSpine';
 import { useMoment } from './motion/useMoment';
-import { SoundtrackStudio } from './SoundtrackStudio';
 import './on-repeat.css';
 
 /** Songs on the rack: the selection's most-played. */
@@ -103,10 +102,6 @@ export function OnRepeat({ report }: { report: DashboardReport }) {
           album. Your archive may have gaps.
         </p>
       </section>
-      <SoundtrackStudio
-        timezone={report.filters.timezone}
-        revision={report.coverage.revision}
-      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
-import type { RaceTheme } from '../shared/soundtrack';
+import type { SoundtrackTheme } from '../shared/soundtrack';
 
 interface ArtProps {
-  theme: RaceTheme;
+  theme: SoundtrackTheme;
   color: string;
   frame: number;
 }
@@ -77,7 +77,8 @@ export function RaceEmblem({
   frame,
   color,
   name,
-}: ArtProps & { name?: string }) {
+  idle,
+}: ArtProps & { name?: string; idle: string }) {
   if (theme === 'night-drive') return <Skyline frame={frame} />;
   if (theme === 'phase-shift')
     return (
@@ -124,7 +125,7 @@ export function RaceEmblem({
             textOverflow: 'ellipsis',
           }}
         >
-          {name ? '#1 ' + name : 'ON REPEAT'}
+          {name ? '#1 ' + name : idle}
         </div>
       </foreignObject>
       <path d="M-134 0H134" stroke={color} strokeWidth="54" />

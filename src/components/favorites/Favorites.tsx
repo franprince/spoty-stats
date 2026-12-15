@@ -12,6 +12,9 @@ const Rankings = lazy(() =>
 const OnRepeat = lazy(() =>
   import('../OnRepeat').then((m) => ({ default: m.OnRepeat })),
 );
+const SoundtrackStudio = lazy(() =>
+  import('../SoundtrackStudio').then((m) => ({ default: m.SoundtrackStudio })),
+);
 const WeeklyFavorites = lazy(() =>
   import('../WeeklyFavorites').then((m) => ({ default: m.WeeklyFavorites })),
 );
@@ -70,6 +73,12 @@ export function Favorites({
           />
         )}
         {section === 'on-repeat' && <OnRepeat report={report} />}
+        {section === 'video' && (
+          <SoundtrackStudio
+            timezone={report.filters.timezone}
+            revision={report.coverage.revision}
+          />
+        )}
         {section === 'weekly' && (
           <WeeklyFavorites
             weeks={report.weekly}

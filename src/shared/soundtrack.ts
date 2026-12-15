@@ -1,13 +1,14 @@
-export const raceThemes = {
+export const soundtrackThemes = {
   mixtape: 'Mixtape',
   'phase-shift': 'Phase Shift',
   'night-drive': 'Night Drive',
 };
-export type RaceTheme = keyof typeof raceThemes;
-export const soundtrackThemes = {
-  ...raceThemes,
-  dark: 'Forest',
-  light: 'Paper',
+export type SoundtrackTheme = keyof typeof soundtrackThemes;
+export const soundtrackLanguages = { en: 'English', es: 'Español' };
+export type SoundtrackLanguage = keyof typeof soundtrackLanguages;
+export const soundtrackDefaultTitles: Record<SoundtrackLanguage, string> = {
+  en: 'My changing soundtrack',
+  es: 'Mi banda sonora',
 };
 
 export type SoundtrackMode = 'rolling' | 'year' | 'cumulative';
@@ -20,8 +21,11 @@ export interface SoundtrackOptions {
   metric: 'hours' | 'events';
   top: 5 | 7 | 10;
   seconds: number;
-  theme: keyof typeof soundtrackThemes;
+  theme: SoundtrackTheme;
   title: string;
+  language: SoundtrackLanguage;
+  /** Lowercase genre names, sorted. A listen with any of them is left out. */
+  exclude_genres: string[];
 }
 export interface SoundtrackBounds {
   revision: number;
@@ -30,6 +34,10 @@ export interface SoundtrackBounds {
   to: string | null;
   first: string | null;
   last: string | null;
+}
+/** What the studio needs before a preview: the period and the genres to offer. */
+export interface SoundtrackSetup extends SoundtrackBounds {
+  genres: string[];
 }
 export interface SoundtrackArtist {
   key: string;

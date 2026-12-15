@@ -461,6 +461,7 @@ it('is a Favorites section after Weekly favorites', async () => {
   ).toEqual([
     'Top lists',
     'On repeat',
+    'Soundtrack video',
     'Weekly favorites',
     'Podcasts & audiobooks',
   ]);

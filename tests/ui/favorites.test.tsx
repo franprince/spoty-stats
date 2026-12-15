@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -92,19 +98,26 @@ it('switches sections through the shared tabs', async () => {
   expect(onSection).toHaveBeenCalledWith('weekly');
 });
 
-it('On repeat holds the soundtrack video; weekly favorites have their own tab', async () => {
+it('the soundtrack video and weekly favorites each have their own tab', async () => {
   const fetcher = vi.fn(async () => new Response('{}'));
   vi.stubGlobal('fetch', fetcher);
-  mount('on-repeat');
+  const { select } = mount('on-repeat');
   expect(
     await screen.findByRole('heading', { name: 'On repeat.' }),
   ).toBeInTheDocument();
-  expect(screen.getByText('Create a shareable video')).toBeInTheDocument();
   expect(
     screen.queryByRole('heading', { name: 'Weeks at number one' }),
   ).not.toBeInTheDocument();
-  // The soundtrack studio only fetches once opened.
+  // The video studio only fetches on its own tab.
   expect(fetcher).not.toHaveBeenCalled();
+  select('video');
+  expect(
+    await screen.findByRole('heading', { name: 'Soundtrack video' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'On repeat.' }),
+  ).not.toBeInTheDocument();
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
 });
 
 it('opens and focuses the weekly board without the video studio from Top lists', async () => {
@@ -122,6 +135,6 @@ it('opens and focuses the weekly board without the video studio from Top lists',
     screen.getByRole('img', { name: /Weekly favorite.*weekly favorite/ }),
   ).toHaveAccessibleDescription(/Partial week/);
   expect(
-    screen.queryByText('Create a shareable video'),
+    screen.queryByRole('heading', { name: 'Soundtrack video' }),
   ).not.toBeInTheDocument();
 });

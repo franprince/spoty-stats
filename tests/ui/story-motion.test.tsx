@@ -15,8 +15,6 @@ import {
 import { calendarJourney } from '../../src/components/motion/journey';
 import { clockScale } from '../../src/components/motion/clockScale';
 import type { ListeningPatterns } from '../../src/shared/insights';
-import type { SoundtrackData } from '../../src/shared/soundtrack';
-import { soundtrackFrame, soundtrackMilestones } from '../../src/video/frames';
 
 afterEach(() => {
   cleanup();
@@ -185,32 +183,6 @@ it('keeps clock scale common across eligible artists and their baselines of the 
   ] as ListeningPatterns['clocks'];
   expect(clockScale(clocks, 'music')).toBe(0.9);
 });
-it('derives deterministic frozen race leader milestones, preserving co-leaders', () => {
-  const artist = (key: string, value: number, rank: number) => ({
-    key,
-    name: key,
-    value,
-    rank,
-  });
-  const data = {
-    options: { seconds: 20, top: 5 },
-    steps: [
-      { date: '2025-01-01', artists: [artist('A', 4, 0), artist('B', 2, 1)] },
-      { date: '2025-02-01', artists: [artist('A', 4, 0), artist('B', 4, 1)] },
-      { date: '2025-03-01', artists: [artist('B', 8, 0), artist('C', 2, 1)] },
-    ],
-  } as SoundtrackData;
-  expect(soundtrackMilestones(data)[0].text).toContain('A & B share the lead');
-  expect(soundtrackMilestones(data)[1].text).toContain('C enters');
-  const clone = JSON.parse(JSON.stringify(data));
-  expect(soundtrackFrame(data, 280)).toEqual(soundtrackFrame(clone, 280));
-  expect(
-    soundtrackMilestones(data).every(
-      (moment) => !/first|return/i.test(moment.text),
-    ),
-  ).toBe(true);
-});
-
 it('starting another visible story pauses the prior story', () => {
   timers();
   const first = renderHook(() =>

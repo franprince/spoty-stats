@@ -1,0 +1,134 @@
+import { randomBytes } from 'node:crypto';
+import type { Database } from 'bun:sqlite';
+import { calendar } from '../analytics';
+import type { createAnalyticsService } from '../analytics-cache/service';
+import type {
+  PublicHomeBootstrap,
+  PublicPageState,
+} from '../../shared/public-page';
+import { buildCopy } from './build';
+import { servePublicPage } from './serve';
+import { createPublicStore, type Copy, type Setting } from './store';
+
+const RETRY_AFTER_FAILURE_MS = 60000;
+
+export async function createPublicPage(
+  db: Database,
+  options: {
+    directory: string;
+    analytics: Pick<ReturnType<typeof createAnalyticsService>, 'handle'>;
+    rendering?: {
+      template: (initial: PublicHomeBootstrap) => string;
+      build: string;
+    };
+    timezone: () => string;
+    hosts: (url: URL) => boolean;
+    busy: () => boolean;
+    now?: () => number;
+  },
+) {
+  const store = createPublicStore(options.directory);
+  const now = options.now ?? Date.now;
+  const { rendering } = options;
+  let setting: Setting = await store.readSetting();
+  let copy: Copy | null = await store.readCopy();
+  let empty = false;
+  let emptyMark: string | null = null;
+  let pausedUntil = 0;
+  let inflight: Promise<void> | undefined;
+
+  const today = () => calendar(options.timezone())(now()).day;
+  const stamp = () => `${today()}:${rendering?.build}`;
+  const due = () =>
+    !copy || copy.build !== rendering?.build || copy.day !== today();
+
+  async function run() {
+    try {
+      const result = await buildCopy(db, {
+        analytics: options.analytics,
+        template: rendering!.template,
+        build: rendering!.build,
+        timezone: options.timezone(),
+        now: now(),
+      });
+      if (result.empty) {
+        empty = true;
+        emptyMark = stamp();
+        return;
+      }
+      await store.writeCopy(result.copy);
+      copy = result.copy;
+      empty = false;
+      emptyMark = null;
+    } catch {
+      pausedUntil = now() + RETRY_AFTER_FAILURE_MS;
+    }
+  }
+
+  async function attempt(force: boolean) {
+    if (inflight) return inflight;
+    if (!rendering || !setting.enabled || !due()) return;
+    if (!force && emptyMark === stamp()) return;
+    if (!force && now() < pausedUntil) return;
+    if (options.busy()) return;
+    inflight = run().finally(() => {
+      inflight = undefined;
+    });
+    return inflight;
+  }
+
+  async function save(next: Setting) {
+    await store.writeSetting(next);
+    setting = next;
+  }
+
+  const newToken = () => randomBytes(16).toString('base64url');
+
+  function state(): PublicPageState {
+    return {
+      available: rendering !== undefined,
+      enabled: setting.enabled,
+      path: setting.enabled && setting.token ? `/share/${setting.token}` : null,
+      built_at: copy?.built_at ?? null,
+      empty,
+    };
+  }
+
+  async function refresh() {
+    await attempt(false);
+  }
+
+  return {
+    handle(req: Request, url: URL): Response | null {
+      return servePublicPage(req, url, {
+        setting,
+        copy,
+        build: rendering?.build ?? '',
+        hosts: options.hosts,
+      });
+    },
+    state,
+    async setEnabled(enabled: boolean): Promise<PublicPageState> {
+      if (!rendering) throw new Error('The public page is unavailable.');
+      await save({
+        enabled,
+        token: enabled ? (setting.token ?? newToken()) : setting.token,
+      });
+      if (enabled) await attempt(true);
+      return state();
+    },
+    async replaceLink(): Promise<PublicPageState> {
+      if (!rendering) throw new Error('The public page is unavailable.');
+      await save({ enabled: setting.enabled, token: newToken() });
+      return state();
+    },
+    refresh,
+    start(intervalMs = 60000) {
+      const tick = () => void refresh().catch(() => {});
+      tick();
+      const timer = setInterval(tick, intervalMs);
+      timer.unref?.();
+      return () => clearInterval(timer);
+    },
+  };
+}

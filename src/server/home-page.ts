@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import type { Database } from 'bun:sqlite';
 import type { HomeBootstrap } from '../home-bootstrap';
+import type { PublicHomeBootstrap } from '../shared/public-page';
 import type { createApp } from './http';
 import type { createAnalyticsService } from './analytics-cache/service';
 import { readStamp, sameStamp } from './analytics-cache/request';
@@ -15,8 +17,14 @@ type Manifest = Record<
 >;
 type Render = (initial: HomeBootstrap) => string;
 
-export function homeTemplate(html: string, manifest: Manifest, render: Render) {
-  // Include the lazy Home chunk's static dependencies before the first paint.
+export function pageTemplate<T>(
+  html: string,
+  manifest: Manifest,
+  entry: string,
+  scriptId: string,
+  render: (initial: T) => string,
+) {
+  // Include the lazy chunk's static dependencies before the first paint.
   const links = new Set<string>();
   const visited = new Set(['index.html']);
   function include(key: string) {
@@ -28,20 +36,30 @@ export function homeTemplate(html: string, manifest: Manifest, render: Render) {
     for (const css of chunk.css ?? [])
       links.add(`<link rel="stylesheet" crossorigin href="/${css}">`);
   }
-  include('src/components/home/Home.tsx');
+  include(entry);
   const template = html.replace('</head>', [...links].join('\n') + '</head>');
-  return (initial: HomeBootstrap) => {
+  return (initial: T) => {
     const markup = render(initial);
     if (markup.includes('<!--$!-->'))
-      throw new Error('Home suspended during SSR.');
+      throw new Error('Page suspended during SSR.');
     // Archive strings may include closing script tags or replacement tokens.
     const data = JSON.stringify(initial).replaceAll('<', '\\u003c');
     return template.replace(
       '<div id="root"></div>',
       () =>
-        `<div id="root">${markup}</div><script id="home-bootstrap" type="application/json">${data}</script>`,
+        `<div id="root">${markup}</div><script id="${scriptId}" type="application/json">${data}</script>`,
     );
   };
+}
+
+export function homeTemplate(html: string, manifest: Manifest, render: Render) {
+  return pageTemplate<HomeBootstrap>(
+    html,
+    manifest,
+    'src/components/home/Home.tsx',
+    'home-bootstrap',
+    render,
+  );
 }
 
 export async function loadHomeTemplate() {
@@ -54,6 +72,35 @@ export async function loadHomeTemplate() {
     await manifest.json(),
     renderHome,
   );
+}
+
+export async function loadPublicTemplate() {
+  const entry = resolve('dist-ssr/entry-server.js');
+  const manifestFile = Bun.file('dist/.vite/manifest.json');
+  const shell = Bun.file('dist/share.html');
+  if (
+    !(await Bun.file(entry).exists()) ||
+    !(await manifestFile.exists()) ||
+    !(await shell.exists())
+  )
+    return;
+  const { renderPublicHome } = await import(entry);
+  if (typeof renderPublicHome !== 'function') return;
+  const manifestText = await manifestFile.text();
+  const html = (await shell.text()).replace(
+    '</head>',
+    '<meta name="robots" content="noindex, nofollow"></head>',
+  );
+  return {
+    template: pageTemplate<PublicHomeBootstrap>(
+      html,
+      JSON.parse(manifestText),
+      'src/public.tsx',
+      'public-home',
+      renderPublicHome,
+    ),
+    build: createHash('sha256').update(manifestText).digest('hex').slice(0, 16),
+  };
 }
 
 export function createHomePage(

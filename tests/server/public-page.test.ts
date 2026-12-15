@@ -1,0 +1,342 @@
+import { afterEach, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase, writeState } from '../../src/server/database';
+import { importHistory } from '../../src/server/importer';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import { createPublicPage } from '../../src/server/public-page';
+import { createPublicStore } from '../../src/server/public-page/store';
+import { saveChapter } from '../../src/server/chapters';
+import { createExports } from '../../src/server/exporter';
+import type { PublicHomeBootstrap } from '../../src/shared/public-page';
+
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of cleanups.splice(0).reverse()) await close();
+});
+
+const listen = (ts: string, name = 'Song') => ({
+  ts,
+  ms_played: 60000,
+  master_metadata_track_name: name,
+  master_metadata_album_artist_name: 'Test Artist',
+  master_metadata_album_album_name: 'Album',
+});
+const DAY1 = Date.parse('2026-01-01T12:00:00Z');
+const DAY2 = Date.parse('2026-01-02T12:00:00Z');
+const template = (initial: PublicHomeBootstrap) =>
+  '<head></head><p>' +
+  initial.timeline.summary.events +
+  '</p><script id="public-home" type="application/json">' +
+  JSON.stringify(initial).replaceAll('<', '\\u003c') +
+  '</script>';
+
+async function fixture(
+  options: {
+    file?: boolean;
+    busy?: boolean;
+    build?: string;
+    empty?: boolean;
+  } = {},
+) {
+  const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-test-'));
+  cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
+  const path = options.file ? join(directory, 'archive.db') : ':memory:';
+  const db = openDatabase(path);
+  let closed = false;
+  const closeDb = () => {
+    if (!closed) db.close();
+    closed = true;
+  };
+  cleanups.push(closeDb);
+  if (!options.empty)
+    importHistory(db, 'one.json', [listen('2026-01-01T00:30:00Z')]);
+  const calculate = createCalculator(db);
+  const state = {
+    now: DAY1,
+    calculations: 0,
+    fail: false,
+    busy: options.busy ?? false,
+    execute: null as null | ((...args: never[]) => never),
+  };
+  const analytics = createAnalyticsService(db, {
+    now: () => state.now,
+    execute: async (request, now) => {
+      if (state.execute) return state.execute();
+      state.calculations++;
+      if (state.fail) throw new Error('calculation failed');
+      return calculate(request, now);
+    },
+  });
+  cleanups.push(() => analytics.close?.());
+  const publicDirectory = join(directory, 'public-page');
+  const create = (build = options.build ?? 'build-1') =>
+    createPublicPage(db, {
+      directory: publicDirectory,
+      analytics,
+      rendering: { template, build },
+      timezone: () => 'UTC',
+      hosts: () => true,
+      busy: () => state.busy,
+      now: () => state.now,
+    });
+  const page = await create();
+  const visit = (path: string, headers: HeadersInit = {}) => {
+    const url = new URL(path, 'http://share.test');
+    return page.handle(new Request(url, { headers }), url);
+  };
+  const tokenOf = () => page.state().path!.slice('/share/'.length);
+  return {
+    db,
+    directory,
+    publicDirectory,
+    path,
+    state,
+    page,
+    create,
+    visit,
+    tokenOf,
+    analytics,
+    closeDb,
+  };
+}
+
+function embedded(html: string) {
+  return JSON.parse(
+    html.match(
+      /<script id="public-home" type="application\/json">(.+)<\/script>/,
+    )![1],
+  );
+}
+function keysAtAnyDepth(value: unknown, found = new Set<string>()) {
+  if (Array.isArray(value))
+    value.forEach((item) => keysAtAnyDepth(item, found));
+  else if (value && typeof value === 'object')
+    for (const [key, item] of Object.entries(value)) {
+      found.add(key);
+      keysAtAnyDepth(item, found);
+    }
+  return found;
+}
+
+test('switching on creates a 22-character token, builds once and serves the page', async () => {
+  const f = await fixture();
+  const state = await f.page.setEnabled(true);
+  expect(state.enabled).toBe(true);
+  expect(state.path).toMatch(/^\/share\/[A-Za-z0-9_-]{22}$/);
+  expect(state.built_at).not.toBeNull();
+  expect(f.state.calculations).toBe(1);
+  const response = f.visit(state.path!);
+  expect(response?.status).toBe(200);
+  expect(await response!.text()).toContain('<p>1</p>');
+  expect(f.visit('/share/' + 'x'.repeat(22))?.status).toBe(404);
+  expect(f.visit('/other')).toBeNull();
+});
+
+test('a visit calculates nothing and reads nothing', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  f.state.execute = () => {
+    throw new Error('must not calculate');
+  };
+  f.closeDb();
+  const response = f.visit(path!);
+  expect(response?.status).toBe(200);
+  expect(await response!.text()).toContain('<p>1</p>');
+  expect(f.state.calculations).toBe(1);
+});
+
+test('the embedded data has no session, preferences, passkeys or revision key', async () => {
+  const f = await fixture();
+  writeState(
+    f.db,
+    'presentation_v1',
+    JSON.stringify({ theme: 'dark', timezone: 'UTC' }),
+  );
+  const { path } = await f.page.setEnabled(true);
+  const data = embedded(await f.visit(path!)!.text());
+  const keys = keysAtAnyDepth(data);
+  for (const forbidden of ['session', 'preferences', 'passkeys', 'revision'])
+    expect(keys.has(forbidden)).toBe(false);
+});
+
+test('chapter titles and notes never appear', async () => {
+  const f = await fixture();
+  saveChapter(f.db, {
+    title: 'Private chapter',
+    note: 'Private note',
+    from_day: '2026-01-01',
+    to_day: '2026-02-01',
+  });
+  const { path } = await f.page.setEnabled(true);
+  const html = await f.visit(path!)!.text();
+  expect(html).not.toContain('Private chapter');
+  expect(html).not.toContain('Private note');
+});
+
+test('only frames of artists on Home are included', async () => {
+  const f = await fixture();
+  const answer = await f.analytics.handle(
+    new Request('http://x.test/api/home-timeline?timezone=UTC'),
+    new URL('http://x.test/api/home-timeline?timezone=UTC'),
+  );
+  const leader = (await answer.json()).summary.leaders[0].key as string;
+  const frame = {
+    style: 'Sleeve',
+    mat: 'Ink',
+    size: 24,
+    pad: 4,
+    source: 'Catalog',
+  };
+  const finish = { style: 'Gallery', mat: 'Ivory', size: 24, pad: 4 };
+  writeState(
+    f.db,
+    'presentation_v1',
+    JSON.stringify({
+      timezone: 'UTC',
+      defaultFrame: finish,
+      frames: { ['artist:' + leader]: frame, 'artist:unrelated': frame },
+    }),
+  );
+  const { path } = await f.page.setEnabled(true);
+  const data = embedded(await f.visit(path!)!.text());
+  expect(Object.keys(data.frames.frames)).toEqual(['artist:' + leader]);
+  expect(data.frames.defaultFrame).toEqual(finish);
+});
+
+test('an archive change during the day does not rebuild; a new local day does', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  expect(f.state.calculations).toBe(1);
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(1);
+  expect(await f.visit(path!)!.text()).toContain('<p>1</p>');
+  f.state.now = DAY2;
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(2);
+  expect(await f.visit(path!)!.text()).toContain('<p>2</p>');
+});
+
+test('a busy server postpones the build and keeps the old copy', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  f.state.busy = true;
+  f.state.now = DAY2;
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(1);
+  expect(await f.visit(path!)!.text()).toContain('<p>1</p>');
+  f.state.busy = false;
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(2);
+  expect(await f.visit(path!)!.text()).toContain('<p>2</p>');
+});
+
+test('a failed build keeps the old copy and retries after 60 seconds', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  f.state.now = DAY2;
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  f.state.fail = true;
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(2);
+  expect(await f.visit(path!)!.text()).toContain('<p>1</p>');
+  f.state.fail = false;
+  f.state.now += 30000;
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(2);
+  f.state.now += 30000;
+  await f.page.refresh();
+  expect(f.state.calculations).toBe(3);
+  expect(await f.visit(path!)!.text()).toContain('<p>2</p>');
+});
+
+test("a new store on the same directory serves today's copy without calculating", async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  const again = await f.create();
+  const url = new URL(path!, 'http://share.test');
+  const response = again.handle(new Request(url), url);
+  expect(response?.status).toBe(200);
+  expect(await response!.text()).toContain('<p>1</p>');
+  await again.refresh();
+  expect(f.state.calculations).toBe(1);
+});
+
+test('a copy from another build is not served and is rebuilt on refresh', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  const other = await f.create('build-2');
+  const url = new URL(path!, 'http://share.test');
+  expect(other.handle(new Request(url), url)?.status).toBe(404);
+  await other.refresh();
+  expect(other.handle(new Request(url), url)?.status).toBe(200);
+  expect((await createPublicStore(f.publicDirectory).readCopy())?.build).toBe(
+    'build-2',
+  );
+});
+
+test('replaceLink makes the old path 404 and the new one 200 without rebuilding', async () => {
+  const f = await fixture();
+  const first = await f.page.setEnabled(true);
+  const next = await f.page.replaceLink();
+  expect(next.path).not.toBe(first.path);
+  expect(f.visit(first.path!)?.status).toBe(404);
+  expect(f.visit(next.path!)?.status).toBe(200);
+  expect(f.state.calculations).toBe(1);
+  const reloaded = await f.create();
+  expect(reloaded.state().path).toBe(next.path);
+});
+
+test('switching off answers 404; switching on again keeps the same token', async () => {
+  const f = await fixture();
+  const on = await f.page.setEnabled(true);
+  const off = await f.page.setEnabled(false);
+  expect(off.enabled).toBe(false);
+  expect(off.path).toBeNull();
+  expect(f.visit(on.path!)?.status).toBe(404);
+  const again = await f.page.setEnabled(true);
+  expect(again.path).toBe(on.path);
+  expect(f.visit(on.path!)?.status).toBe(200);
+  expect(f.state.calculations).toBe(1);
+});
+
+test('an empty archive builds nothing and reports empty', async () => {
+  const f = await fixture({ empty: true });
+  const state = await f.page.setEnabled(true);
+  expect(state.enabled).toBe(true);
+  expect(state.empty).toBe(true);
+  expect(state.built_at).toBeNull();
+  expect(f.visit(state.path!)?.status).toBe(404);
+  expect(await createPublicStore(f.publicDirectory).readCopy()).toBeNull();
+});
+
+test('without rendering, state is unavailable and setEnabled rejects', async () => {
+  const f = await fixture();
+  const page = await createPublicPage(f.db, {
+    directory: f.publicDirectory,
+    analytics: f.analytics,
+    timezone: () => 'UTC',
+    hosts: () => true,
+    busy: () => false,
+  });
+  expect(page.state().available).toBe(false);
+  await expect(page.setEnabled(true)).rejects.toThrow();
+  expect(page.state().enabled).toBe(false);
+});
+
+test('an archive export contains neither the token nor the setting', async () => {
+  const f = await fixture({ file: true });
+  const { path } = await f.page.setEnabled(true);
+  const token = path!.slice('/share/'.length);
+  const exports = await createExports(f.db, f.path);
+  cleanups.push(() => exports.close());
+  const prepared = await exports.prepare({});
+  const text = await (await exports.download(prepared.id)).text();
+  expect(text).not.toContain(token);
+  expect(text).not.toContain('public-page');
+  expect(text).not.toContain('setting.json');
+});

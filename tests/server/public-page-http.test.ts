@@ -1,0 +1,229 @@
+import { afterEach, expect, test } from 'bun:test';
+import { openDatabase } from '../../src/server/database';
+import { createApp } from '../../src/server/http';
+import { createFetch } from '../../src/server/fetch';
+import type { PublicPageState } from '../../src/shared/public-page';
+
+const dbs: ReturnType<typeof openDatabase>[] = [];
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+});
+const base = 'http://127.0.0.1:3005';
+
+function fakePage(available = true) {
+  let state: PublicPageState = {
+    available,
+    enabled: false,
+    path: null,
+    built_at: null,
+    empty: false,
+  };
+  const calls: string[] = [];
+  return {
+    calls,
+    state: () => state,
+    async setEnabled(enabled: boolean) {
+      calls.push(`enabled:${enabled}`);
+      state = {
+        ...state,
+        enabled,
+        path: enabled ? '/share/' + 'a'.repeat(22) : null,
+      };
+      return state;
+    },
+    async replaceLink() {
+      calls.push('link');
+      return state;
+    },
+  };
+}
+
+async function fixture(
+  options: { page?: ReturnType<typeof fakePage>; busy?: boolean } = {},
+) {
+  const db = openDatabase(':memory:');
+  dbs.push(db);
+  const page = options.page ?? fakePage();
+  const app = createApp(db, {
+    publicUrl: base,
+    password: 'owner',
+    publicPage: page,
+    importJobs: options.busy ? ({ busy: () => true } as never) : undefined,
+  });
+  const request = (
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    new Request(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const login = await app.handle(
+    request('/api/session', 'POST', { password: 'owner' }),
+  );
+  const cookie = login.headers.get('set-cookie')!.split(';')[0];
+  return { app, page, request, cookie };
+}
+
+test('the three owner routes answer 401 without a session', async () => {
+  const { app, request, page } = await fixture();
+  for (const [path, method, body] of [
+    ['/api/public-page', 'GET'],
+    ['/api/public-page', 'PUT', { enabled: true }],
+    ['/api/public-page/link', 'POST'],
+  ] as const)
+    expect((await app.handle(request(path, method, body))).status).toBe(401);
+  expect(page.calls).toEqual([]);
+});
+
+test('every session-only GET route still answers 401 without a session with the public page on', async () => {
+  const { app, request } = await fixture();
+  for (const path of [
+    '/api/home-timeline',
+    '/api/report',
+    '/api/entity',
+    '/api/chapters',
+    '/api/preferences',
+    '/api/public-page',
+    '/api/export',
+    '/api/backups',
+  ])
+    expect((await app.handle(request(path))).status).toBe(401);
+});
+
+test('signed-in owner reads, enables and replaces the link', async () => {
+  const { app, request, cookie } = await fixture();
+  const get = await app.handle(
+    request('/api/public-page', 'GET', undefined, { cookie }),
+  );
+  expect(get.status).toBe(200);
+  expect((await get.json()).enabled).toBe(false);
+  const put = await app.handle(
+    request('/api/public-page', 'PUT', { enabled: true }, { cookie }),
+  );
+  expect((await put.json()).enabled).toBe(true);
+  const link = await app.handle(
+    request('/api/public-page/link', 'POST', undefined, { cookie }),
+  );
+  expect(link.status).toBe(200);
+});
+
+test('owner mutations answer 503 when the page is unavailable', async () => {
+  const { app, request, cookie } = await fixture({ page: fakePage(false) });
+  const get = await app.handle(
+    request('/api/public-page', 'GET', undefined, { cookie }),
+  );
+  expect((await get.json()).available).toBe(false);
+  for (const response of [
+    await app.handle(
+      request('/api/public-page', 'PUT', { enabled: true }, { cookie }),
+    ),
+    await app.handle(
+      request('/api/public-page/link', 'POST', undefined, { cookie }),
+    ),
+  ]) {
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: 'The public page needs a production build.',
+    });
+  }
+});
+
+test('PUT with an extra key or a non-boolean answers 400', async () => {
+  const { app, request, cookie, page } = await fixture();
+  for (const body of [
+    { enabled: true, extra: 1 },
+    { enabled: 'yes' },
+    { enabled: 1 },
+    {},
+    { other: true },
+    [true],
+    null,
+    'enabled',
+  ])
+    expect(
+      (await app.handle(request('/api/public-page', 'PUT', body, { cookie })))
+        .status,
+    ).toBe(400);
+  const broken = new Request(base + '/api/public-page', {
+    method: 'PUT',
+    headers: { cookie },
+    body: '{',
+  });
+  expect((await app.handle(broken)).status).toBe(400);
+  expect(page.calls).toEqual([]);
+});
+
+test('a cross-site PUT is rejected with 403', async () => {
+  const { app, request, cookie, page } = await fixture();
+  const response = await app.handle(
+    request(
+      '/api/public-page',
+      'PUT',
+      { enabled: true },
+      {
+        cookie,
+        Origin: 'https://other.example',
+      },
+    ),
+  );
+  expect(response.status).toBe(403);
+  expect(page.calls).toEqual([]);
+});
+
+test('owner changes answer 409 while an import is running', async () => {
+  const { app, request, cookie, page } = await fixture({ busy: true });
+  expect(
+    (
+      await app.handle(
+        request('/api/public-page', 'PUT', { enabled: true }, { cookie }),
+      )
+    ).status,
+  ).toBe(409);
+  expect(
+    (
+      await app.handle(
+        request('/api/public-page/link', 'POST', undefined, { cookie }),
+      )
+    ).status,
+  ).toBe(409);
+  expect(page.calls).toEqual([]);
+});
+
+test('the page is answered before the API and before signed-in Home', async () => {
+  const handled: string[] = [];
+  const answer = new Response('shared');
+  const fetch = createFetch({
+    publicPage: {
+      handle: (_req, url) =>
+        url.pathname.startsWith('/share/') ? answer : null,
+    },
+    app: {
+      handle: async (req) => {
+        handled.push('app:' + new URL(req.url).pathname);
+        return new Response('api');
+      },
+    },
+    homePage: async (_req, url) => {
+      handled.push('home:' + url.pathname);
+      return null;
+    },
+    staticFiles: {
+      handle: async () => {
+        handled.push('static');
+        return new Response('static');
+      },
+    },
+  });
+  const token = 'a'.repeat(22);
+  expect(await fetch(new Request(`${base}/share/${token}`))).toBe(answer);
+  expect(handled).toEqual([]);
+  expect(await (await fetch(new Request(base + '/api/report'))).text()).toBe(
+    'api',
+  );
+  expect(await (await fetch(new Request(base + '/'))).text()).toBe('static');
+  expect(handled).toEqual(['app:/api/report', 'home:/', 'static']);
+});

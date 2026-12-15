@@ -73,7 +73,7 @@ Observed with `curl -sI` afterwards, before the feature was deployed (the old bu
 - The same address with `?x=1` reported the same entry, so the query string is ignored.
 - Without the Browser TTL setting, the zone's Browser Cache TTL (4 hours) replaced the server's header with `max-age=14400`. With `browser_ttl.mode: respect_origin` the server's own header reaches the browser, which the five-minute browser lifetime depends on.
 
-Still to check after the deploy: `MISS` then `HIT` on the real link.
+After the deploy, on the real link: `MISS`, then `HIT` on the next two requests and on the same link with `?x=1`; an unknown link answered 404 with `cf-cache-status: BYPASS`. Cloudflare's responses carried no `ETag` header.
 
 ## After a deploy
 

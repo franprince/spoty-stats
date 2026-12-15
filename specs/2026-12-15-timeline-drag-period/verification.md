@@ -4,9 +4,10 @@ December 15, 2026, on `feat/timeline-drag-period`.
 
 ## Automated
 
-- `bun run ci`: see the result recorded at the end of this file.
-- `bun run lint` and `bun run format:check` from a detached copy outside
-  `.worktrees/`: clean.
+- `bun run ci` at `bd82463`: exit 0 (1,043 UI tests in 79 files, 444 server
+  tests, lint, build, deployment and Redis checks).
+- `bun run lint` and `bun run format:check` from a detached copy of
+  `bd82463` outside `.worktrees/`: both exit 0.
 - New tests: `tests/ui/waveform.test.tsx` (span by drag and by keys, Escape,
   release outside the bars, slips and returns, bars outside the span),
   `tests/ui/home.test.tsx` (whole-month dates and clamping, one request on
@@ -31,12 +32,14 @@ database, one Bun process on port 3105, the app's built-in browser pane.
 | Escape | span gone, period unchanged |
 | Shift + Left twice, Enter | period 2023-06-01 – 2023-08-31, deck on its summary |
 | Light theme at 375px wide, mid-drag | block and tag drawn, no horizontal overflow, `touch-action: pan-y` on the bars |
+| `/share/<token>` on the scratch server, a mouse drag across the timeline | browses to a month on the deck, no span, 49 months still shown, no `/api/` request |
 
 ## Not checked
 
 - A drag with a real finger. The 375px check used synthetic pointer events
   of type touch; the gesture rests on the existing `touch-action: pan-y`.
-- `/share/<token>` in a browser. The public page is covered by its tests
-  only, which pass unchanged plus one new case.
+  This matters: a stray horizontal swipe now changes the app's period, and on
+  a phone a long archive's bars are 2 to 3px wide, so the "4px and another
+  month" threshold is small. To be tried on a phone before merging.
 - The full `tests/visual` capture and comparison (about 40 minutes).
 - A screen reader.

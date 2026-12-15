@@ -35,7 +35,7 @@ In the Cloudflare dashboard open **Cache Rules**, select **Create rule**, then:
 | Cache eligibility            | **Eligible for cache**                                                                                                             | Confirmed (settings page).                                                                                                                                                                                                                                                                                                                  |
 | Edge TTL                     | **Use cache-control header if present, use default Cloudflare caching behavior if not** (`respect_origin`)                         | Confirmed (settings page). The page also offers **Use cache-control header if present, bypass cache if not** (`bypass_by_default`); either works here because the page always carries `Cache-Control`. The third mode, **Ignore cache-control header and use this TTL**, would discard the origin's `s-maxage=3600` and must not be picked. |
 | Cache key, Query string      | **Ignore query string**                                                                                                            | See below.                                                                                                                                                                                                                                                                                                                                  |
-| Browser TTL                  | Respect origin (leave at its default)                                                                                              | Confirmed to exist (settings page).                                                                                                                                                                                                                                                                                                         |
+| Browser TTL                  | **Respect origin** (`browser_ttl.mode: respect_origin`). Set it explicitly: see "Configured on 2026-12-15".                        | Confirmed to exist (settings page); the need to set it was observed, not read.                                                                                                                                                                                                                                                              |
 
 Select **Deploy**. **Save as Draft** keeps it inactive.
 
@@ -59,6 +59,21 @@ default cache key includes the query string, so `/share/<token>?x=1` and
 prepared response (the app ignores the query string and answers with the
 stored bytes), never a calculation. Only someone who already has the link can
 do this.
+
+## Configured on 2026-12-15
+
+The rule was created through the Cloudflare API on 2026-12-15 for the zone that serves the live site (Free plan), as the only rule in the zone's `http_request_cache_settings` phase:
+
+- Expression: the live hostname and the path, `http.host eq "<your host>" and starts_with(http.request.uri.path, "/share/")`, so other sites in the same zone are untouched.
+- `cache: true`, `edge_ttl.mode: respect_origin`, `browser_ttl.mode: respect_origin`, and a cache key that excludes the whole query string (`cache_key.custom_key.query_string.exclude.all: true`). The Free plan accepted the query-string setting.
+
+Observed with `curl -sI` afterwards, before the feature was deployed (the old build answers `/share/…` with its ordinary page and `Cache-Control: no-cache`):
+
+- `cf-cache-status` changed from `DYNAMIC` to `MISS`, then `EXPIRED`: the rule matches, and Cloudflare asks the server again each time because of `no-cache`.
+- The same address with `?x=1` reported the same entry, so the query string is ignored.
+- Without the Browser TTL setting, the zone's Browser Cache TTL (4 hours) replaced the server's header with `max-age=14400`. With `browser_ttl.mode: respect_origin` the server's own header reaches the browser, which the five-minute browser lifetime depends on.
+
+Still to check after the deploy: `MISS` then `HIT` on the real link.
 
 ## After a deploy
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { usePreferences } from '../../preferences';
+import { useReadOnly } from '../../read-only';
 import type { Finish } from '../../shared/preferences';
 export { mats, styles, type Finish } from '../../shared/preferences';
 export type ArtistFrame = Finish & {
@@ -84,11 +85,13 @@ function useStored<T>(key: string, enabled = true) {
 export function useArtistFrame(artistKey: string) {
   const client = useQueryClient();
   const key = 'artist:' + artistKey;
-  const defaults = useStored<Finish>('default');
-  const own = useStored<ArtistFrame>(key, !!artistKey);
+  const readOnly = useReadOnly();
+  const defaults = useStored<Finish>('default', !readOnly);
+  const own = useStored<ArtistFrame>(key, !!artistKey && !readOnly);
   const preferences = usePreferences();
-  const finish = preferences?.values.defaultFrame ?? defaults.data ?? original;
-  const shared = preferences?.values.frames?.[key];
+  const source = readOnly ?? preferences?.values;
+  const finish = source?.defaultFrame ?? defaults.data ?? original;
+  const shared = source?.frames?.[key];
   // A local photo and crop never leave this device. Synced frames override
   // legacy finishes. An explicit reset also suppresses stale device overrides.
   const local = own.data;
@@ -107,12 +110,13 @@ export function useArtistFrame(artistKey: string) {
     frame: ArtistFrame | null;
   } | null>(null);
   if (edit && edit.key !== key) setEdit(null);
-  const editing = edit?.key === key;
+  const editing = !readOnly && edit?.key === key;
   const frame = editing ? (edit.frame ?? base(finish)) : saved;
-  const update = (patch: Partial<ArtistFrame>) =>
-    setEdit({ key, frame: { ...frame, ...patch } });
+  const update = (patch: Partial<ArtistFrame>) => {
+    if (!readOnly) setEdit({ key, frame: { ...frame, ...patch } });
+  };
   const save = async (makeDefault: boolean) => {
-    if (!edit || !editing) return;
+    if (readOnly || !edit || !editing) return;
     const { style, mat, size, pad } = frame;
     const next = makeDefault ? { style, mat, size, pad } : undefined;
     if (
@@ -145,10 +149,14 @@ export function useArtistFrame(artistKey: string) {
     editing,
     update,
     save,
-    ready: !own.isLoading && !defaults.isLoading,
-    open: () => setEdit({ key, frame: saved }),
+    ready: !readOnly && !own.isLoading && !defaults.isLoading,
+    open: () => {
+      if (!readOnly) setEdit({ key, frame: saved });
+    },
     cancel: () => setEdit(null),
-    reset: () => setEdit({ key, frame: null }),
+    reset: () => {
+      if (!readOnly) setEdit({ key, frame: null });
+    },
   };
 }
 export type FrameControl = ReturnType<typeof useArtistFrame>;

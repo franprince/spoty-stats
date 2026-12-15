@@ -17,6 +17,7 @@ import { Odometer } from '../motion/Odometer';
 import type { Moment } from '../motion/useMoment';
 import { ArtistArt } from '../artwork/ArtistArt';
 import { useArtistFrame } from '../artwork/frames';
+import { useReadOnly } from '../../read-only';
 import { FrameToggle, FrameEditor } from '../artwork/FrameEditor';
 import sky from '../../assets/orbit-sky.webp';
 import mobileSky from '../../assets/orbit-sky-small.webp';
@@ -85,6 +86,7 @@ export function NowPlayingDeck({
   children: ReactNode;
 }) {
   const { reducedMotion } = useMotionPreference();
+  const readOnly = !!useReadOnly();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [selection, setSelection] = useState({ query, index: 0 });
   const index =
@@ -164,13 +166,17 @@ export function NowPlayingDeck({
               data-cjk={fit?.cjk ? '' : undefined}
               data-long={fit?.long ? '' : undefined}
             >
-              <button
-                type="button"
-                className="name-button"
-                onClick={() => setDetail(detailOf('artist', lead))}
-              >
-                {lead.name}
-              </button>
+              {readOnly ? (
+                <span className="name-button name-text">{lead.name}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="name-button"
+                  onClick={() => setDetail(detailOf('artist', lead))}
+                >
+                  {lead.name}
+                </button>
+              )}
             </p>
           ) : (
             <p className="home-deck-name home-deck-unknown">
@@ -245,7 +251,7 @@ export function NowPlayingDeck({
             </dl>
           )}
           <div className="home-transport">
-            {lead && (
+            {lead && !readOnly && (
               <>
                 <button
                   type="button"
@@ -294,7 +300,7 @@ export function NowPlayingDeck({
           </p>
         </div>
       </div>
-      {lead && framing.editing && (
+      {lead && !readOnly && framing.editing && (
         <FrameEditor
           key={lead.key}
           name={lead.name}
@@ -347,12 +353,14 @@ export function NowPlayingDeck({
         </div>
       </div>
       {children}
-      <EntityDialog
-        detail={detail}
-        query={query}
-        timezone={timezone}
-        onClose={() => setDetail(null)}
-      />
+      {!readOnly && (
+        <EntityDialog
+          detail={detail}
+          query={query}
+          timezone={timezone}
+          onClose={() => setDetail(null)}
+        />
+      )}
     </div>
   );
 }

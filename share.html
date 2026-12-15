@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Music Stats" />
+    <meta name="theme-color" content="#0c0b0d" />
+    <script>
+      // Apply the saved choice before styles and React load, including on sign-in.
+      // Dark is the default; a saved light choice is honoured.
+      try {
+        const theme =
+          localStorage.getItem('spotystats-theme') === 'light'
+            ? 'light'
+            : 'dark';
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === 'dark' ? '#0c0b0d' : '#f5f3ee';
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
+    <!-- Artwork is the main payload: open the image host connection early. -->
+    <link rel="preconnect" href="https://i.scdn.co" />
+    <link
+      rel="preload"
+      href="/node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Music Stats — Shared listening</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/public.tsx"></script>
+  </body>
+</html>

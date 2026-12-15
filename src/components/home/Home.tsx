@@ -26,6 +26,7 @@ import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
+import { useReadOnly } from '../../read-only';
 import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
 import { leadRun } from './lead-run';
@@ -52,7 +53,7 @@ const HEADING_ROOM = 32;
 type Props = {
   query: string;
   timezone: string;
-  onPlayStory: (month: string) => void;
+  onPlayStory?: (month: string) => void;
   onOpenData?: () => void;
   onOpenChapters?: () => void;
   onOpenWeekly?: () => void;
@@ -144,7 +145,8 @@ function HomeView({
     if (answered) setWall((was) => (was.ready ? was : { ...was, ready: true }));
   }, [answered, setWall]);
   // Life chapters and era names: their own chunk and requests, after the timeline.
-  const { names, loader } = useTimelineNames(!!data);
+  const readOnly = !!useReadOnly();
+  const { names, loader } = useTimelineNames(!!data && !readOnly);
   const listened = data?.months.filter((m) => m.events > 0) ?? [];
   const shown = !!data && listened.length > 0;
   // The page's one moment: the timeline rises and its clock rolls in, once a
@@ -268,7 +270,7 @@ function HomeView({
       {data && !listened.length && (
         <div className="home-empty">
           <p>No listening in this selection.</p>
-          {onOpenData && (
+          {onOpenData && !readOnly && (
             <button type="button" onClick={onOpenData}>
               Open your data
             </button>
@@ -381,7 +383,7 @@ function HomeView({
           months={data.months.map((m) => m.month)}
         />
       )}
-      {shown && wall.ready && (
+      {shown && wall.ready && !readOnly && (
         // Space for the card is held, so nothing below moves when it arrives.
         <Suspense fallback={<div className="home-week" />}>
           <WeekFavorite

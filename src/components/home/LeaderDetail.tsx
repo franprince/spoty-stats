@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
@@ -11,6 +11,7 @@ import { Vinyl } from '../motion/Vinyl';
 import { detailOf, type Detail, type Entity } from './entity-detail';
 import { EntityDialog } from './EntityDialog';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
+import { useReadOnly } from '../../read-only';
 import { Frame } from './Frame';
 import { number, listens, shareText } from './format';
 
@@ -81,6 +82,7 @@ export function LeaderDetail({
   query: string;
   timezone: string;
 }) {
+  const readOnly = !!useReadOnly();
   const [detail, setDetail] = useState<Detail | null>(null);
   const open = (kind: CatalogKind, row: Entity) =>
     setDetail(detailOf(kind, row));
@@ -124,10 +126,10 @@ export function LeaderDetail({
                   } as CSSProperties
                 }
               >
-                <button
-                  type="button"
+                <Opener
+                  readOnly={readOnly}
                   className="home-card-open"
-                  onClick={() => open('artist', item)}
+                  onOpen={() => open('artist', item)}
                 >
                   <ArtistThumbnail
                     className="home-card-art"
@@ -148,7 +150,7 @@ export function LeaderDetail({
                       <span>{listens(item.events)}</span>
                     </span>
                   </span>
-                </button>
+                </Opener>
                 <QueueGap item={item} above={counts.leaders[index]} />
               </li>
             ))}
@@ -199,14 +201,14 @@ export function LeaderDetail({
                   <span className="home-rank">
                     {rank(counts.albums, item.events)} · {listens(item.events)}
                   </span>
-                  <button
-                    type="button"
-                    className="name-button home-card-title"
+                  <Name
+                    readOnly={readOnly}
+                    className="home-card-title"
                     title={item.name}
-                    onClick={() => open('album', item)}
+                    onOpen={() => open('album', item)}
                   >
                     {item.name}
-                  </button>
+                  </Name>
                   <small className="home-card-sub">{item.artist}</small>
                   {cert && (cert.mark !== null || next !== null) && (
                     <span className="home-cert-line">
@@ -265,13 +267,12 @@ export function LeaderDetail({
                     width="56px"
                   />
                   <div>
-                    <button
-                      type="button"
-                      className="name-button"
-                      onClick={() => open('track', item)}
+                    <Name
+                      readOnly={readOnly}
+                      onOpen={() => open('track', item)}
                     >
                       {item.name}
-                    </button>
+                    </Name>
                     <small>{item.artist || 'Unknown artist'}</small>
                   </div>
                   <small className="home-count">{listens(item.events)}</small>
@@ -283,13 +284,68 @@ export function LeaderDetail({
           )}
         </div>
       </div>
-      <EntityDialog
-        detail={detail}
-        query={query}
-        timezone={timezone}
-        onClose={() => setDetail(null)}
-      />
+      {!readOnly && (
+        <EntityDialog
+          detail={detail}
+          query={query}
+          timezone={timezone}
+          onClose={() => setDetail(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/** A name that opens its details, or, on the public page, plain text. */
+function Name({
+  readOnly,
+  className,
+  title,
+  onOpen,
+  children,
+}: {
+  readOnly: boolean;
+  className?: string;
+  title?: string;
+  onOpen: () => void;
+  children: string;
+}) {
+  return readOnly ? (
+    <span
+      className={['name-button name-text', className].filter(Boolean).join(' ')}
+      title={title}
+    >
+      {children}
+    </span>
+  ) : (
+    <button
+      type="button"
+      className={['name-button', className].filter(Boolean).join(' ')}
+      title={title}
+      onClick={onOpen}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Opener({
+  readOnly,
+  className,
+  onOpen,
+  children,
+}: {
+  readOnly: boolean;
+  className: string;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return readOnly ? (
+    <div className={className}>{children}</div>
+  ) : (
+    <button type="button" className={className} onClick={onOpen}>
+      {children}
+    </button>
   );
 }
 

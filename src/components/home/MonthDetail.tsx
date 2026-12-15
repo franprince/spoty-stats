@@ -32,7 +32,7 @@ export function MonthDetail({
   query: string;
   period: { from: string | null; to: string | null };
   timezone: string;
-  onPlayStory: (month: string) => void;
+  onPlayStory?: (month: string) => void;
   /** Life chapters and era names, once they have loaded. */
   names?: TimelineNames | null;
   onOpenChapters?: () => void;
@@ -42,14 +42,16 @@ export function MonthDetail({
   return (
     <>
       <div className="home-actions home-month-actions">
-        <button
-          type="button"
-          className="primary home-play"
-          onClick={() => onPlayStory(month.month)}
-        >
-          <Play size={14} aria-hidden="true" />
-          Play as story
-        </button>
+        {onPlayStory && (
+          <button
+            type="button"
+            className="primary home-play"
+            onClick={() => onPlayStory(month.month)}
+          >
+            <Play size={14} aria-hidden="true" />
+            Play as story
+          </button>
+        )}
         <button
           type="button"
           className="home-play"

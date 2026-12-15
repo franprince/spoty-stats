@@ -26,7 +26,8 @@ export function pageTemplate<T>(
 ) {
   // Include the lazy chunk's static dependencies before the first paint.
   const links = new Set<string>();
-  const visited = new Set(['index.html']);
+  // Vite already links an HTML entry's own script, preloads and styles.
+  const visited = new Set(['index.html', 'share.html']);
   function include(key: string) {
     if (visited.has(key)) return;
     visited.add(key);
@@ -95,7 +96,7 @@ export async function loadPublicTemplate() {
     template: pageTemplate<PublicHomeBootstrap>(
       html,
       JSON.parse(manifestText),
-      'src/public.tsx',
+      'share.html',
       'public-home',
       renderPublicHome,
     ),

@@ -747,6 +747,11 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'ui-',
     ],
   })),
+  {
+    path: 'src/components/public/public-home.css',
+    layer: 'sections',
+    prefixes: ['public-', 'app-', 'home', 'name-'],
+  },
   ...['moments', 'milestone-widgets', 'time-machine', 'unlock'].map((name) => ({
     path: `src/components/moments/${name}.css`,
     layer: 'sections',

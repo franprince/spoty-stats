@@ -206,3 +206,115 @@ it('keeps Explore tools usable while the dashboard report is still loading', asy
   await user.click(screen.getByRole('button', { name: /^Life chapters/ }));
   expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
 });
+
+it('a span dragged on the timeline becomes the period in one request, with a way back', async () => {
+  const user = userEvent.setup();
+  const leaders = [
+    {
+      key: 'alpha',
+      name: 'Alpha',
+      events: 30,
+      measured_ms: 0,
+      share: 0.6,
+      time_share: 0,
+    },
+  ];
+  const listened = (month: string) => ({
+    month,
+    events: 50,
+    measured_ms: 3600000,
+    measured_events: 50,
+    active_days: 9,
+    partial: false,
+    supported: true,
+    leaders,
+    songs: [],
+    albums: [],
+  });
+  const timeline = {
+    ...emptyTimeline,
+    from: '2025-01-01',
+    to: '2025-04-30',
+    summary: { ...emptyTimeline.summary, events: 200, months: 4, leaders },
+    months: ['2025-01', '2025-02', '2025-03', '2025-04'].map(listened),
+  };
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(
+        JSON.stringify(
+          url === '/api/session'
+            ? { authenticated: true }
+            : url.includes('/analytics/revision')
+              ? { revision: 1 }
+              : url.startsWith('/api/home-timeline')
+                ? timeline
+                : report,
+        ),
+      );
+    }),
+  );
+  const timelines = () =>
+    calls
+      .filter((url) => url.startsWith('/api/home-timeline'))
+      .map((url) => new URLSearchParams(url.split('?')[1]));
+  const period = () =>
+    screen.getByRole('button', { name: /^Period and filters/ });
+  mount();
+  const months = within(
+    await screen.findByRole('region', { name: 'Who led each month' }),
+  ).getByRole('group');
+  vi.spyOn(months, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 600,
+  } as DOMRect);
+  const before = timelines().length;
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: months, coords: { clientX: 110 } },
+    { coords: { clientX: 250 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  const back = await screen.findByRole('button', {
+    name: 'Back to All history',
+  });
+  expect(period()).toHaveTextContent('2025-02-01 – 2025-03-31');
+  // Range, from and to changed together: one request, for the whole span.
+  const asked = timelines().slice(before);
+  expect(asked).toHaveLength(1);
+  expect(['range', 'from', 'to'].map((key) => asked[0].get(key))).toEqual([
+    'custom',
+    '2025-02-01',
+    '2025-03-31',
+  ]);
+
+  await user.click(back);
+  await waitFor(() => expect(period()).toHaveTextContent('All history'));
+  expect(
+    screen.queryByRole('button', { name: /^Back to/ }),
+  ).not.toBeInTheDocument();
+
+  // A period chosen in the control forgets the one a span replaced.
+  const again = within(
+    await screen.findByRole('region', { name: 'Who led each month' }),
+  ).getByRole('group');
+  vi.spyOn(again, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 600,
+  } as DOMRect);
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: again, coords: { clientX: 110 } },
+    { coords: { clientX: 250 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  await screen.findByRole('button', { name: 'Back to All history' });
+  await user.click(period());
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: /^Back to/ }),
+    ).not.toBeInTheDocument(),
+  );
+});

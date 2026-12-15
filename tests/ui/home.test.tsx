@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -16,7 +17,7 @@ import {
   selectionPhrase,
 } from '../../src/components/filters/selection-label';
 import { Home } from '../../src/components/home/Home';
-import { monthQuery } from '../../src/components/home/month-query';
+import { monthQuery, spanDates } from '../../src/components/home/month-query';
 import { identityColor } from '../../src/components/motion/identityColor';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import type {
@@ -1028,4 +1029,173 @@ it('detects All history by the range', () => {
   expect(isAllHistory('range=custom&from=2023-01-01&to=2023-12-31')).toBe(
     false,
   );
+});
+
+/**
+ * Home as the app mounts it: a span becomes the custom period in the same
+ * update, and the earlier period is offered as the way back.
+ */
+function mountSpans(first = 'range=12m&timezone=UTC') {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return homeReply(url, { timeline });
+    }),
+  );
+  const onSelectPeriod = vi.fn();
+  const onBack = vi.fn();
+  function Harness() {
+    const [query, setQuery] = useState(first);
+    return (
+      <Home
+        query={query}
+        timezone="UTC"
+        onSelectPeriod={(from, to) => {
+          onSelectPeriod(from, to);
+          setQuery(`range=custom&from=${from}&to=${to}&timezone=UTC`);
+        }}
+        periodBack={
+          query === first
+            ? undefined
+            : {
+                label: 'Last 12 months',
+                onBack: () => {
+                  onBack();
+                  setQuery(first);
+                },
+              }
+        }
+      />
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+  const timelines = () =>
+    calls.filter((url) => url.startsWith('/api/home-timeline'));
+  return { timelines, onSelectPeriod, onBack };
+}
+const months = () => within(strip()).getByRole('group');
+const measured = () =>
+  vi.spyOn(months(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 400,
+  } as DOMRect);
+
+it('a span of months covers whole months inside the period’s own edges', () => {
+  const open = { from: null, to: null };
+  expect(spanDates('2024-11', '2025-02', open)).toEqual({
+    from: '2024-11-01',
+    to: '2025-02-28',
+  });
+  expect(spanDates('2024-02', '2024-02', open).to).toBe('2024-02-29');
+  expect(
+    spanDates('2024-11', '2025-02', { from: '2024-11-03', to: '2025-02-14' }),
+  ).toEqual({ from: '2024-11-03', to: '2025-02-14' });
+});
+
+it('dragging across the timeline makes the months the period, on release only', async () => {
+  const user = userEvent.setup();
+  const { timelines, onSelectPeriod } = mountSpans();
+  await screen.findByRole('heading', { name: /Now playing/ });
+  measured();
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: months(), coords: { clientX: 10 } },
+    { coords: { clientX: 250 } },
+  ]);
+  // The span is named over the bars; the deck still shows the summary.
+  expect(document.querySelector('.kit-wave-tag')).toHaveTextContent(
+    'Nov 2024 – Jan 2025 62 listens',
+  );
+  expect(pressed()).toHaveLength(0);
+  expect(onSelectPeriod).not.toHaveBeenCalled();
+  expect(timelines()).toHaveLength(1);
+
+  await user.pointer({ keys: '[/MouseLeft]' });
+  expect(onSelectPeriod.mock.calls).toEqual([['2024-11-01', '2025-01-31']]);
+  // The new period is asked for once, and opens on its summary.
+  await waitFor(() => expect(timelines()).toHaveLength(2));
+  expect(timelines()[1]).toContain(
+    'range=custom&from=2024-11-01&to=2025-01-31',
+  );
+  await screen.findByRole('heading', { name: /Now playing/ });
+  expect(pressed()).toHaveLength(0);
+
+  // A click still puts its month on the deck.
+  await user.click(
+    within(strip()).getByRole('button', { name: /^January 2025/ }),
+  );
+  expect(pressed()).toHaveLength(1);
+  expect(onSelectPeriod).toHaveBeenCalledTimes(1);
+});
+
+it('Shift with the arrows and Enter make the same span the period', async () => {
+  const user = userEvent.setup();
+  const { onSelectPeriod } = mountSpans();
+  await screen.findByRole('heading', { name: /Now playing/ });
+  expect(strip()).toHaveTextContent(/Drag across months, or hold Shift/);
+  within(strip())
+    .getByRole('button', { name: /^February 2025/ })
+    .focus();
+  await user.keyboard('{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}');
+  expect(within(strip()).getByRole('status')).toHaveTextContent(
+    'December 2024 to February 2025, 62 listens. Enter to apply, Escape to cancel.',
+  );
+  await user.keyboard('{Enter}');
+  expect(onSelectPeriod.mock.calls).toEqual([['2024-12-01', '2025-02-28']]);
+  expect(pressed()).toHaveLength(0);
+});
+
+it('offers the way back from a dragged span and lands focus on the new period', async () => {
+  const user = userEvent.setup();
+  const { onBack } = mountSpans();
+  await screen.findByRole('heading', { name: /Now playing/ });
+  expect(
+    screen.queryByRole('button', { name: /^Back to/ }),
+  ).not.toBeInTheDocument();
+  measured();
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: months(), coords: { clientX: 10 } },
+    { coords: { clientX: 250 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  await waitFor(() =>
+    expect(screen.getByRole('heading', { name: /Now playing/ })).toHaveFocus(),
+  );
+  expect(
+    screen.getByRole('heading', { name: /Now playing/ }),
+  ).toHaveTextContent('2024-11-01 – 2025-01-31');
+
+  await user.click(
+    screen.getByRole('button', { name: 'Back to Last 12 months' }),
+  );
+  expect(onBack).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(screen.getByRole('heading', { name: /Now playing/ })).toHaveFocus(),
+  );
+  expect(
+    screen.queryByRole('button', { name: /^Back to/ }),
+  ).not.toBeInTheDocument();
+});
+
+it('without a way to set the period, a drag browses months as before', async () => {
+  const user = userEvent.setup();
+  mount(vi.fn(), timeline, 'range=12m&timezone=UTC');
+  await screen.findByRole('heading', { name: /Now playing/ });
+  expect(strip()).not.toHaveTextContent(/Drag across months/);
+  measured();
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: months(), coords: { clientX: 10 } },
+    { coords: { clientX: 250 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(pressed().map((bar) => bar.getAttribute('aria-label'))).toEqual([
+    expect.stringMatching(/^January 2025/),
+  ]);
+  expect(document.querySelector('.kit-wave-span')).toBeNull();
 });

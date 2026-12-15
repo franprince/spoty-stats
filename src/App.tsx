@@ -12,6 +12,7 @@ import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import { Button, Empty, Notice, PageHeading } from './components/ui';
 import { PeriodControl } from './components/filters/PeriodControl';
+import { selectionLabel } from './components/filters/selection-label';
 import { SectionTabsSlot } from './components/section-tabs-slot';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
 import {
@@ -68,6 +69,8 @@ const SignIn = lazy(() =>
 const defaults = defaultFilters(
   Intl.DateTimeFormat().resolvedOptions().timeZone,
 );
+const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
+type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
 function initialFilters(): Filters {
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -128,6 +131,8 @@ function Workspace({
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
   const [localFilters, setFilters] = useState<Filters>(initialFilters);
+  // The period held before a span was dragged on Home's timeline.
+  const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
   // Keep the seeded query key for aliases, but respect a genuinely different zone.
   const [browserZone] = useState(() =>
@@ -213,6 +218,8 @@ function Workspace({
     navigate({ tab: id, section: defaultSection[id] });
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
+    // Any other choice of period forgets the one a dragged span replaced.
+    if ((PERIOD_KEYS as readonly string[]).includes(key)) setBeforeSpan(null);
     if (key === 'timezone' && typeof value === 'string') {
       void preferences?.save({ timezone: value }).catch(() => {});
       try {
@@ -427,6 +434,37 @@ function Workspace({
                       navigate({ tab: 'favorites', section: 'weekly' })
                     }
                     onAllHistory={() => update('range', 'all')}
+                    onSelectPeriod={(from, to) => {
+                      setBeforeSpan(
+                        (was) =>
+                          was ?? {
+                            range: filters.range,
+                            anchor: filters.anchor,
+                            from: filters.from,
+                            to: filters.to,
+                          },
+                      );
+                      // One change, so Home redraws and asks once.
+                      setFilters((old) => ({
+                        ...old,
+                        range: 'custom',
+                        from,
+                        to,
+                      }));
+                    }}
+                    periodBack={
+                      beforeSpan
+                        ? {
+                            label: selectionLabel(
+                              new URLSearchParams(beforeSpan).toString(),
+                            ),
+                            onBack: () => {
+                              setFilters((old) => ({ ...old, ...beforeSpan }));
+                              setBeforeSpan(null);
+                            },
+                          }
+                        : undefined
+                    }
                     onPlayStory={(storyMonth) =>
                       navigate({
                         tab: 'explore',

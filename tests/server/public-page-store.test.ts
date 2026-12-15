@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,12 +22,13 @@ function freshDirectory() {
   return directory;
 }
 
+const sampleHtml = new Uint8Array([60, 104, 49, 62, 0, 255, 10]);
 const sample: Copy = {
   day: '2026-12-15',
   build: 'build-1',
   built_at: '2026-12-15T10:00:00.000Z',
-  etag: '"abc123"',
-  html: new Uint8Array([60, 104, 49, 62, 0, 255, 10]),
+  etag: `"${createHash('sha256').update(sampleHtml).digest('hex').slice(0, 32)}"`,
+  html: sampleHtml,
   gzip: new Uint8Array([31, 139, 8, 0, 1, 2, 3]),
   br: new Uint8Array([27, 5, 0, 200, 100]),
 };
@@ -68,6 +70,14 @@ test('a truncated meta file reads as no copy', async () => {
   const store = createPublicStore(directory);
   await store.writeCopy(sample);
   writeFileSync(join(directory, 'copy.json'), '{"day":"2026-12');
+  expect(await store.readCopy()).toBeNull();
+});
+
+test('html that does not match the meta etag reads as no copy', async () => {
+  const directory = join(freshDirectory(), 'public-page');
+  const store = createPublicStore(directory);
+  await store.writeCopy(sample);
+  writeFileSync(join(directory, 'copy.html'), 'other bytes');
   expect(await store.readCopy()).toBeNull();
 });
 

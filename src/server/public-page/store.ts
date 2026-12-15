@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -89,6 +90,8 @@ export function createPublicStore(directory: string) {
       ) {
         return null;
       }
+      const digest = createHash('sha256').update(html).digest('hex');
+      if (etag !== `"${digest.slice(0, 32)}"`) return null;
       return {
         day,
         build,

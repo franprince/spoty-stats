@@ -92,9 +92,12 @@ describe('servePublicPage', () => {
   test('a matching If-None-Match answers 304 with no body and the same Cache-Control', async () => {
     for (const value of [ETAG, `W/${ETAG}`, `"zzz", ${ETAG}`, '*']) {
       const res = call(`/share/${TOKEN}`, {
-        headers: { 'If-None-Match': value },
+        headers: { 'If-None-Match': value, 'Accept-Encoding': 'br' },
       })!;
       expect(res.status).toBe(304);
+      expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+      expect(res.headers.get('Content-Encoding')).toBe('br');
+      expect(res.headers.get('Content-Length')).toBeNull();
       expect(res.headers.get('Cache-Control')).toBe(
         'public, max-age=300, s-maxage=3600',
       );

@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | [public-home](2026-12-15-public-home/spec.md) | Approved | A read-only public Home at an unguessable link, served as a copy rebuilt once a day and cached by the CDN; no public API route and no calculation per visit. |
 | 2026-12-12 | [test-cleanup](2026-12-12-test-cleanup/spec.md) | Implemented | Simplify UI assertions, consolidate CSS checks and shorten fixture-heavy tests. |
 | 2026-12-12 | [orbit-sections](2026-12-12-orbit-sections/spec.md) | Implemented | Bring the 20 section layouts into line with the Home hero and compare them on desktop and mobile. |
 | 2026-11-24 | [home-record-wall](2026-11-24-home-record-wall/spec.md) | Implemented | An all-time month grid returns to Home as a record wall: a row per year, a picture per month, and a record that stands out of its sleeve by the leader's share; it never follows the period. Implemented on `feat/record-wall`, not merged and not deployed; verified locally on an invented archive (see verification.md) |

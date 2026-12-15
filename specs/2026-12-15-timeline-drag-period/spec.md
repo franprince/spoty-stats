@@ -1,6 +1,6 @@
 # Timeline drag: select a span of months as the period
 
-Status: Approved (2026-12-15 by the owner: "Approve, plan it")
+Status: Implemented (approved 2026-12-15 by the owner: "Approve, plan it")
 
 On December 15, 2026 the owner asked: "can we implement that dragging when
 clicking in the listening timeline let's you select a period of time?"
@@ -91,7 +91,7 @@ owner to check.
   month.
 - While it is held, the months in the span are marked on the timeline (a
   tinted block behind the bars in the view's accent, with a rule at each
-  end), and the tag over the playhead is replaced by the span in words:
+  end, and the bars outside it stepped back), and the tag over the playhead is replaced by the span in words:
   "Mar 2023 – Aug 2023 · 4,812 listens". The deck does not change.
 - The drag follows the pointer when it leaves the bars; past either edge it
   holds the first or last month. Releasing anywhere applies it.
@@ -124,8 +124,8 @@ owner to check.
 - Further drags keep the first remembered period. Any other change of period
   (the period control, the record wall's switch to All history) forgets it,
   and the button goes with it.
-- The remembered period lives in memory only; a reload keeps the custom
-  period as today's filters do, without the button.
+- The remembered period lives in memory only, like the period itself: a
+  reload opens on All history, as today.
 
 ### Keyboard
 

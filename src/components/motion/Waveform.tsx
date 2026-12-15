@@ -573,6 +573,7 @@ export function Waveform(props: WaveProps) {
               aria-label={bar.label}
               aria-pressed={bar.key === selected}
               data-live={bar.live ? '' : undefined}
+              data-outside={marked && (i < low || i > high) ? '' : undefined}
               disabled={bar.disabled}
               tabIndex={i === stop ? 0 : -1}
               style={barStyle(bar, i, max)}

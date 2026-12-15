@@ -946,6 +946,12 @@ it('with a span, a drag marks the bars and its release hands them over', async (
   expect(vars([block()], '--span-size')).toEqual(['3']);
   expect(tagText()).toBe('a to c');
   expect(wave()).toHaveAttribute('data-spanning');
+  // The bars outside the span step back.
+  expect(
+    bars()
+      .filter((bar) => bar.hasAttribute('data-outside'))
+      .map((bar) => bar.getAttribute('aria-label')),
+  ).toEqual(['D']);
   expect(picked).not.toHaveBeenCalled();
 
   await user.pointer([{ coords: { clientX: 390 } }, { keys: '[/MouseLeft]' }]);

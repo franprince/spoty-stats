@@ -119,8 +119,15 @@ it('refreshes a server snapshot if the very first revision check has moved', asy
 });
 
 it('renders the public copy as the deck without the owner’s shell or any name button', () => {
-  const { session: _session, revision: _revision, ...rest } = initial;
-  const { revision: _stamp, ...timeline } = initial.timeline;
+  const without = <T extends object, K extends keyof T>(
+    from: T,
+    ...keys: K[]
+  ) =>
+    Object.fromEntries(
+      Object.entries(from).filter(([key]) => !keys.includes(key as K)),
+    ) as Omit<T, K>;
+  const rest = without(initial, 'session', 'revision');
+  const timeline = without(initial.timeline, 'revision');
   const html = renderPublicHome({
     ...rest,
     built_at: '2026-12-15T06:30:00.000Z',

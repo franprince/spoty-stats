@@ -1,6 +1,6 @@
 # Public Home: a read-only page to share, served as a daily copy
 
-Status: Approved (2026-12-15 by the owner: "Approve spec")
+Status: Implemented (approved 2026-12-15 by the owner: "Approve spec"); built on feat/public-home, not merged and not deployed; see verification.md
 
 On December 15, 2026 the owner asked for "a public view that is read only so I
 can share my stats", with "no possibility to change anything or to add load to

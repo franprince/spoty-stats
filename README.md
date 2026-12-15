@@ -52,6 +52,10 @@ On an authenticated Home visit, Bun includes the deck, timeline and initial quer
 
 Home uses the archive's saved timezone first, then `ANALYTICS_WARM_TIMEZONE`, with `America/Argentina/Buenos_Aires` as the fallback. If you use a different browser timezone, save it under **Period and filters → More filters** so the initial render matches. Without a saved choice, a different browser timezone takes effect after hydration. Setting the environment variable also enables the [additional startup calculations](deploy/REDIS.md#warm-the-cache-after-deployment).
 
+### Public page
+
+Switch on **Public page** in Your data to get a link such as `https://your-host/share/<22 characters>` that shows a read-only copy of Home (All history, music, your timezone) to anyone, without signing in. It is off by default. The server rebuilds the copy once a day after midnight in your timezone and when you switch it on or replace the link, and serves the stored page to visitors without opening the database or calculating anything; no `/api/` route becomes public. The setting, link and copy are stored in a `public-page/` folder beside the database file (they are not in the archive, its exports or backups). The copy needs the production build; with plain `vite` the panel says it is unavailable. Replace link stops the old address at once. To let Cloudflare answer repeat visits, add the one Cache Rule in [deploy/CDN.md](deploy/CDN.md); a CDN may show the old page for up to an hour after you switch off or replace the link.
+
 ## Import your history
 
 Use **Your data → Import JSON files**, selecting the streaming-history files from your Spotify export. Multiple files and version 2 through 9 archive backups are supported. The browser uploads each file directly; a separate server process parses and imports it while the app and health endpoint stay responsive. Progress and results remain available after refreshing the page. Files are processed sequentially; a failure stops the remaining files and displays an error. Earlier successful file imports remain committed and can be safely retried.

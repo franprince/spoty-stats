@@ -4,10 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import {
-  createPublicClient,
-  PublicHome,
-} from '../../src/components/public/PublicHome';
+import { PublicHome } from '../../src/components/public/PublicHome';
+import { createPublicClient } from '../../src/components/public/public-client';
 import { renderPublicHome } from '../../src/entry-server';
 import type { HomeMonth } from '../../src/shared/home-timeline';
 import type { PublicHomeBootstrap } from '../../src/shared/public-page';
@@ -44,7 +42,9 @@ const month = (m: string, key: string, name: string): HomeMonth => ({
   ],
   albums: [],
 });
-const { revision: _revision, ...base } = oneMonthTimeline;
+const base = Object.fromEntries(
+  Object.entries(oneMonthTimeline).filter(([key]) => key !== 'revision'),
+) as Omit<typeof oneMonthTimeline, 'revision'>;
 const initial: PublicHomeBootstrap = {
   timezone,
   built_at: '2026-12-15T06:30:00.000Z',

@@ -9,4 +9,4 @@ Steps and tests for each task are in `implementation_plan.md`.
 - [x] 5. Public browser entry and read-only mode of Home. Needs 1 (types); can run beside 2 to 4.
 - [x] 6. "Public page" panel in Your data. Needs 4.
 - [x] 7. CDN rule, documentation, `bun run ci`, local and visual verification. Needs 1 to 6.
-- [ ] 8. After deployment: confirm `cf-cache-status: HIT` and record it in `verification.md`.
+- [x] 8. After deployment: confirm `cf-cache-status: HIT` and record it in `verification.md`.

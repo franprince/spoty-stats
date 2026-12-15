@@ -1,6 +1,6 @@
 # Public Home: verification
 
-Branch `feat/public-home`, not merged and not deployed. Recorded 2026-12-15.
+Built on `feat/public-home`; merged and deployed on 2026-12-15. Recorded 2026-12-15.
 
 Server tests: `bun test tests/server/<file>`. UI tests: `bunx vitest run tests/ui/<file>`.
 
@@ -22,7 +22,7 @@ Server tests: `bun test tests/server/<file>`. UI tests: `bunx vitest run tests/u
 | 14  | Public page matches the owner's Home on desktop and phone                                | checked by eye, not with the pixel tool (see "Local browser verification")                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 15  | Every file the page requests is `immutable`                                              | `tests/server/public-page-assets.test.ts`: "every file the built public page requests is immutable" (reads the built `dist/share.html`; `share.html` now inlines its icon as a data URI and drops the un-hashed apple-touch-icon). The test is skipped when `dist/share.html` does not exist, and `bun run test` runs before the build, so it only runs when a build is present; it was run here after a rebuild, and `bun run ci` now runs it again right after `bun run build` |
 | 16  | Export contains neither token nor state                                                  | `public-page.test.ts`: "an archive export contains neither the token nor the setting"                                                                                                                                                                                                                                                                                                                                                                                            |
-| 17  | Live second request shows `cf-cache-status: HIT`                                         | pending: needs the owner to deploy and add the Cache Rule in `deploy/CDN.md`; then `curl -sI` the link twice and record the second `cf-cache-status` here                                                                                                                                                                                                                                                                                                                        |
+| 17  | Live second request shows `cf-cache-status: HIT`                                         | observed with `curl -sI` on 2026-12-15 after the deploy: first request `MISS`, second and third `HIT` with `age` rising, the same link with `?x=1` also `HIT`, no `set-cookie`, Brotli kept, and the cache, robots and referrer headers as specified. No `ETag` header reached the client through Cloudflare.                                                                                                                                                                    |
 | 18  | `bun run ci` passes                                                                      | passed at 7f65de5; see "CI" below                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Owner panel: `tests/ui/public-page-panel.test.tsx` (switch, "being built" state refetched until the build lands, link, copy, replace, unavailable, empty, error states); owner routes: `public-page-http.test.ts` (503 unavailable, 400 bad body, 403 cross-site, 409 import running).
@@ -38,7 +38,7 @@ Local check by the controller on 2026-12-15: production build, one Bun process o
 - Compared with the owner's Home by eye at desktop and phone widths; the `tests/visual` pixel comparison was not run (about 40 minutes), so criterion 14 is "checked by eye".
 - Found there and fixed afterwards: switching the page on did not build the copy in the same request, because `PUT /api/public-page` was counted as an archive mutation and the build was postponed about a minute. Fixed in `src/server/http.ts`; test `tests/server/public-page-http.test.ts`: "switching on through the route builds the copy in the same request".
 
-Criterion 17 (live `cf-cache-status: HIT`) stays pending until the owner deploys and adds the Cache Rule.
+Criterion 17 was checked on the live site on 2026-12-15 (see the table). An unknown link there answers 404 with `no-store` and `cf-cache-status: BYPASS`, and `/api/public-page` and `/api/home-timeline` answer 401 without a session.
 
 ## Second local check, at the final code commit
 
@@ -51,7 +51,7 @@ By the controller on 2026-12-15 at 7f65de5 (the code under bb496f2), same setup 
 
 ## Cloudflare rule
 
-Created on 2026-12-15 through the Cloudflare API; settings and what was observed are in `deploy/CDN.md` ("Configured on 2026-12-15"). Criterion 17 stays pending: `HIT` on the real link can only be seen after the deploy.
+Created on 2026-12-15 through the Cloudflare API; settings and what was observed are in `deploy/CDN.md` ("Configured on 2026-12-15").
 
 ## Deviations from the spec
 

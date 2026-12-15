@@ -9,12 +9,14 @@ import {
   keyTarget,
   nearestEnabled,
   spacedTicks,
+  spanStep,
 } from '../../src/components/motion/wave-geometry';
 import {
   Waveform,
   type WaveBand,
   type WaveBar,
   type WaveGoal,
+  type WaveSpan,
   type WaveTag,
 } from '../../src/components/motion/Waveform';
 import { stubObserver } from './fixtures/observer';
@@ -33,6 +35,7 @@ function Wave({
   look,
   goal,
   tag,
+  span,
   onSelect: spy = vi.fn(),
 }: {
   initial?: string | null;
@@ -41,6 +44,7 @@ function Wave({
   look?: 'bars' | 'mirrored';
   goal?: WaveGoal;
   tag?: WaveTag;
+  span?: WaveSpan;
   onSelect?: Mock;
 }) {
   const [selected, setSelected] = useState<string | null>(initial);
@@ -51,6 +55,7 @@ function Wave({
       look={look}
       goal={goal}
       tag={tag}
+      span={span}
       selected={selected}
       label="Months"
       describedBy="key"
@@ -896,4 +901,141 @@ it('a read-only wave is one described picture: no buttons, no tab stop, same mar
   // Nothing on it takes focus.
   await user.tab();
   expect(document.body).toHaveFocus();
+});
+
+const spanOf = (onSelect: Mock): WaveSpan => ({
+  onSelect,
+  describe: (from, to) => ({
+    tag: { title: `${from} to ${to}` },
+    spoken: `Span ${from} to ${to}.`,
+  }),
+});
+const box = () =>
+  vi.spyOn(group(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 400,
+  } as DOMRect);
+const block = () => document.querySelector('.kit-wave-span') as HTMLElement;
+const tagText = () => document.querySelector('.kit-wave-tag')?.textContent;
+
+it('span steps move one bar at a time, gaps included', () => {
+  expect(spanStep(4, 0, 'ArrowRight')).toBe(1);
+  expect(spanStep(4, 3, 'ArrowRight')).toBe(3);
+  expect(spanStep(4, 0, 'ArrowLeft')).toBe(0);
+  expect(spanStep(4, 2, 'Home')).toBe(0);
+  expect(spanStep(4, 2, 'End')).toBe(3);
+  expect(spanStep(4, 2, 'Enter')).toBeNull();
+  expect(spanStep(0, 0, 'End')).toBeNull();
+});
+
+it('with a span, a drag marks the bars and its release hands them over', async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const picked = vi.fn();
+  render(
+    <Wave onSelect={select} span={spanOf(picked)} tag={{ title: 'Rest' }} />,
+  );
+  box();
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 10 } },
+    { coords: { clientX: 250 } },
+  ]);
+  // Marked from A to C, named by the span, and nothing chosen yet.
+  expect(vars([block()], '--span-start')).toEqual(['0']);
+  expect(vars([block()], '--span-size')).toEqual(['3']);
+  expect(tagText()).toBe('a to c');
+  expect(wave()).toHaveAttribute('data-spanning');
+  expect(picked).not.toHaveBeenCalled();
+
+  await user.pointer([{ coords: { clientX: 390 } }, { keys: '[/MouseLeft]' }]);
+  expect(picked.mock.calls).toEqual([['a', 'd']]);
+  expect(select).not.toHaveBeenCalled();
+  expect(block()).toBeNull();
+  expect(tagText()).toBe('Rest');
+  expect(wave()).not.toHaveAttribute('data-spanning');
+});
+
+it('a span reads the same dragged leftward, and applies outside the bars', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<Wave span={spanOf(picked)} />);
+  box();
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 390 } },
+    { coords: { clientX: 110 } },
+  ]);
+  expect(tagText()).toBe('b to d');
+  // The pointer leaves the bars and is released over the page.
+  await user.pointer([
+    { target: document.body, coords: { clientX: -40 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(picked.mock.calls).toEqual([['a', 'd']]);
+});
+
+it('Escape drops a dragged span, and a slip or a return picks none', async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const picked = vi.fn();
+  render(<Wave onSelect={select} span={spanOf(picked)} />);
+  box();
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 10 } },
+    { coords: { clientX: 390 } },
+  ]);
+  await user.keyboard('{Escape}');
+  expect(block()).toBeNull();
+  await user.pointer({ keys: '[/MouseLeft]' });
+  expect(picked).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+
+  // Out and back onto the pressed bar: no span, and no click on the bar.
+  const a = screen.getByRole('button', { name: 'A' });
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: a, coords: { clientX: 10 } },
+    { coords: { clientX: 390 } },
+    { target: a, coords: { clientX: 10 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(picked).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+
+  // A plain click still opens its bar.
+  await user.click(screen.getByRole('button', { name: 'C' }));
+  expect(select.mock.calls).toEqual([['c', 'pointer']]);
+});
+
+it('Shift with the arrows marks a span, Enter hands it over', async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const picked = vi.fn();
+  render(<Wave onSelect={select} span={spanOf(picked)} />);
+  const a = screen.getByRole('button', { name: 'A' });
+  a.focus();
+
+  await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+  expect(vars([block()], '--span-size')).toEqual(['3']);
+  expect(screen.getByRole('status')).toHaveTextContent('Span a to c.');
+  expect(a).toHaveFocus();
+  expect(select).not.toHaveBeenCalled();
+
+  await user.keyboard('{Enter}');
+  expect(picked.mock.calls).toEqual([['a', 'c']]);
+  // Enter did not also open the focused bar.
+  expect(select).not.toHaveBeenCalled();
+  expect(block()).toBeNull();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+  // Escape drops a span; so does a plain arrow, which browses as before.
+  await user.keyboard('{Shift>}{End}{/Shift}');
+  expect(vars([block()], '--span-size')).toEqual(['4']);
+  await user.keyboard('{Escape}');
+  expect(block()).toBeNull();
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}{ArrowRight}');
+  expect(block()).toBeNull();
+  expect(select.mock.calls).toEqual([['c', 'keys']]);
+  expect(picked).toHaveBeenCalledTimes(1);
 });

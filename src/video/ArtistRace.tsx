@@ -181,7 +181,7 @@ export function ArtistRace({
       <text
         x="62"
         y="264"
-        fontSize={Math.min(148, (night ? 905 : 965) / month.length)}
+        fontSize={148}
         fill={paper || night ? ink : accent}
         style={
           night
@@ -193,7 +193,7 @@ export function ArtistRace({
             : {}
         }
       >
-        {night ? month.toUpperCase() : month}
+        {year}
       </text>
       {Array.from({ length: 12 }, (_, j) => (
         <rect
@@ -208,7 +208,10 @@ export function ArtistRace({
       ))}
       <g fontSize="34" fill={muted}>
         <text x="69" y="395">
-          {year} · Top {options.top}
+          <tspan fontSize="46" fill={ink}>
+            {month}
+          </tspan>{' '}
+          · Top {options.top}
         </text>
         <text x="972" y="395" textAnchor="end">
           {windowLabel} · {unit}

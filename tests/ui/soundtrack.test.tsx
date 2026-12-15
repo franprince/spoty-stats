@@ -34,6 +34,10 @@ const bounds = {
   first: '2015-09-06T12:00:00Z',
   last: '2026-09-12T12:00:00Z',
   genres: ['indie rock', 'jazz', 'rock', 'rock argentino', 'tango'],
+  artists: [
+    { key: 'vera molina', name: 'Vera Molina' },
+    { key: 'group:1', name: 'Los Verdes' },
+  ],
 };
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status });
@@ -155,6 +159,15 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
     screen.getByText('No matching genre in your archive.'),
   ).toBeInTheDocument();
   await user.clear(genres);
+  // Artists are found by name and sent by key.
+  await user.type(
+    screen.getByRole('combobox', { name: 'Exclude artists' }),
+    'ver',
+  );
+  await user.click(screen.getByRole('button', { name: 'Los Verdes' }));
+  expect(
+    screen.getByRole('button', { name: 'Stop excluding Los Verdes' }),
+  ).toBeInTheDocument();
   await user.click(
     screen.getByRole('button', { name: 'Update video preview' }),
   );
@@ -165,6 +178,7 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
     language: 'es',
     title: 'Mi banda sonora',
     exclude_genres: ['rock argentino', 'tango'],
+    exclude_artists: ['group:1'],
   });
   expect(exportButton).toBeEnabled();
   await user.click(
@@ -226,6 +240,35 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
       body: JSON.stringify({ preview_id: 'preview' }),
     }),
   );
+});
+it('keeps Export available when new listens arrived just before the preview was built', async () => {
+  const user = userEvent.setup();
+  const later = { ...bounds, revision: 3, to: '2026-09-13' };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs') return json({ jobs: [] });
+      const sent = JSON.parse(init!.body as string);
+      return json({
+        id: 'preview',
+        expires_at: '2099-01-01',
+        data: {
+          options: { ...sent, to: later.to },
+          bounds: later,
+          revision: 3,
+        },
+      });
+    }),
+  );
+  await mount();
+  await user.click(
+    await screen.findByRole('button', { name: 'Update video preview' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Export MP4' }),
+  ).toBeEnabled();
+  expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-13');
 });
 it('refreshes full-history dates when the archive changes and surfaces empty archives and preview errors', async () => {
   const user = userEvent.setup();

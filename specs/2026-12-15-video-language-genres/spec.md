@@ -54,3 +54,12 @@ declined: the owner approved the design and asked to build it.
 ## Delivered and verified
 
 All goals implemented on `feat/video-language-genres`; not merged, not deployed. Server (394), UI (1001) and script tests, lint, format, type checks and the full build pass. Checked in a real browser on an invented archive: the new tab at desktop and phone width, suggestions while typing, an excluded genre, and Spanish captions in Mixtape, Phase Shift and Night Drive with no type made smaller. Copy choices made to fit the layout: "escuchas" for events, "NUEVO" for the NEW #1 badge and "Mi banda sonora" as the default Spanish title. The Spanish wording waits for the owner's read. An MP4 export was not rendered; it reads the same frozen data as the preview. The genre list is kept per archive and catalog revision because the studio polls it.
+
+## Follow-up (2026-12-15, `feat/video-artist-exclusions`)
+
+After the first pull request merged, the owner asked for three more things and reported two problems.
+
+- "Year should be bigger and month smaller": the year is the race headline; the month moves to the info line beside "Top N".
+- "Maybe add an artist exclusion list": **Exclude artists** offers the 500 most played artists by name and stores their keys in the frozen options (`exclude_artists`, at most 50).
+- "I tried to exclude an artist [by genre] and it didn't work": in the owner's archive only about 130 of 3,900 artists have a saved genre, so most artists cannot be reached by genre. The artist list answers that. In addition, an artist with more than half of their counted listens in an excluded genre now leaves the race whole.
+- "Export button is disabled" with the "Update the preview" note: the studio compared the preview with a period read up to a minute earlier, so a listen that arrived in between kept the export off until the next poll. The studio now adopts the period the preview was built from. This is the likely cause; it was reproduced in a test, not on the owner's server.

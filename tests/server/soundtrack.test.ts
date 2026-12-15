@@ -16,7 +16,7 @@ import { mergeCatalog } from '../../src/server/catalog';
 import {
   buildSoundtrack,
   soundtrackBounds,
-  soundtrackGenres,
+  soundtrackChoices,
   soundtrackOptions,
 } from '../../src/server/soundtrack';
 import { createVideos } from '../../src/server/videos';
@@ -46,6 +46,7 @@ const options: SoundtrackOptions = {
   title: 'My soundtrack',
   language: 'en',
   exclude_genres: [],
+  exclude_artists: [],
 };
 const event = (day: string, artist = 'Alpha', ms: number | null = 3600000) => ({
   ts: day.includes('T') ? day : day + 'T12:00:00Z',
@@ -157,7 +158,15 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
     { name: 'Beta', genres: ['Rock', ' indie '] },
     'spotify-api',
   );
-  expect(soundtrackGenres(db)).toEqual(['indie', 'rock']);
+  expect(soundtrackChoices(db)).toEqual({
+    genres: ['indie', 'rock'],
+    // Most played first.
+    artists: [
+      { key: 'beta', name: 'Beta' },
+      { key: 'alpha', name: 'Alpha' },
+      { key: 'アルファ', name: 'アルファ' },
+    ],
+  });
   const all = buildSoundtrack(db, options);
   const data = buildSoundtrack(db, {
     ...options,
@@ -172,16 +181,28 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
   expect(
     data.steps.flatMap((step) => step.artists.map((artist) => artist.name)),
   ).not.toContain('Beta');
-  // Older clients send neither option.
-  const { language, exclude_genres, ...legacy } = options;
+  // An excluded artist leaves whatever their genre is.
+  const noAlpha = buildSoundtrack(db, {
+    ...options,
+    exclude_artists: ['alpha', 'alpha'],
+  });
+  expect(noAlpha.options.exclude_artists).toEqual(['alpha']);
+  expect(noAlpha.events).toBe(all.events - 1);
+  expect(
+    noAlpha.steps.flatMap((step) => step.artists.map((artist) => artist.key)),
+  ).not.toContain('alpha');
+  // Older clients send none of these options.
+  const { language, exclude_genres, exclude_artists, ...legacy } = options;
   expect(buildSoundtrack(db, legacy).options).toMatchObject({
     language,
     exclude_genres,
+    exclude_artists,
   });
   for (const patch of [
     { language: 'fr' },
     { exclude_genres: 'rock' },
     { exclude_genres: [''] },
+    { exclude_artists: [7] },
     { exclude_genres: Array.from({ length: 51 }, (_, i) => 'g' + i) },
   ])
     expect(() => buildSoundtrack(db, { ...options, ...patch })).toThrow();

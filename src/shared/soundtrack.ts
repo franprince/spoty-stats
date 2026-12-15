@@ -26,6 +26,8 @@ export interface SoundtrackOptions {
   language: SoundtrackLanguage;
   /** Lowercase genre names, sorted. A listen with any of them is left out. */
   exclude_genres: string[];
+  /** Artist keys, sorted. Their listens are left out. */
+  exclude_artists: string[];
 }
 export interface SoundtrackBounds {
   revision: number;
@@ -38,6 +40,8 @@ export interface SoundtrackBounds {
 /** What the studio needs before a preview: the period and the genres to offer. */
 export interface SoundtrackSetup extends SoundtrackBounds {
   genres: string[];
+  /** The most played artists, for the exclusion list. */
+  artists: { key: string; name: string }[];
 }
 export interface SoundtrackArtist {
   key: string;

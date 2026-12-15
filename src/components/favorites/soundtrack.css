@@ -29,30 +29,29 @@
     width: 100%;
     min-width: 0;
   }
-  .soundtrack-genres {
-    grid-column: 1 / -1;
+  .soundtrack-exclusions {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
     font-size: var(--fs-meta);
   }
-  .soundtrack-genres > label {
+  .soundtrack-exclusions > label {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
   }
-  .soundtrack-genres ul {
+  .soundtrack-exclusions ul {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  .soundtrack-genres [role='listbox'] {
+  .soundtrack-exclusions [role='listbox'] {
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
     background: var(--bg);
     overflow: hidden;
   }
-  .soundtrack-genres [role='option'] > button {
+  .soundtrack-exclusions [role='option'] > button {
     display: block;
     width: 100%;
     padding: var(--space-8) var(--space-12);
@@ -64,11 +63,11 @@
     text-align: left;
     cursor: pointer;
   }
-  .soundtrack-genres [role='option'] > button:hover,
-  .soundtrack-genres [role='option'] > button:focus-visible {
+  .soundtrack-exclusions [role='option'] > button:hover,
+  .soundtrack-exclusions [role='option'] > button:focus-visible {
     background: var(--hover);
   }
-  .soundtrack-genres p {
+  .soundtrack-exclusions p {
     margin: 0;
   }
   .soundtrack-full {

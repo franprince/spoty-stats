@@ -37,4 +37,4 @@ pending (after the owner deploys and adds the Cache Rule): two `curl -sI` reques
 
 ## CI
 
-See the final result in `.superpowers/sdd/implementation_plan/task-7-report.md`.
+`bun run ci` in the worktree exited 0: `bun test` 439 pass, 0 fail (45 files); vitest 1027 pass (79 files); deployment unit tests 10 and 35 pass; `bun run build`; production-image persistence test PASS; Redis integration 7 pass. `bun run lint` is not meaningful inside `.worktrees/`, so lint and `format:check` were run on a clean detached checkout of the branch with its working changes copied in: both clean. `tests/deployment/persistence.py` now copies `share.html` into its build context (the production build reads it).

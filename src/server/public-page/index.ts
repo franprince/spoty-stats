@@ -52,6 +52,8 @@ export async function createPublicPage(
         now: now(),
       });
       if (result.empty) {
+        await store.clearCopy();
+        copy = null;
         empty = true;
         emptyMark = stamp();
         return;
@@ -60,7 +62,11 @@ export async function createPublicPage(
       copy = result.copy;
       empty = false;
       emptyMark = null;
-    } catch {
+    } catch (error) {
+      console.warn(
+        'Public page build failed:',
+        error instanceof Error ? error.message : String(error),
+      );
       pausedUntil = now() + RETRY_AFTER_FAILURE_MS;
     }
   }
@@ -77,9 +83,15 @@ export async function createPublicPage(
     return inflight;
   }
 
-  async function save(next: Setting) {
-    await store.writeSetting(next);
-    setting = next;
+  let changes: Promise<unknown> = Promise.resolve();
+  function change(update: (current: Setting) => Setting) {
+    const result = changes.then(async () => {
+      const next = update(setting);
+      await store.writeSetting(next);
+      setting = next;
+    });
+    changes = result.catch(() => {});
+    return result;
   }
 
   const newToken = () => randomBytes(16).toString('base64url');
@@ -110,16 +122,16 @@ export async function createPublicPage(
     state,
     async setEnabled(enabled: boolean): Promise<PublicPageState> {
       if (!rendering) throw new Error('The public page is unavailable.');
-      await save({
+      await change((current) => ({
         enabled,
-        token: enabled ? (setting.token ?? newToken()) : setting.token,
-      });
+        token: enabled ? (current.token ?? newToken()) : current.token,
+      }));
       if (enabled) await attempt(true);
       return state();
     },
     async replaceLink(): Promise<PublicPageState> {
       if (!rendering) throw new Error('The public page is unavailable.');
-      await save({ enabled: setting.enabled, token: newToken() });
+      await change((current) => ({ ...current, token: newToken() }));
       return state();
     },
     refresh,

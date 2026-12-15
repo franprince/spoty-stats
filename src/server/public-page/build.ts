@@ -35,8 +35,16 @@ export async function buildCopy(
     endpoint,
   );
   if (!answer?.ok) throw new Error('The Home timeline is unavailable.');
-  const timeline = (await answer.json()) as HomeTimeline;
-  delete (timeline as Partial<HomeTimeline>).revision;
+  const full = (await answer.json()) as HomeTimeline;
+  const timeline: PublicHomeBootstrap['timeline'] = {
+    period: full.period,
+    from: full.from,
+    to: full.to,
+    truncated: full.truncated,
+    months: full.months,
+    summary: full.summary,
+    media: full.media,
+  };
   if (timeline.summary.events === 0) return { empty: true };
 
   const onHome = new Set<string>();

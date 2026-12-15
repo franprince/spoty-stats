@@ -8,6 +8,7 @@ import { createAnalyticsService } from '../../src/server/analytics-cache/service
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { createPublicPage } from '../../src/server/public-page';
 import { createPublicStore } from '../../src/server/public-page/store';
+import { addExclusion } from '../../src/server/exclusions';
 import { saveChapter } from '../../src/server/chapters';
 import { createExports } from '../../src/server/exporter';
 import type { PublicHomeBootstrap } from '../../src/shared/public-page';
@@ -58,6 +59,7 @@ async function fixture(
     now: DAY1,
     calculations: 0,
     fail: false,
+    gate: null as Promise<void> | null,
     busy: options.busy ?? false,
     execute: null as null | ((...args: never[]) => never),
   };
@@ -66,6 +68,7 @@ async function fixture(
     execute: async (request, now) => {
       if (state.execute) return state.execute();
       state.calculations++;
+      await state.gate;
       if (state.fail) throw new Error('calculation failed');
       return calculate(request, now);
     },
@@ -339,4 +342,96 @@ test('an archive export contains neither the token nor the setting', async () =>
   expect(text).not.toContain(token);
   expect(text).not.toContain('public-page');
   expect(text).not.toContain('setting.json');
+});
+
+test('overlapping switch-off and replace-link leave the page off', async () => {
+  const f = await fixture();
+  const on = await f.page.setEnabled(true);
+  await Promise.all([f.page.setEnabled(false), f.page.replaceLink()]);
+  const state = f.page.state();
+  expect(state.enabled).toBe(false);
+  expect(f.visit(on.path!)?.status).toBe(404);
+  const token = (await f.create()).state();
+  expect(token.enabled).toBe(false);
+  const stored = await createPublicStore(f.publicDirectory).readSetting();
+  expect(stored.enabled).toBe(false);
+  expect(stored.token).not.toBe(on.path!.slice('/share/'.length));
+  expect(f.visit('/share/' + stored.token)?.status).toBe(404);
+});
+
+test('two overlapping first switch-ons mint one token', async () => {
+  const f = await fixture();
+  const [a, b] = await Promise.all([
+    f.page.setEnabled(true),
+    f.page.setEnabled(true),
+  ]);
+  expect(a.path).toBe(b.path);
+  expect(f.visit(a.path!)?.status).toBe(200);
+  expect(f.state.calculations).toBe(1);
+});
+
+test('an archive that becomes empty stops serving the old copy', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  const answer = await f.analytics.handle(
+    new Request('http://x.test/api/home-timeline?timezone=UTC'),
+    new URL('http://x.test/api/home-timeline?timezone=UTC'),
+  );
+  const leader = (await answer.json()).summary.leaders[0].key as string;
+  addExclusion(f.db, { kind: 'artist', key: leader });
+  f.state.now = DAY2;
+  await f.page.refresh();
+  expect(f.page.state().empty).toBe(true);
+  expect(f.page.state().built_at).toBeNull();
+  expect(f.visit(path!)?.status).toBe(404);
+  expect(await createPublicStore(f.publicDirectory).readCopy()).toBeNull();
+});
+
+test('only the known timeline fields are embedded', async () => {
+  const f = await fixture();
+  const { path } = await f.page.setEnabled(true);
+  const data = embedded(await f.visit(path!)!.text());
+  expect(Object.keys(data).sort()).toEqual([
+    'built_at',
+    'frames',
+    'timeline',
+    'timezone',
+  ]);
+  expect(Object.keys(data.timeline).sort()).toEqual([
+    'from',
+    'media',
+    'months',
+    'period',
+    'summary',
+    'to',
+    'truncated',
+  ]);
+});
+
+test('switching off during a build leaves the page off and serves 404', async () => {
+  const f = await fixture();
+  const gate = Promise.withResolvers<void>();
+  f.state.gate = gate.promise;
+  const switching = f.page.setEnabled(true);
+  await Bun.sleep(10);
+  const path = f.page.state().path!;
+  await f.page.setEnabled(false);
+  gate.resolve();
+  await switching;
+  expect(f.page.state().enabled).toBe(false);
+  expect(f.visit(path)?.status).toBe(404);
+});
+
+test('replacing the link during a build serves the new path once built', async () => {
+  const f = await fixture();
+  const gate = Promise.withResolvers<void>();
+  f.state.gate = gate.promise;
+  const switching = f.page.setEnabled(true);
+  await Bun.sleep(10);
+  const old = f.page.state().path!;
+  const replaced = await f.page.replaceLink();
+  gate.resolve();
+  await switching;
+  expect(f.visit(old)?.status).toBe(404);
+  expect(f.visit(replaced.path!)?.status).toBe(200);
 });

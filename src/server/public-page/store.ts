@@ -10,6 +10,13 @@ export interface Copy {
   html: Uint8Array;
   gzip: Uint8Array;
   br: Uint8Array;
+  card: Card | null;
+  oldCard: Card | null;
+}
+
+export interface Card {
+  id: string;
+  image: Uint8Array;
 }
 
 export interface Setting {
@@ -70,23 +77,26 @@ export function createPublicStore(directory: string) {
 
   async function readCopy(): Promise<Copy | null> {
     try {
-      const [meta, html, gzip, br] = await Promise.all([
+      const [meta, html, gzip, br, image, oldImage] = await Promise.all([
         readOptional(file('copy.json')),
         readOptional(file('copy.html')),
         readOptional(file('copy.html.gz')),
         readOptional(file('copy.html.br')),
+        readOptional(file('card.jpg')),
+        readOptional(file('card-old.jpg')),
       ]);
       if (!meta || !html || !gzip || !br) return null;
       const value = JSON.parse(meta.toString('utf8')) as Record<
         string,
         unknown
       >;
-      const { day, build, built_at, etag } = value;
+      const { day, build, built_at, etag, card = null, old_card } = value;
       if (
         typeof day !== 'string' ||
         typeof build !== 'string' ||
         typeof built_at !== 'string' ||
-        typeof etag !== 'string'
+        typeof etag !== 'string' ||
+        (card !== null && (typeof card !== 'string' || !image))
       ) {
         return null;
       }
@@ -100,6 +110,12 @@ export function createPublicStore(directory: string) {
         html: new Uint8Array(html),
         gzip: new Uint8Array(gzip),
         br: new Uint8Array(br),
+        card:
+          card === null ? null : { id: card, image: new Uint8Array(image!) },
+        oldCard:
+          typeof old_card === 'string' && oldImage
+            ? { id: old_card, image: new Uint8Array(oldImage) }
+            : null,
       };
     } catch {
       return null;
@@ -110,6 +126,8 @@ export function createPublicStore(directory: string) {
     await writeAtomic('copy.html', copy.html);
     await writeAtomic('copy.html.gz', copy.gzip);
     await writeAtomic('copy.html.br', copy.br);
+    if (copy.card) await writeAtomic('card.jpg', copy.card.image);
+    if (copy.oldCard) await writeAtomic('card-old.jpg', copy.oldCard.image);
     await writeAtomic(
       'copy.json',
       JSON.stringify({
@@ -117,16 +135,24 @@ export function createPublicStore(directory: string) {
         build: copy.build,
         built_at: copy.built_at,
         etag: copy.etag,
+        card: copy.card?.id ?? null,
+        old_card: copy.oldCard?.id ?? null,
       }),
     );
+    if (!copy.card) await rm(file('card.jpg'), { force: true });
+    if (!copy.oldCard) await rm(file('card-old.jpg'), { force: true });
   }
 
   async function clearCopy() {
     await rm(file('copy.json'), { force: true });
     await Promise.all(
-      ['copy.html', 'copy.html.gz', 'copy.html.br'].map((name) =>
-        rm(file(name), { force: true }),
-      ),
+      [
+        'copy.html',
+        'copy.html.gz',
+        'copy.html.br',
+        'card.jpg',
+        'card-old.jpg',
+      ].map((name) => rm(file(name), { force: true })),
     );
   }
 

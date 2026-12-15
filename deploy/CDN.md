@@ -119,3 +119,17 @@ Cloudflare's default cached list
 2026-12-15; the page says caching goes by file extension). Whether a path
 matters, and how the `immutable` header interacts, was not confirmed from the
 documentation read.
+
+## Card picture
+
+The preview picture is served at `/share/card/<name>.jpg`, under the same
+`/share/` prefix and with the same `Cache-Control` as the page, so the rule
+above covers it and Purge by prefix removes it. Check after a deploy that a
+crawler is not challenged:
+
+```bash
+curl -sI -A Twitterbot https://<your host>/share/<token>
+```
+
+Both the link and the `og:image` address in its HTML must answer 200. A
+Cloudflare bot rule that challenges `Twitterbot` stops the card.

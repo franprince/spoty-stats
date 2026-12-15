@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -31,7 +37,10 @@ const sample: Copy = {
   html: sampleHtml,
   gzip: new Uint8Array([31, 139, 8, 0, 1, 2, 3]),
   br: new Uint8Array([27, 5, 0, 200, 100]),
+  card: null,
+  oldCard: null,
 };
+const card = { id: 'c'.repeat(32), image: new Uint8Array([255, 216, 255, 9]) };
 
 test('missing files read as off with no token and no copy', async () => {
   const store = createPublicStore(join(freshDirectory(), 'public-page'));
@@ -89,4 +98,42 @@ test('writeSetting rejects when the directory is read-only', async () => {
   await expect(
     store.writeSetting({ enabled: true, token: 'abcdefghijklmnopqrstuv' }),
   ).rejects.toThrow();
+});
+
+test('a card round-trips with its name; a copy without one reads as no card', async () => {
+  const directory = join(freshDirectory(), 'public-page');
+  const store = createPublicStore(directory);
+  await store.writeCopy({ ...sample, card });
+  expect((await createPublicStore(directory).readCopy())!.card).toEqual(card);
+  await store.writeCopy(sample);
+  expect((await createPublicStore(directory).readCopy())!.card).toBeNull();
+});
+
+test('a copy that names a card missing on disk reads as no copy', async () => {
+  const directory = join(freshDirectory(), 'public-page');
+  const store = createPublicStore(directory);
+  await store.writeCopy({ ...sample, card });
+  rmSync(join(directory, 'card.jpg'));
+  expect(await store.readCopy()).toBeNull();
+});
+
+test('clearing the copy removes the card', async () => {
+  const directory = join(freshDirectory(), 'public-page');
+  const store = createPublicStore(directory);
+  await store.writeCopy({ ...sample, card });
+  await store.clearCopy();
+  expect(existsSync(join(directory, 'card.jpg'))).toBe(false);
+});
+
+test('the previous card round-trips and is dropped when a copy has none', async () => {
+  const directory = join(freshDirectory(), 'public-page');
+  const store = createPublicStore(directory);
+  const oldCard = { id: 'd'.repeat(32), image: new Uint8Array([255, 216, 7]) };
+  await store.writeCopy({ ...sample, card, oldCard });
+  expect((await createPublicStore(directory).readCopy())!.oldCard).toEqual(
+    oldCard,
+  );
+  await store.writeCopy({ ...sample, card });
+  expect((await createPublicStore(directory).readCopy())!.oldCard).toBeNull();
+  expect(existsSync(join(directory, 'card-old.jpg'))).toBe(false);
 });

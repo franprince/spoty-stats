@@ -6,6 +6,7 @@ import type {
   PublicHomeBootstrap,
   PublicPageState,
 } from '../../shared/public-page';
+import type { ShareCardData } from '../../shared/share-card';
 import { buildCopy } from './build';
 import { servePublicPage } from './serve';
 import { createPublicStore, type Copy, type Setting } from './store';
@@ -18,9 +19,11 @@ export async function createPublicPage(
     directory: string;
     analytics: Pick<ReturnType<typeof createAnalyticsService>, 'handle'>;
     rendering?: {
-      template: (initial: PublicHomeBootstrap) => string;
+      template: (initial: PublicHomeBootstrap, head?: string) => string;
+      card?: (data: ShareCardData) => Promise<Uint8Array>;
       build: string;
     };
+    origin: string;
     timezone: () => string;
     hosts: (url: URL) => boolean;
     busy: () => boolean;
@@ -47,6 +50,9 @@ export async function createPublicPage(
       const result = await buildCopy(db, {
         analytics: options.analytics,
         template: rendering!.template,
+        card: rendering!.card,
+        previous: copy,
+        origin: options.origin,
         build: rendering!.build,
         timezone: options.timezone(),
         now: now(),

@@ -4,6 +4,7 @@ import {
   loadPublicTemplate,
 } from './home-page';
 import { createPublicPage } from './public-page';
+import { renderShareCard } from './public-page/card';
 import { createFetch } from './fetch';
 import { dirname, join } from 'node:path';
 import { readPreferences } from './preferences';
@@ -110,7 +111,10 @@ if (args[0] === '--import-catalog') {
       : await createPublicPage(db, {
           directory: join(dirname(databasePath), 'public-page'),
           analytics: analyticsService,
-          rendering: await loadPublicTemplate(),
+          rendering: await loadPublicTemplate().then(
+            (loaded) => loaded && { ...loaded, card: renderShareCard },
+          ),
+          origin: publicUrl,
           timezone: homeZone,
           hosts: (url) => app.acceptsHost(url),
           busy,

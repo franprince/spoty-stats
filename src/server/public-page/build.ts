@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import type { Database } from 'bun:sqlite';
@@ -6,7 +6,9 @@ import { calendar } from '../analytics';
 import { readPreferences } from '../preferences';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import type { PublicHomeBootstrap } from '../../shared/public-page';
-import type { Copy } from './store';
+import { shareCardData, type ShareCardData } from '../../shared/share-card';
+import { shareHead } from './meta';
+import type { Card, Copy } from './store';
 
 const gzipAsync = promisify(gzip);
 const brotliAsync = promisify(brotliCompress);
@@ -15,7 +17,10 @@ export interface BuildOptions {
   analytics: {
     handle(req: Request, url: URL): Promise<Response | null>;
   };
-  template: (initial: PublicHomeBootstrap) => string;
+  template: (initial: PublicHomeBootstrap, head?: string) => string;
+  card?: (data: ShareCardData) => Promise<Uint8Array>;
+  previous?: Pick<Copy, 'card' | 'oldCard'> | null;
+  origin: string;
   build: string;
   timezone: string;
   now: number;
@@ -68,7 +73,27 @@ export async function buildCopy(
       frames,
     },
   };
-  const html = Buffer.from(options.template(initial), 'utf8');
+  const cardData = shareCardData(timeline, frames);
+  // A CDN can hand out yesterday's page for an hour, so its picture stays up.
+  let card: Card | null = options.previous?.card ?? null;
+  let oldCard: Card | null = options.previous?.oldCard ?? null;
+  if (options.card) {
+    try {
+      const image = await options.card(cardData);
+      oldCard = card ?? oldCard;
+      card = { id: randomBytes(16).toString('hex'), image };
+    } catch (error) {
+      console.warn(
+        'Share card rendering failed:',
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+  const head = shareHead(
+    cardData,
+    card && `${options.origin}/share/card/${card.id}.jpg`,
+  );
+  const html = Buffer.from(options.template(initial, head), 'utf8');
   const [gz, br] = await Promise.all([
     gzipAsync(html, { level: 9 }),
     brotliAsync(html, {
@@ -86,6 +111,8 @@ export async function buildCopy(
       html: new Uint8Array(html),
       gzip: new Uint8Array(gz),
       br: new Uint8Array(br),
+      card,
+      oldCard,
     },
   };
 }

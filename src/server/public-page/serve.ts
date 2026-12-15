@@ -11,6 +11,7 @@ export interface Served {
 
 const PREFIX = '/share/';
 const TOKEN_LENGTH = 22;
+const CARD = /^\/share\/card\/([a-f0-9]{32})\.jpg$/;
 const CACHE_CONTROL = 'public, max-age=300, s-maxage=3600';
 
 function notFound(): Response {
@@ -49,13 +50,40 @@ export function servePublicPage(
     if (!served.hosts(url)) return notFound();
     if (!setting.enabled || !copy || copy.build !== served.build)
       return notFound();
-    if (!tokenMatches(url.pathname.slice(PREFIX.length), setting.token))
+    const name = CARD.exec(url.pathname)?.[1];
+    const card = name
+      ? [copy.card, copy.oldCard].find((kept) => kept?.id === name)
+      : undefined;
+    if (
+      name
+        ? !card
+        : !tokenMatches(url.pathname.slice(PREFIX.length), setting.token)
+    )
       return notFound();
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return new Response(null, {
         status: 405,
         headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    if (card) {
+      const etag = `"${card.id}"`;
+      const headers = new Headers({
+        'Cache-Control': CACHE_CONTROL,
+        'X-Robots-Tag': 'noindex, nofollow',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Type': 'image/jpeg',
+        ETag: etag,
+      });
+      if (etagMatches(req.headers.get('If-None-Match'), etag))
+        return new Response(null, { status: 304, headers });
+      const { image } = card;
+      headers.set('Content-Length', String(image.byteLength));
+      return new Response(req.method === 'HEAD' ? null : (image as BodyInit), {
+        status: 200,
+        headers,
       });
     }
 

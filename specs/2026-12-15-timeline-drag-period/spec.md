@@ -1,6 +1,6 @@
 # Timeline drag: select a span of months as the period
 
-Status: Draft (waiting for the owner's approval)
+Status: Approved (2026-12-15 by the owner: "Approve, plan it")
 
 On December 15, 2026 the owner asked: "can we implement that dragging when
 clicking in the listening timeline let's you select a period of time?"
@@ -223,4 +223,4 @@ Builder's calls, for the owner to correct:
 
 ## Spec refinement
 
-pending
+declined

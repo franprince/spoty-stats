@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { HomeSummary } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import type { CatalogKind } from '../../shared/types';
+import { useReadOnly } from '../../read-only';
 import { isAllHistory, selectionPhrase } from '../filters/selection-label';
 import { albumCertification, pillText } from '../motion/certification';
 import { Equalizer } from '../motion/Equalizer';
@@ -11,7 +12,6 @@ import { Vinyl } from '../motion/Vinyl';
 import { detailOf, type Detail, type Entity } from './entity-detail';
 import { EntityDialog } from './EntityDialog';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
-import { useReadOnly } from '../../read-only';
 import { Frame } from './Frame';
 import { number, listens, shareText } from './format';
 

@@ -179,6 +179,7 @@ it('no private control is present', async () => {
   expect(screen.queryByRole('button', { name: 'Play as story' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Save card' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation')).toBeNull();
+  expect(document.querySelectorAll('a[href^="/"]')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /period|range/i })).toBeNull();
   expect(
     screen.queryByRole('button', { name: /sign in|sign out/i }),
@@ -244,4 +245,20 @@ it('server and client markup agree', () => {
   expect(error).not.toHaveBeenCalled();
   error.mockRestore();
   client.clear();
+});
+
+it('never opens the device frame store', async () => {
+  const open = vi.fn();
+  vi.stubGlobal('indexedDB', { open });
+  try {
+    mount();
+    await findWall();
+    expect(open).not.toHaveBeenCalled();
+    expect(deck().querySelector('.artist-art')).toHaveAttribute(
+      'data-finish',
+      'Bare',
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

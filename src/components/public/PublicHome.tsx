@@ -15,6 +15,7 @@ export function createPublicClient(initial: PublicHomeBootstrap) {
     defaultOptions: {
       queries: {
         staleTime: Infinity,
+        gcTime: Infinity,
         retry: false,
         queryFn: () => {
           throw new Error('The public page makes no requests.');

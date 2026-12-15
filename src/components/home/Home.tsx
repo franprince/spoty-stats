@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import { api } from '../../api';
+import { useReadOnly } from '../../read-only';
 import {
   isAllHistory,
   selectionLabel,
@@ -26,7 +27,6 @@ import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
-import { useReadOnly } from '../../read-only';
 import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
 import { leadRun } from './lead-run';

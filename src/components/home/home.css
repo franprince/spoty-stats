@@ -201,7 +201,7 @@
   .home-card-art > img {
     transition: opacity var(--motion-quick) ease;
   }
-  .home .home-card-open:hover .home-card-art > img {
+  .home button.home-card-open:hover .home-card-art > img {
     opacity: 0.85;
   }
   .home-card-text {

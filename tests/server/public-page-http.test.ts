@@ -252,6 +252,7 @@ test('switching on through the route builds the copy in the same request', async
     directory,
     analytics,
     rendering: { template: () => '<head></head><p>public</p>', build: 'b1' },
+    origin: 'https://share.test',
     timezone: () => 'UTC',
     hosts: (url) => app.acceptsHost(url),
     busy: () => app.backgroundBusy(),

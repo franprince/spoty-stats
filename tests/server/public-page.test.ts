@@ -12,6 +12,7 @@ import { addExclusion } from '../../src/server/exclusions';
 import { saveChapter } from '../../src/server/chapters';
 import { createExports } from '../../src/server/exporter';
 import type { PublicHomeBootstrap } from '../../src/shared/public-page';
+import type { ShareCardData } from '../../src/shared/share-card';
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -27,8 +28,10 @@ const listen = (ts: string, name = 'Song') => ({
 });
 const DAY1 = Date.parse('2026-01-01T12:00:00Z');
 const DAY2 = Date.parse('2026-01-02T12:00:00Z');
-const template = (initial: PublicHomeBootstrap) =>
-  '<head></head><p>' +
+const template = (initial: PublicHomeBootstrap, head = '') =>
+  '<head>' +
+  head +
+  '</head><p>' +
   initial.timeline.summary.events +
   '</p><script id="public-home" type="application/json">' +
   JSON.stringify(initial).replaceAll('<', '\\u003c') +
@@ -40,6 +43,7 @@ async function fixture(
     busy?: boolean;
     build?: string;
     empty?: boolean;
+    card?: (data: ShareCardData) => Promise<Uint8Array>;
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-test-'));
@@ -79,7 +83,8 @@ async function fixture(
     createPublicPage(db, {
       directory: publicDirectory,
       analytics,
-      rendering: { template, build },
+      rendering: { template, build, card: options.card },
+      origin: 'https://share.test',
       timezone: () => 'UTC',
       hosts: () => true,
       busy: () => state.busy,
@@ -349,6 +354,7 @@ test('without rendering, state is unavailable and setEnabled rejects', async () 
   const page = await createPublicPage(f.db, {
     directory: f.publicDirectory,
     analytics: f.analytics,
+    origin: 'https://share.test',
     timezone: () => 'UTC',
     hosts: () => true,
     busy: () => false,
@@ -461,4 +467,173 @@ test('replacing the link during a build serves the new path once built', async (
   await switching;
   expect(f.visit(old)?.status).toBe(404);
   expect(f.visit(replaced.path!)?.status).toBe(200);
+});
+
+const JPEG = (mark: number) => new Uint8Array([0xff, 0xd8, 0xff, mark]);
+const metas = (html: string, key: string) =>
+  [...html.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]*)"/g)]
+    .filter((match) => match[1] === key)
+    .map((match) => match[2]!);
+
+test('the copy carries one of each preview tag and an absolute card address that is served', async () => {
+  const seen: ShareCardData[] = [];
+  const f = await fixture({
+    card: async (data) => {
+      seen.push(data);
+      return JPEG(1);
+    },
+  });
+  await f.page.setEnabled(true);
+  const html = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  for (const key of [
+    'description',
+    'og:type',
+    'og:site_name',
+    'og:title',
+    'og:description',
+    'og:image',
+    'og:image:type',
+    'og:image:width',
+    'og:image:height',
+    'og:image:alt',
+    'twitter:card',
+    'twitter:title',
+    'twitter:description',
+    'twitter:image',
+    'twitter:image:alt',
+  ])
+    expect([key, metas(html, key).length]).toEqual([key, 1]);
+  expect(metas(html, 'twitter:card')).toEqual(['summary_large_image']);
+  expect(metas(html, 'og:title')).toEqual(['1 listen since 2026']);
+  expect(metas(html, 'og:description')[0]).toStartWith(
+    'Most played: Test Artist.',
+  );
+  const image = metas(html, 'og:image')[0]!;
+  expect(image).toMatch(
+    /^https:\/\/share\.test\/share\/card\/[a-f0-9]{32}\.jpg$/,
+  );
+  expect(metas(html, 'twitter:image')).toEqual([image]);
+  expect(html).not.toContain(f.tokenOf());
+  expect(html).not.toContain('og:url');
+  expect(html).not.toContain('rel="canonical"');
+  expect(seen).toEqual([
+    {
+      hours: 0,
+      events: 1,
+      months: 1,
+      since: '2026',
+      leaders: [{ name: 'Test Artist', image: null }],
+    },
+  ]);
+  const picture = f.visit(new URL(image).pathname)!;
+  expect(picture.status).toBe(200);
+  expect(new Uint8Array(await picture.arrayBuffer())).toEqual(JPEG(1));
+  await f.page.setEnabled(false);
+  expect(f.visit(new URL(image).pathname)!.status).toBe(404);
+});
+
+test('replacing the link keeps the card address and renders nothing', async () => {
+  let renders = 0;
+  const f = await fixture({
+    card: async () => {
+      renders++;
+      return JPEG(1);
+    },
+  });
+  await f.page.setEnabled(true);
+  const before = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  await f.page.replaceLink();
+  const after = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  expect(metas(after, 'og:image')).toEqual(metas(before, 'og:image'));
+  expect(renders).toBe(1);
+});
+
+test('a failed render keeps the previous card; with none the page is built without a picture', async () => {
+  let fail = true;
+  const f = await fixture({
+    card: async () => {
+      if (fail) throw new Error('no browser');
+      return JPEG(2);
+    },
+  });
+  await f.page.setEnabled(true);
+  const bare = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  expect(metas(bare, 'twitter:card')).toEqual(['summary']);
+  expect(metas(bare, 'og:image')).toEqual([]);
+  expect(metas(bare, 'og:title').length).toBe(1);
+
+  fail = false;
+  f.state.now = DAY2;
+  await f.page.refresh();
+  const first = metas(
+    await f.visit(`/share/${f.tokenOf()}`)!.text(),
+    'og:image',
+  );
+  expect(first.length).toBe(1);
+
+  fail = true;
+  f.state.now = DAY2 + 86400000;
+  await f.page.refresh();
+  const html = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  expect(metas(html, 'og:image')).toEqual(first);
+  const picture = f.visit(new URL(first[0]!).pathname)!;
+  expect(new Uint8Array(await picture.arrayBuffer())).toEqual(JPEG(2));
+});
+
+test('a new store on the same directory serves the stored card without rendering', async () => {
+  let renders = 0;
+  const f = await fixture({
+    file: true,
+    card: async () => {
+      renders++;
+      return JPEG(3);
+    },
+  });
+  await f.page.setEnabled(true);
+  const html = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  const path = new URL(metas(html, 'og:image')[0]!).pathname;
+  const again = await f.create();
+  const url = new URL(path, 'http://share.test');
+  const picture = again.handle(new Request(url), url)!;
+  expect(picture.status).toBe(200);
+  expect(new Uint8Array(await picture.arrayBuffer())).toEqual(JPEG(3));
+  expect(renders).toBe(1);
+});
+
+test('serving the card reads nothing and renders nothing', async () => {
+  const f = await fixture({ card: async () => JPEG(4) });
+  await f.page.setEnabled(true);
+  const html = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  const path = new URL(metas(html, 'og:image')[0]!).pathname;
+  f.state.execute = () => {
+    throw new Error('calculated');
+  };
+  f.closeDb();
+  expect(f.visit(path)!.status).toBe(200);
+});
+
+test('after a new day the previous card address still answers; with the page off neither does', async () => {
+  let mark = 0;
+  const f = await fixture({ card: async () => JPEG(++mark) });
+  await f.page.setEnabled(true);
+  const image = async () =>
+    new URL(
+      metas(await f.visit(`/share/${f.tokenOf()}`)!.text(), 'og:image')[0]!,
+    ).pathname;
+  const first = await image();
+  f.state.now = DAY2;
+  await f.page.refresh();
+  const second = await image();
+  expect(second).not.toBe(first);
+  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+  f.state.now = DAY2 + 86400000;
+  await f.page.refresh();
+  expect(f.visit(first)!.status).toBe(404);
+  expect(f.visit(second)!.status).toBe(200);
+  await f.page.setEnabled(false);
+  expect(f.visit(second)!.status).toBe(404);
+  expect(
+    f.visit(await f.page.setEnabled(true).then(() => image()))!.status,
+  ).toBe(200);
 });

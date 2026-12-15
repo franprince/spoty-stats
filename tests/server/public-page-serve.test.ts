@@ -7,6 +7,8 @@ import {
 
 const TOKEN = 'A'.repeat(22);
 const HTML = new TextEncoder().encode('<html>public</html>');
+const CARD = 'c'.repeat(32);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const ETAG = `"${'a'.repeat(32)}"`;
 
 function served(overrides: Partial<Served> = {}): Served {
@@ -20,6 +22,8 @@ function served(overrides: Partial<Served> = {}): Served {
       html: HTML,
       gzip: new Uint8Array(gzipSync(HTML)),
       br: new Uint8Array(brotliCompressSync(HTML)),
+      card: { id: CARD, image: JPEG },
+      oldCard: null,
     },
     build: 'b1',
     hosts: () => true,
@@ -167,6 +171,72 @@ describe('servePublicPage', () => {
   test('paths outside /share/ return null', () => {
     for (const path of ['/', '/shared', '/api/session']) {
       expect(call(path)).toBeNull();
+    }
+  });
+
+  test('the card picture answers 200 image/jpeg with the stored bytes and the listed headers', async () => {
+    const res = call(`/share/card/${CARD}.jpg`)!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(res.headers.get('Cache-Control')).toBe(
+      'public, max-age=300, s-maxage=3600',
+    );
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('ETag')).toBe(`"${CARD}"`);
+    expect(res.headers.get('Content-Length')).toBe(String(JPEG.byteLength));
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG);
+    const head = call(`/share/card/${CARD}.jpg`, { method: 'HEAD' })!;
+    expect(head.status).toBe(200);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test('a matching If-None-Match on the card answers 304 and POST answers 405', () => {
+    const cached = call(`/share/card/${CARD}.jpg`, {
+      headers: { 'If-None-Match': `"${CARD}"` },
+    })!;
+    expect(cached.status).toBe(304);
+    const post = call(`/share/card/${CARD}.jpg`, { method: 'POST' })!;
+    expect(post.status).toBe(405);
+    expect(post.headers.get('Allow')).toBe('GET, HEAD');
+  });
+
+  test('the previous card stays answerable beside the current one', async () => {
+    const old = { id: 'e'.repeat(32), image: new Uint8Array([0xff, 0xd8, 9]) };
+    const s = served();
+    s.copy = { ...s.copy!, oldCard: old };
+    const res = call(`/share/card/${old.id}.jpg`, {}, s)!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get('ETag')).toBe(`"${old.id}"`);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(old.image);
+    expect(call(`/share/card/${CARD}.jpg`, {}, s)!.status).toBe(200);
+    const off = { ...s, setting: { enabled: false, token: TOKEN } };
+    expect(call(`/share/card/${old.id}.jpg`, {}, off)!.status).toBe(404);
+  });
+
+  test('another card name, no card, the page off or another build answer 404 no-store', () => {
+    const base = served();
+    const cases: [string, Served][] = [
+      [`/share/card/${'d'.repeat(32)}.jpg`, base],
+      [`/share/card/${CARD}.png`, base],
+      [`/share/card/${CARD}.jpg/`, base],
+      [`/share/card/${CARD.toUpperCase()}.jpg`, base],
+      [
+        `/share/card/${CARD}.jpg`,
+        served({ copy: { ...base.copy!, card: null } }),
+      ],
+      [
+        `/share/card/${CARD}.jpg`,
+        served({ setting: { enabled: false, token: TOKEN } }),
+      ],
+      [`/share/card/${CARD}.jpg`, served({ build: 'b2' })],
+      [`/share/card/${CARD}.jpg`, served({ hosts: () => false })],
+    ];
+    for (const [path, s] of cases) {
+      const res = call(path, {}, s)!;
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
     }
   });
 });

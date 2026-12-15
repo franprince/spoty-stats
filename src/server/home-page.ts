@@ -39,17 +39,19 @@ export function pageTemplate<T>(
   }
   include(entry);
   const template = html.replace('</head>', [...links].join('\n') + '</head>');
-  return (initial: T) => {
+  return (initial: T, head = '') => {
     const markup = render(initial);
     if (markup.includes('<!--$!-->'))
       throw new Error('Page suspended during SSR.');
     // Archive strings may include closing script tags or replacement tokens.
     const data = JSON.stringify(initial).replaceAll('<', '\\u003c');
-    return template.replace(
-      '<div id="root"></div>',
-      () =>
-        `<div id="root">${markup}</div><script id="${scriptId}" type="application/json">${data}</script>`,
-    );
+    return template
+      .replace('</head>', () => head + '</head>')
+      .replace(
+        '<div id="root"></div>',
+        () =>
+          `<div id="root">${markup}</div><script id="${scriptId}" type="application/json">${data}</script>`,
+      );
   };
 }
 
@@ -75,6 +77,14 @@ export async function loadHomeTemplate() {
   );
 }
 
+export const publicBuild = (manifest: string, shell: string) =>
+  createHash('sha256')
+    .update(manifest)
+    .update('\0')
+    .update(shell)
+    .digest('hex')
+    .slice(0, 16);
+
 export async function loadPublicTemplate() {
   const entry = resolve('dist-ssr/entry-server.js');
   const manifestFile = Bun.file('dist/.vite/manifest.json');
@@ -97,7 +107,7 @@ export async function loadPublicTemplate() {
       'public-home',
       renderPublicHome,
     ),
-    build: createHash('sha256').update(manifestText).digest('hex').slice(0, 16),
+    build: publicBuild(manifestText, html),
   };
 }
 

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import App from '../../src/App';
 import { Home } from '../../src/components/home/Home';
-import { renderHome } from '../../src/entry-server';
+import { renderHome, renderPublicHome } from '../../src/entry-server';
 import {
   createQueryClient,
   type HomeBootstrap,
@@ -116,4 +116,26 @@ it('refreshes a server snapshot if the very first revision check has moved', asy
   );
   view.unmount();
   client.clear();
+});
+
+it('renders the public copy as the deck without the owner’s shell or any name button', () => {
+  const without = <T extends object, K extends keyof T>(
+    from: T,
+    ...keys: K[]
+  ) =>
+    Object.fromEntries(
+      Object.entries(from).filter(([key]) => !keys.includes(key as K)),
+    ) as Omit<T, K>;
+  const rest = without(initial, 'session', 'revision');
+  const timeline = without(initial.timeline, 'revision');
+  const html = renderPublicHome({
+    ...rest,
+    built_at: '2026-12-15T06:30:00.000Z',
+    timeline,
+    frames: { frames: {} },
+  });
+  expect(html).toContain('Archive Artist');
+  expect(html).not.toContain('<nav');
+  expect(html).not.toContain('name-button"');
+  expect(html).not.toContain('/api/');
 });

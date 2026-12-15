@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%22-3%20-5%2042%2042%22%3E%3Crect%20x=%22-3%22%20y=%22-5%22%20width=%2242%22%20height=%2242%22%20rx=%2211%22%20fill=%22%23121014%22/%3E%3Cpath%20d=%22M4%2014l-1%205m9-11L9%2024M20.5%204%2015.5%2028M27%209l-3%2014m9-10-1.5%206%22%20fill=%22none%22%20stroke=%22%23ff7a46%22%20stroke-width=%225%22%20stroke-linecap=%22round%22/%3E%3C/svg%3E"
+    />
+    <meta name="apple-mobile-web-app-title" content="Music Stats" />
+    <meta name="theme-color" content="#0c0b0d" />
+    <meta name="robots" content="noindex, nofollow" />
+    <script>
+      // Apply the saved choice before styles and React load, including on sign-in.
+      // Dark is the default; a saved light choice is honoured.
+      try {
+        const theme =
+          localStorage.getItem('spotystats-theme') === 'light'
+            ? 'light'
+            : 'dark';
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === 'dark' ? '#0c0b0d' : '#f5f3ee';
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
+    <!-- Artwork is the main payload: open the image host connection early. -->
+    <link rel="preconnect" href="https://i.scdn.co" />
+    <link
+      rel="preload"
+      href="/node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Music Stats — Shared listening</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/public.tsx"></script>
+  </body>
+</html>

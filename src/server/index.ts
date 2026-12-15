@@ -1,4 +1,11 @@
-import { createHomePage, loadHomeTemplate } from './home-page';
+import {
+  createHomePage,
+  loadHomeTemplate,
+  loadPublicTemplate,
+} from './home-page';
+import { createPublicPage } from './public-page';
+import { createFetch } from './fetch';
+import { dirname, join } from 'node:path';
 import { readPreferences } from './preferences';
 import { createStaticHandler } from './static';
 import { chmodSync } from 'node:fs';
@@ -95,8 +102,22 @@ if (args[0] === '--import-catalog') {
     warmTimezone: homeZone(),
     homeOnly: !configuredZone,
   });
+  const busy = () => app.backgroundBusy() || importJobs.busy();
+  const databasePath = process.env.DB_PATH || 'data/listening.db';
+  const publicPage =
+    databasePath === ':memory:'
+      ? undefined
+      : await createPublicPage(db, {
+          directory: join(dirname(databasePath), 'public-page'),
+          analytics: analyticsService,
+          rendering: await loadPublicTemplate(),
+          timezone: homeZone,
+          hosts: (url) => app.acceptsHost(url),
+          busy,
+        });
   const app: ReturnType<typeof createApp> = createApp(db, {
     analyticsService,
+    publicPage,
     password,
     publicUrl,
     clientId:
@@ -116,24 +137,10 @@ if (args[0] === '--import-catalog') {
     port,
     hostname,
     maxRequestBodySize: 512 * 1024 * 1024,
-    async fetch(req) {
-      const url = new URL(req.url);
-      if (url.pathname.startsWith('/api/')) return app.handle(req);
-      if (homePage) {
-        try {
-          const page = await homePage(req, url);
-          if (page) return page;
-        } catch {
-          console.warn(
-            'Home rendering failed. Serving the client application.',
-          );
-        }
-      }
-      return staticFiles.handle(req);
-    },
+    fetch: createFetch({ publicPage, app, homePage, staticFiles }),
   });
   const stop = app.spotify.start();
-  const busy = () => app.backgroundBusy() || importJobs.busy();
+  const stopPublicPage = publicPage?.start();
   void analyticsService.startWarmup(busy);
   analyticsService.watchHome(homeZone, busy);
   const metadataTimer = setInterval(() => {
@@ -148,6 +155,7 @@ if (args[0] === '--import-catalog') {
       stop();
       clearInterval(metadataTimer);
       stopBackups();
+      stopPublicPage?.();
       server.stop(true);
       app.close();
       staticFiles.close();

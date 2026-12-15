@@ -44,7 +44,6 @@ Metadata routes: GET `/api/metadata`; POST `/api/metadata/resolve`, `/api/metada
 
 Active tests are under `tests/server` (Bun, SQLite and mocked HTTP) and `tests/ui` (Vitest/jsdom). Legacy source is excluded from lint, build and default test discovery. Database protections reject non-temporary persistent paths in test mode. See the feature's tasks for current verification results.
 
-
 `catalog_associations` stores owner-selected track IDs by normalized source title and artist, with selection time. `POST/DELETE /api/metadata/association` validates candidates and shares existing HTTP protection. Entity responses expose matching local candidates and the current association only for name-only music. Associations override ambiguous name lookups, never explicit Spotify URIs, and increment only catalog revision. Version 4 and later backups retain associations; restoration validates targets transactionally and keeps existing selections on conflict.
 
 ## Analytical loading states
@@ -54,7 +53,6 @@ retry states without replacing retained same-query data. `analytics-queries.ts`
 centralizes dependent query invalidation for completed imports and report revision
 changes. Coverage keys follow timezone/year rather than archive revision, and
 Stories retain workspace state while preserving valid positions on timeline resize.
-
 
 ## Listening exclusions
 
@@ -110,7 +108,6 @@ as the counts. Compare, rediscovery and journey responses include catalog revisi
 in their cache identity; coverage and context do not. Browser freshness applies
 the same distinction when catalog revision changes.
 
-
 ## Music Stats interface and load boundaries
 
 The [stats simplification](specs/2026-10-04-stats-simplification/spec.md) replaced the section layout described below with four destinations (Home, Favorites, Explore, Your data; the [Moments page](specs/2026-11-19-moments-page/spec.md) later added Moments as the second, so there are five) and `?tab=<destination>&section=<tab>` URLs. Overview no longer exists: its leaders live in Favorites → Top lists and its rhythm and trend in Explore → Habits. The load boundaries and styling rules below still apply.
@@ -155,3 +152,12 @@ Theme tokens in `src/index.css`, `src/music-stats.css` and `src/poster-ui.css` c
 
 Real artwork exposed geometry the first Gallery stand-ins hid: Spotify artist images are square and at most 640px. Home and Top lists therefore never lay text over a picture, the hero is a square capped at 640px, and cards are a sixth of the page grid with fixed-height captions. `spotifySrcSet` recognises every size prefix and the `image-cdn-*.spotifycdn.com` hosts and offers the full set up to 640px; `useImageFallback` (`src/components/image-fallback.ts`) retries a failed srcset candidate with the saved URL alone before showing initials, used by `Frame`, `Artwork` and `StoryArtwork`. `Frame` takes an explicit `sizes` where a picture is cropped taller than wide. The root sets `font-synthesis: weight`, and the display stack lists Japanese system fonts with a real bold, so Japanese names are not drawn lighter than Latin ones.
 
+## Public page
+
+Specification: [public Home](specs/2026-12-15-public-home/spec.md). Deployment: [deploy/CDN.md](deploy/CDN.md).
+
+`GET`/`HEAD /share/<token>` (22-character `base64url` token) is answered by `src/server/public-page/serve.ts` before `/api/` and before the signed-in Home page (`src/server/fetch.ts`). It receives only the setting and the stored copy held in memory, so a visit reads no database row, opens no session and runs no calculation; it imports nothing from `http.ts`, auth, the analytics cache or `bun:sqlite`. It checks the host, compares the token in constant time and returns the prepared bytes (Brotli, gzip or identity) with `Cache-Control: public, max-age=300, s-maxage=3600`, an `ETag` (304 on a match), `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Vary: Accept-Encoding` and never `Set-Cookie`. Other methods answer 405; a wrong token, a page that is off, no copy or a copy from another build answer 404 with `no-store`. Query strings are ignored.
+
+The setting and copy live in `<directory of DB_PATH>/public-page/`, not in SQLite, so exports and backups never carry the link: `setting.json` (enabled, token), `copy.json` (day, build, built-at, ETag), `copy.html`, `copy.html.gz` and `copy.html.br`, each written atomically; a stored copy whose HTML does not match its ETag reads as missing. The directory is skipped when `DB_PATH` is `:memory:`. `src/server/public-page/index.ts` holds both in memory and rebuilds the copy when it is missing, from an earlier local day (in the owner's timezone) or from another build of the app, when the owner switches the page on, and not when the archive changes during the day. The build identity is a hash of the browser build's manifest, so a server-only change keeps the day's copy until the next daily build; switching the page off and on forces a rebuild. A tick every minute starts a due build only while no import, Spotify update, metadata update or owner change is running; a failed build keeps the previous copy and retries after 60 seconds. `build.ts` takes the All history, music, `minimum_ms=0` answer of `/api/home-timeline` through the analytics service, keeps only known timeline fields (no `revision`, session, preferences, passkeys or chapters; from preferences only the frames of artists on Home) and renders it with the server renderer. `loadPublicTemplate` in `src/server/home-page.ts` reads `dist/share.html` and the `share.html` manifest entry; `dist/share.html` references only hashed `/assets/` files (`tests/server/public-page-assets.test.ts`), so every file the page requests is served `immutable`. An empty archive builds no copy.
+
+`src/public.tsx` mounts `src/components/public/PublicHome.tsx` from the data embedded in the page; `src/read-only.ts` keeps it from making any request, so it makes no `/api/` call and no details dialog, Play story, frame editor, period control or navigation exists. Owner routes, behind the usual session, origin and import-running checks: `GET /api/public-page` (state), `PUT /api/public-page` with `{ "enabled": boolean }` and `POST /api/public-page/link` (new token; the old path answers 404 at once); the last two answer 503 without a server-rendering build. `PublicPagePanel` in Your data (after scheduled backups) drives them.

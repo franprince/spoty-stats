@@ -30,7 +30,7 @@
     "spotify:update:uninstall-service": "bash scripts/systemd/uninstall-spotify-sync-service.sh",
     "preview": "vite preview",
     "hooks:install": "bash scripts/install-git-hooks.sh",
-    "ci": "bun run test && python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v && bun run lint && bun run build && python3 -B tests/deployment/persistence.py && bun run test:redis",
+    "ci": "bun run test && python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v && bun run lint && bun run build && bun test tests/server/public-page-assets.test.ts && python3 -B tests/deployment/persistence.py && bun run test:redis",
     "test:redis": "python3 -B tests/deployment/redis.py"
   },
   "dependencies": {

@@ -2,6 +2,7 @@
 
 | Date       | Slug                                                          | Status | Summary                                                                                                                                  |
 | ---------- | ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | [public-home](2026-12-15-public-home/spec.md) | Implemented | A read-only public Home at an unguessable link, served as a copy rebuilt once a day and cached by the CDN; no public API route and no calculation per visit; not merged, not deployed |
 | 2026-12-15 | [video-language-genres](2026-12-15-video-language-genres/spec.md) | Implemented | A Spanish option for the soundtrack video, a genre exclusion filter with suggestions while typing, the studio as its own Favorites section, and the Forest and Paper themes removed. On `feat/video-language-genres`, not merged. |
 | 2026-12-12 | [test-cleanup](2026-12-12-test-cleanup/spec.md) | Implemented | Simplify UI assertions, consolidate CSS checks and shorten fixture-heavy tests. |
 | 2026-12-12 | [orbit-sections](2026-12-12-orbit-sections/spec.md) | Implemented | Bring the 20 section layouts into line with the Home hero and compare them on desktop and mobile. |

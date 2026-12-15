@@ -22,6 +22,7 @@ import { routeArchive } from './routes/archive';
 import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
 import { routeBackups } from './routes/backups';
+import { routePublicPage, type PublicPageControl } from './routes/public-page';
 import { BackupError, type Backups } from './backups';
 
 interface Options {
@@ -36,6 +37,7 @@ interface Options {
   exports?: Awaited<ReturnType<typeof createExports>>;
   videos?: Awaited<ReturnType<typeof createVideos>>;
   backups?: Backups;
+  publicPage?: PublicPageControl;
 }
 export function createApp(db: Database, options: Options) {
   const analyticsService =
@@ -173,8 +175,10 @@ export function createApp(db: Database, options: Options) {
             },
             409,
           );
-        writing = true;
-        mutations++;
+        if (path !== '/api/public-page' && path !== '/api/public-page/link') {
+          writing = true;
+          mutations++;
+        }
       }
       if (path.startsWith('/api/soundtrack/') && req.method === 'POST') {
         if (!options.videos)
@@ -217,6 +221,12 @@ export function createApp(db: Database, options: Options) {
       }
       if (path === '/api/preferences' && req.method === 'PATCH')
         return await updatePreferences(db, req);
+      const publicPageResponse = await routePublicPage(
+        req,
+        url,
+        options.publicPage,
+      );
+      if (publicPageResponse) return publicPageResponse;
       const backupResponse = await routeBackups(req, url, options.backups);
       if (backupResponse) return backupResponse;
       const exclusionResponse = await routeExclusions(req, url, db);
@@ -266,6 +276,7 @@ export function createApp(db: Database, options: Options) {
   }
   return {
     handle,
+    acceptsHost,
     pageSession(req: Request) {
       return acceptsHost(new URL(req.url)) ? auth.sessionStatus(req) : null;
     },

@@ -1,0 +1,211 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { PublicPagePanel } from '../../src/components/archive/PublicPagePanel';
+import { listenToApi } from '../../src/api';
+import type { PublicPageState } from '../../src/shared/public-page';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const token = 'A'.repeat(22);
+const off: PublicPageState = {
+  available: true,
+  enabled: false,
+  path: null,
+  built_at: null,
+  empty: false,
+};
+const on: PublicPageState = {
+  available: true,
+  enabled: true,
+  path: `/share/${token}`,
+  built_at: '2026-12-15T04:00:00.000Z',
+  empty: false,
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+function mount(
+  handler: (url: string, init?: RequestInit) => Response,
+  refreshMs?: number,
+) {
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) =>
+    handler(url, init),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <PublicPagePanel refreshMs={refreshMs} />
+    </QueryClientProvider>,
+  );
+  return fetcher;
+}
+
+it('off: shows the switch and no link', async () => {
+  mount(() => json(off));
+  const toggle = await screen.findByRole('switch', { name: 'Public page' });
+  expect(toggle).toHaveAttribute('aria-checked', 'false');
+  expect(screen.queryByText(/\/share\//)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Copy link' }),
+  ).not.toBeInTheDocument();
+});
+
+it('switching on shows the full link and when it was built', async () => {
+  const user = userEvent.setup();
+  const fetcher = mount((_url, init) =>
+    init?.method === 'PUT' ? json(on) : json(off),
+  );
+  await user.click(await screen.findByRole('switch', { name: 'Public page' }));
+  expect(
+    await screen.findByText(location.origin + on.path!),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: 'Public page' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  expect(screen.getByText(/^Last built:/)).toHaveTextContent(
+    new Date(on.built_at!).toLocaleString(),
+  );
+  const put = fetcher.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+  expect(JSON.parse(put[1]!.body as string)).toEqual({ enabled: true });
+});
+
+it('says the page is being built while the copy is missing', async () => {
+  mount(() => json({ ...on, built_at: null }));
+  expect(await screen.findByText(/^Last built:/)).toHaveTextContent(
+    'The page is being built.',
+  );
+});
+
+it('shows that the page is being built and picks up the build when it finishes', async () => {
+  let built = false;
+  const fetcher = mount(() => json(built ? on : { ...on, built_at: null }), 20);
+  expect(await screen.findByText(/^Last built:/)).toHaveTextContent(
+    'The page is being built.',
+  );
+  built = true;
+  await waitFor(() =>
+    expect(screen.getByText(/^Last built:/)).toHaveTextContent(
+      new Date(on.built_at!).toLocaleString(),
+    ),
+  );
+  const calls = fetcher.mock.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetcher.mock.calls.length).toBe(calls);
+});
+
+it('Copy link writes the link to the clipboard', async () => {
+  const user = userEvent.setup();
+  mount(() => json(on));
+  await user.click(await screen.findByRole('button', { name: 'Copy link' }));
+  expect(await navigator.clipboard.readText()).toBe(location.origin + on.path!);
+  expect(await screen.findByRole('status')).toHaveTextContent('Link copied');
+});
+
+it('offers the link in a text field when the clipboard is refused', async () => {
+  const user = userEvent.setup();
+  mount(() => json(on));
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('no'));
+  await user.click(await screen.findByRole('button', { name: 'Copy link' }));
+  const field = await screen.findByRole('textbox', { name: 'Public link' });
+  expect(field).toHaveAttribute('readonly');
+  expect(field).toHaveValue(location.origin + on.path!);
+});
+
+it('Replace link asks for confirmation, then shows the new link', async () => {
+  const user = userEvent.setup();
+  const next = `/share/${'B'.repeat(22)}`;
+  const fetcher = mount((url, init) =>
+    url === '/api/public-page/link' && init?.method === 'POST'
+      ? json({ ...on, path: next })
+      : json(on),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Replace link' }));
+  expect(fetcher.mock.calls.some(([u]) => u === '/api/public-page/link')).toBe(
+    false,
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Replace and cut off the old link' }),
+  );
+  expect(await screen.findByText(location.origin + next)).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Cancel' }),
+  ).not.toBeInTheDocument();
+});
+
+it('Cancel keeps the old link', async () => {
+  const user = userEvent.setup();
+  const fetcher = mount(() => json(on));
+  await user.click(await screen.findByRole('button', { name: 'Replace link' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    screen.getByRole('button', { name: 'Replace link' }),
+  ).toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(
+    false,
+  );
+});
+
+it('says a CDN may show the old page for up to an hour after switching off or replacing', async () => {
+  mount(() => json(on));
+  expect(
+    await screen.findByText(
+      /After you switch the page off or replace the link, a CDN may keep showing the old page for up to an hour\./,
+    ),
+  ).toBeInTheDocument();
+});
+
+it('unavailable: explains that a production build is needed and offers no switch', async () => {
+  mount(() => json({ ...off, available: false }));
+  expect(
+    await screen.findByText(/needs a production build/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+});
+
+it('empty archive: says there is nothing to share yet', async () => {
+  mount(() => json({ ...off, empty: true }));
+  expect(
+    await screen.findByText(/There is nothing to share yet/),
+  ).toBeInTheDocument();
+});
+
+it('a failed change shows the server’s message and leaves the switch as it was', async () => {
+  const user = userEvent.setup();
+  mount((_url, init) =>
+    init?.method === 'PUT'
+      ? json({ error: 'The archive is busy.' }, 409)
+      : json(off),
+  );
+  await user.click(await screen.findByRole('switch', { name: 'Public page' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The archive is busy.',
+  );
+  expect(screen.getByRole('switch', { name: 'Public page' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+});
+
+it('a switch change is not announced as an archive mutation', async () => {
+  const user = userEvent.setup();
+  const events: string[] = [];
+  const stop = listenToApi((event) => events.push(event.type));
+  mount((_url, init) => (init?.method === 'PUT' ? json(on) : json(off)));
+  await user.click(await screen.findByRole('switch', { name: 'Public page' }));
+  await screen.findByText(location.origin + on.path!);
+  stop();
+  expect(events).not.toContain('mutation');
+});

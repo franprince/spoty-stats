@@ -165,6 +165,13 @@ password and register a passkey on the new hostname. Changing `APP_PASSWORD`
 restarts sessions but does not revoke saved passkeys; remove lost or unwanted
 passkeys in Your data.
 
+The public page (Your data, **Public page**) keeps its setting, link and prepared
+copy in a `public-page/` folder beside the database file, so it is inside the
+same volume and needs no extra mount. It is not part of archive backups: after
+restoring a volume the link and its on/off state are whatever that volume held.
+The copy is rebuilt at startup after a deploy that changes the build. To have Cloudflare cache it
+and to purge it after each deploy, see [CDN.md](CDN.md).
+
 ### Scheduled backups
 
 To have the server write a complete archive backup on a schedule, point

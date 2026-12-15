@@ -11,7 +11,7 @@ import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
 import type { SoundtrackSetup } from '../shared/soundtrack';
 import { createAuth, AuthError } from './auth';
-import { soundtrackBounds, soundtrackGenres } from './soundtrack';
+import { soundtrackBounds, soundtrackChoices } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
 import { routeListeningStories } from './routes/listening-stories';
 import { json } from './routes/response';
@@ -99,7 +99,7 @@ export function createApp(db: Database, options: Options) {
       if (path === '/api/soundtrack' && req.method === 'GET')
         return json({
           ...soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC'),
-          genres: soundtrackGenres(db),
+          ...soundtrackChoices(db),
         } satisfies SoundtrackSetup);
       if (path === '/api/soundtrack/jobs' && req.method === 'GET')
         return json({ jobs: options.videos?.list() ?? [] });

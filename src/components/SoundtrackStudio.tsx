@@ -13,6 +13,7 @@ import {
   soundtrackModeLabels,
   soundtrackThemes,
 } from '../shared/soundtrack';
+import { SoundtrackExclusions } from './SoundtrackExclusions';
 import './favorites/soundtrack.css';
 
 const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
@@ -36,9 +37,9 @@ export function SoundtrackStudio({
       title: soundtrackDefaultTitles.en,
       language: 'en',
       exclude_genres: [],
+      exclude_artists: [],
     },
   );
-  const [genreQuery, setGenreQuery] = useState('');
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
   const [job, setJob] = useState<SoundtrackJob | null>(null);
   const [pending, setPending] = useState(false);
@@ -85,22 +86,6 @@ export function SoundtrackStudio({
         JSON.stringify(preview.data.options[key as keyof SoundtrackOptions]) ===
         JSON.stringify(value),
     );
-  const typed = genreQuery.trim().toLocaleLowerCase();
-  const suggestions = typed
-    ? (bounds.data?.genres ?? [])
-        .filter(
-          (genre) =>
-            genre.includes(typed) && !settings.exclude_genres.includes(genre),
-        )
-        .sort(
-          (a, b) => Number(b.startsWith(typed)) - Number(a.startsWith(typed)),
-        )
-        .slice(0, 8)
-    : [];
-  function excludeGenre(genre: string) {
-    update('exclude_genres', [...settings.exclude_genres, genre].sort());
-    setGenreQuery('');
-  }
   const stale =
     preview && bounds.data && preview.data.revision !== bounds.data.revision;
   const expired = preview && Date.parse(preview.expires_at) <= Date.now();
@@ -155,17 +140,26 @@ export function SoundtrackStudio({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void action(async () =>
-                setPreview(
-                  await api<SoundtrackPreview>('/api/soundtrack/previews', {
+              void action(async () => {
+                const built = await api<SoundtrackPreview>(
+                  '/api/soundtrack/previews',
+                  {
                     method: 'POST',
                     body: JSON.stringify({
                       ...options,
                       title: options.title.trim(),
                     }),
-                  }),
-                ),
-              );
+                  },
+                );
+                // New listens may have arrived since the period was read. The
+                // preview carries the period it was built from, so adopt it;
+                // otherwise the export waits for the next poll.
+                client.setQueryData<SoundtrackSetup>(
+                  ['soundtrack-bounds', timezone, revision],
+                  (old) => old && { ...old, ...built.data.bounds },
+                );
+                setPreview(built);
+              });
             }}
           >
             <label className="soundtrack-full">
@@ -326,75 +320,23 @@ export function SoundtrackStudio({
                   required
                 />
               </label>
-              <div className="soundtrack-genres">
-                <label>
-                  Exclude genres
-                  <input
-                    type="search"
-                    role="combobox"
-                    aria-expanded={suggestions.length > 0}
-                    aria-controls="soundtrack-genre-options"
-                    aria-autocomplete="list"
-                    autoComplete="off"
-                    placeholder={
-                      bounds.data.genres.length
-                        ? 'Type a genre…'
-                        : 'No genres saved yet'
-                    }
-                    disabled={!bounds.data.genres.length}
-                    value={genreQuery}
-                    onChange={(event) => setGenreQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter') return;
-                      event.preventDefault();
-                      if (suggestions.length) excludeGenre(suggestions[0]);
-                    }}
-                  />
-                </label>
-                <ul
-                  id="soundtrack-genre-options"
-                  role="listbox"
-                  aria-label="Matching genres"
-                  hidden={!suggestions.length}
-                >
-                  {suggestions.map((genre) => (
-                    <li key={genre} role="option" aria-selected={false}>
-                      <button type="button" onClick={() => excludeGenre(genre)}>
-                        {genre}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {typed && !suggestions.length && (
-                  <p className="muted" role="status">
-                    No matching genre in your archive.
-                  </p>
-                )}
-                {settings.exclude_genres.length > 0 && (
-                  <ul className="ui-chips" aria-label="Excluded genres">
-                    {settings.exclude_genres.map((genre) => (
-                      <li key={genre}>
-                        <button
-                          type="button"
-                          className="ui-chip"
-                          aria-pressed="true"
-                          aria-label={'Stop excluding ' + genre}
-                          onClick={() =>
-                            update(
-                              'exclude_genres',
-                              settings.exclude_genres.filter(
-                                (item) => item !== genre,
-                              ),
-                            )
-                          }
-                        >
-                          {genre} ×
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <SoundtrackExclusions
+                label="Exclude genres"
+                noun="genre"
+                choices={bounds.data.genres.map((genre) => ({
+                  key: genre,
+                  name: genre,
+                }))}
+                selected={settings.exclude_genres}
+                onChange={(genres) => update('exclude_genres', genres)}
+              />
+              <SoundtrackExclusions
+                label="Exclude artists"
+                noun="artist"
+                choices={bounds.data.artists}
+                selected={settings.exclude_artists}
+                onChange={(artists) => update('exclude_artists', artists)}
+              />
             </div>
             <p className="muted">
               Available: {bounds.data.from} to {bounds.data.to} · {timezone}.

@@ -4,6 +4,7 @@ import type {
   SoundtrackBounds,
   SoundtrackData,
   SoundtrackOptions,
+  SoundtrackSetup,
   SoundtrackStep,
 } from '../shared/soundtrack';
 import { calendar } from './analytics';
@@ -73,6 +74,7 @@ export function soundtrackOptions(
           'title',
           'language',
           'exclude_genres',
+          'exclude_artists',
         ].includes(k),
     )
   )
@@ -106,18 +108,21 @@ export function soundtrackOptions(
     !Object.hasOwn(soundtrackLanguages, language)
   )
     throw new Error('Choose English or Spanish for the video.');
-  const excluded = value.exclude_genres ?? [];
-  if (
-    !Array.isArray(excluded) ||
-    excluded.length > 50 ||
-    excluded.some(
-      (genre) =>
-        typeof genre !== 'string' || !genre.trim() || genre.length > 80,
+  const [excluded, excludedArtists] = [
+    value.exclude_genres ?? [],
+    value.exclude_artists ?? [],
+  ];
+  for (const list of [excluded, excludedArtists])
+    if (
+      !Array.isArray(list) ||
+      list.length > 50 ||
+      list.some(
+        (item) => typeof item !== 'string' || !item.trim() || item.length > 200,
+      )
     )
-  )
-    throw new Error(
-      'Exclude at most 50 genres, each up to 80 characters long.',
-    );
+      throw new Error(
+        'Exclude at most 50 genres and 50 artists, each up to 200 characters long.',
+      );
   if (timezone(value.timezone) !== bounds.timezone)
     throw new Error('Video timezone does not match its bounds.');
   const from = value.period === 'full' ? bounds.from : value.from;
@@ -149,6 +154,7 @@ export function soundtrackOptions(
         (excluded as string[]).map((genre) => genre.trim().toLocaleLowerCase()),
       ),
     ].sort(),
+    exclude_artists: [...new Set(excludedArtists as string[])].sort(),
   };
 }
 /** The genres of one counted music listen, by the Genres ranking's allocation. */
@@ -167,28 +173,44 @@ function genreReader(db: Database) {
     ...allocate(row, artistFor(row)).keys(),
   ];
 }
-const genreLists = new WeakMap<Database, { stamp: string; genres: string[] }>();
+type Choices = Pick<SoundtrackSetup, 'genres' | 'artists'>;
+const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
 /**
- * Every known genre among the counted music listens, in alphabetical order.
- * The studio asks on every poll, so the list is kept until the archive or
+ * What the studio offers to exclude: every known genre among the counted
+ * music listens, in alphabetical order, and the 500 most played artists.
+ * The studio asks on every poll, so the lists are kept until the archive or
  * the catalog changes.
  */
-export function soundtrackGenres(db: Database): string[] {
+export function soundtrackChoices(db: Database): Choices {
   const stamp = [
     readState(db, 'revision'),
     readState(db, 'catalog_revision'),
   ].join(':');
-  const kept = genreLists.get(db);
-  if (kept?.stamp === stamp) return kept.genres;
+  const kept = choiceLists.get(db);
+  if (kept?.stamp === stamp)
+    return { genres: kept.genres, artists: kept.artists };
   const genresOf = genreReader(db);
+  const artistFor = artistResolver(db);
   const genres = new Set<string>();
-  for (const row of statisticalEvents(db))
-    if (row.content_type === 'music')
-      for (const genre of genresOf(row)) genres.add(genre);
+  const plays = new Map<string, { key: string; name: string; count: number }>();
+  for (const row of statisticalEvents(db)) {
+    if (row.content_type !== 'music') continue;
+    for (const genre of genresOf(row)) genres.add(genre);
+    const artist = artistFor(row);
+    const item = plays.get(artist.key) ?? { ...artist, count: 0 };
+    item.count++;
+    plays.set(artist.key, item);
+  }
   genres.delete(unknownGenre);
-  const list = [...genres].sort((a, b) => a.localeCompare(b));
-  genreLists.set(db, { stamp, genres: list });
-  return list;
+  const choices = {
+    genres: [...genres].sort((a, b) => a.localeCompare(b)),
+    artists: [...plays.values()]
+      .sort((a, b) => b.count - a.count || compare(a.key, b.key))
+      .slice(0, 500)
+      .map(({ key, name }) => ({ key, name })),
+  };
+  choiceLists.set(db, { stamp, ...choices });
+  return choices;
 }
 const monthEnd = (day: string) =>
   new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0))
@@ -211,14 +233,35 @@ export function buildSoundtrack(db: Database, input: unknown): SoundtrackData {
     const local = calendar(options.timezone);
     const artistFor = artistResolver(db);
     const excluded = new Set(options.exclude_genres);
+    const dropped = new Set(options.exclude_artists);
     const genresOf = excluded.size ? genreReader(db) : null;
-    const rows = statisticalEvents(db)
+    const hasExcludedGenre = (
+      row: ReturnType<typeof statisticalEvents>[number],
+    ) => Boolean(genresOf?.(row).some((genre) => excluded.has(genre)));
+    const music = statisticalEvents(db).filter(
+      (row) => row.content_type === 'music',
+    );
+    // An artist mostly heard in an excluded genre leaves the race whole, so
+    // a few listens the catalog could not place do not keep them in it.
+    if (genresOf) {
+      const tally = new Map<string, [listens: number, excluded: number]>();
+      for (const row of music) {
+        const key = artistFor(row).key;
+        const counts = tally.get(key) ?? [0, 0];
+        counts[0]++;
+        if (hasExcludedGenre(row)) counts[1]++;
+        tally.set(key, counts);
+      }
+      for (const [key, [listens, hits]] of tally)
+        if (hits * 2 > listens) dropped.add(key);
+    }
+    const rows = music
       .filter(
         (row) =>
-          row.content_type === 'music' &&
           row.occurred_at >= Date.parse(options.from) - 86400000 &&
           row.occurred_at < Date.parse(options.to) + 2 * 86400000 &&
-          !genresOf?.(row).some((genre) => excluded.has(genre)),
+          !dropped.has(artistFor(row).key) &&
+          !hasExcludedGenre(row),
       )
       .map((row) => ({
         day: local(row.occurred_at).day,

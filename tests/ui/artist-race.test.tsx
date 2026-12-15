@@ -38,6 +38,7 @@ const data: SoundtrackData = {
     timezone: 'UTC',
     language: 'en',
     exclude_genres: [],
+    exclude_artists: [],
   },
   steps: [
     step('2025-01-01', { A: 1 }),

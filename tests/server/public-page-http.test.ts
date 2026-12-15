@@ -1,4 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { importHistory } from '../../src/server/importer';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createPublicPage } from '../../src/server/public-page';
 import { openDatabase } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createFetch } from '../../src/server/fetch';
@@ -226,4 +232,59 @@ test('the page is answered before the API and before signed-in Home', async () =
   );
   expect(await (await fetch(new Request(base + '/'))).text()).toBe('static');
   expect(handled).toEqual(['app:/api/report', 'home:/', 'static']);
+});
+
+test('switching on through the route builds the copy in the same request', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-http-'));
+  const db = openDatabase(':memory:');
+  dbs.push(db);
+  importHistory(db, 'one.json', [
+    {
+      ts: '2026-01-01T00:30:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Song',
+      master_metadata_album_artist_name: 'Test Artist',
+      master_metadata_album_album_name: 'Album',
+    },
+  ]);
+  const analytics = createAnalyticsService(db);
+  const publicPage = await createPublicPage(db, {
+    directory,
+    analytics,
+    rendering: { template: () => '<head></head><p>public</p>', build: 'b1' },
+    timezone: () => 'UTC',
+    hosts: (url) => app.acceptsHost(url),
+    busy: () => app.backgroundBusy(),
+  });
+  const app: ReturnType<typeof createApp> = createApp(db, {
+    publicUrl: base,
+    password: 'owner',
+    analyticsService: analytics,
+    publicPage,
+  });
+  try {
+    const login = await app.handle(
+      new Request(base + '/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'owner' }),
+      }),
+    );
+    const cookie = login.headers.get('set-cookie')!.split(';')[0];
+    const put = await app.handle(
+      new Request(base + '/api/public-page', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({ enabled: true }),
+      }),
+    );
+    const state = await put.json();
+    expect(state.built_at).not.toBeNull();
+    const url = new URL(state.path, base);
+    const visit = await publicPage.handle(new Request(url), url);
+    expect(visit?.status).toBe(200);
+  } finally {
+    analytics.close?.();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

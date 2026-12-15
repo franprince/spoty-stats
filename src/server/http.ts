@@ -173,8 +173,10 @@ export function createApp(db: Database, options: Options) {
             },
             409,
           );
-        writing = true;
-        mutations++;
+        if (path !== '/api/public-page' && path !== '/api/public-page/link') {
+          writing = true;
+          mutations++;
+        }
       }
       if (path.startsWith('/api/soundtrack/') && req.method === 'POST') {
         if (!options.videos)

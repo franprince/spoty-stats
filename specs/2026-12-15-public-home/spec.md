@@ -127,7 +127,7 @@ daily rebuild. It could also mean B; see Decisions.
 - Built from the All history `/api/home-timeline` answer in the owner's
   timezone, through the analytics service the owner's Home already uses, and
   rendered with the existing server renderer.
-- Built: when the owner switches the page on or replaces the link, at startup
+- Built: when the owner switches the page on, at startup
   if the stored copy is missing, from an earlier day or from a different
   build of the app, and once per local day
   after midnight in the owner's timezone. A build waits while an import, a

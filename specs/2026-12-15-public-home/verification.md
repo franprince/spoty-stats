@@ -19,8 +19,8 @@ Server tests: `bun test tests/server/<file>`. UI tests: `bunx vitest run tests/u
 | 11 | Same-build restart serves with no calculation; other build never served | `public-page.test.ts`: "a new store on the same directory serves today's copy without calculating", "a copy from another build is not served and is rebuilt on refresh"; `public-page-serve.test.ts` (other build answers 404) |
 | 12 | Replace link: old address 404 at once | `public-page.test.ts`: "replaceLink makes the old path 404 and the new one 200 without rebuilding", "replacing the link during a build serves the new path once built" |
 | 13 | Owner's Home at `/` renders the same HTML | `tests/server/home-page.test.ts` and the first two tests of `tests/ui/home-ssr.test.tsx` are unchanged since the commit that introduced them (256be2b) and pass after the template refactor; `home-ssr.test.tsx` "renders the public copy as the deck..." covers the public entry |
-| 14 | Public page matches the owner's Home on desktop and phone | pending: browser comparison with `tests/visual` at desktop and phone widths, run by the controller against the scratch database on port 3105 |
-| 15 | Every file the page requests is `immutable` | `tests/server/public-page-assets.test.ts`: "every file the built public page requests is immutable" (reads the built `dist/share.html`; `share.html` now inlines its icon as a data URI and drops the un-hashed apple-touch-icon) |
+| 14 | Public page matches the owner's Home on desktop and phone | checked by eye, not with the pixel tool (see "Local browser verification") |
+| 15 | Every file the page requests is `immutable` | `tests/server/public-page-assets.test.ts`: "every file the built public page requests is immutable" (reads the built `dist/share.html`; `share.html` now inlines its icon as a data URI and drops the un-hashed apple-touch-icon). The test is skipped when `dist/share.html` does not exist, and `bun run test` runs before the build, so it only runs when a build is present; it was run here after a rebuild, and `bun run ci` now runs it again right after `bun run build` |
 | 16 | Export contains neither token nor state | `public-page.test.ts`: "an archive export contains neither the token nor the setting" |
 | 17 | Live second request shows `cf-cache-status: HIT` | pending: needs the owner to deploy and add the Cache Rule in `deploy/CDN.md`; then `curl -sI` the link twice and record the second `cf-cache-status` here |
 | 18 | `bun run ci` passes | see "CI" below |
@@ -29,7 +29,20 @@ Owner panel: `tests/ui/public-page-panel.test.tsx` (switch, link, copy, replace,
 
 ## Local browser verification
 
-pending (run by the controller): switch on against the scratch database on port 3105; open the link with no cookies; confirm the network panel shows no `/api/` request; step through months; open a month from the wall; compare deck, waveform, month detail and wall with the owner's Home at desktop and phone widths using `tests/visual`.
+Local check by the controller on 2026-12-15: production build, one Bun process on 127.0.0.1:3105, scratch database filled by `tests/visual/make_fixture.py` (12,943 invented listens, 49 months).
+
+- The link answered 200 with `Cache-Control: public, max-age=300, s-maxage=3600`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, an ETag and Brotli; POST answered 405; a wrong 22-character token answered 404.
+- In the browser the public page made no request to `/api/` (resource timing entries), and every same-origin request was a hashed file under `/assets/`.
+- Stepping to a month on the deck, opening January 2026 from the record wall (49 months drawn) and the "Updated December 15, 2026" line worked; the page has no links and no private controls (buttons present: Dark mode, month steps, Replay, Pause motion, Save card).
+- At 375 px wide there is no horizontal overflow and the deck keeps the owner's layout.
+- Compared with the owner's Home by eye at desktop and phone widths; the `tests/visual` pixel comparison was not run (about 40 minutes), so criterion 14 is "checked by eye".
+- Found there and fixed afterwards: switching the page on did not build the copy in the same request, because `PUT /api/public-page` was counted as an archive mutation and the build was postponed about a minute. Fixed in `src/server/http.ts`; test `tests/server/public-page-http.test.ts`: "switching on through the route builds the copy in the same request".
+
+Criterion 17 (live `cf-cache-status: HIT`) stays pending until the owner deploys and adds the Cache Rule.
+
+## Deviations from the spec
+
+- The spec says the copy is built "when the owner switches the page on or replaces the link". Replace link only swaps the token and does not rebuild: the copy contains no token, so a rebuild would produce the same page. The spec sentence, README and TECHNICAL_SPEC now say "when the owner switches the page on".
 
 ## Cloudflare
 

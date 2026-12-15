@@ -169,7 +169,7 @@ The public page (Your data, **Public page**) keeps its setting, link and prepare
 copy in a `public-page/` folder beside the database file, so it is inside the
 same volume and needs no extra mount. It is not part of archive backups: after
 restoring a volume the link and its on/off state are whatever that volume held.
-The copy is rebuilt at startup after a redeploy. To have Cloudflare cache it
+The copy is rebuilt at startup after a deploy that changes the build. To have Cloudflare cache it
 and to purge it after each deploy, see [CDN.md](CDN.md).
 
 ### Scheduled backups

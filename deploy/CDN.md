@@ -8,8 +8,8 @@ Cloudflare token.
 
 The page is sent with `Cache-Control: public, max-age=300, s-maxage=3600`, so a
 browser keeps it five minutes and a shared cache (Cloudflare) one hour. Cloudflare
-does not store HTML pages by default (the live site shows `cf-cache-status:
-DYNAMIC`), so the rule below makes this one path eligible.
+does not store HTML pages by default (`cf-cache-status: DYNAMIC` was observed
+with `curl -sI` on 2026-12-15, before any Cache Rule), so the rule below makes this one path eligible.
 
 ## Sources read
 
@@ -62,8 +62,9 @@ do this.
 
 ## After a deploy
 
-A redeploy changes the hashed build file names. The server rebuilds the copy at
-startup and never serves a copy built for another build, but Cloudflare may
+A deploy that changes the build changes the hashed build file names. The server
+rebuilds the copy at startup after such a deploy and never serves a copy built
+for another build, but Cloudflare may
 keep the old page for up to an hour, and that page names files that no longer
 exist. Purge `/share/` right after each deploy.
 

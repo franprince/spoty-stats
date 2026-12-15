@@ -8,6 +8,7 @@ import { ArchiveCoverage } from './archive/ArchiveCoverage';
 import { SpotifyConnection } from './archive/SpotifyConnection';
 import { CatalogSummary } from './archive/CatalogSummary';
 import { ImportHistory } from './archive/ImportHistory';
+import { PublicPagePanel } from './archive/PublicPagePanel';
 import { ScheduledBackups } from './archive/ScheduledBackups';
 import './archive/archive.css';
 
@@ -44,6 +45,7 @@ export function Archive({
             coverage={data?.coverage}
           />
           <ScheduledBackups />
+          <PublicPagePanel />
           {data?.coverage && (
             <ArchiveCoverage
               coverage={data.coverage}

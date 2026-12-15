@@ -81,8 +81,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     )
       sessionLost(body);
     else if (
-      // Display changes don't change the archive or its analytics revision.
+      // Display and sharing changes don't change the archive or its analytics revision.
       path !== '/api/preferences' &&
+      path !== '/api/public-page' &&
+      path !== '/api/public-page/link' &&
       init?.method &&
       !['GET', 'HEAD'].includes(init.method.toUpperCase())
     ) {

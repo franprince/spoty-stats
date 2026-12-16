@@ -1,8 +1,38 @@
 @layer sections {
   /* Listening over time: the trend chart's room. */
   .chart {
+    position: relative;
     height: 280px;
     margin-top: var(--space-24);
+  }
+  .chart-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .chart-tooltip {
+    position: absolute;
+    top: var(--space-12);
+    transform: translateX(-50%);
+    pointer-events: none;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: var(--radius-card);
+    padding: var(--space-8) var(--space-12);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+    box-shadow: var(--shadow-raised);
+    white-space: nowrap;
+    z-index: 1;
+  }
+  .chart-tooltip-date {
+    display: block;
+    font-weight: var(--weight-strong);
+  }
+  .chart-tooltip-value {
+    display: block;
+    color: var(--muted);
   }
   @media (min-width: 1600px) {
     .chart {

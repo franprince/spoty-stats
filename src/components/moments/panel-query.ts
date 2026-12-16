@@ -1,7 +1,12 @@
 import type { CatalogKind, Ranking } from '../../shared/types';
 import { hours, number } from '../../api';
 
-export type PanelProps = { query: string; timezone: string };
+export type PanelProps = {
+  query: string;
+  timezone: string;
+  archiveEmpty?: boolean;
+  onOpenImport?: () => void;
+};
 export type PanelDetail = { kind: CatalogKind; item: Ranking; query: string };
 
 /**

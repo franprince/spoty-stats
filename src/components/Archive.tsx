@@ -28,7 +28,6 @@ export function Archive({
     isFetching,
     refetch,
     busy,
-    pendingAction,
     error,
     retrySpotifyAction,
     spotifyAction,
@@ -37,14 +36,12 @@ export function Archive({
   return (
     <div className="archive-layout">
       {isPending && <p role="status">Loading archive details…</p>}
-      {queryError && (
+      {/* Only a failed first load: a failed background refetch keeps the
+          data it already has on screen without a banner. */}
+      {queryError && !data && (
         <InlineError
           className="archive-wide"
-          title={
-            data
-              ? "Couldn't refresh archive details."
-              : "Couldn't load archive details."
-          }
+          title="Couldn't load archive details."
           message={queryError.message}
           onRetry={() => void refetch()}
           retryDisabled={isFetching}
@@ -53,7 +50,7 @@ export function Archive({
       {section === 'import' && (
         <section className="archive-group archive-wide" id="archive-files">
           <h2 className="sr-only">Import & backup</h2>
-          <ArchiveImportPanel busy="" query={query} coverage={data?.coverage} />
+          <ArchiveImportPanel query={query} coverage={data?.coverage} />
           <section
             className="panel archive-wide"
             aria-labelledby="selective-export-title"
@@ -85,7 +82,6 @@ export function Archive({
             spotify={data?.spotify}
             attempts={data?.spotify_attempts}
             busy={busy}
-            pendingAction={pendingAction}
             error={error}
             onRetry={retrySpotifyAction}
             spotifyAction={spotifyAction}

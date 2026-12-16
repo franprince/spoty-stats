@@ -353,7 +353,7 @@ it('recovers a rendering job after remount and permits a fresh export after the 
   );
 });
 
-it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs and pending labels for preview and export', async () => {
+it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs and keeps button labels while pending', async () => {
   const user = userEvent.setup();
   let failBounds = true;
   let failJobs = true;
@@ -383,15 +383,6 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
     if (url === '/api/soundtrack/jobs' && init?.method === 'POST') {
       await new Promise<void>((resolve) => {
         resolveExport = resolve;
-      });
-      return json({
-        id: 'job-1',
-        preview_id: 'preview',
-        status: 'rendering',
-        progress: 0.1,
-        error: null,
-        expires_at: '2099-01-01',
-        bytes: null,
       });
     }
     return json({
@@ -428,27 +419,120 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
     ).not.toBeInTheDocument(),
   );
 
-  // Clicking Update video preview shows pending label and status.
+  // While a preview builds, the button keeps its label and no line is added.
   const previewClick = user.click(
     screen.getByRole('button', { name: 'Update video preview' }),
   );
+  await waitFor(() => expect(resolvePreview).not.toBeNull());
   expect(
-    await screen.findByRole('button', { name: 'Building preview…' }),
+    screen.getByRole('button', { name: 'Update video preview' }),
   ).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Building video preview…',
-  );
+  expect(screen.queryByText(/Building/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   resolvePreview!();
   await previewClick;
 
-  // Clicking Export MP4 shows pending label and status.
+  // Same while an export starts.
   const exportBtn = await screen.findByRole('button', { name: 'Export MP4' });
   const exportClick = user.click(exportBtn);
-  expect(
-    await screen.findByRole('button', { name: 'Starting export…' }),
-  ).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent('Starting MP4 export…');
+  await waitFor(() => expect(resolveExport).not.toBeNull());
+  expect(screen.getByRole('button', { name: 'Export MP4' })).toBeDisabled();
+  expect(screen.queryByText(/Starting/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   resolveExport!();
   await exportClick;
   expect(await screen.findByText('Rendering video: 10%')).toBeInTheDocument();
+});
+
+it('keeps the studio without a banner when a background refresh of the listening period fails', async () => {
+  let failBounds = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?'))
+        return failBounds
+          ? json({ error: 'Could not read history bounds.' }, 503)
+          : json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  const { client } = await mount();
+  expect(
+    await screen.findByRole('button', { name: 'Update video preview' }),
+  ).toBeInTheDocument();
+  failBounds = true;
+  await client.refetchQueries({ queryKey: ['soundtrack-bounds'] });
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().findAll({ queryKey: ['soundtrack-bounds'] })[0]
+        ?.state.status,
+    ).toBe('error'),
+  );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Couldn't (load|refresh) your listening period/),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  ).toBeInTheDocument();
+});
+
+it('keeps Refresh video status available alongside a job error or an action error', async () => {
+  const user = userEvent.setup();
+  let job = {
+    id: 'old',
+    preview_id: 'previous',
+    status: 'failed',
+    progress: 0.3,
+    error: 'Renderer crashed.',
+    expires_at: '2099-01-01',
+    bytes: null,
+  };
+  let failStatus = true;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    if (url === '/api/soundtrack/jobs') return json({ jobs: [job] });
+    if (init?.method === 'DELETE')
+      return json({ error: 'Could not cancel the export.' }, 500);
+    return failStatus
+      ? json({ error: 'Video status unavailable.' }, 503)
+      : json(job);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const { client } = await mount();
+
+  // A job error and a status error together: both, with the retry.
+  expect(await screen.findByText('Renderer crashed.')).toBeInTheDocument();
+  expect(
+    await screen.findByRole('button', { name: 'Refresh video status' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Video status unavailable.')).toBeInTheDocument();
+
+  // A rendering job whose status refresh then fails, and a failed cancel.
+  job = { ...job, status: 'rendering', error: null };
+  failStatus = false;
+  await user.click(
+    screen.getByRole('button', { name: 'Refresh video status' }),
+  );
+  expect(await screen.findByText('Rendering video: 30%')).toBeInTheDocument();
+  failStatus = true;
+  await client.refetchQueries({ queryKey: ['soundtrack-job'] });
+  await user.click(
+    await screen.findByRole('button', { name: 'Cancel video export' }),
+  );
+  expect(
+    await screen.findByText('Could not cancel the export.'),
+  ).toBeInTheDocument();
+  const refresh = screen.getByRole('button', { name: 'Refresh video status' });
+  failStatus = false;
+  const before = fetcher.mock.calls.filter(([url]) =>
+    String(url).endsWith('/jobs/old'),
+  ).length;
+  await user.click(refresh);
+  await waitFor(() =>
+    expect(
+      fetcher.mock.calls.filter(([url]) => String(url).endsWith('/jobs/old'))
+        .length,
+    ).toBe(before + 1),
+  );
 });

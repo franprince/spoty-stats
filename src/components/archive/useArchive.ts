@@ -3,24 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import type { ArchiveData } from './types';
 
-export type SpotifyPendingAction =
-  'connect' | 'sync' | 'disconnect' | 'polling';
-
 type FailedSpotifyAction =
   | { kind: 'action'; action: 'connect' | 'sync' | 'disconnect' }
   | { kind: 'polling'; enabled: boolean };
 
-const pendingLabels: Record<'connect' | 'sync' | 'disconnect', string> = {
-  connect: 'Connecting to Spotify…',
-  sync: 'Syncing recent activity…',
-  disconnect: 'Disconnecting Spotify…',
-};
-
 export function useArchive() {
   const client = useQueryClient();
   const [busy, setBusy] = useState('');
-  const [pendingAction, setPendingAction] =
-    useState<SpotifyPendingAction | null>(null);
   const [error, setError] = useState('');
   const [lastFailedAction, setLastFailedAction] =
     useState<FailedSpotifyAction | null>(null);
@@ -36,8 +25,7 @@ export function useArchive() {
     refetchInterval: 30000,
   });
   async function spotifyAction(action: 'connect' | 'sync' | 'disconnect') {
-    setPendingAction(action);
-    setBusy(pendingLabels[action]);
+    setBusy('Updating Spotify connection…');
     setError('');
     setLastFailedAction(null);
     try {
@@ -50,13 +38,11 @@ export function useArchive() {
       setLastFailedAction({ kind: 'action', action });
     } finally {
       setBusy('');
-      setPendingAction(null);
       await client.invalidateQueries();
     }
   }
   async function togglePolling(enabled: boolean) {
-    setPendingAction('polling');
-    setBusy(enabled ? 'Pausing history polling…' : 'Enabling history polling…');
+    setBusy('Updating polling…');
     setError('');
     setLastFailedAction(null);
     try {
@@ -70,7 +56,6 @@ export function useArchive() {
       setLastFailedAction({ kind: 'polling', enabled });
     } finally {
       setBusy('');
-      setPendingAction(null);
     }
   }
   function retrySpotifyAction() {
@@ -81,10 +66,6 @@ export function useArchive() {
       void togglePolling(lastFailedAction.enabled);
     }
   }
-  function clearError() {
-    setError('');
-    setLastFailedAction(null);
-  }
   return {
     data,
     queryError,
@@ -92,10 +73,8 @@ export function useArchive() {
     isFetching,
     refetch,
     busy,
-    pendingAction,
     error,
     retrySpotifyAction: lastFailedAction ? retrySpotifyAction : undefined,
-    clearError,
     spotifyAction,
     togglePolling,
   };

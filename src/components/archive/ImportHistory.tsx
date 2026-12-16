@@ -9,7 +9,7 @@ const pageSize = 20;
 export function ImportHistory() {
   const [offset, setOffset] = useState(0);
   // Under the 'archive' key so finished imports and Spotify syncs refresh it.
-  const { data, isPending, isFetching, error, refetch } = useQuery({
+  const { data, isFetching, isPlaceholderData, error, refetch } = useQuery({
     queryKey: ['archive', 'imports', offset],
     queryFn: () =>
       api<ImportPage>(`/api/imports?offset=${offset}&limit=${pageSize}`),
@@ -19,49 +19,41 @@ export function ImportHistory() {
   return (
     <section className="panel archive-wide">
       <h2>Import history</h2>
-      {isPending && !data && <p role="status">Loading import history…</p>}
-      {error && (
+      {/* A page that never loaded; a failed background refetch keeps the rows
+          already shown without a banner. */}
+      {error && (!data || isPlaceholderData) && (
         <InlineError
-          title={
-            data
-              ? "Couldn't refresh import history."
-              : "Couldn't load import history."
-          }
+          title="Couldn't load import history."
           message={error.message}
           onRetry={() => void refetch()}
           retryDisabled={isFetching}
         />
       )}
-      {data && data.imports.length === 0 && (
-        <p className="muted">No imports recorded yet.</p>
-      )}
-      {!!data?.imports.length && (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>File</th>
-                <th>Source</th>
-                <th>Records</th>
-                <th>Imported</th>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Source</th>
+              <th>Records</th>
+              <th>Imported</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data?.imports.map((i) => (
+              <tr key={i.id}>
+                <td>{i.name}</td>
+                <td>{i.source}</td>
+                <td>
+                  {number(i.records)}
+                  {i.rejected ? ` (${i.rejected} rejected)` : ''}
+                </td>
+                <td>{new Date(i.imported_at).toLocaleString()}</td>
               </tr>
-            </thead>
-            <tbody>
-              {data.imports.map((i) => (
-                <tr key={i.id}>
-                  <td>{i.name}</td>
-                  <td>{i.source}</td>
-                  <td>
-                    {number(i.records)}
-                    {i.rejected ? ` (${i.rejected} rejected)` : ''}
-                  </td>
-                  <td>{new Date(i.imported_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            ))}
+          </tbody>
+        </table>
+      </div>
       {!!data && data.total > pageSize && (
         <div className="pagination">
           <button

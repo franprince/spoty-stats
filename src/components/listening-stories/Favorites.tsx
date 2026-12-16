@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { memo, useMemo, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import type {
@@ -21,7 +21,7 @@ import { useShown } from '../use-shown';
 import { responsiveImage } from '../spotify-image';
 import './favorites-stage.css';
 
-export function Favorites({ query }: { query: string }) {
+export const Favorites = memo(function Favorites({ query }: { query: string }) {
   const [kind, setKind] = useState<FavoriteKind>('artist');
   const [metric, setMetric] = useState<FavoriteMetric>('events');
   const { ref, shown, show } = useShown<HTMLElement>();
@@ -93,7 +93,7 @@ export function Favorites({ query }: { query: string }) {
       </div>
     </section>
   );
-}
+});
 
 function FavoriteStory({
   timeline,

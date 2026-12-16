@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type {
   ListeningStories,
   StoryMonth,
@@ -49,13 +49,18 @@ export function MonthStage({
         .map((item) => [item.key, item]),
     ).values(),
   ];
-  const maxShare = Math.max(
-    0.01,
-    ...months.flatMap((item) =>
-      (
-        item.leaders || item.artists.filter((artist) => artist.key !== 'other')
-      ).map((item) => item.share),
-    ),
+  const maxShare = useMemo(
+    () =>
+      Math.max(
+        0.01,
+        ...months.flatMap((item) =>
+          (
+            item.leaders ||
+            item.artists.filter((artist) => artist.key !== 'other')
+          ).map((entry) => entry.share),
+        ),
+      ),
+    [months],
   );
   const openArtist = (item: StoryValue) =>
     setDetail({

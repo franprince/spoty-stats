@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type {
   ListeningStories,
   StoryMonth,
@@ -26,8 +26,6 @@ export function MonthStage({
     key: string;
     name: string;
     artist: string;
-    events: number;
-    ms: number;
   } | null>(null);
   const leaders = (
     month?.leaders ||
@@ -49,13 +47,18 @@ export function MonthStage({
         .map((item) => [item.key, item]),
     ).values(),
   ];
-  const maxShare = Math.max(
-    0.01,
-    ...months.flatMap((item) =>
-      (
-        item.leaders || item.artists.filter((artist) => artist.key !== 'other')
-      ).map((item) => item.share),
-    ),
+  const maxShare = useMemo(
+    () =>
+      Math.max(
+        0.01,
+        ...months.flatMap((item) =>
+          (
+            item.leaders ||
+            item.artists.filter((artist) => artist.key !== 'other')
+          ).map((entry) => entry.share),
+        ),
+      ),
+    [months],
   );
   const openArtist = (item: StoryValue) =>
     setDetail({
@@ -63,8 +66,6 @@ export function MonthStage({
       key: item.key,
       name: item.name,
       artist: item.name,
-      events: item.events,
-      ms: item.measured_ms,
     });
   return (
     <div className={`month-stage${reducedMotion ? ' motion-off' : ''}`}>
@@ -80,8 +81,6 @@ export function MonthStage({
                   key: album.key,
                   name: album.name,
                   artist: album.artist,
-                  events: album.events,
-                  ms: album.measured_ms,
                 })
               }
               aria-label={`View ${album.name}`}
@@ -210,8 +209,6 @@ export function MonthStage({
                     key: album.key,
                     name: album.name,
                     artist: album.artist,
-                    events: album.events,
-                    ms: album.measured_ms,
                   })
                 }
               >
@@ -234,11 +231,6 @@ export function MonthStage({
             key: detail.key,
             name: detail.name,
             artist: detail.artist,
-            uri: null,
-            count: detail.events,
-            measured_ms: detail.ms,
-            measured_events: 0,
-            first_observed: '',
           }}
           query={query}
           timezone={new URLSearchParams(query).get('timezone') || 'UTC'}

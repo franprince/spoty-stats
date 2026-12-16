@@ -41,48 +41,70 @@ afterEach(() => {
   for (const name of ['showModal', 'close'])
     Reflect.deleteProperty(HTMLDialogElement.prototype, name);
 });
-function mount(section: string) {
+
+function mount(section: string, rankingKind: 'tracks' | 'artists' = 'tracks') {
   const onSection = vi.fn();
+  const onKindChange = vi.fn();
   const client = new QueryClient();
-  const view = (section: string) => (
+  const view = (currentSection: string) => (
     <QueryClientProvider client={client}>
       <Favorites
-        coverage={<p>Coverage may contain gaps.</p>}
         report={withWeek}
         query="timezone=UTC"
-        section={section}
-        rankingKind="tracks"
+        section={currentSection}
+        rankingKind={rankingKind}
         onSection={onSection}
-        onKindChange={vi.fn()}
+        onKindChange={onKindChange}
       />
     </QueryClientProvider>
   );
   const { rerender } = render(view(section));
-  return { onSection, select: (next: string) => rerender(view(next)) };
+  return {
+    onSection,
+    onKindChange,
+    select: (next: string) => rerender(view(next)),
+  };
 }
 
-it('Top lists counts the chart down above the rankings', async () => {
+it('Top lists renders one unified rankings view with a compact spotlight and on-demand countdown', async () => {
+  const user = userEvent.setup();
   mount('top');
-  const warning = screen.getByText('Coverage may contain gaps.');
-  expect(warning).toBeVisible();
+  // One unified category switcher and heading, no stacked countdown or full chart.
   expect(
-    screen.getByRole('heading', { name: 'The all-time countdown' }),
-  ).toAppearBefore(warning);
-  expect(warning).toAppearBefore(
-    screen.getByRole('heading', { name: 'The full chart' }),
-  );
-  // The latest week's number one links to its own section.
-  expect(
-    screen.getByRole('complementary', {
-      name: 'Weekly favorite, A familiar artist',
-    }),
+    screen.getByRole('heading', { name: 'Your most recorded tracks' }),
   ).toBeInTheDocument();
   expect(
-    await screen.findByRole('heading', { name: /Your most recorded/ }),
-  ).toBeInTheDocument();
+    screen.getAllByRole('group', { name: 'Ranking category' }),
+  ).toHaveLength(1);
   expect(
-    screen.queryByRole('button', { name: /All artists/ }),
+    screen.queryByRole('heading', { name: 'The all-time countdown' }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'The full chart' }),
+  ).not.toBeInTheDocument();
+
+  const spotlight = screen.getByRole('region', {
+    name: 'Number one spotlight',
+  });
+  expect(within(spotlight).getByText('No. 1')).toBeInTheDocument();
+  expect(
+    within(spotlight).getByRole('button', { name: 'Play countdown' }),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+  expect(screen.getByRole('table')).toBeInTheDocument();
+
+  // Clicking Play countdown opens the countdown modal on demand.
+  await user.click(
+    within(spotlight).getByRole('button', { name: 'Play countdown' }),
+  );
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    within(dialog).getByRole('heading', { name: 'The all-time countdown' }),
+  ).toBeInTheDocument();
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Close countdown' }),
+  );
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('switches sections through the shared tabs', async () => {
@@ -124,7 +146,7 @@ it('opens and focuses the weekly board without the video studio from Top lists',
   const user = userEvent.setup();
   const { onSection, select } = mount('top');
   await user.click(
-    screen.getByRole('button', { name: 'See weeks at number one' }),
+    screen.getByRole('button', { name: 'See weekly favorites' }),
   );
   expect(onSection).toHaveBeenCalledWith('weekly');
   select('weekly');

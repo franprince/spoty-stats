@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Headphones } from 'lucide-react';
 import { api, number } from '../../api';
@@ -20,17 +13,12 @@ import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { TapeSpine } from '../motion/TapeSpine';
 import { useMoment } from '../motion/useMoment';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { QueryFeedback } from '../QueryFeedback';
 import { AlbumRuns } from './AlbumRuns';
 import { sentence } from './format';
 import './habits.css';
 import './sessions.css';
-
-const EntityDetails = lazy(() =>
-  import('../EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
-);
 
 export type SessionName = (
   entity: InsightEntity,
@@ -127,23 +115,24 @@ export function Sessions({
           name={name}
         />
       )}
-      {selected && (
-        <Suspense fallback={null}>
-          <EntityDetails
-            kind={selected.kind}
-            item={{
-              ...selected.entity,
-              count: 0,
-              measured_ms: 0,
-              measured_events: 0,
-              first_observed: '',
-            }}
-            query={detailQuery.toString()}
-            timezone={timezone}
-            close={() => setSelected(null)}
-          />
-        </Suspense>
-      )}
+      <EntityDetailsDialog
+        detail={
+          selected
+            ? {
+                kind: selected.kind,
+                item: {
+                  key: selected.entity.key,
+                  name: selected.entity.name,
+                  artist: selected.entity.artist,
+                  uri: selected.entity.uri,
+                },
+              }
+            : null
+        }
+        query={detailQuery.toString()}
+        timezone={timezone}
+        onClose={() => setSelected(null)}
+      />
     </>
   );
 }

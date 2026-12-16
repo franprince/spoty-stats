@@ -7,6 +7,6 @@ export { Metric } from './Metric';
 export { PageHeading } from './PageHeading';
 export { Card, Panel, PanelHeading } from './Panel';
 export { EmptyArchiveState } from './EmptyArchiveState';
-export { Empty, Notice } from './State';
+export { Empty, InlineError, Notice } from './State';
 export { Table } from './Table';
 export { Tabs, type TabItem } from './Tabs';

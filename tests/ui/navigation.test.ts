@@ -23,6 +23,24 @@ it('registers loading, filtering and report requirements for every view', () => 
       .filter((s) => s.view.report !== 'none' && s.view.allowEmpty)
       .map((s) => s.id),
   ).toEqual([]);
+  // The archive coverage banner stays exactly where the report once put it.
+  expect(
+    sections.filter((s) => s.view.coverageBanner).map((s) => s.id),
+  ).toEqual([
+    'top',
+    'on-repeat',
+    'video',
+    'weekly',
+    'spoken',
+    'compare',
+    'habits',
+    'chapters',
+    'rediscovery',
+    'journeys',
+    'context',
+    'sessions',
+    'coverage',
+  ]);
   for (const id of [
     'video',
     'spoken',

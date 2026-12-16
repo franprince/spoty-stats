@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-import type { DashboardReport } from '../../shared/types';
+import type { ChapterSummary } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
 import { isAllHistory } from '../filters/selection-label';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -183,8 +183,7 @@ export function LifeChapters({
   }
   const chapterReport = useQuery({
     queryKey: ['chapter-report', chapterQuery.toString()],
-    queryFn: () =>
-      api<DashboardReport>('/api/report?' + chapterQuery + '&insights=0'),
+    queryFn: () => api<ChapterSummary>('/api/chapter-summary?' + chapterQuery),
     enabled: active && reportable,
   });
 

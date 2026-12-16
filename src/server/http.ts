@@ -9,9 +9,7 @@ import { createCatalog } from './catalog';
 import { createMetadata } from './metadata';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
-import type { SoundtrackSetup } from '../shared/soundtrack';
 import { createAuth, AuthError } from './auth';
-import { soundtrackBounds, soundtrackChoices } from './soundtrack';
 import { VideoError, type createVideos } from './videos';
 import { routeListeningStories } from './routes/listening-stories';
 import { json } from './routes/response';
@@ -110,11 +108,6 @@ export function createApp(db: Database, options: Options) {
       // Both cache hits and fresh calculations use this single authenticated path.
       const report = await analyticsService.handle(req, url);
       if (report) return report;
-      if (path === '/api/soundtrack' && req.method === 'GET')
-        return json({
-          ...soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC'),
-          ...soundtrackChoices(db),
-        } satisfies SoundtrackSetup);
       if (path === '/api/soundtrack/jobs' && req.method === 'GET')
         return json({ jobs: options.videos?.list() ?? [] });
       // Cancellation must remain available while a history import is running.

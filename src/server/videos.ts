@@ -10,9 +10,13 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import type { SoundtrackPreview, SoundtrackJob } from '../shared/soundtrack';
+import type {
+  SoundtrackData,
+  SoundtrackPreview,
+  SoundtrackJob,
+} from '../shared/soundtrack';
 import { listExclusions } from './exclusions';
-import { buildSoundtrack } from './soundtrack';
+import { buildSoundtrackPreviewSnapshot } from './soundtrack';
 
 const lifetime = 60 * 60 * 1000;
 const maxBytes = 256 * 1024 * 1024;
@@ -112,6 +116,132 @@ const remove = async (path: string) => {
   });
 };
 
+type PreviewSnapshot = { data: SoundtrackData; exclusions: string };
+type PreviewJob = {
+  id: number;
+  input: unknown;
+  resolve: (result: PreviewSnapshot) => void;
+  reject: (error: Error) => void;
+};
+function createPreviewWorker(
+  path: string,
+  timeoutMs: number,
+  makeWorker = () =>
+    new Worker(new URL('./soundtrack-preview-worker.ts', import.meta.url).href),
+) {
+  let worker: Worker | undefined;
+  let active: PreviewJob | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const queue: PreviewJob[] = [];
+  let nextId = 0;
+  let closed = false;
+  function reset() {
+    const previous = worker;
+    worker = undefined;
+    void previous?.terminate();
+  }
+  function finish(error?: Error, result?: PreviewSnapshot) {
+    clearTimeout(timer);
+    timer = undefined;
+    const job = active;
+    active = undefined;
+    if (job) {
+      if (error) job.reject(error);
+      else job.resolve(result!);
+    }
+    start();
+  }
+  function start() {
+    if (active || closed || !queue.length) return;
+    active = queue.shift()!;
+    try {
+      if (!worker) {
+        worker = makeWorker();
+        const current = worker;
+        worker.onmessage = (
+          event: MessageEvent<{
+            id: number;
+            result?: PreviewSnapshot;
+            error?: string;
+            status?: number;
+          }>,
+        ) => {
+          if (worker !== current || active?.id !== event.data.id) return;
+          if (event.data.error) {
+            const status = event.data.status === 400 ? 400 : 503;
+            if (status !== 400) reset();
+            finish(new VideoError(event.data.error, status));
+          } else finish(undefined, event.data.result);
+        };
+        worker.addEventListener('close', () => {
+          if (worker !== current) return;
+          reset();
+          finish(
+            new VideoError(
+              'Soundtrack preview worker stopped. Retry shortly.',
+              503,
+            ),
+          );
+        });
+        worker.onerror = (event) => {
+          event.preventDefault();
+          if (worker !== current) return;
+          reset();
+          finish(
+            new VideoError(
+              'Soundtrack preview worker stopped. Retry shortly.',
+              503,
+            ),
+          );
+        };
+      }
+      timer = setTimeout(() => {
+        reset();
+        finish(
+          new VideoError('Soundtrack preview timed out. Retry shortly.', 503),
+        );
+      }, timeoutMs);
+      worker.postMessage({ id: active.id, path, input: active.input });
+    } catch {
+      reset();
+      finish(
+        new VideoError(
+          'Soundtrack preview worker could not start. Retry shortly.',
+          503,
+        ),
+      );
+    }
+  }
+  return {
+    compute(input: unknown): Promise<PreviewSnapshot> {
+      return new Promise((resolve, reject) => {
+        if (closed) {
+          reject(new VideoError('Video renderer is stopping.', 503));
+          return;
+        }
+        if (active && queue.length >= 8) {
+          reject(
+            new VideoError('Soundtrack preview is busy. Retry shortly.', 503),
+          );
+          return;
+        }
+        queue.push({ id: ++nextId, input, resolve, reject });
+        start();
+      });
+    },
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      timer = undefined;
+      reset();
+      const jobs = [...queue.splice(0), ...(active ? [active] : [])];
+      active = undefined;
+      for (const job of jobs)
+        job.reject(new VideoError('Video renderer is stopping.', 503));
+    },
+  };
+}
+
 /** Operational files contain frozen aggregates only, expire, and never enter archive backups. */
 export async function createVideos(
   db: Database,
@@ -120,8 +250,18 @@ export async function createVideos(
     render?: typeof render;
     lifetime?: number;
     timeout?: number;
+    previewTimeout?: number;
+    makePreviewWorker?: () => Worker;
   } = {},
 ) {
+  const previewWorker =
+    databasePath && databasePath !== ':memory:'
+      ? createPreviewWorker(
+          databasePath,
+          settings.previewTimeout ?? 120000,
+          settings.makePreviewWorker,
+        )
+      : undefined;
   const directory = join(
     dirname(await realpath(databasePath)),
     'soundtrack-videos',
@@ -189,7 +329,10 @@ export async function createVideos(
     async preview(input: unknown): Promise<SoundtrackPreview> {
       if (closed) throw new VideoError('Video renderer is stopping.', 503);
       await sweep();
-      const data = buildSoundtrack(db, input);
+      const { data, exclusions } = previewWorker
+        ? await previewWorker.compute(input)
+        : buildSoundtrackPreviewSnapshot(db, input);
+      if (closed) throw new VideoError('Video renderer is stopping.', 503);
       if (JSON.stringify(data).length > 8 * 1024 * 1024)
         throw new VideoError(
           'This period contains too much data. Choose a shorter period.',
@@ -198,7 +341,7 @@ export async function createVideos(
       const result = { id: randomUUID(), expires_at: expires(), data };
       previews.set(result.id, {
         preview: result,
-        exclusions: JSON.stringify(listExclusions(db)),
+        exclusions,
       });
       return result;
     },
@@ -343,6 +486,7 @@ export async function createVideos(
     async close() {
       closed = true;
       clearInterval(timer);
+      previewWorker?.close();
       for (const job of jobs.values()) job.controller.abort();
       await Promise.allSettled([...jobs.values()].map((job) => job.promise));
       for (const id of jobs.keys()) await discard(id);

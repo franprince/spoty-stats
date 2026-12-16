@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { BackupStatus } from '../../shared/backups';
+import { counted } from '../../shared/labels';
 import '../query-feedback.css';
 
 const queryKey = ['archive', 'backups'];
@@ -110,7 +111,8 @@ export function ScheduledBackups() {
       {status?.enabled === true && (
         <>
           <p>
-            This server automatically saves a complete compressed backup every{' '}
+            This server saves a complete archive backup — the same content as
+            Download archive backup, compressed — every{' '}
             {status.interval_hours === 1
               ? 'hour'
               : `${number(status.interval_hours ?? 0)} hours`}{' '}
@@ -124,7 +126,7 @@ export function ScheduledBackups() {
             <li>
               Last backup:{' '}
               {status.last_success
-                ? `${when(status.last_success.at)} · ${number(status.last_success.observations)} imported entries · ${size(status.last_success.bytes)}`
+                ? `${when(status.last_success.at)} · archive revision ${number(status.last_success.revision)} · ${counted(status.last_success.observations, 'observation')} · ${size(status.last_success.bytes)}`
                 : 'none written yet'}
             </li>
             {status.last_success && (
@@ -140,14 +142,6 @@ export function ScheduledBackups() {
             </li>
             <li>Next backup: {nextBackup(status)}</li>
           </ul>
-          {status.last_success && (
-            <details>
-              <summary>Technical details</summary>
-              <p className="muted">
-                Archive revision {number(status.last_success.revision)}.
-              </p>
-            </details>
-          )}
           {status.last_error && (
             <p className="error" role="alert">
               <strong>Backup problem</strong> ({when(status.last_error.at)}):{' '}

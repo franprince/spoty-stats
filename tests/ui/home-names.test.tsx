@@ -449,9 +449,9 @@ it('keeps the timeline and month detail working when both requests fail', async 
   ).toHaveAttribute('aria-pressed', 'true');
   expect(
     within(screen.getByRole('region', { name: 'February 2025' })).getByText(
-      'listens that month',
+      'counted listens that month',
     ).parentElement,
-  ).toHaveTextContent(/^listens that month50$/);
+  ).toHaveTextContent(/^counted listens that month50$/);
 });
 
 it('shows whichever of the two answered when the other fails', async () => {

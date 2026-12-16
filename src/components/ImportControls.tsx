@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileMusic, Upload } from 'lucide-react';
 import { api, number } from '../api';
 import { terminalImport, type ImportJob } from '../shared/import-jobs';
-import { formatImportStage, importStageOrder } from '../shared/labels';
+import { counted, formatImportStage, importStageOrder } from '../shared/labels';
 import type { Coverage } from '../shared/types';
 import {
   deckReading,
@@ -356,12 +356,12 @@ export function ImportControls({
         {job.result
           ? job.result.already_imported
             ? 'already imported'
-            : `${number(job.result.inserted)} imported entries added`
+            : `${counted(job.result.inserted, 'observation')} added`
           : 'Import complete'}
         {!!job.result?.catalog_inserted &&
-          ` · ${number(job.result.catalog_inserted)} metadata details added`}
+          ` · ${counted(job.result.catalog_inserted, 'catalog record')} added`}
         {!!job.result?.rejected &&
-          ` · ${number(job.result.rejected)} skipped rows kept for review`}
+          ` · ${counted(job.result.rejected, 'rejected record')} retained`}
       </span>
     ) : terminalImport(job) ? (
       <>

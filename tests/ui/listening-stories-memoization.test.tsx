@@ -359,10 +359,10 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
     'events',
   );
   expect(
-    within(genreSection).getByText('Monthly values (listens)'),
+    within(genreSection).getByText('Monthly values (recorded events)'),
   ).toBeInTheDocument();
   expect(
-    within(artistDetails).getByText('Monthly values (listens)'),
+    within(artistDetails).getByText('Monthly values (recorded events)'),
   ).toBeInTheDocument();
 
   // Select a genre in the legend and an artist in Musical eras legend.

@@ -180,7 +180,7 @@ it('cycles through artist totals and returns to the leader when changing months'
   const controls = within(deck());
   await user.click(controls.getByRole('button', { name: 'Next artist' }));
   expect(controls.getByRole('button', { name: 'BETA' })).toBeVisible();
-  expect(figure(deck(), 'listens')).toHaveTextContent('30');
+  expect(figure(deck(), 'counted listens')).toHaveTextContent('30');
   await user.click(controls.getByRole('button', { name: 'Latest month' }));
   expect(controls.getByRole('button', { name: 'GAMMA' })).toBeVisible();
   expect(controls.queryByRole('button', { name: 'Next artist' })).toBeNull();
@@ -190,12 +190,50 @@ it('cycles through artist totals and returns to the leader when changing months'
   expect(controls.getByRole('button', { name: 'ALPHA' })).toBeVisible();
 });
 
+it('heads every artist card with wording that fits its rank', async () => {
+  const user = userEvent.setup();
+  mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  const controls = within(deck());
+  await user.click(controls.getByRole('button', { name: 'Next artist' }));
+  expect(controls.getByRole('button', { name: 'BETA' })).toBeVisible();
+  // The second card is not the top artist; the kicker stays rank-neutral.
+  expect(
+    within(view).getByRole('heading', { name: 'Now playing · All history' }),
+  ).toBeInTheDocument();
+  expect(within(view).queryByText(/Top artist/)).toBeNull();
+  expect(view.querySelector('.home-deck-sub')).toHaveTextContent('Ranked #2');
+});
+
+it('counts a single listen in the singular', async () => {
+  mount(undefined, {
+    ...timeline,
+    summary: summary({
+      events: 1,
+      measured_events: 1,
+      leaders: [leader('alpha', 1, 1)],
+      songs: [],
+    }),
+  });
+  const view = await screen.findByRole('region', { name: 'All history' });
+  expect(figure(view, 'of your 1 counted listen')).toHaveTextContent(
+    'of your 1 counted listen100.0%',
+  );
+});
+
+it('adds no stats disclosure under the deck', async () => {
+  mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  expect(within(view).queryByText('How stats are counted')).toBeNull();
+  expect(view.querySelector('details')).toBeNull();
+});
+
 it('opens on a summary of the selection with no month selected', async () => {
   mount();
   const view = await screen.findByRole('region', { name: 'All history' });
   expect(
     within(view).getByRole('heading', {
-      name: 'Top artist · All history',
+      name: 'Now playing · All history',
     }),
   ).toBeInTheDocument();
   expect(
@@ -204,12 +242,13 @@ it('opens on a summary of the selection with no month selected', async () => {
   expect(view.querySelector('.home-deck-sub')).toHaveTextContent(
     'Your leading artist, 10 listens ahead of BETA. Most played song: Song one, 14 listens.',
   );
-  expect(figure(view, 'of 112 listens')).toHaveTextContent('35.7%');
-  expect(figure(view, 'listens')).toHaveTextContent(/^listens40$/);
-  expect(figure(view, 'hours listened')).toHaveTextContent(/^hours listened0$/);
-  expect(
-    within(view).getByText('How stats are counted').closest('details'),
-  ).not.toHaveAttribute('open');
+  expect(figure(view, 'of your 112 counted listens')).toHaveTextContent(
+    '35.7%',
+  );
+  expect(figure(view, 'counted listens')).toHaveTextContent(
+    /^counted listens40$/,
+  );
+  expect(figure(view, 'measured hours')).toHaveTextContent(/^measured hours0$/);
   expect(view.querySelector('.home-clock p')).toHaveTextContent(
     '112 counted listens since Nov 3, 2024, over 2 measured hours',
   );
@@ -258,7 +297,7 @@ it('puts the leader on the deck with Up next behind it', async () => {
   mount();
   const view = await screen.findByRole('region', { name: 'All history' });
   const share = within(view)
-    .getByText('of 112 listens')
+    .getByText('of your 112 counted listens')
     .parentElement!.querySelector('dd')!;
   // The share rolls in on an odometer and is read once.
   expect(share.querySelector('.kit-odo')).not.toBeNull();
@@ -415,7 +454,7 @@ it('selecting a month opens it and Back returns to the summary', async () => {
   );
   const month = screen.getByRole('region', { name: 'February 2025' });
   expect(
-    within(month).getByRole('heading', { name: 'Top artist · February 2025' }),
+    within(month).getByRole('heading', { name: 'On the deck · February 2025' }),
   ).toBeInTheDocument();
   expect(
     within(month).getByRole('button', { name: 'Play as story' }),
@@ -434,7 +473,7 @@ it('selecting a month opens it and Back returns to the summary', async () => {
   const view = screen.getByRole('region', { name: 'All history' });
   expect(
     within(view).getByRole('heading', {
-      name: 'Top artist · All history',
+      name: 'Now playing · All history',
     }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'February 2025' })).toBeNull();
@@ -447,14 +486,14 @@ it('names the selection in the summary', async () => {
   mount(vi.fn(), timeline, 'range=12m&timezone=UTC');
   expect(
     await screen.findByRole('heading', {
-      name: 'Top artist · Last 12 months',
+      name: 'Now playing · Last 12 months',
     }),
   ).toBeInTheDocument();
   cleanup();
   const user = userEvent.setup();
   mount(vi.fn(), timeline, 'range=custom&from=2023-01-01&to=2023-12-31');
   expect(
-    await screen.findByRole('heading', { name: 'Top artist · 2023' }),
+    await screen.findByRole('heading', { name: 'Now playing · 2023' }),
   ).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: /^January 2025/ }));
   expect(
@@ -466,14 +505,14 @@ it('Back moves keyboard focus to the summary heading', async () => {
   const user = userEvent.setup();
   mount();
   const heading = await screen.findByRole('heading', {
-    name: 'Top artist · All history',
+    name: 'Now playing · All history',
   });
   // Opening on the summary takes no focus.
   expect(heading).not.toHaveFocus();
   await user.click(screen.getByRole('button', { name: /^February 2025/ }));
   await user.click(screen.getByRole('button', { name: 'Back to All history' }));
   expect(document.activeElement).toBe(
-    screen.getByRole('heading', { name: 'Top artist · All history' }),
+    screen.getByRole('heading', { name: 'Now playing · All history' }),
   );
 });
 
@@ -503,7 +542,7 @@ it('a new selection returns to the summary', async () => {
   rerender('range=12m&timezone=UTC');
   expect(
     await screen.findByRole('heading', {
-      name: 'Top artist · Last 12 months',
+      name: 'Now playing · Last 12 months',
     }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'February 2025' })).toBeNull();
@@ -569,8 +608,8 @@ it('shows month detail, moves with arrow keys and plays the story at that month'
   await user.click(latest);
   await user.keyboard('{ArrowLeft}');
   const detail = screen.getByRole('region', { name: 'January 2025' });
-  expect(figure(detail, 'listens that month')).toHaveTextContent(
-    /^listens that month12$/,
+  expect(figure(detail, 'counted listens that month')).toHaveTextContent(
+    /^counted listens that month12$/,
   );
   expect(within(detail).getByText(/Fewer than 40 listens/)).toBeInTheDocument();
   expect(
@@ -668,7 +707,7 @@ it('reports truncation, unknown measured time and empty selections', async () =>
   expect(
     figure(
       screen.getByRole('region', { name: 'March 2025' }),
-      'hours listened that month',
+      'measured hours that month',
     ),
   ).toHaveTextContent(/unknown$/);
   // The summary has no listens, so no next mark is drawn.
@@ -719,7 +758,7 @@ it('puts the waveform inside the deck, under the leader and above Up next', asyn
   const view = await screen.findByRole('region', { name: 'All history' });
   expect(deck()).toContainElement(strip());
   const heading = within(view).getByRole('heading', {
-    name: 'Top artist · All history',
+    name: 'Now playing · All history',
   });
   expect(
     heading.compareDocumentPosition(strip()) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -749,7 +788,7 @@ it('puts the waveform inside the deck, under the leader and above Up next', asyn
     within(deck()).getByRole('button', { name: 'Replay since 2024' }),
   ).toBeInTheDocument();
   rerender('range=12m&timezone=UTC');
-  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
   expect(document.querySelector('.home-clock p')).toHaveTextContent(
     '112 counted listens in the last 12 months, over 2 measured hours',
   );
@@ -771,7 +810,7 @@ it('draws the way to the next listens mark over All history only', async () => {
     'The pace is your last complete month with listening, January 2025: 12 listens.',
   );
   rerender('range=12m&timezone=UTC');
-  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
   expect(document.querySelector('.home-clock-goal')).toBeNull();
   expect(strip().querySelector('.kit-wave-goal')).toBeNull();
   expect(document.querySelector('.home-footnote')).not.toHaveTextContent(
@@ -788,7 +827,7 @@ it('a month goes on the deck in place: the waveform stays, with focus on its bar
   await user.keyboard('{ArrowLeft}');
   const view = screen.getByRole('region', { name: 'January 2025' });
   expect(
-    within(view).getByRole('heading', { name: 'Top artist · January 2025' }),
+    within(view).getByRole('heading', { name: 'On the deck · January 2025' }),
   ).toBeInTheDocument();
   expect(view).toContainElement(strip());
   expect(within(strip()).getByRole('group')).toBe(group);
@@ -798,7 +837,9 @@ it('a month goes on the deck in place: the waveform stays, with focus on its bar
   expect(view.querySelector('.home-deck-sub')).toHaveTextContent(
     'The leading artist of January 2025, 10 listens ahead of BETA. Most played song: Song one, 7 listens.',
   );
-  expect(figure(view, 'of the month’s listens')).toHaveTextContent('40.0%');
+  expect(figure(view, 'of the month’s counted listens')).toHaveTextContent(
+    '40.0%',
+  );
   expect(within(strip()).getByText('Jan 2025').parentElement).toHaveTextContent(
     'Jan 2025 ALPHA 40%',
   );
@@ -821,7 +862,7 @@ it('steps through listened months in place, skipping gaps, and keeps focus at th
     screen.getByRole('region', { name: 'February 2025' }),
   ).toBeInTheDocument();
   // The step moved the deck away from the focus, so it is announced.
-  expect(status).toHaveTextContent(/^Top artist: February 2025$/);
+  expect(status).toHaveTextContent(/^On the deck: February 2025$/);
   expect(earlier).toHaveAccessibleName('Earlier month');
   expect(earlier).toHaveFocus();
   expect(pressed()).toEqual([
@@ -832,7 +873,7 @@ it('steps through listened months in place, skipping gaps, and keeps focus at th
   expect(
     screen.getByRole('region', { name: 'January 2025' }),
   ).toBeInTheDocument();
-  expect(status).toHaveTextContent(/^Top artist: January 2025$/);
+  expect(status).toHaveTextContent(/^On the deck: January 2025$/);
   expect(later).toHaveAttribute('aria-disabled', 'false');
   await user.click(earlier);
   expect(
@@ -984,7 +1025,7 @@ it('a new selection opens on the finished timeline', async () => {
   await screen.findByRole('region', { name: 'All history' });
   rerender('range=12m&timezone=UTC');
   await screen.findByRole('heading', {
-    name: 'Top artist · Last 12 months',
+    name: 'Now playing · Last 12 months',
   });
   expect(document.querySelector('.home')).toHaveAttribute(
     'data-moment',
@@ -1101,7 +1142,7 @@ it('a span of months covers whole months inside the period’s own edges', () =>
 it('dragging across the timeline makes the months the period, on release only', async () => {
   const user = userEvent.setup();
   const { timelines, onSelectPeriod } = mountSpans();
-  await screen.findByRole('heading', { name: /Top artist/ });
+  await screen.findByRole('heading', { name: /Now playing/ });
   measured();
 
   await user.pointer([
@@ -1123,7 +1164,7 @@ it('dragging across the timeline makes the months the period, on release only', 
   expect(timelines()[1]).toContain(
     'range=custom&from=2024-11-01&to=2025-01-31',
   );
-  await screen.findByRole('heading', { name: /Top artist/ });
+  await screen.findByRole('heading', { name: /Now playing/ });
   expect(pressed()).toHaveLength(0);
 
   // A click still puts its month on the deck.
@@ -1137,7 +1178,7 @@ it('dragging across the timeline makes the months the period, on release only', 
 it('Shift with the arrows and Enter make the same span the period', async () => {
   const user = userEvent.setup();
   const { onSelectPeriod } = mountSpans();
-  await screen.findByRole('heading', { name: /Top artist/ });
+  await screen.findByRole('heading', { name: /Now playing/ });
   expect(strip()).toHaveTextContent(/Drag across months, or hold Shift/);
   within(strip())
     .getByRole('button', { name: /^February 2025/ })
@@ -1154,7 +1195,7 @@ it('Shift with the arrows and Enter make the same span the period', async () => 
 it('offers the way back from a dragged span and lands focus on the new period', async () => {
   const user = userEvent.setup();
   const { onBack } = mountSpans();
-  await screen.findByRole('heading', { name: /Top artist/ });
+  await screen.findByRole('heading', { name: /Now playing/ });
   expect(
     screen.queryByRole('button', { name: /^Back to/ }),
   ).not.toBeInTheDocument();
@@ -1165,18 +1206,18 @@ it('offers the way back from a dragged span and lands focus on the new period', 
     { keys: '[/MouseLeft]' },
   ]);
   await waitFor(() =>
-    expect(screen.getByRole('heading', { name: /Top artist/ })).toHaveFocus(),
+    expect(screen.getByRole('heading', { name: /Now playing/ })).toHaveFocus(),
   );
-  expect(screen.getByRole('heading', { name: /Top artist/ })).toHaveTextContent(
-    '2024-11-01 – 2025-01-31',
-  );
+  expect(
+    screen.getByRole('heading', { name: /Now playing/ }),
+  ).toHaveTextContent('2024-11-01 – 2025-01-31');
 
   await user.click(
     screen.getByRole('button', { name: 'Back to Last 12 months' }),
   );
   expect(onBack).toHaveBeenCalledTimes(1);
   await waitFor(() =>
-    expect(screen.getByRole('heading', { name: /Top artist/ })).toHaveFocus(),
+    expect(screen.getByRole('heading', { name: /Now playing/ })).toHaveFocus(),
   );
   expect(
     screen.queryByRole('button', { name: /^Back to/ }),
@@ -1186,7 +1227,7 @@ it('offers the way back from a dragged span and lands focus on the new period', 
 it('without a way to set the period, a drag browses months as before', async () => {
   const user = userEvent.setup();
   mount(vi.fn(), timeline, 'range=12m&timezone=UTC');
-  await screen.findByRole('heading', { name: /Top artist/ });
+  await screen.findByRole('heading', { name: /Now playing/ });
   expect(strip()).not.toHaveTextContent(/Drag across months/);
   measured();
   await user.pointer([
@@ -1209,7 +1250,7 @@ it('a span of months with no listening is not made the period', async () => {
       m.month === '2025-01' ? { ...m, ...quiet } : m,
     ),
   });
-  await screen.findByRole('heading', { name: /Top artist/ });
+  await screen.findByRole('heading', { name: /Now playing/ });
   measured();
   // December 2024 and January 2025 are both gaps.
   await user.pointer([

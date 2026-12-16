@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, number } from '../api';
+import { api } from '../api';
 import {
   partialExportNotice,
   type ArchiveExportSource,
   type PreparedExport,
 } from '../shared/archive-export';
-import { formatExportSource } from '../shared/labels';
+import { counted, formatExportSource } from '../shared/labels';
 
 export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   const [source, setSource] = useState<ArchiveExportSource>('recent');
@@ -108,8 +108,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       await downloadFile(next);
       setSummary(
         next.observations === 0
-          ? `Exported 0 imported entries (${number(next.bytes)} bytes). The empty partial export is still importable.`
-          : `Exported ${number(next.observations)} imported entries (${number(next.bytes)} bytes).`,
+          ? `Exported 0 observations (${counted(next.bytes, 'byte')}). The empty partial export is still importable.`
+          : `Exported ${counted(next.observations, 'observation')} (${counted(next.bytes, 'byte')}).`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export download failed.');
@@ -191,10 +191,13 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
                 setSource(event.target.value as ArchiveExportSource)
               }
             >
-              <option value="recent">{formatExportSource('recent')}</option>
-              <option value="all">{formatExportSource('all')}</option>
-              <option value="standard">{formatExportSource('standard')}</option>
-              <option value="extended">{formatExportSource('extended')}</option>
+              {(['recent', 'all', 'standard', 'extended'] as const).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {formatExportSource(value)}
+                  </option>
+                ),
+              )}
             </select>
           </label>
           <label>
@@ -227,21 +230,21 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
                 disabled={!!busy}
                 onChange={(event) => setIncremental(event.target.checked)}
               />{' '}
-              Only new entries since confirmed export
+              New observations since confirmed export
             </label>
             <details className="archive-export-help">
               <summary>How selective exports work</summary>
               <p>{partialExportNotice}</p>
               <p className="muted">
-                Dates filter listens in UTC, including both selected days. Leave
-                either date empty for no limit.
+                Dates filter observation timestamps in UTC, including both
+                selected days. Leave either bound empty for no limit.
               </p>
               <p className="muted">
-                Incremental exports include entries newly added to this library
-                (even if played earlier) and do not track metadata changes. Your
-                browser cannot verify that a file was saved, so confirm saving
-                after download to advance the next incremental export for the
-                same filters.
+                Incremental exports include observations newly added to this
+                archive (even if played earlier) and do not track metadata
+                changes. Your browser cannot verify that a file was saved, so
+                confirm saving after download to advance the next incremental
+                export for the same filters.
               </p>
             </details>
           </div>
@@ -260,8 +263,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       {prepared?.incremental && (
         <div className="archive-export-confirm">
           <p>
-            {number(prepared.observations)} imported entries ·{' '}
-            {number(prepared.bytes)} bytes (exact JSON size)
+            {counted(prepared.observations, 'observation')} ·{' '}
+            {counted(prepared.bytes, 'byte')} (exact JSON size)
           </p>
           <p className="muted">
             Prepared selection: {prepared.source};{' '}
@@ -271,8 +274,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
           </p>
           {prepared.observations === 0 && (
             <p>
-              No entries match this selection. The empty partial export is still
-              importable.
+              No observations match this selection. The empty partial export is
+              still importable.
             </p>
           )}
           <p className="muted">
@@ -308,7 +311,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
           {confirmed && (
             <p role="status">
               Saved export confirmed. The next incremental export with these
-              filters will include newly added entries.
+              filters will include newly added observations.
             </p>
           )}
         </div>

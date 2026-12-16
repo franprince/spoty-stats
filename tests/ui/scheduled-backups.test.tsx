@@ -74,14 +74,7 @@ it('shows the schedule, the last backup, the folder contents and the next run', 
   ).toBeInTheDocument();
   expect(screen.getByText('/app/data/backups')).toBeInTheDocument();
   expect(screen.getByText(/^Last backup:/)).toHaveTextContent(
-    `${new Date(enabled.last_success!.at).toLocaleString()} · ${number(56789)} imported entries · 3 MiB`,
-  );
-  const technicalDetails = screen
-    .getByText('Technical details')
-    .closest('details');
-  expect(technicalDetails).not.toHaveAttribute('open');
-  expect(technicalDetails).toHaveTextContent(
-    `Archive revision ${number(1234)}`,
+    `${new Date(enabled.last_success!.at).toLocaleString()} · archive revision ${number(1234)} · ${number(56789)} observations · 3 MiB`,
   );
   expect(screen.getByText(file)).toBeInTheDocument();
   expect(screen.getByText(/^In the folder:/)).toHaveTextContent(
@@ -280,5 +273,17 @@ it('lives in Your data → Import & backup only', async () => {
   ).not.toBeInTheDocument();
   expect(fetcher.mock.calls.some(([url]) => url === '/api/backups')).toBe(
     false,
+  );
+});
+
+it('says a one-observation backup in the singular', async () => {
+  mount(() =>
+    json({
+      ...enabled,
+      last_success: { ...enabled.last_success!, observations: 1 },
+    }),
+  );
+  expect(await screen.findByText(/^Last backup:/)).toHaveTextContent(
+    `${new Date(enabled.last_success!.at).toLocaleString()} · archive revision ${number(1234)} · 1 observation · 3 MiB`,
   );
 });

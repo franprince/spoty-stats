@@ -59,7 +59,7 @@ it('prepares, downloads, verifies byte size, and releases slot in one click when
   const { unmount } = render(<ExportControls />);
   expect(screen.getByLabelText('Export source')).toHaveValue('recent');
   expect(
-    screen.getByLabelText('Only new entries since confirmed export'),
+    screen.getByLabelText('New observations since confirmed export'),
   ).not.toBeChecked();
   const helpDetails = screen
     .getByText('How selective exports work')
@@ -67,9 +67,7 @@ it('prepares, downloads, verifies byte size, and releases slot in one click when
   expect(helpDetails).not.toHaveAttribute('open');
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(
-    await screen.findByText(
-      `Exported 3 imported entries (${file.length} bytes).`,
-    ),
+    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
   ).toBeInTheDocument();
   expect(clicked).toEqual([
     { href: 'blob:prepared-export-1', filename: prepared.filename },
@@ -121,12 +119,12 @@ it('downloads incremental exports and requires explicit saved confirmation or ca
   await user.clear(screen.getByLabelText('To date (UTC)'));
   await user.type(screen.getByLabelText('To date (UTC)'), '2024-03-01');
   await user.click(
-    screen.getByLabelText('Only new entries since confirmed export'),
+    screen.getByLabelText('New observations since confirmed export'),
   );
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(
     await screen.findByText(
-      `3 imported entries · ${file.length} bytes (exact JSON size)`,
+      `3 observations · ${file.length} bytes (exact JSON size)`,
     ),
   ).toBeInTheDocument();
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
@@ -201,7 +199,7 @@ it('keeps confirmation disabled for incremental HTTP download errors and allows 
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
   await user.click(
-    screen.getByLabelText('Only new entries since confirmed export'),
+    screen.getByLabelText('New observations since confirmed export'),
   );
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Export expired');
@@ -236,7 +234,7 @@ it('waits for the complete blob before enabling saved confirmation', async () =>
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
   await user.click(
-    screen.getByLabelText('Only new entries since confirmed export'),
+    screen.getByLabelText('New observations since confirmed export'),
   );
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   await screen.findByText('Downloading export…');
@@ -289,7 +287,7 @@ it('shows browser handoff failures without enabling confirmation', async () => {
   });
   render(<ExportControls />);
   await user.click(
-    screen.getByLabelText('Only new entries since confirmed export'),
+    screen.getByLabelText('New observations since confirmed export'),
   );
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -345,7 +343,7 @@ it('reports confirmation failures and retains incremental preview on cancel erro
   vi.stubGlobal('fetch', fetcher);
   render(<ExportControls />);
   await user.click(
-    screen.getByLabelText('Only new entries since confirmed export'),
+    screen.getByLabelText('New observations since confirmed export'),
   );
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   const confirmation = await screen.findByRole('button', {
@@ -383,7 +381,9 @@ it('keeps detailed selective export notes inside a closed disclosure', async () 
   await user.click(summary);
   expect(disclosure).toHaveAttribute('open');
   expect(screen.getByText(/not a full archive backup/)).toBeInTheDocument();
-  expect(screen.getByText(/Dates filter listens in UTC/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Dates filter observation timestamps in UTC/),
+  ).toBeInTheDocument();
 });
 
 it('draws the new-observations tick box at its own size, beside its label', () => {
@@ -408,7 +408,7 @@ it('draws the new-observations tick box at its own size, beside its label', () =
     );
     const field = getComputedStyle(screen.getByLabelText('From date (UTC)'));
     const box = screen.getByRole('checkbox', {
-      name: /Only new entries since confirmed export/,
+      name: /New observations since confirmed export/,
     });
     const drawn = getComputedStyle(box);
     // A text field's chrome is in force here; the tick box takes none of it.
@@ -422,4 +422,21 @@ it('draws the new-observations tick box at its own size, beside its label', () =
   } finally {
     sheet.remove();
   }
+});
+
+it('reports a single exported observation in the singular', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/exports') return json({ ...prepared, observations: 1 });
+      if (init?.method === 'DELETE') return json({ discarded: true });
+      return new Response(file);
+    }),
+  );
+  render(<ExportControls />);
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+  expect(
+    await screen.findByText(`Exported 1 observation (${file.length} bytes).`),
+  ).toBeInTheDocument();
 });

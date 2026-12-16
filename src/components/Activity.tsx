@@ -4,6 +4,7 @@ import { EmptyArchiveState } from './ui';
 import { useQuery } from '@tanstack/react-query';
 import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
 import {
+  counted,
   formatContentType,
   formatPrecision,
   formatSource,
@@ -52,14 +53,12 @@ export function Activity({
         <div>
           <h2 className="sr-only">Listening history</h2>
           <p>
-            Times shown in {timezone}. Exported files record when a play
-            finished; recent plays from Spotify may be updated if a fuller
-            export is imported later.
+            Original source timestamps in {timezone}. Exports report end time;
+            API timestamps are provisional.
           </p>
         </div>
         <span className="badge">
-          {data ? number(data.total) : '…'}{' '}
-          {data?.total === 1 ? 'listen' : 'listens'}
+          {data ? counted(data.total, 'event') : '… events'}
         </span>
       </div>
       {archiveEmpty && !data?.total ? (
@@ -98,7 +97,7 @@ export function Activity({
                     <th>When</th>
                     <th>What you listened to</th>
                     <th>Time listened</th>
-                    <th>Source</th>
+                    <th>Evidence</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -193,7 +192,7 @@ export function Activity({
             </div>
           )}
           {data && !data.total && (
-            <p className="empty">No listens match these filters.</p>
+            <p className="empty">No events match these filters.</p>
           )}
           <div className="pagination">
             <button

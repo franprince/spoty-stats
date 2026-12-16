@@ -58,11 +58,11 @@ it('lets hourly inspection work without playback', async () => {
     screen.queryByRole('button', { name: 'Play', exact: true }),
   ).not.toBeInTheDocument();
   const peak = screen.getByRole('button', {
-    name: '21:00 · 9 listens',
+    name: '21:00 · 9 recorded events',
   });
   expect(peak).toHaveAttribute('aria-pressed', 'true');
   const morning = screen.getByRole('button', {
-    name: '08:00 · 3 listens',
+    name: '08:00 · 3 recorded events',
   });
   await user.click(morning);
   expect(morning).toHaveAttribute('aria-pressed', 'true');
@@ -74,5 +74,45 @@ it('labels the trend disclosure with its data notes', () => {
   expect(
     screen.getByText('Listening over time & data notes'),
   ).toBeInTheDocument();
-  expect(screen.getByText('Hours listened · data notes')).toBeInTheDocument();
+  expect(
+    screen.getByText('Measured hours · archive context'),
+  ).toBeInTheDocument();
+});
+
+it('says one of each in the singular', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Habits
+        report={{
+          ...report,
+          insights,
+          hours: [{ hour: 7, count: 1 }],
+          summary: {
+            ...report.summary,
+            measured_events: 1,
+            first_observed_artists: 1,
+            longest_observed_streak: 1,
+            estimated_events: 1,
+          },
+        }}
+        query="timezone=UTC"
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.getByRole('button', { name: '07:00 · 1 recorded event' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('recorded event at this hour')).toBeInTheDocument();
+  await user.click(screen.getByText('Listening over time & data notes'));
+  const stats = document.querySelector('.overview-detail-stats')!;
+  expect(stats).toHaveTextContent('1event with measured duration');
+  expect(stats).toHaveTextContent('1first recorded artist in this period');
+  expect(stats).toHaveTextContent('1day in the longest observed streak');
+  expect(
+    screen.getByText(/^1 provisional event has a track length totaling/),
+  ).toBeInTheDocument();
 });

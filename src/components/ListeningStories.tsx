@@ -3,6 +3,7 @@ import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
+import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
   StoryMonth,
@@ -25,6 +26,11 @@ import {
   percent,
   valueOf,
 } from './listening-stories/story-values';
+
+const oneDecimal = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+
 export function ListeningStories({
   query,
   active,
@@ -168,10 +174,10 @@ function StoryWorkspace({
     ) || data.turning_points.find((item) => item.month === month?.month);
   const unit =
     metric === 'share'
-      ? '% of listens'
+      ? '% of recorded events'
       : metric === 'hours'
-        ? 'hours listened'
-        : 'listens';
+        ? 'measured hours'
+        : 'recorded events';
   const genrePoints = useMemo(
     () => buildLandscapePoints(months, 'genres', metric),
     [months, metric],
@@ -248,7 +254,7 @@ function StoryWorkspace({
             </strong>
             <span>
               {month
-                ? `${month.events.toLocaleString()} listens`
+                ? counted(month.events, 'recorded event')
                 : 'Add listening history to begin'}
             </span>
           </div>
@@ -288,18 +294,18 @@ function StoryWorkspace({
                 value={metric}
                 onChange={(event) => setMetric(event.target.value as Metric)}
               >
-                <option value="share">Share of listens</option>
-                <option value="events">Listens</option>
-                <option value="hours">Hours listened</option>
+                <option value="share">Recorded event share</option>
+                <option value="events">Recorded events</option>
+                <option value="hours">Measured listening hours</option>
               </select>
             </label>
             <MotionPreference />
           </div>
           <p>
             {month
-              ? `${month.active_days} active days · ${percent(month.events ? month.measured_events / month.events : 0)} of listens have recorded duration. ${month.partial ? 'This boundary month may be partial.' : 'Full history completeness is unknown.'}`
-              : 'No listens match these filters.'}{' '}
-            The artwork stage uses share of listens. Missing months remain gaps.
+              ? `${counted(month.active_days, 'recorded day')} · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
+              : 'No counted listening events match these filters.'}{' '}
+            The artwork stage uses event share. Missing months remain gaps.
           </p>
           {data.truncated && (
             <p>The report shows the most recent 240 calendar months.</p>
@@ -307,8 +313,9 @@ function StoryWorkspace({
           <details>
             <summary>How these stories are calculated</summary>
             <p>
-              Saved genre tags are applied consistently across your library;
-              they reflect your saved tags rather than historical labels.
+              Metadata snapshot {data.revision}; genre mapping{' '}
+              {data.mapping_revision}. Saved tags classify the whole archive
+              consistently; they do not reconstruct historical provider labels.
             </p>
             <ul>
               {data.rules.map((rule) => (
@@ -316,17 +323,9 @@ function StoryWorkspace({
               ))}
             </ul>
             <p>
-              Plays without recorded duration are excluded from hours listened.
-              First listened means first in your imported library, never first
-              ever.
+              Unknown durations are excluded from measured hours. First recorded
+              means first in the eligible archive, never first ever.
             </p>
-            <details>
-              <summary>Technical details</summary>
-              <p className="muted">
-                Metadata snapshot {data.revision}; genre mapping{' '}
-                {data.mapping_revision}.
-              </p>
-            </details>
           </details>
         </details>
       </section>
@@ -400,10 +399,12 @@ function StoryWorkspace({
                 <span>
                   <strong>{item.name}</strong>
                   <small>
-                    {item.events.toLocaleString(undefined, {
-                      maximumFractionDigits: 1,
-                    })}{' '}
-                    listens
+                    {counted(
+                      item.events,
+                      'allocated event',
+                      undefined,
+                      oneDecimal,
+                    )}
                   </small>
                 </span>
               </span>

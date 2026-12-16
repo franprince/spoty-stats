@@ -34,7 +34,7 @@ it('renders Home as before when the wall cannot be loaded', async () => {
       />
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
   expect(
     screen.getByRole('region', { name: 'Who led each month' }),
   ).toBeInTheDocument();

@@ -126,7 +126,7 @@ export function NowPlayingDeck({
                 counts.leaders.filter((row) => row.events > lead.events)
                   .length),
           },
-          ' by listens in this selection.',
+          ' by counted listens in this selection.',
         ];
   const unknownTime = counts.measured_events === 0;
   // A step changes the deck away from the focus, so it is announced; a bar
@@ -160,7 +160,8 @@ export function NowPlayingDeck({
         </div>
         <div className="home-deck-meta">
           <h2 className="home-kicker" ref={headingRef} tabIndex={-1}>
-            <Equalizer share={1} bars={4} /> <strong>Top artist</strong> ·{' '}
+            <Equalizer share={1} bars={4} />{' '}
+            <strong>{month ? 'On the deck' : 'Now playing'}</strong> ·{' '}
             <span id={nameId}>{month ? monthName(month) : label}</span>
           </h2>
           {lead ? (
@@ -206,8 +207,8 @@ export function NowPlayingDeck({
                 <div className="home-deck-share">
                   <dt>
                     {month
-                      ? 'of the month’s listens'
-                      : `of ${number(counts.events)} listens`}
+                      ? 'of the month’s counted listens'
+                      : `of your ${number(counts.events)} counted ${counts.events === 1 ? 'listen' : 'listens'}`}
                   </dt>
                   <dd>
                     <Odometer value={shareText(lead.share)} />
@@ -217,11 +218,11 @@ export function NowPlayingDeck({
               {month ? (
                 <>
                   <div>
-                    <dt>listens that month</dt>
+                    <dt>counted listens that month</dt>
                     <dd>{number(counts.events)}</dd>
                   </div>
                   <div>
-                    <dt>hours listened that month</dt>
+                    <dt>measured hours that month</dt>
                     <dd>
                       {unknownTime ? 'unknown' : wholeHours(counts.measured_ms)}
                     </dd>
@@ -245,11 +246,11 @@ export function NowPlayingDeck({
                 lead && (
                   <>
                     <div>
-                      <dt>listens</dt>
+                      <dt>counted listens</dt>
                       <dd>{number(lead.events)}</dd>
                     </div>
                     <div>
-                      <dt>hours listened</dt>
+                      <dt>measured hours</dt>
                       <dd>
                         {unknownTime ? 'unknown' : wholeHours(lead.measured_ms)}
                       </dd>
@@ -319,19 +320,8 @@ export function NowPlayingDeck({
               </div>
             )}{' '}
           </div>
-          <details className="home-stats-note">
-            <summary>
-              How stats are counted
-              <ChevronRight size={13} aria-hidden="true" />
-            </summary>
-            <p>
-              Listens are counted from your imported history with duplicates
-              merged. Listening hours include only plays with recorded duration;
-              plays without duration stay unknown.
-            </p>
-          </details>
           <p className="sr-only" role="status">
-            {stepped ? `Top artist: ${monthName(stepped)}` : ''}
+            {stepped ? `On the deck: ${monthName(stepped)}` : ''}
           </p>
         </div>
       </div>

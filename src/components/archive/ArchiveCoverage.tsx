@@ -24,19 +24,19 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
       <div className="coverage-grid">
         <div>
           <strong>{number(c.observations ?? 0)}</strong>
-          <span>Total imported records</span>
+          <span>Raw observations retained</span>
         </div>
         <div>
           <strong>{number(c.effective ?? 0)}</strong>
-          <span>Listens in reports</span>
+          <span>Events used in reports</span>
         </div>
         <div>
           <strong>{number(c.reconciled ?? 0)}</strong>
-          <span>Duplicates merged</span>
+          <span>Overlaps superseded</span>
         </div>
         <div>
           <strong>{number((c.review ?? 0) + (c.rejected ?? 0))}</strong>
-          <span>Items to review</span>
+          <span>Records to review</span>
         </div>
       </div>
       <div className="table-scroll">
@@ -44,9 +44,9 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           <thead>
             <tr>
               <th>Source</th>
-              <th>Listens in reports</th>
-              <th>First listen (UTC)</th>
-              <th>Last listen (UTC)</th>
+              <th>Effective events</th>
+              <th>First timestamp (UTC)</th>
+              <th>Last timestamp (UTC)</th>
             </tr>
           </thead>
           <tbody>
@@ -62,13 +62,13 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
         </table>
       </div>
       <p>
-        When multiple files cover the same time period, detailed extended
-        exports take priority over standard exports and recent Spotify plays.
-        Unclear overlaps are kept safe but left out of reports until reviewed.
-        Importing a fresh extended export is the best way to fill gaps.
+        Matching standard records yield to extended records. Ambiguous overlaps
+        are retained but excluded from reports. Provisional API events within an
+        imported export interval are superseded by that export. A fresh extended
+        export is the preferred way to reconcile gaps.
       </p>
       <button onClick={() => setReview(!review)}>
-        {review ? 'Hide' : 'Inspect'} items to review
+        {review ? 'Hide' : 'Inspect'} review records
       </button>
       {review && (
         <div className="review-list">
@@ -101,10 +101,12 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           ))}
           {reviewQuery.data &&
             !reviewQuery.data.ambiguous.length &&
-            !reviewQuery.data.rejected.length && <p>No items need review.</p>}
+            !reviewQuery.data.rejected.length && (
+              <p>No records require review.</p>
+            )}
           <p className="muted">
-            Up to 100 entries per category. All original imported entries and
-            skipped rows are included in your backup.
+            Up to 100 entries per category. All original observations and
+            rejected records are included in your backup.
           </p>
         </div>
       )}

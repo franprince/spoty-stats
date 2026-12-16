@@ -273,7 +273,7 @@ it('lists the sources on the tape in the coverage calendar without the report', 
   const list = await screen.findByRole('list', {
     name: 'Sources on the tape',
   });
-  expect(within(list).getByText('extended')).toBeInTheDocument();
+  expect(within(list).getByText('Extended history')).toBeInTheDocument();
   expect(within(list).getByText('8')).toBeInTheDocument();
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });

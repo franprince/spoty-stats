@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useCoverageYears } from './useCoverageYears';
 import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
 import { number } from '../../api';
-import type { Coverage, DashboardReport } from '../../shared/types';
+import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
+import { formatSource } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
 import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -326,7 +327,9 @@ export function CoverageCalendar({
                   <ul aria-labelledby={sourcesId}>
                     {sources.map((source) => (
                       <li key={source.source}>
-                        <span className="cov-source-name">{source.source}</span>{' '}
+                        <span className="cov-source-name">
+                          {formatSource(source.source)}
+                        </span>{' '}
                         <span className="cov-source-count">
                           {number(source.count)}
                         </span>{' '}
@@ -500,7 +503,9 @@ function Selection({
             details.sources,
           )
             .filter(([, count]) => count)
-            .map(([source, count]) => `${source} ${count}`)
+            .map(
+              ([source, count]) => `${formatSource(source as Source)} ${count}`,
+            )
             .join(', ')})`
         : 'No recorded effective events'}
     </p>

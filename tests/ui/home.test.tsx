@@ -190,6 +190,44 @@ it('cycles through artist totals and returns to the leader when changing months'
   expect(controls.getByRole('button', { name: 'ALPHA' })).toBeVisible();
 });
 
+it('heads every artist card with wording that fits its rank', async () => {
+  const user = userEvent.setup();
+  mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  const controls = within(deck());
+  await user.click(controls.getByRole('button', { name: 'Next artist' }));
+  expect(controls.getByRole('button', { name: 'BETA' })).toBeVisible();
+  // The second card is not the top artist; the kicker stays rank-neutral.
+  expect(
+    within(view).getByRole('heading', { name: 'Now playing · All history' }),
+  ).toBeInTheDocument();
+  expect(within(view).queryByText(/Top artist/)).toBeNull();
+  expect(view.querySelector('.home-deck-sub')).toHaveTextContent('Ranked #2');
+});
+
+it('counts a single listen in the singular', async () => {
+  mount(undefined, {
+    ...timeline,
+    summary: summary({
+      events: 1,
+      measured_events: 1,
+      leaders: [leader('alpha', 1, 1)],
+      songs: [],
+    }),
+  });
+  const view = await screen.findByRole('region', { name: 'All history' });
+  expect(figure(view, 'of your 1 counted listen')).toHaveTextContent(
+    'of your 1 counted listen100.0%',
+  );
+});
+
+it('adds no stats disclosure under the deck', async () => {
+  mount();
+  const view = await screen.findByRole('region', { name: 'All history' });
+  expect(within(view).queryByText('How stats are counted')).toBeNull();
+  expect(view.querySelector('details')).toBeNull();
+});
+
 it('opens on a summary of the selection with no month selected', async () => {
   mount();
   const view = await screen.findByRole('region', { name: 'All history' });

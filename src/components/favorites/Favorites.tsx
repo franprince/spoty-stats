@@ -1,14 +1,11 @@
-import { type ReactNode, lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
 import { navigation, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
-import { TopLists } from './TopLists';
+import { Rankings } from '../Rankings';
 import './favorites.css';
 
-const Rankings = lazy(() =>
-  import('../Rankings').then((m) => ({ default: m.Rankings })),
-);
 const OnRepeat = lazy(() =>
   import('../OnRepeat').then((m) => ({ default: m.OnRepeat })),
 );
@@ -24,7 +21,6 @@ const SpokenContent = lazy(() =>
 const sections = navigation.find((n) => n.id === 'favorites')!.sections;
 
 export function Favorites({
-  coverage,
   report,
   query,
   section,
@@ -32,7 +28,6 @@ export function Favorites({
   onSection,
   onKindChange,
 }: {
-  coverage?: ReactNode;
   report: DashboardReport;
   query: string;
   section: string;
@@ -52,26 +47,20 @@ export function Favorites({
       />
       {/* Top lists render immediately; only the lazy sections wait. */}
       {section === 'top' && (
-        <TopLists
-          coverage={coverage}
+        <Rankings
+          key={rankingKind}
           report={report}
-          onSection={(id) => {
-            // Arriving from Top lists' teaser, focus lands on the heading.
-            setArrived(id);
-            onSection(id);
+          query={query}
+          initialKind={rankingKind}
+          onKindChange={onKindChange}
+          onOpenWeekly={() => {
+            // Arriving from Top lists' spotlight link, focus lands on the heading.
+            setArrived('weekly');
+            onSection('weekly');
           }}
         />
       )}
       <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
-        {section === 'top' && (
-          <Rankings
-            key={rankingKind}
-            report={report}
-            query={query}
-            initialKind={rankingKind}
-            onKindChange={onKindChange}
-          />
-        )}
         {section === 'on-repeat' && <OnRepeat report={report} />}
         {section === 'video' && (
           <SoundtrackStudio

@@ -1,188 +1,221 @@
 @layer sections {
-  .ranking-highlights {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-20);
-    margin: var(--space-24) 0;
+  /* Unified Top lists panel: compact header + 5-way switcher, number-one
+     spotlight strip, inline search + result count, and paginated table. */
+  .rankings-panel > .section-heading {
+    align-items: flex-end;
+    gap: var(--space-12) var(--space-16);
+    margin-bottom: var(--space-16);
   }
-  .ranking-highlight {
+  .rankings-panel > .section-heading > div:first-child > .eyebrow {
+    display: block;
+    margin-bottom: var(--space-4);
+    color: var(--accent);
+  }
+  .rankings-panel .segmented {
+    flex-wrap: wrap;
+  }
+
+  /* Compact number-one spotlight strip above the search bar. */
+  .ranking-spotlight {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12) var(--space-16);
+    margin-bottom: var(--space-16);
+    padding: var(--space-12) var(--space-16);
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+    border-radius: var(--radius-card);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent) 12%, var(--surface)) 0%,
+      var(--surface) 52%
+    );
+  }
+  .ranking-spotlight-main {
     display: flex;
     align-items: center;
-    flex-direction: column;
-    position: relative;
-    background: var(--accent-soft);
-    border-radius: var(--radius-card);
-    padding: var(--space-24) var(--space-20);
-    text-align: center;
+    gap: var(--space-12);
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+  .ranking-spotlight-main .artwork {
+    width: var(--control-l);
+    height: var(--control-l);
+    flex-basis: var(--control-l);
+    border-radius: var(--radius-art);
+  }
+  .ranking-spotlight-copy {
     min-width: 0;
   }
-  .ranking-highlight:nth-child(2) {
-    background: var(--purple-soft);
-  }
-  .ranking-highlight:nth-child(3) {
-    background: var(--peach-soft);
-  }
-  .podium-rank {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    align-self: flex-start;
+  .ranking-spotlight-kicker {
+    margin: 0 0 var(--space-2);
+    color: var(--accent);
+    font-family: var(--font-mono);
     font-size: var(--fs-meta);
-    color: var(--muted);
-    margin-bottom: var(--space-20);
+    font-weight: var(--weight-strong);
+    letter-spacing: var(--tracking-kicker);
+    text-transform: uppercase;
   }
-  .ranking-highlight .artwork-large {
-    width: 105px;
-    height: 105px;
-    flex-basis: 105px;
-    box-shadow: 0 8px 20px color-mix(in srgb, var(--mix-dark) 8%, transparent);
-    margin-bottom: var(--space-20);
+  .ranking-spotlight-rank {
+    font-weight: var(--weight-display);
   }
-  .ranking-highlight .name-button {
-    font-size: var(--fs-body);
-    text-align: center;
+  .ranking-spotlight-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4) var(--space-12);
+    min-width: 0;
+  }
+  .ranking-spotlight-title .name-button {
+    font-size: var(--fs-lead);
+    font-weight: var(--weight-display);
     overflow-wrap: anywhere;
   }
-  .ranking-highlight .name-button svg {
-    display: inline;
-    vertical-align: middle;
-    margin-left: var(--space-4);
-  }
-  .ranking-highlight p {
-    margin-bottom: 0;
+  .ranking-spotlight-meta {
+    color: var(--muted);
     font-size: var(--fs-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .ranking-spotlight-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8) var(--space-16);
+  }
+  .ranking-spotlight-weekly {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .ranking-spotlight-link {
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text);
+    font-size: inherit;
+    font-weight: var(--weight-strong);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .ranking-spotlight-link:hover {
+    background: transparent;
+    color: var(--accent);
+  }
+  .ranking-spotlight-play {
+    min-height: var(--control-s);
+    padding: 0 var(--space-16);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-display);
+    white-space: nowrap;
+  }
+  .ranking-spotlight-play:hover {
+    border-color: color-mix(in srgb, var(--accent) 85%, var(--text));
+    background: color-mix(in srgb, var(--accent) 88%, var(--text));
+  }
+
+  /* Search input and live result count on one compact row. */
+  .ranking-search-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-16);
+    margin-bottom: var(--space-12);
+  }
+  .ranking-search-bar > .search {
+    flex: 1 1 260px;
+    margin: 0;
   }
   .ranking-count {
-    margin: calc(-1 * var(--space-12)) 0 var(--space-20);
+    margin: 0 0 var(--space-8);
     font-size: var(--fs-meta);
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
+    white-space: nowrap;
   }
   .ranking-table {
-    scroll-margin-top: 20px;
+    scroll-margin-top: var(--space-20);
   }
   .ranking-table[aria-busy='true'] {
     opacity: 0.55;
   }
+
   @media (max-width: 750px) {
-    .ranking-highlights {
-      gap: var(--space-12);
+    .rankings-panel {
+      padding: var(--space-12);
     }
-    .ranking-highlight {
-      padding: var(--space-16) var(--space-12);
+    .rankings-panel > .section-heading {
+      flex-wrap: wrap;
+      gap: var(--space-8);
+      margin-bottom: var(--space-8);
     }
-    .ranking-highlight .artwork-large {
-      width: 80px;
-      height: 80px;
-      flex-basis: 80px;
+    .rankings-panel .segmented {
+      width: 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: var(--space-2);
+      padding: var(--space-2);
     }
-    .ranking-highlight .name-button {
-      font-size: var(--fs-meta);
+    .rankings-panel .segmented > button {
+      flex: 1 0 auto;
+      padding: var(--space-6) var(--space-8);
+      white-space: nowrap;
     }
-    .ranking-highlight p {
-      font-size: var(--fs-meta);
+    .ranking-spotlight {
+      margin-bottom: var(--space-8);
+      padding: var(--space-8) var(--space-12);
+      gap: var(--space-8);
+    }
+    .ranking-spotlight-main {
+      flex: 1 1 100%;
+      gap: var(--space-8);
+    }
+    .ranking-spotlight-actions {
+      width: 100%;
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      gap: var(--space-8);
+    }
+    .ranking-spotlight-play {
+      padding: 0 var(--space-12);
+    }
+    .ranking-search-bar {
+      align-items: flex-end;
+      flex-wrap: nowrap;
+      gap: var(--space-8);
+      margin-bottom: var(--space-8);
+    }
+    .ranking-search-bar > .search {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .ranking-count {
+      margin: 0 0 var(--space-8);
     }
   }
   @media (max-width: 480px) {
     .rankings-panel > .section-heading {
       flex-direction: column;
-    }
-    .ranking-highlights {
-      grid-template-columns: 1fr;
-    }
-    .ranking-highlight {
-      display: grid;
-      grid-template-columns: 62px minmax(0, 1fr);
-      gap: 0 var(--space-16);
-      padding: var(--space-16);
-      text-align: left;
-    }
-    .ranking-highlight .artwork-large {
-      grid-column: 1;
-      grid-row: 1 / span 4;
-      width: 62px;
-      height: 62px;
-      flex-basis: 62px;
-      margin: 0;
-    }
-    .podium-rank {
-      grid-column: 2;
-      margin: 0 0 var(--space-6);
-      font-size: var(--fs-meta);
-    }
-    .ranking-highlight .name-button {
-      grid-column: 2;
-      text-align: left;
-    }
-    .ranking-highlight p,
-    .ranking-highlight > .subtext {
-      grid-column: 2;
-      margin-top: var(--space-4);
-    }
-  }
-  .ranking-highlights {
-    gap: var(--space-20);
-  }
-  .ranking-highlight {
-    background: var(--surface-soft);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-card);
-  }
-  .rankings-panel > .section-heading > div:first-child > .eyebrow {
-    display: none;
-  }
-  @media (max-width: 750px) {
-    .ranking-highlights {
-      gap: var(--space-8);
-    }
-    .ranking-highlight {
-      padding: var(--space-16) var(--space-12);
-    }
-    .ranking-highlight .name-button {
-      font-size: var(--fs-meta);
-    }
-    .ranking-highlight p,
-    .ranking-highlight .subtext {
-      font-size: var(--fs-meta);
-    }
-    .rankings-panel .section-heading {
-      flex-wrap: wrap;
-    }
-    .rankings-panel .segmented {
-      width: 100%;
+      align-items: stretch;
     }
     .rankings-panel .segmented > button {
-      flex: 1;
+      padding: var(--space-6) var(--space-4);
     }
-  }
-  .ranking-highlight {
-    border-radius: var(--radius-card);
-    box-shadow: none;
-  }
-  .ranking-highlight {
-    --metric-color: var(--text);
-    color: var(--text);
-    background: var(--surface-soft);
-    border: 0;
-    border-top: 2px solid var(--poster-lavender);
-  }
-  .ranking-highlight:nth-child(4n + 2) {
-    border-top-color: var(--poster-lime);
-  }
-  .ranking-highlight:nth-child(4n + 3) {
-    border-top-color: var(--poster-peach);
-  }
-  .podium-rank {
-    font-family: var(--font-mono);
-    font-weight: 400;
-    color: var(--muted);
-  }
-  .ranking-highlight .name-button {
-    font-weight: 700;
-  }
-  .ranking-highlight .artwork {
-    border-radius: var(--radius-art);
-  }
-  .ranking-highlight .artwork {
-    border: 0;
+    .ranking-spotlight-main .artwork {
+      width: var(--control-s);
+      height: var(--control-s);
+      flex-basis: var(--control-s);
+    }
+    .ranking-spotlight-title {
+      gap: var(--space-2) var(--space-8);
+    }
+    .ranking-spotlight-title .name-button {
+      font-size: var(--fs-body);
+    }
   }
 }

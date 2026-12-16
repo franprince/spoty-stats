@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, Trash2 } from 'lucide-react';
 import { api } from '../api';
@@ -19,7 +19,7 @@ export function PasskeyPanel() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const issue = passkeyBrowserIssue(query.data?.status);
-  async function submit(event: FormEvent) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');

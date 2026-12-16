@@ -56,6 +56,15 @@ export function buildReport({
     longest_observed_streak: 0,
     first_observed_artists: 0,
   };
+  const weekByDay = new Map<string, string>();
+  const weekFor = (day: string) => {
+    let week = weekByDay.get(day);
+    if (week === undefined) {
+      week = weekStart(day);
+      weekByDay.set(day, week);
+    }
+    return week;
+  };
   for (const row of rows) {
     const { day, hour } = local(row.occurred_at);
     if (row.ms_played !== null) {
@@ -71,7 +80,7 @@ export function buildReport({
     daily.measured_ms += row.ms_played ?? 0;
     days.set(day, daily);
     hours[hour].count++;
-    const week = weekStart(day);
+    const week = weekFor(day);
     addWeeklyRow(weeks, week, day, row, keyForTrack(row), artist.key);
   }
   const observedDays = [...days.keys()].sort();

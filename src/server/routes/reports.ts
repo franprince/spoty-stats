@@ -1,9 +1,9 @@
-import { includeReportInsights } from '../analytics/filters';
-import type {
-  CatalogKind,
-  TrackGroupSet,
-  WeeklyFavorite,
-} from '../../shared/types';
+import {
+  includeReportInsights,
+  parseEntityRequest,
+  parseHistoryRequest,
+} from '../analytics/filters';
+import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
@@ -110,14 +110,8 @@ export function routeReports(
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {
-    const kind = url.searchParams.get('kind') || '';
-    if (!['track', 'artist', 'album'].includes(kind))
-      throw new Error('Invalid entity kind.');
-    const detail = analytics.details(
-      parseFilters(url.searchParams),
-      kind as CatalogKind,
-      url.searchParams.get('key') || '',
-    );
+    const { kind, key } = parseEntityRequest(url.searchParams);
+    const detail = analytics.details(parseFilters(url.searchParams), kind, key);
     if (!detail)
       return json(
         { error: 'No events for this entity in the selected period.' },
@@ -163,21 +157,12 @@ export function routeReports(
     });
   }
   if (path === '/api/history' && req.method === 'GET') {
-    const offset = Number(url.searchParams.get('offset') || 0);
-    const limit = Number(url.searchParams.get('limit') || 50);
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset < 0 ||
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 200
-    )
-      throw new Error('Invalid pagination.');
+    const { offset, limit, search } = parseHistoryRequest(url.searchParams);
     const history = analytics.history(
       parseFilters(url.searchParams),
       offset,
       limit,
-      url.searchParams.get('search') || '',
+      search,
     );
     return json({
       ...history,

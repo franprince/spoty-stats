@@ -9,8 +9,10 @@ import { Equalizer } from '../motion/Equalizer';
 import { identityColor } from '../motion/identityColor';
 import { TierPill } from '../motion/TierPill';
 import { Vinyl } from '../motion/Vinyl';
-import { detailOf, type Detail, type Entity } from './entity-detail';
-import { EntityDialog } from './EntityDialog';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../EntityDetailsDialog';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Frame } from './Frame';
 import { number, listens, shareText } from './format';
@@ -83,9 +85,15 @@ export function LeaderDetail({
   timezone: string;
 }) {
   const readOnly = !!useReadOnly();
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const open = (kind: CatalogKind, row: Entity) =>
-    setDetail(detailOf(kind, row));
+  const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
+  const open = (
+    kind: CatalogKind,
+    row: { key: string; name: string; artist?: string },
+  ) =>
+    setDetail({
+      kind,
+      item: { key: row.key, name: row.name, artist: row.artist },
+    });
   const oneMonth = noun === 'month';
   // Mid-sentence, the selection reads "your whole history"; a month keeps its name.
   const inName = oneMonth ? name : selectionPhrase(query);
@@ -285,7 +293,7 @@ export function LeaderDetail({
         </div>
       </div>
       {!readOnly && (
-        <EntityDialog
+        <EntityDetailsDialog
           detail={detail}
           query={query}
           timezone={timezone}

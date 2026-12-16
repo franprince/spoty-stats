@@ -1,9 +1,15 @@
-import { includeReportInsights } from '../analytics/filters';
+import {
+  includeReportInsights,
+  parseEntityRequest,
+  parseHistoryRequest,
+} from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
-import { normalize } from '../importer';
+import { parseComparePeriods } from '../explore/compare';
+import { parseCoverageYear } from '../explore/coverage';
+import { parseJourneyRequest } from '../explore/journeys';
 import {
   analyticalPaths,
   type CalculationKind,
@@ -88,53 +94,32 @@ export function calculationFor(url: URL): Calculation | null {
     params.set('full_first', fullFirst ? '1' : '0');
   }
   if (kind === '/api/entity') {
-    const entity = url.searchParams.get('kind') || '';
-    if (!['track', 'artist', 'album'].includes(entity))
-      throw new Error('Invalid entity kind.');
-    params.set('kind', entity);
-    params.set('key', url.searchParams.get('key') || '');
+    const entity = parseEntityRequest(url.searchParams);
+    params.set('kind', entity.kind);
+    params.set('key', entity.key);
   }
-  if (kind === '/api/history') {
-    const offset = Number(url.searchParams.get('offset') || 0);
-    const limit = Number(url.searchParams.get('limit') || 50);
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset < 0 ||
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 200
-    )
-      throw new Error('Invalid pagination.');
-    params.set('offset', String(offset));
-    params.set('limit', String(limit));
-    params.set('search', normalize(url.searchParams.get('search') || ''));
-  }
+  if (kind === '/api/history')
+    for (const [key, value] of Object.entries(
+      parseHistoryRequest(url.searchParams),
+    ))
+      params.set(key, String(value));
   if (kind === '/api/rankings')
     for (const [key, value] of Object.entries(
       parseRankingRequest(url.searchParams),
     ))
       params.set(key, String(value));
-  if (kind === '/api/explore/compare') {
-    for (const prefix of ['earlier', 'later']) {
-      const from = url.searchParams.get(prefix + '_from') || '';
-      const to = url.searchParams.get(prefix + '_to') || '';
-      parseFilters(new URLSearchParams({ range: 'custom', from, to }));
-      params.set(prefix + '_from', from);
-      params.set(prefix + '_to', to);
-    }
-  }
-  if (kind === '/api/explore/coverage') {
-    const year = Number(url.searchParams.get('year'));
-    if (!Number.isSafeInteger(year) || year < 1900 || year > 2100)
-      throw new Error('Invalid coverage year.');
-    params.set('year', String(year));
-  }
-  if (kind === '/api/explore/journeys') {
-    const search = url.searchParams.get('search') || '';
-    if (search.length > 100) throw new Error('Artist search is too long.');
-    params.set('search', search.trim().toLocaleLowerCase());
-    params.set('key', url.searchParams.get('key') || '');
-  }
+  if (kind === '/api/explore/compare')
+    for (const [key, value] of Object.entries(
+      parseComparePeriods(url.searchParams),
+    ))
+      params.set(key, value);
+  if (kind === '/api/explore/coverage')
+    params.set('year', String(parseCoverageYear(url.searchParams)));
+  if (kind === '/api/explore/journeys')
+    for (const [key, value] of Object.entries(
+      parseJourneyRequest(url.searchParams),
+    ))
+      params.set(key, value);
   if (kind === '/api/explore/context') {
     const view = contextView(url.searchParams);
     if (view) params.set('view', view);

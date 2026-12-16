@@ -44,6 +44,14 @@ export interface AlbumArtwork {
   image: string;
   source_track_id: string;
 }
+export interface EntityDetailItem {
+  key: string;
+  name: string;
+  artist?: string;
+  uri?: string | null;
+  catalog?: CatalogItem | null;
+  album_artwork?: AlbumArtwork | null;
+}
 export interface Ranking {
   album_artwork?: AlbumArtwork | null;
   artist_names?: string[];

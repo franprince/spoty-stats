@@ -9,13 +9,14 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import type {
   SoundtrackData,
   SoundtrackPreview,
   SoundtrackJob,
 } from '../shared/soundtrack';
 import { listExclusions } from './exclusions';
+import { resolveRemotionBundle, spawnRemotionWorker } from './remotion-spawn';
 import { buildSoundtrackPreviewSnapshot } from './soundtrack';
 
 const lifetime = 60 * 60 * 1000;
@@ -35,33 +36,16 @@ interface RenderInput {
   progress: (value: number) => void;
 }
 async function render({ input, output, signal, progress }: RenderInput) {
-  const bundle = resolve('dist-video');
-  if (!(await Bun.file(join(bundle, 'index.html')).exists()))
-    throw new Error(
-      'Video renderer is missing. Run bun run build:video and retry.',
-    );
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      '--no-env-file',
-      resolve('src/server/video-worker.ts'),
-      input,
-      output,
-      bundle,
-    ],
-    {
-      stdin: 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        TMPDIR: process.env.TMPDIR,
-        VIDEO_BROWSER_EXECUTABLE: process.env.VIDEO_BROWSER_EXECUTABLE,
-        NODE_ENV: 'production',
-      },
-    },
+  const bundle = await resolveRemotionBundle(
+    'Video renderer is missing. Run bun run build:video and retry.',
   );
+  const child = spawnRemotionWorker({
+    workerScript: 'src/server/video-worker.ts',
+    input,
+    output,
+    bundle,
+    stdout: 'pipe',
+  });
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const cancel = () => {
     child.kill('SIGTERM');

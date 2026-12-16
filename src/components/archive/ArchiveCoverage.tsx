@@ -1,20 +1,18 @@
-import type { UseQueryResult } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { Coverage } from '../../shared/types';
 import { formatSource } from '../../shared/labels';
 import type { ReviewData } from './types';
-import { number } from '../../api';
+import { api, number } from '../../api';
+import './archive.css';
 
-export function ArchiveCoverage({
-  coverage: c,
-  review,
-  setReview,
-  reviewQuery,
-}: {
-  coverage: Coverage;
-  review: boolean;
-  setReview: (review: boolean) => void;
-  reviewQuery: UseQueryResult<ReviewData, Error>;
-}) {
+export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
+  const [review, setReview] = useState(false);
+  const reviewQuery = useQuery({
+    queryKey: ['review'],
+    queryFn: () => api<ReviewData>('/api/review'),
+    enabled: review,
+  });
   return (
     <section className="panel archive-wide">
       <h2>Archive coverage</h2>
@@ -24,19 +22,19 @@ export function ArchiveCoverage({
       </p>
       <div className="coverage-grid">
         <div>
-          <strong>{number(c.observations)}</strong>
+          <strong>{number(c.observations ?? 0)}</strong>
           <span>Total imported records</span>
         </div>
         <div>
-          <strong>{number(c.effective)}</strong>
+          <strong>{number(c.effective ?? 0)}</strong>
           <span>Listens in reports</span>
         </div>
         <div>
-          <strong>{number(c.reconciled)}</strong>
+          <strong>{number(c.reconciled ?? 0)}</strong>
           <span>Duplicates merged</span>
         </div>
         <div>
-          <strong>{number(c.review + c.rejected)}</strong>
+          <strong>{number((c.review ?? 0) + (c.rejected ?? 0))}</strong>
           <span>Items to review</span>
         </div>
       </div>
@@ -51,7 +49,7 @@ export function ArchiveCoverage({
             </tr>
           </thead>
           <tbody>
-            {c.sources.map((s) => (
+            {(c.sources ?? []).map((s) => (
               <tr key={s.source}>
                 <td>{formatSource(s.source)}</td>
                 <td>{number(s.count)}</td>

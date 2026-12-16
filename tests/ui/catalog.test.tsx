@@ -131,6 +131,7 @@ it('loads details with the current filters, shows cache provenance and unknown t
   expect(await screen.findByText('unknown')).toBeInTheDocument();
   expect(screen.getByText('measured hours')).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Artist' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
   expect(screen.getByText('rock')).toBeInTheDocument();
   expect(
     screen.getByText(/The original lookup date is unknown/),
@@ -174,6 +175,7 @@ it('shows representative album artwork without inventing a Spotify link and resp
 });
 
 it('keeps an unmatched album cover visible in details without enabling edition-specific actions', async () => {
+  const user = userEvent.setup();
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
     configurable: true,
     value: function (this: HTMLDialogElement) {
@@ -230,6 +232,7 @@ it('keeps an unmatched album cover visible in details without enabling edition-s
       name: 'Album representative cover artwork',
     }),
   ).toHaveAttribute('src', catalog.image);
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
   expect(
     screen.getByText('Representative cover from a saved track on this album.'),
   ).toBeInTheDocument();

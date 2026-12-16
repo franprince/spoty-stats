@@ -486,6 +486,13 @@ it('keeps the lists, notes and close, showing ten tracks until asked for all', a
     screen.getByText(/These statistics combine 2 Spotify IDs/),
   ).toBeInTheDocument();
   expect(
+    screen.queryByRole('heading', { name: 'Artist details' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Exclude artist Beta' }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  expect(
     screen.getByRole('heading', { name: 'Artist details' }),
   ).toBeInTheDocument();
   expect(
@@ -642,6 +649,8 @@ it('keeps the deck in place when Artist options moves it to a new key', async ()
   open();
   expect(await screen.findByText('6,200')).toBeInTheDocument();
   const wave = document.querySelector('.details-wave');
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByText('Choose metadata profile'));
   await user.click(screen.getByRole('button', { name: 'Use this profile' }));
   await vi.waitFor(() =>
     expect(

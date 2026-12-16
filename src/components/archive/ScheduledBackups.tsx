@@ -90,9 +90,8 @@ export function ScheduledBackups() {
       {status && status.enabled !== true && (
         <>
           <p>
-            Scheduled backups are currently off. Until automatic backups are
-            enabled on the server, use Download archive backup to save a
-            complete backup manually.
+            Scheduled backups are off. Use Download archive backup above to save
+            a complete backup by hand.
           </p>
           <details>
             <summary>Server setup instructions</summary>

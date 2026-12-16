@@ -445,3 +445,39 @@ it('labels track-length estimates apart from measured time, and keeps Unknown wh
   );
   expect(time('Nothing known').textContent).toBe('Unknown0 measured events');
 });
+
+it('opens the countdown modal from the compact number-one spotlight and hides it for metadata categories', async () => {
+  const user = userEvent.setup();
+  serve({ ...archive, tracks: songs });
+  mount({ ...archive, tracks: songs });
+
+  // Only the compact #1 spotlight renders above the search field (no 3-card podium).
+  const spotlight = screen.getByRole('region', {
+    name: 'Number one spotlight',
+  });
+  expect(within(spotlight).getByText('No. 1')).toBeInTheDocument();
+  expect(screen.queryByText('No. 2')).not.toBeInTheDocument();
+  expect(screen.queryByText('No. 3')).not.toBeInTheDocument();
+
+  // Clicking Play countdown opens the modal without auto-playing on initial load.
+  const playButton = within(spotlight).getByRole('button', {
+    name: 'Play countdown',
+  });
+  await user.click(playButton);
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    within(dialog).getByRole('heading', { name: 'The all-time countdown' }),
+  ).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(playButton).toHaveFocus();
+
+  // Metadata categories hide the spotlight and Play countdown button.
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  expect(
+    screen.queryByRole('button', { name: 'Play countdown' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('region', { name: 'Number one spotlight' }),
+  ).not.toBeInTheDocument();
+});

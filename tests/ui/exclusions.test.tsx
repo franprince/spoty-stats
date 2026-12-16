@@ -97,6 +97,7 @@ it('excludes a song from details, keeps failed actions retryable and closes befo
     />,
   );
   const invalidate = vi.spyOn(client, 'invalidateQueries');
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
   await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
   );
@@ -123,6 +124,7 @@ it('excludes a song from details, keeps failed actions retryable and closes befo
 });
 
 it('offers artist exclusion for music and no song control for podcasts', async () => {
+  const user = userEvent.setup();
   dialogs();
   vi.stubGlobal(
     'fetch',
@@ -148,6 +150,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
       />
     </QueryClientProvider>,
   );
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
   expect(
     await screen.findByRole('button', { name: 'Exclude artist Artist' }),
   ).toBeEnabled();
@@ -166,6 +169,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
     />,
   );
   expect(await screen.findByText('first recorded')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
   expect(
     screen.queryByRole('button', { name: /Exclude song/ }),
   ).not.toBeInTheDocument();

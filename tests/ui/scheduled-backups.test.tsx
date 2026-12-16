@@ -128,18 +128,18 @@ it('says when it is waiting for a change, when nothing was written yet, and repo
   );
 });
 
-it('explains that BACKUP_DIR turns the feature on inside a collapsed server setup disclosure when it is off', async () => {
+it('collapses BACKUP_DIR setup instructions inside a closed disclosure when off', async () => {
+  const user = userEvent.setup();
   mount(() => json(disabledBackupStatus));
   expect(
-    await screen.findByText(/Scheduled backups are currently off\./),
+    await screen.findByText(/Scheduled backups are off\./),
   ).toBeInTheDocument();
-  const setupDetails = screen
-    .getByText('Server setup instructions')
-    .closest('details');
-  expect(setupDetails).not.toHaveAttribute('open');
-  expect(setupDetails).toHaveTextContent(
-    'set BACKUP_DIR to an absolute folder path',
-  );
+  const summary = screen.getByText('Server setup instructions');
+  const disclosure = summary.closest('details');
+  expect(disclosure).not.toHaveAttribute('open');
+  await user.click(summary);
+  expect(disclosure).toHaveAttribute('open');
+  expect(screen.getByText('BACKUP_DIR')).toBeInTheDocument();
   expect(screen.getByText('BACKUP_INTERVAL_HOURS')).toBeInTheDocument();
   expect(screen.getByText('BACKUP_KEEP')).toBeInTheDocument();
   expect(

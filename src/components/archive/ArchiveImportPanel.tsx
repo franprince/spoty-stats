@@ -9,7 +9,6 @@ import {
 import { Download } from 'lucide-react';
 import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
-import { ExportControls } from '../ExportControls';
 import { readSummary, writeSummary, type StoredSummary } from './import-tape';
 import type { SummaryUpdate } from './ImportSummary';
 
@@ -105,7 +104,6 @@ export function ArchiveImportPanel({
           {error}
         </p>
       )}
-      <ExportControls />
     </section>
   );
 }

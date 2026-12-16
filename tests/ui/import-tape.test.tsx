@@ -220,7 +220,7 @@ describe('the import deck', () => {
     expect(tapes[1]).toHaveAttribute('data-blank');
     expect(
       screen.getByText(
-        'history.json: 3 observations added · 1 rejected records retained',
+        'history.json: 3 observations added · 1 rejected record retained',
       ),
     ).toBeInTheDocument();
     expect(

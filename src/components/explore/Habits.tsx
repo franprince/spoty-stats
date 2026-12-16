@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import type { DashboardReport, Report } from '../../shared/types';
 import { hours, number } from '../../api';
+import { counted } from '../../shared/labels';
 import { Insights } from '../Insights';
 import './habits.css';
 
@@ -24,22 +25,27 @@ export function Habits({ report, query }: { report: Report; query: string }) {
           <>
             <div className="overview-detail-stats">
               <span>
-                <strong>{number(s.measured_events)}</strong>events with measured
+                <strong>{number(s.measured_events)}</strong>
+                {s.measured_events === 1 ? 'event' : 'events'} with measured
                 duration
               </span>
               <span>
                 <strong>{number(s.first_observed_artists)}</strong>first
-                recorded artists in this period
+                recorded {s.first_observed_artists === 1 ? 'artist' : 'artists'}{' '}
+                in this period
               </span>
               <span>
-                <strong>{number(s.longest_observed_streak)}</strong>days in the
+                <strong>{number(s.longest_observed_streak)}</strong>
+                {s.longest_observed_streak === 1 ? 'day' : 'days'} in the
                 longest observed streak
               </span>
             </div>
             {s.estimated_events > 0 && (
               <p className="notice">
-                {number(s.estimated_events)} provisional events have track
-                lengths totaling {hours(s.estimated_ms)} hours. Actual listening
+                {s.estimated_events === 1
+                  ? '1 provisional event has a track length'
+                  : `${number(s.estimated_events)} provisional events have track lengths`}{' '}
+                totaling {hours(s.estimated_ms)} hours. Actual listening
                 duration is unknown and excluded from measured time.
               </p>
             )}
@@ -82,7 +88,10 @@ function DailyRhythm({ report }: { report: DashboardReport }) {
         </strong>
         <div>
           <b>{number(selected.count)}</b>
-          <span>recorded events at this hour</span>
+          <span>
+            {selected.count === 1 ? 'recorded event' : 'recorded events'} at
+            this hour
+          </span>
         </div>
       </div>
       <div
@@ -93,7 +102,7 @@ function DailyRhythm({ report }: { report: DashboardReport }) {
         {rows.map((row) => (
           <button
             key={row.hour}
-            aria-label={`${String(row.hour).padStart(2, '0')}:00 · ${number(row.count)} recorded events`}
+            aria-label={`${String(row.hour).padStart(2, '0')}:00 · ${counted(row.count, 'recorded event')}`}
             aria-pressed={row.hour === hour}
             onClick={() => setHour(row.hour)}
             style={

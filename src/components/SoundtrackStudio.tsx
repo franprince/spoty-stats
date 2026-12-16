@@ -24,9 +24,11 @@ const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
 export function SoundtrackStudio({
   timezone,
   revision,
+  active = true,
 }: {
   timezone: string;
   revision: number;
+  active?: boolean;
 }) {
   const [settings, setSettings] = useState<Omit<SoundtrackOptions, 'timezone'>>(
     {
@@ -55,7 +57,8 @@ export function SoundtrackStudio({
       api<SoundtrackSetup>(
         '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
       ),
-    refetchInterval: 60000,
+    enabled: active,
+    refetchInterval: active ? 60000 : false,
   });
   const previous = useQuery({
     queryKey: ['soundtrack-jobs'],

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, number } from '../api';
+import { api } from '../api';
 import {
   partialExportNotice,
   type ArchiveExportSource,
   type PreparedExport,
 } from '../shared/archive-export';
+import { counted, formatExportSource } from '../shared/labels';
 
 export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   const [source, setSource] = useState<ArchiveExportSource>('recent');
@@ -107,8 +108,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       await downloadFile(next);
       setSummary(
         next.observations === 0
-          ? `Exported 0 observations (${number(next.bytes)} bytes). The empty partial export is still importable.`
-          : `Exported ${number(next.observations)} observations (${number(next.bytes)} bytes).`,
+          ? `Exported 0 observations (${counted(next.bytes, 'byte')}). The empty partial export is still importable.`
+          : `Exported ${counted(next.observations, 'observation')} (${counted(next.bytes, 'byte')}).`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export download failed.');
@@ -190,10 +191,13 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
                 setSource(event.target.value as ArchiveExportSource)
               }
             >
-              <option value="recent">Recent activity (Spotify API)</option>
-              <option value="all">All sources</option>
-              <option value="standard">Standard history</option>
-              <option value="extended">Extended history</option>
+              {(['recent', 'all', 'standard', 'extended'] as const).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {formatExportSource(value)}
+                  </option>
+                ),
+              )}
             </select>
           </label>
           <label>
@@ -259,8 +263,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       {prepared?.incremental && (
         <div className="archive-export-confirm">
           <p>
-            {number(prepared.observations)} observations ·{' '}
-            {number(prepared.bytes)} bytes (exact JSON size)
+            {counted(prepared.observations, 'observation')} ·{' '}
+            {counted(prepared.bytes, 'byte')} (exact JSON size)
           </p>
           <p className="muted">
             Prepared selection: {prepared.source};{' '}

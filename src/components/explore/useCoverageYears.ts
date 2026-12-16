@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api } from '../../api';
 import type { DashboardReport } from '../../shared/types';
+import type { RecordedSpan } from '../filters/period-years';
 import { yearTape, type CoverageDay, type YearTape } from './coverage-tape';
 import { yearOf } from './format';
 type Coverage = {
@@ -40,11 +41,12 @@ const span = (first: number, last: number) =>
 /**
  * The years an instant can fall in: its UTC year and its local year in
  * `timezone`, the way the server counts days (or the years either side, if
- * the zone can't be read here).
+ * the zone can't be read here). Local YYYY-MM-DD bounds already belong to
+ * `timezone`.
  */
 function yearsOf(instant: string | null, timezone: string) {
   const utc = yearOf(instant);
-  if (!instant) return [utc];
+  if (!instant || /^\d{4}-\d{2}-\d{2}$/.test(instant)) return [utc];
   try {
     const local = Number(
       new Intl.DateTimeFormat('en-CA', {
@@ -58,13 +60,24 @@ function yearsOf(instant: string | null, timezone: string) {
   }
   return [utc - 1, utc, utc + 1];
 }
-export function useCoverageYears(report: DashboardReport, active: boolean) {
-  const timezone = report.filters.timezone;
-  // The report's first and last are UTC instants; the tape runs between the
-  // archive's local days. Ask for every year either could fall in, and for
-  // the archive's own years once an answer says them.
-  const reportFirst = yearsOf(report.coverage.first, timezone);
-  const reportLast = yearsOf(report.coverage.last, timezone);
+export function useCoverageYears(
+  source: {
+    report?: DashboardReport;
+    archive?: RecordedSpan;
+    timezone?: string;
+  },
+  active: boolean,
+) {
+  const timezone = source.timezone ?? source.report?.filters.timezone ?? 'UTC';
+  const boundFirst =
+    source.archive?.first_day ?? source.report?.coverage.first ?? null;
+  const boundLast =
+    source.archive?.last_day ?? source.report?.coverage.last ?? null;
+  // Freshness bounds are already local days in `timezone`; report bounds are
+  // UTC instants, so ask for every year either could fall in until an answer
+  // reports the archive's own years.
+  const reportFirst = yearsOf(boundFirst, timezone);
+  const reportLast = yearsOf(boundLast, timezone);
   const [archive, setArchive] = useState<[number, number] | null>(null);
   const asked = span(
     Math.min(...reportFirst, archive?.[0] ?? Infinity),
@@ -86,8 +99,8 @@ export function useCoverageYears(report: DashboardReport, active: boolean) {
     queries[asked.indexOf(item)] as (typeof queries)[number] | undefined;
   // Every answer carries the archive's own first and last local days.
   const answered = queries.find((query) => query.data)?.data;
-  const first = day10(answered ? answered.first : report.coverage.first);
-  const last = day10(answered ? answered.last : report.coverage.last);
+  const first = day10(answered ? answered.first : boundFirst);
+  const last = day10(answered ? answered.last : boundLast);
   const own: [number, number] | null =
     answered?.first && answered.last
       ? [yearOf(answered.first), yearOf(answered.last)]

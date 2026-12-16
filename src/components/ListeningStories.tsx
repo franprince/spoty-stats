@@ -3,6 +3,7 @@ import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
+import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
   StoryMonth,
@@ -25,6 +26,11 @@ import {
   percent,
   valueOf,
 } from './listening-stories/story-values';
+
+const oneDecimal = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+
 export function ListeningStories({
   query,
   active,
@@ -248,7 +254,7 @@ function StoryWorkspace({
             </strong>
             <span>
               {month
-                ? `${month.events.toLocaleString()} recorded events`
+                ? counted(month.events, 'recorded event')
                 : 'Add listening history to begin'}
             </span>
           </div>
@@ -297,7 +303,7 @@ function StoryWorkspace({
           </div>
           <p>
             {month
-              ? `${month.active_days} recorded days · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
+              ? `${counted(month.active_days, 'recorded day')} · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
               : 'No counted listening events match these filters.'}{' '}
             The artwork stage uses event share. Missing months remain gaps.
           </p>
@@ -393,10 +399,12 @@ function StoryWorkspace({
                 <span>
                   <strong>{item.name}</strong>
                   <small>
-                    {item.events.toLocaleString(undefined, {
-                      maximumFractionDigits: 1,
-                    })}{' '}
-                    allocated events
+                    {counted(
+                      item.events,
+                      'allocated event',
+                      undefined,
+                      oneDecimal,
+                    )}
                   </small>
                 </span>
               </span>

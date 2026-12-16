@@ -15,7 +15,9 @@ const mount = (section: string) => {
     vi.fn(async (input: string) => {
       const body = input.startsWith('/api/explore/coverage')
         ? { year: 2026, first: null, last: null, days: [] }
-        : {};
+        : input.startsWith('/api/imports')
+          ? { total: 0, imports: [] }
+          : {};
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

@@ -66,6 +66,11 @@ const policies = {
     catalog: true,
     clock: 'ignore-period',
   },
+  'track-groups': {
+    paths: ['/api/track-groups'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
 } as const satisfies Record<string, Policy>;
 type Name = keyof typeof policies;
 export type CalculationKind = (typeof policies)[Name]['paths'][number];

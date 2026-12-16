@@ -6,6 +6,7 @@ import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import type {
   CatalogKind,
+  EntityDetailItem,
   EntityDetails as Detail,
   Ranking,
 } from '../shared/types';
@@ -36,7 +37,7 @@ export function EntityDetails({
   close,
 }: {
   kind: CatalogKind;
-  item: Ranking;
+  item: EntityDetailItem;
   query: string;
   timezone: string;
   close: () => void;
@@ -65,12 +66,13 @@ export function EntityDetails({
     placeholderData: keepPreviousData,
   });
   const { data } = detail;
+  const uri = item.uri ?? null;
   const catalog = data ? data.catalog : item.catalog;
   const albumArtwork = data ? data.album_artwork : item.album_artwork;
   const spotifyId =
     catalog?.id ??
     (kind === 'track'
-      ? item.uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
+      ? uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
       : undefined);
   const date = (s: string) =>
     new Intl.DateTimeFormat(undefined, {
@@ -114,9 +116,9 @@ export function EntityDetails({
         layout="cards"
       />
       <div className="details-tiles">
-        {data && ((kind === 'track' && !item.uri) || data.grouping) && (
+        {data && ((kind === 'track' && !uri) || data.grouping) && (
           <section className="details-notes" aria-label="About these figures">
-            {kind === 'track' && !item.uri && (
+            {kind === 'track' && !uri && (
               <p>
                 This entry is matched by name rather than a Spotify ID. Linking
                 a Spotify match adds artwork and release details, while listens

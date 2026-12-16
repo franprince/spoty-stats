@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useId,
   useLayoutEffect,
@@ -37,13 +35,8 @@ import {
   type ChartKind,
   type ChartRow,
 } from './countdown-copy';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import './favorites.css';
-
-const EntityDetails = lazy(() =>
-  import('../EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
-);
 
 const KINDS: ChartKind[] = ['artists', 'tracks', 'albums'];
 const ENTITY: Record<ChartKind, CatalogKind> = {
@@ -383,17 +376,12 @@ export function TopLists({
           </p>
         </section>
       )}
-      {detail && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={detail.kind}
-            item={detail.item}
-            query={query}
-            timezone={report.filters.timezone}
-            close={() => setDetail(null)}
-          />
-        </Suspense>
-      )}
+      <EntityDetailsDialog
+        detail={detail}
+        query={query}
+        timezone={report.filters.timezone}
+        onClose={() => setDetail(null)}
+      />
     </div>
   );
 }

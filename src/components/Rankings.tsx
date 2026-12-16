@@ -18,11 +18,7 @@ import {
   RankingPagination,
   RankingSearchField,
 } from './favorites/RankingControls';
-const EntityDetails = lazy(() =>
-  import('./EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
-);
+import { EntityDetailsDialog } from './EntityDetailsDialog';
 // Genres and decades are their own view, loaded only when one is opened.
 const MetadataRankings = lazy(() =>
   import('./favorites/MetadataRankings').then((module) => ({
@@ -322,17 +318,12 @@ function EntityRankings({
         Open a name for listening details. Artwork and catalog data come from
         your saved catalog; missing images do not affect statistics.
       </p>
-      {selected && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={selected.kind}
-            item={selected.item}
-            query={query}
-            timezone={report.filters.timezone}
-            close={() => setSelected(null)}
-          />
-        </Suspense>
-      )}
+      <EntityDetailsDialog
+        detail={selected}
+        query={query}
+        timezone={report.filters.timezone}
+        onClose={() => setSelected(null)}
+      />
     </section>
   );
 }

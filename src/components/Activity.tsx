@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
 import { useQuery } from '@tanstack/react-query';
-import type { ActivityHistoryItem, Ranking } from '../shared/types';
+import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
 import {
   formatContentType,
   formatPrecision,
@@ -29,7 +29,7 @@ export function Activity({
   const [search, setSearch] = useState(
     new URLSearchParams(window.location.search).get('search') || '',
   );
-  const [selected, setSelected] = useState<Ranking | null>(null);
+  const [selected, setSelected] = useState<EntityDetailItem | null>(null);
   const history = useQuery({
     queryKey: ['activity', query, offset, search],
     queryFn: () =>
@@ -142,14 +142,6 @@ export function Activity({
                                     name: row.title,
                                     artist: row.artist,
                                     uri: row.uri,
-                                    count: 1,
-                                    measured_ms: row.ms_played ?? 0,
-                                    measured_events: Number(
-                                      row.ms_played !== null,
-                                    ),
-                                    first_observed: new Date(
-                                      row.occurred_at,
-                                    ).toISOString(),
                                     catalog: row.catalog,
                                   })
                                 }

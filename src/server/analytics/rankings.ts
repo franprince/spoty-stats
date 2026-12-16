@@ -10,6 +10,7 @@ import {
 import { normalize } from '../importer';
 import type { artistResolver } from '../artists';
 import type { calendar } from './calendar';
+import { parsePagination } from './filters';
 
 /**
  * Every ranked entry of one selection, best first. Only the kinds counted from
@@ -30,16 +31,7 @@ export interface RankingRequest {
 export function parseRankingRequest(params: URLSearchParams): RankingRequest {
   const kind = params.get('kind') || '';
   if (!isRankingKind(kind)) throw new Error('Invalid ranking kind.');
-  const offset = Number(params.get('offset') || 0);
-  const limit = Number(params.get('limit') || 50);
-  if (
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > rankingPageLimit
-  )
-    throw new Error('Invalid pagination.');
+  const { offset, limit } = parsePagination(params, 50, rankingPageLimit);
   const search = params.get('search') || '';
   if (search.length > rankingSearchLimit)
     throw new Error('Ranking search is too long.');

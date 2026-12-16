@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { parse } from 'postcss';
 import {
   act,
   cleanup,
@@ -559,6 +561,7 @@ it('opens a Discography record’s days in Compare eras', async () => {
 
 it('debounces DiscoveryJourneys search, aborts superseded requests, retains results with aria-busy, and clears immediately', async () => {
   vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const pending: {
     url: string;
     signal?: AbortSignal;
@@ -616,12 +619,12 @@ it('debounces DiscoveryJourneys search, aborts superseded requests, retains resu
   ).toBeInTheDocument();
 
   const input = screen.getByLabelText('Find an artist');
-  input.focus();
-  fireEvent.change(input, { target: { value: 'B' } });
+  await user.click(input);
+  await user.type(input, 'B');
   await act(async () => {
     await vi.advanceTimersByTimeAsync(100);
   });
-  fireEvent.change(input, { target: { value: 'Be' } });
+  await user.type(input, 'e');
   await act(async () => {
     await vi.advanceTimersByTimeAsync(searchDelayMs - 1);
   });
@@ -645,7 +648,7 @@ it('debounces DiscoveryJourneys search, aborts superseded requests, retains resu
   expect(document.activeElement).toBe(input);
 
   // Typing again aborts the in-flight request.
-  fireEvent.change(input, { target: { value: 'Beta' } });
+  await user.type(input, 'ta');
   await act(async () => {
     await vi.advanceTimersByTimeAsync(searchDelayMs);
   });
@@ -666,11 +669,69 @@ it('debounces DiscoveryJourneys search, aborts superseded requests, retains resu
   );
 
   // Clearing restores the unfiltered query immediately without waiting 250ms.
-  fireEvent.change(input, { target: { value: '' } });
+  await user.clear(input);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(fetcher).toHaveBeenCalledTimes(4);
   expect(pending[3].url).not.toContain('search=');
+  client.clear();
+});
+
+it('spaces Discovery journeys results on the panel rhythm while they can dim', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        choices: [
+          { key: 'alpha', name: 'Alpha', events: 5, music_artist: true },
+        ],
+        journey: {
+          key: 'alpha',
+          name: 'Alpha',
+          first_day: '2025-01-01',
+          last_day: '2026-01-01',
+          events: 5,
+          measured_ms: 120000,
+          months: [{ month: '2025-01', events: 5 }],
+          returns: [],
+          music_artist: true,
+        },
+      }),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        selectedKey=""
+        onSelectKey={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { name: 'Alpha' });
+  // The dimming wrapper sits where the results did: straight in the panel.
+  const results = document.querySelector('.query-results')!;
+  expect(results).toHaveClass('explore-journey-results');
+  expect(results.parentElement).toHaveClass('explore-panel');
+  expect(results.querySelector('.explore-artist-strip')).not.toBeNull();
+  // The panel spaces its children with a grid gap; the wrapper repeats it for
+  // the results inside and takes no row of its own while still empty.
+  const declarations = new Map<string, string>();
+  parse(readFileSync('src/components/explore.css', 'utf8')).walkDecls(
+    (decl) => {
+      const selector = (decl.parent as { selector?: string }).selector;
+      declarations.set(`${selector} :: ${decl.prop}`, decl.value);
+    },
+  );
+  expect(declarations.get('.explore-journey-results :: display')).toBe('grid');
+  expect(declarations.get('.explore-journey-results :: gap')).toBe('inherit');
+  expect(declarations.get('.explore-journey-results:empty :: display')).toBe(
+    'none',
+  );
   client.clear();
 });

@@ -106,7 +106,10 @@ export function DiscoveryJourneys({
         label="Reading your archive…"
         layout="chart"
       />
-      <div className="query-results" aria-busy={journeys.isPlaceholderData}>
+      <div
+        className="query-results explore-journey-results"
+        aria-busy={journeys.isPlaceholderData}
+      >
         {!!journeys.data?.choices.length && (
           <div className="explore-artist-strip" aria-label="Artist choices">
             {journeys.data.choices.slice(0, 6).map((item) => (

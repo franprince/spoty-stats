@@ -194,7 +194,9 @@ it('Tabs fades the edge that hides more tabs', () => {
 
 it('Button never submits a form unless asked, and shows its variant', async () => {
   const user = userEvent.setup();
-  const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
+  const submit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
+    event.preventDefault(),
+  );
   render(
     <form onSubmit={submit}>
       <Button>Manage data</Button>

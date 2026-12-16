@@ -11,7 +11,10 @@ export function createLibrary(
   options?: TrackGroupsOptions & ArtistsOptions,
 ) {
   const trackGroups = createTrackGroups(db, options);
-  const artists = createArtists(db, options);
+  const artists = createArtists(db, {
+    ...options,
+    catalog: options?.catalog ?? catalog,
+  });
   const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
     ...group,
     members: group.members.map((member) => ({

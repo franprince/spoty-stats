@@ -225,10 +225,11 @@ export type ArtistsOptions = {
     Observation,
     'content_type' | 'artist'
   >[];
+  catalog?: ReturnType<typeof createCatalog>;
 };
 
 export function createArtists(db: Database, options: ArtistsOptions = {}) {
-  const catalog = createCatalog(db);
+  const catalog = options.catalog ?? createCatalog(db);
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
   let cachedRevision = -1;

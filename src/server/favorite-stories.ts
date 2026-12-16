@@ -36,6 +36,7 @@ export function favoriteStoryEvents(
   analytics: Analytics,
   filters: Filters,
 ) {
+  void db;
   const data = analytics.exploreData(filters),
     rows = data.rows;
   const first = rows.length ? data.local(rows[0].occurred_at).day : null,
@@ -57,24 +58,24 @@ export function favoriteStoryEvents(
     ])
       if (!firstRecorded.has(key)) firstRecorded.set(key, day);
   }
-  const art = createStoryArtwork(
-    createCatalog(db),
-    new Map(
-      exportArtistSettings(db).artist_profiles.map((p) => [
-        p.artist_key,
-        p.artist_id,
-      ]),
-    ),
-  );
   const events: StoryEvent[] = [];
-  for (const row of rows) {
+  const musicArtists = new Map<string, string>();
+  const trackLabels = new Map<string, { title: string; artist: string }>();
+  let firstEligible = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     const day = data.local(row.occurred_at).day;
     // Stories shows at most the latest 240 calendar months.
     if (start && day.slice(0, 7) < start) continue;
+    if (firstEligible === -1) firstEligible = i;
     const artist = data.resolveArtist(row),
       trackKey = data.keyForTrack(row);
-    // Saved artwork accumulates in listening order, as on the monthly stage.
-    if (row.content_type === 'music') art.music(row, artist, trackKey);
+    if (row.content_type === 'music') {
+      if (!musicArtists.has(artist.key))
+        musicArtists.set(artist.key, artist.name);
+      if (!trackLabels.has(trackKey))
+        trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+    }
     events.push({
       day,
       artist_key: artist.key,
@@ -85,11 +86,22 @@ export function favoriteStoryEvents(
       measured: row.ms_played !== null,
     });
   }
-  return { events, firstRecorded, media: art.media };
+  return {
+    data,
+    events,
+    firstRecorded,
+    firstEligible,
+    musicArtists,
+    trackLabels,
+  };
 }
 
 /** One favorites timeline; Stories requests it when that stage is shown. */
-export function createFavoriteStories(db: Database, analytics: Analytics) {
+export function createFavoriteStories(
+  db: Database,
+  analytics: Analytics,
+  catalog = createCatalog(db),
+) {
   return (
     filters: Filters,
     kind: FavoriteKind,
@@ -103,11 +115,57 @@ export function createFavoriteStories(db: Database, analytics: Analytics) {
     const keys = new Set<string>();
     for (const window of timeline.windows)
       for (const rank of window.ranks) keys.add(kind + ':' + rank.key);
+    const boundedKeys = [...keys].slice(0, 4096);
+    if (!boundedKeys.length) return compactFavoriteTimeline(timeline, {});
+    const art = createStoryArtwork(
+      catalog,
+      new Map(
+        exportArtistSettings(db).artist_profiles.map((p) => [
+          p.artist_key,
+          p.artist_id,
+        ]),
+      ),
+    );
+    const unresolved = new Set<string>();
+    for (const key of boundedKeys) {
+      const entityKey = key.slice(key.indexOf(':') + 1);
+      if (kind === 'artist') {
+        const name = source.musicArtists.get(entityKey);
+        if (name !== undefined && art.resolveArtist(entityKey, name))
+          unresolved.add(entityKey);
+      } else {
+        const label = source.trackLabels.get(entityKey);
+        if (
+          label &&
+          art.resolveTrackDirect(entityKey, label.title, label.artist)
+        )
+          unresolved.add(entityKey);
+      }
+    }
+    if (source.firstEligible !== -1 && unresolved.size) {
+      const rows = source.data.rows;
+      for (let i = source.firstEligible; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.content_type !== 'music') continue;
+        if (kind === 'artist') {
+          const artistKey = source.data.resolveArtist(row).key;
+          if (!unresolved.has(artistKey)) continue;
+          if (art.fallbackArtist(artistKey, art.track(row)))
+            unresolved.delete(artistKey);
+        } else {
+          const trackKey = source.data.keyForTrack(row);
+          if (!unresolved.has(trackKey)) continue;
+          if (art.fallbackTrack(row, trackKey, art.track(row)))
+            unresolved.delete(trackKey);
+        }
+        if (!unresolved.size) break;
+      }
+    }
     // Unknown or missing images stay null and cause no provider lookups.
     const media = Object.fromEntries(
-      [...keys].slice(0, 4096).map((key): [string, StoryMedia] => [
+      boundedKeys.map((key): [string, StoryMedia] => [
         key,
-        source.media.get(key) ?? {
+        art.media.get(key) ?? {
           kind,
           name: key.slice(key.indexOf(':') + 1),
           image: null,

@@ -43,11 +43,22 @@ export function createCalculator(db: Database) {
         statisticalEvents: analytics.statisticalEvents,
       }),
       explore: createExplore(db, analytics),
-      stories: createListeningStories(db, analytics, () => clock, false),
-      favoriteStories: createFavoriteStories(db, analytics),
-      metadataRankings: createMetadataRankings(db, analytics, () => clock),
-      home: createHomeTimeline(db, analytics, false),
-      panels: createHomePanels(db, analytics, () => clock),
+      stories: createListeningStories(
+        db,
+        analytics,
+        () => clock,
+        false,
+        catalog,
+      ),
+      favoriteStories: createFavoriteStories(db, analytics, catalog),
+      metadataRankings: createMetadataRankings(
+        db,
+        analytics,
+        () => clock,
+        catalog,
+      ),
+      home: createHomeTimeline(db, analytics, false, catalog),
+      panels: createHomePanels(db, analytics, () => clock, catalog),
       spoken: createSpoken(analytics),
     };
   }

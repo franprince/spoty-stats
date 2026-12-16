@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { Analytics } from './explore/shared';
+import { createCatalog } from './catalog';
 import { createOnThisDay } from './on-this-day';
 import { createMilestones } from './milestones';
 
@@ -8,10 +9,11 @@ export function createHomePanels(
   db: Database,
   analytics: Analytics,
   clock: () => number = Date.now,
+  catalog = createCatalog(db),
 ) {
   return {
-    onThisDay: createOnThisDay(db, analytics, clock),
-    milestones: createMilestones(db, analytics, clock),
+    onThisDay: createOnThisDay(db, analytics, clock, catalog),
+    milestones: createMilestones(db, analytics, clock, catalog),
   };
 }
 /** Paths whose answer follows today's local date whenever the request says so. */

@@ -42,8 +42,8 @@ export function createOnThisDay(
   db: Database,
   analytics: Analytics,
   clock: () => number = Date.now,
+  catalog = createCatalog(db),
 ) {
-  const catalog = createCatalog(db);
   return (filters: Filters, requested: string | null = null): OnThisDay => {
     const data = analytics.exploreData(filters);
     const rows = data.rows;

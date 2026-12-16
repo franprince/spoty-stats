@@ -104,11 +104,10 @@ export function Insights({ report, query }: { report: Report; query: string }) {
         <EntityDetails
           kind={selected.kind}
           item={{
-            ...selected.entity,
-            count: 0,
-            measured_ms: 0,
-            measured_events: 0,
-            first_observed: '',
+            key: selected.entity.key,
+            name: selected.entity.name,
+            artist: selected.entity.artist,
+            uri: selected.entity.uri,
           }}
           query={detailQuery.toString()}
           timezone={report.filters.timezone}

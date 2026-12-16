@@ -26,8 +26,6 @@ export function MonthStage({
     key: string;
     name: string;
     artist: string;
-    events: number;
-    ms: number;
   } | null>(null);
   const leaders = (
     month?.leaders ||
@@ -63,8 +61,6 @@ export function MonthStage({
       key: item.key,
       name: item.name,
       artist: item.name,
-      events: item.events,
-      ms: item.measured_ms,
     });
   return (
     <div className={`month-stage${reducedMotion ? ' motion-off' : ''}`}>
@@ -80,8 +76,6 @@ export function MonthStage({
                   key: album.key,
                   name: album.name,
                   artist: album.artist,
-                  events: album.events,
-                  ms: album.measured_ms,
                 })
               }
               aria-label={`View ${album.name}`}
@@ -210,8 +204,6 @@ export function MonthStage({
                     key: album.key,
                     name: album.name,
                     artist: album.artist,
-                    events: album.events,
-                    ms: album.measured_ms,
                   })
                 }
               >
@@ -234,11 +226,6 @@ export function MonthStage({
             key: detail.key,
             name: detail.name,
             artist: detail.artist,
-            uri: null,
-            count: detail.events,
-            measured_ms: detail.ms,
-            measured_events: 0,
-            first_observed: '',
           }}
           query={query}
           timezone={new URLSearchParams(query).get('timezone') || 'UTC'}

@@ -7,6 +7,7 @@ import {
 import { parseComparePeriods } from '../../src/server/explore/compare';
 import {
   parseCoverageYear,
+  parseOptionalCoverageYear,
   validateCoverageYear,
 } from '../../src/server/explore/coverage';
 import {
@@ -136,6 +137,15 @@ test('validateCoverageYear and parseCoverageYear enforce 1900-2100 safe integer 
       'Invalid coverage year.',
     );
   }
+  expect(parseOptionalCoverageYear(new URLSearchParams(''))).toBeUndefined();
+  expect(parseOptionalCoverageYear(new URLSearchParams('year=2025'))).toBe(
+    2025,
+  );
+  for (const query of ['year=', 'year=1899', 'year=2101', 'year=2025.5']) {
+    expect(() => parseOptionalCoverageYear(new URLSearchParams(query))).toThrow(
+      'Invalid coverage year.',
+    );
+  }
 });
 
 test('normalizeJourneySearch and parseJourneyRequest check length before trimming', () => {
@@ -187,6 +197,17 @@ test('calculationFor delegates validation and canonicalizes all five endpoints i
   ).toBe('timezone=UTC&year=2025');
   expect(
     calculationFor(
+      new URL(
+        '/api/explore/coverage?timezone=America/New_York&content=podcast&range=28d&minimum_ms=30000',
+        base,
+      ),
+    )?.query,
+  ).toBe('timezone=America%2FNew_York');
+  expect(calculationFor(new URL('/api/explore/coverage', base))?.query).toBe(
+    'timezone=UTC',
+  );
+  expect(
+    calculationFor(
       new URL('/api/explore/journeys?search=%20Alpha%20&key=a1', base),
     )?.query,
   ).toBe('content=music&key=a1&search=alpha&timezone=UTC');
@@ -199,6 +220,9 @@ test('calculationFor delegates validation and canonicalizes all five endpoints i
   );
   expect(() =>
     calculationFor(new URL('/api/explore/coverage?year=1800', base)),
+  ).toThrow('Invalid coverage year.');
+  expect(() =>
+    calculationFor(new URL('/api/explore/coverage?year=', base)),
   ).toThrow('Invalid coverage year.');
   expect(() =>
     calculationFor(

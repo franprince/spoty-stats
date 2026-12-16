@@ -77,6 +77,87 @@ test('era comparisons, rediscovery, journeys and coverage follow effective event
     expect(
       coverage.days.find((item) => item.day === '2025-01-04')?.sources.extended,
     ).toBe(1);
+    const allYears = explore.coverage('UTC');
+    expect(allYears).toEqual({
+      first: coverage.first,
+      last: coverage.last,
+      years: { '2025': coverage.days },
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test('all-years coverage matches per-year coverage across timezones, gap years, and empty archives', async () => {
+  const db = openDatabase(':memory:');
+  try {
+    const emptyExplore = createExplore(db, createAnalytics(db));
+    expect(emptyExplore.coverage('UTC')).toEqual({
+      first: null,
+      last: null,
+      years: {},
+    });
+    expect(emptyExplore.coverage('UTC', 2025)).toEqual({
+      year: 2025,
+      days: [],
+      first: null,
+      last: null,
+    });
+
+    importHistory(db, 'multi-year.json', [
+      ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
+      ext('2024-01-01T02:00:00Z', 'Boundary2', 'Alpha'),
+      ext('2024-06-15T12:00:00Z', 'Mid2024', 'Beta'),
+      ext('2026-01-01T01:00:00Z', 'Boundary3', 'Gamma'),
+      ext('2026-01-01T01:30:00Z', 'Boundary4', 'Gamma'),
+    ]);
+    const explore = createExplore(db, createAnalytics(db));
+    for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+      const archive = explore.coverage(tz);
+      expect(archive.first).not.toBeNull();
+      expect(archive.last).not.toBeNull();
+      const start = Number(archive.first!.slice(0, 4));
+      const end = Number(archive.last!.slice(0, 4));
+      expect(Object.keys(archive.years).map(Number)).toEqual(
+        Array.from({ length: end - start + 1 }, (_, i) => start + i),
+      );
+      for (let year = start; year <= end; year++) {
+        const single = explore.coverage(tz, year);
+        expect(archive.years[String(year)]).toEqual(single.days);
+        expect(archive.first).toBe(single.first);
+        expect(archive.last).toBe(single.last);
+      }
+    }
+
+    const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+    try {
+      const allRes = await app.handle(
+        new Request(
+          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York',
+        ),
+      );
+      expect(allRes.status).toBe(200);
+      expect(await allRes.json()).toEqual(explore.coverage('America/New_York'));
+
+      const oneRes = await app.handle(
+        new Request(
+          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&year=2024',
+        ),
+      );
+      expect(oneRes.status).toBe(200);
+      expect(await oneRes.json()).toEqual(
+        explore.coverage('America/New_York', 2024),
+      );
+
+      for (const bad of ['?year=1800', '?year=']) {
+        const res = await app.handle(
+          new Request('http://127.0.0.1:3005/api/explore/coverage' + bad),
+        );
+        expect(res.status).toBe(400);
+      }
+    } finally {
+      app.close();
+    }
   } finally {
     db.close();
   }

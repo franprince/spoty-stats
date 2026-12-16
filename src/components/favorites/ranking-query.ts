@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { RankingKind } from '../../shared/rankings';
+import { api } from '../../api';
+
+export const pageSize = 50;
+export const searchDelayMs = 250;
+
+export interface RankingQueryPage {
+  kind: RankingKind;
+  total: number;
+  offset: number;
+}
+
+export function useRankingQuery<T extends RankingQueryPage>(
+  kind: RankingKind,
+  query: string,
+) {
+  const [search, setSearch] = useState('');
+  // The search the server was last asked for; typing settles before it changes.
+  const [term, setTerm] = useState('');
+  // A page belongs to the ranking it was opened in; another kind starts over.
+  const [page, setPage] = useState({ kind, offset: 0 });
+  const offset = page.kind === kind ? page.offset : 0;
+  const setOffset = (next: number) => setPage({ kind, offset: next });
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const next = search.trim();
+    if (next === term) return;
+    const timer = setTimeout(() => {
+      setTerm(next);
+      setPage((current) => ({ ...current, offset: 0 }));
+    }, searchDelayMs);
+    return () => clearTimeout(timer);
+  }, [search, term]);
+
+  const rankings = useQuery({
+    queryKey: ['rankings', query, kind, offset, term],
+    queryFn: ({ signal }) =>
+      api<T>(
+        `/api/rankings?${query}&` +
+          new URLSearchParams({
+            kind,
+            offset: String(offset),
+            limit: String(pageSize),
+            search: term,
+          }),
+        { signal },
+      ),
+    // Keep the previous page of the same ranking visible while the next loads.
+    placeholderData: (previous) =>
+      previous?.kind === kind ? previous : undefined,
+  });
+
+  const loaded = rankings.isPlaceholderData ? undefined : rankings.data;
+  // The list can shrink under a later page; step back to its last page.
+  if (
+    loaded &&
+    loaded.offset === offset &&
+    offset > 0 &&
+    offset >= loaded.total
+  ) {
+    setOffset(Math.floor(Math.max(0, loaded.total - 1) / pageSize) * pageSize);
+  }
+
+  const onSearchChange = (value: string) => {
+    setSearch(value);
+    // Clearing the search restores the full list without a pause.
+    if (!value.trim()) {
+      setTerm('');
+      setOffset(0);
+    }
+  };
+
+  const go = (next: number) => {
+    setOffset(next);
+    tableRef.current?.scrollIntoView?.({ block: 'start' });
+  };
+
+  return {
+    search,
+    term,
+    offset,
+    onSearchChange,
+    rankings,
+    loaded,
+    tableRef,
+    go,
+  };
+}

@@ -1,10 +1,10 @@
 import { identityColor } from '../motion/identityColor';
 import { calendarJourney } from '../motion/journey';
 import { QueryFeedback } from '../QueryFeedback';
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CalendarHeart, Search } from 'lucide-react';
-import { api, number } from '../../api';
+import { number } from '../../api';
+import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
 import type { Journey, JourneyChoice } from '../../shared/explore';
 import { ArtworkLookup } from './ArtworkLookup';
@@ -24,12 +24,22 @@ export function DiscoveryJourneys({
   onSelectKey: (key: string) => void;
 }) {
   const [journeySearch, setJourneySearch] = useState('');
+  const debouncedSearch = useDebouncedValue(journeySearch.trim());
+  const [searchForKey, setSearchForKey] = useState(debouncedSearch);
+  const activeKey = searchForKey === debouncedSearch ? selectedKey : '';
+  useEffect(() => {
+    if (selectedKey && searchForKey !== debouncedSearch) onSelectKey('');
+  }, [selectedKey, searchForKey, debouncedSearch, onSelectKey]);
+  const selectArtist = (key: string) => {
+    setSearchForKey(debouncedSearch);
+    onSelectKey(key);
+  };
   const journeyQuery = new URLSearchParams(query);
-  if (selectedKey) journeyQuery.set('key', selectedKey);
-  if (journeySearch) journeyQuery.set('search', journeySearch);
-  const journeys = useQuery({
+  if (activeKey) journeyQuery.set('key', activeKey);
+  if (debouncedSearch) journeyQuery.set('search', debouncedSearch);
+  const journeys = useRetainedQuery<Journeys>({
     queryKey: ['explore-journeys', journeyQuery.toString()],
-    queryFn: () => api<Journeys>('/api/explore/journeys?' + journeyQuery),
+    path: '/api/explore/journeys?' + journeyQuery,
     enabled: active,
   });
   const journey = journeys.data?.journey;
@@ -52,59 +62,58 @@ export function DiscoveryJourneys({
   const selected = months[selectedIndex];
   if (!active) return null;
   return (
-    <>
+    <section className="panel ui-section-body explore-panel explore-journeys">
+      <header className="explore-panel-heading">
+        <h2 className="sr-only">Discovery journeys</h2>
+        <p>
+          Trace an artist from their first counted appearance through active
+          months and returns after 30 days away. This follows full history for
+          the selected content type.
+        </p>
+      </header>
+      <div className="explore-journey-controls">
+        <label className="explore-search-label">
+          Find an artist
+          <span>
+            <Search size={17} aria-hidden="true" />
+            <input
+              value={journeySearch}
+              onChange={(event) => {
+                setJourneySearch(event.target.value);
+              }}
+              placeholder="Search recorded artists"
+            />
+          </span>
+        </label>
+        {!!journeys.data?.choices.length && (
+          <label>
+            Artist
+            <select
+              value={journey?.key ?? ''}
+              onChange={(event) => selectArtist(event.target.value)}
+            >
+              {journeys.data.choices.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.name} · {number(item.events)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
       <QueryFeedback
         query={journeys}
         label="Reading your archive…"
         layout="chart"
       />
-      <section className="panel ui-section-body explore-panel explore-journeys">
-        <header className="explore-panel-heading">
-          <h2 className="sr-only">Discovery journeys</h2>
-          <p>
-            Trace an artist from their first counted appearance through active
-            months and returns after 30 days away. This follows full history for
-            the selected content type.
-          </p>
-        </header>
-        <div className="explore-journey-controls">
-          <label className="explore-search-label">
-            Find an artist
-            <span>
-              <Search size={17} aria-hidden="true" />
-              <input
-                value={journeySearch}
-                onChange={(event) => {
-                  setJourneySearch(event.target.value);
-                  onSelectKey('');
-                }}
-                placeholder="Search recorded artists"
-              />
-            </span>
-          </label>
-          {!!journeys.data?.choices.length && (
-            <label>
-              Artist
-              <select
-                value={journey?.key ?? ''}
-                onChange={(event) => onSelectKey(event.target.value)}
-              >
-                {journeys.data.choices.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    {item.name} · {number(item.events)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
+      <div className="query-results" aria-busy={journeys.isPlaceholderData}>
         {!!journeys.data?.choices.length && (
           <div className="explore-artist-strip" aria-label="Artist choices">
             {journeys.data.choices.slice(0, 6).map((item) => (
               <button
                 className={journey?.key === item.key ? 'selected' : ''}
                 key={item.key}
-                onClick={() => onSelectKey(item.key)}
+                onClick={() => selectArtist(item.key)}
                 aria-pressed={journey?.key === item.key}
               >
                 <Artwork
@@ -118,7 +127,7 @@ export function DiscoveryJourneys({
             ))}
           </div>
         )}
-        {journeys.data && !journey && (
+        {journeys.data && !journeys.isPlaceholderData && !journey && (
           <div className="explore-empty">
             <Search size={30} aria-hidden="true" />
             <h3>No artists in this selection.</h3>
@@ -256,7 +265,7 @@ export function DiscoveryJourneys({
             </p>
           </>
         )}
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

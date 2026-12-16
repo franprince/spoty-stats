@@ -1,12 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Activity } from '../../src/components/Activity';
+import { searchDelayMs } from '../../src/retained-query';
 import type { CatalogItem, Observation } from '../../src/shared/types';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -170,3 +179,167 @@ it.each(cases)(
     expect(fetcher).toHaveBeenCalledOnce();
   },
 );
+
+it('debounces search, aborts superseded requests, retains rows with aria-busy, never flashes 0 results, and clears immediately', async () => {
+  vi.useFakeTimers();
+  const pending: {
+    url: string;
+    signal?: AbortSignal;
+    resolve: (res: Response) => void;
+  }[] = [];
+  const fetcher = vi.fn((input: string, init?: RequestInit) => {
+    return new Promise<Response>((resolve) => {
+      pending.push({ url: input, signal: init?.signal ?? undefined, resolve });
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  // Before first data arrives, show neutral loading label instead of "0 results".
+  expect(screen.getByText('Loading results…')).toBeInTheDocument();
+  expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+  expect(pending).toHaveLength(1);
+
+  await act(async () => {
+    pending[0].resolve(
+      Response.json({
+        total: 120,
+        items: [{ ...observation, id: 'row-1', title: 'Initial song' }],
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Initial song')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+
+  const input = screen.getByLabelText('Search history');
+  input.focus();
+  expect(document.activeElement).toBe(input);
+
+  // Rapid typing should fire zero requests before 250ms.
+  fireEvent.change(input, { target: { value: 'F' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  fireEvent.change(input, { target: { value: 'Fr' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  fireEvent.change(input, { target: { value: 'Fred' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs - 1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  // At 250ms, one request fires while prior rows stay mounted with aria-busy="true".
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(pending[1].url).toContain('search=Fred');
+  expect(screen.getByText('Initial song')).toBeInTheDocument();
+  expect(screen.getByText('Updating your listening data…')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+  expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  expect(document.activeElement).toBe(input);
+
+  // Typing a new query while the previous request is in-flight aborts it.
+  fireEvent.change(input, { target: { value: 'Fred again' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(pending[1].signal?.aborted).toBe(true);
+  expect(pending[2].url).toContain('search=Fred%20again');
+
+  await act(async () => {
+    pending[2].resolve(
+      Response.json({
+        total: 2,
+        items: [{ ...observation, id: 'row-2', title: 'Delilah' }],
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Delilah')).toBeInTheDocument();
+  expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+
+  // Clearing the input restores the unfiltered query immediately without waiting 250ms.
+  fireEvent.change(input, { target: { value: '' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Initial song')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+});
+
+it('keeps Activity rows mounted with aria-busy and updating status while paging', async () => {
+  let resolvePage2!: (res: Response) => void;
+  const fetcher = vi.fn((input: string) => {
+    if (input.includes('offset=50')) {
+      return new Promise<Response>((resolve) => {
+        resolvePage2 = resolve;
+      });
+    }
+    return Promise.resolve(
+      Response.json({
+        total: 120,
+        items: [{ ...observation, id: 'p1', title: 'Page 1 song' }],
+      }),
+    );
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByText('Page 1 song');
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+  expect(
+    await screen.findByText('Updating your listening data…'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Page 1 song')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+
+  await act(async () => {
+    resolvePage2(
+      Response.json({
+        total: 120,
+        items: [{ ...observation, id: 'p2', title: 'Page 2 song' }],
+      }),
+    );
+  });
+  expect(await screen.findByText('Page 2 song')).toBeInTheDocument();
+  expect(screen.getByText('51–100 of 120')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+});

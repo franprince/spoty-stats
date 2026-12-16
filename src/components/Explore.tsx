@@ -57,7 +57,7 @@ export function Explore({
   onOpenImport,
   onSection,
 }: {
-  // Absent only while Stories opens without the dashboard report.
+  // Absent on independent tools and while the report is loading or failed.
   report?: DashboardReport | Report;
   query: string;
   section: string;
@@ -110,14 +110,8 @@ export function Explore({
       <Suspense
         fallback={<AnalyticsSkeleton label="Loading exploration tool…" />}
       >
-        {section === 'habits' &&
-          (report && 'insights' in report ? (
-            <Habits report={report} query={query} />
-          ) : (
-            <AnalyticsSkeleton label="Loading habits…" />
-          ))}
-        {section === 'compare' && !report && (
-          <AnalyticsSkeleton label="Loading compare eras…" />
+        {section === 'habits' && report && 'insights' in report && (
+          <Habits report={report} query={query} />
         )}
         {visited.has('compare') && report && (
           <CompareEras

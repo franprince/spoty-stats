@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,6 +15,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
+import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
+import { searchDelayMs } from '../../src/retained-query';
 
 const report = {
   coverage: {
@@ -57,6 +60,7 @@ function mount() {
 }
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -301,10 +305,16 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   client.clear();
 });
 
-it('holds Compare eras in its own loading state until the report arrives', async () => {
+it('waits for the report before mounting Compare eras without rendering a duplicate skeleton', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(JSON.stringify({ error: 'unused' }))),
+    vi.fn(async () =>
+      Response.json({
+        earlier: ERA('2025-01-01', '2025-12-31', 10),
+        later: ERA('2026-01-01', '2026-06-01', 12),
+        leaders: [],
+      }),
+    ),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -320,28 +330,20 @@ it('holds Compare eras in its own loading state until the report arrives', async
       <Explore {...props} />
     </QueryClientProvider>,
   );
-  // The tabs are usable at once; the tool keeps its place with a status line.
+  // The tabs stay usable while App owns the single report skeleton / error banner.
   expect(
     screen.getByRole('navigation', { name: 'Explore sections' }),
   ).toBeInTheDocument();
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Loading compare eras…',
-  );
+  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
+  expect(screen.queryByRole('group', { name: 'Earlier era' })).toBeNull();
   view.rerender(
     <QueryClientProvider client={client}>
       <Explore {...props} report={report} />
     </QueryClientProvider>,
   );
-  await waitFor(() =>
-    expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument(),
-  );
-  // Other tools never show it, with or without the report.
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Explore {...props} section="chapters" />
-    </QueryClientProvider>,
-  );
-  expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole('group', { name: 'Earlier era' }),
+  ).toBeInTheDocument();
   client.clear();
 });
 
@@ -495,4 +497,122 @@ it('opens a Discography record’s days in Compare eras', async () => {
     ).toBe(true),
   );
   sessionStorage.clear();
+});
+
+it('debounces DiscoveryJourneys search, aborts superseded requests, retains results with aria-busy, and clears immediately', async () => {
+  vi.useFakeTimers();
+  const pending: {
+    url: string;
+    signal?: AbortSignal;
+    resolve: (res: Response) => void;
+  }[] = [];
+  const fetcher = vi.fn((input: string, init?: RequestInit) => {
+    return new Promise<Response>((resolve) => {
+      pending.push({ url: input, signal: init?.signal ?? undefined, resolve });
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const journeyPayload = (key: string, name: string) => ({
+    choices: [{ key, name, events: 5, music_artist: true }],
+    journey: {
+      key,
+      name,
+      first_day: '2025-01-01',
+      last_day: '2026-01-01',
+      events: 5,
+      measured_ms: 120000,
+      months: [{ month: '2025-01', events: 5 }],
+      returns: [],
+      music_artist: true,
+    },
+  });
+
+  function Wrapper() {
+    const [selectedKey, setSelectedKey] = useState('alpha');
+    return (
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        selectedKey={selectedKey}
+        onSelectKey={setSelectedKey}
+      />
+    );
+  }
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Wrapper />
+    </QueryClientProvider>,
+  );
+
+  await act(async () => {
+    pending[0].resolve(Response.json(journeyPayload('alpha', 'Alpha Artist')));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(
+    screen.getByRole('heading', { name: 'Alpha Artist' }),
+  ).toBeInTheDocument();
+
+  const input = screen.getByLabelText('Find an artist');
+  input.focus();
+  fireEvent.change(input, { target: { value: 'B' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  fireEvent.change(input, { target: { value: 'Be' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs - 1);
+  });
+  // No intermediate request while typing rapidly.
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(pending[1].url).toContain('search=Be');
+  expect(pending[1].url).not.toContain('key=');
+  expect(
+    screen.getByRole('heading', { name: 'Alpha Artist' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Updating your listening data…')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  expect(document.activeElement).toBe(input);
+
+  // Typing again aborts the in-flight request.
+  fireEvent.change(input, { target: { value: 'Beta' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(pending[1].signal?.aborted).toBe(true);
+  expect(pending[2].url).toContain('search=Beta');
+
+  await act(async () => {
+    pending[2].resolve(Response.json(journeyPayload('beta', 'Beta Artist')));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(
+    screen.getByRole('heading', { name: 'Beta Artist' }),
+  ).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+
+  // Clearing restores the unfiltered query immediately without waiting 250ms.
+  fireEvent.change(input, { target: { value: '' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(pending[3].url).not.toContain('search=');
+  client.clear();
 });

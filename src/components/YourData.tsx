@@ -53,12 +53,9 @@ export function YourData({
             onOpenImport={onOpenImport}
           />
         )}
-        {section === 'coverage' &&
-          (report ? (
-            <CoverageCalendar active report={report} />
-          ) : (
-            <AnalyticsSkeleton label="Loading coverage…" />
-          ))}
+        {section === 'coverage' && report && (
+          <CoverageCalendar active report={report} />
+        )}
         {(section === 'import' ||
           section === 'library' ||
           section === 'connections' ||

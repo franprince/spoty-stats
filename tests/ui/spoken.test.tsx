@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -503,4 +504,62 @@ it('opens from a deep link even when the Content filter selects no music', async
   expect(
     calls.filter((url) => url.startsWith('/api/spoken')).join(),
   ).not.toContain('content=');
+});
+
+it('keeps episode rows mounted with aria-busy and inline updating status while paging', async () => {
+  const user = userEvent.setup();
+  let resolveNextPage!: (res: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      if (url.startsWith('/api/spoken/episodes') && url.includes('offset=25')) {
+        return new Promise<Response>((resolve) => {
+          resolveNextPage = resolve;
+        });
+      }
+      if (url.startsWith('/api/spoken/episodes')) {
+        return Promise.resolve(Response.json(page({ total: 26 })));
+      }
+      return Promise.resolve(Response.json(both));
+    }),
+  );
+
+  mount(<SpokenContent query={query} />);
+  await user.click(
+    await screen.findByRole('button', { name: 'Show episodes of Deep Talks' }),
+  );
+  const region = await screen.findByRole('region', {
+    name: 'episodes of Deep Talks',
+  });
+  expect(await within(region).findByText('Opening')).toBeInTheDocument();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  );
+  expect(
+    await within(region).findByText('Updating your listening data…'),
+  ).toBeInTheDocument();
+  expect(within(region).getByText('Opening')).toBeInTheDocument();
+  expect(region.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  expect(region.querySelector('.analytics-skeleton')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveNextPage(
+      Response.json(
+        page({
+          total: 26,
+          offset: 25,
+          items: [{ ...page().items[1], key: 'last', title: 'Last one' }],
+        }),
+      ),
+    );
+  });
+  expect(await within(region).findByText('Last one')).toBeInTheDocument();
+  expect(region.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 });

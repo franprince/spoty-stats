@@ -29,6 +29,19 @@ it('registers loading, filtering and report requirements for every view', () => 
     layout: 'story',
     prefetch: 'stories',
   });
+  for (const id of [
+    'chapters',
+    'rediscovery',
+    'journeys',
+    'context',
+    'sessions',
+  ]) {
+    expect(sections.find((s) => s.id === id)?.view).toMatchObject({
+      report: 'none',
+      filters: true,
+      allowEmpty: true,
+    });
+  }
 });
 it.each([
   ['', 'home', ''],

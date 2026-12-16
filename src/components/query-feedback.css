@@ -32,6 +32,12 @@
   .query-error > .ui-button {
     flex: none;
   }
+  .query-results {
+    transition: opacity var(--motion-quick) ease;
+  }
+  .query-results[aria-busy='true'] {
+    opacity: 0.55;
+  }
   .analytics-loading {
     margin: var(--space-16) 0;
   }
@@ -40,26 +46,6 @@
     color: var(--muted);
     font-size: var(--fs-meta);
     line-height: var(--leading-body);
-  }
-  /* Explore is on screen while the dashboard report is still being calculated.
-   The report's tall placeholder above it then gave way to the one-line archive
-   banner and pulled every tool some 450px up the page. Above Explore the
-   placeholder therefore only keeps the banner's place: same offset, height and
-   gap, with its status line left where it first appeared. Each tool that needs
-   the report shows its own loading state below. */
-  .main > .analytics-loading:has(+ .explore-layout) {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    min-height: 48px;
-    margin: 0 0 var(--space-20);
-    padding-top: 2px;
-  }
-  .main > .analytics-loading:has(+ .explore-layout) > p {
-    margin: 0;
-  }
-  .main > .analytics-loading:has(+ .explore-layout) > .analytics-skeleton {
-    display: none;
   }
   /* The skeleton stands where a panel will: same surface, same corners. */
   .analytics-skeleton {
@@ -137,9 +123,6 @@
     display: none;
   }
   @media (max-width: 750px) {
-    .main > .analytics-loading:has(+ .explore-layout) {
-      min-height: 72px;
-    }
     .analytics-skeleton {
       padding: var(--space-16);
     }
@@ -152,11 +135,6 @@
     .query-error {
       flex-direction: column;
       align-items: flex-start;
-    }
-  }
-  @media (max-width: 480px) {
-    .main > .analytics-loading:has(+ .explore-layout) {
-      min-height: 91px;
     }
   }
 }

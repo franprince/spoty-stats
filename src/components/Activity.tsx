@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
-import { useQuery } from '@tanstack/react-query';
 import type { ActivityHistoryItem, Ranking } from '../shared/types';
-import { api, number } from '../api';
+import { number } from '../api';
+import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
 import { Search } from 'lucide-react';
@@ -19,22 +19,28 @@ export function Activity({
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
 }) {
-  const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState(
     new URLSearchParams(window.location.search).get('search') || '',
   );
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const [page, setPage] = useState({ search: debouncedSearch, offset: 0 });
+  const offset = page.search === debouncedSearch ? page.offset : 0;
+  const setOffset = (next: number) =>
+    setPage({ search: debouncedSearch, offset: next });
   const [selected, setSelected] = useState<Ranking | null>(null);
-  const history = useQuery({
-    queryKey: ['activity', query, offset, search],
-    queryFn: () =>
-      api<{
-        total: number;
-        items: ActivityHistoryItem[];
-      }>(
-        `/api/history?${query}&offset=${offset}&limit=50&search=${encodeURIComponent(search)}`,
-      ),
+  const history = useRetainedQuery<{
+    total: number;
+    items: ActivityHistoryItem[];
+  }>({
+    queryKey: ['activity', query, offset, debouncedSearch],
+    path: `/api/history?${query}&offset=${offset}&limit=50&search=${encodeURIComponent(debouncedSearch)}`,
   });
-  const { data } = history;
+  const { data, isPlaceholderData } = history;
+  const [settledOffset, setSettledOffset] = useState(0);
+  if (data && !isPlaceholderData && settledOffset !== offset) {
+    setSettledOffset(offset);
+  }
+  const displayOffset = isPlaceholderData ? settledOffset : offset;
   const format = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
     dateStyle: 'medium',
@@ -67,10 +73,7 @@ export function Activity({
               <Search size={17} aria-hidden="true" />
               <input
                 value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setOffset(0);
-                }}
+                onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search artists, tracks and albums"
               />
             </span>
@@ -81,7 +84,10 @@ export function Activity({
             layout="table"
           />
           {data && (
-            <div className="table-scroll">
+            <div
+              className="table-scroll query-results"
+              aria-busy={isPlaceholderData}
+            >
               <table>
                 <thead>
                   <tr>
@@ -188,7 +194,7 @@ export function Activity({
               </table>
             </div>
           )}
-          {data && !data.total && (
+          {data && !isPlaceholderData && !data.total && (
             <p className="empty">No events match these filters.</p>
           )}
           <div className="pagination">
@@ -199,9 +205,13 @@ export function Activity({
               Previous
             </button>
             <span>
-              {data?.total
-                ? `${offset + 1}–${Math.min(offset + 50, data.total)} of ${number(data.total)}`
-                : '0 results'}
+              {data === undefined
+                ? history.isFetching
+                  ? 'Loading results…'
+                  : '—'
+                : data.total
+                  ? `${Math.min(displayOffset + 1, data.total)}–${Math.min(displayOffset + 50, data.total)} of ${number(data.total)}`
+                  : '0 results'}
             </span>
             <button
               disabled={!data || offset + 50 >= data.total}

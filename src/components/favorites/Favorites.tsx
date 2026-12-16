@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
-import { navigation, type RankingKind } from '../../navigation';
+import { navigation, viewQuery, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
 import { Rankings } from '../Rankings';
@@ -19,6 +19,9 @@ const SpokenContent = lazy(() =>
   import('./SpokenContent').then((m) => ({ default: m.SpokenContent })),
 );
 const sections = navigation.find((n) => n.id === 'favorites')!.sections;
+// A list sends only the filters its header shows.
+const queryOf = (query: string, id: string) =>
+  viewQuery(query, sections.find((item) => item.id === id)!.view.filters);
 
 export function Favorites({
   report,
@@ -59,7 +62,7 @@ export function Favorites({
         <Rankings
           key={rankingKind}
           report={report}
-          query={query}
+          query={queryOf(query, 'top')}
           initialKind={rankingKind}
           onKindChange={onKindChange}
           onOpenWeekly={() => {
@@ -87,7 +90,9 @@ export function Favorites({
             focusHeading={arrived === 'weekly'}
           />
         )}
-        {section === 'spoken' && <SpokenContent query={query} />}
+        {section === 'spoken' && (
+          <SpokenContent query={queryOf(query, 'spoken')} />
+        )}
       </Suspense>
     </div>
   );

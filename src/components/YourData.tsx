@@ -81,6 +81,7 @@ export function YourData({
                 report={report}
                 archive={archive}
                 timezone={timezone}
+                sources={archiveCoverage?.sources}
               />
               {archiveCoverage && (
                 <ArchiveCoverage coverage={archiveCoverage} />

@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import type { DashboardReport, Report } from '../shared/types';
 import type { RecordedSpan } from './filters/period-years';
-import { navigation } from '../navigation';
+import { navigation, viewQuery } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import type { ComparePeriods } from './explore/discography/Liner';
 const CompareEras = lazy(() =>
@@ -82,7 +82,11 @@ export function Explore({
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
   if (section !== 'journeys' && journeyContent) setJourneyContent(undefined);
-  const journeyQuery = new URLSearchParams(query);
+  // Each tool sends only the filters its header shows, so a hidden one (say,
+  // an unfinished custom period) never narrows or breaks it.
+  const queryOf = (id: string) =>
+    viewQuery(query, sections.find((item) => item.id === id)!.view.filters);
+  const journeyQuery = new URLSearchParams(queryOf('journeys'));
   if (journeyContent) journeyQuery.set('content', journeyContent);
   // A record's "Open in Compare eras" seeds both periods.
   const [compareSeed, setCompareSeed] = useState<{
@@ -117,7 +121,7 @@ export function Explore({
       >
         {section === 'habits' &&
           (report && 'insights' in report ? (
-            <Habits report={report} query={query} />
+            <Habits report={report} query={queryOf('habits')} />
           ) : (
             <AnalyticsSkeleton label="Loading habits…" />
           ))}
@@ -139,21 +143,21 @@ export function Explore({
               active={section === 'compare'}
               report={report}
               archive={archive}
-              query={query}
+              query={queryOf('compare')}
               onArtistJourney={openJourney}
             />
           )}
         {visited.has('chapters') && (
           <LifeChapters
             active={section === 'chapters'}
-            query={query}
+            query={queryOf('chapters')}
             onCompare={openCompare}
           />
         )}
         {visited.has('rediscovery') && (
           <RediscoveryQueue
             active={section === 'rediscovery'}
-            query={query}
+            query={queryOf('rediscovery')}
             onArtistJourney={(key) => openJourney(key, 'music')}
           />
         )}
@@ -167,16 +171,22 @@ export function Explore({
           />
         )}
         {visited.has('context') && (
-          <ListeningContext active={section === 'context'} query={query} />
+          <ListeningContext
+            active={section === 'context'}
+            query={queryOf('context')}
+          />
         )}
         {visited.has('sessions') && (
-          <Sessions active={section === 'sessions'} query={query} />
+          <Sessions
+            active={section === 'sessions'}
+            query={queryOf('sessions')}
+          />
         )}
         {visited.has('stories') && (
           <ListeningStories
             key={storyMonth}
             active={section === 'stories'}
-            query={query}
+            query={queryOf('stories')}
             initialMonth={storyMonth}
             archiveEmpty={archiveEmpty}
             onOpenImport={onOpenImport}

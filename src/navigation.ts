@@ -57,6 +57,26 @@ export const noFilters: FilterCapabilities = {
 export function hasAnyFilter(filters: FilterCapabilities): boolean {
   return filters.period || filters.content || filters.count || filters.timezone;
 }
+/** The query params each filter dimension sends. */
+const filterParams: Record<keyof FilterCapabilities, readonly string[]> = {
+  period: ['range', 'from', 'to', 'anchor'],
+  content: ['content'],
+  count: ['minimum_ms'],
+  timezone: ['timezone'],
+};
+/**
+ * The filter query a view sends: a dimension the header hides there is left
+ * out, so a filter the view cannot show never narrows or invalidates it.
+ */
+export function viewQuery(query: string, filters: FilterCapabilities) {
+  const params = new URLSearchParams(query);
+  for (const dimension of Object.keys(filterParams) as Array<
+    keyof FilterCapabilities
+  >)
+    if (!filters[dimension])
+      for (const key of filterParams[dimension]) params.delete(key);
+  return params.toString();
+}
 
 type ViewPolicy = {
   filters: FilterCapabilities;
@@ -64,18 +84,24 @@ type ViewPolicy = {
   allowEmpty: boolean;
   layout: 'dashboard' | 'table' | 'story';
   prefetch?: 'timeline' | 'stories';
+  /** Shows the archive coverage banner above the view. */
+  coverageBanner: boolean;
 };
 const independent: ViewPolicy = {
   filters: allFilters,
   report: 'none',
   allowEmpty: true,
   layout: 'dashboard',
+  coverageBanner: false,
 };
 const dashboard: ViewPolicy = {
   ...independent,
   report: 'dashboard',
   allowEmpty: false,
+  coverageBanner: true,
 };
+// Views that left the dashboard report but keep its coverage banner.
+const reportFree: ViewPolicy = { ...independent, coverageBanner: true };
 const views = {
   independent,
   dashboard,
@@ -85,30 +111,30 @@ const views = {
   topLists: { ...dashboard, layout: 'table' },
   insights: { ...dashboard, report: 'insights' },
   // Soundtrack video manages its own period and always uses music.
-  video: { ...independent, filters: noFilters },
+  video: { ...reportFree, filters: noFilters },
   // Spoken content ignores the dashboard's Content filter.
   spoken: {
-    ...independent,
+    ...reportFree,
     filters: { period: true, content: false, count: true, timezone: true },
   },
   // Compare eras uses its own date pickers and follows Content, Count, Timezone.
   compare: {
-    ...independent,
+    ...reportFree,
     filters: { period: false, content: true, count: true, timezone: true },
   },
   // Rediscovery reads the full music archive in the selected timezone.
   rediscovery: {
-    ...independent,
+    ...reportFree,
     filters: { period: false, content: false, count: false, timezone: true },
   },
   // Discovery journeys reads full history for the selected content and timezone.
   journeys: {
-    ...independent,
+    ...reportFree,
     filters: { period: false, content: true, count: false, timezone: true },
   },
   // Coverage calendar shows full years in the selected timezone.
   coverage: {
-    ...independent,
+    ...reportFree,
     filters: { period: false, content: false, count: false, timezone: true },
     layout: 'table',
   },

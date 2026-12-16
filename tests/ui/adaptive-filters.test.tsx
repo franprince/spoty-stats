@@ -193,7 +193,7 @@ it('hides Content on Podcasts & audiobooks and preserves Audiobooks tab across f
   await user.click(screen.getByRole('button', { name: '6 months' }));
   expect(toggle).toHaveTextContent('6 months');
   expect(toggle).not.toHaveTextContent('Music');
-  // Audiobooks stays active without remounting Favorites or using a module global.
+  // Audiobooks stays active: a filter change does not remount Favorites.
   expect(
     within(
       screen.getByRole('group', { name: 'Spoken content type' }),

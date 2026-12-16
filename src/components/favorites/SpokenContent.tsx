@@ -35,6 +35,8 @@ const words = {
   },
 } as const;
 const kinds: SpokenKind[] = ['podcast', 'audiobook'];
+// Leaving the section unmounts it; keep the chosen side for the return.
+let rememberedKind: SpokenKind = 'podcast';
 
 /** Measured listening time, or Unknown when no event carried a measurement. */
 function time(ms: number, measuredEvents: number) {
@@ -78,7 +80,7 @@ export function SpokenContent({ query }: { query: string }) {
     queryKey: ['spoken', spokenQuery],
     queryFn: () => api<SpokenReport>('/api/spoken?' + spokenQuery),
   });
-  const [wanted, setWanted] = useState<SpokenKind>('podcast');
+  const [wanted, setWanted] = useState<SpokenKind>(rememberedKind);
   const data = spoken.data;
   const available = data ? kinds.filter((kind) => data[kind].events > 0) : [];
   const kind = available.includes(wanted) ? wanted : available[0];
@@ -157,6 +159,7 @@ export function SpokenContent({ query }: { query: string }) {
                     aria-pressed={kind === item}
                     className={kind === item ? 'selected' : ''}
                     onClick={() => {
+                      rememberedKind = item;
                       setWanted(item);
                     }}
                   >

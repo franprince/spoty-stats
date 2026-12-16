@@ -9,6 +9,7 @@ import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
+import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
   Button,
@@ -190,6 +191,24 @@ function Workspace({
     retryDelay: 5000,
   });
   const authenticated = !!session.data?.authenticated;
+  // Views without the report read the banner's coverage from the archive,
+  // which is the same unfiltered coverage the report carries.
+  const archiveCoverage = useQuery({
+    queryKey: ['archive'],
+    queryFn: () => api<ArchiveData>('/api/archive'),
+    enabled: authenticated && view.coverageBanner && !needsReport,
+  });
+  const archiveRevision = freshness.data?.revision;
+  const lastArchiveRevision = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (archiveRevision === undefined) return;
+    if (
+      lastArchiveRevision.current !== undefined &&
+      lastArchiveRevision.current !== archiveRevision
+    )
+      void client.invalidateQueries({ queryKey: ['archive'] });
+    lastArchiveRevision.current = archiveRevision;
+  }, [client, archiveRevision]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -276,7 +295,13 @@ function Workspace({
         />
       </Suspense>
     );
-  const c = needsReport ? report.data?.coverage : undefined;
+  const c = !view.coverageBanner
+    ? undefined
+    : needsReport
+      ? report.data?.coverage
+      : archiveCoverage.data?.coverage;
+  // Without the report the window shows only if it is already cached.
+  const selectedWindow = view.filters.period ? report.data?.period : undefined;
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null
       ? true
@@ -303,10 +328,10 @@ function Workspace({
           <>
             Archive records span <strong>{c.first?.slice(0, 10)}</strong> to{' '}
             <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
-            {report.data?.period.from && (
+            {selectedWindow?.from && (
               <>
-                Selected window: {report.data.period.from} through{' '}
-                {report.data.period.to}.{' '}
+                Selected window: {selectedWindow.from} through{' '}
+                {selectedWindow.to}.{' '}
               </>
             )}
             Coverage may contain gaps.

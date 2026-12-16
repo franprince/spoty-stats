@@ -14,6 +14,7 @@ import {
   getCoverage,
   parseFilters,
 } from '../../src/server/analytics';
+import * as activityEstimates from '../../src/server/activity-estimates';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
 const database = () => {
@@ -106,6 +107,133 @@ describe('lossless archive', () => {
       'First',
     ]);
     expect(getCoverage(db).effective).toBe(6);
+  });
+
+  test('buildNeighborIntervals handles unique, duplicate, interleaved, single-row, and unsorted inputs', () => {
+    const { buildNeighborIntervals } = activityEstimates;
+
+    // Empty and single-row inputs produce no intervals
+    expect(buildNeighborIntervals([])).toEqual(new Map());
+    expect(
+      buildNeighborIntervals([
+        { id: 'a', timestamp_kind: 'end', occurred_at: 1000 },
+      ]),
+    ).toEqual(new Map());
+
+    // Unique sorted timestamps
+    expect(
+      buildNeighborIntervals([
+        { id: 'a', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'b', timestamp_kind: 'end', occurred_at: 4000 },
+        { id: 'c', timestamp_kind: 'end', occurred_at: 9000 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['b', 3000],
+        ['c', 5000],
+      ]),
+    );
+
+    // Duplicate timestamp groups suppress all rows in the group and prevent
+    // the next unique row of the same kind from using the duplicate group as an anchor
+    expect(
+      buildNeighborIntervals([
+        { id: 'd1', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'd2', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'u1', timestamp_kind: 'end', occurred_at: 2000 },
+        { id: 'u2', timestamp_kind: 'end', occurred_at: 3500 },
+        { id: 'm1', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'm2', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'm3', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'u3', timestamp_kind: 'end', occurred_at: 8000 },
+        { id: 't1', timestamp_kind: 'end', occurred_at: 9000 },
+        { id: 't2', timestamp_kind: 'end', occurred_at: 9000 },
+      ]),
+    ).toEqual(new Map([['u2', 1500]]));
+
+    // Interleaved 'end' and 'reported' rows are tracked independently
+    expect(
+      buildNeighborIntervals([
+        { id: 'e1', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'r1', timestamp_kind: 'reported', occurred_at: 1000 },
+        { id: 'e2', timestamp_kind: 'end', occurred_at: 2500 },
+        { id: 'r2', timestamp_kind: 'reported', occurred_at: 3000 },
+        { id: 'r3', timestamp_kind: 'reported', occurred_at: 3000 },
+        { id: 'e3', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'r4', timestamp_kind: 'reported', occurred_at: 6000 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['e2', 1500],
+        ['e3', 2500],
+      ]),
+    );
+
+    // Unsorted fallback preserves exact two-pass behavior for unique, duplicate, and interleaved rows
+    expect(
+      buildNeighborIntervals([
+        { id: 'e1', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'r1', timestamp_kind: 'reported', occurred_at: 1000 },
+        { id: 'e2', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'e3', timestamp_kind: 'end', occurred_at: 3000 },
+        { id: 'r2', timestamp_kind: 'reported', occurred_at: 2500 },
+        { id: 'e4', timestamp_kind: 'end', occurred_at: 4000 },
+        { id: 'e5', timestamp_kind: 'end', occurred_at: 3000 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['r2', 1500],
+        // e3@3000 is duplicated by e5@3000 so neither e3 nor e4 gets an interval
+      ]),
+    );
+    expect(
+      buildNeighborIntervals([
+        { id: 'a', timestamp_kind: 'end', occurred_at: 3000 },
+        { id: 'b', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'c', timestamp_kind: 'end', occurred_at: 2000 },
+      ]),
+    ).toEqual(new Map([['c', 1000]]));
+  });
+
+  test('analytics defers neighbor interval calculation on measured archives until history is read', () => {
+    const db = database();
+    importHistory(db, 'measured.json', [
+      ext('2026-01-01T12:00:00Z', 180000, 'One'),
+      ext('2026-01-01T12:03:00Z', 180000, 'Two'),
+    ]);
+    const spy = spyOn(activityEstimates, 'buildNeighborIntervals');
+    try {
+      const analytics = createAnalytics(db);
+      expect(analytics.dashboard(filters()).summary.events).toBe(2);
+      expect(spy).not.toHaveBeenCalled();
+
+      const firstPage = analytics.history(filters(), 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(
+        firstPage.items.find((item) => item.title === 'Two')
+          ?.neighbor_interval_ms,
+      ).toBe(180000);
+
+      // Subsequent history reads reuse the cached map
+      analytics.history(filters(), 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      // Revision change invalidates cached neighbor intervals without rebuilding eagerly
+      importHistory(db, 'measured2.json', [
+        ext('2026-01-01T12:08:00Z', 180000, 'Three'),
+      ]);
+      expect(analytics.dashboard(filters()).summary.events).toBe(3);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      const updatedPage = analytics.history(filters(), 0, 10);
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(
+        updatedPage.items.find((item) => item.title === 'Three')
+          ?.neighbor_interval_ms,
+      ).toBe(300000);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test('preserves zero and partial listening, raw fields, and actual duration', () => {

@@ -20,32 +20,107 @@ type StatisticalEvent = Pick<
   | 'skipped'
 >;
 
-/** Estimate each event's elapsed time from its previous older same-kind event. */
-export function buildNeighborIntervals(events: IntervalEvent[]) {
+type KindState = {
+  hasLast: boolean;
+  lastTs: number;
+  lastDup: boolean;
+  pendingId: string | null;
+  pendingInterval: number;
+};
+
+function buildNeighborIntervalsUnsorted(events: IntervalEvent[]) {
   const intervals = new Map<string, number>();
-  const timestampCounts = new Map<string, number>();
-  const timestampKey = (row: IntervalEvent) =>
-    `${row.timestamp_kind}:${row.occurred_at}`;
+  const endCounts = new Map<number, number>();
+  const reportedCounts = new Map<number, number>();
   for (const row of events) {
-    const key = timestampKey(row);
-    timestampCounts.set(key, (timestampCounts.get(key) ?? 0) + 1);
+    const counts = row.timestamp_kind === 'end' ? endCounts : reportedCounts;
+    counts.set(row.occurred_at, (counts.get(row.occurred_at) ?? 0) + 1);
   }
-  const previousByKind = new Map<
-    IntervalEvent['timestamp_kind'],
-    IntervalEvent
-  >();
+  let prevEnd: IntervalEvent | undefined;
+  let prevReported: IntervalEvent | undefined;
   for (const row of events) {
-    const previous = previousByKind.get(row.timestamp_kind);
+    const isEnd = row.timestamp_kind === 'end';
+    const counts = isEnd ? endCounts : reportedCounts;
+    const previous = isEnd ? prevEnd : prevReported;
     if (
       previous !== undefined &&
       row.occurred_at > previous.occurred_at &&
-      timestampCounts.get(timestampKey(row)) === 1 &&
-      timestampCounts.get(timestampKey(previous)) === 1
-    )
+      counts.get(row.occurred_at) === 1 &&
+      counts.get(previous.occurred_at) === 1
+    ) {
       intervals.set(row.id, row.occurred_at - previous.occurred_at);
-    previousByKind.set(row.timestamp_kind, row);
+    }
+    if (isEnd) prevEnd = row;
+    else prevReported = row;
   }
   return intervals;
+}
+
+/** Estimate each event's elapsed time from its previous older same-kind event. */
+export function buildNeighborIntervals(events: IntervalEvent[]) {
+  const intervals = new Map<string, number>();
+  const endState: KindState = {
+    hasLast: false,
+    lastTs: 0,
+    lastDup: false,
+    pendingId: null,
+    pendingInterval: 0,
+  };
+  const reportedState: KindState = {
+    hasLast: false,
+    lastTs: 0,
+    lastDup: false,
+    pendingId: null,
+    pendingInterval: 0,
+  };
+  for (const row of events) {
+    const state = row.timestamp_kind === 'end' ? endState : reportedState;
+    const ts = row.occurred_at;
+    if (!state.hasLast) {
+      state.hasLast = true;
+      state.lastTs = ts;
+      state.lastDup = false;
+      state.pendingId = null;
+      continue;
+    }
+    if (ts < state.lastTs) return buildNeighborIntervalsUnsorted(events);
+    if (ts === state.lastTs) {
+      state.pendingId = null;
+      state.lastDup = true;
+      continue;
+    }
+    if (state.pendingId !== null) {
+      intervals.set(state.pendingId, state.pendingInterval);
+      state.pendingId = null;
+    }
+    if (!state.lastDup) {
+      state.pendingId = row.id;
+      state.pendingInterval = ts - state.lastTs;
+    }
+    state.lastTs = ts;
+    state.lastDup = false;
+  }
+  if (endState.pendingId !== null)
+    intervals.set(endState.pendingId, endState.pendingInterval);
+  if (reportedState.pendingId !== null)
+    intervals.set(reportedState.pendingId, reportedState.pendingInterval);
+  return intervals;
+}
+
+/** True when skip inference for this event may consult neighbor intervals. */
+export function needsNeighborIntervalForSkip(
+  row: Pick<
+    Observation,
+    'content_type' | 'skipped' | 'ms_played' | 'track_duration_ms'
+  >,
+) {
+  return (
+    row.content_type === 'music' &&
+    row.skipped === null &&
+    row.ms_played === null &&
+    row.track_duration_ms !== null &&
+    row.track_duration_ms > 0
+  );
 }
 
 /** Explicit source skip flags win; otherwise infer skips only for music with a known duration. */
@@ -80,7 +155,10 @@ export function statisticalEvents(db: Database) {
       'SELECT id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
     )
     .all();
-  const skipped = skippedMusicEventIds(events, buildNeighborIntervals(events));
+  const intervals = events.some(needsNeighborIntervalForSkip)
+    ? buildNeighborIntervals(events)
+    : new Map<string, number>();
+  const skipped = skippedMusicEventIds(events, intervals);
   const excluded = exclusionMatcher(listExclusions(db));
   return events.filter((row) => !skipped.has(row.id) && !excluded(row));
 }

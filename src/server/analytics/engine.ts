@@ -20,6 +20,7 @@ import { trackGroupAliases } from '../track-groups';
 import { artistResolver, exportArtistSettings } from '../artists';
 import {
   buildNeighborIntervals,
+  needsNeighborIntervalForSkip,
   skippedMusicEventIds,
 } from '../activity-estimates';
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
@@ -72,11 +73,17 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let insightArchive: Observation[] = [];
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
-  let neighborIntervals = new Map<string, number>();
+  let neighborIntervals: Map<string, number> | null = null;
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
   let artistGroupMembers = new Map<string, string[]>();
+  const getNeighborIntervals = () => {
+    if (neighborIntervals === null) {
+      neighborIntervals = buildNeighborIntervals(all);
+    }
+    return neighborIntervals;
+  };
   const keyForTrack = (row: Observation) =>
     (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
     trackKey(row);
@@ -101,8 +108,13 @@ export function createAnalytics(db: Database, clock = Date.now) {
           'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
         )
         .all();
-      neighborIntervals = buildNeighborIntervals(all);
-      const skipped = skippedMusicEventIds(all, neighborIntervals);
+      neighborIntervals = null;
+      const skipped = skippedMusicEventIds(
+        all,
+        all.some(needsNeighborIntervalForSkip)
+          ? getNeighborIntervals()
+          : new Map(),
+      );
       const excluded = exclusionMatcher(listExclusions(db));
       excludedIds = new Set(all.filter(excluded).map((row) => row.id));
       includedAll = all.filter((row) => !excludedIds.has(row.id));
@@ -289,16 +301,17 @@ export function createAnalytics(db: Database, clock = Date.now) {
             term,
           ),
       );
+      const page = rows
+        .slice()
+        .reverse()
+        .slice(offset, offset + limit);
+      const intervals = page.length > 0 ? getNeighborIntervals() : null;
       return {
         total: rows.length,
-        items: rows
-          .slice()
-          .reverse()
-          .slice(offset, offset + limit)
-          .map((row) => ({
-            ...row,
-            neighbor_interval_ms: neighborIntervals.get(row.id) ?? null,
-          })),
+        items: page.map((row) => ({
+          ...row,
+          neighbor_interval_ms: intervals?.get(row.id) ?? null,
+        })),
         offset,
         limit,
       };

@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useCoverageYears } from './useCoverageYears';
 import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
 import { number } from '../../api';
-import type { DashboardReport } from '../../shared/types';
+import type { Coverage, DashboardReport } from '../../shared/types';
+import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
 import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -63,9 +64,16 @@ const statusOf = (tape: YearTape | null): Status =>
 export function CoverageCalendar({
   active,
   report,
+  archive,
+  timezone,
+  sources: archiveSources,
 }: {
   active: boolean;
-  report: DashboardReport;
+  report?: DashboardReport;
+  archive?: RecordedSpan;
+  timezone?: string;
+  /** Sources from the archive's coverage, when the report is not loaded. */
+  sources?: Coverage['sources'];
 }) {
   const {
     initialYear,
@@ -77,7 +85,7 @@ export function CoverageCalendar({
     tapes,
     settled,
     queryOf,
-  } = useCoverageYears(report, active);
+  } = useCoverageYears({ report, archive, timezone }, active);
   const [year, setYear] = useState(initialYear);
   const [selectedDay, setSelectedDay] = useState('');
   const [reels, setReels] = useState<Reels>('still');
@@ -149,7 +157,7 @@ export function CoverageCalendar({
   };
 
   if (!active) return null;
-  const sources = report.coverage.sources ?? [];
+  const sources = archiveSources ?? report?.coverage.sources ?? [];
   // Only the years read count: one still loading or failed says so instead.
   const onTape = tapes.filter((item) => item && item.onTape > 0);
   const recordedYears = onTape.filter((item) => item!.recorded).length;

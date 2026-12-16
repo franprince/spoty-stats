@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
+import { EmptyArchiveState } from './ui';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import type {
@@ -27,10 +28,14 @@ export function ListeningStories({
   query,
   active,
   initialMonth,
+  archiveEmpty,
+  onOpenImport,
 }: {
   query: string;
   active: boolean;
   initialMonth?: string;
+  archiveEmpty?: boolean;
+  onOpenImport?: () => void;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -38,6 +43,16 @@ export function ListeningStories({
     enabled: active,
   });
   if (!active) return null;
+  if (archiveEmpty && !result.data?.months.length) {
+    return (
+      <EmptyArchiveState
+        variant="compact"
+        title="Your archive is empty"
+        description="Import your Spotify listening history to watch your monthly soundtrack, genre landscape, and turning points unfold."
+        onImport={onOpenImport}
+      />
+    );
+  }
   return (
     <>
       <QueryFeedback

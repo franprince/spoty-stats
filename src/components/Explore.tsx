@@ -53,6 +53,8 @@ export function Explore({
   query,
   section,
   month,
+  archiveEmpty,
+  onOpenImport,
   onSection,
 }: {
   // Absent only while Stories opens without the dashboard report.
@@ -60,6 +62,8 @@ export function Explore({
   query: string;
   section: string;
   month: string;
+  archiveEmpty?: boolean;
+  onOpenImport?: () => void;
   onSection: (id: string) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.
@@ -160,6 +164,8 @@ export function Explore({
             active={section === 'stories'}
             query={query}
             initialMonth={storyMonth}
+            archiveEmpty={archiveEmpty}
+            onOpenImport={onOpenImport}
           />
         )}
       </Suspense>

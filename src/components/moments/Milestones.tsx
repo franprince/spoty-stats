@@ -16,6 +16,7 @@ import {
 } from '../../shared/milestones';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
+import { EmptyArchiveState } from '../ui';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMoment } from '../motion/useMoment';
 import {
@@ -89,7 +90,12 @@ type Celebration = {
   opener: HTMLElement | null;
 };
 
-export function Milestones({ query, timezone }: PanelProps) {
+export function Milestones({
+  query,
+  timezone,
+  archiveEmpty,
+  onOpenImport,
+}: PanelProps) {
   const headingId = useId();
   const label = selectionLabel(query);
   const period = selectionPhrase(query);
@@ -202,119 +208,130 @@ export function Milestones({ query, timezone }: PanelProps) {
         </span>
         <MomentReplay moment={pageMoment} className="ms-replay-page" />
       </header>
-      <QueryFeedback query={milestones} label="Counting your milestones…" />
-      {data && (
+      {archiveEmpty && !data?.events ? (
+        <EmptyArchiveState
+          variant="compact"
+          title="Your archive is empty"
+          description="Import your Spotify listening history to track listen milestones, hours reached, and artist anniversaries."
+          onImport={onOpenImport}
+        />
+      ) : (
         <>
-          {/* The widgets draw these totals; this sentence reads them. */}
-          <p className="sr-only">
-            {number(data.events)} counted listens{' '}
-            {wholeHistory ? 'recorded' : `in ${period}`}
-            <span>
-              {' '}
-              · {measuredTime(data.measured_ms, data.measured_events)}
-            </span>
-          </p>
-          <ArchiveWidgets
-            data={data}
-            wholeHistory={wholeHistory}
-            period={period}
-          />
-          {!wholeHistory && data.first_day && (
-            <p className="moments-panel-note">
-              Counted within {period}: totals start on {dayName(data.first_day)}
-              .
-            </p>
-          )}
-          {next ? (
-            <div className="ms-group">
-              <h3>Next</h3>
-              <ul className="ms-meters" aria-label="Next">
-                <GoalCard
-                  kind="listens"
-                  target={next.listens.threshold}
-                  left={number(next.listens.remaining)}
-                  share={fill(
-                    next.listens.from,
-                    next.listens.threshold,
-                    next.listens.remaining,
-                  )}
-                />
-                {next.hours && (
-                  <GoalCard
-                    kind="hours"
-                    target={next.hours.threshold}
-                    left={hours(next.hours.remaining_ms)}
-                    share={fill(
-                      next.hours.from * 3600000,
-                      next.hours.threshold * 3600000,
-                      next.hours.remaining_ms,
-                    )}
-                  />
-                )}
-              </ul>
-            </div>
-          ) : (
-            <p className="moments-panel-note">
-              Coming up and Next count your whole history. Choose All history to
-              see them.
-            </p>
-          )}
-          {next && (
-            <div className="ms-group">
-              <h3>Coming up</h3>
-              {data.upcoming.length ? (
-                <>
-                  <ArrivalBoard
-                    items={data.upcoming}
-                    media={data.media}
-                    open={open}
-                  />
-                  <p className="moments-panel-note">
-                    Anniversaries in the next {RULES.anniversaryDays} days among{' '}
-                    {pool}.
-                  </p>
-                </>
-              ) : (
+          <QueryFeedback query={milestones} label="Counting your milestones…" />
+          {data && (
+            <>
+              {/* The widgets draw these totals; this sentence reads them. */}
+              <p className="sr-only">
+                {number(data.events)} counted listens{' '}
+                {wholeHistory ? 'recorded' : `in ${period}`}
+                <span>
+                  {' '}
+                  · {measuredTime(data.measured_ms, data.measured_events)}
+                </span>
+              </p>
+              <ArchiveWidgets
+                data={data}
+                wholeHistory={wholeHistory}
+                period={period}
+              />
+              {!wholeHistory && data.first_day && (
                 <p className="moments-panel-note">
-                  No anniversaries of a first recorded listen in the next{' '}
-                  {RULES.anniversaryDays} days among {pool}.
+                  Counted within {period}: totals start on{' '}
+                  {dayName(data.first_day)}.
                 </p>
               )}
-            </div>
-          )}
-          <div className="ms-group">
-            <h3>Reached</h3>
-            {reached.length ? (
-              <ol className="ms-years" aria-label="Reached">
-                {byYear(reached).map(([year, items]) => (
-                  <li key={year}>
-                    <MilestoneYear
-                      year={year}
-                      items={items}
-                      media={data.media}
-                      open={open}
-                      fresh={wholeHistory ? fresh : undefined}
-                      onReplay={(item, opener) =>
-                        setReplayed({ list: [item], replay: true, opener })
-                      }
+              {next ? (
+                <div className="ms-group">
+                  <h3>Next</h3>
+                  <ul className="ms-meters" aria-label="Next">
+                    <GoalCard
+                      kind="listens"
+                      target={next.listens.threshold}
+                      left={number(next.listens.remaining)}
+                      share={fill(
+                        next.listens.from,
+                        next.listens.threshold,
+                        next.listens.remaining,
+                      )}
                     />
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p>{empty}</p>
-            )}
-            {songsCapped && (
-              <p className="moments-panel-note">
-                Showing the latest {number(songs)} of {number(data.total)} song
-                milestones.
-              </p>
-            )}
-            <p className="moments-panel-note">
-              Recorded archive only: dates can move if older history is
-              imported.
-            </p>
-          </div>
+                    {next.hours && (
+                      <GoalCard
+                        kind="hours"
+                        target={next.hours.threshold}
+                        left={hours(next.hours.remaining_ms)}
+                        share={fill(
+                          next.hours.from * 3600000,
+                          next.hours.threshold * 3600000,
+                          next.hours.remaining_ms,
+                        )}
+                      />
+                    )}
+                  </ul>
+                </div>
+              ) : (
+                <p className="moments-panel-note">
+                  Coming up and Next count your whole history. Choose All
+                  history to see them.
+                </p>
+              )}
+              {next && (
+                <div className="ms-group">
+                  <h3>Coming up</h3>
+                  {data.upcoming.length ? (
+                    <>
+                      <ArrivalBoard
+                        items={data.upcoming}
+                        media={data.media}
+                        open={open}
+                      />
+                      <p className="moments-panel-note">
+                        Anniversaries in the next {RULES.anniversaryDays} days
+                        among {pool}.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="moments-panel-note">
+                      No anniversaries of a first recorded listen in the next{' '}
+                      {RULES.anniversaryDays} days among {pool}.
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="ms-group">
+                <h3>Reached</h3>
+                {reached.length ? (
+                  <ol className="ms-years" aria-label="Reached">
+                    {byYear(reached).map(([year, items]) => (
+                      <li key={year}>
+                        <MilestoneYear
+                          year={year}
+                          items={items}
+                          media={data.media}
+                          open={open}
+                          fresh={wholeHistory ? fresh : undefined}
+                          onReplay={(item, opener) =>
+                            setReplayed({ list: [item], replay: true, opener })
+                          }
+                        />
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p>{empty}</p>
+                )}
+                {songsCapped && (
+                  <p className="moments-panel-note">
+                    Showing the latest {number(songs)} of {number(data.total)}{' '}
+                    song milestones.
+                  </p>
+                )}
+                <p className="moments-panel-note">
+                  Recorded archive only: dates can move if older history is
+                  imported.
+                </p>
+              </div>
+            </>
+          )}
         </>
       )}
       <PanelDetails

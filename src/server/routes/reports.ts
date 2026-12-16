@@ -142,9 +142,7 @@ export function routeReports(
       grouping:
         detail.kind === 'track'
           ? (() => {
-              const group = trackGroups
-                .review()
-                .groups.find((group) => group.key === detail.key);
+              const group = trackGroups.findGroup(detail.key);
               return group ? decorateGroup(group) : null;
             })()
           : null,

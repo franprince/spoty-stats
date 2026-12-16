@@ -82,6 +82,19 @@ export function calculationFor(url: URL): Calculation | null {
       clock: dependsOnDay(policy, params),
     };
   }
+  if (kind === '/api/track-groups') {
+    const params = new URLSearchParams();
+    const uri = url.searchParams.get('uri');
+    if (uri) params.set('uri', uri);
+    const policy = pathPolicy(kind);
+    return {
+      kind,
+      query: params.toString(),
+      timezone: 'UTC',
+      catalog: policy.catalog,
+      clock: dependsOnDay(policy, params),
+    };
+  }
   const filters = parseFilters(url.searchParams);
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),

@@ -105,6 +105,33 @@
     opacity: 0.55;
   }
 
+  /* A span being picked: a tint behind the bars, ruled at each end. It
+   appears and follows the pointer without a transition. */
+  .kit-wave-span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--span-start) / var(--slots) * 100%);
+    width: calc(var(--span-size) / var(--slots) * 100%);
+    border-inline: 2px solid var(--wave-accent, var(--text));
+    background: color-mix(
+      in srgb,
+      var(--wave-accent, var(--text)) 18%,
+      transparent
+    );
+    pointer-events: none;
+  }
+  /* The bars outside it step back, as the others do behind a chosen bar. */
+  .kit-wave[data-spanning] .kit-wave-bar[data-outside] {
+    opacity: 0.4;
+  }
+  .kit-wave[data-spanning] .kit-wave-tag {
+    transition: none;
+  }
+  .kit-wave[data-spanning] .kit-wave-bars {
+    cursor: ew-resize;
+  }
+
   .kit-wave-playhead {
     position: absolute;
     top: -10px;

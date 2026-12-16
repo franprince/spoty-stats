@@ -31,7 +31,7 @@ import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
 import { leadRun } from './lead-run';
 import { MonthDetail } from './MonthDetail';
-import { monthQuery } from './month-query';
+import { monthQuery, spanDates } from './month-query';
 import { MonthScrubber } from './MonthScrubber';
 import { monthTag, restTag } from './month-wave';
 import { NowPlayingDeck } from './NowPlayingDeck';
@@ -59,6 +59,10 @@ type Props = {
   onOpenWeekly?: () => void;
   /** Sets the period to All history, for a month chosen on the record wall. */
   onAllHistory?: () => void;
+  /** Makes local days, from and to, the period: a span dragged on the timeline. */
+  onSelectPeriod?: (from: string, to: string) => void;
+  /** The period held before a span was dragged, and the way back to it. */
+  periodBack?: { label: string; onBack: () => void };
 };
 
 /**
@@ -95,12 +99,34 @@ export function Home(props: Props) {
     pending: null,
   });
   const RecordWall = useRecordWall(wall.ready);
+  // A span picked on the timeline, or the way back from one, redraws the
+  // view: the next one drawn takes focus on its heading.
+  const [arriving, setArriving] = useState(false);
+  const { onSelectPeriod, periodBack } = props;
   // Keyed on the query: a new selection closes any open month and opens on
   // its summary, or on the month chosen on the wall that asked for it.
   return (
     <HomeView
       key={props.query}
       {...props}
+      onSelectPeriod={
+        onSelectPeriod &&
+        ((from, to) => {
+          setArriving(true);
+          onSelectPeriod(from, to);
+        })
+      }
+      periodBack={
+        periodBack && {
+          label: periodBack.label,
+          onBack: () => {
+            setArriving(true);
+            periodBack.onBack();
+          },
+        }
+      }
+      arriving={arriving}
+      onArrived={() => setArriving(false)}
       wall={wall}
       setWall={setWall}
       RecordWall={RecordWall}
@@ -116,10 +142,16 @@ function HomeView({
   onOpenChapters,
   onOpenWeekly,
   onAllHistory,
+  onSelectPeriod,
+  periodBack,
+  arriving,
+  onArrived,
   wall,
   setWall,
   RecordWall,
 }: Props & {
+  arriving: boolean;
+  onArrived: () => void;
   wall: WallHold;
   setWall: Dispatch<SetStateAction<WallHold>>;
   RecordWall: ReturnType<typeof useRecordWall>;
@@ -252,6 +284,13 @@ function HomeView({
       was.pending === pending ? { ...was, pending: null } : was,
     );
   }, [query, shown, setWall, reducedMotion]);
+  // After a span or the way back from one, focus lands on the new period's
+  // name, where the timeline that held it was redrawn.
+  useEffect(() => {
+    if (!arriving || !shown) return;
+    deckHeading.current?.focus({ preventScroll: true });
+    onArrived();
+  }, [arriving, shown, onArrived]);
   return (
     <div
       className="home"
@@ -309,6 +348,7 @@ function HomeView({
             later={later}
             onStep={(m) => select(m, 'keys')}
             onBack={back}
+            periodBack={periodBack}
             moment={deckMoment}
             paused={paused}
             onPause={() => setPaused((was) => !was)}
@@ -318,6 +358,14 @@ function HomeView({
               months={data.months}
               selected={selected?.month ?? null}
               onSelect={select}
+              onSelectSpan={
+                onSelectPeriod && !readOnly
+                  ? (first, last) => {
+                      const days = spanDates(first, last, data.period);
+                      onSelectPeriod(days.from, days.to);
+                    }
+                  : undefined
+              }
               names={names}
               total={data.summary.events}
               since={

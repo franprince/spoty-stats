@@ -3,7 +3,7 @@ import type { HomeMonth } from '../../shared/home-timeline';
 import { Odometer } from '../motion/Odometer';
 import { Waveform, type WaveTag } from '../motion/Waveform';
 import { gapFigure, goalWords, type HomeGoal } from './deck-goal';
-import { number, monthName } from './format';
+import { listens, number, monthName, shortMonthName } from './format';
 import { monthBars, monthReigns } from './month-wave';
 import type { TimelineNames } from './names-types';
 
@@ -13,12 +13,14 @@ import type { TimelineNames } from './names-types';
  * playhead and, over All history, a flag at the next listens mark. Under it,
  * the selection's counted listens roll in on a clock beside the way to that
  * mark. Choosing a bar puts its month on the deck; the arrow keys browse in
- * place.
+ * place. With `onSelectSpan`, a drag across months (or Shift with the arrow
+ * keys, then Enter) picks them as a span in place of browsing.
  */
 export function MonthScrubber({
   months,
   selected,
   onSelect,
+  onSelectSpan,
   names,
   total,
   since,
@@ -28,6 +30,8 @@ export function MonthScrubber({
   months: HomeMonth[];
   selected: string | null;
   onSelect: (month: string, how: 'pointer' | 'keys') => void;
+  /** Makes a run of months, first to last, the period. */
+  onSelectSpan?: (first: string, last: string) => void;
   /** Life chapters, once they have loaded: they add to the bars' labels. */
   names?: TimelineNames | null;
   /** The selection's counted listens. */
@@ -42,6 +46,11 @@ export function MonthScrubber({
   const headingId = useId();
   const keyId = useId();
   const ordered = months.map((m) => m.month).sort();
+  const events = (first: string, last: string) =>
+    months
+      .filter((m) => m.month >= first && m.month <= last)
+      .reduce((sum, m) => sum + m.events, 0);
+  const counted = (first: string, last: string) => listens(events(first, last));
   return (
     <section className="home-scrub" aria-labelledby={headingId}>
       <h3 id={headingId} className="sr-only">
@@ -54,6 +63,22 @@ export function MonthScrubber({
         bands={monthReigns(months)}
         selected={selected}
         onSelect={onSelect}
+        span={
+          onSelectSpan && {
+            // A span with no listening would be a period with nothing to
+            // show, and no deck to come back from.
+            onSelect: (first, last) => {
+              if (events(first, last) > 0) onSelectSpan(first, last);
+            },
+            describe: (first, last) => ({
+              tag: {
+                title: `${shortMonthName(first)} – ${shortMonthName(last)}`,
+                text: counted(first, last),
+              },
+              spoken: `${monthName(first)} to ${monthName(last)}, ${counted(first, last)}. Enter to apply, Escape to cancel.`,
+            }),
+          }
+        }
         tag={tag}
         goal={
           goal?.wave
@@ -87,6 +112,8 @@ export function MonthScrubber({
         few listens, and a gap had none. A band runs under the months one artist
         kept the lead. Choose a month, or use the arrow keys, to put it on the
         deck.
+        {onSelectSpan &&
+          ' Drag across months, or hold Shift with the arrow keys and press Enter, to make them the period.'}
       </p>
     </section>
   );

@@ -64,6 +64,25 @@ export function keyTarget(
 }
 
 /**
+ * Where a Shift key moves the far end of a span of `count` bars from `from`:
+ * the arrows by one bar, gaps included, Home and End to the first or last.
+ * `null` for any other key.
+ */
+export function spanStep(
+  count: number,
+  from: number,
+  key: string,
+): number | null {
+  if (count <= 0) return null;
+  const last = count - 1;
+  if (key === 'ArrowLeft') return Math.max(from - 1, 0);
+  if (key === 'ArrowRight') return Math.min(from + 1, last);
+  if (key === 'Home') return 0;
+  if (key === 'End') return last;
+  return null;
+}
+
+/**
  * Which ticks to show, given their bar indexes in ascending order, so that
  * labels `width` bars wide stay at least `gap` bars apart in a row of `count`
  * bars. The last tick always shows: with less than `width` bars after it, its

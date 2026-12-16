@@ -1,6 +1,8 @@
 import {
   useCallback,
+  useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
@@ -13,6 +15,7 @@ import {
   keyTarget,
   nearestEnabled,
   spacedTicks,
+  spanStep,
 } from './wave-geometry';
 import './waveform.css';
 
@@ -56,6 +59,20 @@ export type WaveGoal = { from: number; at: number; label: string };
 /** Text over the playhead: `title` in bold, then `text`, with a swatch when `color` is set. Decorative: the page says the same in words. */
 export type WaveTag = { title: string; text?: string; color?: string };
 
+/**
+ * Lets a drag, or Shift with the arrow keys and then Enter, pick a run of
+ * bars in place of browsing them.
+ */
+export type WaveSpan = {
+  /** Called once, on release or Enter, with the earlier bar's key first. */
+  onSelect: (from: string, to: string) => void;
+  /** Names a span in progress: the tag over it and what is said of it. */
+  describe: (from: string, to: string) => { tag: WaveTag; spoken: string };
+};
+
+/** A span being picked, by bar index; `from` is where it began. */
+type Marked = { from: number; to: number; how: 'pointer' | 'keys' };
+
 /** Past this many bars, they touch. */
 const DENSE = 120;
 /** A press that travels less than this, in pixels, is a click, not a drag. */
@@ -95,6 +112,8 @@ type WaveProps = {
       readOnly?: false;
       selected: string | null;
       onSelect: (key: string, how: 'pointer' | 'keys') => void;
+      /** When set, a drag picks a span and no longer browses. */
+      span?: WaveSpan;
     }
   | {
       /** Drawn only: no buttons, no tab stop; one picture named by `label`. */
@@ -120,6 +139,13 @@ type WaveProps = {
  * the bars. A `live` bar breathes, and only then does the wave watch whether
  * it is on screen, to pause the loop when it is not.
  *
+ * With `span`, a drag marks the bars from the press to the pointer, gaps
+ * included, and its release hands them to `span.onSelect`; it follows the
+ * pointer outside the bars, and Escape or a lost window drops it. Shift with
+ * the arrows, Home or End marks a span from the focused bar, Enter hands it
+ * over and Escape drops it. The marked span is tinted, and its tag is the
+ * one `span.describe` gives.
+ *
  * `readOnly` draws the same wave as one picture (`role="img"`, named by
  * `label` and described by `describedBy`): the bars are spans, nothing is
  * pressed or focused, and the bars' own labels go unread, so `label` must
@@ -138,6 +164,12 @@ export function Waveform(props: WaveProps) {
     className = '',
   } = props;
   const readOnly = props.readOnly === true;
+  const span = props.readOnly ? undefined : props.span;
+  const [marked, setMarked] = useState<Marked | null>(null);
+  const barsBox = useRef<HTMLDivElement>(null);
+  /** Ends a pointer span's listeners; set only while one is held. */
+  const endSpan = useRef<(() => void) | null>(null);
+  useEffect(() => () => endSpan.current?.(), []);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const gesture = useRef<Gesture | null>(null);
   const inView = useInView<HTMLDivElement>();
@@ -252,7 +284,74 @@ export function Waveform(props: WaveProps) {
     if (bar) buttons.current.get(bar.key)?.focus({ preventScroll: true });
   };
 
+  const handOver = (span: WaveSpan, from: number, to: number) => {
+    const low = bars[Math.min(from, to)];
+    const high = bars[Math.max(from, to)];
+    if (low && high && low !== high) span.onSelect(low.key, high.key);
+  };
+
+  // A span follows the pointer wherever it goes, so it listens on the
+  // document until the button is released.
+  const startSpan = (span: WaveSpan, from: number, first: number) => {
+    let to = first;
+    setMarked({ from, to, how: 'pointer' });
+    const finish = (apply: boolean) => {
+      endSpan.current?.();
+      setMarked(null);
+      if (gesture.current) gesture.current.held = false;
+      if (apply) handOver(span, from, to);
+    };
+    const follow = (event: globalThis.PointerEvent) => {
+      const box = barsBox.current?.getBoundingClientRect();
+      if (!box) return;
+      const index = Math.min(
+        barAt(event.clientX, box.left, box.width, slots),
+        count - 1,
+      );
+      if (index === to) return;
+      to = index;
+      setMarked({ from, to, how: 'pointer' });
+    };
+    const up = () => finish(true);
+    const drop = () => finish(false);
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') finish(false);
+    };
+    document.addEventListener('pointermove', follow);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', drop);
+    document.addEventListener('keydown', key);
+    window.addEventListener('blur', drop);
+    endSpan.current = () => {
+      endSpan.current = null;
+      document.removeEventListener('pointermove', follow);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', drop);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('blur', drop);
+    };
+  };
+
   const move = (event: KeyboardEvent, from: number) => {
+    if (span) {
+      const keyed = marked?.how === 'keys' ? marked : null;
+      if (keyed && (event.key === 'Enter' || event.key === 'Escape')) {
+        // Enter would also click the bar and open it.
+        event.preventDefault();
+        setMarked(null);
+        if (event.key === 'Enter') handOver(span, keyed.from, keyed.to);
+        return;
+      }
+      const far = event.shiftKey
+        ? spanStep(count, keyed ? keyed.to : from, event.key)
+        : null;
+      if (far !== null) {
+        event.preventDefault();
+        setMarked({ from: keyed ? keyed.from : from, to: far, how: 'keys' });
+        return;
+      }
+      if (keyed && KEYS.has(event.key)) setMarked(null);
+    }
     if (!KEYS.has(event.key)) return;
     event.preventDefault();
     const target = keyTarget(disabled, from, event.key);
@@ -282,6 +381,8 @@ export function Waveform(props: WaveProps) {
   const scrub = (event: PointerEvent<HTMLDivElement>) => {
     const drag = gesture.current;
     if (!drag?.held || !(event.buttons & 1)) return;
+    // A span in progress follows the document's moves.
+    if (span && drag.scrubbing) return;
     const index = indexAt(event);
     if (
       !drag.scrubbing &&
@@ -289,6 +390,10 @@ export function Waveform(props: WaveProps) {
     )
       return;
     drag.scrubbing = true;
+    if (span) {
+      startSpan(span, drag.baseline, index);
+      return;
+    }
     const target = nearestEnabled(disabled, index);
     if (target < 0 || target === drag.last) return;
     drag.last = target;
@@ -298,6 +403,8 @@ export function Waveform(props: WaveProps) {
   const release = () => {
     const drag = gesture.current;
     if (!drag?.held) return;
+    // A span ends on the document's release, wherever the pointer is.
+    if (span && drag.scrubbing) return;
     drag.held = false;
     if (drag.scrubbing) focus(drag.last);
   };
@@ -315,8 +422,27 @@ export function Waveform(props: WaveProps) {
   };
 
   // Drawn over the bars, pressable or not: a goal's flag and the playhead.
+  const low = marked ? Math.min(marked.from, marked.to) : 0;
+  const high = marked ? Math.max(marked.from, marked.to) : 0;
+  const naming =
+    marked && span && bars[low] && bars[high]
+      ? span.describe(bars[low].key, bars[high].key)
+      : null;
+  const shownTag = naming?.tag ?? tag;
   const marks = (
     <>
+      {marked && (
+        <span
+          className="kit-wave-span"
+          aria-hidden="true"
+          style={
+            {
+              '--span-start': String(low),
+              '--span-size': String(high - low + 1),
+            } as CSSProperties
+          }
+        />
+      )}
       {goal && (
         <span
           className="kit-wave-goal"
@@ -348,11 +474,12 @@ export function Waveform(props: WaveProps) {
         count > DENSE && 'is-dense',
         look === 'mirrored' && 'is-mirrored',
         readOnly && 'is-readonly',
-        tag && 'has-tag',
+        (tag || span) && 'has-tag',
         className,
       ]
         .filter(Boolean)
         .join(' ')}
+      data-spanning={marked ? '' : undefined}
       style={
         {
           '--count': String(Math.max(count, 1)),
@@ -361,26 +488,32 @@ export function Waveform(props: WaveProps) {
         } as CSSProperties
       }
     >
-      {tag && (
+      {shownTag && (
         // Placed at the playhead's share of the width, and anchored there by
         // the same share of its own, so it never leaves the wave.
         <span
           className="kit-wave-tag"
           aria-hidden="true"
-          style={{ '--tag-at': String((at + 0.5) / slots) } as CSSProperties}
+          style={
+            {
+              '--tag-at': String(
+                (marked ? (low + high + 1) / 2 : at + 0.5) / slots,
+              ),
+            } as CSSProperties
+          }
         >
-          <b>{tag.title}</b>
-          {tag.text !== undefined && (
+          <b>{shownTag.title}</b>
+          {shownTag.text !== undefined && (
             <>
               {' '}
-              {tag.color && (
+              {shownTag.color && (
                 <span
                   className="kit-wave-tag-swatch"
                   aria-hidden="true"
-                  style={{ '--tag-color': tag.color } as CSSProperties}
+                  style={{ '--tag-color': shownTag.color } as CSSProperties}
                 />
               )}
-              {tag.text}
+              {shownTag.text}
             </>
           )}
         </span>
@@ -409,10 +542,18 @@ export function Waveform(props: WaveProps) {
         // No pointer capture: Chromium would send a plain click to the
         // group, not to the bar under it.
         <div
+          ref={barsBox}
           className="kit-wave-bars"
           role="group"
           aria-label={label}
           aria-describedby={describedBy}
+          onBlur={(event) => {
+            if (
+              marked?.how === 'keys' &&
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              setMarked(null);
+          }}
           onPointerDown={press}
           onPointerMove={scrub}
           onPointerUp={release}
@@ -432,6 +573,7 @@ export function Waveform(props: WaveProps) {
               aria-label={bar.label}
               aria-pressed={bar.key === selected}
               data-live={bar.live ? '' : undefined}
+              data-outside={marked && (i < low || i > high) ? '' : undefined}
               disabled={bar.disabled}
               tabIndex={i === stop ? 0 : -1}
               style={barStyle(bar, i, max)}
@@ -443,6 +585,11 @@ export function Waveform(props: WaveProps) {
           ))}
           {marks}
         </div>
+      )}
+      {span && (
+        <p className="sr-only" role="status">
+          {marked?.how === 'keys' ? naming?.spoken : ''}
+        </p>
       )}
       {ticks.length > 0 && (
         <div

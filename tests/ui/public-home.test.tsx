@@ -262,3 +262,27 @@ it('never opens the device frame store', async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it('a drag on the public timeline browses months and never picks a period', async () => {
+  const user = userEvent.setup();
+  mount();
+  const months = within(
+    screen.getByRole('region', { name: 'Who led each month' }),
+  ).getByRole('group');
+  vi.spyOn(months, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 400,
+  } as DOMRect);
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: months, coords: { clientX: 390 } },
+    { coords: { clientX: 10 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(deck()).toHaveTextContent('January 2025');
+  expect(document.querySelector('.kit-wave-span')).toBeNull();
+  expect(document.body).not.toHaveTextContent(/Drag across months/);
+  expect(
+    screen.queryByRole('button', { name: /^Back to (?!All history)/ }),
+  ).not.toBeInTheDocument();
+  expect(fetchSpy).not.toHaveBeenCalled();
+});

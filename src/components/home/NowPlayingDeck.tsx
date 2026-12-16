@@ -45,6 +45,7 @@ export function NowPlayingDeck({
   later,
   onStep,
   onBack,
+  periodBack,
   moment,
   paused,
   onPause,
@@ -74,6 +75,8 @@ export function NowPlayingDeck({
   later: string | null;
   onStep: (month: string) => void;
   onBack: () => void;
+  /** The way back from a period picked on the timeline, on the summary. */
+  periodBack?: { label: string; onBack: () => void };
   /** The page's moment; its replay also ends a pause. */
   moment: Moment;
   /** The viewer paused the page's loops (Home holds the pause). */
@@ -271,6 +274,16 @@ export function NowPlayingDeck({
               >
                 <ArrowLeft aria-hidden="true" />
                 Back to {label}
+              </button>
+            )}
+            {!month && periodBack && !readOnly && (
+              <button
+                type="button"
+                className="home-deck-pill home-deck-back"
+                onClick={periodBack.onBack}
+              >
+                <ArrowLeft aria-hidden="true" />
+                Back to {periodBack.label}
               </button>
             )}
             {!month && counts.leaders.length > 1 && !framing.editing && (

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-import type { ArchiveData, ReviewData } from './types';
+import type { ArchiveData } from './types';
 
 export type SpotifyPendingAction =
   'connect' | 'sync' | 'disconnect' | 'polling';
@@ -24,7 +24,6 @@ export function useArchive() {
   const [error, setError] = useState('');
   const [lastFailedAction, setLastFailedAction] =
     useState<FailedSpotifyAction | null>(null);
-  const [review, setReview] = useState(false);
   const {
     data,
     error: queryError,
@@ -35,11 +34,6 @@ export function useArchive() {
     queryKey: ['archive'],
     queryFn: () => api<ArchiveData>('/api/archive'),
     refetchInterval: 30000,
-  });
-  const reviewQuery = useQuery({
-    queryKey: ['review'],
-    queryFn: () => api<ReviewData>('/api/review'),
-    enabled: review,
   });
   async function spotifyAction(action: 'connect' | 'sync' | 'disconnect') {
     setPendingAction(action);
@@ -102,9 +96,6 @@ export function useArchive() {
     error,
     retrySpotifyAction: lastFailedAction ? retrySpotifyAction : undefined,
     clearError,
-    review,
-    setReview,
-    reviewQuery,
     spotifyAction,
     togglePolling,
   };

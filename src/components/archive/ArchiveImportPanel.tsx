@@ -9,7 +9,6 @@ import {
 import { Download } from 'lucide-react';
 import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
-import { ExportControls } from '../ExportControls';
 import { InlineError } from '../ui';
 import { readSummary, writeSummary, type StoredSummary } from './import-tape';
 import type { SummaryUpdate } from './ImportSummary';
@@ -104,7 +103,6 @@ export function ArchiveImportPanel({
       )}
       {busy && <p role="status">{busy}</p>}
       {error && <InlineError message={error} onRetry={onRetry} />}
-      <ExportControls />
     </section>
   );
 }

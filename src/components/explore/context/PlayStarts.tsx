@@ -1,22 +1,20 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../../api';
-import type { CatalogKind, Ranking } from '../../../shared/types';
+import type { CatalogKind } from '../../../shared/types';
 import type {
   ContextStarts,
   StartEntity,
   StartKind,
   StartLists,
 } from '../../../shared/explore-context';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
 import { sentence } from '../format';
 import { share } from './format';
-
-const EntityDetails = lazy(() =>
-  import('../../EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
-);
 
 const kinds: { id: StartKind; label: string; meaning: string }[] = [
   {
@@ -154,10 +152,7 @@ export function PlayStarts({ query }: { query: string }) {
       return api<ContextStarts>('/api/explore/context?' + params);
     },
   });
-  const [detail, setDetail] = useState<{
-    kind: CatalogKind;
-    item: Ranking;
-  } | null>(null);
+  const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
   const open = (kind: CatalogKind, item: StartEntity) =>
     setDetail({
       kind,
@@ -166,10 +161,6 @@ export function PlayStarts({ query }: { query: string }) {
         name: item.name,
         artist: item.artist,
         uri: item.uri,
-        count: item.starts,
-        measured_ms: 0,
-        measured_events: 0,
-        first_observed: '',
       },
     });
   const { data } = starts;
@@ -313,17 +304,12 @@ export function PlayStarts({ query }: { query: string }) {
           )}
         </>
       )}
-      {detail && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={detail.kind}
-            item={detail.item}
-            query={query}
-            timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-            close={() => setDetail(null)}
-          />
-        </Suspense>
-      )}
+      <EntityDetailsDialog
+        detail={detail}
+        query={query}
+        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+        onClose={() => setDetail(null)}
+      />
     </div>
   );
 }

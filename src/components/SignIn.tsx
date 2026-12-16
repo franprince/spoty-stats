@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import {
   ArrowRight,
   Eye,
@@ -28,7 +28,7 @@ export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
-  async function login(e: FormEvent) {
+  async function login(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoggingIn(true);
     setLoginError('');

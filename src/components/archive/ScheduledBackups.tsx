@@ -90,16 +90,21 @@ export function ScheduledBackups() {
       {status && status.enabled !== true && (
         <>
           <p>
-            Scheduled backups are off. To have this server save a complete
-            archive backup to a folder on a schedule, set{' '}
-            <code>BACKUP_DIR</code> to an absolute folder path in the server’s
-            environment and restart it.
+            Scheduled backups are off. Use Download archive backup above to save
+            a complete backup by hand.
           </p>
-          <p className="muted">
-            Optional: <code>BACKUP_INTERVAL_HOURS</code> (default 24) and{' '}
-            <code>BACKUP_KEEP</code> (default 7 files). Until then, Download
-            archive backup saves the same complete backup by hand.
-          </p>
+          <details>
+            <summary>Server setup instructions</summary>
+            <p>
+              To have this server save a complete archive backup to a folder on
+              a schedule, set <code>BACKUP_DIR</code> to an absolute folder path
+              in the server’s environment and restart it.
+            </p>
+            <p className="muted">
+              Optional: <code>BACKUP_INTERVAL_HOURS</code> (default 24) and{' '}
+              <code>BACKUP_KEEP</code> (default 7 files).
+            </p>
+          </details>
         </>
       )}
       {status?.enabled === true && (

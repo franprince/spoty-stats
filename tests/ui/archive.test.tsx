@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Archive } from '../../src/components/Archive';
+import { ArchiveCoverage } from '../../src/components/archive/ArchiveCoverage';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
@@ -231,7 +232,13 @@ describe('offline app', () => {
       if (url === '/api/import-jobs/' + job.id) return job;
     });
     const client = mount(<Archive section="import" />);
-    await screen.findByText('Archive coverage');
+    await screen.findByRole('heading', { name: 'Add your listening history' });
+    expect(
+      screen.queryByRole('heading', { name: 'Archive coverage' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Public page' }),
+    ).not.toBeInTheDocument();
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     await waitFor(() =>
       expect(
@@ -462,10 +469,9 @@ describe('offline app', () => {
     );
   });
 
-  it('shows loading, empty, and retryable error states in ImportHistory and ArchiveCoverage', async () => {
+  it('shows loading, empty, and retryable error states in ImportHistory', async () => {
     const user = userEvent.setup();
     let failImports = true;
-    let failReview = true;
     let resolveImports: (() => void) | null = null;
     const fetcher = vi.fn(async (input: string) => {
       if (input.startsWith('/api/imports')) {
@@ -481,18 +487,6 @@ describe('offline app', () => {
           );
         }
         return new Response(JSON.stringify({ total: 0, imports: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      if (input === '/api/review') {
-        if (failReview) {
-          return new Response(
-            JSON.stringify({ error: 'Review endpoint unavailable.' }),
-            { status: 500, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        return new Response(JSON.stringify({ ambiguous: [], rejected: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -524,8 +518,31 @@ describe('offline app', () => {
     expect(
       await screen.findByText('No imports recorded yet.'),
     ).toBeInTheDocument();
+  });
 
-    // ArchiveCoverage review error with Try again.
+  it('shows retryable error state for review records in ArchiveCoverage', async () => {
+    const user = userEvent.setup();
+    let failReview = true;
+    const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/review') {
+        if (failReview) {
+          return new Response(
+            JSON.stringify({ error: 'Review endpoint unavailable.' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ ambiguous: [], rejected: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<ArchiveCoverage coverage={coverage} />);
     await user.click(
       screen.getByRole('button', { name: 'Inspect review records' }),
     );

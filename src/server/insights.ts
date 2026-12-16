@@ -16,10 +16,64 @@ const entityOrder = (a: InsightEntity, b: InsightEntity) =>
   a.name.localeCompare(b.name) ||
   a.content_type.localeCompare(b.content_type) ||
   a.key.localeCompare(b.key);
-function topArtists(map: Map<string, ArtistCount>, limit = 3) {
-  return [...map.values()]
-    .sort((a, b) => b.count - a.count || entityOrder(a.entity, b.entity))
-    .slice(0, limit);
+interface DayTracker {
+  dayCount: number;
+  lastDay: string;
+  prevDay: string;
+  days?: Set<string>;
+}
+function recordDay(tracker: DayTracker, day: string) {
+  if (tracker.days) {
+    tracker.days.add(day);
+    return;
+  }
+  if (day === tracker.lastDay) return;
+  if (day > tracker.lastDay) {
+    tracker.prevDay = tracker.lastDay;
+    tracker.lastDay = day;
+    tracker.dayCount++;
+    return;
+  }
+  const set = new Set<string>();
+  if (tracker.prevDay) set.add(tracker.prevDay);
+  set.add(tracker.lastDay);
+  tracker.dayCount -= set.size;
+  set.add(day);
+  tracker.days = set;
+}
+const distinctDays = (tracker: DayTracker) =>
+  tracker.days ? tracker.dayCount + tracker.days.size : tracker.dayCount;
+function topK<T>(
+  items: Iterable<T>,
+  limit: number,
+  compare: (a: T, b: T) => number,
+): T[] {
+  const best: T[] = [];
+  for (const item of items) {
+    if (best.length < limit) {
+      let i = best.length;
+      while (i > 0 && compare(item, best[i - 1]) < 0) {
+        best[i] = best[i - 1];
+        i--;
+      }
+      best[i] = item;
+    } else if (compare(item, best[limit - 1]) < 0) {
+      let i = limit - 1;
+      while (i > 0 && compare(item, best[i - 1]) < 0) {
+        best[i] = best[i - 1];
+        i--;
+      }
+      best[i] = item;
+    }
+  }
+  return best;
+}
+function topArtists(map: Map<number, ArtistCount>, limit = 3) {
+  return topK(
+    map.values(),
+    limit,
+    (a, b) => b.count - a.count || entityOrder(a.entity, b.entity),
+  );
 }
 
 /** Rows and archive must be in source timestamp/id order. This never changes observations. */
@@ -44,35 +98,149 @@ export function buildInsights(
   };
   const keyForTrack =
     resolveTrack ?? ((row: Observation) => trackKey(row, norm));
-  const trackIdentity = (row: Observation) =>
-    JSON.stringify([row.content_type, keyForTrack(row)]);
-  const artistFor =
-    resolveArtist ??
-    ((row: Observation) => ({ key: norm(row.artist), name: row.artist }));
-  const artistIdentity = (row: Observation) =>
-    JSON.stringify([row.content_type, artistFor(row).key]);
-  const knownArtist = (row: Observation) =>
-    !!norm(row.artist) && norm(row.artist) !== 'unidentified artist';
-  const entity = (row: Observation, artist = false): InsightEntity => ({
-    key: artist ? artistFor(row).key : keyForTrack(row),
-    name: artist ? artistFor(row).name : row.title,
-    artist: artist ? artistFor(row).name : row.artist,
-    uri: artist || !row.uri ? null : keyForTrack(row),
+
+  interface ResolvedArtistInfo {
+    isKnown: boolean;
+    artistId: number;
+    artistKey: string;
+    artistEntity: InsightEntity | null;
+  }
+
+  const artistIdByKey = new Map<string, number>();
+  let nextArtistId = 1;
+  const artistEntityById = new Map<number, InsightEntity>();
+  const artistEntityBySpelling = new Map<string, InsightEntity>();
+
+  const internArtist = (
+    contentType: Observation['content_type'],
+    artist: { key: string; name: string },
+    isKnown: boolean,
+  ): ResolvedArtistInfo => {
+    const artistKey = `${contentType}\0${artist.key}`;
+    let artistId = artistIdByKey.get(artistKey);
+    if (artistId === undefined) {
+      artistId = nextArtistId++;
+      artistIdByKey.set(artistKey, artistId);
+    }
+    if (!isKnown) {
+      return { isKnown: false, artistId, artistKey, artistEntity: null };
+    }
+    const primary = artistEntityById.get(artistId);
+    if (primary) {
+      if (primary.name === artist.name) {
+        return { isKnown: true, artistId, artistKey, artistEntity: primary };
+      }
+      const spellingKey = `${artistKey}\0${artist.name}`;
+      let variant = artistEntityBySpelling.get(spellingKey);
+      if (!variant) {
+        variant = {
+          key: artist.key,
+          name: artist.name,
+          artist: artist.name,
+          uri: null,
+          content_type: contentType,
+        };
+        artistEntityBySpelling.set(spellingKey, variant);
+      }
+      return { isKnown: true, artistId, artistKey, artistEntity: variant };
+    }
+    const created: InsightEntity = {
+      key: artist.key,
+      name: artist.name,
+      artist: artist.name,
+      uri: null,
+      content_type: contentType,
+    };
+    artistEntityById.set(artistId, created);
+    return { isKnown: true, artistId, artistKey, artistEntity: created };
+  };
+
+  // When resolveArtist is omitted, artist resolution depends solely on
+  // (content_type, row.artist), so we can cache the full ResolvedArtistInfo per
+  // content_type without allocating intermediate strings or objects.
+  const defaultArtistCache: Record<
+    Observation['content_type'],
+    Map<string, ResolvedArtistInfo>
+  > = {
+    music: new Map(),
+    podcast: new Map(),
+    audiobook: new Map(),
+    unknown: new Map(),
+  };
+  const resolveArtistInfo = (row: Observation): ResolvedArtistInfo => {
+    if (!resolveArtist) {
+      const byName = defaultArtistCache[row.content_type];
+      let cached = byName.get(row.artist);
+      if (!cached) {
+        const normalized = norm(row.artist);
+        const isKnown = !!normalized && normalized !== 'unidentified artist';
+        cached = internArtist(
+          row.content_type,
+          { key: normalized, name: row.artist },
+          isKnown,
+        );
+        byName.set(row.artist, cached);
+      }
+      return cached;
+    }
+    const normalized = norm(row.artist);
+    const isKnown = !!normalized && normalized !== 'unidentified artist';
+    return internArtist(row.content_type, resolveArtist(row), isKnown);
+  };
+
+  const trackIdByKey = new Map<string, number>();
+  let nextTrackId = 0;
+  const internTrack = (
+    row: Observation,
+  ): { trackId: string; intId: number } => {
+    const trackId = keyForTrack(row);
+    const key = `${row.content_type}\0${trackId}`;
+    let intId = trackIdByKey.get(key);
+    if (intId === undefined) {
+      intId = nextTrackId++;
+      trackIdByKey.set(key, intId);
+    }
+    return { trackId, intId };
+  };
+
+  const trackEntity = (row: Observation, trackId: string): InsightEntity => ({
+    key: trackId,
+    name: row.title,
+    artist: row.artist,
+    uri: row.uri ? trackId : null,
     content_type: row.content_type,
   });
-  const addArtist = (map: Map<string, ArtistCount>, row: Observation) => {
-    if (!knownArtist(row)) return;
-    const key = artistIdentity(row);
-    const item = map.get(key) || { entity: entity(row, true), count: 0 };
-    item.count++;
-    map.set(key, item);
+  const addArtist = (
+    map: Map<number, ArtistCount>,
+    id: number,
+    artistEntity: InsightEntity,
+  ) => {
+    const item = map.get(id);
+    if (item) {
+      item.count++;
+    } else {
+      map.set(id, { entity: artistEntity, count: 1 });
+    }
   };
-  const selected = new Set(rows.map((row) => row.id));
+  const weekdays = new Map<string, number>();
+  const weekdayFor = (day: string) => {
+    let weekday = weekdays.get(day);
+    if (weekday === undefined) {
+      weekday = (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7;
+      weekdays.set(day, weekday);
+    }
+    return weekday;
+  };
+  const allSelected = archive === rows;
+  const selected = allSelected ? null : new Set<string>();
+  if (selected) {
+    for (const row of rows) selected.add(row.id);
+  }
   const heatmap = Array.from({ length: 168 }, (_, i) => ({
     weekday: Math.floor(i / 24),
     hour: i % 24,
     count: 0,
-    artists: new Map<string, ArtistCount>(),
+    artists: new Map<number, ArtistCount>(),
   }));
   const dayparts = [
     { name: 'After midnight', hours: '00:00–05:59' },
@@ -82,96 +250,135 @@ export function buildInsights(
   ].map((part) => ({
     ...part,
     count: 0,
-    artists: new Map<string, ArtistCount>(),
+    artists: new Map<number, ArtistCount>(),
   }));
-  const artists = new Map<string, ArtistCount>();
-  const tracks = new Map<string, number>();
-  const days = new Map<string, number>();
-  const months = new Map<
-    string,
-    {
-      month: string;
-      count: number;
-      first_observed_tracks: number;
-      first_observed_artists: number;
-      artists: Map<string, ArtistCount>;
-    }
-  >();
+  const artists = new Map<number, ArtistCount>();
+  const trackCounts: number[] = [];
+  const days = new Map<string, { count: number }>();
+  type MonthEntry = {
+    month: string;
+    count: number;
+    first_observed_tracks: number;
+    first_observed_artists: number;
+    artists: Map<number, ArtistCount>;
+  };
+  const months = new Map<string, MonthEntry>();
   const depth = new Map<
-    string,
+    number,
     {
       entity: InsightEntity;
       count: number;
-      tracks: Map<string, { entity: InsightEntity; count: number }>;
+      tracks: Map<number, { entity: InsightEntity; count: number }>;
       months: Set<string>;
+      lastMonth: string;
     }
   >();
   let measuredEvents = 0;
   let measuredMs = 0;
   const patterns = createPatternCollector();
+  let lastDay = '';
+  let lastWeekday = 0;
+  let lastDayCounter: { count: number } | null = null;
+  let lastMonthKey = '';
+  let lastMonth: MonthEntry | null = null;
   for (const row of rows) {
     const { day, hour } = local(row.occurred_at);
+    const info = resolveArtistInfo(row);
     patterns.observe(
       row.content_type,
-      knownArtist(row) ? entity(row, true) : null,
+      info.artistEntity,
       day,
       hour,
+      info.artistKey,
     );
-    const weekday = (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7;
-    const cell = heatmap[weekday * 24 + hour];
+    if (day !== lastDay) {
+      lastDay = day;
+      lastWeekday = weekdayFor(day);
+      let counter = days.get(day);
+      if (!counter) {
+        counter = { count: 0 };
+        days.set(day, counter);
+      }
+      lastDayCounter = counter;
+      const monthKey = day.slice(0, 7);
+      if (monthKey !== lastMonthKey) {
+        lastMonthKey = monthKey;
+        let m = months.get(monthKey);
+        if (!m) {
+          m = {
+            month: monthKey,
+            count: 0,
+            first_observed_tracks: 0,
+            first_observed_artists: 0,
+            artists: new Map<number, ArtistCount>(),
+          };
+          months.set(monthKey, m);
+        }
+        lastMonth = m;
+      }
+    }
+    const cell = heatmap[lastWeekday * 24 + hour];
     cell.count++;
-    addArtist(cell.artists, row);
     const part = dayparts[Math.floor(hour / 6)];
     part.count++;
-    addArtist(part.artists, row);
-    addArtist(artists, row);
-    const key = trackIdentity(row);
-    tracks.set(key, (tracks.get(key) || 0) + 1);
-    days.set(day, (days.get(day) || 0) + 1);
-    const monthKey = day.slice(0, 7);
-    const month = months.get(monthKey) || {
-      month: monthKey,
-      count: 0,
-      first_observed_tracks: 0,
-      first_observed_artists: 0,
-      artists: new Map<string, ArtistCount>(),
-    };
-    month.count++;
-    addArtist(month.artists, row);
-    months.set(monthKey, month);
+    const { trackId, intId } = internTrack(row);
+    trackCounts[intId] = (trackCounts[intId] || 0) + 1;
+    lastDayCounter!.count++;
+    lastMonth!.count++;
     if (row.ms_played !== null) {
       measuredEvents++;
       measuredMs += row.ms_played;
     }
-    if (knownArtist(row)) {
-      const artistKey = artistIdentity(row);
-      const item = depth.get(artistKey) || {
-        entity: entity(row, true),
-        count: 0,
-        tracks: new Map<string, { entity: InsightEntity; count: number }>(),
-        months: new Set<string>(),
-      };
+    if (info.artistEntity) {
+      const aid = info.artistId;
+      const aEntity = info.artistEntity;
+      addArtist(cell.artists, aid, aEntity);
+      addArtist(part.artists, aid, aEntity);
+      addArtist(artists, aid, aEntity);
+      addArtist(lastMonth!.artists, aid, aEntity);
+      let item = depth.get(aid);
+      if (!item) {
+        item = {
+          entity: aEntity,
+          count: 0,
+          tracks: new Map<number, { entity: InsightEntity; count: number }>(),
+          months: new Set<string>(),
+          lastMonth: '',
+        };
+        depth.set(aid, item);
+      }
       item.count++;
-      item.months.add(monthKey);
-      const track = item.tracks.get(key) || { entity: entity(row), count: 0 };
+      if (lastMonthKey !== item.lastMonth) {
+        item.months.add(lastMonthKey);
+        item.lastMonth = lastMonthKey;
+      }
+      let track = item.tracks.get(intId);
+      if (!track) {
+        track = { entity: trackEntity(row, trackId), count: 0 };
+        item.tracks.set(intId, track);
+      }
       track.count++;
-      item.tracks.set(key, track);
-      depth.set(artistKey, item);
     }
   }
 
-  const seenArtists = new Set<string>();
-  const lastTrack = new Map<string, Observation>();
+  const seenArtists = new Set<number>();
+  const lastTrack: (Observation | undefined)[] = [];
   const connections = new Map<
-    string,
-    {
+    number,
+    DayTracker & {
       left: InsightEntity;
       right: InsightEntity;
       count: number;
-      days: Set<string>;
     }
   >();
   const rediscoveries: ListeningInsights['rediscoveries'] = [];
+  const compareRediscoveries = (
+    a: ListeningInsights['rediscoveries'][number],
+    b: ListeningInsights['rediscoveries'][number],
+  ) =>
+    b.gap_days - a.gap_days ||
+    b.returned.localeCompare(a.returned) ||
+    entityOrder(a.entity, b.entity);
   const runs: ListeningInsights['repeat_runs'] = [];
   let run: ListeningInsights['repeat_runs'][number] | null = null;
   let connectedTransitions = 0;
@@ -180,34 +387,77 @@ export function buildInsights(
     if (run && run.count >= 2) runs.push(run);
     run = null;
   };
+  let prevValid = false;
+  let prevSelected = false;
+  let prevTrackIntId = -1;
+  let prevArtistId = 0;
+  let prevArtistKey = '';
+  let prevArtistEntity: InsightEntity | null = null;
+  let pass2MonthKey = '';
+  let pass2Month: MonthEntry | null = null;
   for (let i = 0; i < archive.length; i++) {
     const row = archive[i];
     if (excludedIds?.has(row.id)) {
       flushRun();
       patterns.edge(null, null, '');
+      prevValid = false;
+      prevSelected = false;
+      prevTrackIntId = -1;
+      prevArtistId = 0;
+      prevArtistKey = '';
+      prevArtistEntity = null;
       continue;
     }
-    const key = trackIdentity(row);
-    const artistKey = artistIdentity(row);
-    const previousTrack = lastTrack.get(key);
-    if (selected.has(row.id)) {
+    const { trackId, intId } = internTrack(row);
+    const info = resolveArtistInfo(row);
+    const previousTrack = lastTrack[intId];
+    const isSelected = selected ? selected.has(row.id) : true;
+    const artistEntity = isSelected ? info.artistEntity : null;
+    if (isSelected) {
       const { day } = local(row.occurred_at);
-      const month = months.get(day.slice(0, 7))!;
+      if (!pass2Month || !day.startsWith(pass2MonthKey)) {
+        pass2MonthKey = day.slice(0, 7);
+        pass2Month = months.get(pass2MonthKey)!;
+      }
       if (!previousTrack) {
-        month.first_observed_tracks++;
+        pass2Month.first_observed_tracks++;
         firstObservedTracks++;
       } else if (row.occurred_at - previousTrack.occurred_at >= 30 * DAY) {
-        rediscoveries.push({
-          entity: entity(row),
-          gap_days: Math.floor(
-            (row.occurred_at - previousTrack.occurred_at) / DAY,
-          ),
-          previous: local(previousTrack.occurred_at).day,
-          returned: day,
-        });
+        const gapDays = Math.floor(
+          (row.occurred_at - previousTrack.occurred_at) / DAY,
+        );
+        if (rediscoveries.length < 8 || gapDays >= rediscoveries[7].gap_days) {
+          const candidate = {
+            entity: trackEntity(row, trackId),
+            gap_days: gapDays,
+            previous: local(previousTrack.occurred_at).day,
+            returned: day,
+          };
+          if (rediscoveries.length < 8) {
+            let idx = rediscoveries.length;
+            while (
+              idx > 0 &&
+              compareRediscoveries(candidate, rediscoveries[idx - 1]) < 0
+            ) {
+              rediscoveries[idx] = rediscoveries[idx - 1];
+              idx--;
+            }
+            rediscoveries[idx] = candidate;
+          } else if (compareRediscoveries(candidate, rediscoveries[7]) < 0) {
+            let idx = 7;
+            while (
+              idx > 0 &&
+              compareRediscoveries(candidate, rediscoveries[idx - 1]) < 0
+            ) {
+              rediscoveries[idx] = rediscoveries[idx - 1];
+              idx--;
+            }
+            rediscoveries[idx] = candidate;
+          }
+        }
       }
-      if (knownArtist(row) && !seenArtists.has(artistKey))
-        month.first_observed_artists++;
+      if (info.isKnown && !seenArtists.has(info.artistId))
+        pass2Month.first_observed_artists++;
 
       const previous = archive[i - 1];
       // Equal timestamps cannot establish order. Exclude edges touching either
@@ -219,75 +469,117 @@ export function buildInsights(
         archive[i + 1]?.occurred_at !== row.occurred_at;
       const adjacent =
         ordered &&
-        selected.has(previous.id) &&
+        (prevValid
+          ? prevSelected
+          : selected
+            ? selected.has(previous.id)
+            : true) &&
         row.content_type === previous.content_type &&
         row.timestamp_kind === previous.timestamp_kind &&
         row.occurred_at - previous.occurred_at <= NEARBY;
-      patterns.edge(
-        adjacent && knownArtist(previous) ? entity(previous, true) : null,
-        adjacent && knownArtist(row) ? entity(row, true) : null,
-        day,
-      );
-      if (
-        adjacent &&
-        knownArtist(row) &&
-        knownArtist(previous) &&
-        artistIdentity(previous) !== artistKey
-      ) {
-        const orderedPair = [entity(previous, true), entity(row, true)].sort(
-          (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+      if (adjacent) {
+        let leftEntity = prevArtistEntity;
+        let leftArtistId = prevArtistId;
+        let leftArtistKey = prevArtistKey;
+        let leftTrackIntId = prevTrackIntId;
+        if (!prevValid) {
+          const prevInfo = resolveArtistInfo(previous);
+          leftEntity = prevInfo.artistEntity;
+          leftArtistId = prevInfo.artistId;
+          leftArtistKey = prevInfo.artistKey;
+          leftTrackIntId = internTrack(previous).intId;
+        }
+        patterns.edge(
+          leftEntity,
+          artistEntity,
+          day,
+          leftArtistKey,
+          info.artistKey,
         );
-        const pairKey = JSON.stringify([
-          row.content_type,
-          ...orderedPair.map((e) => e.key),
-        ]);
-        const pair = connections.get(pairKey) || {
-          left: orderedPair[0],
-          right: orderedPair[1],
-          count: 0,
-          days: new Set<string>(),
-        };
-        pair.count++;
-        pair.days.add(day);
-        connections.set(pairKey, pair);
-        connectedTransitions++;
-      }
-      if (adjacent && trackIdentity(previous) === key) {
-        if (!run)
-          run = {
-            entity: entity(row),
-            count: 1,
-            start: new Date(previous.occurred_at).toISOString(),
-            end: new Date(previous.occurred_at).toISOString(),
-          };
-        run.count++;
-        run.end = new Date(row.occurred_at).toISOString();
+        if (artistEntity && leftEntity && leftArtistId !== info.artistId) {
+          const leftFirst = leftEntity.key < artistEntity.key;
+          const left = leftFirst ? leftEntity : artistEntity;
+          const right = leftFirst ? artistEntity : leftEntity;
+          const leftId = leftFirst ? leftArtistId : info.artistId;
+          const rightId = leftFirst ? info.artistId : leftArtistId;
+          const pairKey = leftId * 0x1000000 + rightId;
+          const pair = connections.get(pairKey);
+          if (pair) {
+            pair.count++;
+            recordDay(pair, day);
+          } else {
+            connections.set(pairKey, {
+              left,
+              right,
+              count: 1,
+              dayCount: 1,
+              lastDay: day,
+              prevDay: '',
+            });
+          }
+          connectedTransitions++;
+        }
+        if (leftTrackIntId === intId) {
+          if (!run)
+            run = {
+              entity: trackEntity(row, trackId),
+              count: 1,
+              start: new Date(previous.occurred_at).toISOString(),
+              end: new Date(previous.occurred_at).toISOString(),
+            };
+          run.count++;
+          run.end = new Date(row.occurred_at).toISOString();
+        } else {
+          flushRun();
+        }
       } else {
+        patterns.edge(null, null, '');
         flushRun();
       }
     } else {
       flushRun();
       patterns.edge(null, null, '');
     }
-    lastTrack.set(key, row);
-    seenArtists.add(artistKey);
+    lastTrack[intId] = row;
+    seenArtists.add(info.artistId);
+    prevValid = true;
+    prevSelected = isSelected;
+    prevTrackIntId = intId;
+    prevArtistId = info.artistId;
+    prevArtistKey = info.artistKey;
+    prevArtistEntity = artistEntity;
   }
   flushRun();
-  const busiest = [...days.entries()].sort(
-    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-  )[0];
+  let busiestDay = '';
+  let busiestCount = -1;
+  for (const [day, counter] of days) {
+    if (
+      counter.count > busiestCount ||
+      (counter.count === busiestCount && day.localeCompare(busiestDay) < 0)
+    ) {
+      busiestDay = day;
+      busiestCount = counter.count;
+    }
+  }
+  let uniqueTracks = 0;
+  let singlePlayTracks = 0;
+  for (let i = 0; i < trackCounts.length; i++) {
+    const c = trackCounts[i];
+    if (c > 0) {
+      uniqueTracks++;
+      if (c === 1) singlePlayTracks++;
+    }
+  }
+  let knownArtistEvents = 0;
+  for (const a of artists.values()) knownArtistEvents += a.count;
   return {
     patterns: patterns.finish(),
     totals: {
       events: rows.length,
-      unique_tracks: tracks.size,
-      repeat_events: rows.length - tracks.size,
-      single_play_tracks: [...tracks.values()].filter((count) => count === 1)
-        .length,
-      known_artist_events: [...artists.values()].reduce(
-        (sum, a) => sum + a.count,
-        0,
-      ),
+      unique_tracks: uniqueTracks,
+      repeat_events: rows.length - uniqueTracks,
+      single_play_tracks: singlePlayTracks,
+      known_artist_events: knownArtistEvents,
       top_five_artist_events: topArtists(artists, 5).reduce(
         (sum, a) => sum + a.count,
         0,
@@ -297,7 +589,8 @@ export function buildInsights(
       events_per_active_day: days.size ? rows.length / days.size : null,
       night_events: dayparts[0].count,
       first_observed_tracks: firstObservedTracks,
-      busiest_day: busiest ? { day: busiest[0], count: busiest[1] } : null,
+      busiest_day:
+        busiestCount >= 0 ? { day: busiestDay, count: busiestCount } : null,
     },
     heatmap: heatmap.map((cell) => ({
       ...cell,
@@ -307,60 +600,60 @@ export function buildInsights(
       ...part,
       artists: topArtists(part.artists),
     })),
-    connections: [...connections.values()]
-      .sort(
-        (a, b) =>
-          b.count - a.count ||
-          b.days.size - a.days.size ||
-          entityOrder(a.left, b.left) ||
-          entityOrder(a.right, b.right),
-      )
-      .slice(0, 12)
-      .map((pair) => ({ ...pair, days: pair.days.size })),
+    connections: topK(
+      connections.values(),
+      12,
+      (a, b) =>
+        b.count - a.count ||
+        distinctDays(b) - distinctDays(a) ||
+        entityOrder(a.left, b.left) ||
+        entityOrder(a.right, b.right),
+    ).map((pair) => ({
+      left: pair.left,
+      right: pair.right,
+      count: pair.count,
+      days: distinctDays(pair),
+    })),
     connected_transitions: connectedTransitions,
-    repeat_runs: runs
-      .sort(
-        (a, b) =>
-          b.count - a.count ||
-          b.start.localeCompare(a.start) ||
-          entityOrder(a.entity, b.entity),
-      )
-      .slice(0, 8),
-    rediscoveries: rediscoveries
-      .sort(
-        (a, b) =>
-          b.gap_days - a.gap_days ||
-          b.returned.localeCompare(a.returned) ||
-          entityOrder(a.entity, b.entity),
-      )
-      .slice(0, 8),
+    repeat_runs: topK(
+      runs,
+      8,
+      (a, b) =>
+        b.count - a.count ||
+        b.start.localeCompare(a.start) ||
+        entityOrder(a.entity, b.entity),
+    ),
+    rediscoveries,
     months: [...months.values()]
       .map(({ artists: monthArtists, ...month }) => ({
         ...month,
         leader: topArtists(monthArtists, 1)[0] || null,
       }))
       .sort((a, b) => a.month.localeCompare(b.month)),
-    artist_depth: [...depth.values()]
-      .filter((artist) => artist.count >= 5)
-      .map((artist) => {
-        const top = [...artist.tracks.values()].sort(
-          (a, b) => b.count - a.count || entityOrder(a.entity, b.entity),
-        )[0];
-        return {
-          entity: artist.entity,
-          count: artist.count,
-          unique_tracks: artist.tracks.size,
-          active_months: artist.months.size,
-          top_track: top.entity,
-          top_track_count: top.count,
-        };
-      })
-      .sort(
-        (a, b) =>
-          b.unique_tracks - a.unique_tracks ||
-          b.count - a.count ||
-          entityOrder(a.entity, b.entity),
-      )
-      .slice(0, 12),
+    artist_depth: topK(
+      (function* () {
+        for (const artist of depth.values()) {
+          if (artist.count < 5) continue;
+          const top = topK(
+            artist.tracks.values(),
+            1,
+            (a, b) => b.count - a.count || entityOrder(a.entity, b.entity),
+          )[0];
+          yield {
+            entity: artist.entity,
+            count: artist.count,
+            unique_tracks: artist.tracks.size,
+            active_months: artist.months.size,
+            top_track: top.entity,
+            top_track_count: top.count,
+          };
+        }
+      })(),
+      12,
+      (a, b) =>
+        b.unique_tracks - a.unique_tracks ||
+        b.count - a.count ||
+        entityOrder(a.entity, b.entity),
+    ),
   };
 }

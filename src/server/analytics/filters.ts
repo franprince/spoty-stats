@@ -1,4 +1,9 @@
-import { rollingRanges, type Filters } from '../../shared/types';
+import {
+  rollingRanges,
+  type CatalogKind,
+  type Filters,
+} from '../../shared/types';
+import { normalize } from '../importer';
 
 export function parseFilters(params: URLSearchParams): Filters {
   let timezone = params.get('timezone') || 'UTC';
@@ -54,4 +59,41 @@ export function includeReportInsights(params: URLSearchParams) {
   if (value !== '0' && value !== '1')
     throw new Error('Invalid report insights option.');
   return value === '1';
+}
+
+export function parsePagination(
+  params: URLSearchParams,
+  defaultLimit: number,
+  maxLimit: number,
+) {
+  const offset = Number(params.get('offset') || 0);
+  const limit = Number(params.get('limit') || defaultLimit);
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > maxLimit
+  )
+    throw new Error('Invalid pagination.');
+  return { offset, limit };
+}
+
+export function parseEntityRequest(params: URLSearchParams): {
+  kind: CatalogKind;
+  key: string;
+} {
+  const kind = params.get('kind') || '';
+  if (!['track', 'artist', 'album'].includes(kind))
+    throw new Error('Invalid entity kind.');
+  return { kind: kind as CatalogKind, key: params.get('key') || '' };
+}
+
+export function parseHistoryRequest(params: URLSearchParams) {
+  const { offset, limit } = parsePagination(params, 50, 200);
+  return {
+    offset,
+    limit,
+    search: normalize(params.get('search') || ''),
+  };
 }

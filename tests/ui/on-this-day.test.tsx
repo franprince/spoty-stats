@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -665,4 +666,22 @@ it('shows a failed section again when the selection changes', async () => {
     await screen.findByRole('list', { name: /^Every November 18/ }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('stacks narrow year-card artist names below the header without mid-word breaks', () => {
+  const css = readFileSync('src/components/moments/time-machine.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  expect(css).toMatch(
+    /\.otd-tower-col \{[^}]*container: otd-tower \/ inline-size;/,
+  );
+  expect(css).toMatch(
+    /@container otd-tower \(max-width: 520px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-label \{[^}]*flex: 1 1 auto;/,
+  );
+  expect(css).toMatch(
+    /@container otd-tower \(max-width: 520px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-body \{[^}]*order: 1;[^}]*flex: 1 0 100%;[^}]*min-width: 100%;/,
+  );
+  expect(css).toMatch(
+    /\.moments-panel \.otd-spine-names \.name-button \{[^}]*overflow-wrap: break-word;/,
+  );
 });

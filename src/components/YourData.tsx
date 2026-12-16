@@ -7,7 +7,7 @@ import type { RecordedSpan } from './filters/period-years';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import { ErrorBoundary } from './ui';
+import { ErrorBoundary, InlineError } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 
 const Activity = lazyWithRetry(
@@ -99,9 +99,19 @@ export function YourData({
                   timezone={timezone}
                   sources={archiveCoverage?.sources}
                 />
-                {archiveCoverage && (
+                {archiveCoverage ? (
                   <ArchiveCoverage coverage={archiveCoverage} />
-                )}
+                ) : !report && archiveQuery.isPending ? (
+                  <p role="status">Loading archive coverage…</p>
+                ) : !report && archiveQuery.error ? (
+                  <InlineError
+                    className="archive-wide"
+                    title="Couldn't load archive coverage."
+                    message={archiveQuery.error.message}
+                    onRetry={() => void archiveQuery.refetch()}
+                    retryDisabled={archiveQuery.isFetching}
+                  />
+                ) : null}
               </div>
             ) : (
               <AnalyticsSkeleton label="Loading coverage…" />

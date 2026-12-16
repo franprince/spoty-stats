@@ -27,7 +27,7 @@ export function SoundtrackStudio({
   active = true,
 }: {
   timezone: string;
-  revision: number;
+  revision?: number;
   active?: boolean;
 }) {
   const [settings, setSettings] = useState<Omit<SoundtrackOptions, 'timezone'>>(

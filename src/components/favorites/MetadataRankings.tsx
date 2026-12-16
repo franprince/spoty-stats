@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type { Filters, Ranking } from '../../shared/types';
@@ -17,14 +17,18 @@ import {
 import { api, hours, number } from '../../api';
 import { locationSearch } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { TimeListened } from './TimeListened';
 import './rankings.css';
 import './metadata-rankings.css';
 
-const EntityDetails = lazy(() =>
-  import('../EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
+const EntityDetails = lazyWithRetry(
+  () =>
+    import('../EntityDetails').then((module) => ({
+      default: module.EntityDetails,
+    })),
+  { key: 'metadata-entity-details' },
 );
 
 const pageSize = 50;
@@ -436,15 +440,22 @@ export function MetadataRankings({
         )
       )}
       {selected && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={selected.kind}
-            item={selected.item}
-            query={detailQuery}
-            timezone={filters.timezone}
-            close={() => setSelected(null)}
-          />
-        </Suspense>
+        <ErrorBoundary
+          tier="widget"
+          name="Listening details"
+          resetKey={selected.item.key}
+          onDismiss={() => setSelected(null)}
+        >
+          <Suspense fallback={<p role="status">Loading listening details…</p>}>
+            <EntityDetails
+              kind={selected.kind}
+              item={selected.item}
+              query={detailQuery}
+              timezone={filters.timezone}
+              close={() => setSelected(null)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );

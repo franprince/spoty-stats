@@ -1,48 +1,66 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import type { DashboardReport, Report } from '../shared/types';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
+import { ErrorBoundary } from './ui';
+import { lazyWithRetry } from '../lib/lazy-recovery';
 import type { ComparePeriods } from './explore/discography/Liner';
-const CompareEras = lazy(() =>
-  import('./explore/CompareEras').then((module) => ({
-    default: module.CompareEras,
-  })),
+const CompareEras = lazyWithRetry(
+  () =>
+    import('./explore/CompareEras').then((module) => ({
+      default: module.CompareEras,
+    })),
+  { key: 'explore-compare' },
 );
-const LifeChapters = lazy(() =>
-  import('./explore/LifeChapters').then((module) => ({
-    default: module.LifeChapters,
-  })),
+const LifeChapters = lazyWithRetry(
+  () =>
+    import('./explore/LifeChapters').then((module) => ({
+      default: module.LifeChapters,
+    })),
+  { key: 'explore-chapters' },
 );
-const RediscoveryQueue = lazy(() =>
-  import('./explore/RediscoveryQueue').then((module) => ({
-    default: module.RediscoveryQueue,
-  })),
+const RediscoveryQueue = lazyWithRetry(
+  () =>
+    import('./explore/RediscoveryQueue').then((module) => ({
+      default: module.RediscoveryQueue,
+    })),
+  { key: 'explore-rediscovery' },
 );
-const DiscoveryJourneys = lazy(() =>
-  import('./explore/DiscoveryJourneys').then((module) => ({
-    default: module.DiscoveryJourneys,
-  })),
+const DiscoveryJourneys = lazyWithRetry(
+  () =>
+    import('./explore/DiscoveryJourneys').then((module) => ({
+      default: module.DiscoveryJourneys,
+    })),
+  { key: 'explore-journeys' },
 );
-const Habits = lazy(() =>
-  import('./explore/Habits').then((module) => ({
-    default: module.Habits,
-  })),
+const Habits = lazyWithRetry(
+  () =>
+    import('./explore/Habits').then((module) => ({
+      default: module.Habits,
+    })),
+  { key: 'explore-habits' },
 );
-const ListeningStories = lazy(() =>
-  import('./ListeningStories').then((module) => ({
-    default: module.ListeningStories,
-  })),
+const ListeningStories = lazyWithRetry(
+  () =>
+    import('./ListeningStories').then((module) => ({
+      default: module.ListeningStories,
+    })),
+  { key: 'explore-stories' },
 );
-const ListeningContext = lazy(() =>
-  import('./explore/ListeningContext').then((module) => ({
-    default: module.ListeningContext,
-  })),
+const ListeningContext = lazyWithRetry(
+  () =>
+    import('./explore/ListeningContext').then((module) => ({
+      default: module.ListeningContext,
+    })),
+  { key: 'explore-context' },
 );
-const Sessions = lazy(() =>
-  import('./explore/Sessions').then((module) => ({
-    default: module.Sessions,
-  })),
+const Sessions = lazyWithRetry(
+  () =>
+    import('./explore/Sessions').then((module) => ({
+      default: module.Sessions,
+    })),
+  { key: 'explore-sessions' },
 );
 import './explore.css';
 
@@ -103,66 +121,153 @@ export function Explore({
         }}
       />
 
-      <Suspense
-        fallback={<AnalyticsSkeleton label="Loading exploration tool…" />}
-      >
-        {section === 'habits' &&
-          (report && 'insights' in report ? (
-            <Habits report={report} query={query} />
-          ) : (
-            <AnalyticsSkeleton label="Loading habits…" />
-          ))}
-        {section === 'compare' && !report && (
-          <AnalyticsSkeleton label="Loading compare eras…" />
-        )}
-        {visited.has('compare') && report && (
-          <CompareEras
-            key={compareSeed?.count ?? 0}
-            seed={compareSeed?.periods}
-            active={section === 'compare'}
-            report={report}
-            query={query}
-            onArtistJourney={openJourney}
-          />
-        )}
-        {visited.has('chapters') && (
-          <LifeChapters
-            active={section === 'chapters'}
-            query={query}
-            onCompare={openCompare}
-          />
-        )}
-        {visited.has('rediscovery') && (
-          <RediscoveryQueue
-            active={section === 'rediscovery'}
-            query={query}
-            onArtistJourney={(key) => openJourney(key, 'music')}
-          />
-        )}
-        {visited.has('journeys') && (
-          <DiscoveryJourneys
-            active={section === 'journeys'}
-            query={journeyQuery.toString()}
-            key={journeyRequest}
-            selectedKey={journeyKey}
-            onSelectKey={setJourneyKey}
-          />
-        )}
-        {visited.has('context') && (
-          <ListeningContext active={section === 'context'} query={query} />
-        )}
-        {visited.has('sessions') && (
-          <Sessions active={section === 'sessions'} query={query} />
-        )}
-        {visited.has('stories') && (
-          <ListeningStories
-            key={storyMonth}
-            active={section === 'stories'}
-            query={query}
-            initialMonth={storyMonth}
-          />
-        )}
-      </Suspense>
+      {section === 'habits' && (
+        <ErrorBoundary
+          tier="section"
+          name="Habits"
+          subject="this tool"
+          active={section === 'habits'}
+          resetKey={query}
+        >
+          <Suspense fallback={<AnalyticsSkeleton label="Loading habits…" />}>
+            {report && 'insights' in report ? (
+              <Habits report={report} query={query} />
+            ) : (
+              <AnalyticsSkeleton label="Loading habits…" />
+            )}
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {section === 'compare' && !report && (
+        <AnalyticsSkeleton label="Loading compare eras…" />
+      )}
+      {visited.has('compare') && report && (
+        <ErrorBoundary
+          tier="section"
+          name="Compare eras"
+          subject="this tool"
+          active={section === 'compare'}
+          resetKey={`${query}:${compareSeed?.count ?? 0}`}
+        >
+          <Suspense
+            fallback={<AnalyticsSkeleton label="Loading compare eras…" />}
+          >
+            <CompareEras
+              key={compareSeed?.count ?? 0}
+              seed={compareSeed?.periods}
+              active={section === 'compare'}
+              report={report}
+              query={query}
+              onArtistJourney={openJourney}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {visited.has('chapters') && (
+        <ErrorBoundary
+          tier="section"
+          name="Life chapters"
+          subject="this tool"
+          active={section === 'chapters'}
+          resetKey={query}
+        >
+          <Suspense
+            fallback={<AnalyticsSkeleton label="Loading life chapters…" />}
+          >
+            <LifeChapters
+              active={section === 'chapters'}
+              query={query}
+              onCompare={openCompare}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {visited.has('rediscovery') && (
+        <ErrorBoundary
+          tier="section"
+          name="Rediscovery"
+          subject="this tool"
+          active={section === 'rediscovery'}
+          resetKey={query}
+        >
+          <Suspense
+            fallback={<AnalyticsSkeleton label="Loading rediscovery…" />}
+          >
+            <RediscoveryQueue
+              active={section === 'rediscovery'}
+              query={query}
+              onArtistJourney={(key) => openJourney(key, 'music')}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {visited.has('journeys') && (
+        <ErrorBoundary
+          tier="section"
+          name="Discovery journeys"
+          subject="this tool"
+          active={section === 'journeys'}
+          resetKey={`${journeyQuery.toString()}:${journeyRequest}`}
+        >
+          <Suspense
+            fallback={<AnalyticsSkeleton label="Loading discovery journeys…" />}
+          >
+            <DiscoveryJourneys
+              active={section === 'journeys'}
+              query={journeyQuery.toString()}
+              key={journeyRequest}
+              selectedKey={journeyKey}
+              onSelectKey={setJourneyKey}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {visited.has('context') && (
+        <ErrorBoundary
+          tier="section"
+          name="Listening context"
+          subject="this tool"
+          active={section === 'context'}
+          resetKey={query}
+        >
+          <Suspense
+            fallback={<AnalyticsSkeleton label="Loading listening context…" />}
+          >
+            <ListeningContext active={section === 'context'} query={query} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {visited.has('sessions') && (
+        <ErrorBoundary
+          tier="section"
+          name="Sessions"
+          subject="this tool"
+          active={section === 'sessions'}
+          resetKey={query}
+        >
+          <Suspense fallback={<AnalyticsSkeleton label="Loading sessions…" />}>
+            <Sessions active={section === 'sessions'} query={query} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {visited.has('stories') && (
+        <ErrorBoundary
+          tier="section"
+          name="Stories"
+          subject="this tool"
+          active={section === 'stories'}
+          resetKey={`${query}:${storyMonth}`}
+        >
+          <Suspense fallback={<AnalyticsSkeleton label="Loading stories…" />}>
+            <ListeningStories
+              key={storyMonth}
+              active={section === 'stories'}
+              query={query}
+              initialMonth={storyMonth}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </div>
   );
 }

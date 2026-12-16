@@ -1,19 +1,25 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import type { DashboardReport } from '../shared/types';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
+import { ErrorBoundary } from './ui';
+import { lazyWithRetry } from '../lib/lazy-recovery';
 
-const Activity = lazy(() =>
-  import('./Activity').then((m) => ({ default: m.Activity })),
+const Activity = lazyWithRetry(
+  () => import('./Activity').then((m) => ({ default: m.Activity })),
+  { key: 'data-activity' },
 );
-const Archive = lazy(() =>
-  import('./Archive').then((m) => ({ default: m.Archive })),
+const Archive = lazyWithRetry(
+  () => import('./Archive').then((m) => ({ default: m.Archive })),
+  { key: 'data-archive' },
 );
-const CoverageCalendar = lazy(() =>
-  import('./explore/CoverageCalendar').then((m) => ({
-    default: m.CoverageCalendar,
-  })),
+const CoverageCalendar = lazyWithRetry(
+  () =>
+    import('./explore/CoverageCalendar').then((m) => ({
+      default: m.CoverageCalendar,
+    })),
+  { key: 'data-coverage' },
 );
 const sections = navigation.find((n) => n.id === 'data')!.sections;
 
@@ -30,6 +36,8 @@ export function YourData({
   report?: DashboardReport;
   onSection: (id: string) => void;
 }) {
+  const currentLabel =
+    sections.find((item) => item.id === section)?.label ?? 'Your data';
   return (
     // `explore-layout` scopes the shared tab styles, as Favorites does.
     <div className="explore-layout">
@@ -39,21 +47,30 @@ export function YourData({
         current={section}
         onSelect={onSection}
       />
-      <Suspense fallback={<AnalyticsSkeleton label="Loading your data…" />}>
-        {section === 'activity' && (
-          <Activity key={query} query={query} timezone={timezone} />
-        )}
-        {section === 'coverage' &&
-          (report ? (
-            <CoverageCalendar active report={report} />
-          ) : (
-            <AnalyticsSkeleton label="Loading coverage…" />
-          ))}
-        {(section === 'import' ||
-          section === 'library' ||
-          section === 'connections' ||
-          section === 'access') && <Archive section={section} query={query} />}
-      </Suspense>
+      <ErrorBoundary
+        tier="section"
+        name={currentLabel}
+        subject="this section"
+        resetKey={`${section}:${query}`}
+      >
+        <Suspense fallback={<AnalyticsSkeleton label="Loading your data…" />}>
+          {section === 'activity' && (
+            <Activity key={query} query={query} timezone={timezone} />
+          )}
+          {section === 'coverage' &&
+            (report ? (
+              <CoverageCalendar active report={report} />
+            ) : (
+              <AnalyticsSkeleton label="Loading coverage…" />
+            ))}
+          {(section === 'import' ||
+            section === 'library' ||
+            section === 'connections' ||
+            section === 'access') && (
+            <Archive section={section} query={query} />
+          )}
+        </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }

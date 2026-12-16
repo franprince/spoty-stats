@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useEffect,
   useId,
@@ -38,13 +37,17 @@ import { NowPlayingDeck } from './NowPlayingDeck';
 import { useRecordWall } from './record-wall-loader';
 import { useTimelineNames } from './timeline-names';
 import { wallQuery } from './wall-query';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './home.css';
 
 // The latest week's favorite: its own chunk, loaded as it nears the screen.
-const WeekFavorite = lazy(() =>
-  import('./WeekFavorite').then((module) => ({
-    default: module.WeekFavorite,
-  })),
+const WeekFavorite = lazyWithRetry(
+  () =>
+    import('./WeekFavorite').then((module) => ({
+      default: module.WeekFavorite,
+    })),
+  { key: 'home-week-favorite' },
 );
 
 /** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
@@ -433,13 +436,15 @@ function HomeView({
       )}
       {shown && wall.ready && !readOnly && (
         // Space for the card is held, so nothing below moves when it arrives.
-        <Suspense fallback={<div className="home-week" />}>
-          <WeekFavorite
-            query={query}
-            timezone={timezone}
-            onOpenWeekly={onOpenWeekly}
-          />
-        </Suspense>
+        <ErrorBoundary tier="widget" name="Weekly favorite" resetKey={query}>
+          <Suspense fallback={<div className="home-week" />}>
+            <WeekFavorite
+              query={query}
+              timezone={timezone}
+              onOpenWeekly={onOpenWeekly}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {shown && (
         <p className="home-footnote">

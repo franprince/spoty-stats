@@ -7,5 +7,11 @@ export { Metric } from './Metric';
 export { PageHeading } from './PageHeading';
 export { Card, Panel, PanelHeading } from './Panel';
 export { Empty, Notice } from './State';
+export {
+  AppErrorFallback,
+  ErrorBoundary,
+  type ErrorBoundaryProps,
+  type ErrorBoundaryTier,
+} from './ErrorBoundary';
 export { Table } from './Table';
 export { Tabs, type TabItem } from './Tabs';

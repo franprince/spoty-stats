@@ -1,25 +1,36 @@
-import { type ReactNode, lazy, Suspense, useState } from 'react';
+import { type ReactNode, Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
 import { navigation, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { TopLists } from './TopLists';
 import './favorites.css';
 
-const Rankings = lazy(() =>
-  import('../Rankings').then((m) => ({ default: m.Rankings })),
+const Rankings = lazyWithRetry(
+  () => import('../Rankings').then((m) => ({ default: m.Rankings })),
+  { key: 'favorites-rankings' },
 );
-const OnRepeat = lazy(() =>
-  import('../OnRepeat').then((m) => ({ default: m.OnRepeat })),
+const OnRepeat = lazyWithRetry(
+  () => import('../OnRepeat').then((m) => ({ default: m.OnRepeat })),
+  { key: 'favorites-on-repeat' },
 );
-const SoundtrackStudio = lazy(() =>
-  import('../SoundtrackStudio').then((m) => ({ default: m.SoundtrackStudio })),
+const SoundtrackStudio = lazyWithRetry(
+  () =>
+    import('../SoundtrackStudio').then((m) => ({
+      default: m.SoundtrackStudio,
+    })),
+  { key: 'favorites-soundtrack' },
 );
-const WeeklyFavorites = lazy(() =>
-  import('../WeeklyFavorites').then((m) => ({ default: m.WeeklyFavorites })),
+const WeeklyFavorites = lazyWithRetry(
+  () =>
+    import('../WeeklyFavorites').then((m) => ({ default: m.WeeklyFavorites })),
+  { key: 'favorites-weekly' },
 );
-const SpokenContent = lazy(() =>
-  import('./SpokenContent').then((m) => ({ default: m.SpokenContent })),
+const SpokenContent = lazyWithRetry(
+  () => import('./SpokenContent').then((m) => ({ default: m.SpokenContent })),
+  { key: 'favorites-spoken' },
 );
 const sections = navigation.find((n) => n.id === 'favorites')!.sections;
 
@@ -41,6 +52,8 @@ export function Favorites({
   onKindChange: (kind: RankingKind) => void;
 }) {
   const [arrived, setArrived] = useState<string | null>(null);
+  const currentLabel =
+    sections.find((item) => item.id === section)?.label ?? 'Favorites';
   return (
     // `explore-layout` reuses the Explore tab styles scoped to that wrapper.
     <div className="explore-layout favorites-layout">
@@ -62,32 +75,39 @@ export function Favorites({
           }}
         />
       )}
-      <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
-        {section === 'top' && (
-          <Rankings
-            key={rankingKind}
-            report={report}
-            query={query}
-            initialKind={rankingKind}
-            onKindChange={onKindChange}
-          />
-        )}
-        {section === 'on-repeat' && <OnRepeat report={report} />}
-        {section === 'video' && (
-          <SoundtrackStudio
-            timezone={report.filters.timezone}
-            revision={report.coverage.revision}
-          />
-        )}
-        {section === 'weekly' && (
-          <WeeklyFavorites
-            weeks={report.weekly}
-            timezone={report.filters.timezone}
-            focusHeading={arrived === 'weekly'}
-          />
-        )}
-        {section === 'spoken' && <SpokenContent query={query} />}
-      </Suspense>
+      <ErrorBoundary
+        tier="section"
+        name={currentLabel}
+        subject="this section"
+        resetKey={`${section}:${rankingKind}:${query}`}
+      >
+        <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
+          {section === 'top' && (
+            <Rankings
+              key={rankingKind}
+              report={report}
+              query={query}
+              initialKind={rankingKind}
+              onKindChange={onKindChange}
+            />
+          )}
+          {section === 'on-repeat' && <OnRepeat report={report} />}
+          {section === 'video' && (
+            <SoundtrackStudio
+              timezone={report.filters.timezone}
+              revision={report.coverage.revision}
+            />
+          )}
+          {section === 'weekly' && (
+            <WeeklyFavorites
+              weeks={report.weekly}
+              timezone={report.filters.timezone}
+              focusHeading={arrived === 'weekly'}
+            />
+          )}
+          {section === 'spoken' && <SpokenContent query={query} />}
+        </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }

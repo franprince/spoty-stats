@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
 import {
@@ -21,17 +14,23 @@ import {
 import { api, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { AnalyticsSkeleton, QueryFeedback } from './QueryFeedback';
+import { ErrorBoundary } from './ui';
+import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
-const EntityDetails = lazy(() =>
-  import('./EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
+const EntityDetails = lazyWithRetry(
+  () =>
+    import('./EntityDetails').then((module) => ({
+      default: module.EntityDetails,
+    })),
+  { key: 'rankings-entity-details' },
 );
 // Genres and decades are their own view, loaded only when one is opened.
-const MetadataRankings = lazy(() =>
-  import('./favorites/MetadataRankings').then((module) => ({
-    default: module.MetadataRankings,
-  })),
+const MetadataRankings = lazyWithRetry(
+  () =>
+    import('./favorites/MetadataRankings').then((module) => ({
+      default: module.MetadataRankings,
+    })),
+  { key: 'rankings-metadata' },
 );
 import { ArrowUpRight, Search, Trophy } from 'lucide-react';
 import './favorites/rankings.css';
@@ -127,14 +126,21 @@ export function Rankings({
     return (
       <section className="panel rankings-panel">
         {heading}
-        <Suspense fallback={<AnalyticsSkeleton label="Loading rankings…" />}>
-          <MetadataRankings
-            key={kind}
-            kind={kind}
-            query={query}
-            filters={report.filters}
-          />
-        </Suspense>
+        <ErrorBoundary
+          tier="section"
+          name={`Your most recorded ${kind}`}
+          subject="these rankings"
+          resetKey={`${kind}:${query}`}
+        >
+          <Suspense fallback={<AnalyticsSkeleton label="Loading rankings…" />}>
+            <MetadataRankings
+              key={kind}
+              kind={kind}
+              query={query}
+              filters={report.filters}
+            />
+          </Suspense>
+        </ErrorBoundary>
       </section>
     );
   return (
@@ -400,15 +406,22 @@ function EntityRankings({
         your saved catalog; missing images do not affect statistics.
       </p>
       {selected && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={selected.kind}
-            item={selected.item}
-            query={query}
-            timezone={report.filters.timezone}
-            close={() => setSelected(null)}
-          />
-        </Suspense>
+        <ErrorBoundary
+          tier="widget"
+          name="Listening details"
+          resetKey={selected.item.key}
+          onDismiss={() => setSelected(null)}
+        >
+          <Suspense fallback={<p role="status">Loading listening details…</p>}>
+            <EntityDetails
+              kind={selected.kind}
+              item={selected.item}
+              query={query}
+              timezone={report.filters.timezone}
+              close={() => setSelected(null)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </section>
   );

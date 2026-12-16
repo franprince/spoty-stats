@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
@@ -10,7 +10,14 @@ import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
-import { Button, Empty, Notice, PageHeading } from './components/ui';
+import {
+  Button,
+  Empty,
+  ErrorBoundary,
+  Notice,
+  PageHeading,
+} from './components/ui';
+import { lazyWithRetry } from './lib/lazy-recovery';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { selectionLabel } from './components/filters/selection-label';
 import { SectionTabsSlot } from './components/section-tabs-slot';
@@ -37,33 +44,47 @@ import {
   type Location,
 } from './navigation';
 
-const LazyHome = lazy(() =>
-  import('./components/home/Home').then((module) => ({
-    default: module.Home,
-  })),
+const LazyHome = lazyWithRetry(
+  () =>
+    import('./components/home/Home').then((module) => ({
+      default: module.Home,
+    })),
+  { key: 'route-home' },
 );
-const Moments = lazy(() =>
-  import('./components/moments/Moments').then((module) => ({
-    default: module.Moments,
-  })),
+const Moments = lazyWithRetry(
+  () =>
+    import('./components/moments/Moments').then((module) => ({
+      default: module.Moments,
+    })),
+  { key: 'route-moments' },
 );
-const Favorites = lazy(() =>
-  import('./components/favorites/Favorites').then((module) => ({
-    default: module.Favorites,
-  })),
+const Favorites = lazyWithRetry(
+  () =>
+    import('./components/favorites/Favorites').then((module) => ({
+      default: module.Favorites,
+    })),
+  { key: 'route-favorites' },
 );
-const Explore = lazy(() =>
-  import('./components/Explore').then((module) => ({
-    default: module.Explore,
-  })),
+const Explore = lazyWithRetry(
+  () =>
+    import('./components/Explore').then((module) => ({
+      default: module.Explore,
+    })),
+  { key: 'route-explore' },
 );
-const YourData = lazy(() =>
-  import('./components/YourData').then((module) => ({
-    default: module.YourData,
-  })),
+const YourData = lazyWithRetry(
+  () =>
+    import('./components/YourData').then((module) => ({
+      default: module.YourData,
+    })),
+  { key: 'route-data' },
 );
-const SignIn = lazy(() =>
-  import('./components/SignIn').then((module) => ({ default: module.SignIn })),
+const SignIn = lazyWithRetry(
+  () =>
+    import('./components/SignIn').then((module) => ({
+      default: module.SignIn,
+    })),
+  { key: 'route-sign-in' },
 );
 
 const defaults = defaultFilters(
@@ -133,6 +154,7 @@ function Workspace({
   const [localFilters, setFilters] = useState<Filters>(initialFilters);
   // The period held before a span was dragged on Home's timeline.
   const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
+  const [signOutError, setSignOutError] = useState(false);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
   // Keep the seeded query key for aliases, but respect a genuinely different zone.
   const [browserZone] = useState(() =>
@@ -254,25 +276,42 @@ function Workspace({
     );
   if (!session.data?.authenticated)
     return (
-      <Suspense
-        fallback={
-          <main className="login" role="status">
-            <p className="login-line">Opening Music Stats…</p>
-          </main>
-        }
+      <ErrorBoundary
+        tier="section"
+        name="Sign in"
+        subject="sign in"
+        hint="Try reloading the page if the problem continues."
       >
-        <SignIn
-          session={session.data}
-          appearance={appearance}
-          onAuthenticated={() => session.refetch()}
-        />
-      </Suspense>
+        <Suspense
+          fallback={
+            <main className="login" role="status">
+              <p className="login-line">Opening Music Stats…</p>
+            </main>
+          }
+        >
+          <SignIn
+            session={session.data}
+            appearance={appearance}
+            onAuthenticated={() => session.refetch()}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   const c = needsReport ? report.data?.coverage : undefined;
   const reportReady = needsReport && customValid ? report.data : undefined;
   const emptySelection =
     !!reportReady && !view.allowEmpty && reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
+  async function handleSignOut() {
+    setSignOutError(false);
+    try {
+      await api('/api/session', { method: 'DELETE' });
+      client.clear();
+      await session.refetch();
+    } catch {
+      setSignOutError(true);
+    }
+  }
   const countdownHero =
     tab === 'favorites' &&
     section === 'top' &&
@@ -346,10 +385,7 @@ function Workspace({
             className="sign-out-button"
             aria-label="Sign out"
             onClick={() => {
-              void api('/api/session', { method: 'DELETE' }).then(() => {
-                client.clear();
-                void session.refetch();
-              });
+              void handleSignOut();
             }}
           >
             <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
@@ -389,6 +425,14 @@ function Workspace({
             }
           />
           {!countdownHero && coverageBanner}
+          {signOutError && (
+            <Notice tone="error" role="alert">
+              Could not sign out. Check your connection and try again.
+              <Button size="compact" onClick={() => void handleSignOut()}>
+                Try again
+              </Button>
+            </Notice>
+          )}
           {showFilters && !customValid && (
             <Notice role="alert">Choose a valid start and end date.</Notice>
           )}
@@ -414,119 +458,134 @@ function Workspace({
             </Empty>
           ) : (
             <SectionTabsSlot.Provider value={false}>
-              <Suspense
-                fallback={
-                  <AnalyticsSkeleton
-                    label={`Loading ${current.label.toLowerCase()}…`}
-                    layout={view.layout}
-                  />
+              <ErrorBoundary
+                tier="section"
+                name={currentSection ? currentSection.label : current.label}
+                subject="this section"
+                hint={
+                  current.sections.length > 0
+                    ? 'You can also switch to another section from the sidebar.'
+                    : 'You can also switch to another tab from the top navigation.'
                 }
+                resetKey={`${tab}:${section}:${query}`}
               >
-                {tab === 'home' && customValid && (
-                  <Home
-                    query={query}
-                    timezone={filters.timezone}
-                    onOpenData={openImport}
-                    onOpenChapters={() =>
-                      navigate({ tab: 'explore', section: 'chapters' })
-                    }
-                    onOpenWeekly={() =>
-                      navigate({ tab: 'favorites', section: 'weekly' })
-                    }
-                    onAllHistory={() => update('range', 'all')}
-                    onSelectPeriod={(from, to) => {
-                      setBeforeSpan(
-                        (was) =>
-                          was ?? {
-                            range: filters.range,
-                            anchor: filters.anchor,
-                            from: filters.from,
-                            to: filters.to,
-                          },
-                      );
-                      // One change, so Home redraws and asks once.
-                      setFilters((old) => ({
-                        ...old,
-                        range: 'custom',
-                        from,
-                        to,
-                      }));
-                    }}
-                    periodBack={
-                      beforeSpan
-                        ? {
-                            label: selectionLabel(
-                              new URLSearchParams(beforeSpan).toString(),
-                            ),
-                            onBack: () => {
-                              setFilters((old) => ({ ...old, ...beforeSpan }));
-                              setBeforeSpan(null);
+                <Suspense
+                  fallback={
+                    <AnalyticsSkeleton
+                      label={`Loading ${current.label.toLowerCase()}…`}
+                      layout={view.layout}
+                    />
+                  }
+                >
+                  {tab === 'home' && customValid && (
+                    <Home
+                      query={query}
+                      timezone={filters.timezone}
+                      onOpenData={openImport}
+                      onOpenChapters={() =>
+                        navigate({ tab: 'explore', section: 'chapters' })
+                      }
+                      onOpenWeekly={() =>
+                        navigate({ tab: 'favorites', section: 'weekly' })
+                      }
+                      onAllHistory={() => update('range', 'all')}
+                      onSelectPeriod={(from, to) => {
+                        setBeforeSpan(
+                          (was) =>
+                            was ?? {
+                              range: filters.range,
+                              anchor: filters.anchor,
+                              from: filters.from,
+                              to: filters.to,
                             },
-                          }
-                        : undefined
-                    }
-                    onPlayStory={(storyMonth) =>
-                      navigate({
-                        tab: 'explore',
-                        section: 'stories',
-                        month: storyMonth,
-                      })
-                    }
-                  />
-                )}
-                {tab === 'moments' && customValid && (
-                  <Moments
-                    section={section}
-                    query={query}
-                    timezone={filters.timezone}
-                    onSection={(id) =>
-                      navigate({ tab: 'moments', section: id })
-                    }
-                  />
-                )}
-                {tab === 'favorites' && reportReady && (
-                  <Favorites
-                    coverage={countdownHero ? coverageBanner : null}
-                    key={query}
-                    report={reportReady}
-                    query={query}
-                    section={section}
-                    rankingKind={rankingKind}
-                    onSection={(id) =>
-                      navigate({ tab: 'favorites', section: id })
-                    }
-                    onKindChange={(kind) =>
-                      // Replace only: re-rendering would reset the ranking search.
-                      history.replaceState(
-                        null,
-                        '',
-                        locationSearch({ ...location, rankingKind: kind }),
-                      )
-                    }
-                  />
-                )}
-                {/* Tools that need the report wait inside Explore; the rest stay usable. */}
-                {tab === 'explore' && customValid && (
-                  <Explore
-                    report={reportReady}
-                    query={query}
-                    section={section}
-                    month={month}
-                    onSection={(id) =>
-                      navigate({ tab: 'explore', section: id })
-                    }
-                  />
-                )}
-                {tab === 'data' && (
-                  <YourData
-                    section={section}
-                    query={query}
-                    timezone={filters.timezone}
-                    report={reportReady}
-                    onSection={(id) => navigate({ tab: 'data', section: id })}
-                  />
-                )}
-              </Suspense>
+                        );
+                        // One change, so Home redraws and asks once.
+                        setFilters((old) => ({
+                          ...old,
+                          range: 'custom',
+                          from,
+                          to,
+                        }));
+                      }}
+                      periodBack={
+                        beforeSpan
+                          ? {
+                              label: selectionLabel(
+                                new URLSearchParams(beforeSpan).toString(),
+                              ),
+                              onBack: () => {
+                                setFilters((old) => ({
+                                  ...old,
+                                  ...beforeSpan,
+                                }));
+                                setBeforeSpan(null);
+                              },
+                            }
+                          : undefined
+                      }
+                      onPlayStory={(storyMonth) =>
+                        navigate({
+                          tab: 'explore',
+                          section: 'stories',
+                          month: storyMonth,
+                        })
+                      }
+                    />
+                  )}
+                  {tab === 'moments' && customValid && (
+                    <Moments
+                      section={section}
+                      query={query}
+                      timezone={filters.timezone}
+                      onSection={(id) =>
+                        navigate({ tab: 'moments', section: id })
+                      }
+                    />
+                  )}
+                  {tab === 'favorites' && reportReady && (
+                    <Favorites
+                      coverage={countdownHero ? coverageBanner : null}
+                      key={query}
+                      report={reportReady}
+                      query={query}
+                      section={section}
+                      rankingKind={rankingKind}
+                      onSection={(id) =>
+                        navigate({ tab: 'favorites', section: id })
+                      }
+                      onKindChange={(kind) =>
+                        // Replace only: re-rendering would reset the ranking search.
+                        history.replaceState(
+                          null,
+                          '',
+                          locationSearch({ ...location, rankingKind: kind }),
+                        )
+                      }
+                    />
+                  )}
+                  {/* Tools that need the report wait inside Explore; the rest stay usable. */}
+                  {tab === 'explore' && customValid && (
+                    <Explore
+                      report={reportReady}
+                      query={query}
+                      section={section}
+                      month={month}
+                      onSection={(id) =>
+                        navigate({ tab: 'explore', section: id })
+                      }
+                    />
+                  )}
+                  {tab === 'data' && (
+                    <YourData
+                      section={section}
+                      query={query}
+                      timezone={filters.timezone}
+                      report={reportReady}
+                      onSection={(id) => navigate({ tab: 'data', section: id })}
+                    />
+                  )}
+                </Suspense>
+              </ErrorBoundary>
             </SectionTabsSlot.Provider>
           )}
           {preferences?.failed && (

@@ -21,6 +21,59 @@ export function add(
   v.measured_ms += ms;
   map.set(key, v);
 }
+function compareByEvents(
+  a: { key: string; events: number },
+  b: { key: string; events: number },
+) {
+  return b.events - a.events || a.key.localeCompare(b.key);
+}
+export function topKByEvents<T extends { key: string; events: number }>(
+  items: Iterable<T>,
+  limit: number,
+): T[] {
+  const k = Math.floor(limit);
+  if (!(k > 0)) return [];
+  const top: T[] = [];
+  for (const item of items) {
+    if (top.length < k) {
+      top.push(item);
+      if (top.length === k) top.sort(compareByEvents);
+      continue;
+    }
+    const last = top[k - 1];
+    if (item.events < last.events) continue;
+    if (item.events === last.events && item.key.localeCompare(last.key) >= 0) {
+      continue;
+    }
+    let pos = k - 1;
+    while (pos > 0) {
+      const prev = top[pos - 1];
+      if (
+        item.events < prev.events ||
+        (item.events === prev.events && item.key.localeCompare(prev.key) >= 0)
+      ) {
+        break;
+      }
+      top[pos] = prev;
+      pos--;
+    }
+    top[pos] = item;
+  }
+  if (top.length < k) top.sort(compareByEvents);
+  return top;
+}
+export function topValues(
+  map: Values,
+  events: number,
+  ms: number,
+  limit: number,
+): StoryValue[] {
+  return topKByEvents(map.values(), limit).map((v) => ({
+    ...v,
+    share: events ? v.events / events : 0,
+    time_share: ms ? v.measured_ms / ms : 0,
+  }));
+}
 export function values(map: Values, events: number, ms: number): StoryValue[] {
   return [...map.values()]
     .map((v) => ({
@@ -28,7 +81,7 @@ export function values(map: Values, events: number, ms: number): StoryValue[] {
       share: events ? v.events / events : 0,
       time_share: ms ? v.measured_ms / ms : 0,
     }))
-    .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key));
+    .sort(compareByEvents);
 }
 export const nextMonth = (month: string, delta = 1) => {
   const d = new Date(month + '-01T00:00:00Z');

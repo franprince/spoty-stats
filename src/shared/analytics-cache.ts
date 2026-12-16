@@ -60,6 +60,11 @@ const policies = {
   },
   spoken: { paths: ['/api/spoken'], catalog: false },
   'spoken-episodes': { paths: ['/api/spoken/episodes'], catalog: false },
+  soundtrack: {
+    paths: ['/api/soundtrack'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
 } as const satisfies Record<string, Policy>;
 type Name = keyof typeof policies;
 export type CalculationKind = (typeof policies)[Name]['paths'][number];

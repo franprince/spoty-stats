@@ -359,6 +359,7 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
   let failJobs = true;
   let resolvePreview: (() => void) | null = null;
   let resolveExport: (() => void) | null = null;
+  let resolveCancel: (() => void) | null = null;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/soundtrack?')) {
       return failBounds
@@ -385,10 +386,15 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
         resolveExport = resolve;
       });
     }
+    if (init?.method === 'DELETE') {
+      await new Promise<void>((resolve) => {
+        resolveCancel = resolve;
+      });
+    }
     return json({
       id: 'job-1',
       preview_id: 'preview',
-      status: 'rendering',
+      status: init?.method === 'DELETE' ? 'cancelled' : 'rendering',
       progress: 0.1,
       error: null,
       expires_at: '2099-01-01',
@@ -442,6 +448,21 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
   resolveExport!();
   await exportClick;
   expect(await screen.findByText('Rendering video: 10%')).toBeInTheDocument();
+
+  // Same while a cancel is pending.
+  const cancelClick = user.click(
+    screen.getByRole('button', { name: 'Cancel video export' }),
+  );
+  await waitFor(() => expect(resolveCancel).not.toBeNull());
+  expect(
+    screen.getByRole('button', { name: 'Cancel video export' }),
+  ).toBeDisabled();
+  expect(screen.queryByText(/Cancelling/)).not.toBeInTheDocument();
+  resolveCancel!();
+  await cancelClick;
+  expect(
+    await screen.findByText('Video export cancelled.'),
+  ).toBeInTheDocument();
 });
 
 it('keeps the studio without a banner when a background refresh of the listening period fails', async () => {

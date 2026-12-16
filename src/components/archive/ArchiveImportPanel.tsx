@@ -1,34 +1,16 @@
-import {
-  Component,
-  lazy,
-  Suspense,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { readSummary, writeSummary, type StoredSummary } from './import-tape';
 import type { SummaryUpdate } from './ImportSummary';
 
 // The certified summary, its plaque and medal load only when one shows.
-const ImportSummary = lazy(() => import('./ImportSummary'));
-
-/** A summary that cannot load (a stale chunk after a deploy) is skipped,
- * never the import panel. */
-class Skippable extends Component<
-  { children: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
+const ImportSummary = lazyWithRetry(() => import('./ImportSummary'), {
+  key: 'archive-import-summary',
+});
 
 export function ArchiveImportPanel({
   query = '',
@@ -79,7 +61,7 @@ export function ArchiveImportPanel({
         </div>
       </ImportControls>
       {summary && !summary.dismissed && (
-        <Skippable>
+        <ErrorBoundary tier="widget" silent resetKey={summary.key}>
           <Suspense fallback={null}>
             <ImportSummary
               key={summary.key}
@@ -92,7 +74,7 @@ export function ArchiveImportPanel({
               }}
             />
           </Suspense>
-        </Skippable>
+        </ErrorBoundary>
       )}
     </section>
   );

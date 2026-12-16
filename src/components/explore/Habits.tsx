@@ -1,11 +1,15 @@
-import { lazy, Suspense, useState, type CSSProperties } from 'react';
+import { Suspense, useState, type CSSProperties } from 'react';
 import type { DashboardReport, Report } from '../../shared/types';
 import { hours, number } from '../../api';
 import { counted } from '../../shared/labels';
 import { Insights } from '../Insights';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './habits.css';
 
-const ListeningTrend = lazy(() => import('../ListeningTrend'));
+const ListeningTrend = lazyWithRetry(() => import('../ListeningTrend'), {
+  key: 'habits-trend',
+});
 
 export function Habits({ report, query }: { report: Report; query: string }) {
   const [trendOpen, setTrendOpen] = useState(false);
@@ -49,9 +53,13 @@ export function Habits({ report, query }: { report: Report; query: string }) {
                 duration is unknown and excluded from measured time.
               </p>
             )}
-            <Suspense fallback={<p role="status">Loading listening trend…</p>}>
-              <ListeningTrend daily={report.daily} />
-            </Suspense>
+            <ErrorBoundary tier="widget" name="Listening trend">
+              <Suspense
+                fallback={<p role="status">Loading listening trend…</p>}
+              >
+                <ListeningTrend daily={report.daily} />
+              </Suspense>
+            </ErrorBoundary>
           </>
         )}
       </details>

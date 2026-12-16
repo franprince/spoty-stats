@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from 'react';
+import { Suspense, useId, useState } from 'react';
 import { Download, Play } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
@@ -6,10 +6,13 @@ import { monthName } from './format';
 import { LeaderDetail } from './LeaderDetail';
 import { monthQuery } from './month-query';
 import type { TimelineNames } from './names-types';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 
 // The share card and its PNG exporter load only when the card is asked for.
-const MonthCard = lazy(() =>
-  import('./MonthCard').then((module) => ({ default: module.MonthCard })),
+const MonthCard = lazyWithRetry(
+  () => import('./MonthCard').then((module) => ({ default: module.MonthCard })),
+  { key: 'home-month-card' },
 );
 
 /**
@@ -75,9 +78,11 @@ export function MonthDetail({
       </div>
       <div id={cardId} className="home-card-slot">
         {card && (
-          <Suspense fallback={<p role="status">Preparing the card…</p>}>
-            <MonthCard month={month} media={media} timezone={timezone} />
-          </Suspense>
+          <ErrorBoundary tier="widget" name="The share card">
+            <Suspense fallback={<p role="status">Preparing the card…</p>}>
+              <MonthCard month={month} media={media} timezone={timezone} />
+            </Suspense>
+          </ErrorBoundary>
         )}
       </div>
       <LeaderDetail

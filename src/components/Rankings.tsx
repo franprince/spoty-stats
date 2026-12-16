@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
 import {
   isMetadataRankingKind,
@@ -12,6 +12,8 @@ import {
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { AnalyticsSkeleton, QueryFeedback } from './QueryFeedback';
+import { ErrorBoundary } from './ui';
+import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
 import { pageSize, useRankingQuery } from './favorites/ranking-query';
 import {
@@ -20,16 +22,20 @@ import {
 } from './favorites/RankingControls';
 import { listens } from './favorites/countdown-copy';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
-const CountdownModal = lazy(() =>
-  import('./favorites/TopLists').then((module) => ({
-    default: module.CountdownModal,
-  })),
+const CountdownModal = lazyWithRetry(
+  () =>
+    import('./favorites/TopLists').then((module) => ({
+      default: module.CountdownModal,
+    })),
+  { key: 'rankings-countdown' },
 );
 // Genres and decades are their own view, loaded only when one is opened.
-const MetadataRankings = lazy(() =>
-  import('./favorites/MetadataRankings').then((module) => ({
-    default: module.MetadataRankings,
-  })),
+const MetadataRankings = lazyWithRetry(
+  () =>
+    import('./favorites/MetadataRankings').then((module) => ({
+      default: module.MetadataRankings,
+    })),
+  { key: 'rankings-metadata' },
 );
 import './favorites/rankings.css';
 
@@ -119,14 +125,21 @@ export function Rankings({
     return (
       <section className="panel rankings-panel">
         {heading}
-        <Suspense fallback={<AnalyticsSkeleton label="Loading rankings…" />}>
-          <MetadataRankings
-            key={kind}
-            kind={kind}
-            query={query}
-            filters={report.filters}
-          />
-        </Suspense>
+        <ErrorBoundary
+          tier="section"
+          name={`Your most recorded ${kind}`}
+          subject="these rankings"
+          resetKey={`${kind}:${query}`}
+        >
+          <Suspense fallback={<AnalyticsSkeleton label="Loading rankings…" />}>
+            <MetadataRankings
+              key={kind}
+              kind={kind}
+              query={query}
+              filters={report.filters}
+            />
+          </Suspense>
+        </ErrorBoundary>
       </section>
     );
   return (
@@ -370,13 +383,19 @@ function EntityRankings({
         onClose={() => setSelected(null)}
       />
       {countdownOpen && (
-        <Suspense fallback={<p role="status">Opening countdown…</p>}>
-          <CountdownModal
-            report={report}
-            kind={kind}
-            onClose={() => setCountdownOpen(false)}
-          />
-        </Suspense>
+        <ErrorBoundary
+          tier="widget"
+          name="Countdown"
+          onDismiss={() => setCountdownOpen(false)}
+        >
+          <Suspense fallback={<p role="status">Opening countdown…</p>}>
+            <CountdownModal
+              report={report}
+              kind={kind}
+              onClose={() => setCountdownOpen(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </section>
   );

@@ -4,12 +4,13 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './components/ui/styles';
 import { StrictMode } from 'react';
-import { createRoot, hydrateRoot } from 'react-dom/client';
-import { createQueryClient, type HomeBootstrap } from './home-bootstrap';
-import { QueryClientProvider } from '@tanstack/react-query';
-import App from './App';
+import { createRoot } from 'react-dom/client';
+import { mountMainApp } from './bootstrap';
+import { installChunkRecovery } from './lib/lazy-recovery';
 import './shell.css';
 import './components/motion/motion.css';
+
+installChunkRecovery();
 
 const root = document.getElementById('root')!;
 // The kit gallery, in development only: the production build replaces DEV
@@ -26,29 +27,5 @@ if (
     ),
   );
 } else {
-  const data = document.getElementById('home-bootstrap');
-  if (data) {
-    const initial: HomeBootstrap = JSON.parse(data.textContent!);
-    data.remove();
-    const client = createQueryClient(initial);
-    const { timezone } = initial;
-    void import('./components/home/Home').then(({ Home }) => {
-      hydrateRoot(
-        root,
-        <StrictMode>
-          <QueryClientProvider client={client}>
-            <App initialHome={Home} initialTimezone={timezone} />
-          </QueryClientProvider>
-        </StrictMode>,
-      );
-    });
-  } else {
-    createRoot(root).render(
-      <StrictMode>
-        <QueryClientProvider client={createQueryClient()}>
-          <App />
-        </QueryClientProvider>
-      </StrictMode>,
-    );
-  }
+  void mountMainApp(root);
 }

@@ -1,13 +1,4 @@
-import {
-  Component,
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -16,7 +7,8 @@ import {
 } from '../../shared/milestones';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptyArchiveState } from '../ui';
+import { EmptyArchiveState, ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMoment } from '../motion/useMoment';
 import {
@@ -60,24 +52,9 @@ const load = (params: string) => async () => {
 const fill = (from: number, threshold: number, remaining: number) =>
   (threshold - from - remaining) / (threshold - from);
 // The celebration and its turntable, medal and plaque load only when one opens.
-const Unlock = lazy(() => import('./Unlock'));
-
-/**
- * A celebration that cannot load (a stale chunk after a deploy) is skipped,
- * never the page: it opens on its own, so its failure is the page's to hide.
- */
-class Skippable extends Component<
-  { children: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
+const Unlock = lazyWithRetry(() => import('./Unlock'), {
+  key: 'milestones-unlock',
+});
 
 const pool = `your ${RULES.anniversaryArtists} most-recorded artists with ${RULES.anniversaryMinimumListens} or more counted listens`;
 
@@ -344,7 +321,11 @@ export function Milestones({
         onClose={() => setDetail(null)}
       />
       {celebration && data && (
-        <Skippable>
+        <ErrorBoundary
+          tier="widget"
+          silent
+          resetKey={celebration.list.map((item) => item.id).join()}
+        >
           <Suspense fallback={null}>
             <Unlock
               key={celebration.list.map((item) => item.id).join()}
@@ -359,7 +340,7 @@ export function Milestones({
               onClose={finish}
             />
           </Suspense>
-        </Skippable>
+        </ErrorBoundary>
       )}
     </section>
   );

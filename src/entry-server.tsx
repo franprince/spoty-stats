@@ -7,15 +7,18 @@ import { PublicHome } from './components/public/PublicHome';
 import { createPublicClient } from './components/public/public-client';
 import type { PublicHomeBootstrap } from './shared/public-page';
 import { createQueryClient, type HomeBootstrap } from './home-bootstrap';
+import { ErrorBoundary } from './components/ui';
 
 export function renderHome(initial: HomeBootstrap) {
   const client = createQueryClient(initial);
   try {
     return renderToString(
       <StrictMode>
-        <QueryClientProvider client={client}>
-          <App initialHome={Home} initialTimezone={initial.timezone} />
-        </QueryClientProvider>
+        <ErrorBoundary tier="app">
+          <QueryClientProvider client={client}>
+            <App initialHome={Home} initialTimezone={initial.timezone} />
+          </QueryClientProvider>
+        </ErrorBoundary>
       </StrictMode>,
     );
   } finally {
@@ -28,9 +31,11 @@ export function renderPublicHome(initial: PublicHomeBootstrap) {
   try {
     return renderToString(
       <StrictMode>
-        <QueryClientProvider client={client}>
-          <PublicHome initial={initial} />
-        </QueryClientProvider>
+        <ErrorBoundary tier="app">
+          <QueryClientProvider client={client}>
+            <PublicHome initial={initial} />
+          </QueryClientProvider>
+        </ErrorBoundary>
       </StrictMode>,
     );
   } finally {

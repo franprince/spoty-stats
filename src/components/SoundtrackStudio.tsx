@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type {
@@ -14,10 +14,13 @@ import {
   soundtrackThemes,
 } from '../shared/soundtrack';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
-import { InlineError } from './ui';
+import { ErrorBoundary, InlineError } from './ui';
+import { lazyWithRetry } from '../lib/lazy-recovery';
 import './favorites/soundtrack.css';
 
-const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
+const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
+  key: 'soundtrack-player',
+});
 export function SoundtrackStudio({
   timezone,
   revision,
@@ -377,9 +380,15 @@ export function SoundtrackStudio({
             {preview ? (
               <>
                 <div className="soundtrack-player">
-                  <Suspense fallback={<p>Loading video preview…</p>}>
-                    <SoundtrackPlayer key={preview.id} data={preview.data} />
-                  </Suspense>
+                  <ErrorBoundary
+                    tier="widget"
+                    name="Video preview"
+                    resetKey={preview.id}
+                  >
+                    <Suspense fallback={<p>Loading video preview…</p>}>
+                      <SoundtrackPlayer key={preview.id} data={preview.data} />
+                    </Suspense>
+                  </ErrorBoundary>
                 </div>
                 <p className="muted">
                   1080 × 1920 · 30 fps · silent MP4. Add music in Instagram when

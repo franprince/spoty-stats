@@ -8,5 +8,11 @@ export { PageHeading } from './PageHeading';
 export { Card, Panel, PanelHeading } from './Panel';
 export { EmptyArchiveState } from './EmptyArchiveState';
 export { Empty, InlineError, Notice } from './State';
+export {
+  AppErrorFallback,
+  ErrorBoundary,
+  type ErrorBoundaryProps,
+  type ErrorBoundaryTier,
+} from './ErrorBoundary';
 export { Table } from './Table';
 export { Tabs, type TabItem } from './Tabs';

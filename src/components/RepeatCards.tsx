@@ -5,18 +5,13 @@ import { posterLines } from './weekly-favorites';
 import { Download, LoaderCircle } from 'lucide-react';
 import { number } from '../api';
 import { Artwork } from './Artwork';
-const palettes = {
-  Lavender: '#d4bdff',
-  Lime: '#d8f577',
-  Peach: '#ffbd97',
-  'Sky blue': '#a9dce9',
-};
-type Palette = keyof typeof palettes;
+import { CARD_PALETTES, type CardPalette } from './card-export';
+
 export type Collection = {
   label: string;
   singular: string;
   items: Ranking[];
-  palette: Palette;
+  palette: CardPalette;
 };
 
 function ExportCard({
@@ -30,7 +25,7 @@ function ExportCard({
 }: {
   label: string;
   period: string;
-  palette: Palette;
+  palette: CardPalette;
   dimensions: { width: number; height: number };
   description: string;
   mobileContent?: ReactNode;
@@ -38,7 +33,7 @@ function ExportCard({
 }) {
   const id = useId();
   const [color, setColor] = useState(palette);
-  const { svg, saving, message, save } = useCardDownload(
+  const { svg, saving, message, error, save } = useCardDownload(
     `music-stats-${label.toLowerCase().replaceAll(' ', '-')}.png`,
     'Saved. Ready to share.',
     {
@@ -66,7 +61,7 @@ function ExportCard({
           height={dimensions.height}
           fill="#1e1d26"
         />
-        {children(palettes[color], id)}
+        {children(CARD_PALETTES[color], id)}
       </svg>
       {mobileContent}
       <div className="repeat-actions">
@@ -75,9 +70,9 @@ function ExportCard({
           <select
             aria-label={`${label} palette`}
             value={color}
-            onChange={(event) => setColor(event.target.value as Palette)}
+            onChange={(event) => setColor(event.target.value as CardPalette)}
           >
-            {Object.keys(palettes).map((name) => (
+            {Object.keys(CARD_PALETTES).map((name) => (
               <option key={name}>{name}</option>
             ))}
           </select>
@@ -92,7 +87,7 @@ function ExportCard({
         </button>
       </div>
       <p className="weekly-export-status" role="status">
-        {message}
+        {message || error}
       </p>
     </article>
   );
@@ -385,7 +380,7 @@ export function TrioCard({
           />
           {collections.map((collection, index) => {
             const x = 44 + index * 340;
-            const color = palettes[collection.palette];
+            const color = CARD_PALETTES[collection.palette];
             const winner = collection.items[0];
             return (
               <g key={collection.label}>

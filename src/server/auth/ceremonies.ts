@@ -3,28 +3,59 @@ import type { createSessions } from './sessions';
 import { AuthError, hash, random } from './request';
 
 const lifetime = 5 * 60000;
+const maxRegisterCeremonies = 64;
+const maxAuthenticateCeremonies = 128;
+const maxAuthenticatePerClient = 16;
 
 export function createCeremonies(sessions: ReturnType<typeof createSessions>) {
   const { cookie, cookieValue, sessionKey } = sessions;
-  const ceremonies = new Map<string, Ceremony>();
+  const pools: Record<Ceremony['kind'], Map<string, Ceremony>> = {
+    register: new Map(),
+    authenticate: new Map(),
+  };
   function begin(req: Request, ceremony: Omit<Ceremony, 'expires'>) {
-    for (const [key, value] of ceremonies)
-      if (value.expires <= Date.now()) ceremonies.delete(key);
+    const now = Date.now();
+    const pool = pools[ceremony.kind];
+    for (const [key, value] of pool) if (value.expires <= now) pool.delete(key);
     const name = 'spoty_passkey_' + ceremony.kind;
-    ceremonies.delete(hash(cookieValue(req, name)));
-    if (ceremonies.size >= 128)
-      throw new AuthError('Please retry in a few minutes.', 429);
+    pool.delete(hash(cookieValue(req, name)));
+    if (ceremony.kind === 'authenticate') {
+      const client = ceremony.client ?? 'default';
+      let clientCount = 0;
+      let oldestClientKey: string | undefined;
+      for (const [key, value] of pool) {
+        if ((value.client ?? 'default') === client) {
+          if (oldestClientKey === undefined) oldestClientKey = key;
+          clientCount++;
+        }
+      }
+      if (clientCount >= maxAuthenticatePerClient && oldestClientKey) {
+        pool.delete(oldestClientKey);
+      }
+      while (pool.size >= maxAuthenticateCeremonies) {
+        const oldest = pool.keys().next().value;
+        if (oldest === undefined) break;
+        pool.delete(oldest);
+      }
+    } else {
+      while (pool.size >= maxRegisterCeremonies) {
+        const oldest = pool.keys().next().value;
+        if (oldest === undefined) break;
+        pool.delete(oldest);
+      }
+    }
     const token = random();
-    ceremonies.set(hash(token), {
+    pool.set(hash(token), {
       ...ceremony,
-      expires: Date.now() + lifetime,
+      expires: now + lifetime,
     });
     return cookie(name, token, lifetime / 1000, true);
   }
   function take(req: Request, kind: Ceremony['kind'], origin: string) {
+    const pool = pools[kind];
     const key = hash(cookieValue(req, 'spoty_passkey_' + kind));
-    const value = ceremonies.get(key);
-    ceremonies.delete(key); // Consume before parsing or any asynchronous verification.
+    const value = pool.get(key);
+    pool.delete(key); // Consume before parsing or any asynchronous verification.
     if (
       !value ||
       value.kind !== kind ||
@@ -37,5 +68,13 @@ export function createCeremonies(sessions: ReturnType<typeof createSessions>) {
       );
     return value;
   }
-  return { ceremonies, begin, take };
+  function clearForLogout(req: Request) {
+    const key = sessionKey(req);
+    for (const [ceremonyKey, value] of pools.register)
+      if (value.session === key) pools.register.delete(ceremonyKey);
+    pools.authenticate.delete(
+      hash(cookieValue(req, 'spoty_passkey_authenticate')),
+    );
+  }
+  return { begin, take, clearForLogout };
 }

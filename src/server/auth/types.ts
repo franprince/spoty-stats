@@ -3,6 +3,8 @@ import type { SavedPasskey } from '../../shared/auth';
 export interface Options {
   password?: string;
   publicUrl: string;
+  clientKey?: (req: Request) => string | undefined;
+  trustedProxies?: string[];
 }
 export interface Credential extends SavedPasskey {
   user_id: string;
@@ -23,4 +25,5 @@ export interface Ceremony {
   expires: number;
   session?: string;
   name?: string;
+  client?: string;
 }

@@ -337,6 +337,8 @@ DB_PATH=/persistent/spotystats/listening.db
 
 Place the server behind HTTPS and mount its data directory on persistent storage. `PUBLIC_URL` must match the browser origin. Sessions use HttpOnly, SameSite cookies and Secure cookies for HTTPS. No CORS wildcard or Spotify-token authentication fallback exists. All archive API routes require the local session when a password is configured. Sessions expire after seven days and are cleared by a server restart. There is no destructive reset endpoint.
 
+When running behind a reverse proxy (such as Dokploy's Traefik, Nginx, or Caddy), set `TRUSTED_PROXIES` to a comma-separated list of your proxy's IP addresses, CIDRs, or `loopback` (for example `TRUSTED_PROXIES=172.16.0.0/12` in Docker/Dokploy). The server then reads the right-most untrusted hop from `X-Forwarded-For` so per-client login rate limits isolate individual visitors instead of treating the reverse proxy as one client. Leave `TRUSTED_PROXIES` unset when the server is reached directly so clients cannot spoof `X-Forwarded-For`.
+
 ## Sign in with a passkey
 
 1. Sign in with your archive password, then open **Your data → Passkeys**.

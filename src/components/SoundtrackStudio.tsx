@@ -14,6 +14,7 @@ import {
   soundtrackThemes,
 } from '../shared/soundtrack';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
+import { InlineError } from './ui';
 import './favorites/soundtrack.css';
 
 const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
@@ -130,10 +131,18 @@ export function SoundtrackStudio({
           independent of the dashboard filters.
         </p>
       </div>
-      {!bounds.data && (
-        <p role="status">
-          {bounds.error?.message || 'Loading your full listening period…'}
-        </p>
+      {!bounds.data && !bounds.error && (
+        <p role="status">Loading your full listening period…</p>
+      )}
+      {/* Only a failed first load: a failed background refetch keeps the
+          period it already has without a banner. */}
+      {!bounds.data && bounds.error && (
+        <InlineError
+          title="Couldn't load your listening period."
+          message={bounds.error.message}
+          onRetry={() => void bounds.refetch()}
+          retryDisabled={bounds.isFetching}
+        />
       )}
       {bounds.data && !bounds.data.from && (
         <p>Import music history to create your video.</p>
@@ -454,15 +463,28 @@ export function SoundtrackStudio({
             {currentJob?.status === 'cancelled' && (
               <p role="status">Video export cancelled.</p>
             )}
-            {(error || currentJob?.error || status.error) && (
-              <p role="alert">
-                {error || currentJob?.error || status.error?.message}
-              </p>
-            )}
+            {error ? (
+              <InlineError message={error} />
+            ) : currentJob?.error ? (
+              <InlineError message={currentJob.error} />
+            ) : previous.error && !job && !status.error ? (
+              <InlineError
+                title="Couldn't check for recent video exports."
+                message={previous.error.message}
+                onRetry={() => void previous.refetch()}
+                retryDisabled={previous.isFetching}
+              />
+            ) : null}
+            {/* Status polling stops on error, so this retry stays reachable
+                whatever other error is showing. */}
             {status.error && (
-              <button type="button" onClick={() => void status.refetch()}>
-                Refresh video status
-              </button>
+              <InlineError
+                title="Couldn't refresh video status."
+                message={status.error.message}
+                onRetry={() => void status.refetch()}
+                retryLabel="Refresh video status"
+                retryDisabled={status.isFetching}
+              />
             )}
           </div>
         </div>

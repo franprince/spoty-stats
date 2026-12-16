@@ -1,10 +1,15 @@
 import { includeReportInsights } from '../analytics/filters';
-import type { CatalogKind, TrackGroupSet } from '../../shared/types';
+import type {
+  CatalogKind,
+  TrackGroupSet,
+  WeeklyFavorite,
+} from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
 import { parseRankingRequest } from '../analytics/rankings';
+import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { json } from './response';
 import { rankingDecorators } from './ranking-decoration';
 import { isMetadataRankingKind } from '../../shared/rankings';
@@ -18,6 +23,48 @@ type Services = {
   decorateGroup: (group: TrackGroupSet) => TrackGroupSet;
   metadataRankings: ReturnType<typeof createMetadataRankings>;
 };
+
+export function decorateWeeklyFavorites(
+  weekly: WeeklyFavorite[],
+  catalog: ReturnType<typeof createCatalog>,
+  artists: ReturnType<typeof createArtists>,
+): WeeklyFavorite[] {
+  return weekly.map((week) => {
+    if (!week.music) return week;
+    const track = catalog.find('track', week.title, week.artist, week.key);
+    const album = week.album
+      ? catalog.find('album', week.album, week.artist)
+      : null;
+    const artist = artists.has(week.artist_key)
+      ? artists.find(week.artist_key)
+      : catalog.find('artist', week.artist, week.artist);
+    const hidden = track?.overrides?.image === null;
+    const albumImage =
+      album?.overrides?.image === null
+        ? null
+        : album?.image ||
+          (week.album
+            ? catalog.albumArtwork(week.album, week.artist)?.image
+            : null);
+    const image = hidden
+      ? null
+      : track?.image || albumImage || artist?.image || null;
+    return {
+      ...week,
+      image,
+      image_kind: image
+        ? track?.image || albumImage
+          ? 'album'
+          : 'artist'
+        : null,
+      spotify_url: track
+        ? `https://open.spotify.com/track/${track.id}`
+        : /^spotify:track:[a-zA-Z0-9]{22}$/.test(week.key)
+          ? `https://open.spotify.com/track/${week.key.slice(14)}`
+          : null,
+    };
+  });
+}
 
 export function routeReports(
   req: Request,
@@ -38,6 +85,17 @@ export function routeReports(
     const page = analytics.rankings(filters, request);
     return json({ ...page, items: decorate[kind](page.items) });
   }
+  if (path === '/api/weekly-favorites' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const { limit, fullFirst } = parseWeeklyFavoritesRequest(url.searchParams);
+    return json({
+      weekly: decorateWeeklyFavorites(
+        analytics.weeklyFavorites(filters, limit, fullFirst),
+        catalog,
+        artists,
+      ),
+    });
+  }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const report = includeReportInsights(url.searchParams)
@@ -48,41 +106,7 @@ export function routeReports(
       tracks: decorate.tracks(report.tracks),
       artists: decorate.artists(report.artists),
       albums: decorate.albums(report.albums),
-      weekly: report.weekly.map((week) => {
-        if (!week.music) return week;
-        const track = catalog.find('track', week.title, week.artist, week.key);
-        const album = week.album
-          ? catalog.find('album', week.album, week.artist)
-          : null;
-        const artist = artists.has(week.artist_key)
-          ? artists.find(week.artist_key)
-          : catalog.find('artist', week.artist, week.artist);
-        const hidden = track?.overrides?.image === null;
-        const albumImage =
-          album?.overrides?.image === null
-            ? null
-            : album?.image ||
-              (week.album
-                ? catalog.albumArtwork(week.album, week.artist)?.image
-                : null);
-        const image = hidden
-          ? null
-          : track?.image || albumImage || artist?.image || null;
-        return {
-          ...week,
-          image,
-          image_kind: image
-            ? track?.image || albumImage
-              ? 'album'
-              : 'artist'
-            : null,
-          spotify_url: track
-            ? `https://open.spotify.com/track/${track.id}`
-            : /^spotify:track:[a-zA-Z0-9]{22}$/.test(week.key)
-              ? `https://open.spotify.com/track/${week.key.slice(14)}`
-              : null,
-        };
-      }),
+      weekly: decorateWeeklyFavorites(report.weekly, catalog, artists),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {

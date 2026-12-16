@@ -175,6 +175,9 @@ export interface WeeklyFavorite {
   image_kind?: 'album' | 'artist' | null;
   spotify_url?: string | null;
 }
+export interface WeeklyFavoritesResponse {
+  weekly: WeeklyFavorite[];
+}
 export interface Report extends DashboardReport {
   insights: import('./insights').ListeningInsights;
 }

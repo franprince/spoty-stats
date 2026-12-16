@@ -10,8 +10,6 @@ export default defineConfig([
     'dist',
     'dist-video',
     'dist-ssr',
-    'legacy',
-    'modules',
     'data',
   ]),
   {

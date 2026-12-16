@@ -27,20 +27,29 @@ export function Favorites({
   coverage,
   report,
   query,
+  timezone,
+  revision,
   section,
   rankingKind,
   onSection,
   onKindChange,
 }: {
   coverage?: ReactNode;
-  report: DashboardReport;
+  report?: DashboardReport;
   query: string;
+  timezone?: string;
+  revision?: number;
   section: string;
   rankingKind: RankingKind;
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
 }) {
   const [arrived, setArrived] = useState<string | null>(null);
+  // Keep SoundtrackStudio mounted once visited so unsaved settings survive tab switches.
+  const [videoVisited, setVideoVisited] = useState(section === 'video');
+  if (section === 'video' && !videoVisited) setVideoVisited(true);
+  const activeTimezone = timezone ?? report?.filters.timezone ?? 'UTC';
+  const activeRevision = revision ?? report?.coverage.revision ?? 0;
   return (
     // `explore-layout` reuses the Explore tab styles scoped to that wrapper.
     <div className="explore-layout favorites-layout">
@@ -51,7 +60,7 @@ export function Favorites({
         onSelect={onSection}
       />
       {/* Top lists render immediately; only the lazy sections wait. */}
-      {section === 'top' && (
+      {section === 'top' && report && (
         <TopLists
           coverage={coverage}
           report={report}
@@ -63,7 +72,7 @@ export function Favorites({
         />
       )}
       <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
-        {section === 'top' && (
+        {section === 'top' && report && (
           <Rankings
             key={rankingKind}
             report={report}
@@ -72,17 +81,20 @@ export function Favorites({
             onKindChange={onKindChange}
           />
         )}
-        {section === 'on-repeat' && <OnRepeat report={report} />}
-        {section === 'video' && (
-          <SoundtrackStudio
-            timezone={report.filters.timezone}
-            revision={report.coverage.revision}
-          />
+        {section === 'on-repeat' && report && <OnRepeat report={report} />}
+        {videoVisited && (
+          <div hidden={section !== 'video'}>
+            <SoundtrackStudio
+              timezone={activeTimezone}
+              revision={activeRevision}
+              active={section === 'video'}
+            />
+          </div>
         )}
-        {section === 'weekly' && (
+        {section === 'weekly' && report && (
           <WeeklyFavorites
             weeks={report.weekly}
-            timezone={report.filters.timezone}
+            timezone={activeTimezone}
             focusHeading={arrived === 'weekly'}
           />
         )}

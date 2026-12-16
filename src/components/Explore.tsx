@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import type { DashboardReport, Report } from '../shared/types';
+import type { RecordedSpan } from './filters/period-years';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import type { ComparePeriods } from './explore/discography/Liner';
@@ -50,6 +51,8 @@ const sections = navigation.find((n) => n.id === 'explore')!.sections;
 
 export function Explore({
   report,
+  archive,
+  archiveSettled = false,
   query,
   section,
   month,
@@ -57,8 +60,10 @@ export function Explore({
   onOpenImport,
   onSection,
 }: {
-  // Absent only while Stories opens without the dashboard report.
+  // Absent on independent tools that do not request the dashboard report.
   report?: DashboardReport | Report;
+  archive?: RecordedSpan;
+  archiveSettled?: boolean;
   query: string;
   section: string;
   month: string;
@@ -116,19 +121,28 @@ export function Explore({
           ) : (
             <AnalyticsSkeleton label="Loading habits…" />
           ))}
-        {section === 'compare' && !report && (
-          <AnalyticsSkeleton label="Loading compare eras…" />
-        )}
-        {visited.has('compare') && report && (
-          <CompareEras
-            key={compareSeed?.count ?? 0}
-            seed={compareSeed?.periods}
-            active={section === 'compare'}
-            report={report}
-            query={query}
-            onArtistJourney={openJourney}
-          />
-        )}
+        {section === 'compare' &&
+          archive === undefined &&
+          !report &&
+          !compareSeed &&
+          !archiveSettled && (
+            <AnalyticsSkeleton label="Loading compare eras…" />
+          )}
+        {visited.has('compare') &&
+          (archive !== undefined ||
+            !!report ||
+            !!compareSeed ||
+            archiveSettled) && (
+            <CompareEras
+              key={compareSeed?.count ?? 0}
+              seed={compareSeed?.periods}
+              active={section === 'compare'}
+              report={report}
+              archive={archive}
+              query={query}
+              onArtistJourney={openJourney}
+            />
+          )}
         {visited.has('chapters') && (
           <LifeChapters
             active={section === 'chapters'}

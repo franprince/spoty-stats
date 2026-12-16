@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { DashboardReport } from '../shared/types';
+import type { RecordedSpan } from './filters/period-years';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
@@ -22,6 +23,8 @@ export function YourData({
   query,
   timezone,
   report,
+  archive,
+  archiveSettled = false,
   archiveEmpty,
   onOpenImport,
   onSection,
@@ -30,10 +33,13 @@ export function YourData({
   query: string;
   timezone: string;
   report?: DashboardReport;
+  archive?: RecordedSpan;
+  archiveSettled?: boolean;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
   onSection: (id: string) => void;
 }) {
+  const coverageReady = archive !== undefined || !!report || archiveSettled;
   return (
     // `explore-layout` scopes the shared tab styles, as Favorites does.
     <div className="explore-layout">
@@ -54,8 +60,13 @@ export function YourData({
           />
         )}
         {section === 'coverage' &&
-          (report ? (
-            <CoverageCalendar active report={report} />
+          (coverageReady ? (
+            <CoverageCalendar
+              active
+              report={report}
+              archive={archive}
+              timezone={timezone}
+            />
           ) : (
             <AnalyticsSkeleton label="Loading coverage…" />
           ))}

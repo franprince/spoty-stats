@@ -35,6 +35,7 @@ import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
+  hasAnyFilter,
   locationSearch,
   navigation,
   readLocation,
@@ -165,12 +166,13 @@ function Workspace({
     filters.timezone,
   );
   const query = filterQuery(filters);
+  const view = currentSection?.view ?? current.view;
   const customValid =
+    !view.filters.period ||
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const view = currentSection?.view ?? current.view;
   const needsReport = view.report !== 'none';
-  const showFilters = view.filters;
+  const showFilters = hasAnyFilter(view.filters);
   const reportQuery =
     view.report === 'insights' ? query : query + '&insights=0';
   const report = useQuery({
@@ -351,6 +353,7 @@ function Workspace({
             defaultTimezone={defaultZone ?? defaults.timezone}
             update={update}
             archive={freshness.data}
+            capabilities={view.filters}
           />
         )}
         <ThemeToggle {...appearance} />
@@ -404,7 +407,7 @@ function Workspace({
             }
           />
           {!hideCoverageBanner && coverageBanner}
-          {showFilters && !customValid && (
+          {view.filters.period && !customValid && (
             <Notice role="alert">Choose a valid start and end date.</Notice>
           )}
           {needsReport && (
@@ -516,31 +519,40 @@ function Workspace({
                     }
                   />
                 )}
-                {tab === 'favorites' && reportReady && (
-                  <Favorites
-                    coverage={countdownHero ? coverageBanner : null}
-                    key={query}
-                    report={reportReady}
-                    query={query}
-                    section={section}
-                    rankingKind={rankingKind}
-                    onSection={(id) =>
-                      navigate({ tab: 'favorites', section: id })
-                    }
-                    onKindChange={(kind) =>
-                      // Replace only: re-rendering would reset the ranking search.
-                      history.replaceState(
-                        null,
-                        '',
-                        locationSearch({ ...location, rankingKind: kind }),
-                      )
-                    }
-                  />
-                )}
+                {tab === 'favorites' &&
+                  customValid &&
+                  (!needsReport || !!reportReady) && (
+                    <Favorites
+                      coverage={countdownHero ? coverageBanner : null}
+                      report={reportReady}
+                      query={query}
+                      timezone={filters.timezone}
+                      revision={
+                        freshness.data?.revision ??
+                        reportReady?.coverage.revision ??
+                        0
+                      }
+                      section={section}
+                      rankingKind={rankingKind}
+                      onSection={(id) =>
+                        navigate({ tab: 'favorites', section: id })
+                      }
+                      onKindChange={(kind) =>
+                        // Replace only: re-rendering would reset the ranking search.
+                        history.replaceState(
+                          null,
+                          '',
+                          locationSearch({ ...location, rankingKind: kind }),
+                        )
+                      }
+                    />
+                  )}
                 {/* Tools that need the report wait inside Explore; the rest stay usable. */}
                 {tab === 'explore' && customValid && (
                   <Explore
                     report={reportReady}
+                    archive={freshness.data}
+                    archiveSettled={!freshness.isPending}
                     query={query}
                     section={section}
                     month={month}
@@ -557,6 +569,8 @@ function Workspace({
                     query={query}
                     timezone={filters.timezone}
                     report={reportReady}
+                    archive={freshness.data}
+                    archiveSettled={!freshness.isPending}
                     archiveEmpty={archiveEmpty}
                     onOpenImport={openImport}
                     onSection={(id) => navigate({ tab: 'data', section: id })}

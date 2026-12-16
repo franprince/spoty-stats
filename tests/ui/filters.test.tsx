@@ -94,3 +94,59 @@ it('shows Window ends for rolling periods', async () => {
   await user.click(screen.getByRole('button', { name: /More filters/ }));
   expect(screen.getByLabelText('Window ends')).toBeInTheDocument();
 });
+
+it('counts and renders only enabled filter dimensions', async () => {
+  const user = userEvent.setup();
+  const changed: Filters = {
+    ...base,
+    range: '6m',
+    anchor: 'today',
+    content: 'podcast',
+    minimum_ms: 30000,
+    timezone: 'Asia/Tokyo',
+  };
+  const spokenCaps = {
+    period: true,
+    content: false,
+    count: true,
+    timezone: true,
+  };
+  expect(changedFilterCount(changed, 'UTC', spokenCaps)).toBe(3);
+  const { rerender } = render(
+    <MoreFilters
+      filters={changed}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      capabilities={spokenCaps}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  expect(screen.queryByLabelText('Content')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Window ends')).toBeInTheDocument();
+  expect(screen.getByLabelText('Count')).toBeInTheDocument();
+  expect(screen.getByLabelText('Timezone')).toBeInTheDocument();
+
+  const compareCaps = {
+    period: false,
+    content: true,
+    count: true,
+    timezone: true,
+  };
+  expect(changedFilterCount(changed, 'UTC', compareCaps)).toBe(3);
+  rerender(
+    <MoreFilters
+      filters={changed}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      capabilities={compareCaps}
+      alwaysOpen
+    />,
+  );
+  expect(
+    screen.queryByRole('button', { name: /More filters/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Window ends')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Content')).toBeInTheDocument();
+  expect(screen.getByLabelText('Count')).toBeInTheDocument();
+  expect(screen.getByLabelText('Timezone')).toBeInTheDocument();
+});

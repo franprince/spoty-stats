@@ -1,21 +1,27 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { ContextField } from '../../shared/explore';
 import { sentence } from './format';
+import { ErrorBoundary } from '../ui';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './context/context.css';
 
-const PlayStarts = lazy(() =>
-  import('./context/PlayStarts').then((module) => ({
-    default: module.PlayStarts,
-  })),
+const PlayStarts = lazyWithRetry(
+  () =>
+    import('./context/PlayStarts').then((module) => ({
+      default: module.PlayStarts,
+    })),
+  { key: 'context-play-starts' },
 );
 
-const PlacesDevices = lazy(() =>
-  import('./context/PlacesDevices').then((module) => ({
-    default: module.PlacesDevices,
-  })),
+const PlacesDevices = lazyWithRetry(
+  () =>
+    import('./context/PlacesDevices').then((module) => ({
+      default: module.PlacesDevices,
+    })),
+  { key: 'context-places-devices' },
 );
 
 type Context = { eligible: number; fields: Record<string, ContextField> };
@@ -78,10 +84,14 @@ export function ListeningContext({
           ))}
         </div>
         {view !== 'details' && (
-          <Suspense fallback={<AnalyticsSkeleton label="Loading this view…" />}>
-            {view === 'starts' && <PlayStarts query={query} />}
-            {view === 'places' && <PlacesDevices query={query} />}
-          </Suspense>
+          <ErrorBoundary tier="widget" name="This view" resetKey={view}>
+            <Suspense
+              fallback={<AnalyticsSkeleton label="Loading this view…" />}
+            >
+              {view === 'starts' && <PlayStarts query={query} />}
+              {view === 'places' && <PlacesDevices query={query} />}
+            </Suspense>
+          </ErrorBoundary>
         )}
         {view === 'details' && context.data && (
           <>

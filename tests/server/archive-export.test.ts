@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createArchiveExport } from '../../src/server/archive-export';
 import { openDatabase, writeState } from '../../src/server/database';
+import { createFetch } from '../../src/server/fetch';
 import { createApp } from '../../src/server/http';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { restoreBackup } from '../../src/server/importer/backup';
@@ -239,6 +240,63 @@ describe('streaming full archive export', () => {
     expect(firstResponse.status).toBe(504);
     await waitForExit(pid);
     expect(archiveExport.activeCount()).toBe(0);
+  });
+
+  test('a slow download is not cut off by the worker timeout', async () => {
+    const root = await mkdtemp(
+      join(tmpdir(), 'spotystats-export-slow-client-'),
+    );
+    const dbPath = join(root, 'archive.db');
+    const bigWorker = join(root, 'big-worker.ts');
+    // 8 MiB is far more than a pipe buffers, so the worker blocks on the
+    // reader while the client takes its time.
+    await writeFile(
+      bigWorker,
+      `
+      const chunk = new Uint8Array(64 * 1024).fill(120);
+      for (let i = 0; i < 128; i++) await Bun.write(Bun.stdout, chunk);
+      `,
+    );
+    const db = openDatabase(dbPath);
+    const archiveExport = createArchiveExport(db, {
+      workerPath: bigWorker,
+      timeoutMs: 300,
+    });
+    cleanups.push(async () => {
+      await archiveExport.close();
+      db.close();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const response = await archiveExport.stream();
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    let total = (await reader.read()).value!.length;
+    await Bun.sleep(900);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+    }
+    expect(total).toBe(8 * 1024 * 1024);
+  });
+
+  test('the export route turns off the idle timeout; other routes keep it', async () => {
+    const calls: [string, number][] = [];
+    const server = {
+      requestIP: () => null,
+      timeout: (req: Request, seconds: number) => {
+        calls.push([new URL(req.url).pathname, seconds]);
+      },
+    };
+    const fetch = createFetch({
+      app: { handle: async () => new Response('ok') },
+      staticFiles: { handle: async () => new Response('static') },
+    });
+    await fetch(new Request(`${base}/api/export`), server);
+    await fetch(new Request(`${base}/api/health`), server);
+    await fetch(new Request(`${base}/`), server);
+    expect(calls).toEqual([['/api/export', 0]]);
   });
 
   test('app.close() terminates an in-flight archive export worker', async () => {

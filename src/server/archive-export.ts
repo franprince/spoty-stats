@@ -13,7 +13,10 @@ export class ArchiveExportError extends Error {
 }
 
 export interface ArchiveExportOptions {
-  /** Maximum runtime for one archive export worker before termination. */
+  /**
+   * Longest the server waits on the worker for its next chunk before killing
+   * it. Time spent waiting on a slow client does not count.
+   */
   timeoutMs?: number;
   /** Maximum number of concurrent full-export worker processes. */
   maxConcurrent?: number;
@@ -92,11 +95,22 @@ export function createArchiveExport(
       terminate();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      terminate();
-    }, timeoutMs);
-    timer.unref?.();
+    // Armed only while waiting on the worker, so a slow download never
+    // trips it; a worker that stalls (or never starts writing) still does.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const readWorker = async () => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        terminate();
+      }, timeoutMs);
+      timer.unref?.();
+      try {
+        return await reader.read();
+      } finally {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
 
     const cleanup = () => {
       clearTimeout(timer);
@@ -117,7 +131,7 @@ export function createArchiveExport(
 
     let first: Awaited<ReturnType<typeof reader.read>>;
     try {
-      first = await reader.read();
+      first = await readWorker();
     } catch (error) {
       terminate();
       await entry.exited;
@@ -155,7 +169,7 @@ export function createArchiveExport(
           return;
         }
         try {
-          const { done, value } = await reader.read();
+          const { done, value } = await readWorker();
           if (!done) {
             controller.enqueue(value);
             return;

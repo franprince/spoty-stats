@@ -7,7 +7,7 @@ import {
   type RankingKind,
   type RankingPage,
 } from '../../shared/rankings';
-import { normalize } from '../importer';
+import { createAlbumKeyMemoizer, normalize } from '../importer';
 import type { artistResolver } from '../artists';
 import type { calendar } from './calendar';
 
@@ -72,6 +72,7 @@ export function rankSelection({
   const tracks = new Map<string, Ranking>();
   const artists = new Map<string, Ranking>();
   const albums = new Map<string, Ranking>();
+  const albumKey = createAlbumKeyMemoizer();
   // An artist's first recorded day ignores the date range and minimum duration.
   const firstArtist = new Map<string, string>();
   for (const row of contentRows) {
@@ -126,13 +127,7 @@ export function rankSelection({
       (artistRank.music_artist ?? true) && row.content_type === 'music';
     // Records without an album name are never ranked as an album.
     if (row.album)
-      rank(
-        albums,
-        `${normalize(row.artist)}:${normalize(row.album)}`,
-        row.album,
-        row,
-        day,
-      );
+      rank(albums, albumKey(row.artist, row.album), row.album, row, day);
   }
   const sorted = (map: Map<string, Ranking>) =>
     [...map.values()].sort(byEvents);

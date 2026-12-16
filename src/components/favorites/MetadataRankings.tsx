@@ -1,11 +1,7 @@
-import { Fragment, Suspense, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { Fragment, Suspense, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Filters, Ranking } from '../../shared/types';
-import {
-  rankingSearchLimit,
-  type MetadataRankingKind,
-} from '../../shared/rankings';
+import type { MetadataRankingKind } from '../../shared/rankings';
 import {
   metadataLeaderLimit,
   metadataRankingRules,
@@ -14,12 +10,14 @@ import {
   type MetadataLeader,
   type MetadataRankingPage,
 } from '../../shared/metadata-rankings';
-import { api, hours, number } from '../../api';
+import { hours, number } from '../../api';
 import { locationSearch } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import { ErrorBoundary } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { TimeListened } from './TimeListened';
+import { useRankingQuery } from './ranking-query';
+import { RankingPagination, RankingSearchField } from './RankingControls';
 import './rankings.css';
 import './metadata-rankings.css';
 
@@ -30,9 +28,6 @@ const EntityDetails = lazyWithRetry(
     })),
   { key: 'metadata-entity-details' },
 );
-
-const pageSize = 50;
-const searchDelayMs = 250;
 
 /** How each catalog-based ranking is worded. */
 const wording = {
@@ -101,53 +96,15 @@ export function MetadataRankings({
   filters: Filters;
 }) {
   const words = wording[kind];
-  const [search, setSearch] = useState('');
-  // The search the server was last asked for; typing settles before it changes.
-  const [term, setTerm] = useState('');
-  const [offset, setOffset] = useState(0);
+  const { search, term, offset, onSearchChange, rankings, tableRef, go } =
+    useRankingQuery<MetadataRankingPage>(kind, query);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [selected, setSelected] = useState<{
     kind: 'artist' | 'album';
     item: Ranking;
   } | null>(null);
-  const table = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const next = search.trim();
-    if (next === term) return;
-    const timer = setTimeout(() => {
-      setTerm(next);
-      setOffset(0);
-    }, searchDelayMs);
-    return () => clearTimeout(timer);
-  }, [search, term]);
-  const rankings = useQuery({
-    queryKey: ['rankings', query, kind, offset, term],
-    queryFn: ({ signal }) =>
-      api<MetadataRankingPage>(
-        `/api/rankings?${query}&` +
-          new URLSearchParams({
-            kind,
-            offset: String(offset),
-            limit: String(pageSize),
-            search: term,
-          }),
-        { signal },
-      ),
-    // Keep the previous page of the same ranking visible while the next loads.
-    placeholderData: (previous) =>
-      previous?.kind === kind ? previous : undefined,
-  });
   const shown = rankings.data;
   const stale = rankings.isPlaceholderData;
-  // The list can shrink under a later page; step back to its last page.
-  if (
-    shown &&
-    !stale &&
-    shown.offset === offset &&
-    offset > 0 &&
-    offset >= shown.total
-  )
-    setOffset(Math.floor(Math.max(0, shown.total - 1) / pageSize) * pageSize);
   // These lists are music only: entity details must read the same selection.
   const musicOnly = filters.content === 'music' || filters.content === 'all';
   const detailQuery = (() => {
@@ -170,10 +127,6 @@ export function MetadataRankings({
         first_observed: '',
       },
     });
-  const go = (next: number) => {
-    setOffset(next);
-    table.current?.scrollIntoView?.({ block: 'start' });
-  };
   const coverage = shown?.coverage;
   const columns = 6;
   return (
@@ -274,32 +227,19 @@ export function MetadataRankings({
       ) : (
         shown && (
           <>
-            <label className="search">
-              {words.searchLabel}
-              <span className="search-field">
-                <Search size={17} aria-hidden="true" />
-                <input
-                  value={search}
-                  maxLength={rankingSearchLimit}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    // Clearing the search restores the full list without a pause.
-                    if (!e.target.value.trim()) {
-                      setTerm('');
-                      setOffset(0);
-                    }
-                  }}
-                  placeholder={words.placeholder}
-                />
-              </span>
-            </label>
+            <RankingSearchField
+              label={words.searchLabel}
+              placeholder={words.placeholder}
+              value={search}
+              onChange={onSearchChange}
+            />
             <p className="ranking-count" aria-live="polite">
               {`${number(shown.total)} ${shown.total === 1 ? words.one : words.many}` +
                 (term && !stale ? ` for “${term}”` : '')}
             </p>
             <div
               className="table-scroll ranking-table"
-              ref={table}
+              ref={tableRef}
               aria-busy={stale}
             >
               <table className="metadata-table">
@@ -411,25 +351,11 @@ export function MetadataRankings({
                   : `No ${words.many} for this selection.`}
               </p>
             )}
-            {shown.total > pageSize && (
-              <nav className="pagination" aria-label="Ranking pages">
-                <button
-                  disabled={offset === 0}
-                  onClick={() => go(Math.max(0, offset - pageSize))}
-                >
-                  Previous
-                </button>
-                <span>
-                  {`${number(offset + 1)}–${number(Math.min(offset + pageSize, shown.total))} of ${number(shown.total)}`}
-                </span>
-                <button
-                  disabled={offset + pageSize >= shown.total}
-                  onClick={() => go(offset + pageSize)}
-                >
-                  Next
-                </button>
-              </nav>
-            )}
+            <RankingPagination
+              offset={offset}
+              total={shown.total}
+              onPageChange={go}
+            />
             <p className="muted">
               Open a {words.one} for its leading {words.members.toLowerCase()}.{' '}
               {words.column} data comes from your saved catalog; listens it does

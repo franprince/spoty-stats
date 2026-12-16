@@ -1,0 +1,311 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../src/App';
+import { EmptyArchiveState } from '../../src/components/ui';
+import { ReadOnlyContext } from '../../src/read-only';
+import { emptyTimeline } from './fixtures/home-timeline';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+const emptyCoverage = {
+  first: null,
+  last: null,
+  observations: 0,
+  effective: 0,
+  sources: [],
+  reconciled: 0,
+  review: 0,
+  rejected: 0,
+  revision: 0,
+};
+
+const populatedCoverage = {
+  ...emptyCoverage,
+  first: '2024-01-01T00:00:00Z',
+  last: '2024-06-01T00:00:00Z',
+  observations: 120,
+  effective: 120,
+  revision: 1,
+};
+
+const emptySummary = {
+  events: 0,
+  measured_ms: 0,
+  measured_events: 0,
+  estimated_ms: 0,
+  estimated_events: 0,
+  unique_tracks: 0,
+  unique_artists: 0,
+  active_days: 0,
+  longest_observed_streak: 0,
+  first_observed_artists: 0,
+};
+
+function mockApi(options: { populated?: boolean } = {}) {
+  const populated = !!options.populated;
+  const coverage = populated ? populatedCoverage : emptyCoverage;
+  const mock = vi.fn(async (input: string) => {
+    let body: unknown;
+    if (input === '/api/session') {
+      body = { authenticated: true, password_required: false };
+    } else if (input.startsWith('/api/analytics/revision')) {
+      body = {
+        revision: populated ? 1 : 0,
+        catalog_revision: 0,
+        version: 'analytics-load-v7',
+        instance: 'test',
+        day: '2026-12-15',
+        first_day: populated ? '2024-01-01' : null,
+        last_day: populated ? '2024-06-01' : null,
+      };
+    } else if (input.startsWith('/api/home-timeline')) {
+      body = emptyTimeline;
+    } else if (input.startsWith('/api/report')) {
+      body = {
+        coverage,
+        summary: emptySummary,
+        period: { from: null, to: null },
+        tracks: [],
+        artists: [],
+        albums: [],
+        daily: [],
+        hours: [],
+        weekly: [],
+      };
+    } else if (input.startsWith('/api/on-this-day')) {
+      body = {
+        day: '2026-12-15',
+        first_day: populated ? '2024-01-01' : null,
+        years: [],
+        media: {},
+      };
+    } else if (input.startsWith('/api/milestones')) {
+      body = {
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        first_day: null,
+        total: 0,
+        reached: [],
+        upcoming: [],
+        next: null,
+        media: {},
+      };
+    } else if (input.startsWith('/api/listening-stories')) {
+      body = {
+        revision: '0',
+        mapping_revision: '0',
+        truncated: false,
+        months: [],
+        genre_categories: [],
+        artist_categories: [],
+        turning_points: [],
+        era_names: [],
+        rules: [],
+        media: {},
+      };
+    } else if (input.startsWith('/api/history')) {
+      body = { total: 0, items: [] };
+    } else if (input === '/api/import-jobs') {
+      body = { jobs: [] };
+    } else if (input.startsWith('/api/imports')) {
+      body = { total: 0, imports: [] };
+    } else {
+      body = {
+        coverage,
+        spotify_attempts: [],
+        spotify: {
+          configured: false,
+          connected: false,
+          enabled: false,
+          interval_minutes: 15,
+          cooldown_until: 0,
+        },
+      };
+    }
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+function mountApp(search = '/') {
+  window.history.replaceState(null, '', search);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>,
+  );
+}
+
+describe('empty-archive onboarding and import routing', () => {
+  it('shows the onboarding hero on Home and routes primary and secondary CTAs', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    mountApp('/');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Streaming_History_Audio…/)).toBeInTheDocument();
+    expect(screen.getByText(/StreamingHistory_music…/)).toBeInTheDocument();
+    expect(screen.queryByText('No listening in this selection.')).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Import listening history' }),
+    );
+    await waitFor(() =>
+      expect(window.location.search).toBe('?tab=data&section=import'),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Add your listening history',
+      }),
+    ).toBeInTheDocument();
+
+    // Navigate back to Home and follow the secondary Connect Spotify link.
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Main navigation' }),
+      ).getByRole('button', { name: 'Home' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Connect Spotify' }),
+    );
+    await waitFor(() =>
+      expect(window.location.search).toBe('?tab=data&section=connections'),
+    );
+  });
+
+  it('routes top-bar Your data clicks directly to Import & backup', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    mountApp('/');
+
+    await screen.findByRole('heading', {
+      name: 'Bring in your listening history',
+    });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Your data' }));
+
+    await waitFor(() =>
+      expect(window.location.search).toBe('?tab=data&section=import'),
+    );
+    const rail = screen.getByRole('navigation', { name: 'Your data sections' });
+    expect(
+      within(rail).getByRole('button', { name: /Import & backup/ }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('shows compact empty-archive onboarding without filter-mismatch copy on secondary tabs', async () => {
+    const user = userEvent.setup();
+    mockApi();
+
+    const routes: [string, RegExp][] = [
+      ['/?tab=moments&section=on-this-day', /Nothing is recorded/],
+      ['/?tab=moments&section=milestones', /Nothing is recorded/],
+      ['/?tab=favorites&section=top', /No listening events in this selection/],
+      ['/?tab=explore&section=stories', /Add listening history to begin/],
+      ['/?tab=data&section=activity', /No events match these filters/],
+    ];
+
+    for (const [url, forbidden] of routes) {
+      cleanup();
+      mountApp(url);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(forbidden)).toBeNull();
+
+      if (url.includes('tab=favorites')) {
+        expect(
+          screen.queryByText(
+            'Your archive is empty. Import history to get started.',
+          ),
+        ).toBeNull();
+      }
+
+      await user.click(
+        screen.getByRole('button', { name: 'Import listening history' }),
+      );
+      await waitFor(() =>
+        expect(window.location.search).toBe('?tab=data&section=import'),
+      );
+    }
+  });
+
+  it('preserves filter-mismatch copy when a populated archive has zero events in selection', async () => {
+    mockApi({ populated: true });
+    mountApp('/');
+    expect(
+      await screen.findByText('No listening in this selection.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeNull();
+
+    cleanup();
+    mockApi({ populated: true });
+    mountApp('/?tab=favorites&section=top');
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeNull();
+  });
+
+  it('hides import and connection actions in read-only public views', () => {
+    render(
+      <ReadOnlyContext.Provider value={{}}>
+        <EmptyArchiveState
+          variant="hero"
+          onImport={vi.fn()}
+          onConnectSpotify={vi.fn()}
+        />
+        <EmptyArchiveState
+          variant="compact"
+          title="Your archive is empty"
+          description="Nothing recorded yet."
+          onImport={vi.fn()}
+        />
+      </ReadOnlyContext.Provider>,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Bring in your listening history' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Import listening history' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).toBeNull();
+  });
+});

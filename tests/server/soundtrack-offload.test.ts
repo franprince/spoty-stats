@@ -1,0 +1,328 @@
+import { afterEach, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../../src/server/database';
+import { importHistory } from '../../src/server/importer';
+import { mergeCatalog } from '../../src/server/catalog';
+import { addExclusion } from '../../src/server/exclusions';
+import { createApp } from '../../src/server/http';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import {
+  buildSoundtrack,
+  soundtrackBounds,
+  soundtrackChoices,
+  soundtrackSetup,
+} from '../../src/server/soundtrack';
+import { createVideos, VideoError } from '../../src/server/videos';
+import type { SoundtrackOptions } from '../../src/shared/soundtrack';
+
+const base = 'http://127.0.0.1:3005';
+const cleanups: (() => void | Promise<void>)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const baseOptions: SoundtrackOptions = {
+  period: 'full',
+  from: '',
+  to: '',
+  timezone: 'UTC',
+  mode: 'cumulative',
+  metric: 'events',
+  top: 5,
+  seconds: 15,
+  theme: 'mixtape',
+  title: 'My soundtrack',
+  language: 'en',
+  exclude_genres: [],
+  exclude_artists: [],
+};
+
+const makeEvent = (
+  day: string,
+  artist = 'Alpha',
+  ms: number | null = 3600000,
+) => ({
+  ts: day.includes('T') ? day : day + 'T12:00:00Z',
+  ms_played: ms,
+  master_metadata_track_name: 'Song',
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
+});
+
+function createFixture(file = false) {
+  const dir = file ? mkdtempSync(join(tmpdir(), 'soundtrack-offload-')) : null;
+  const path = dir ? join(dir, 'archive.db') : ':memory:';
+  const db = openDatabase(path);
+  cleanups.push(() => {
+    db.close();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+  importHistory(db, 'seed.json', [
+    makeEvent('2023-01-01', 'Alpha', 3600000),
+    makeEvent('2023-06-12', 'Beta', 1800000),
+    makeEvent('2024-03-15', 'Beta', 3600000),
+    makeEvent('2024-03-16T01:00:00Z', 'Gamma', 2400000),
+  ]);
+  mergeCatalog(
+    db,
+    'artist',
+    'b'.repeat(22),
+    { name: 'Beta', genres: ['Rock', 'Indie'] },
+    'spotify-api',
+  );
+  return { db, path, dir };
+}
+
+test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and validates timezone', async () => {
+  const { db, path } = createFixture(true);
+  const analyticsService = createAnalyticsService(db, { databasePath: path });
+  cleanups.push(() => analyticsService.close());
+  const app = createApp(db, { publicUrl: base, analyticsService });
+
+  for (const tz of ['UTC', 'America/Argentina/Buenos_Aires']) {
+    const expected = JSON.stringify({
+      ...soundtrackBounds(db, tz),
+      ...soundtrackChoices(db),
+    });
+    const cold = await app.handle(
+      new Request(`${base}/api/soundtrack?timezone=${encodeURIComponent(tz)}`),
+    );
+    expect(cold.status).toBe(200);
+    expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+    expect(await cold.text()).toBe(expected);
+
+    // Warm poll with extra ignored dashboard query params hits the same cache entry.
+    const warm = await app.handle(
+      new Request(
+        `${base}/api/soundtrack?timezone=${encodeURIComponent(tz)}&from=2024-01-01&range=custom`,
+      ),
+    );
+    expect(warm.status).toBe(200);
+    expect(warm.headers.get('X-Analytics-Cache')).toBe('hit');
+    expect(await warm.text()).toBe(expected);
+  }
+
+  // Catalog change invalidates cached /api/soundtrack response.
+  mergeCatalog(
+    db,
+    'artist',
+    'g'.repeat(22),
+    { name: 'Gamma', genres: ['Jazz'] },
+    'spotify-api',
+  );
+  const refreshed = await app.handle(
+    new Request(`${base}/api/soundtrack?timezone=UTC`),
+  );
+  expect(refreshed.status).toBe(200);
+  expect(refreshed.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await refreshed.json()).genres).toEqual(['indie', 'jazz', 'rock']);
+
+  // Invalid timezone returns HTTP 400 with the exact error message before cache lookup.
+  const invalid = await app.handle(
+    new Request(`${base}/api/soundtrack?timezone=Not/AZone`),
+  );
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toEqual({ error: 'Choose a valid timezone.' });
+});
+
+test('soundtrackSetup and buildSoundtrack each scan effective_events only once per cold computation', () => {
+  const { db } = createFixture(false);
+  let effectiveScans = 0;
+  const originalQuery = db.query.bind(db);
+  db.query = ((sql: string, ...args: unknown[]) => {
+    if (sql.includes('FROM effective_events')) effectiveScans++;
+    return (originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>)(
+      sql,
+      ...args,
+    );
+  }) as typeof db.query;
+
+  effectiveScans = 0;
+  const setup = soundtrackSetup(db, 'UTC');
+  expect(setup.from).toBe('2023-01-01');
+  expect(setup.genres).toEqual(['indie', 'rock']);
+  expect(effectiveScans).toBe(1);
+
+  effectiveScans = 0;
+  const data = buildSoundtrack(db, baseOptions);
+  expect(data.events).toBe(4);
+  expect(effectiveScans).toBe(1);
+});
+
+test('POST /api/soundtrack/previews matches buildSoundtrack across modes, metrics, exclusions, and timezones', async () => {
+  const { db, path } = createFixture(true);
+  const videos = await createVideos(db, path);
+  cleanups.push(() => videos.close());
+
+  const cases: Partial<SoundtrackOptions>[] = [
+    { mode: 'cumulative', metric: 'events', timezone: 'UTC' },
+    { mode: 'year', metric: 'hours', timezone: 'UTC' },
+    {
+      mode: 'rolling',
+      metric: 'hours',
+      timezone: 'America/Argentina/Buenos_Aires',
+    },
+    { exclude_genres: ['rock'], metric: 'events' },
+    { exclude_artists: ['alpha'], metric: 'hours' },
+  ];
+
+  for (const patch of cases) {
+    const input = { ...baseOptions, ...patch };
+    const expected = buildSoundtrack(db, input);
+    const preview = await videos.preview(input);
+    expect(preview.data).toEqual(expected);
+  }
+
+  // Stale exclusion check in start() still rejects previews created before an exclusion change.
+  const before = await videos.preview(baseOptions);
+  addExclusion(db, { kind: 'artist', key: 'alpha' });
+  await expect(videos.start(before.id)).rejects.toThrow('Exclusions changed');
+});
+
+test('preview worker classifies validation errors as HTTP 400 and crashes/timeouts as HTTP 503 with clean recovery', async () => {
+  const { db, path, dir } = createFixture(true);
+  const stuckPath = join(dir!, 'stuck-preview-worker.ts');
+  writeFileSync(stuckPath, 'self.onmessage = () => { while (true) {} };');
+
+  let spawns = 0;
+  const videos = await createVideos(db, path, {
+    previewTimeout: 500,
+    makePreviewWorker: () => {
+      spawns++;
+      return new Worker(
+        spawns === 1
+          ? new URL('file://' + stuckPath).href
+          : new URL(
+              '../../src/server/soundtrack-preview-worker.ts',
+              import.meta.url,
+            ).href,
+      );
+    },
+  });
+  cleanups.push(() => videos.close());
+  const app = createApp(db, { publicUrl: base, videos });
+
+  // First request hits stuck worker -> 503 timeout.
+  const timedOut = await app.handle(
+    new Request(`${base}/api/soundtrack/previews`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify(baseOptions),
+    }),
+  );
+  expect(timedOut.status).toBe(503);
+  expect((await timedOut.json()).error).toContain('timed out');
+
+  // Next request recovers on the real worker.
+  const recovered = await app.handle(
+    new Request(`${base}/api/soundtrack/previews`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify(baseOptions),
+    }),
+  );
+  expect(recovered.status).toBe(200);
+  expect(spawns).toBe(2);
+
+  // Validation errors return HTTP 400 and do not kill the healthy worker.
+  const badTz = await app.handle(
+    new Request(`${base}/api/soundtrack/previews`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...baseOptions, timezone: 'Not/AZone' }),
+    }),
+  );
+  expect(badTz.status).toBe(400);
+  expect(await badTz.json()).toEqual({ error: 'Choose a valid timezone.' });
+  expect(spawns).toBe(2);
+
+  const badOpt = await app.handle(
+    new Request(`${base}/api/soundtrack/previews`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...baseOptions, unexpected: true }),
+    }),
+  );
+  expect(badOpt.status).toBe(400);
+  expect(await badOpt.json()).toEqual({ error: 'Unknown video option.' });
+  expect(spawns).toBe(2);
+
+  // Subsequent valid request still reuses the same healthy worker.
+  const afterError = await videos.preview(baseOptions);
+  expect(afterError.data.events).toBe(4);
+  expect(spawns).toBe(2);
+
+  // Closing terminates worker and rejects new previews with 503.
+  await videos.close();
+  try {
+    await videos.preview(baseOptions);
+    throw new Error('Expected close error');
+  } catch (error) {
+    expect(error).toBeInstanceOf(VideoError);
+    expect((error as VideoError).status).toBe(503);
+  }
+});
+
+test('file-backed GET /api/soundtrack and POST /api/soundtrack/previews leave /api/health responsive', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'soundtrack-health-'));
+  const path = join(dir, 'archive.db');
+  const db = openDatabase(path);
+  cleanups.push(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const baseTs = Date.UTC(2023, 0, 1);
+  importHistory(
+    db,
+    'bulk.json',
+    Array.from({ length: 5000 }, (_, i) => ({
+      ts: new Date(baseTs + i * 300_000).toISOString(),
+      ms_played: 180_000,
+      master_metadata_track_name: `Track ${i % 100}`,
+      master_metadata_album_artist_name: `Artist ${i % 50}`,
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: `spotify:track:${String(i % 100).padStart(22, '0')}`,
+    })),
+  );
+  const analyticsService = createAnalyticsService(db, { databasePath: path });
+  const videos = await createVideos(db, path);
+  cleanups.push(async () => {
+    analyticsService.close();
+    await videos.close();
+  });
+  const app = createApp(db, { publicUrl: base, analyticsService, videos });
+
+  const setupReq = app.handle(
+    new Request(`${base}/api/soundtrack?timezone=UTC`),
+  );
+  await Bun.sleep(1);
+  const health1 = await Promise.race([
+    app.handle(new Request(`${base}/api/health`)),
+    Bun.sleep(500).then(() => {
+      throw new Error('HTTP blocked by GET /api/soundtrack');
+    }),
+  ]);
+  expect(health1.status).toBe(200);
+  expect((await setupReq).status).toBe(200);
+
+  const previewReq = app.handle(
+    new Request(`${base}/api/soundtrack/previews`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify(baseOptions),
+    }),
+  );
+  await Bun.sleep(1);
+  const health2 = await Promise.race([
+    app.handle(new Request(`${base}/api/health`)),
+    Bun.sleep(500).then(() => {
+      throw new Error('HTTP blocked by POST /api/soundtrack/previews');
+    }),
+  ]);
+  expect(health2.status).toBe(200);
+  expect((await previewReq).status).toBe(200);
+});

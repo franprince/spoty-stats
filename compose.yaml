@@ -11,6 +11,8 @@ services:
       DB_PATH: /app/data/listening.db
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3005}
       APP_PASSWORD: ${APP_PASSWORD:-}
+      # Optional comma-separated reverse proxy IPs/CIDRs (or "loopback") for per-client auth rate limits.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       REDIS_URL: ${REDIS_URL:-}
       ANALYTICS_WARM_TIMEZONE: ${ANALYTICS_WARM_TIMEZONE:-}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}

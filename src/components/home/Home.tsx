@@ -24,6 +24,7 @@ import { identityColor } from '../motion/identityColor';
 import { useMotionPreference } from '../motion/motion-preference';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
+import { EmptyArchiveState, ErrorBoundary } from '../ui';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
 import { monthName } from './format';
@@ -37,7 +38,6 @@ import { NowPlayingDeck } from './NowPlayingDeck';
 import { useRecordWall } from './record-wall-loader';
 import { useTimelineNames } from './timeline-names';
 import { wallQuery } from './wall-query';
-import { ErrorBoundary } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './home.css';
 
@@ -56,8 +56,10 @@ const HEADING_ROOM = 32;
 type Props = {
   query: string;
   timezone: string;
+  archiveEmpty?: boolean;
   onPlayStory?: (month: string) => void;
   onOpenData?: () => void;
+  onOpenConnections?: () => void;
   onOpenChapters?: () => void;
   onOpenWeekly?: () => void;
   /** Sets the period to All history, for a month chosen on the record wall. */
@@ -140,8 +142,10 @@ export function Home(props: Props) {
 function HomeView({
   query,
   timezone,
+  archiveEmpty,
   onPlayStory,
   onOpenData,
+  onOpenConnections,
   onOpenChapters,
   onOpenWeekly,
   onAllHistory,
@@ -304,20 +308,30 @@ function HomeView({
         accent ? ({ '--view-accent': accent } as CSSProperties) : undefined
       }
     >
-      <QueryFeedback
-        query={timeline}
-        label="Gathering your monthly timeline…"
-        layout="cards"
-      />
-      {data && !listened.length && (
-        <div className="home-empty">
-          <p>No listening in this selection.</p>
-          {onOpenData && !readOnly && (
-            <button type="button" onClick={onOpenData}>
-              Open your data
-            </button>
+      {archiveEmpty && !shown ? (
+        <EmptyArchiveState
+          variant="hero"
+          onImport={onOpenData}
+          onConnectSpotify={onOpenConnections}
+        />
+      ) : (
+        <>
+          <QueryFeedback
+            query={timeline}
+            label="Gathering your monthly timeline…"
+            layout="cards"
+          />
+          {data && !listened.length && (
+            <div className="home-empty">
+              <p>No listening in this selection.</p>
+              {onOpenData && !readOnly && (
+                <button type="button" onClick={onOpenData}>
+                  Open your data
+                </button>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
       {loader}
       {/* The cap limits the timeline under either view; the summary counts

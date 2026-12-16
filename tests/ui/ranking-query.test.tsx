@@ -1,0 +1,366 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  pageSize,
+  searchDelayMs,
+  useRankingQuery,
+  type RankingQueryPage,
+} from '../../src/components/favorites/ranking-query';
+import {
+  RankingPagination,
+  RankingSearchField,
+} from '../../src/components/favorites/RankingControls';
+import {
+  rankingSearchLimit,
+  type RankingKind,
+} from '../../src/shared/rankings';
+
+interface TestPage extends RankingQueryPage {
+  label: string;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function createClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function Harness({
+  kind,
+  query = 'timezone=UTC',
+  scrollIntoView,
+}: {
+  kind: RankingKind;
+  query?: string;
+  scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
+}) {
+  const {
+    search,
+    term,
+    offset,
+    onSearchChange,
+    rankings,
+    loaded,
+    tableRef,
+    go,
+  } = useRankingQuery<TestPage>(kind, query);
+  const attachRef = (node: HTMLDivElement | null) => {
+    tableRef.current = node;
+    if (node && scrollIntoView) {
+      node.scrollIntoView = scrollIntoView;
+    }
+  };
+  return (
+    <div>
+      <RankingSearchField
+        label="Search rankings"
+        placeholder="Type to filter"
+        value={search}
+        onChange={onSearchChange}
+      />
+      <output data-testid="state">
+        {JSON.stringify({
+          search,
+          term,
+          offset,
+          label: rankings.data?.label ?? null,
+          loadedLabel: loaded?.label ?? null,
+          placeholder: rankings.isPlaceholderData,
+        })}
+      </output>
+      <div ref={attachRef} data-testid="table" />
+      <RankingPagination
+        offset={offset}
+        total={rankings.data?.total ?? null}
+        onPageChange={go}
+      />
+    </div>
+  );
+}
+
+const readState = () =>
+  JSON.parse(screen.getByTestId('state').textContent || '{}') as {
+    search: string;
+    term: string;
+    offset: number;
+    label: string | null;
+    loadedLabel: string | null;
+    placeholder: boolean;
+  };
+
+const requests = (mock: ReturnType<typeof vi.fn>) =>
+  mock.mock.calls.map(
+    ([input]) => new URL(input as string, 'http://local').searchParams,
+  );
+
+it('debounces search by 250 ms into one offset-0 request and clears immediately on empty or whitespace input', async () => {
+  vi.useFakeTimers();
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    const search = url.searchParams.get('search') ?? '';
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${kind}:${offset}:${search}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(
+    <QueryClientProvider client={createClient()}>
+      <Harness kind="tracks" />
+    </QueryClientProvider>,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(readState().loadedLabel).toBe('tracks:0:');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  // Move to page 2 before typing.
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(readState().offset).toBe(pageSize);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+
+  // Rapid typing should not trigger a fetch before searchDelayMs (250 ms).
+  const input = screen.getByLabelText('Search rankings');
+  fireEvent.change(input, { target: { value: '  ro' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs - 50);
+  });
+  fireEvent.change(input, { target: { value: '  rock  ' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs - 1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(readState().term).toBe('');
+
+  // Once 250 ms elapses, one trimmed request fires at offset 0.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(readState().term).toBe('rock');
+  expect(readState().offset).toBe(0);
+  expect(requests(fetcher).at(-1)?.get('search')).toBe('rock');
+  expect(requests(fetcher).at(-1)?.get('offset')).toBe('0');
+  expect(requests(fetcher).at(-1)?.get('limit')).toBe(String(pageSize));
+
+  // Move to page 2 of search results, then clear with whitespace: resets immediately without waiting 250 ms.
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(readState().offset).toBe(pageSize);
+
+  fireEvent.change(input, { target: { value: '   ' } });
+  expect(readState().term).toBe('');
+  expect(readState().offset).toBe(0);
+
+  // Clearing to empty string also resets immediately.
+  fireEvent.change(input, { target: { value: 'jazz' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(readState().term).toBe('jazz');
+  fireEvent.change(input, { target: { value: '' } });
+  expect(readState().term).toBe('');
+  expect(readState().offset).toBe(0);
+});
+
+it('clamps out-of-range offsets when the result count shrinks', async () => {
+  const user = userEvent.setup();
+  let total = 130;
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    return Response.json({
+      kind,
+      total,
+      offset,
+      label: `${kind}:${offset}:${total}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = createClient();
+  render(
+    <QueryClientProvider client={client}>
+      <Harness kind="tracks" />
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:130'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().offset).toBe(100));
+
+  // Shrink dataset to 60 items -> offset 100 clamps to 50.
+  total = 60;
+  await client.invalidateQueries({ queryKey: ['rankings'] });
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:50:60'));
+  expect(readState().offset).toBe(50);
+
+  // Shrink dataset to 0 items -> offset 50 clamps to 0.
+  total = 0;
+  await client.invalidateQueries({ queryKey: ['rankings'] });
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:0'));
+  expect(readState().offset).toBe(0);
+});
+
+it('resets offset to 0 on kind switch and never retains placeholder data from the previous kind', async () => {
+  const user = userEvent.setup();
+  let releaseArtists = () => {};
+  const holdArtists = new Promise<void>((resolve) => {
+    releaseArtists = resolve;
+  });
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    if (kind === 'artists') await holdArtists;
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${kind}:${offset}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = createClient();
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <Harness kind="tracks" />
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:50'));
+  expect(readState().offset).toBe(50);
+
+  // Switch kind without unmounting: offset resets immediately and previous kind's data is not kept.
+  rerender(
+    <QueryClientProvider client={client}>
+      <Harness kind="artists" />
+    </QueryClientProvider>,
+  );
+  expect(readState().offset).toBe(0);
+  expect(readState().label).toBeNull();
+  expect(requests(fetcher).at(-1)?.get('kind')).toBe('artists');
+  expect(requests(fetcher).at(-1)?.get('offset')).toBe('0');
+
+  releaseArtists();
+  await waitFor(() => expect(readState().loadedLabel).toBe('artists:0'));
+});
+
+it('scrolls the table ref to start when paging with go()', async () => {
+  const user = userEvent.setup();
+  const scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://local');
+      return Response.json({
+        kind: url.searchParams.get('kind') as RankingKind,
+        total: 130,
+        offset: Number(url.searchParams.get('offset')),
+        label: 'ok',
+      });
+    }),
+  );
+
+  render(
+    <QueryClientProvider client={createClient()}>
+      <Harness kind="tracks" scrollIntoView={scrollIntoView} />
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('ok'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+});
+
+it('renders RankingPagination for nullable totals, multi-page totals, and hides single-page totals', async () => {
+  const user = userEvent.setup();
+  const onPageChange = vi.fn();
+
+  // Nullable total (report-seeded albums before total arrives)
+  const { rerender } = render(
+    <RankingPagination offset={0} total={null} onPageChange={onPageChange} />,
+  );
+  expect(
+    screen.getByRole('navigation', { name: 'Ranking pages' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('1–50')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(onPageChange).toHaveBeenCalledWith(50);
+
+  // Single-page total hides pagination
+  rerender(
+    <RankingPagination
+      offset={0}
+      total={pageSize}
+      onPageChange={onPageChange}
+    />,
+  );
+  expect(
+    screen.queryByRole('navigation', { name: 'Ranking pages' }),
+  ).not.toBeInTheDocument();
+
+  // Last page disables Next and clamps end to total
+  rerender(
+    <RankingPagination offset={100} total={130} onPageChange={onPageChange} />,
+  );
+  expect(screen.getByText('101–130 of 130')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(onPageChange).toHaveBeenLastCalledWith(50);
+});
+
+it('renders RankingSearchField with accessible markup, maxLength, and onChange', () => {
+  const onChange = vi.fn();
+  const { container } = render(
+    <RankingSearchField
+      label="Search genres"
+      placeholder="Genre name"
+      value="rock"
+      onChange={onChange}
+    />,
+  );
+  const label = container.querySelector('label.search');
+  expect(label).toBeInTheDocument();
+  expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  const input = screen.getByLabelText('Search genres');
+  expect(input).toHaveAttribute('maxlength', String(rankingSearchLimit));
+  expect(input).toHaveAttribute('placeholder', 'Genre name');
+  expect(input).toHaveValue('rock');
+  fireEvent.change(input, { target: { value: 'jazz' } });
+  expect(onChange).toHaveBeenCalledWith('jazz');
+});

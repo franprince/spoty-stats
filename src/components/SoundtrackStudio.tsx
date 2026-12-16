@@ -14,6 +14,7 @@ import {
   soundtrackThemes,
 } from '../shared/soundtrack';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
+import { InlineError } from './ui';
 import './favorites/soundtrack.css';
 
 const SoundtrackPlayer = lazy(() => import('./SoundtrackPlayer'));
@@ -42,7 +43,10 @@ export function SoundtrackStudio({
   );
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
   const [job, setJob] = useState<SoundtrackJob | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    'preview' | 'export' | 'cancel' | null
+  >(null);
+  const pending = pendingAction !== null;
   const [error, setError] = useState('');
   const client = useQueryClient();
   const bounds = useQuery({
@@ -105,15 +109,18 @@ export function SoundtrackStudio({
   ) {
     setSettings((old) => ({ ...old, [key]: value }));
   }
-  async function action(fn: () => Promise<void>) {
-    setPending(true);
+  async function action(
+    kind: 'preview' | 'export' | 'cancel',
+    fn: () => Promise<void>,
+  ) {
+    setPendingAction(kind);
     setError('');
     try {
       await fn();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Video request failed.');
     } finally {
-      setPending(false);
+      setPendingAction(null);
     }
   }
   return (
@@ -127,10 +134,20 @@ export function SoundtrackStudio({
           independent of the dashboard filters.
         </p>
       </div>
-      {!bounds.data && (
-        <p role="status">
-          {bounds.error?.message || 'Loading your full listening period…'}
-        </p>
+      {!bounds.data && !bounds.error && (
+        <p role="status">Loading your full listening period…</p>
+      )}
+      {bounds.error && (
+        <InlineError
+          title={
+            bounds.data
+              ? "Couldn't refresh your listening period."
+              : "Couldn't load your listening period."
+          }
+          message={bounds.error.message}
+          onRetry={() => void bounds.refetch()}
+          retryDisabled={bounds.isFetching}
+        />
       )}
       {bounds.data && !bounds.data.from && (
         <p>Import music history to create your video.</p>
@@ -140,7 +157,7 @@ export function SoundtrackStudio({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void action(async () => {
+              void action('preview', async () => {
                 const built = await api<SoundtrackPreview>(
                   '/api/soundtrack/previews',
                   {
@@ -352,8 +369,13 @@ export function SoundtrackStudio({
               count together.
             </p>
             <button type="submit" disabled={pending || !valid}>
-              Update video preview
+              {pendingAction === 'preview'
+                ? 'Building preview…'
+                : 'Update video preview'}
             </button>
+            {pendingAction === 'preview' && (
+              <p role="status">Building video preview…</p>
+            )}
             {!valid && (
               <p role="status">
                 Choose a title, a 15–90 second duration, and dates within your
@@ -385,7 +407,7 @@ export function SoundtrackStudio({
                     pending || rendering || !same || Boolean(stale || expired)
                   }
                   onClick={() =>
-                    void action(async () =>
+                    void action('export', async () =>
                       setJob(
                         await api<SoundtrackJob>('/api/soundtrack/jobs', {
                           method: 'POST',
@@ -395,8 +417,13 @@ export function SoundtrackStudio({
                     )
                   }
                 >
-                  Export MP4
+                  {pendingAction === 'export'
+                    ? 'Starting export…'
+                    : 'Export MP4'}
                 </button>
+                {pendingAction === 'export' && (
+                  <p role="status">Starting MP4 export…</p>
+                )}
               </>
             ) : (
               <p className="soundtrack-placeholder">
@@ -415,7 +442,7 @@ export function SoundtrackStudio({
                   type="button"
                   disabled={pending}
                   onClick={() =>
-                    void action(async () => {
+                    void action('cancel', async () => {
                       const cancelled = await api<SoundtrackJob>(
                         '/api/soundtrack/jobs/' + currentJob.id,
                         { method: 'DELETE' },
@@ -428,8 +455,13 @@ export function SoundtrackStudio({
                     })
                   }
                 >
-                  Cancel video export
+                  {pendingAction === 'cancel'
+                    ? 'Cancelling export…'
+                    : 'Cancel video export'}
                 </button>
+                {pendingAction === 'cancel' && (
+                  <p role="status">Cancelling video export…</p>
+                )}
               </div>
             )}
             {currentJob?.status === 'done' && !status.error && (
@@ -451,16 +483,26 @@ export function SoundtrackStudio({
             {currentJob?.status === 'cancelled' && (
               <p role="status">Video export cancelled.</p>
             )}
-            {(error || currentJob?.error || status.error) && (
-              <p role="alert">
-                {error || currentJob?.error || status.error?.message}
-              </p>
-            )}
-            {status.error && (
-              <button type="button" onClick={() => void status.refetch()}>
-                Refresh video status
-              </button>
-            )}
+            {error ? (
+              <InlineError message={error} />
+            ) : currentJob?.error ? (
+              <InlineError message={currentJob.error} />
+            ) : status.error ? (
+              <InlineError
+                title="Couldn't refresh video status."
+                message={status.error.message}
+                onRetry={() => void status.refetch()}
+                retryLabel="Refresh video status"
+                retryDisabled={status.isFetching}
+              />
+            ) : previous.error && !job ? (
+              <InlineError
+                title="Couldn't check for recent video exports."
+                message={previous.error.message}
+                onRetry={() => void previous.refetch()}
+                retryDisabled={previous.isFetching}
+              />
+            ) : null}
           </div>
         </div>
       )}

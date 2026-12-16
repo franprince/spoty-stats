@@ -10,6 +10,7 @@ import { Download } from 'lucide-react';
 import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
 import { ExportControls } from '../ExportControls';
+import { InlineError } from '../ui';
 import { readSummary, writeSummary, type StoredSummary } from './import-tape';
 import type { SummaryUpdate } from './ImportSummary';
 
@@ -34,11 +35,13 @@ class Skippable extends Component<
 export function ArchiveImportPanel({
   busy,
   error,
+  onRetry,
   query = '',
   coverage,
 }: {
   busy: string;
   error?: string;
+  onRetry?: () => unknown;
   /** The app's filters, for the summary's milestones. */
   query?: string;
   /** The archive's coverage, compared before and after an import. */
@@ -100,11 +103,7 @@ export function ArchiveImportPanel({
         </Skippable>
       )}
       {busy && <p role="status">{busy}</p>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <InlineError message={error} onRetry={onRetry} />}
       <ExportControls />
     </section>
   );

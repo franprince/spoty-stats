@@ -1,17 +1,25 @@
 import type { ArchiveData } from './types';
+import type { SpotifyPendingAction } from './useArchive';
 import { number } from '../../api';
+import { InlineError } from '../ui';
 
 export function SpotifyConnection({
   spotify,
   attempts,
   busy,
+  pendingAction,
+  error,
+  onRetry,
   spotifyAction,
   togglePolling,
 }: {
   spotify?: ArchiveData['spotify'];
   attempts?: ArchiveData['spotify_attempts'];
   busy: string;
-  spotifyAction: (action: string) => Promise<void>;
+  pendingAction?: SpotifyPendingAction | null;
+  error?: string;
+  onRetry?: () => void;
+  spotifyAction: (action: 'connect' | 'sync' | 'disconnect') => Promise<void>;
   togglePolling: (enabled: boolean) => Promise<void>;
 }) {
   // Preserve the archive's existing cooldown check on each render.
@@ -80,6 +88,15 @@ export function SpotifyConnection({
           export.
         </p>
       )}
+      {error && (
+        <InlineError
+          title="Spotify request failed"
+          message={error}
+          onRetry={onRetry}
+          retryDisabled={!!busy}
+        />
+      )}
+      {busy && <p role="status">{busy}</p>}
       <div className="actions">
         {spotify?.connected ? (
           <>
@@ -87,21 +104,29 @@ export function SpotifyConnection({
               disabled={!!busy || spotify.syncing}
               onClick={() => void spotifyAction('sync')}
             >
-              Sync recent activity
+              {pendingAction === 'sync'
+                ? 'Syncing recent activity…'
+                : 'Sync recent activity'}
             </button>
             <button
               disabled={!!busy}
               onClick={() => void spotifyAction('disconnect')}
             >
-              Disconnect Spotify
+              {pendingAction === 'disconnect'
+                ? 'Disconnecting Spotify…'
+                : 'Disconnect Spotify'}
             </button>
             <button
               disabled={!!busy}
               onClick={() => void togglePolling(spotify.enabled)}
             >
-              {spotify.enabled
-                ? 'Pause history polling'
-                : 'Enable history polling'}
+              {pendingAction === 'polling'
+                ? spotify.enabled
+                  ? 'Pausing history polling…'
+                  : 'Enabling history polling…'
+                : spotify.enabled
+                  ? 'Pause history polling'
+                  : 'Enable history polling'}
             </button>
           </>
         ) : (
@@ -109,7 +134,9 @@ export function SpotifyConnection({
             disabled={!!busy || !spotify?.configured}
             onClick={() => void spotifyAction('connect')}
           >
-            Connect Spotify
+            {pendingAction === 'connect'
+              ? 'Connecting Spotify…'
+              : 'Connect Spotify'}
           </button>
         )}
       </div>

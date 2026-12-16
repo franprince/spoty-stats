@@ -13,6 +13,7 @@ import {
   Empty,
   Field,
   IconButton,
+  InlineError,
   Input,
   Metric,
   Notice,
@@ -316,6 +317,27 @@ it('Panel, Empty, Notice and Metric carry their roles and text', () => {
   expect(screen.getByRole('status')).toHaveTextContent('Choose a valid');
   expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
   expect(screen.getByText('11,614')).toBeInTheDocument();
+});
+
+it('InlineError renders role=alert with retry and dismiss actions', async () => {
+  const user = userEvent.setup();
+  const onRetry = vi.fn();
+  const onDismiss = vi.fn();
+  render(
+    <InlineError
+      title="Spotify request failed"
+      message="Couldn't reach Spotify."
+      onRetry={onRetry}
+      onDismiss={onDismiss}
+    />,
+  );
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent('Spotify request failed');
+  expect(alert).toHaveTextContent("Couldn't reach Spotify.");
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  await user.click(within(alert).getByRole('button', { name: 'Dismiss' }));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
 });
 
 it('Dialog opens as a modal and reports every way out', async () => {

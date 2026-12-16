@@ -352,3 +352,103 @@ it('recovers a rendering job after remount and permits a fresh export after the 
     expect(screen.getByRole('button', { name: 'Export MP4' })).toBeEnabled(),
   );
 });
+
+it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs and pending labels for preview and export', async () => {
+  const user = userEvent.setup();
+  let failBounds = true;
+  let failJobs = true;
+  let resolvePreview: (() => void) | null = null;
+  let resolveExport: (() => void) | null = null;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/soundtrack?')) {
+      return failBounds
+        ? json({ error: 'Could not read history bounds.' }, 503)
+        : json(bounds);
+    }
+    if (url === '/api/soundtrack/jobs' && !init?.method) {
+      return failJobs
+        ? json({ error: 'Could not list previous jobs.' }, 503)
+        : json({ jobs: [] });
+    }
+    if (url.endsWith('/previews')) {
+      await new Promise<void>((resolve) => {
+        resolvePreview = resolve;
+      });
+      return json({
+        id: 'preview',
+        expires_at: '2099-01-01',
+        data: { options: JSON.parse(init!.body as string), revision: 2 },
+      });
+    }
+    if (url === '/api/soundtrack/jobs' && init?.method === 'POST') {
+      await new Promise<void>((resolve) => {
+        resolveExport = resolve;
+      });
+      return json({
+        id: 'job-1',
+        preview_id: 'preview',
+        status: 'rendering',
+        progress: 0.1,
+        error: null,
+        expires_at: '2099-01-01',
+        bytes: null,
+      });
+    }
+    return json({
+      id: 'job-1',
+      preview_id: 'preview',
+      status: 'rendering',
+      progress: 0.1,
+      error: null,
+      expires_at: '2099-01-01',
+      bytes: null,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await mount();
+
+  // bounds.error shows role="alert" with Try again.
+  const boundsAlert = await screen.findByRole('alert');
+  expect(boundsAlert).toHaveTextContent('Could not read history bounds.');
+  failBounds = false;
+  await user.click(
+    within(boundsAlert).getByRole('button', { name: 'Try again' }),
+  );
+
+  // previous.error shows role="alert" with Try again.
+  const jobsAlert = await screen.findByRole('alert');
+  expect(jobsAlert).toHaveTextContent('Could not list previous jobs.');
+  failJobs = false;
+  await user.click(
+    within(jobsAlert).getByRole('button', { name: 'Try again' }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByText('Could not list previous jobs.'),
+    ).not.toBeInTheDocument(),
+  );
+
+  // Clicking Update video preview shows pending label and status.
+  const previewClick = user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Building preview…' }),
+  ).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Building video preview…',
+  );
+  resolvePreview!();
+  await previewClick;
+
+  // Clicking Export MP4 shows pending label and status.
+  const exportBtn = await screen.findByRole('button', { name: 'Export MP4' });
+  const exportClick = user.click(exportBtn);
+  expect(
+    await screen.findByRole('button', { name: 'Starting export…' }),
+  ).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Starting MP4 export…');
+  resolveExport!();
+  await exportClick;
+  expect(await screen.findByText('Rendering video: 10%')).toBeInTheDocument();
+});

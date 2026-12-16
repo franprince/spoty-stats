@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -209,4 +215,69 @@ it('explains why a name-only entry has no local edition candidates', () => {
   expect(
     screen.queryByRole('button', { name: 'Use this edition' }),
   ).not.toBeInTheDocument();
+});
+
+it('shows retryable query errors and separates mutation failures into role=alert in MetadataPanel', async () => {
+  const user = userEvent.setup();
+  let failQuery = true;
+  let failMutation = true;
+  const fetcher = vi.fn(async (url: string) => {
+    if (url === '/api/metadata') {
+      if (failQuery) {
+        return new Response(
+          JSON.stringify({ error: 'Metadata service offline.' }),
+          { status: 503 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          enabled: false,
+          connected: true,
+          running: false,
+          pause_reason: null,
+          cooldown_until: 0,
+          budget: { used: 2, limit: 50 },
+          jobs: [],
+          recent: [],
+          coverage: {
+            tracks: 54,
+            events: 385,
+            tracks_with_artwork: 10,
+            events_with_artwork: 100,
+          },
+        }),
+      );
+    }
+    if (failMutation) {
+      return new Response(
+        JSON.stringify({ error: 'Queueing tracks failed.' }),
+        { status: 500 },
+      );
+    }
+    return new Response(JSON.stringify({ selected: 25 }));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  mount(<MetadataPanel />);
+  const queryAlert = await screen.findByRole('alert');
+  expect(queryAlert).toHaveTextContent('Metadata service offline.');
+  failQuery = false;
+  await user.click(
+    within(queryAlert).getByRole('button', { name: 'Try again' }),
+  );
+  expect(
+    await screen.findByText(/2 \/ 50 catalog requests/),
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', { name: 'Queue next 100 tracks' }),
+  );
+  const mutationAlert = await screen.findByRole('alert');
+  expect(mutationAlert).toHaveTextContent('Queueing tracks failed.');
+  failMutation = false;
+  await user.click(
+    within(mutationAlert).getByRole('button', { name: 'Try again' }),
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '25 tracks selected',
+  );
 });

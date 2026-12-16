@@ -9,6 +9,11 @@ import type {
   EntityDetails as Detail,
   Ranking,
 } from '../shared/types';
+import {
+  formatCatalogFieldStatus,
+  formatCatalogSource,
+  formatEntityDetailsHeading,
+} from '../shared/labels';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
@@ -113,9 +118,9 @@ export function EntityDetails({
           <section className="details-notes" aria-label="About these figures">
             {kind === 'track' && !item.uri && (
               <p>
-                This history identity uses source names. A catalog match
-                supplies display information; records with a Spotify URI remain
-                a separate history identity.
+                This entry is matched by name rather than a Spotify ID. Linking
+                a Spotify match adds artwork and release details, while listens
+                that already include a Spotify ID stay listed separately.
               </p>
             )}
             {data.grouping && (
@@ -166,7 +171,7 @@ export function EntityDetails({
           </div>
         )}
         <section className="catalog-note">
-          <h3>Saved catalog data</h3>
+          <h3>{formatEntityDetailsHeading(kind)}</h3>
           {albumArtwork && !catalog?.image && (
             <p className="muted">
               Representative cover from a saved track on this album.
@@ -189,32 +194,32 @@ export function EntityDetails({
               {kind !== 'artist' && (
                 <p>Release date: {catalog.release_date || 'Not saved'}</p>
               )}
-              {!catalog.image && !albumArtwork && <p>No artwork URL saved.</p>}
+              {!catalog.image && !albumArtwork && <p>No artwork saved.</p>}
               {catalog.source === 'owner-selection' ? (
                 <p className="muted">
-                  Profile selected by you. Spotify metadata has not been fetched
-                  for this identity.
+                  Matched by you. Extra Spotify details have not been fetched
+                  yet.
                 </p>
               ) : catalog.source === 'legacy-cache' ? (
                 <p className="muted">
-                  Recovered from your previous Spotify cache. Original fetch
-                  date is unknown; this information may be outdated.
+                  Restored from an earlier Spotify cache. The original lookup
+                  date is unknown, so some details may be outdated.
                 </p>
               ) : (
                 <p className="muted">
-                  Last metadata lookup:{' '}
+                  Last updated from Spotify:{' '}
                   {catalog.fetched_at ? date(catalog.fetched_at) : 'Unknown'}.
-                  Sources are recorded per field.
                 </p>
               )}
               {catalog.fields && (
                 <details>
-                  <summary>Metadata sources and missing fields</summary>
+                  <summary>Technical metadata details</summary>
                   <ul className="results">
                     {Object.entries(catalog.fields).map(([field, evidence]) => (
                       <li key={field}>
-                        {field.replaceAll('_', ' ')} · {evidence.status} ·{' '}
-                        {evidence.source}
+                        {field.replaceAll('_', ' ')} ·{' '}
+                        {formatCatalogFieldStatus(evidence.status)} ·{' '}
+                        {formatCatalogSource(evidence.source)}
                         {evidence.fetched_at
                           ? ' · ' + date(evidence.fetched_at)
                           : evidence.source === 'owner-selection'
@@ -235,8 +240,8 @@ export function EntityDetails({
             </>
           ) : (
             <p>
-              No unambiguous catalog match is saved. Your listening history is
-              still available.
+              No Spotify match is saved yet. Your listening history is still
+              shown in full.
             </p>
           )}
         </section>
@@ -279,8 +284,8 @@ export function EntityDetails({
         ) : (
           <section className="details-unmatched">
             <p className="muted">
-              An exact Spotify ID is needed before fetching metadata. This
-              name-only entry remains unmatched.
+              A Spotify ID is needed to fetch artwork and release details. This
+              entry is currently matched by name only.
             </p>
           </section>
         )}

@@ -284,23 +284,24 @@ function Workspace({
       <div>
         {c.last ? (
           <>
-            Archive records span <strong>{c.first?.slice(0, 10)}</strong> to{' '}
-            <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+            Listening history covers <strong>{c.first?.slice(0, 10)}</strong> to{' '}
+            <strong>{c.last.slice(0, 10)}</strong>.{' '}
             {report.data?.period.from && (
               <>
-                Selected window: {report.data.period.from} through{' '}
-                {report.data.period.to}.{' '}
+                Showing {report.data.period.from} to {report.data.period.to}
+                .{' '}
               </>
             )}
-            Coverage may contain gaps.
+            Some dates may have gaps.
           </>
         ) : (
-          'Your archive is empty. Import history to get started.'
+          'Your listening library is empty. Import history to get started.'
         )}
         {c.review > 0 && (
           <>
             {' '}
-            {c.review} ambiguous records are excluded pending reconciliation.
+            {c.review} {c.review === 1 ? 'listen needs' : 'listens need'} review
+            and {c.review === 1 ? 'is' : 'are'} excluded for now.
           </>
         )}
       </div>
@@ -543,8 +544,9 @@ function Workspace({
             </Notice>
           )}
           <footer>
-            Listening time uses measured source durations. Unknown values stay
-            unknown. <span>Music Stats · Your personal listening library</span>
+            Listening time includes only plays with recorded duration. Plays
+            without duration stay unknown.{' '}
+            <span>Music Stats · Your personal listening library</span>
           </footer>
         </main>
       </div>

@@ -133,7 +133,7 @@ it('loads details with the current filters, shows cache provenance and unknown t
   expect(screen.getByRole('dialog', { name: 'Artist' })).toBeInTheDocument();
   expect(screen.getByText('rock')).toBeInTheDocument();
   expect(
-    screen.getByText(/Original fetch date is unknown/),
+    screen.getByText(/The original lookup date is unknown/),
   ).toBeInTheDocument();
   expect(fetcher.mock.calls[0]?.[0]).toBe(
     '/api/entity?range=28d&anchor=latest&timezone=UTC&kind=artist&key=artist',
@@ -233,7 +233,7 @@ it('keeps an unmatched album cover visible in details without enabling edition-s
   expect(
     screen.getByText('Representative cover from a saved track on this album.'),
   ).toBeInTheDocument();
-  expect(screen.getByText(/No unambiguous catalog match/)).toBeInTheDocument();
+  expect(screen.getByText(/No Spotify match is saved yet/)).toBeInTheDocument();
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /Fetch missing details/ }),

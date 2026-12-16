@@ -398,7 +398,7 @@ it('opens a month on its leading artist with the month’s figures on the plate'
   const detail = await openMonth('March 2025');
   expect(
     within(detail).getByRole('heading', {
-      name: 'On the deck · March 2025',
+      name: 'Top artist · March 2025',
     }),
   ).toBeInTheDocument();
   expect(
@@ -407,15 +407,15 @@ it('opens a month on its leading artist with the month’s figures on the plate'
   // Every figure states what it is a share or a count of.
   const figure = (term: string) =>
     within(detail).getByText(term).parentElement!;
-  expect(figure('of the month’s counted listens')).toHaveTextContent('40.0%');
-  expect(figure('counted listens that month')).toHaveTextContent(
-    /^counted listens that month100$/,
+  expect(figure('of the month’s listens')).toHaveTextContent('40.0%');
+  expect(figure('listens that month')).toHaveTextContent(
+    /^listens that month100$/,
   );
   expect(figure('months running at the top')).toHaveTextContent(
     /^months running at the top2$/,
   );
-  expect(figure('measured hours that month')).toHaveTextContent(
-    /^measured hours that month1$/,
+  expect(figure('hours listened that month')).toHaveTextContent(
+    /^hours listened that month1$/,
   );
   expect(within(detail).getByText(/^Partial month:/)).toBeInTheDocument();
   expect(
@@ -472,7 +472,7 @@ it('previews a frame without changing the catalog image, and cancels the draft',
   const click = (name: string) =>
     fireEvent.click(within(view).getByRole('button', { name }));
   expect(art).toHaveAttribute('data-finish', 'Sleeve');
-  click('Frame art');
+  click('Adjust artwork');
   click('Gallery');
   click('Lilac');
   expect(art).toHaveAttribute('data-finish', 'Gallery');
@@ -604,7 +604,7 @@ it('keeps a month without artist names honest', async () => {
   ).toBeInTheDocument();
   expect(within(detail).queryByText(/running at the top/)).toBeNull();
   expect(within(detail).queryByText(/%$/)).toBeNull();
-  expect(figure('measured hours that month')).toHaveTextContent(/unknown$/);
+  expect(figure('hours listened that month')).toHaveTextContent(/unknown$/);
   expect(
     within(detail).getByText('Album names aren’t available for this month.'),
   ).toBeInTheDocument();
@@ -619,7 +619,7 @@ it('brings the deck’s words back on a click only when they are above the scree
   Element.prototype.scrollIntoView = scroll;
   mountHome();
   const january = await screen.findByRole('button', { name: /^January 2025/ });
-  const heading = screen.getByRole('heading', { name: /^Now playing/ });
+  const heading = screen.getByRole('heading', { name: /^Top artist/ });
   const top = vi.spyOn(heading, 'getBoundingClientRect');
   // The deck's heading is on screen: a click leaves the page where it is,
   // so the bar stays under the finger.

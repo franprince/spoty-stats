@@ -254,6 +254,38 @@
   .home-cycle > button:hover {
     background: var(--orbit-rule);
   }
+  .home-stats-note {
+    margin-top: var(--space-4);
+    font-size: var(--fs-meta);
+    color: var(--muted);
+  }
+  .home-stats-note > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    cursor: pointer;
+    list-style: none;
+    color: var(--muted);
+    transition: color var(--motion-quick) ease;
+  }
+  .home-stats-note > summary::-webkit-details-marker {
+    display: none;
+  }
+  .home-stats-note > summary:hover {
+    color: var(--text);
+  }
+  .home-stats-note > summary svg {
+    transition: transform var(--motion-quick) ease;
+  }
+  .home-stats-note[open] > summary svg {
+    transform: rotate(90deg);
+  }
+  .home-stats-note > p {
+    margin: var(--space-8) 0 0;
+    max-width: 50ch;
+    line-height: 1.5;
+    color: var(--muted);
+  }
   .home .home-timeline-head {
     align-items: center;
     margin-top: var(--space-32);

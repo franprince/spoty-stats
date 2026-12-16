@@ -176,7 +176,7 @@ describe('background import controls', () => {
       expect(uploadButton()).toBeEnabled();
       if (stage === 'complete') {
         expect(
-          screen.getByText('history.json: 1 observations added'),
+          screen.getByText('history.json: 1 imported entries added'),
         ).toBeInTheDocument();
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['archive'] });
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['report'] });
@@ -201,7 +201,7 @@ describe('background import controls', () => {
     mockApi(() => ({ jobs }));
     const { client } = await mount();
     expect(
-      screen.getByText(/history.json: 3 observations added/),
+      screen.getByText(/history.json: 3 imported entries added/),
     ).toBeInTheDocument();
     jobs = [];
     await act(async () => {
@@ -209,7 +209,7 @@ describe('background import controls', () => {
     });
     await tick();
     expect(
-      screen.queryByText(/history.json: 3 observations added/),
+      screen.queryByText(/history.json: 3 imported entries added/),
     ).not.toBeInTheDocument();
     expect(client.getQueryData(['import-jobs'])).toEqual({ jobs: [] });
   });
@@ -248,7 +248,7 @@ describe('background import controls', () => {
     expect(selected.text).not.toHaveBeenCalled();
     expect(selected.arrayBuffer).not.toHaveBeenCalled();
     expect(uploadButton()).toBeDisabled();
-    expect(screen.getByText(/Queued on the server/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting in queue/)).toBeInTheDocument();
   });
 
   it('shows honest server stages and optional row counts, then results and refreshed reports', async () => {
@@ -267,22 +267,22 @@ describe('background import controls', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     await select([file().value]);
     const steps: Array<[Partial<ImportJob>, string]> = [
-      [{ stage: 'parsing' }, 'history.json: Parsing JSON on the server'],
+      [{ stage: 'parsing' }, 'history.json: Reading file'],
       [
         { stage: 'validating', total: 4 },
-        'history.json: Validating records · 4 rows total',
+        'history.json: Checking entries · 4 rows total',
       ],
       [
         { stage: 'importing', processed: 0, total: 4 },
-        'history.json: Importing records · 0 / 4 rows processed',
+        'history.json: Saving listens · 0 / 4 rows processed',
       ],
       [
         { stage: 'importing', processed: 2, total: 4 },
-        'history.json: Importing records · 2 / 4 rows processed',
+        'history.json: Saving listens · 2 / 4 rows processed',
       ],
       [
         { stage: 'reconciling', processed: 4, total: undefined },
-        'history.json: Reconciling observations · 4 rows processed',
+        'history.json: Merging duplicates · 4 rows processed',
       ],
     ];
     for (const [progress, message] of steps) {
@@ -301,7 +301,7 @@ describe('background import controls', () => {
     await tick(1010);
     expect(
       screen.getByText(
-        'history.json: 3 observations added · 2 catalog records added · 1 rejected records retained',
+        'history.json: 3 imported entries added · 2 metadata details added · 1 skipped rows kept for review',
       ),
     ).toBeInTheDocument();
     expect(uploadButton()).toBeEnabled();
@@ -331,7 +331,7 @@ describe('background import controls', () => {
     await tick(1010);
     expect(
       screen.getByText(
-        'history.json: already imported · 1 rejected records retained',
+        'history.json: already imported · 1 skipped rows kept for review',
       ),
     ).toBeInTheDocument();
     expect(uploadButton()).toBeEnabled();
@@ -376,7 +376,7 @@ describe('background import controls', () => {
       current = complete(current);
       await tick(1010);
       expect(
-        screen.getByText(/history.json: 3 observations added/),
+        screen.getByText(/history.json: 3 imported entries added/),
       ).toBeInTheDocument();
       const posts = fetcher.mock.calls.filter(
         ([, init]) => init.method === 'POST',
@@ -451,7 +451,9 @@ describe('background import controls', () => {
     expect(posts()).toHaveLength(2);
     expect(posts()[1][1].body).toBe(standard.value);
     expect(
-      screen.getByText('Streaming_History_Audio_0.json: 3 observations added'),
+      screen.getByText(
+        'Streaming_History_Audio_0.json: 3 imported entries added',
+      ),
     ).toBeInTheDocument();
     jobs[1] = {
       ...jobs[1],
@@ -478,7 +480,9 @@ describe('background import controls', () => {
     expect(posts()[2][0]).toBe('/api/import-jobs/job-2/retry');
     expect(posts()[2][1].body).toBeUndefined();
     expect(
-      screen.getByText(/StreamingHistory_music_0.json: 3 observations added/),
+      screen.getByText(
+        /StreamingHistory_music_0.json: 3 imported entries added/,
+      ),
     ).toBeInTheDocument();
     for (const selected of [standard, extended, remaining]) {
       expect(selected.text).not.toHaveBeenCalled();
@@ -610,7 +614,7 @@ describe('background import controls', () => {
     staleList.resolve({ jobs: [] });
     await tick();
     expect(
-      screen.getByText(/history.json: Queued on the server/),
+      screen.getByText(/history.json: Waiting in queue/),
     ).toBeInTheDocument();
     expect(client.getQueryData(['import-jobs'])).toEqual({ jobs: [accepted] });
     expect(uploadButton()).toBeDisabled();
@@ -639,9 +643,9 @@ describe('background import controls', () => {
     detail.resolve(accepted);
     await tick();
     expect(
-      screen.getByText(/history.json: 3 observations added/),
+      screen.getByText(/history.json: 3 imported entries added/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Queued on the server/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Waiting in queue/)).not.toBeInTheDocument();
     expect(uploadButton()).toBeEnabled();
   });
 
@@ -668,13 +672,9 @@ describe('background import controls', () => {
     detail.resolve(accepted);
     await tick();
     expect(
-      screen.getByText(
-        'history.json: Importing records · 2 / 4 rows processed',
-      ),
+      screen.getByText('history.json: Saving listens · 2 / 4 rows processed'),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/Parsing JSON on the server/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reading file/)).not.toBeInTheDocument();
     expect(uploadButton()).toBeDisabled();
   });
 

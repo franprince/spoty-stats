@@ -14,7 +14,7 @@ export function FrameToggle({ control }: { control: FrameControl }) {
       onClick={control.editing ? control.cancel : control.open}
     >
       <FrameIcon size={16} aria-hidden />
-      {control.editing ? 'Cancel' : 'Frame art'}
+      {control.editing ? 'Cancel' : 'Adjust artwork'}
     </Button>
   );
 }

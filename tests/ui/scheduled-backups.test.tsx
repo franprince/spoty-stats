@@ -74,7 +74,14 @@ it('shows the schedule, the last backup, the folder contents and the next run', 
   ).toBeInTheDocument();
   expect(screen.getByText('/app/data/backups')).toBeInTheDocument();
   expect(screen.getByText(/^Last backup:/)).toHaveTextContent(
-    `${new Date(enabled.last_success!.at).toLocaleString()} · archive revision ${number(1234)} · ${number(56789)} observations · 3 MiB`,
+    `${new Date(enabled.last_success!.at).toLocaleString()} · ${number(56789)} imported entries · 3 MiB`,
+  );
+  const technicalDetails = screen
+    .getByText('Technical details')
+    .closest('details');
+  expect(technicalDetails).not.toHaveAttribute('open');
+  expect(technicalDetails).toHaveTextContent(
+    `Archive revision ${number(1234)}`,
   );
   expect(screen.getByText(file)).toBeInTheDocument();
   expect(screen.getByText(/^In the folder:/)).toHaveTextContent(
@@ -121,11 +128,18 @@ it('says when it is waiting for a change, when nothing was written yet, and repo
   );
 });
 
-it('explains that BACKUP_DIR turns the feature on when it is off', async () => {
+it('explains that BACKUP_DIR turns the feature on inside a collapsed server setup disclosure when it is off', async () => {
   mount(() => json(disabledBackupStatus));
   expect(
-    await screen.findByText(/Scheduled backups are off\./),
-  ).toHaveTextContent('set BACKUP_DIR to an absolute folder path');
+    await screen.findByText(/Scheduled backups are currently off\./),
+  ).toBeInTheDocument();
+  const setupDetails = screen
+    .getByText('Server setup instructions')
+    .closest('details');
+  expect(setupDetails).not.toHaveAttribute('open');
+  expect(setupDetails).toHaveTextContent(
+    'set BACKUP_DIR to an absolute folder path',
+  );
   expect(screen.getByText('BACKUP_INTERVAL_HOURS')).toBeInTheDocument();
   expect(screen.getByText('BACKUP_KEEP')).toBeInTheDocument();
   expect(

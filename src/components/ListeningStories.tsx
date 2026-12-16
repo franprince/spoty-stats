@@ -106,10 +106,10 @@ function StoryWorkspace({
     ) || data.turning_points.find((item) => item.month === month?.month);
   const unit =
     metric === 'share'
-      ? '% of recorded events'
+      ? '% of listens'
       : metric === 'hours'
-        ? 'measured hours'
-        : 'recorded events';
+        ? 'hours listened'
+        : 'listens';
   const points = (kind: 'artists' | 'genres') =>
     months.map((item) => ({
       month: item.month,
@@ -150,7 +150,7 @@ function StoryWorkspace({
             </strong>
             <span>
               {month
-                ? `${month.events.toLocaleString()} recorded events`
+                ? `${month.events.toLocaleString()} listens`
                 : 'Add listening history to begin'}
             </span>
           </div>
@@ -214,18 +214,18 @@ function StoryWorkspace({
                 value={metric}
                 onChange={(event) => setMetric(event.target.value as Metric)}
               >
-                <option value="share">Recorded event share</option>
-                <option value="events">Recorded events</option>
-                <option value="hours">Measured listening hours</option>
+                <option value="share">Share of listens</option>
+                <option value="events">Listens</option>
+                <option value="hours">Hours listened</option>
               </select>
             </label>
             <MotionPreference />
           </div>
           <p>
             {month
-              ? `${month.active_days} recorded days · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
-              : 'No counted listening events match these filters.'}{' '}
-            The artwork stage uses event share. Missing months remain gaps.
+              ? `${month.active_days} active days · ${percent(month.events ? month.measured_events / month.events : 0)} of listens have recorded duration. ${month.partial ? 'This boundary month may be partial.' : 'Full history completeness is unknown.'}`
+              : 'No listens match these filters.'}{' '}
+            The artwork stage uses share of listens. Missing months remain gaps.
           </p>
           {data.truncated && (
             <p>The report shows the most recent 240 calendar months.</p>
@@ -233,9 +233,8 @@ function StoryWorkspace({
           <details>
             <summary>How these stories are calculated</summary>
             <p>
-              Metadata snapshot {data.revision}; genre mapping{' '}
-              {data.mapping_revision}. Saved tags classify the whole archive
-              consistently; they do not reconstruct historical provider labels.
+              Saved genre tags are applied consistently across your library;
+              they reflect your saved tags rather than historical labels.
             </p>
             <ul>
               {data.rules.map((rule) => (
@@ -243,9 +242,17 @@ function StoryWorkspace({
               ))}
             </ul>
             <p>
-              Unknown durations are excluded from measured hours. First recorded
-              means first in the eligible archive, never first ever.
+              Plays without recorded duration are excluded from hours listened.
+              First listened means first in your imported library, never first
+              ever.
             </p>
+            <details>
+              <summary>Technical details</summary>
+              <p className="muted">
+                Metadata snapshot {data.revision}; genre mapping{' '}
+                {data.mapping_revision}.
+              </p>
+            </details>
           </details>
         </details>
       </section>
@@ -322,7 +329,7 @@ function StoryWorkspace({
                     {item.events.toLocaleString(undefined, {
                       maximumFractionDigits: 1,
                     })}{' '}
-                    allocated events
+                    listens
                   </small>
                 </span>
               </span>

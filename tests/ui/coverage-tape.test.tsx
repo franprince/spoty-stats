@@ -278,10 +278,10 @@ describe('Coverage as tape', () => {
       expect(url).toMatch(
         /^\/api\/explore\/coverage\?timezone=UTC&year=\d{4}$/,
       );
-    // The honesty sentence stays, word for word.
+    // The honesty sentence stays truthful in plain language.
     expect(
       screen.getByText(
-        'Each colored day has a retained effective record. An uncolored day means no record here; it does not prove you did not listen.',
+        'Each colored day has at least one listen in your library. An uncolored day means no listens were imported for that day; it does not mean you did not listen.',
       ),
     ).toBeInTheDocument();
   });
@@ -356,12 +356,14 @@ describe('Coverage as tape', () => {
     const line = document.querySelector('.coverage-selection')!;
     expect(line).toHaveTextContent('SELECTED DAY');
     expect(line).toHaveTextContent(
-      '2026-01-04: 2 records (extended 1, recent 1)',
+      '2026-01-04: 2 listens (Extended export 1, Spotify recent plays 1)',
     );
     // In one column the same line sits under the day's month instead.
     expect(
       monthTape('January').querySelector('.cov-selection-near'),
-    ).toHaveTextContent('2026-01-04: 2 records (extended 1, recent 1)');
+    ).toHaveTextContent(
+      '2026-01-04: 2 listens (Extended export 1, Spotify recent plays 1)',
+    );
     expect(
       monthTape('February').querySelector('.coverage-selection'),
     ).toBeNull();
@@ -369,7 +371,7 @@ describe('Coverage as tape', () => {
     expect(gap).toHaveAttribute('data-gap');
     expect(gap).not.toHaveAttribute('data-off');
     await user.click(gap);
-    expect(line).toHaveTextContent('2026-01-05: No recorded effective events');
+    expect(line).toHaveTextContent('2026-01-05: No listens imported');
     const off = dayButton('2026-01-11: 0 records');
     expect(off).toHaveAttribute('data-off');
     expect(off).not.toHaveAttribute('data-gap');
@@ -403,9 +405,11 @@ describe('Coverage as tape', () => {
     expect(sources.tagName).toBe('UL');
     const rows = within(sources).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent(
-      /extended.*12.*Mar 1, 2024.*Jan 10, 2026/,
+      /Extended export.*12.*Mar 1, 2024.*Jan 10, 2026/,
     );
-    expect(rows[1]).toHaveTextContent(/recent.*1.*Jan 4, 2026.*Jan 4, 2026/);
+    expect(rows[1]).toHaveTextContent(
+      /Spotify recent plays.*1.*Jan 4, 2026.*Jan 4, 2026/,
+    );
   });
 
   it('plays the tape arriving once, then opens finished', async () => {
@@ -475,7 +479,7 @@ describe('Coverage as tape', () => {
       await screen.findByLabelText('2026-01-04: 3 records'),
     ).toHaveAttribute('aria-pressed', 'true');
     expect(document.querySelector('.coverage-selection')).toHaveTextContent(
-      '2026-01-04: 3 records (extended 3)',
+      '2026-01-04: 3 listens (Extended export 3)',
     );
   });
 

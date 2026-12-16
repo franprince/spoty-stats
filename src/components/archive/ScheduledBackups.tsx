@@ -90,23 +90,28 @@ export function ScheduledBackups() {
       {status && status.enabled !== true && (
         <>
           <p>
-            Scheduled backups are off. To have this server save a complete
-            archive backup to a folder on a schedule, set{' '}
-            <code>BACKUP_DIR</code> to an absolute folder path in the server’s
-            environment and restart it.
+            Scheduled backups are currently off. Until automatic backups are
+            enabled on the server, use Download archive backup to save a
+            complete backup manually.
           </p>
-          <p className="muted">
-            Optional: <code>BACKUP_INTERVAL_HOURS</code> (default 24) and{' '}
-            <code>BACKUP_KEEP</code> (default 7 files). Until then, Download
-            archive backup saves the same complete backup by hand.
-          </p>
+          <details>
+            <summary>Server setup instructions</summary>
+            <p>
+              To have this server save a complete archive backup to a folder on
+              a schedule, set <code>BACKUP_DIR</code> to an absolute folder path
+              in the server’s environment and restart it.
+            </p>
+            <p className="muted">
+              Optional: <code>BACKUP_INTERVAL_HOURS</code> (default 24) and{' '}
+              <code>BACKUP_KEEP</code> (default 7 files).
+            </p>
+          </details>
         </>
       )}
       {status?.enabled === true && (
         <>
           <p>
-            This server saves a complete archive backup — the same content as
-            Download archive backup, compressed — every{' '}
+            This server automatically saves a complete compressed backup every{' '}
             {status.interval_hours === 1
               ? 'hour'
               : `${number(status.interval_hours ?? 0)} hours`}{' '}
@@ -120,7 +125,7 @@ export function ScheduledBackups() {
             <li>
               Last backup:{' '}
               {status.last_success
-                ? `${when(status.last_success.at)} · archive revision ${number(status.last_success.revision)} · ${number(status.last_success.observations)} observations · ${size(status.last_success.bytes)}`
+                ? `${when(status.last_success.at)} · ${number(status.last_success.observations)} imported entries · ${size(status.last_success.bytes)}`
                 : 'none written yet'}
             </li>
             {status.last_success && (
@@ -136,6 +141,14 @@ export function ScheduledBackups() {
             </li>
             <li>Next backup: {nextBackup(status)}</li>
           </ul>
+          {status.last_success && (
+            <details>
+              <summary>Technical details</summary>
+              <p className="muted">
+                Archive revision {number(status.last_success.revision)}.
+              </p>
+            </details>
+          )}
           {status.last_error && (
             <p className="error" role="alert">
               <strong>Backup problem</strong> ({when(status.last_error.at)}):{' '}

@@ -18,29 +18,29 @@ export function Habits({ report, query }: { report: Report; query: string }) {
       >
         <summary>
           <span>Listening over time &amp; data notes</span>
-          <small>Measured hours · archive context</small>
+          <small>Hours listened · data notes</small>
         </summary>
         {trendOpen && (
           <>
             <div className="overview-detail-stats">
               <span>
-                <strong>{number(s.measured_events)}</strong>events with measured
-                duration
+                <strong>{number(s.measured_events)}</strong>listens with
+                recorded duration
               </span>
               <span>
-                <strong>{number(s.first_observed_artists)}</strong>first
-                recorded artists in this period
+                <strong>{number(s.first_observed_artists)}</strong>new artists
+                in this period
               </span>
               <span>
-                <strong>{number(s.longest_observed_streak)}</strong>days in the
-                longest observed streak
+                <strong>{number(s.longest_observed_streak)}</strong>days in your
+                longest streak
               </span>
             </div>
             {s.estimated_events > 0 && (
               <p className="notice">
-                {number(s.estimated_events)} provisional events have track
-                lengths totaling {hours(s.estimated_ms)} hours. Actual listening
-                duration is unknown and excluded from measured time.
+                {number(s.estimated_events)} recent Spotify plays have track
+                lengths totaling {hours(s.estimated_ms)} hours, but actual
+                listening duration is unknown and excluded from hours listened.
               </p>
             )}
             <Suspense fallback={<p role="status">Loading listening trend…</p>}>
@@ -82,18 +82,14 @@ function DailyRhythm({ report }: { report: DashboardReport }) {
         </strong>
         <div>
           <b>{number(selected.count)}</b>
-          <span>recorded events at this hour</span>
+          <span>listens at this hour</span>
         </div>
       </div>
-      <div
-        className="rhythm-bars"
-        role="group"
-        aria-label="Listening events by hour"
-      >
+      <div className="rhythm-bars" role="group" aria-label="Listens by hour">
         {rows.map((row) => (
           <button
             key={row.hour}
-            aria-label={`${String(row.hour).padStart(2, '0')}:00 · ${number(row.count)} recorded events`}
+            aria-label={`${String(row.hour).padStart(2, '0')}:00 · ${number(row.count)} listens`}
             aria-pressed={row.hour === hour}
             onClick={() => setHour(row.hour)}
             style={

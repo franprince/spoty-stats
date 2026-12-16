@@ -1,5 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { Coverage } from '../../shared/types';
+import { formatSource } from '../../shared/labels';
 import type { ReviewData } from './types';
 import { number } from '../../api';
 
@@ -24,19 +25,19 @@ export function ArchiveCoverage({
       <div className="coverage-grid">
         <div>
           <strong>{number(c.observations)}</strong>
-          <span>Raw observations retained</span>
+          <span>Total imported records</span>
         </div>
         <div>
           <strong>{number(c.effective)}</strong>
-          <span>Events used in reports</span>
+          <span>Listens in reports</span>
         </div>
         <div>
           <strong>{number(c.reconciled)}</strong>
-          <span>Overlaps superseded</span>
+          <span>Duplicates merged</span>
         </div>
         <div>
           <strong>{number(c.review + c.rejected)}</strong>
-          <span>Records to review</span>
+          <span>Items to review</span>
         </div>
       </div>
       <div className="table-scroll">
@@ -44,15 +45,15 @@ export function ArchiveCoverage({
           <thead>
             <tr>
               <th>Source</th>
-              <th>Effective events</th>
-              <th>First timestamp (UTC)</th>
-              <th>Last timestamp (UTC)</th>
+              <th>Listens in reports</th>
+              <th>First listen (UTC)</th>
+              <th>Last listen (UTC)</th>
             </tr>
           </thead>
           <tbody>
             {c.sources.map((s) => (
               <tr key={s.source}>
-                <td>{s.source}</td>
+                <td>{formatSource(s.source)}</td>
                 <td>{number(s.count)}</td>
                 <td>{s.first.replace('T', ' ').slice(0, 19)}</td>
                 <td>{s.last.replace('T', ' ').slice(0, 19)}</td>
@@ -62,13 +63,13 @@ export function ArchiveCoverage({
         </table>
       </div>
       <p>
-        Matching standard records yield to extended records. Ambiguous overlaps
-        are retained but excluded from reports. Provisional API events within an
-        imported export interval are superseded by that export. A fresh extended
-        export is the preferred way to reconcile gaps.
+        When multiple files cover the same time period, detailed extended
+        exports take priority over standard exports and recent Spotify plays.
+        Unclear overlaps are kept safe but left out of reports until reviewed.
+        Importing a fresh extended export is the best way to fill gaps.
       </p>
       <button onClick={() => setReview(!review)}>
-        {review ? 'Hide' : 'Inspect'} review records
+        {review ? 'Hide' : 'Inspect'} items to review
       </button>
       {review && (
         <div className="review-list">
@@ -98,12 +99,10 @@ export function ArchiveCoverage({
           ))}
           {reviewQuery.data &&
             !reviewQuery.data.ambiguous.length &&
-            !reviewQuery.data.rejected.length && (
-              <p>No records require review.</p>
-            )}
+            !reviewQuery.data.rejected.length && <p>No items need review.</p>}
           <p className="muted">
-            Up to 100 entries per category. All original observations and
-            rejected records are included in your backup.
+            Up to 100 entries per category. All original imported entries and
+            skipped rows are included in your backup.
           </p>
         </div>
       )}

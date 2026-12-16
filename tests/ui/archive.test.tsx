@@ -240,7 +240,7 @@ describe('offline app', () => {
     });
     await user.upload(screen.getByLabelText('History JSON files'), file);
     expect(
-      await screen.findByText('history.json: 1 observations added'),
+      await screen.findByText('history.json: 1 imported entries added'),
     ).toBeInTheDocument();
     await waitFor(() => expect(invalidate).toHaveBeenCalled());
     expect(

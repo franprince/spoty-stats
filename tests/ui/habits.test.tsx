@@ -58,11 +58,11 @@ it('lets hourly inspection work without playback', async () => {
     screen.queryByRole('button', { name: 'Play', exact: true }),
   ).not.toBeInTheDocument();
   const peak = screen.getByRole('button', {
-    name: '21:00 · 9 recorded events',
+    name: '21:00 · 9 listens',
   });
   expect(peak).toHaveAttribute('aria-pressed', 'true');
   const morning = screen.getByRole('button', {
-    name: '08:00 · 3 recorded events',
+    name: '08:00 · 3 listens',
   });
   await user.click(morning);
   expect(morning).toHaveAttribute('aria-pressed', 'true');
@@ -74,7 +74,5 @@ it('labels the trend disclosure with its data notes', () => {
   expect(
     screen.getByText('Listening over time & data notes'),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText('Measured hours · archive context'),
-  ).toBeInTheDocument();
+  expect(screen.getByText('Hours listened · data notes')).toBeInTheDocument();
 });

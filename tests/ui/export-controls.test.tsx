@@ -61,7 +61,7 @@ it('previews count/exact bytes and confirms only after a checked download and an
   expect(screen.getByLabelText('Export source')).toHaveValue('recent');
   expect(
     screen.getByLabelText(
-      'New observations since confirmed export (same filters)',
+      'Only new entries since confirmed export (same filters)',
     ),
   ).not.toBeChecked();
   expect(screen.getByText(/not a full archive backup/)).toBeInTheDocument();
@@ -71,7 +71,7 @@ it('previews count/exact bytes and confirms only after a checked download and an
   await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   expect(
     await screen.findByText(
-      `3 observations · ${file.length} bytes (exact JSON size)`,
+      `3 imported entries · ${file.length} bytes (exact JSON size)`,
     ),
   ).toBeInTheDocument();
   const confirmation = screen.getByRole('button', {
@@ -138,7 +138,7 @@ it('sends UTC date filters and incremental selection without treating metadata u
   await user.type(screen.getByLabelText('To date (UTC)'), '2024-03-01');
   await user.click(
     screen.getByLabelText(
-      'New observations since confirmed export (same filters)',
+      'Only new entries since confirmed export (same filters)',
     ),
   );
   await user.click(screen.getByRole('button', { name: 'Prepare export' }));
@@ -151,14 +151,16 @@ it('sends UTC date filters and incremental selection without treating metadata u
   });
   expect(
     screen.getByText(
-      /Dates filter observation timestamps in UTC, including both selected days/,
+      /Dates filter listens in UTC, including both selected days/,
     ),
   ).toBeInTheDocument();
   expect(
     screen.getByText(/This does not track metadata changes/),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/Prepared selection: standard; 2024-02-29 to 2024-03-01/),
+    screen.getByText(
+      /Prepared selection: Standard export; 2024-02-29 to 2024-03-01/,
+    ),
   ).toBeInTheDocument();
 });
 
@@ -291,7 +293,7 @@ it('shows preparation failures and empty selections without confirming or downlo
   ).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Prepare export' }));
   expect(
-    await screen.findByText(/No observations match this selection/),
+    await screen.findByText(/No entries match this selection/),
   ).toHaveTextContent('empty partial export is still importable');
   expect(
     screen.getByRole('button', { name: 'I saved this export' }),
@@ -427,7 +429,7 @@ it('draws the new-observations tick box at its own size, beside its label', () =
     );
     const field = getComputedStyle(screen.getByLabelText('From date (UTC)'));
     const box = screen.getByRole('checkbox', {
-      name: /New observations since confirmed export/,
+      name: /Only new entries since confirmed export/,
     });
     const drawn = getComputedStyle(box);
     // A text field's chrome is in force here; the tick box takes none of it.

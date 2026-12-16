@@ -5,6 +5,7 @@ import {
   type ArchiveExportSource,
   type PreparedExport,
 } from '../shared/archive-export';
+import { formatExportSource } from '../shared/labels';
 
 export function ExportControls() {
   const [source, setSource] = useState<ArchiveExportSource>('recent');
@@ -161,10 +162,10 @@ export function ExportControls() {
                 setSource(event.target.value as ArchiveExportSource)
               }
             >
-              <option value="recent">Recent activity (Spotify API)</option>
-              <option value="all">All sources</option>
-              <option value="standard">Standard history</option>
-              <option value="extended">Extended history</option>
+              <option value="recent">{formatExportSource('recent')}</option>
+              <option value="all">{formatExportSource('all')}</option>
+              <option value="standard">{formatExportSource('standard')}</option>
+              <option value="extended">{formatExportSource('extended')}</option>
             </select>
           </label>
           <label>
@@ -187,8 +188,8 @@ export function ExportControls() {
           </label>
         </div>
         <p className="muted">
-          Dates filter observation timestamps in UTC, including both selected
-          days. Leave either bound empty for no limit.
+          Dates filter listens in UTC, including both selected days. Leave
+          either date empty for no limit.
         </p>
         <label>
           <input
@@ -197,10 +198,10 @@ export function ExportControls() {
             disabled={!!busy}
             onChange={(event) => setIncremental(event.target.checked)}
           />{' '}
-          New observations since confirmed export (same filters)
+          Only new entries since confirmed export (same filters)
         </label>
         <p className="muted">
-          New means added to this archive, even if played earlier. This does not
+          New means added to this library, even if played earlier. This does not
           track metadata changes. Preparing or downloading a file does not
           advance the confirmed export.
         </p>
@@ -217,22 +218,22 @@ export function ExportControls() {
       {prepared && (
         <div>
           <p>
-            {number(prepared.observations)} observations ·{' '}
+            {number(prepared.observations)} imported entries ·{' '}
             {number(prepared.bytes)} bytes (exact JSON size)
           </p>
           <p className="muted">
-            Prepared selection: {prepared.source};{' '}
+            Prepared selection: {formatExportSource(prepared.source)};{' '}
             {prepared.from ?? 'no start date'} to {prepared.to ?? 'no end date'}{' '}
             (UTC);{' '}
             {prepared.incremental
-              ? 'new observations since confirmed export'
-              : 'all matching observations'}
+              ? 'new entries since confirmed export'
+              : 'all matching entries'}
             . Expires {new Date(prepared.expires_at).toISOString()}.
           </p>
           {prepared.observations === 0 && (
             <p>
-              No observations match this selection. The empty partial export is
-              still importable.
+              No entries match this selection. The empty partial export is still
+              importable.
             </p>
           )}
           <div className="actions">
@@ -270,7 +271,7 @@ export function ExportControls() {
           {confirmed && (
             <p role="status">
               Saved export confirmed. The next incremental export with these
-              filters will include newly added observations.
+              filters will include newly added entries.
             </p>
           )}
         </div>

@@ -3,6 +3,7 @@ import { useCoverageYears } from './useCoverageYears';
 import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
 import { number } from '../../api';
 import type { DashboardReport } from '../../shared/types';
+import { formatSource, formatSourceOrFallback } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
 import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -184,8 +185,9 @@ export function CoverageCalendar({
           <div>
             <h2 className="sr-only">A year, day by day.</h2>
             <p>
-              Each colored day has a retained effective record. An uncolored day
-              means no record here; it does not prove you did not listen.
+              Each colored day has at least one listen in your library. An
+              uncolored day means no listens were imported for that day; it does
+              not mean you did not listen.
             </p>
           </div>
           {ready && <MomentReplay moment={moment} className="cov-replay" />}
@@ -318,7 +320,9 @@ export function CoverageCalendar({
                   <ul aria-labelledby={sourcesId}>
                     {sources.map((source) => (
                       <li key={source.source}>
-                        <span className="cov-source-name">{source.source}</span>{' '}
+                        <span className="cov-source-name">
+                          {formatSource(source.source)}
+                        </span>{' '}
                         <span className="cov-source-count">
                           {number(source.count)}
                         </span>{' '}
@@ -488,13 +492,15 @@ function Selection({
       <span className="explore-card-label">SELECTED DAY</span>
       <strong>{day}</strong>:{' '}
       {details
-        ? `${sentence(details.total, 'record')} (${Object.entries(
+        ? `${sentence(details.total, 'listen')} (${Object.entries(
             details.sources,
           )
             .filter(([, count]) => count)
-            .map(([source, count]) => `${source} ${count}`)
+            .map(
+              ([source, count]) => `${formatSourceOrFallback(source)} ${count}`,
+            )
             .join(', ')})`
-        : 'No recorded effective events'}
+        : 'No listens imported'}
     </p>
   );
 }

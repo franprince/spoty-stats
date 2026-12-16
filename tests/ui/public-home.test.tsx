@@ -141,7 +141,7 @@ it('a visitor opens a month from the record wall', async () => {
     within(wall).getByRole('button', { name: /^February 2025/ }),
   );
   expect(
-    screen.getByRole('heading', { name: /On the deck · February 2025/ }),
+    screen.getByRole('heading', { name: /Top artist · February 2025/ }),
   ).toBeInTheDocument();
   expect(deck()).toHaveTextContent('Beta Duo');
   expect(fetchSpy).not.toHaveBeenCalled();
@@ -185,7 +185,9 @@ it('no private control is present', async () => {
     screen.queryByRole('button', { name: /sign in|sign out/i }),
   ).toBeNull();
   expect(document.querySelector('form, input[type="password"]')).toBeNull();
-  expect(screen.queryByRole('button', { name: /Frame art|Cancel/ })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /Adjust artwork|Cancel/ }),
+  ).toBeNull();
   expect(screen.queryByText('Open your data')).toBeNull();
   expect(screen.queryByText(/week’s favorite|on repeat/i)).toBeNull();
   expect(

@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
 import type { ActivityHistoryItem, Ranking } from '../shared/types';
+import {
+  formatContentType,
+  formatPrecision,
+  formatSource,
+  formatTimestampKind,
+} from '../shared/labels';
 import { api, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
@@ -41,11 +47,15 @@ export function Activity({
         <div>
           <h2 className="sr-only">Listening history</h2>
           <p>
-            Original source timestamps in {timezone}. Exports report end time;
-            API timestamps are provisional.
+            Times shown in {timezone}. Exported files record when a play
+            finished; recent plays from Spotify may be updated if a fuller
+            export is imported later.
           </p>
         </div>
-        <span className="badge">{data ? number(data.total) : '…'} events</span>
+        <span className="badge">
+          {data ? number(data.total) : '…'}{' '}
+          {data?.total === 1 ? 'listen' : 'listens'}
+        </span>
       </div>
       <label className="search">
         Search history
@@ -70,7 +80,7 @@ export function Activity({
                 <th>When</th>
                 <th>What you listened to</th>
                 <th>Time listened</th>
-                <th>Evidence</th>
+                <th>Source</th>
               </tr>
             </thead>
             <tbody>
@@ -96,8 +106,8 @@ export function Activity({
                     <td>
                       {format.format(row.occurred_at)}
                       <span className="subtext">
-                        {row.timestamp_kind === 'end' ? 'Ended' : 'Reported'} ·{' '}
-                        {row.precision} precision
+                        {formatTimestampKind(row.timestamp_kind)} ·{' '}
+                        {formatPrecision(row.precision)}
                       </span>
                     </td>
                     <td>
@@ -156,8 +166,10 @@ export function Activity({
                       )}
                     </td>
                     <td>
-                      <span className="badge">{row.source}</span>
-                      <span className="subtext">{row.content_type}</span>
+                      <span className="badge">{formatSource(row.source)}</span>
+                      <span className="subtext">
+                        {formatContentType(row.content_type)}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -167,7 +179,7 @@ export function Activity({
         </div>
       )}
       {data && !data.total && (
-        <p className="empty">No events match these filters.</p>
+        <p className="empty">No listens match these filters.</p>
       )}
       <div className="pagination">
         <button

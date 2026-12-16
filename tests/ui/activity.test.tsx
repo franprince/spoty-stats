@@ -145,9 +145,19 @@ it.each(cases)(
       </QueryClientProvider>,
     );
     await screen.findByRole('button', { name: 'Fixture song' });
+    expect(
+      screen.getByRole('columnheader', { name: 'Source' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('columnheader', { name: 'Evidence' }),
+    ).not.toBeInTheDocument();
     const cells = screen.getAllByRole('cell');
+    const when = cells[0];
     const metadata = cells[1];
     const time = cells[2];
+    const sourceCell = cells[3];
+    expect(when).toHaveTextContent('Recorded by Spotify · Exact timestamp');
+    expect(sourceCell).not.toHaveTextContent(/^(extended|standard|recent)$/);
     expect(within(time).getByText(displayed, { exact: true })).toBeVisible();
     expect(time).not.toHaveTextContent('% listened');
     expect(time).not.toHaveTextContent('Track length:');

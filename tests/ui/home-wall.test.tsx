@@ -302,7 +302,7 @@ async function mountPeriod(allHistory: AllHistory = 'switch') {
   Element.prototype.scrollIntoView = scroll;
   const app = mount({ query: q('12m'), allHistory });
   await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
   return { ...app, scroll };
 }
 
@@ -343,7 +343,7 @@ it('draws the wall under the detail and above the chapters, and asks nothing mor
 it('keeps the wall whole when a period is picked', async () => {
   const { asked, rerender, idle } = mount({ query: q('12m'), all: ARCHIVE });
   const section = await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
   const words = wallWords(section);
   expect(words.months).toHaveLength(40);
   expect(words.years).toHaveLength(4);
@@ -355,7 +355,7 @@ it('keeps the wall whole when a period is picked', async () => {
     // At once, while the deck asks for its new period: no wait, no change.
     expect(wall()).not.toHaveAttribute('data-waiting');
     expect(wallWords()).toEqual(words);
-    await screen.findByRole('heading', { name: `Now playing · ${label}` });
+    await screen.findByRole('heading', { name: `Top artist · ${label}` });
     expect(wallWords()).toEqual(words);
     expect(
       within(wall()).getByText(`Shaded: ${label}, the period on the deck`),
@@ -371,7 +371,7 @@ it("holds the wall in place under Home's loading state while a new period loads"
     held: q('6m'),
   });
   const section = await findWall();
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
   const words = wallWords(section);
   rerender(q('6m'));
   await waitFor(() => expect(asked(q('6m'))).toBe(1));
@@ -388,7 +388,7 @@ it("holds the wall in place under Home's loading state while a new period loads"
     /\.home > \.analytics-loading \{\s*min-height: 100vh;\s*\}/,
   );
   await release();
-  await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
+  await screen.findByRole('heading', { name: 'Top artist · Last 6 months' });
   expect(document.querySelector('.home > .analytics-loading')).toBeNull();
   expect(wallWords()).toEqual(words);
   expect(asked(q('all'))).toBe(1);
@@ -400,7 +400,7 @@ it('opens a month the period covers in place', async () => {
   await user.click(tile(/^March 2025:/));
   const view = screen.getByRole('region', { name: 'March 2025' });
   const heading = within(view).getByRole('heading', {
-    name: 'On the deck · March 2025',
+    name: 'Top artist · March 2025',
   });
   expect(heading).toHaveFocus();
   expect(scroll).toHaveBeenCalledOnce();
@@ -421,7 +421,7 @@ it("brings the deck back without a smooth scroll under the app's reduced motion"
   await user.click(tile(/^June 2024:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
-    screen.getByRole('heading', { name: 'On the deck · June 2024' }),
+    screen.getByRole('heading', { name: 'Top artist · June 2024' }),
   ).toHaveFocus();
   expect(scroll.mock.calls).toEqual([
     [{ block: 'start', behavior: 'auto' }],
@@ -453,12 +453,12 @@ it.each([
     // The deck draws the month at once, from the wall's answer.
     const view = screen.getByRole('region', { name });
     expect(
-      within(view).getByRole('heading', { name: `On the deck · ${name}` }),
+      within(view).getByRole('heading', { name: `Top artist · ${name}` }),
     ).toHaveFocus();
     expect(
       within(view).getByRole('button', { name: lead }),
     ).toBeInTheDocument();
-    expect(figure(view, 'of the month’s counted listens')).toHaveTextContent(
+    expect(figure(view, 'of the month’s listens')).toHaveTextContent(
       `${share}.0%`,
     );
     expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
@@ -502,15 +502,15 @@ it('drops a month left waiting when the switch never comes', async () => {
   await user.click(tile(/^June 2024:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
-    screen.getByRole('heading', { name: 'Now playing · Last 12 months' }),
+    screen.getByRole('heading', { name: 'Top artist · Last 12 months' }),
   ).toBeInTheDocument();
   // Another period opens first, so June is forgotten: All history opens
   // later on its summary.
   rerender(q('6m'));
-  await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
+  await screen.findByRole('heading', { name: 'Top artist · Last 6 months' });
   rerender(q('all'));
   expect(
-    screen.getByRole('heading', { name: 'Now playing · All history' }),
+    screen.getByRole('heading', { name: 'Top artist · All history' }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'June 2024' })).toBeNull();
   expect(within(wall()).queryByRole('button', { pressed: true })).toBeNull();
@@ -522,7 +522,7 @@ it('leaves an uncovered month alone when Home has no way to All history', async 
   // July 2024 is the period's first month, which it covers only in part.
   await user.click(tile(/^July 2024:/));
   expect(
-    screen.getByRole('heading', { name: 'Now playing · Last 12 months' }),
+    screen.getByRole('heading', { name: 'Top artist · Last 12 months' }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'July 2024' })).toBeNull();
   expect(within(wall()).queryByRole('button', { pressed: true })).toBeNull();
@@ -545,7 +545,7 @@ it('keeps opened years open across a period change', async () => {
   expect(yearHeadings()).toHaveLength(8);
   rerender(q('12m'));
   expect(yearHeadings()).toHaveLength(8);
-  await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
+  await screen.findByRole('heading', { name: 'Top artist · Last 12 months' });
   expect(yearHeadings()).toHaveLength(8);
   expect(
     within(wall()).queryByRole('button', { name: /^Show all/ }),

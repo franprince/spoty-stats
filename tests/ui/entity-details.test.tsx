@@ -486,7 +486,7 @@ it('keeps the lists, notes and close, showing ten tracks until asked for all', a
     screen.getByText(/These statistics combine 2 Spotify IDs/),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole('heading', { name: 'Saved catalog data' }),
+    screen.getByRole('heading', { name: 'Artist details' }),
   ).toBeInTheDocument();
   expect(
     screen.getByRole('button', { name: 'Exclude artist Beta' }),
@@ -553,7 +553,9 @@ it('names an unmatched song’s identity, and draws from older payloads without 
     entity: item('track', 'local:music:beta:song', 'Song'),
   });
   expect(
-    await screen.findByText(/This history identity uses source names/),
+    await screen.findByText(
+      /This entry is matched by name rather than a Spotify ID/,
+    ),
   ).toBeInTheDocument();
   expect(
     screen.queryByRole('img', { name: /Counted listens per month/ }),

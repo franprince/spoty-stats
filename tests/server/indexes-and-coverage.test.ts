@@ -54,9 +54,11 @@ describe('targeted indexes and import_coverage', () => {
       )
       .all()
       .map((row) => row.name);
+    expect(indexes).toContain('observations_date_id');
     expect(indexes).toContain('observations_source_match');
     expect(indexes).toContain('import_observations_observation');
     expect(indexes).toContain('source_records_observation');
+    expect(indexes).not.toContain('observations_date');
     expect(indexes).not.toContain('observations_match');
 
     const tables = db
@@ -76,7 +78,7 @@ describe('targeted indexes and import_coverage', () => {
     expect(triggers).toContain('record_import_coverage');
   });
 
-  test('upgrading an existing v2 database drops observations_match, adds indexes, and idempotently backfills import_coverage', () => {
+  test('upgrading an existing v2 database drops observations_date and observations_match, adds indexes, and idempotently backfills import_coverage', () => {
     const dir = mkdtempSync(join(tmpdir(), 'spotystats-v2-upgrade-'));
     dirs.push(dir);
     const dbPath = join(dir, 'archive.db');
@@ -151,9 +153,11 @@ describe('targeted indexes and import_coverage', () => {
       )
       .all()
       .map((row) => row.name);
+    expect(indexes).toContain('observations_date_id');
     expect(indexes).toContain('observations_source_match');
     expect(indexes).toContain('import_observations_observation');
     expect(indexes).toContain('source_records_observation');
+    expect(indexes).not.toContain('observations_date');
     expect(indexes).not.toContain('observations_match');
 
     const expectedCoverage = [
@@ -193,9 +197,17 @@ describe('targeted indexes and import_coverage', () => {
         .all(),
     ).toEqual([{ observation_id: 'rec-covered', status: 'covered' }]);
 
-    // Reopening is idempotent and preserves exact coverage rows.
+    // Reopening is idempotent and preserves exact coverage rows and indexes.
     const reopened = openDatabase(dbPath);
     dbs.push(reopened);
+    const reopenedIndexes = reopened
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='index'",
+      )
+      .all()
+      .map((row) => row.name);
+    expect(reopenedIndexes).toContain('observations_date_id');
+    expect(reopenedIndexes).not.toContain('observations_date');
     expect(
       reopened
         .query(
@@ -421,6 +433,40 @@ describe('targeted indexes and import_coverage', () => {
     ).toBe(true);
     for (const pattern of forbiddenScans)
       expect(exportSrPlan.some((d) => pattern.test(d))).toBe(false);
+  });
+
+  test('EXPLAIN QUERY PLAN uses observations_date_id for effective_events ordering and recordedSpan without temp B-tree', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const hasFullTableScan = (details: string[], table: string) =>
+      details.some(
+        (detail) =>
+          new RegExp(`\\bSCAN ${table}\\b`).test(detail) &&
+          !detail.includes('USING INDEX') &&
+          !detail.includes('USING COVERING INDEX'),
+      );
+
+    const snapshotPlan = planDetails(
+      db,
+      'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
+    );
+    expect(
+      snapshotPlan.some((d) => d.includes('USING INDEX observations_date_id')),
+    ).toBe(true);
+    expect(snapshotPlan.some((d) => d.includes('TEMP B-TREE'))).toBe(false);
+
+    for (const order of ['ASC', 'DESC'] as const) {
+      const spanPlan = planDetails(
+        db,
+        `SELECT occurred_at FROM effective_events ORDER BY occurred_at ${order} LIMIT 1`,
+      );
+      expect(hasFullTableScan(spanPlan, 'o')).toBe(false);
+      expect(hasFullTableScan(spanPlan, 'observations')).toBe(false);
+      expect(spanPlan.some((d) => d.includes('observations_date_id'))).toBe(
+        true,
+      );
+      expect(spanPlan.some((d) => d.includes('TEMP B-TREE'))).toBe(false);
+    }
   });
 });
 

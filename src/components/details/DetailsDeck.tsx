@@ -4,8 +4,8 @@ import type {
   AlbumArtwork,
   CatalogItem,
   CatalogKind,
+  EntityDetailItem,
   EntityDetails as Detail,
-  Ranking,
 } from '../../shared/types';
 import { Artwork, SpotifyLink } from '../Artwork';
 import { sentence } from '../explore/format';
@@ -77,7 +77,7 @@ export function DetailsDeck({
   allHistory,
 }: {
   kind: CatalogKind;
-  item: Ranking;
+  item: EntityDetailItem;
   data: Detail | undefined;
   catalog: CatalogItem | null | undefined;
   albumArtwork: AlbumArtwork | null | undefined;
@@ -87,7 +87,7 @@ export function DetailsDeck({
 }) {
   const keyId = useId();
   const name = data?.name ?? item.name;
-  const artist = data?.artist ?? item.artist;
+  const artist = data?.artist ?? item.artist ?? '';
   const identity = detailsIdentity(kind, {
     key: data?.key ?? item.key,
     artist,
@@ -264,7 +264,7 @@ export function DetailsDeck({
           )}
           <SpotifyLink
             item={catalog}
-            uri={kind === 'track' ? item.uri : null}
+            uri={kind === 'track' ? (item.uri ?? null) : null}
           />
         </div>
       </div>

@@ -283,7 +283,7 @@ describe('empty-archive onboarding and import routing', () => {
 
   it('hides import and connection actions in read-only public views', () => {
     render(
-      <ReadOnlyContext.Provider value={{}}>
+      <ReadOnlyContext value={{}}>
         <EmptyArchiveState
           variant="hero"
           onImport={vi.fn()}
@@ -295,7 +295,7 @@ describe('empty-archive onboarding and import routing', () => {
           description="Nothing recorded yet."
           onImport={vi.fn()}
         />
-      </ReadOnlyContext.Provider>,
+      </ReadOnlyContext>,
     );
 
     expect(

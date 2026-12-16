@@ -13,6 +13,7 @@ import { chmodSync } from 'node:fs';
 import { openDatabase } from './database';
 import { createApp } from './http';
 import { createAnalyticsService } from './analytics-cache/service';
+import { parseWorkerConcurrency } from './analytics-cache/worker';
 import { importPath } from './importer';
 import { importLegacyCatalog } from './catalog';
 import { createImportJobs } from './import-jobs';
@@ -102,6 +103,7 @@ if (args[0] === '--import-catalog') {
     redisUrl: process.env.REDIS_URL || undefined,
     warmTimezone: homeZone(),
     homeOnly: !configuredZone,
+    concurrency: parseWorkerConcurrency(process.env.ANALYTICS_WORKERS),
   });
   const busy = () => app.backgroundBusy() || importJobs.busy();
   const databasePath = process.env.DB_PATH || 'data/listening.db';

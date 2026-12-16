@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
@@ -22,7 +22,11 @@ import {
   createResultStore,
   MAX_RESULT_BYTES,
 } from '../../src/server/analytics-cache/store';
-import { createWorkerExecutor } from '../../src/server/analytics-cache/worker';
+import {
+  AnalyticsError,
+  createWorkerExecutor,
+  parseWorkerConcurrency,
+} from '../../src/server/analytics-cache/worker';
 import { MemoryCache } from '../../src/server/analytics-cache/memory';
 import { encodeEntry } from '../../src/server/analytics-cache/entry';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
@@ -1050,4 +1054,264 @@ test('Home-only startup and idle refresh follow archive, catalog and timezone ch
   await Bun.sleep(45);
   expect(cache.stats.computations).toBe(4);
   expect(cache.stats.hits).toBe(4);
+});
+
+type PostedMessage = {
+  id: number;
+  path: string;
+  request: ReturnType<typeof calculationFor>;
+  now: number;
+};
+
+function createFakeWorker() {
+  const closeListeners: (() => void)[] = [];
+  const posted: PostedMessage[] = [];
+  let terminated = false;
+  const worker = {
+    onmessage: null as
+      | ((
+          event: MessageEvent<{
+            id: number;
+            result?: {
+              bytes: Uint8Array;
+              stamp: { revision: number; catalog_revision: number };
+              status: number;
+              clock: boolean;
+            };
+            error?: string;
+          }>,
+        ) => void)
+      | null,
+    onerror: null as ((event: { preventDefault(): void }) => void) | null,
+    addEventListener(type: string, listener: () => void) {
+      if (type === 'close') closeListeners.push(listener);
+    },
+    postMessage(message: PostedMessage) {
+      posted.push(message);
+    },
+    terminate() {
+      terminated = true;
+    },
+  };
+  return {
+    worker: worker as unknown as Worker,
+    posted,
+    isTerminated: () => terminated,
+    reply(id: number, payload: string) {
+      worker.onmessage?.({
+        data: {
+          id,
+          result: {
+            bytes: new TextEncoder().encode(payload),
+            stamp: { revision: 1, catalog_revision: 0 },
+            status: 200,
+            clock: false,
+          },
+        },
+      } as MessageEvent);
+    },
+    emitError() {
+      worker.onerror?.({ preventDefault() {} });
+    },
+    emitClose() {
+      for (const listener of [...closeListeners]) listener();
+    },
+  };
+}
+
+test('bounded worker pool executes distinct analytical requests concurrently', async () => {
+  const fakes: ReturnType<typeof createFakeWorker>[] = [];
+  const executor = createWorkerExecutor(
+    '/tmp/fake.db',
+    () => {
+      const fake = createFakeWorker();
+      fakes.push(fake);
+      return fake.worker;
+    },
+    { concurrency: 2 },
+  );
+  cleanups.push(() => executor.close());
+  const reportReq = calculationFor(new URL('/api/report?timezone=UTC', base))!;
+  const historyReq = calculationFor(new URL('/api/history?limit=50', base))!;
+  const slow = executor.execute(
+    reportReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  const fast = executor.execute(
+    historyReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  // Both requests must be dispatched concurrently before either finishes.
+  // Reverting concurrency to 1 leaves the second request queued and fails here.
+  expect(fakes).toHaveLength(2);
+  expect(fakes[0].posted).toHaveLength(1);
+  expect(fakes[1].posted).toHaveLength(1);
+  expect(fakes[0].posted[0].request?.kind).toBe('/api/report');
+  expect(fakes[1].posted[0].request?.kind).toBe('/api/history');
+  // Complete the fast request while the slow report is still running.
+  fakes[1].reply(fakes[1].posted[0].id, '{"fast":true}');
+  const fastResult = await fast;
+  expect(new TextDecoder().decode(fastResult.bytes)).toBe('{"fast":true}');
+  fakes[0].reply(fakes[0].posted[0].id, '{"slow":true}');
+  const slowResult = await slow;
+  expect(new TextDecoder().decode(slowResult.bytes)).toBe('{"slow":true}');
+});
+
+test('aborting or crashing one worker slot preserves a healthy sibling worker slot', async () => {
+  const fakes: ReturnType<typeof createFakeWorker>[] = [];
+  const executor = createWorkerExecutor(
+    '/tmp/fake.db',
+    () => {
+      const fake = createFakeWorker();
+      fakes.push(fake);
+      return fake.worker;
+    },
+    { concurrency: 2 },
+  );
+  cleanups.push(() => executor.close());
+  const reportReq = calculationFor(new URL('/api/report?timezone=UTC', base))!;
+  const historyReq = calculationFor(new URL('/api/history?limit=50', base))!;
+  // Warm both worker slots concurrently.
+  const warmA = executor.execute(
+    reportReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  const warmB = executor.execute(
+    historyReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  expect(fakes).toHaveLength(2);
+  fakes[0].reply(fakes[0].posted[0].id, '{"warm":1}');
+  fakes[1].reply(fakes[1].posted[0].id, '{"warm":2}');
+  await Promise.all([warmA, warmB]);
+
+  // Abort an active job in slot 0 while slot 1 is also active.
+  const abortController = new AbortController();
+  const stuck = executor.execute(reportReq, Date.now(), abortController.signal);
+  const sibling = executor.execute(
+    historyReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  abortController.abort();
+  await expect(stuck).rejects.toThrow('deadline');
+  expect(fakes[0].isTerminated()).toBe(true);
+  expect(fakes[1].isTerminated()).toBe(false);
+  fakes[1].reply(fakes[1].posted[1].id, '{"sibling":"ok"}');
+  expect(new TextDecoder().decode((await sibling).bytes)).toBe(
+    '{"sibling":"ok"}',
+  );
+
+  // Next fast request reuses warm slot 1 without respawning slot 0.
+  const reuse = executor.execute(
+    historyReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  expect(fakes).toHaveLength(2);
+  expect(fakes[1].posted).toHaveLength(3);
+  fakes[1].reply(fakes[1].posted[2].id, '{"reused":true}');
+  expect(new TextDecoder().decode((await reuse).bytes)).toBe('{"reused":true}');
+
+  // Crashing one slot via worker error leaves the sibling active job intact.
+  const healthy = executor.execute(
+    historyReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  const crashing = executor.execute(
+    reportReq,
+    Date.now(),
+    new AbortController().signal,
+  );
+  expect(fakes).toHaveLength(3);
+  fakes[2].emitError();
+  await expect(crashing).rejects.toThrow('stopped');
+  expect(fakes[2].isTerminated()).toBe(true);
+  expect(fakes[1].isTerminated()).toBe(false);
+  fakes[1].reply(fakes[1].posted[3].id, '{"survived":true}');
+  expect(new TextDecoder().decode((await healthy).bytes)).toBe(
+    '{"survived":true}',
+  );
+});
+
+test('worker pool enforces bounded queue overflow and close() terminates all workers and rejects all jobs', async () => {
+  const fakes: ReturnType<typeof createFakeWorker>[] = [];
+  const executor = createWorkerExecutor(
+    '/tmp/fake.db',
+    () => {
+      const fake = createFakeWorker();
+      fakes.push(fake);
+      return fake.worker;
+    },
+    { concurrency: 2 },
+  );
+  expect(executor.concurrency).toBe(2);
+  expect(executor.capacity).toBe(10);
+  const req = calculationFor(new URL('/api/history?limit=50', base))!;
+  const pending = Array.from({ length: 10 }, () =>
+    executor.execute(req, Date.now(), new AbortController().signal),
+  );
+  expect(fakes).toHaveLength(2);
+  const overflow = executor
+    .execute(req, Date.now(), new AbortController().signal)
+    .catch((error) => error);
+  const overflowError = await overflow;
+  expect(overflowError).toBeInstanceOf(AnalyticsError);
+  expect(overflowError.status).toBe(503);
+  expect(overflowError.message).toBe('Analytics is busy. Retry shortly.');
+
+  executor.close();
+  expect(fakes.every((fake) => fake.isTerminated())).toBe(true);
+  const settled = await Promise.all(
+    pending.map((promise) => promise.catch((error) => error)),
+  );
+  for (const error of settled) {
+    expect(error).toBeInstanceOf(AnalyticsError);
+    expect(error.message).toBe('Analytics stopped.');
+  }
+});
+
+test('createAnalyticsService aligns in-flight admission cap with configured pool concurrency', async () => {
+  const { db } = database();
+  const release = deferred<void>();
+  const calculate = createCalculator(db);
+  const cache = service(db, {
+    concurrency: 2,
+    execute: async (request, now) => {
+      await release.promise;
+      return calculate(request, now);
+    },
+  });
+  const flights = Array.from({ length: 10 }, (_, i) =>
+    get(cache, '/api/history?offset=' + i),
+  );
+  await expect(get(cache, '/api/history?offset=99')).rejects.toThrow('busy');
+  release.resolve();
+  const responses = await Promise.all(flights);
+  expect(responses.every((response) => response.status === 200)).toBe(true);
+});
+
+test('parseWorkerConcurrency validates ANALYTICS_WORKERS and compose.yaml forwards it', () => {
+  expect(parseWorkerConcurrency(undefined)).toBeUndefined();
+  expect(parseWorkerConcurrency('')).toBeUndefined();
+  expect(parseWorkerConcurrency('   ')).toBeUndefined();
+  expect(parseWorkerConcurrency('1')).toBe(1);
+  expect(parseWorkerConcurrency('2')).toBe(2);
+  expect(parseWorkerConcurrency('4')).toBe(4);
+  expect(parseWorkerConcurrency('8')).toBe(8);
+  for (const invalid of ['0', '-1', '9', '2.5', 'abc']) {
+    expect(() => parseWorkerConcurrency(invalid)).toThrow(
+      'Invalid ANALYTICS_WORKERS',
+    );
+  }
+  const compose = readFileSync(
+    join(import.meta.dir, '../../compose.yaml'),
+    'utf8',
+  );
+  expect(compose).toContain('ANALYTICS_WORKERS: ${ANALYTICS_WORKERS:-}');
 });

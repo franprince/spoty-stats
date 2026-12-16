@@ -6,6 +6,7 @@ import {
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
+import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { parseComparePeriods } from '../explore/compare';
 import { parseCoverageYear } from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
@@ -87,6 +88,11 @@ export function calculationFor(url: URL): Calculation | null {
   );
   if (kind === '/api/report' && !includeReportInsights(url.searchParams))
     params.set('insights', '0');
+  if (kind === '/api/weekly-favorites') {
+    const { limit, fullFirst } = parseWeeklyFavoritesRequest(url.searchParams);
+    params.set('limit', String(limit));
+    params.set('full_first', fullFirst ? '1' : '0');
+  }
   if (kind === '/api/entity') {
     const entity = parseEntityRequest(url.searchParams);
     params.set('kind', entity.kind);

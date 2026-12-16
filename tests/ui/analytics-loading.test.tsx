@@ -383,8 +383,7 @@ it.each([
 
 it.each([
   ['Habits', '/?tab=explore&section=habits'],
-  ['Compare eras', '/?tab=explore&section=compare'],
-  ['Coverage calendar', '/?tab=data&section=coverage'],
+  ['Top lists', '/?tab=favorites&section=top'],
 ])(
   'renders one error banner and zero AnalyticsSkeleton elements when /api/report fails on %s',
   async (_label, path) => {

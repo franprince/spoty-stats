@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   defaultSection,
+  hasAnyFilter,
   locationSearch,
   navigation,
   parseLocation,
@@ -8,23 +9,79 @@ import {
 
 it('registers loading, filtering and report requirements for every view', () => {
   const sections = navigation.flatMap((n) => n.sections);
+  const byId = (id: string) => sections.find((s) => s.id === id)!.view;
   for (const dest of navigation)
     expect(defaultSection[dest.id]).toBe(dest.sections[0]?.id ?? '');
   expect(
     sections.filter((s) => s.view.report === 'insights').map((s) => s.id),
   ).toEqual(['habits']);
-  expect(sections.filter((s) => !s.view.filters).map((s) => s.id)).toEqual([
-    'import',
-    'library',
-    'connections',
-    'access',
-  ]);
+  expect(
+    sections.filter((s) => !hasAnyFilter(s.view.filters)).map((s) => s.id),
+  ).toEqual(['video', 'import', 'library', 'connections', 'access']);
   expect(
     sections
       .filter((s) => s.view.report !== 'none' && s.view.allowEmpty)
       .map((s) => s.id),
-  ).toEqual(['spoken', 'coverage']);
-  expect(sections.find((s) => s.id === 'stories')?.view).toMatchObject({
+  ).toEqual([]);
+  // The archive coverage banner stays exactly where the report once put it.
+  expect(
+    sections.filter((s) => s.view.coverageBanner).map((s) => s.id),
+  ).toEqual([
+    'top',
+    'on-repeat',
+    'video',
+    'weekly',
+    'spoken',
+    'compare',
+    'habits',
+    'chapters',
+    'rediscovery',
+    'journeys',
+    'context',
+    'sessions',
+    'coverage',
+  ]);
+  for (const id of [
+    'video',
+    'spoken',
+    'compare',
+    'rediscovery',
+    'journeys',
+    'coverage',
+  ]) {
+    expect(byId(id)).toMatchObject({ report: 'none', allowEmpty: true });
+  }
+  expect(byId('spoken').filters).toEqual({
+    period: true,
+    content: false,
+    count: true,
+    timezone: true,
+  });
+  expect(byId('compare').filters).toEqual({
+    period: false,
+    content: true,
+    count: true,
+    timezone: true,
+  });
+  expect(byId('journeys').filters).toEqual({
+    period: false,
+    content: true,
+    count: false,
+    timezone: true,
+  });
+  expect(byId('rediscovery').filters).toEqual({
+    period: false,
+    content: false,
+    count: false,
+    timezone: true,
+  });
+  expect(byId('coverage').filters).toEqual({
+    period: false,
+    content: false,
+    count: false,
+    timezone: true,
+  });
+  expect(byId('stories')).toMatchObject({
     report: 'none',
     layout: 'story',
     prefetch: 'stories',
@@ -36,11 +93,13 @@ it('registers loading, filtering and report requirements for every view', () => 
     'context',
     'sessions',
   ]) {
-    expect(sections.find((s) => s.id === id)?.view).toMatchObject({
+    const view = byId(id);
+    expect(view).toMatchObject({
       report: 'none',
-      filters: true,
       allowEmpty: true,
+      coverageBanner: true,
     });
+    expect(hasAnyFilter(view.filters)).toBe(true);
   }
 });
 it.each([

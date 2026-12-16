@@ -305,16 +305,10 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   client.clear();
 });
 
-it('waits for the report before mounting Compare eras without rendering a duplicate skeleton', async () => {
+it('holds Compare eras in its own loading state until the report arrives', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      Response.json({
-        earlier: ERA('2025-01-01', '2025-12-31', 10),
-        later: ERA('2026-01-01', '2026-06-01', 12),
-        leaders: [],
-      }),
-    ),
+    vi.fn(async () => new Response(JSON.stringify({ error: 'unused' }))),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -330,20 +324,35 @@ it('waits for the report before mounting Compare eras without rendering a duplic
       <Explore {...props} />
     </QueryClientProvider>,
   );
-  // The tabs stay usable while App owns the single report skeleton / error banner.
+  // The tabs are usable at once; the tool keeps its place with a status line.
   expect(
     screen.getByRole('navigation', { name: 'Explore sections' }),
   ).toBeInTheDocument();
-  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
-  expect(screen.queryByRole('group', { name: 'Earlier era' })).toBeNull();
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Loading compare eras…',
+  );
   view.rerender(
     <QueryClientProvider client={client}>
       <Explore {...props} report={report} />
     </QueryClientProvider>,
   );
-  expect(
-    await screen.findByRole('group', { name: 'Earlier era' }),
-  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument(),
+  );
+  // Other tools never show it, with or without the report.
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="chapters" />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
+  // Report-backed Habits waits for App's single report feedback without a duplicate skeleton.
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="habits" />
+    </QueryClientProvider>,
+  );
+  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
   client.clear();
 });
 

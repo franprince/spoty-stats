@@ -11,7 +11,8 @@
     margin-bottom: 0;
   }
   .archive-wide,
-  .archive-layout > [role='status'] {
+  .archive-layout > [role='status'],
+  .archive-layout > [role='alert'] {
     grid-column: 1 / -1;
   }
   .archive-group {

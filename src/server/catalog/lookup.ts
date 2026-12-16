@@ -16,8 +16,14 @@ export function createCatalog(db: Database) {
   let artistNames = new Map<string, Set<string>>();
   let albumTracks = new Map<string, CatalogItem[]>();
   let albumArtworkCache = new Map<string, AlbumArtwork | null>();
+  let associations = new Map<
+    string,
+    { track_id: string; selected_at: string }
+  >();
   const albumKey = (name: string, artist: string) =>
     JSON.stringify([normalize(artist), normalize(name)]);
+  const associationKey = (name: string, artist: string) =>
+    JSON.stringify([normalize(name), normalize(artist)]);
   function load() {
     const current = readState(db, 'catalog_revision');
     if (revision === current) return;
@@ -28,6 +34,22 @@ export function createCatalog(db: Database) {
     artistNames = new Map();
     albumTracks = new Map();
     albumArtworkCache = new Map();
+    associations = new Map();
+    const savedAssociations = db
+      .query(
+        'SELECT name, artist, track_id, selected_at FROM catalog_associations',
+      )
+      .all() as Array<{
+      name: string;
+      artist: string;
+      track_id: string;
+      selected_at: string;
+    }>;
+    for (const row of savedAssociations)
+      associations.set(associationKey(row.name, row.artist), {
+        track_id: row.track_id,
+        selected_at: row.selected_at,
+      });
     const artistName = (name: string, id: string) => {
       const key = candidateName(name);
       const ids = artistNames.get(key) ?? new Set<string>();
@@ -112,14 +134,9 @@ export function createCatalog(db: Database) {
     return byId.get(`artist:${id}`) ?? null;
   }
   function association(name: string, artist: string) {
-    return db
-      .query(
-        'SELECT track_id,selected_at FROM catalog_associations WHERE name=? AND artist=?',
-      )
-      .get(normalize(name), normalize(artist)) as {
-      track_id: string;
-      selected_at: string;
-    } | null;
+    load();
+    const saved = associations.get(associationKey(name, artist));
+    return saved ? { ...saved } : null;
   }
   function candidates(name: string, artist: string) {
     load();
@@ -180,15 +197,17 @@ export function createCatalog(db: Database) {
       // A known URI must never fall back to an unrelated namesake.
       return match ? (byId.get(`track:${match[1]}`) ?? null) : null;
     }
-    if (kind === 'track') {
-      const selected = association(name, artist);
+    const normalizedName = normalize(name);
+    if (kind === 'artist')
+      return aliases.get(`artist:${normalizedName}`) ?? null;
+    const normalizedArtist = normalize(artist);
+    if (kind === 'track' && associations.size) {
+      const selected = associations.get(
+        JSON.stringify([normalizedName, normalizedArtist]),
+      );
       if (selected) return byId.get('track:' + selected.track_id) ?? null;
     }
-    return (
-      aliases.get(
-        `${kind}:${kind === 'artist' ? normalize(name) : normalize(artist) + ':' + normalize(name)}`,
-      ) ?? null
-    );
+    return aliases.get(`${kind}:${normalizedArtist}:${normalizedName}`) ?? null;
   }
   // Artwork is presentation evidence, not an edition selection. Keep ambiguous
   // catalog identities unresolved while reusing covers from exact album credits.

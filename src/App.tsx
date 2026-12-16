@@ -117,9 +117,9 @@ export default function App(props: InitialView) {
   const session = useSession();
   const settings = useArchivePreferences(session.data);
   return (
-    <PreferenceContext.Provider value={settings}>
+    <PreferenceContext value={settings}>
       <Workspace session={session} {...props} />
-    </PreferenceContext.Provider>
+    </PreferenceContext>
   );
 }
 function Workspace({
@@ -480,7 +480,7 @@ function Workspace({
               </Empty>
             )
           ) : (
-            <SectionTabsSlot.Provider value={false}>
+            <SectionTabsSlot value={false}>
               <ErrorBoundary
                 tier="section"
                 name={currentSection ? currentSection.label : current.label}
@@ -617,7 +617,7 @@ function Workspace({
                   )}
                 </Suspense>
               </ErrorBoundary>
-            </SectionTabsSlot.Provider>
+            </SectionTabsSlot>
           )}
           {preferences?.failed && (
             <Notice tone="error" role="alert">

@@ -208,7 +208,7 @@ export function NowPlayingDeck({
                   <dt>
                     {month
                       ? 'of the month’s counted listens'
-                      : `of your ${number(counts.events)} counted listens`}
+                      : `of your ${number(counts.events)} counted ${counts.events === 1 ? 'listen' : 'listens'}`}
                   </dt>
                   <dd>
                     <Odometer value={shareText(lead.share)} />

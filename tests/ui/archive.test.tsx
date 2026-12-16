@@ -253,7 +253,7 @@ describe('offline app', () => {
     });
     await user.upload(screen.getByLabelText('History JSON files'), file);
     expect(
-      await screen.findByText('history.json: 1 observations added'),
+      await screen.findByText('history.json: 1 observation added'),
     ).toBeInTheDocument();
     await waitFor(() => expect(invalidate).toHaveBeenCalled());
     expect(
@@ -591,6 +591,33 @@ describe('offline app', () => {
     expect(
       screen.queryByText('No imports recorded yet.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('labels each source and keeps its timestamps marked as UTC', () => {
+    mount(
+      <ArchiveCoverage
+        coverage={{
+          ...coverage,
+          sources: [
+            {
+              source: 'extended',
+              count: 2,
+              first: '2024-01-01T10:00:00.000Z',
+              last: '2024-02-01T11:30:00.000Z',
+            },
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole('columnheader', { name: 'First timestamp (UTC)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: 'Last timestamp (UTC)' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent(
+      'Extended history22024-01-01 10:00:002024-02-01 11:30:00',
+    );
   });
 
   it('retries a failed review load in ArchiveCoverage', async () => {

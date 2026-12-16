@@ -176,7 +176,7 @@ describe('background import controls', () => {
       expect(uploadButton()).toBeEnabled();
       if (stage === 'complete') {
         expect(
-          screen.getByText('history.json: 1 observations added'),
+          screen.getByText('history.json: 1 observation added'),
         ).toBeInTheDocument();
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['archive'] });
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['report'] });
@@ -301,7 +301,7 @@ describe('background import controls', () => {
     await tick(1010);
     expect(
       screen.getByText(
-        'history.json: 3 observations added · 2 catalog records added · 1 rejected records retained',
+        'history.json: 3 observations added · 2 catalog records added · 1 rejected record retained',
       ),
     ).toBeInTheDocument();
     expect(uploadButton()).toBeEnabled();
@@ -331,7 +331,7 @@ describe('background import controls', () => {
     await tick(1010);
     expect(
       screen.getByText(
-        'history.json: already imported · 1 rejected records retained',
+        'history.json: already imported · 1 rejected record retained',
       ),
     ).toBeInTheDocument();
     expect(uploadButton()).toBeEnabled();

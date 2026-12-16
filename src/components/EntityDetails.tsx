@@ -10,6 +10,10 @@ import type {
   EntityDetails as Detail,
   Ranking,
 } from '../shared/types';
+import {
+  formatCatalogFieldStatus,
+  formatCatalogSource,
+} from '../shared/labels';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EditionChooser } from './EditionChooser';
 import { MetadataControls } from './MetadataControls';
@@ -244,8 +248,9 @@ export function EntityDetails({
                         {Object.entries(catalog.fields).map(
                           ([field, evidence]) => (
                             <li key={field}>
-                              {field.replaceAll('_', ' ')} · {evidence.status} ·{' '}
-                              {evidence.source}
+                              {field.replaceAll('_', ' ')} ·{' '}
+                              {formatCatalogFieldStatus(evidence.status)} ·{' '}
+                              {formatCatalogSource(evidence.source)}
                               {evidence.fetched_at
                                 ? ' · ' + date(evidence.fetched_at)
                                 : evidence.source === 'owner-selection'

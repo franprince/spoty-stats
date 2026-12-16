@@ -275,3 +275,15 @@ it('lives in Your data → Import & backup only', async () => {
     false,
   );
 });
+
+it('says a one-observation backup in the singular', async () => {
+  mount(() =>
+    json({
+      ...enabled,
+      last_success: { ...enabled.last_success!, observations: 1 },
+    }),
+  );
+  expect(await screen.findByText(/^Last backup:/)).toHaveTextContent(
+    `${new Date(enabled.last_success!.at).toLocaleString()} · archive revision ${number(1234)} · 1 observation · 3 MiB`,
+  );
+});

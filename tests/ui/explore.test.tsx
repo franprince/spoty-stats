@@ -305,16 +305,10 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   client.clear();
 });
 
-it('waits for the report before mounting Compare eras without rendering a duplicate skeleton', async () => {
+it('holds Compare eras in its own loading state until the report arrives', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      Response.json({
-        earlier: ERA('2025-01-01', '2025-12-31', 10),
-        later: ERA('2026-01-01', '2026-06-01', 12),
-        leaders: [],
-      }),
-    ),
+    vi.fn(async () => new Response(JSON.stringify({ error: 'unused' }))),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -330,20 +324,84 @@ it('waits for the report before mounting Compare eras without rendering a duplic
       <Explore {...props} />
     </QueryClientProvider>,
   );
-  // The tabs stay usable while App owns the single report skeleton / error banner.
+  // The tabs are usable at once; the tool keeps its place with a status line.
   expect(
     screen.getByRole('navigation', { name: 'Explore sections' }),
   ).toBeInTheDocument();
-  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
-  expect(screen.queryByRole('group', { name: 'Earlier era' })).toBeNull();
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Loading compare eras…',
+  );
   view.rerender(
     <QueryClientProvider client={client}>
       <Explore {...props} report={report} />
     </QueryClientProvider>,
   );
+  await waitFor(() =>
+    expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument(),
+  );
+  // Other tools never show it, with or without the report.
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="chapters" />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
+  client.clear();
+});
+
+it('keeps Compare eras and its choices mounted across report-free tools', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) =>
+      Response.json(
+        input.startsWith('/api/explore/compare')
+          ? {
+              earlier: ERA('2025-01-01', '2025-12-31', 10),
+              later: ERA('2026-01-01', '2026-06-01', 12),
+              leaders: [],
+            }
+          : input === '/api/chapters'
+            ? { chapters: [] }
+            : {},
+      ),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  // As in the app: the report-free tools get the archive span, never the report.
+  const props = {
+    query: 'timezone=UTC&range=all&content=music&minimum_ms=0',
+    archive: { first_day: '2025-01-01', last_day: '2026-06-01' },
+    archiveSettled: true,
+    month: '',
+    onSection: () => {},
+  };
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="compare" />
+    </QueryClientProvider>,
+  );
+  const swap = await screen.findByRole('button', { name: 'Swap sides' });
+  await user.click(swap);
+  expect(swap).toHaveAttribute('aria-pressed', 'true');
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="chapters" />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { name: 'Your discography' });
+  expect(screen.queryByRole('button', { name: 'Swap sides' })).toBeNull();
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="compare" />
+    </QueryClientProvider>,
+  );
+  // A remount would have reset the swap.
   expect(
-    await screen.findByRole('group', { name: 'Earlier era' }),
-  ).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Swap sides' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   client.clear();
 });
 

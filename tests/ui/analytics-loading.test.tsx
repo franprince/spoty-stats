@@ -382,9 +382,8 @@ it.each([
 );
 
 it.each([
+  // Compare eras and the coverage calendar no longer read the report.
   ['Habits', '/?tab=explore&section=habits'],
-  ['Compare eras', '/?tab=explore&section=compare'],
-  ['Coverage calendar', '/?tab=data&section=coverage'],
 ])(
   'renders one error banner and zero AnalyticsSkeleton elements when /api/report fails on %s',
   async (_label, path) => {

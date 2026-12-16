@@ -60,7 +60,7 @@ export function Explore({
   onOpenImport,
   onSection,
 }: {
-  // Absent on independent tools that do not request the dashboard report.
+  // Sent only on Habits, once loaded; absent on the report-free tools.
   report?: DashboardReport | Report;
   archive?: RecordedSpan;
   archiveSettled?: boolean;
@@ -119,12 +119,10 @@ export function Explore({
       <Suspense
         fallback={<AnalyticsSkeleton label="Loading exploration tool…" />}
       >
-        {section === 'habits' &&
-          (report && 'insights' in report ? (
-            <Habits report={report} query={queryOf('habits')} />
-          ) : (
-            <AnalyticsSkeleton label="Loading habits…" />
-          ))}
+        {/* The app's report feedback is Habits' only loading and error state. */}
+        {section === 'habits' && report && 'insights' in report && (
+          <Habits report={report} query={queryOf('habits')} />
+        )}
         {section === 'compare' &&
           archive === undefined &&
           !report &&

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  allFilters,
   defaultSection,
   hasAnyFilter,
   locationSearch,
@@ -86,19 +87,29 @@ it('registers loading, filtering and report requirements for every view', () => 
     layout: 'story',
     prefetch: 'stories',
   });
-  for (const id of [
+  // Every Explore tool but Habits reads its own endpoint, not the report,
+  // and still opens on the import onboarding while the archive is empty.
+  const exploreSections = navigation.find((n) => n.id === 'explore')!.sections;
+  expect(
+    exploreSections.filter((s) => s.view.report !== 'none').map((s) => s.id),
+  ).toEqual(['habits']);
+  expect(
+    sections.filter((s) => s.view.emptyArchiveOnboarding).map((s) => s.id),
+  ).toEqual([
+    'compare',
     'chapters',
     'rediscovery',
     'journeys',
     'context',
     'sessions',
-  ]) {
-    expect(sections.find((s) => s.id === id)?.view).toMatchObject({
+  ]);
+  for (const id of ['chapters', 'context', 'sessions'])
+    expect(byId(id)).toMatchObject({
       report: 'none',
-      filters: true,
+      filters: allFilters,
       allowEmpty: true,
+      coverageBanner: true,
     });
-  }
 });
 it.each([
   ['', 'home', ''],

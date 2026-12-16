@@ -255,8 +255,11 @@ it('keeps the selected coverage day during refresh', async () => {
     screen.queryByRole('button', { name: '1', exact: true }),
   ).not.toBeInTheDocument();
   const coverage = {
-    year: 2026,
-    days: [{ day: '2026-01-01', total: 2, sources: { extended: 2 } }],
+    first: '2026-01-01',
+    last: '2026-01-01',
+    years: {
+      '2026': [{ day: '2026-01-01', total: 2, sources: { extended: 2 } }],
+    },
   };
   await act(async () => {
     request.resolve(json(coverage));
@@ -273,7 +276,10 @@ it('keeps the selected coverage day during refresh', async () => {
   );
   await act(async () => {
     request.resolve(
-      json({ ...coverage, days: [{ ...coverage.days[0], total: 3 }] }),
+      json({
+        ...coverage,
+        years: { '2026': [{ ...coverage.years['2026'][0], total: 3 }] },
+      }),
     );
   });
   expect(await screen.findByTitle('2026-01-01: 3 records')).toHaveAttribute(

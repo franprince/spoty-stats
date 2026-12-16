@@ -22,6 +22,8 @@ import {
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import { report } from './fixtures/report';
 
+vi.mock('../../src/components/explore/coverage-tape', { spy: true });
+
 const on = (day: string, total = 1): CoverageDay => ({
   day,
   total,
@@ -162,32 +164,33 @@ const tapeReport: DashboardReport = {
     ],
   },
 };
-const answers: Record<number, CoverageDay[]> = {
-  2024: [on('2024-03-01', 3), on('2024-03-02')],
-  2025: [],
-  2026: [
+const answers: Record<string, CoverageDay[]> = {
+  '2024': [on('2024-03-01', 3), on('2024-03-02')],
+  '2025': [],
+  '2026': [
     on('2026-01-01'),
     { day: '2026-01-04', total: 2, sources: { extended: 1, recent: 1 } },
     on('2026-01-10', 8),
   ],
 };
-const answer = (year: number, days = answers[year] ?? []) => ({
-  year,
-  first: FIRST,
-  last: LAST,
-  days,
+const archiveAnswer = (
+  years: Record<string, CoverageDay[]> = answers,
+  first = FIRST,
+  last = LAST,
+) => ({
+  first,
+  last,
+  years,
 });
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
   });
-const yearOfRequest = (input: string) =>
-  Number(new URLSearchParams(input.split('?')[1]).get('year'));
 
 function mount(
-  respond: (year: number) => Promise<Response> = async (year) =>
-    json(answer(year)),
+  respond: (url: string) => Promise<Response> = async () =>
+    json(archiveAnswer()),
   shown: DashboardReport = tapeReport,
 ) {
   const requests: string[] = [];
@@ -195,7 +198,7 @@ function mount(
     'fetch',
     vi.fn((input: string) => {
       requests.push(input);
-      return respond(yearOfRequest(input));
+      return respond(input);
     }),
   );
   const client = new QueryClient({
@@ -261,7 +264,7 @@ afterEach(() => {
 });
 
 describe('Coverage as tape', () => {
-  it('asks for every year once and stacks them newest first', async () => {
+  it('asks for the full archive in one request and stacks years newest first', async () => {
     const { requests } = mount();
     expect(
       screen.getByRole('heading', { name: 'A year, day by day.' }),
@@ -273,17 +276,32 @@ describe('Coverage as tape', () => {
     expect(years).toEqual(['2026', '2025', '2024']);
     expect(yearButton(2025)).toHaveTextContent('No records');
     expect(yearButton(2026)).toHaveAttribute('aria-pressed', 'true');
-    expect(requests.map(yearOfRequest).sort()).toEqual([2024, 2025, 2026]);
-    for (const url of requests)
-      expect(url).toMatch(
-        /^\/api\/explore\/coverage\?timezone=UTC&year=\d{4}$/,
-      );
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC']);
     // The honesty sentence stays, word for word.
     expect(
       screen.getByText(
         'Each colored day has a retained effective record. An uncolored day means no record here; it does not prove you did not listen.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('does not recompute yearTape when selecting days or switching years with unchanged data', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+    const spy = vi.mocked(yearTape);
+    spy.mockClear();
+
+    await user.click(dayButton('2026-01-04: 2 records'));
+    expect(document.querySelector('.coverage-selection')).toHaveTextContent(
+      '2026-01-04: 2 records',
+    );
+    await user.click(yearButton(2024));
+    expect(monthsHeading(2024)).toBeInTheDocument();
+    await user.click(key('Later'));
+    expect(monthsHeading(2025)).toBeInTheDocument();
+
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('loads a year from the tower into the deck', async () => {
@@ -450,12 +468,11 @@ describe('Coverage as tape', () => {
     await user.click(dayButton('2026-01-04: 2 records'));
     vi.stubGlobal(
       'fetch',
-      vi.fn((input: string) =>
-        yearOfRequest(input) === 2026
-          ? new Promise<Response>((resolve) => {
-              hold = resolve;
-            })
-          : Promise.resolve(json(answer(yearOfRequest(input)))),
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            hold = resolve;
+          }),
       ),
     );
     act(() => {
@@ -469,9 +486,10 @@ describe('Coverage as tape', () => {
     await act(async () => {
       hold!(
         json(
-          answer(2026, [
-            { day: '2026-01-04', total: 3, sources: { extended: 3 } },
-          ]),
+          archiveAnswer({
+            ...answers,
+            '2026': [{ day: '2026-01-04', total: 3, sources: { extended: 3 } }],
+          }),
         ),
       );
     });
@@ -484,15 +502,10 @@ describe('Coverage as tape', () => {
   });
 
   it('never calls a year blank before it is read', async () => {
-    mount((year) =>
-      year === 2025
-        ? new Promise<Response>(() => {})
-        : Promise.resolve(json(answer(year))),
-    );
+    mount(() => new Promise<Response>(() => {}));
     await waitFor(() =>
       expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument(),
     );
-    // 2024 and 2026 are in, 2025 is not: no tower and no day yet.
     await act(async () => {});
     expect(
       screen.queryByRole('list', { name: 'Every year on the tape' }),
@@ -506,42 +519,38 @@ describe('Coverage as tape', () => {
   it('draws a year that failed to load as unread, never as blank', async () => {
     const user = userEvent.setup();
     let fail = true;
-    mount((year) =>
-      year === 2025 && fail
+    mount(() =>
+      fail
         ? Promise.resolve(
             new Response(JSON.stringify({ error: 'Boom.' }), { status: 500 }),
           )
-        : year === 2025
-          ? new Promise<Response>(() => {})
-          : Promise.resolve(json(answer(year))),
+        : new Promise<Response>(() => {}),
     );
     await tower();
     expect(yearButton(2025)).not.toHaveTextContent('No records');
     expect(yearButton(2025)).toHaveTextContent("Couldn't read this year");
-    // Only the years read are counted, and the unread one is neither a dot
-    // with records nor a blank ring on the scrub.
+    // Only the years read are counted, and unread ones are neither dots
+    // with records nor blank rings on the scrub.
     expect(document.querySelector('.cov-tower-sum')).toHaveTextContent(
-      '2 of 2 years on the tape have records. 1 year not read yet. Pick one to load it into the deck.',
+      '3 years not read yet. Pick one to load it into the deck.',
     );
     expect(
       [...document.querySelectorAll('.cov-scrub-dots > span')].map((dot) =>
         dot.getAttribute('data-state'),
       ),
-    ).toEqual(['recorded', 'unread', 'recorded']);
-    await user.click(yearButton(2025));
+    ).toEqual(['unread', 'unread', 'unread']);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load these results.",
     );
     expect(
       screen.queryByRole('heading', { name: /month by month/ }),
     ).not.toBeInTheDocument();
-    // Asked again, the tower stays drawn and the year reads as being read.
+    // Asked again, the tower stays drawn and the years read as being read.
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await tower()).toBeInTheDocument();
     expect(yearButton(2025)).toHaveTextContent('Reading this year…');
     expect(yearButton(2025)).not.toHaveTextContent('No records');
-    expect(yearButton(2024)).toHaveTextContent('2 of 306 days');
   });
 });
 
@@ -557,9 +566,9 @@ describe('Coverage across time zones', () => {
     coverage: { ...tapeReport.coverage, first, last, sources: [] },
   });
   const local =
-    (first: string, last: string, days: Record<number, CoverageDay[]>) =>
-    async (year: number) =>
-      json({ year, first, last, days: days[year] ?? [] });
+    (first: string, last: string, years: Record<string, CoverageDay[]>) =>
+    async () =>
+      json({ first, last, years });
   const towerYears = async () =>
     within(await tower())
       .getAllByRole('button')
@@ -570,8 +579,8 @@ describe('Coverage across time zones', () => {
     // 1 January 2017.
     const { requests } = mount(
       local('2016-01-01', '2017-01-01', {
-        2016: [on('2016-01-01'), on('2016-06-01')],
-        2017: [on('2017-01-01')],
+        '2016': [on('2016-01-01'), on('2016-06-01')],
+        '2017': [on('2017-01-01')],
       }),
       zoned(
         'Asia/Tokyo',
@@ -589,7 +598,7 @@ describe('Coverage across time zones', () => {
     expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
       'Jan 1, 2016 – Jan 1, 2017',
     );
-    for (const url of requests) expect(url).toContain('timezone=Asia%2FTokyo');
+    expect(requests).toEqual(['/api/explore/coverage?timezone=Asia%2FTokyo']);
   });
 
   it('asks for the local year before a UTC first and after none (New York)', async () => {
@@ -597,8 +606,8 @@ describe('Coverage across time zones', () => {
     // is 31 December 2016.
     const { requests } = mount(
       local('2015-12-31', '2016-12-31', {
-        2015: [on('2015-12-31')],
-        2016: [on('2016-01-15'), on('2016-12-31')],
+        '2015': [on('2015-12-31')],
+        '2016': [on('2016-01-15'), on('2016-12-31')],
       }),
       zoned(
         'America/New_York',
@@ -606,10 +615,9 @@ describe('Coverage across time zones', () => {
         '2017-01-01T02:00:00.000Z',
       ),
     );
-    // The local years are asked for at once, before any answer.
-    expect(requests.map(yearOfRequest)).toEqual(
-      expect.arrayContaining([2015, 2016]),
-    );
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=America%2FNew_York',
+    ]);
     expect(await towerYears()).toEqual(['2016', '2015']);
     expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
     expect(yearButton(2016)).toHaveAttribute('aria-pressed', 'true');
@@ -622,15 +630,15 @@ describe('Coverage across time zones', () => {
   it("follows the archive's own first day when the report's year differs", async () => {
     const { requests } = mount(
       local('2015-12-31', '2016-02-01', {
-        2015: [on('2015-12-31')],
-        2016: [on('2016-02-01')],
+        '2015': [on('2015-12-31')],
+        '2016': [on('2016-02-01')],
       }),
       zoned('UTC', '2016-01-01T02:00:00.000Z', '2016-02-01T12:00:00.000Z'),
     );
     await waitFor(() => expect(yearButton(2015)).toBeInTheDocument());
     expect(await towerYears()).toEqual(['2016', '2015']);
     expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
-    expect(requests.map(yearOfRequest).sort()).toEqual([2015, 2016]);
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC']);
   });
 });
 
@@ -698,18 +706,23 @@ describe('Coverage of a long archive', () => {
       last: '2026-11-20T12:00:00.000Z',
     },
   };
-  const longAnswer = (year: number) => ({
-    year,
+  const longAnswer = () => ({
     first: '2015-09-06',
     last: '2026-11-20',
-    days: [on(`${year}-10-01`)],
+    years: Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => {
+        const year = 2015 + i;
+        return [String(year), [on(`${year}-10-01`)]];
+      }),
+    ),
   });
 
-  it('reads every year without overrunning the analytics service', async () => {
+  it('reads every year in a single request without overrunning the analytics service', async () => {
     // The service takes nine calculations at a time and answers any more
     // "busy" (analytics-cache/service.ts).
     let calculating = 0;
-    const { requests } = mount((year) => {
+    let peakConcurrency = 0;
+    const { requests } = mount(() => {
       if (calculating >= 9)
         return Promise.resolve(
           new Response(
@@ -718,10 +731,11 @@ describe('Coverage of a long archive', () => {
           ),
         );
       calculating++;
+      peakConcurrency = Math.max(peakConcurrency, calculating);
       return new Promise<Response>((resolve) =>
         setTimeout(() => {
           calculating--;
-          resolve(json(longAnswer(year)));
+          resolve(json(longAnswer()));
         }, 5),
       );
     }, longReport);
@@ -745,9 +759,8 @@ describe('Coverage of a long archive', () => {
     expect(document.querySelector('.cov-tower-sum')).toHaveTextContent(
       '12 of 12 years on the tape have records. Pick one to load it into the deck.',
     );
-    // Each year is asked once: none came back busy and had to be asked again.
-    expect(requests.map(yearOfRequest).sort()).toEqual([
-      2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026,
-    ]);
+    // All 12 years load in one request with no year parameter, using 1 slot.
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC']);
+    expect(peakConcurrency).toBe(1);
   });
 });

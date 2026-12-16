@@ -258,10 +258,16 @@ test('catalog changes invalidate decorated results while numeric Explore hits re
   const cache = service(db);
   await get(cache);
   await get(cache, '/api/explore/coverage?year=2026');
+  await get(cache, '/api/explore/coverage');
   writeState(db, 'catalog_revision', '1');
   expect((await get(cache)).headers.get('X-Analytics-Cache')).toBe('miss');
   expect(
     (await get(cache, '/api/explore/coverage?year=2026')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+  expect(
+    (await get(cache, '/api/explore/coverage')).headers.get(
       'X-Analytics-Cache',
     ),
   ).toBe('hit');

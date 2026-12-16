@@ -8,7 +8,7 @@ import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { parseComparePeriods } from '../explore/compare';
-import { parseCoverageYear } from '../explore/coverage';
+import { parseOptionalCoverageYear } from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
 import {
   analyticalPaths,
@@ -113,8 +113,10 @@ export function calculationFor(url: URL): Calculation | null {
       parseComparePeriods(url.searchParams),
     ))
       params.set(key, value);
-  if (kind === '/api/explore/coverage')
-    params.set('year', String(parseCoverageYear(url.searchParams)));
+  if (kind === '/api/explore/coverage') {
+    const year = parseOptionalCoverageYear(url.searchParams);
+    if (year !== undefined) params.set('year', String(year));
+  }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(
       parseJourneyRequest(url.searchParams),

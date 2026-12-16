@@ -14,7 +14,7 @@ const mount = (section: string) => {
     'fetch',
     vi.fn(async (input: string) => {
       const body = input.startsWith('/api/explore/coverage')
-        ? { year: 2026, first: null, last: null, days: [] }
+        ? { first: null, last: null, years: {} }
         : input.startsWith('/api/imports')
           ? { total: 0, imports: [] }
           : {};

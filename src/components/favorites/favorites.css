@@ -1,34 +1,62 @@
 @layer sections {
-  /* Top lists: the countdown stage, the latest week's number one and the full
-   chart, above the rankings. Each chart has its own lighting: artists in the
-   accent and peach, songs in purple and blue, albums in blue and green. */
-  .top-lists {
-    display: grid;
-    gap: var(--space-20);
+  /* On-demand countdown modal: each chart has its own lighting: artists in the
+     accent and peach, songs in purple and blue, albums in blue and green. */
+  /* Scrolls like every other dialog: on a short phone the finished stage is
+     taller than the screen, and Replay and Drum roll sit at its foot. */
+  .countdown-dialog {
+    padding: 0;
+    background: transparent;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
-  .top-countdown,
-  .countdown-chart {
+  .countdown-dialog-close-row {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    justify-content: flex-end;
+    height: 0;
+  }
+  .countdown-dialog-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-m);
+    height: var(--control-m);
+    margin: var(--space-12) var(--space-12) 0 0;
+    padding: 0;
+    border: 1px solid var(--orbit-rule);
+    border-radius: var(--radius-round);
+    background: color-mix(in srgb, var(--orbit-ink) 78%, transparent);
+    color: var(--orbit-cream);
+    backdrop-filter: blur(6px);
+  }
+  .countdown-dialog-close:hover {
+    border-color: var(--orbit-cream);
+    background: var(--orbit-ink);
+  }
+
+  .top-countdown {
     --countdown-a: var(--accent);
     --countdown-b: var(--peach);
   }
-  .top-countdown[data-kind='tracks'],
-  .countdown-chart[data-kind='tracks'] {
+  .top-countdown[data-kind='tracks'] {
     --countdown-a: var(--purple);
     --countdown-b: var(--blue);
   }
-  .top-countdown[data-kind='albums'],
-  .countdown-chart[data-kind='albums'] {
+  .top-countdown[data-kind='albums'] {
     --countdown-a: var(--blue);
     --countdown-b: var(--chart-green);
   }
 
-  /* The stage's head: its title and the chart switch. */
+  /* The stage's head: its title and subtitle. */
   .countdown-head {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-16) var(--space-24);
+    padding-right: var(--space-40);
   }
   .countdown-head h2 {
     margin: 0;
@@ -44,35 +72,9 @@
     color: var(--muted);
     font-size: var(--fs-lead);
   }
-  .countdown-kinds {
-    display: inline-flex;
-    gap: var(--space-4);
-    padding: var(--space-4);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--surface-soft) 85%, transparent);
-  }
-  .countdown-kinds > button {
-    min-height: 40px;
-    padding: 0 var(--space-20);
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: none;
-    color: var(--muted);
-    font-size: var(--fs-lead);
-    font-weight: 600;
-  }
-  .countdown-kinds > button:hover {
-    background: none;
-    color: var(--text);
-  }
-  .countdown-kinds > button[aria-pressed='true'] {
-    background: var(--countdown-a);
-    color: var(--on-accent);
-  }
 
   /* The callout: the place, the name in a size that fits, its artist or
-   measured hours, and a few facts as chips. */
+     measured hours, and a few facts as chips. */
   .countdown-kicker {
     min-height: 24px;
     margin: 0 0 var(--space-6);
@@ -169,8 +171,7 @@
     gap: var(--space-12);
     margin-top: var(--space-20);
   }
-  .countdown-controls .countdown-button,
-  .week-teaser .countdown-button {
+  .countdown-controls .countdown-button {
     min-height: 44px;
     padding: 0 var(--space-20);
     border: 1px solid var(--line);
@@ -180,8 +181,7 @@
     font-size: var(--fs-lead);
     font-weight: 600;
   }
-  .countdown-controls .countdown-button:hover,
-  .week-teaser .countdown-button:hover {
+  .countdown-controls .countdown-button:hover {
     background: none;
     border-color: var(--muted);
   }
@@ -203,212 +203,9 @@
     background: var(--surface);
   }
 
-  /* The latest week's number one, on a single flap. */
-  .week-teaser {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-12) var(--space-24);
-    padding: var(--space-20) var(--space-24);
-    border-radius: var(--radius-panel);
-    background: var(--surface-soft);
-  }
-  .week-teaser-flag .kit-flap {
-    width: 48px;
-    height: 56px;
-    border-radius: var(--radius-control);
-    font-size: var(--fs-title);
-    font-weight: 800;
-  }
-  .week-teaser p {
-    margin: 0;
-  }
-  .week-teaser-label {
-    color: var(--muted);
-    font-size: var(--fs-body);
-  }
-  .week-teaser-title {
-    color: var(--text);
-    font-family: var(--font-display);
-    font-size: var(--fs-h2);
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-  .week-teaser-note {
-    color: var(--muted);
-    font-size: var(--fs-lead);
-  }
-  .week-teaser-note b {
-    color: var(--text);
-  }
-
-  /* The full chart: two columns read down, each row opening its details. Rows
-   the countdown has not reached yet are blurred, not hidden. */
-  .countdown-chart {
-    margin-top: var(--space-32);
-  }
-  .countdown-chart-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-8) var(--space-24);
-    padding-bottom: var(--space-16);
-    border-bottom: 2px solid var(--text);
-  }
-  .countdown-chart-head h2 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 40px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    line-height: 1;
-  }
-  .countdown-chart-head p {
-    max-width: 52ch;
-    margin: 0;
-    color: var(--muted);
-    font-size: var(--fs-lead);
-  }
-  .countdown-chart-list {
-    display: grid;
-    grid-auto-flow: column;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(var(--rows), auto);
-    column-gap: var(--space-40);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .countdown-row {
-    min-width: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  /* Three classes: square rows, above the shared pill buttons. */
-  .countdown-chart .countdown-row .countdown-row-main {
-    border-radius: 0;
-  }
-  .countdown-row-main {
-    --row-sleeve: var(--space-56);
-    display: grid;
-    grid-template-columns: 76px var(--row-sleeve) minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-16);
-    width: 100%;
-    min-height: 80px;
-    padding: var(--space-12) var(--space-4);
-    border: 0;
-    background: none;
-    color: var(--text);
-    text-align: left;
-    transition:
-      opacity var(--motion-base) var(--ease-out),
-      background var(--motion-quick) var(--ease-out);
-  }
-  .countdown-row-main:hover {
-    border: 0;
-    background: color-mix(in srgb, var(--surface-soft) 60%, transparent);
-  }
-  .countdown-row-rank {
-    font-family: var(--font-display);
-    font-size: 52px;
-    font-variant-numeric: tabular-nums lining-nums;
-    font-weight: var(--w, 600);
-    letter-spacing: -0.04em;
-    line-height: 0.9;
-  }
-  .countdown-row[data-first] .countdown-row-rank {
-    color: var(--countdown-a);
-  }
-  .countdown-row-sleeve {
-    display: block;
-    transition: filter var(--motion-base) var(--ease-out);
-  }
-  .countdown-row-text {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-    transition: filter var(--motion-base) var(--ease-out);
-  }
-  .countdown-row-name {
-    overflow: hidden;
-    font-family: var(--font-display);
-    font-size: var(--fs-h3);
-    font-weight: 700;
-    letter-spacing: -0.015em;
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .countdown-row-by {
-    overflow: hidden;
-    color: var(--muted);
-    font-size: var(--fs-body);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .countdown-row-count {
-    display: grid;
-    justify-items: end;
-    color: var(--muted);
-    font-size: var(--fs-body);
-    line-height: 1.25;
-    text-align: right;
-    transition: filter var(--motion-base) var(--ease-out);
-  }
-  .countdown-row-count b {
-    display: block;
-    color: var(--text);
-    font-size: var(--fs-h4);
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-  }
-  .countdown-tie {
-    margin-top: var(--space-4);
-    padding: 1px var(--space-8);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-pill);
-    font-size: var(--fs-meta);
-  }
-  .countdown-row[data-pending] .countdown-row-main {
-    opacity: 0.2;
-  }
-  .countdown-row[data-pending] .countdown-row-sleeve,
-  .countdown-row[data-pending] .countdown-row-text,
-  .countdown-row[data-pending] .countdown-row-count {
-    filter: blur(7px);
-  }
-  .countdown-chart-note {
-    max-width: 70ch;
-    margin: var(--space-16) 0 0;
-    color: var(--muted);
-    font-size: var(--fs-body);
-  }
-
-  /* Five ranking kinds wrap instead of overflowing a narrow panel. */
-  .rankings-panel .segmented {
-    flex-wrap: wrap;
-  }
-
-  @media (max-width: 1000px) {
-    .countdown-chart-list {
-      grid-auto-flow: row;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: none;
-    }
-  }
   @media (max-width: 750px) {
     .countdown-head h2 {
       font-size: var(--fs-h2);
-    }
-    .countdown-kinds {
-      width: 100%;
-    }
-    .countdown-kinds > button {
-      flex: 1 1 0;
-      padding: 0 var(--space-8);
     }
     .countdown-by {
       font-size: var(--fs-lead);
@@ -423,49 +220,8 @@
     .countdown-progress {
       margin-left: 0;
     }
-    .week-teaser {
-      grid-template-columns: auto minmax(0, 1fr);
-      padding: var(--space-16);
-    }
-    .week-teaser .countdown-button {
-      grid-column: 1 / -1;
-    }
-    .week-teaser-title {
-      font-size: var(--fs-h3);
-    }
-    .countdown-chart {
-      margin-top: var(--space-20);
-    }
-    .countdown-chart-head h2 {
-      font-size: var(--fs-title);
-    }
-    .countdown-row-main {
-      --row-sleeve: var(--control-l);
-      grid-template-columns: 50px var(--row-sleeve) minmax(0, 1fr) auto;
-      gap: var(--space-12);
-      min-height: 70px;
-      padding: var(--space-12) 0;
-    }
-    .countdown-row-rank {
-      font-size: 40px;
-    }
-    .countdown-row-name {
-      font-size: var(--fs-h4);
-    }
-    .countdown-row-count b {
-      font-size: var(--fs-lead);
-    }
     .countdown-empty {
       padding: var(--space-20) var(--space-16);
-    }
-  }
-  @media (max-width: 480px) {
-    .countdown-row-main {
-      --row-sleeve: var(--space-40);
-      grid-template-columns: 44px var(--row-sleeve) minmax(0, 1fr) auto;
-    }
-    .countdown-row-rank {
-      font-size: var(--fs-headline);
     }
   }
 
@@ -489,12 +245,6 @@
     .countdown-dots i {
       animation: none;
     }
-    .countdown-row-main,
-    .countdown-row-sleeve,
-    .countdown-row-text,
-    .countdown-row-count {
-      transition: none;
-    }
   }
   :root[data-reduce-motion]
     .top-countdown
@@ -503,14 +253,8 @@
   :root[data-reduce-motion] .countdown-dots i {
     animation: none;
   }
-  :root[data-reduce-motion] .countdown-row-main,
-  :root[data-reduce-motion] .countdown-row-sleeve,
-  :root[data-reduce-motion] .countdown-row-text,
-  :root[data-reduce-motion] .countdown-row-count {
-    transition: none;
-  }
 
-  /* The countdown doubles as the section hero, including in the light theme. */
+  /* The countdown stage stays dark in both themes. */
   .top-countdown .kit-countdown,
   .top-countdown .countdown-empty {
     background: var(--orbit-stage);

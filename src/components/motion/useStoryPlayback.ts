@@ -119,11 +119,14 @@ export function useStoryPlayback({
   // Cancel, rather than resume, when a mounted panel is disabled or motion changes.
   if (state.playing && (!active || reducedMotion))
     setState({ ...state, playing: false });
-  const seek = (index: number) => {
-    const next = Math.max(0, Math.min(count - 1, Math.floor(index)));
-    cursor.current = { key: datasetKey, count, position: next };
-    setState({ key: datasetKey, count, position: next, playing: false });
-  };
+  const seek = useCallback(
+    (index: number) => {
+      const next = Math.max(0, Math.min(count - 1, Math.floor(index)));
+      cursor.current = { key: datasetKey, count, position: next };
+      setState({ key: datasetKey, count, position: next, playing: false });
+    },
+    [count, datasetKey],
+  );
   const start = (restart: boolean) => {
     if (
       reducedMotion ||

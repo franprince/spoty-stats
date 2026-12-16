@@ -59,10 +59,16 @@ it('shows ambiguous candidates without selecting or fetching, and saves the chos
   vi.stubGlobal('fetch', fetcher);
   const changed = mount();
   expect(fetcher).not.toHaveBeenCalled();
+  const profileDetails = screen
+    .getByText('Choose metadata profile')
+    .closest('details');
+  expect(profileDetails).not.toHaveAttribute('open');
+  await user.click(screen.getByText('Choose metadata profile'));
   expect(
     screen.getAllByRole('button', { name: 'Use this profile' }),
   ).toHaveLength(2);
-  expect(screen.getByText('a'.repeat(22))).toBeInTheDocument();
+  expect(screen.queryByText('a'.repeat(22))).not.toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'Open Spotify' })).toHaveLength(2);
   await user.click(
     screen.getAllByRole('button', { name: 'Use this profile' })[1],
   );
@@ -91,6 +97,7 @@ it('accepts an artist link and lets the owner return to automatic matching', asy
       selected_at: '2026-01-01',
     },
   });
+  await user.click(screen.getByText('Choose metadata profile'));
   const link = 'https://open.spotify.com/artist/' + 'm'.repeat(22);
   await user.clear(screen.getByLabelText('Spotify artist link, URI or ID'));
   await user.type(

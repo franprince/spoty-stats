@@ -26,6 +26,7 @@ import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import { buildReport } from './report';
+import { buildWeeklyFavorites } from './weekly';
 import { buildEntityDetails } from './details';
 import {
   pageRanking,
@@ -79,7 +80,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   const keyForTrack = (row: Observation) =>
     (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
     trackKey(row);
-  function select(filters: Filters, now = clock()) {
+  function loadSnapshot() {
     const revision = Number(readState(db, 'revision'));
     if (lastRevision !== revision) {
       cache.clear();
@@ -112,6 +113,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
       archiveCoverage = getCoverage(db);
       lastRevision = revision;
     }
+    return revision;
+  }
+  function select(filters: Filters, now = clock()) {
+    const revision = loadSnapshot();
     const local = localCalendar(filters.timezone);
     const today = local(now).day;
     const key = JSON.stringify([revision, filters, today]);
@@ -184,11 +189,34 @@ export function createAnalytics(db: Database, clock = Date.now) {
       resolveArtist,
     });
   }
+  function weeklyFavorites(
+    filters: Filters,
+    limit?: number,
+    fullFirst?: boolean,
+    now?: number,
+  ) {
+    const selected = select(filters, now);
+    return buildWeeklyFavorites({
+      rows: selected.rows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
+      keyForTrack,
+      resolveArtist,
+      limit,
+      fullFirst,
+    });
+  }
   return {
+    statisticalEvents: (): readonly Observation[] => {
+      loadSnapshot();
+      return statisticalAll;
+    },
     dependsOnClock: (filters: Filters) =>
       (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
+    weeklyFavorites,
     report: (filters: Filters, now?: number) => {
       const report = dashboard(filters, now);
       const selected = select(filters, now);

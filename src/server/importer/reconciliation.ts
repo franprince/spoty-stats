@@ -23,11 +23,9 @@ export function reconcile(db: Database) {
     INSERT OR IGNORE INTO reconciliation
     SELECT r.id,'covered',NULL,'Provisional API observation falls within an imported export interval for this content type.'
     FROM observations r WHERE r.source='recent' AND EXISTS (
-      SELECT 1 FROM (
-        SELECT io.import_id,o.content_type,MIN(o.occurred_at) AS first,MAX(o.occurred_at) AS last
-        FROM observations o JOIN import_observations io ON o.id=io.observation_id
-        WHERE o.source IN ('extended','standard') GROUP BY io.import_id,o.content_type
-      ) coverage WHERE coverage.content_type=r.content_type AND r.occurred_at BETWEEN coverage.first AND coverage.last
+      SELECT 1 FROM import_coverage coverage
+      WHERE coverage.content_type=r.content_type
+        AND r.occurred_at BETWEEN coverage.first_occurred_at AND coverage.last_occurred_at
     );
   `);
   bumpRevision(db);

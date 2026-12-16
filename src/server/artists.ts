@@ -220,8 +220,17 @@ export function restoreArtistSettings(
   })();
 }
 
-export function createArtists(db: Database) {
+export type ArtistsOptions = {
+  statisticalEvents?: () => readonly Pick<
+    Observation,
+    'content_type' | 'artist'
+  >[];
+};
+
+export function createArtists(db: Database, options: ArtistsOptions = {}) {
   const catalog = createCatalog(db);
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
   let cachedRevision = -1;
   let entries: ArtistEntry[] = [];
   let settings: ReturnType<typeof exportArtistSettings>;
@@ -236,7 +245,7 @@ export function createArtists(db: Database) {
     );
     const names = new Map<string, ArtistEntry>();
     const counts = new Map<string, { artist: string; count: number }>();
-    for (const event of statisticalEvents(db)) {
+    for (const event of loadStatisticalEvents()) {
       if (event.content_type !== 'music') continue;
       const row = counts.get(event.artist) ?? {
         artist: event.artist,

@@ -8,6 +8,18 @@ type ArtistEvents = {
   music_artist: boolean;
 };
 
+export function normalizeJourneySearch(search: string) {
+  if (search.length > 100) throw new Error('Artist search is too long.');
+  return search.trim().toLocaleLowerCase();
+}
+
+export function parseJourneyRequest(params: URLSearchParams) {
+  return {
+    search: normalizeJourneySearch(params.get('search') || ''),
+    key: params.get('key') || '',
+  };
+}
+
 export function createJourneys(analytics: Analytics) {
   let cached:
     | {
@@ -24,7 +36,7 @@ export function createJourneys(analytics: Analytics) {
     choices: JourneyChoice[];
     journey: Journey | null;
   } => {
-    if (search.length > 100) throw new Error('Artist search is too long.');
+    const term = normalizeJourneySearch(search);
     const data = analytics.exploreData({ ...filters, range: 'all' });
     const rows = data.statisticalAll.filter(
       (row) =>
@@ -55,11 +67,7 @@ export function createJourneys(analytics: Analytics) {
         (a, b) =>
           b[1].rows.length - a[1].rows.length || a[0].localeCompare(b[0]),
       )
-      .filter(([, item]) =>
-        item.name
-          .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase()),
-      )
+      .filter(([, item]) => item.name.toLocaleLowerCase().includes(term))
       .slice(0, 100)
       .map(([id, item]) => ({
         key: id,

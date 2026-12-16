@@ -2,9 +2,9 @@ import { ExclusionsPanel } from './archive/ExclusionsPanel';
 import { MetadataPanel } from './MetadataPanel';
 import { TrackGrouping } from './TrackGrouping';
 import { PasskeyPanel } from './PasskeyPanel';
+import { ExportControls } from './ExportControls';
 import { useArchive } from './archive/useArchive';
 import { ArchiveImportPanel } from './archive/ArchiveImportPanel';
-import { ArchiveCoverage } from './archive/ArchiveCoverage';
 import { SpotifyConnection } from './archive/SpotifyConnection';
 import { CatalogSummary } from './archive/CatalogSummary';
 import { ImportHistory } from './archive/ImportHistory';
@@ -31,9 +31,6 @@ export function Archive({
     pendingAction,
     error,
     retrySpotifyAction,
-    review,
-    setReview,
-    reviewQuery,
     spotifyAction,
     togglePolling,
   } = useArchive();
@@ -57,16 +54,16 @@ export function Archive({
         <section className="archive-group archive-wide" id="archive-files">
           <h2 className="sr-only">Import & backup</h2>
           <ArchiveImportPanel busy="" query={query} coverage={data?.coverage} />
+          <section
+            className="panel archive-wide"
+            aria-labelledby="selective-export-title"
+          >
+            <details className="archive-disclosure">
+              <summary id="selective-export-title">Export a selection</summary>
+              <ExportControls embedded />
+            </details>
+          </section>
           <ScheduledBackups />
-          <PublicPagePanel />
-          {data?.coverage && (
-            <ArchiveCoverage
-              coverage={data.coverage}
-              review={review}
-              setReview={setReview}
-              reviewQuery={reviewQuery}
-            />
-          )}
           <ImportHistory />
         </section>
       )}
@@ -101,6 +98,7 @@ export function Archive({
         <section className="archive-group archive-wide" id="archive-security">
           <h2 className="sr-only">Access & security</h2>
           <PasskeyPanel />
+          <PublicPagePanel />
         </section>
       )}
     </div>

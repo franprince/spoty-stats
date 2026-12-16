@@ -6,7 +6,7 @@ import {
   type PreparedExport,
 } from '../shared/archive-export';
 
-export function ExportControls() {
+export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   const [source, setSource] = useState<ArchiveExportSource>('recent');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -14,6 +14,7 @@ export function ExportControls() {
   const [prepared, setPrepared] = useState<PreparedExport | null>(null);
   const [downloaded, setDownloaded] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [summary, setSummary] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const downloads = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -28,70 +29,103 @@ export function ExportControls() {
     };
   }, []);
 
-  async function prepare() {
+  async function downloadFile(target: PreparedExport) {
+    setBusy('Downloading export…');
+    const response = await fetch(
+      `/api/exports/${encodeURIComponent(target.id)}`,
+      {
+        credentials: 'same-origin',
+      },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(
+        body?.error || `Export download failed (${response.status}).`,
+      );
+    }
+    const blob = await response.blob();
+    if (blob.size !== target.bytes)
+      throw new Error('The export download was incomplete. Please try again.');
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = target.filename;
+    try {
+      document.body.appendChild(anchor);
+      anchor.click();
+      setDownloaded(true);
+    } finally {
+      anchor.remove();
+      // Allow the browser to consume the object URL before releasing the blob.
+      const timer = setTimeout(() => {
+        downloads.current.delete(url);
+        URL.revokeObjectURL(url);
+      }, 60_000);
+      downloads.current.set(url, timer);
+    }
+  }
+
+  async function exportSelection() {
     setBusy('Preparing export…');
     setError('');
+    setSummary('');
+    let next: PreparedExport;
     try {
-      setPrepared(
-        await api<PreparedExport>('/api/exports', {
-          method: 'POST',
-          body: JSON.stringify({
-            source,
-            ...(from ? { from } : {}),
-            ...(to ? { to } : {}),
-            incremental,
-          }),
+      next = await api<PreparedExport>('/api/exports', {
+        method: 'POST',
+        body: JSON.stringify({
+          source,
+          ...(from ? { from } : {}),
+          ...(to ? { to } : {}),
+          incremental,
         }),
-      );
-      setDownloaded(false);
-      setConfirmed(false);
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export preparation failed.');
+      setBusy('');
+      return;
+    }
+
+    if (next.incremental) {
+      setPrepared(next);
+      setDownloaded(false);
+      setConfirmed(false);
+      try {
+        await downloadFile(next);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Export download failed.');
+      } finally {
+        setBusy('');
+      }
+      return;
+    }
+
+    setPrepared(null);
+    setDownloaded(false);
+    setConfirmed(false);
+    try {
+      await downloadFile(next);
+      setSummary(
+        next.observations === 0
+          ? `Exported 0 observations (${number(next.bytes)} bytes). The empty partial export is still importable.`
+          : `Exported ${number(next.observations)} observations (${number(next.bytes)} bytes).`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Export download failed.');
     } finally {
+      await api(`/api/exports/${encodeURIComponent(next.id)}`, {
+        method: 'DELETE',
+      }).catch(() => undefined);
       setBusy('');
     }
   }
 
-  async function download() {
+  async function retryDownload() {
     if (!prepared) return;
-    setBusy('Downloading export…');
     setError('');
     setDownloaded(false);
     try {
-      const response = await fetch(
-        `/api/exports/${encodeURIComponent(prepared.id)}`,
-        {
-          credentials: 'same-origin',
-        },
-      );
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(
-          body?.error || `Export download failed (${response.status}).`,
-        );
-      }
-      const blob = await response.blob();
-      if (blob.size !== prepared.bytes)
-        throw new Error(
-          'The export download was incomplete. Please try again.',
-        );
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = prepared.filename;
-      try {
-        document.body.appendChild(anchor);
-        anchor.click();
-        setDownloaded(true);
-      } finally {
-        anchor.remove();
-        // Allow the browser to consume the object URL before releasing the blob.
-        const timer = setTimeout(() => {
-          downloads.current.delete(url);
-          URL.revokeObjectURL(url);
-        }, 60_000);
-        downloads.current.set(url, timer);
-      }
+      await downloadFile(prepared);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export download failed.');
     } finally {
@@ -118,37 +152,32 @@ export function ExportControls() {
     }
   }
 
-  async function discard() {
+  async function cancel() {
     if (!prepared) return;
-    setBusy('Discarding prepared export…');
+    setBusy('Canceling prepared export…');
     setError('');
     try {
       const result = await api<{ discarded: true }>(
         `/api/exports/${encodeURIComponent(prepared.id)}`,
         { method: 'DELETE' },
       );
-      if (result.discarded !== true) throw new Error('Export discard failed.');
+      if (result.discarded !== true) throw new Error('Export cancel failed.');
       setPrepared(null);
       setDownloaded(false);
       setConfirmed(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Export discard failed.');
+      setError(e instanceof Error ? e.message : 'Export cancel failed.');
     } finally {
       setBusy('');
     }
   }
 
-  return (
-    <section
-      className="panel archive-wide"
-      aria-labelledby="selective-export-title"
-    >
-      <h2 id="selective-export-title">Export a selection</h2>
-      <p>{partialExportNotice}</p>
+  const content = (
+    <>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void prepare();
+          void exportSelection();
         }}
       >
         <div className="export-filters">
@@ -173,6 +202,7 @@ export function ExportControls() {
               type="date"
               value={from}
               disabled={!!busy}
+              title="Inclusive UTC start date; leave empty for no limit"
               onChange={(event) => setFrom(event.target.value)}
             />
           </label>
@@ -182,40 +212,52 @@ export function ExportControls() {
               type="date"
               value={to}
               disabled={!!busy}
+              title="Inclusive UTC end date; leave empty for no limit"
               onChange={(event) => setTo(event.target.value)}
             />
           </label>
         </div>
-        <p className="muted">
-          Dates filter observation timestamps in UTC, including both selected
-          days. Leave either bound empty for no limit.
-        </p>
-        <label>
-          <input
-            type="checkbox"
-            checked={incremental}
-            disabled={!!busy}
-            onChange={(event) => setIncremental(event.target.checked)}
-          />{' '}
-          New observations since confirmed export (same filters)
-        </label>
-        <p className="muted">
-          New means added to this archive, even if played earlier. This does not
-          track metadata changes. Preparing or downloading a file does not
-          advance the confirmed export.
-        </p>
-        <button type="submit" disabled={!!busy}>
-          Prepare export
-        </button>
+        <div className="archive-export-footer">
+          <div className="archive-export-options">
+            <label>
+              <input
+                type="checkbox"
+                checked={incremental}
+                disabled={!!busy}
+                onChange={(event) => setIncremental(event.target.checked)}
+              />{' '}
+              New observations since confirmed export
+            </label>
+            <details className="archive-export-help">
+              <summary>How selective exports work</summary>
+              <p>{partialExportNotice}</p>
+              <p className="muted">
+                Dates filter observation timestamps in UTC, including both
+                selected days. Leave either bound empty for no limit.
+              </p>
+              <p className="muted">
+                Incremental exports include observations newly added to this
+                archive (even if played earlier) and do not track metadata
+                changes. Your browser cannot verify that a file was saved, so
+                confirm saving after download to advance the next incremental
+                export for the same filters.
+              </p>
+            </details>
+          </div>
+          <button type="submit" className="primary" disabled={!!busy}>
+            Export selection
+          </button>
+        </div>
       </form>
       {busy && <p role="status">{busy}</p>}
+      {summary && <p role="status">{summary}</p>}
       {error && (
         <p role="alert" className="error">
           {error}
         </p>
       )}
-      {prepared && (
-        <div>
+      {prepared?.incremental && (
+        <div className="archive-export-confirm">
           <p>
             {number(prepared.observations)} observations ·{' '}
             {number(prepared.bytes)} bytes (exact JSON size)
@@ -223,11 +265,8 @@ export function ExportControls() {
           <p className="muted">
             Prepared selection: {prepared.source};{' '}
             {prepared.from ?? 'no start date'} to {prepared.to ?? 'no end date'}{' '}
-            (UTC);{' '}
-            {prepared.incremental
-              ? 'new observations since confirmed export'
-              : 'all matching observations'}
-            . Expires {new Date(prepared.expires_at).toISOString()}.
+            (UTC); new observations since confirmed export. Expires{' '}
+            {new Date(prepared.expires_at).toISOString()}.
           </p>
           {prepared.observations === 0 && (
             <p>
@@ -235,38 +274,36 @@ export function ExportControls() {
               still importable.
             </p>
           )}
+          <p className="muted">
+            Confirm only after saving the file to advance the next incremental
+            export for these filters.
+          </p>
           <div className="actions">
             <button
               type="button"
-              disabled={!!busy}
-              onClick={() => void download()}
-            >
-              Download file
-            </button>
-            <button
-              type="button"
+              className="primary"
               disabled={!!busy || !downloaded || confirmed}
               onClick={() => void confirm()}
             >
               I saved this export
             </button>
+            {/* Always offered: the browser can't tell whether the file was
+                really saved (a cancelled Save dialog looks like success). */}
             <button
               type="button"
               disabled={!!busy}
-              onClick={() => void discard()}
+              onClick={() => void retryDownload()}
             >
-              Discard prepared export
+              Download again
+            </button>
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => void cancel()}
+            >
+              {confirmed ? 'Done' : 'Cancel'}
             </button>
           </div>
-          <p className="muted">
-            Discard frees a prepared export slot on this server. It does not
-            delete a file you saved or advance the confirmed export.
-          </p>
-          <p className="muted">
-            Your browser cannot verify that the file was saved to your
-            filesystem. Confirm only after you have saved it; this advances the
-            next incremental export for these same source and date filters.
-          </p>
           {confirmed && (
             <p role="status">
               Saved export confirmed. The next incremental export with these
@@ -275,6 +312,18 @@ export function ExportControls() {
           )}
         </div>
       )}
+    </>
+  );
+
+  if (embedded) return <div className="archive-export-embedded">{content}</div>;
+
+  return (
+    <section
+      className="panel archive-wide"
+      aria-labelledby="selective-export-title"
+    >
+      <h2 id="selective-export-title">Export a selection</h2>
+      {content}
     </section>
   );
 }

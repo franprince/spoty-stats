@@ -52,7 +52,11 @@ export function createAuth(db: Database, options: Options) {
     const client = resolveClientKey(req, clientIp);
     if (path === '/api/session' && req.method === 'POST') {
       // Preserve the existing CLI/password endpoint's JSON-without-a-header contract.
-      checkPassword((await input(req, false)).password, 'client:' + client);
+      checkPassword((await input(req, false)).password, {
+        scope: 'client:' + client,
+        globalScope: 'unauthenticated',
+        globalLimit: 60,
+      });
       return json({ authenticated: true }, 200, [newSession(req)]);
     }
     if (path === '/api/session' && req.method === 'DELETE') {

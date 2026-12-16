@@ -1157,3 +1157,132 @@ test('partitions unauthenticated passkey rate limits per client and isolates reg
   const secondDevice = await enrollment(f, session);
   expect(secondDevice.id).toBeTruthy();
 });
+
+test('minting fresh passkey sessions cannot multiply authenticated password re-check guesses', async () => {
+  const f = fixture();
+  const ownerSession = await f.login();
+  const device = await enrollment(f, ownerSession);
+
+  const passkeyLogin = async (counter: number) => {
+    const auth = await challenge(f);
+    const res = await f.request(
+      '/api/passkeys/authenticate/verify',
+      'POST',
+      { response: device.authenticate(auth.options, { counter }) },
+      auth.cookie,
+    );
+    expect(res.status).toBe(200);
+    return cookies(res);
+  };
+
+  // Session 1 from passkey sign-in spends 5 wrong password guesses on register/options.
+  const session1 = await passkeyLogin(1);
+  for (let i = 0; i < 5; i++) {
+    expect(
+      (
+        await f.request(
+          '/api/passkeys/register/options',
+          'POST',
+          { name: 'Extra', password: `wrong-${i}` },
+          session1,
+        )
+      ).status,
+    ).toBe(401);
+  }
+
+  // Fresh Session 2 from another passkey sign-in spends the remaining 4 guesses on DELETE /api/passkeys
+  // (enrollment above used 1 + session1 used 5 + session2 uses 4 = 10).
+  const session2 = await passkeyLogin(2);
+  for (let i = 0; i < 4; i++) {
+    expect(
+      (
+        await f.request(
+          '/api/passkeys',
+          'DELETE',
+          { id: device.id, password: `wrong-del-${i}` },
+          session2,
+        )
+      ).status,
+    ).toBe(401);
+  }
+
+  // Fresh Session 3 shares the same owner password-recheck bucket and is rate-limited.
+  const session3 = await passkeyLogin(3);
+  expect(
+    (
+      await f.request(
+        '/api/passkeys/register/options',
+        'POST',
+        { name: 'Extra', password },
+        session3,
+      )
+    ).status,
+  ).toBe(429);
+  expect(
+    (
+      await f.request(
+        '/api/passkeys',
+        'DELETE',
+        { id: device.id, password },
+        session3,
+      )
+    ).status,
+  ).toBe(429);
+});
+
+test('exhausting the global unauthenticated password cap does not block authenticated passkey management', async () => {
+  const f = fixture();
+  const session = await f.login();
+  const device = await enrollment(f, session);
+
+  // Exhaust the 60/min global unauthenticated password cap across 60 distinct IPs.
+  // (f.login() above used 1 unauthenticated guess, so 59 more reach 60.)
+  for (let i = 0; i < 59; i++) {
+    const res = await f.app.handle(
+      new Request(base + '/api/session', {
+        method: 'POST',
+        headers: {
+          Origin: base,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'wrong-password' }),
+      }),
+      `192.0.2.${i + 1}`,
+    );
+    expect(res.status).toBe(401);
+  }
+  const blocked = await f.app.handle(
+    new Request(base + '/api/session', {
+      method: 'POST',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password }),
+    }),
+    '198.51.100.77',
+  );
+  expect(blocked.status).toBe(429);
+
+  // Authenticated owner password re-checks remain isolated and succeed.
+  expect(
+    (
+      await f.request(
+        '/api/passkeys/register/options',
+        'POST',
+        { name: 'Recovery key', password },
+        session,
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await f.request(
+        '/api/passkeys',
+        'DELETE',
+        { id: device.id, password },
+        session,
+      )
+    ).status,
+  ).toBe(200);
+});

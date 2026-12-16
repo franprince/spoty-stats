@@ -54,6 +54,9 @@ example values:
 ```env
 PUBLIC_URL=https://stats.example.com
 APP_PASSWORD=generate-a-long-random-password
+# Optional, recommended behind Dokploy/Traefik so per-client auth rate limits
+# distinguish visitors instead of sharing the reverse proxy's address:
+TRUSTED_PROXIES=172.16.0.0/12
 ```
 
 The Dockerfile and Compose configuration supply `NODE_ENV=production`,
@@ -62,6 +65,19 @@ overrides, or set them to those values. `/app/data` is the path inside the
 container. Keep `PUBLIC_URL` equal to the browser origin, with no subpath.
 Leave build arguments and start-command overrides empty; the image runs the
 Bun server that serves both the API and built UI.
+
+`TRUSTED_PROXIES` is a comma-separated list of reverse-proxy IP addresses, CIDRs,
+or `loopback` whose `X-Forwarded-For` header the server trusts when partitioning
+login and passkey authentication rate limits per client (using the right-most
+untrusted hop). Without it, every request behind Dokploy's Traefik proxy shares
+the proxy's internal address for rate limiting, so one visitor's failed sign-ins
+can temporarily throttle the owner. Restrict `TRUSTED_PROXIES` to the actual
+proxy IP or internal Docker/Swarm network CIDR used by Traefik (for example
+`172.16.0.0/12` or `10.0.0.0/8`, or the exact Traefik container IP); never trust
+public internet ranges. If you also proxy through a CDN such as Cloudflare, add
+its proxy CIDRs only if Traefik preserves the chain and direct origin access is
+blocked. Leave `TRUSTED_PROXIES` unset if the container is exposed directly
+without a reverse proxy.
 
 For optional Spotify collection, also set:
 
@@ -249,6 +265,9 @@ APP_PASSWORD=generate-another-long-random-password
 
 The optional variables work as on your own instance, with these notes:
 
+- `TRUSTED_PROXIES`: use the same Dokploy/Traefik proxy IP or internal Docker
+  network CIDR as your own instance so per-client login rate limits work behind
+  the proxy.
 - `SPOTIFY_CLIENT_ID`: see [Spotify](#3-connect-spotify-optional) below.
 - `REDIS_URL`: leave it unset. The bounded memory cache is enough for one
   person, and your Redis budget stays yours. Sharing your Redis is possible,

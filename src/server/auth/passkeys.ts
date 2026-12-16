@@ -108,7 +108,7 @@ export function createPasskeys(
       )
         throw new AuthError('Cross-origin mutation rejected.', 403);
       const body = await input(req);
-      checkPassword(body.password, 'session:' + sessionKey(req));
+      checkPassword(body.password, { scope: 'owner', bounded: false });
       requireSession(req);
       if (typeof body.id !== 'string')
         throw new AuthError('Choose a passkey to remove.');
@@ -123,7 +123,7 @@ export function createPasskeys(
     const origin = requirePasskeyOrigin(req);
     if (path === '/api/passkeys/register/options') {
       const body = await input(req);
-      checkPassword(body.password, 'session:' + sessionKey(req));
+      checkPassword(body.password, { scope: 'owner', bounded: false });
       requireSession(req);
       if (
         typeof body.name !== 'string' ||

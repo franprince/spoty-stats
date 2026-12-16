@@ -127,6 +127,20 @@ export function parseTrustedProxies(
   return entries;
 }
 
+export function canonicalClientKey(ip: string): string {
+  const parsed = parseIpAddress(ip);
+  if (!parsed || parsed.version === 4) return ip;
+  if (parsed.value === 1n) return '::1';
+  const prefix = parsed.value >> 64n;
+  const groups = [
+    Number((prefix >> 48n) & 0xffffn).toString(16),
+    Number((prefix >> 32n) & 0xffffn).toString(16),
+    Number((prefix >> 16n) & 0xffffn).toString(16),
+    Number(prefix & 0xffffn).toString(16),
+  ];
+  return `${groups.join(':')}::/64`;
+}
+
 export function createClientKeyResolver(
   options: Pick<Options, 'clientKey' | 'trustedProxies'>,
 ) {
@@ -146,17 +160,17 @@ export function createClientKeyResolver(
     if (!raw) return 'default';
     const peer = normalizeIp(raw);
     if (!peer) return raw;
-    if (rules.length === 0 || !isTrusted(peer)) return peer;
+    if (rules.length === 0 || !isTrusted(peer)) return canonicalClientKey(peer);
     const forwarded = req.headers.get('X-Forwarded-For');
-    if (!forwarded) return peer;
+    if (!forwarded) return canonicalClientKey(peer);
     const hops = forwarded.split(',');
     let lastTrusted: string | null = null;
     for (let i = hops.length - 1; i >= 0; i--) {
       const hop = normalizeIp(hops[i]);
       if (!hop) break;
-      if (!isTrusted(hop)) return hop;
+      if (!isTrusted(hop)) return canonicalClientKey(hop);
       lastTrusted = hop;
     }
-    return lastTrusted ?? peer;
+    return canonicalClientKey(lastTrusted ?? peer);
   };
 }

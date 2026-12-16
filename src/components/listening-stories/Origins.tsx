@@ -177,11 +177,6 @@ export function Origins({
             key: artistDetail.key,
             name: artistDetail.name,
             artist: artistDetail.name,
-            uri: null,
-            count: artistDetail.events,
-            measured_ms: 0,
-            measured_events: 0,
-            first_observed: data.from || '',
           }}
           query={query}
           timezone={new URLSearchParams(query).get('timezone') || 'UTC'}

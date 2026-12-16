@@ -11,7 +11,7 @@ import type { Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
 import { exportArtistSettings } from './artists';
 import { readState } from './database';
-import { normalize } from './importer';
+import { createAlbumKeyMemoizer } from './importer';
 import {
   add,
   isPartialMonth,
@@ -44,8 +44,8 @@ export function createHomeTimeline(
   db: Database,
   analytics: Analytics,
   cacheResult = true,
+  catalog = createCatalog(db),
 ) {
-  const catalog = createCatalog(db);
   let cacheKey = '';
   let cached: HomeTimeline | null = null;
   return (filters: Filters): HomeTimeline => {
@@ -77,6 +77,10 @@ export function createHomeTimeline(
       ]),
     );
     const art = createStoryArtwork(catalog, profiles);
+    const albumKey = createAlbumKeyMemoizer();
+    const musicArtists = new Map<string, string>();
+    const trackLabels = new Map<string, { title: string; artist: string }>();
+    const albumLabels = new Map<string, { name: string; artist: string }>();
     type Bucket = {
       artists: Values;
       songs: Map<string, HomeSong>;
@@ -101,7 +105,7 @@ export function createHomeTimeline(
       day: string,
       artist: { key: string; name: string },
       trackKey: string,
-      sourceTrack: ReturnType<typeof art.music>,
+      rowAlbumKey: string | null,
     ) => {
       const ms = row.ms_played ?? 0;
       bucket.events++;
@@ -120,10 +124,20 @@ export function createHomeTimeline(
       song.events++;
       song.measured_ms += ms;
       bucket.songs.set(trackKey, song);
-      if (row.album) {
-        const albumKey = `${normalize(row.artist)}:${normalize(row.album)}`;
-        const album = art.album(row, sourceTrack, bucket.albums.get(albumKey));
-        bucket.albums.set(albumKey, album);
+      if (rowAlbumKey && row.album) {
+        let album = bucket.albums.get(rowAlbumKey);
+        if (!album) {
+          album = {
+            key: rowAlbumKey,
+            name: row.album,
+            artist: row.artist,
+            image: null,
+            events: 0,
+            measured_ms: 0,
+          };
+          bucket.albums.set(rowAlbumKey, album);
+          albumLabels.set(rowAlbumKey, { name: row.album, artist: row.artist });
+        }
         album.events++;
         album.measured_ms += ms;
       }
@@ -136,18 +150,26 @@ export function createHomeTimeline(
         month = day.slice(0, 7);
       const artist = data.resolveArtist(row),
         trackKey = data.keyForTrack(row);
+      const rowAlbumKey =
+        row.content_type === 'music' && row.album
+          ? albumKey(row.artist, row.album)
+          : null;
+      if (row.content_type === 'music') {
+        if (!musicArtists.has(artist.key))
+          musicArtists.set(artist.key, artist.name);
+        if (!trackLabels.has(trackKey))
+          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+      }
       // Rows before the month window still count toward the summary.
-      const sourceTrack =
-        row.content_type === 'music' ? art.music(row, artist, trackKey) : null;
       wholeMonths.add(month);
-      record(whole, row, day, artist, trackKey, sourceTrack);
+      record(whole, row, day, artist, trackKey, rowAlbumKey);
       if (start && month < start) continue;
       let bucket = buckets.get(month);
       if (!bucket) {
         bucket = newBucket();
         buckets.set(month, bucket);
       }
-      record(bucket, row, day, artist, trackKey, sourceTrack);
+      record(bucket, row, day, artist, trackKey, rowAlbumKey);
     }
     const mediaKeys = new Set<string>();
     const shown = (b: Bucket | undefined) => {
@@ -163,12 +185,6 @@ export function createHomeTimeline(
         ? [...b.albums.values()]
             .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
             .slice(0, ALBUMS)
-            .map((album) => ({
-              ...album,
-              image: art.hidden.has('album:' + album.key)
-                ? null
-                : (art.media.get('album:' + album.key)?.image ?? album.image),
-            }))
         : [];
       for (const l of leaders) mediaKeys.add('artist:' + l.key);
       for (const s of songs) mediaKeys.add('track:' + s.key);
@@ -207,6 +223,79 @@ export function createHomeTimeline(
       months: wholeMonths.size,
       ...shown(rows.length ? whole : undefined),
     };
+    const unresolvedArtists = new Set<string>();
+    const unresolvedTracks = new Set<string>();
+    const unresolvedAlbums = new Set<string>();
+    for (const k of mediaKeys) {
+      if (k.startsWith('artist:')) {
+        const artistKey = k.slice(7);
+        const name = musicArtists.get(artistKey);
+        if (name !== undefined && art.resolveArtist(artistKey, name))
+          unresolvedArtists.add(artistKey);
+      } else if (k.startsWith('track:')) {
+        const trackKey = k.slice(6);
+        const label = trackLabels.get(trackKey);
+        if (
+          label &&
+          art.resolveTrackDirect(trackKey, label.title, label.artist)
+        )
+          unresolvedTracks.add(trackKey);
+      } else if (k.startsWith('album:')) {
+        const aKey = k.slice(6);
+        const label = albumLabels.get(aKey);
+        if (label && art.resolveAlbum(aKey, label.name, label.artist))
+          unresolvedAlbums.add(aKey);
+      }
+    }
+    if (
+      unresolvedArtists.size ||
+      unresolvedTracks.size ||
+      unresolvedAlbums.size
+    ) {
+      for (const row of rows) {
+        if (row.content_type !== 'music') continue;
+        const artistKey = unresolvedArtists.size
+          ? data.resolveArtist(row).key
+          : '';
+        const needArtist =
+          unresolvedArtists.size > 0 && unresolvedArtists.has(artistKey);
+        const trackKey = unresolvedTracks.size ? data.keyForTrack(row) : '';
+        const needTrack =
+          unresolvedTracks.size > 0 && unresolvedTracks.has(trackKey);
+        const rowAlbumKey =
+          unresolvedAlbums.size > 0 && row.album
+            ? albumKey(row.artist, row.album)
+            : '';
+        const needAlbum =
+          rowAlbumKey !== '' && unresolvedAlbums.has(rowAlbumKey);
+        if (!needArtist && !needTrack && !needAlbum) continue;
+        const sourceTrack = art.track(row);
+        if (needTrack && art.fallbackTrack(row, trackKey, sourceTrack))
+          unresolvedTracks.delete(trackKey);
+        if (needArtist && art.fallbackArtist(artistKey, sourceTrack))
+          unresolvedArtists.delete(artistKey);
+        if (
+          needAlbum &&
+          art.fallbackAlbum(rowAlbumKey, row.album!, sourceTrack)
+        )
+          unresolvedAlbums.delete(rowAlbumKey);
+        if (
+          !unresolvedArtists.size &&
+          !unresolvedTracks.size &&
+          !unresolvedAlbums.size
+        )
+          break;
+      }
+    }
+    const hydrateAlbums = (albums: StoryAlbum[]) =>
+      albums.map((album) => ({
+        ...album,
+        image: art.hidden.has('album:' + album.key)
+          ? null
+          : (art.media.get('album:' + album.key)?.image ?? album.image),
+      }));
+    for (const month of months) month.albums = hydrateAlbums(month.albums);
+    summary.albums = hydrateAlbums(summary.albums);
     const media: Record<string, StoryMedia> = {};
     for (const k of mediaKeys) {
       const item = art.media.get(k);

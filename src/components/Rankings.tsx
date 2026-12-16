@@ -19,11 +19,7 @@ import {
   RankingSearchField,
 } from './favorites/RankingControls';
 import { listens } from './favorites/countdown-copy';
-const EntityDetails = lazy(() =>
-  import('./EntityDetails').then((module) => ({
-    default: module.EntityDetails,
-  })),
-);
+import { EntityDetailsDialog } from './EntityDetailsDialog';
 const CountdownModal = lazy(() =>
   import('./favorites/TopLists').then((module) => ({
     default: module.CountdownModal,
@@ -367,17 +363,12 @@ function EntityRankings({
         Open a name for listening details. Artwork and catalog data come from
         your saved catalog; missing images do not affect statistics.
       </p>
-      {selected && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={selected.kind}
-            item={selected.item}
-            query={query}
-            timezone={report.filters.timezone}
-            close={() => setSelected(null)}
-          />
-        </Suspense>
-      )}
+      <EntityDetailsDialog
+        detail={selected}
+        query={query}
+        timezone={report.filters.timezone}
+        onClose={() => setSelected(null)}
+      />
       {countdownOpen && (
         <Suspense fallback={<p role="status">Opening countdown…</p>}>
           <CountdownModal

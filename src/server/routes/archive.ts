@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { getCoverage } from '../analytics';
+import { getCoverage, parsePagination } from '../analytics';
 import { catalogStats } from '../catalog';
 import { exportBackup, importHistory } from '../importer';
 import type { createSpotify } from '../spotify';
@@ -22,16 +22,7 @@ export async function routeArchive(
       catalog: catalogStats(db),
     });
   if (path === '/api/imports' && req.method === 'GET') {
-    const offset = Number(url.searchParams.get('offset') || 0);
-    const limit = Number(url.searchParams.get('limit') || 20);
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset < 0 ||
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 100
-    )
-      throw new Error('Invalid pagination.');
+    const { offset, limit } = parsePagination(url.searchParams, 20, 100);
     return json({
       total: (
         db.query('SELECT COUNT(*) AS n FROM imports').get() as { n: number }

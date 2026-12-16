@@ -22,8 +22,10 @@ import { FrameToggle, FrameEditor } from '../artwork/FrameEditor';
 import sky from '../../assets/orbit-sky.webp';
 import mobileSky from '../../assets/orbit-sky-small.webp';
 import { deckSentence, nameFit, wholeHours } from './deck-copy';
-import { detailOf, type Detail } from './entity-detail';
-import { EntityDialog } from './EntityDialog';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../EntityDetailsDialog';
 
 import { number, monthName, shareText } from './format';
 import type { LeaderCounts } from './LeaderDetail';
@@ -90,7 +92,7 @@ export function NowPlayingDeck({
 }) {
   const { reducedMotion } = useMotionPreference();
   const readOnly = !!useReadOnly();
-  const [detail, setDetail] = useState<Detail | null>(null);
+  const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
   const [selection, setSelection] = useState({ query, index: 0 });
   const index =
     !month && selection.query === query && counts.leaders[selection.index]
@@ -175,7 +177,12 @@ export function NowPlayingDeck({
                 <button
                   type="button"
                   className="name-button"
-                  onClick={() => setDetail(detailOf('artist', lead))}
+                  onClick={() =>
+                    setDetail({
+                      kind: 'artist',
+                      item: { key: lead.key, name: lead.name },
+                    })
+                  }
                 >
                   {lead.name}
                 </button>
@@ -259,7 +266,12 @@ export function NowPlayingDeck({
                 <button
                   type="button"
                   className="home-view-artist"
-                  onClick={() => setDetail(detailOf('artist', lead))}
+                  onClick={() =>
+                    setDetail({
+                      kind: 'artist',
+                      item: { key: lead.key, name: lead.name },
+                    })
+                  }
                 >
                   View artist <ArrowUpRight size={17} aria-hidden />
                 </button>
@@ -367,7 +379,7 @@ export function NowPlayingDeck({
       </div>
       {children}
       {!readOnly && (
-        <EntityDialog
+        <EntityDetailsDialog
           detail={detail}
           query={query}
           timezone={timezone}

@@ -101,9 +101,9 @@ export default function App(props: InitialView) {
   const session = useSession();
   const settings = useArchivePreferences(session.data);
   return (
-    <PreferenceContext.Provider value={settings}>
+    <PreferenceContext value={settings}>
       <Workspace session={session} {...props} />
-    </PreferenceContext.Provider>
+    </PreferenceContext>
   );
 }
 function Workspace({
@@ -441,7 +441,7 @@ function Workspace({
               </Empty>
             )
           ) : (
-            <SectionTabsSlot.Provider value={false}>
+            <SectionTabsSlot value={false}>
               <Suspense
                 fallback={
                   <AnalyticsSkeleton
@@ -562,7 +562,7 @@ function Workspace({
                   />
                 )}
               </Suspense>
-            </SectionTabsSlot.Provider>
+            </SectionTabsSlot>
           )}
           {preferences?.failed && (
             <Notice tone="error" role="alert">

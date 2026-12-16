@@ -146,6 +146,23 @@ it('downloads incremental exports and requires explicit saved confirmation or ca
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(
     false,
   );
+  expect(
+    screen.getByText(
+      /Prepared selection: standard; 2024-02-29 to 2024-03-01 \(UTC\); new observations since confirmed export\. Expires 2099-01-01T12:00:00\.000Z\./,
+    ),
+  ).toBeInTheDocument();
+  // The browser can't tell a saved file from a cancelled Save dialog, so the
+  // file stays downloadable after a handoff, without confirming anything.
+  await user.click(screen.getByRole('button', { name: 'Download again' }));
+  await waitFor(() => expect(clicked).toHaveLength(2));
+  expect(clicked[1]).toEqual({
+    href: 'blob:prepared-export-2',
+    filename: incrementalPrepared.filename,
+  });
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith('/confirm'))).toBe(
+    false,
+  );
+  expect(confirmation).toBeEnabled();
   await user.click(confirmation);
   expect(
     await screen.findByText(/Saved export confirmed\./),
@@ -155,7 +172,10 @@ it('downloads incremental exports and requires explicit saved confirmation or ca
     expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
   );
   expect(confirmation).toBeDisabled();
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    screen.queryByRole('button', { name: 'Cancel' }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() =>
     expect(
       screen.queryByRole('button', { name: 'I saved this export' }),
@@ -338,16 +358,16 @@ it('reports confirmation failures and retains incremental preview on cancel erro
   failConfirm = false;
   await user.click(confirmation);
   await screen.findByText(/Saved export confirmed\./);
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Done' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Could not discard',
   );
-  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
   failCancel = false;
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() =>
     expect(
-      screen.queryByRole('button', { name: 'Cancel' }),
+      screen.queryByRole('button', { name: 'Done' }),
     ).not.toBeInTheDocument(),
   );
 });

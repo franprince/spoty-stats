@@ -1,5 +1,4 @@
 export type SpokenKind = 'podcast' | 'audiobook';
-export const spokenKinds = ['podcast', 'audiobook'] as const;
 
 /** Counts of recorded events; measured time is null-free only where `measured_events` > 0. */
 export interface SpokenTally {

@@ -121,12 +121,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-12);
   }
-  .kit-gallery-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-12);
-  }
   /* Standing records rise above their sleeves; the row's top padding, set
    inline, keeps the room for the tallest. */
   .kit-gallery-standing {

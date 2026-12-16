@@ -6,7 +6,7 @@ import type {
   Observation,
   Ranking,
 } from '../../shared/types';
-import { normalize } from '../importer';
+import { createAlbumKeyMemoizer } from '../importer';
 import type { artistResolver } from '../artists';
 import { monthWindow, nextMonth } from '../story-values';
 
@@ -25,15 +25,7 @@ export function buildEntityDetails(
     key = resolveArtist({ artist: key, content_type: 'music' }).key;
   // Album keys repeat across a selection's rows: normalize each artist and
   // album pair once, not once per row.
-  const albumKeys = new Map<string, Map<string, string>>();
-  const albumKey = (artist: string, album: string) => {
-    let byAlbum = albumKeys.get(artist);
-    if (!byAlbum) albumKeys.set(artist, (byAlbum = new Map()));
-    let entry = byAlbum.get(album);
-    if (entry === undefined)
-      byAlbum.set(album, (entry = `${normalize(artist)}:${normalize(album)}`));
-    return entry;
-  };
+  const albumKey = createAlbumKeyMemoizer();
   const keyOf = (row: Observation) =>
     kind === 'track'
       ? keyForTrack(row)

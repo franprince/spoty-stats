@@ -7,6 +7,7 @@ import { openDatabase } from '../../src/server/database';
 import {
   createCatalog,
   importLegacyCatalog,
+  restoreAssociations,
   restoreCatalog,
   safeImage,
   exportCatalog,
@@ -505,4 +506,76 @@ test('album artwork fallback respects exact names, overrides and catalog revisio
     'https://i.scdn.co/image/manual',
   );
   expect(resolver.albumArtwork('Album', 'Artist')).toBeNull();
+});
+
+test('catalog associations are cached per catalog_revision and refreshed after select and restoreAssociations', () => {
+  const db = memory();
+  const second = 'z'.repeat(22);
+  const third = 'y'.repeat(22);
+  restoreCatalog(db, [
+    cached(),
+    cached('track', { id: second, album: 'Single' }),
+    cached('track', { id: third, name: 'Second Song', album: 'Other Album' }),
+  ]);
+  const catalog = createCatalog(db);
+  catalog.select('Song', 'Artist', second);
+
+  let associationSelects = 0;
+  const originalQuery = db.query.bind(db);
+  db.query = ((sql: string, ...rest: unknown[]) => {
+    if (
+      sql.includes('catalog_associations') &&
+      sql.trimStart().toUpperCase().startsWith('SELECT')
+    )
+      associationSelects++;
+    return originalQuery(sql, ...(rest as []));
+  }) as typeof db.query;
+
+  // First lookup loads the snapshot (1 SELECT); repeated lookups hit memory (0 additional SELECTs).
+  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+  expect(associationSelects).toBe(1);
+  for (let i = 0; i < 20; i++) {
+    expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+    expect(catalog.find('track', 'Unmatched', 'Artist')).toBeNull();
+  }
+  const returned = catalog.association(' SONG ', ' artist ');
+  expect(returned?.track_id).toBe(second);
+  expect(associationSelects).toBe(1);
+
+  // Mutating the returned association object must not corrupt the cached entry.
+  returned!.track_id = 'x'.repeat(22);
+  expect(catalog.association('Song', 'Artist')?.track_id).toBe(second);
+  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+  expect(associationSelects).toBe(1);
+
+  // catalog.select() increments catalog_revision and refreshes cached results immediately.
+  catalog.select('Song', 'Artist', id);
+  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(id);
+  expect(associationSelects).toBe(2);
+  expect(catalog.association('Song', 'Artist')?.track_id).toBe(id);
+  expect(associationSelects).toBe(2);
+
+  // Removing via catalog.select(..., true) also refreshes immediately.
+  catalog.select('Song', 'Artist', undefined, true);
+  expect(catalog.find('track', 'Song', 'Artist')).toBeNull();
+  expect(catalog.association('Song', 'Artist')).toBeNull();
+  expect(associationSelects).toBe(3);
+
+  // restoreAssociations() increments catalog_revision and refreshes cached results immediately.
+  expect(
+    restoreAssociations(db, [
+      {
+        name: 'Second Song',
+        artist: 'Artist',
+        track_id: third,
+        selected_at: '2026-09-08T12:00:00Z',
+      },
+    ]),
+  ).toBe(1);
+  expect(catalog.find('track', 'Second Song', 'Artist')?.id).toBe(third);
+  expect(catalog.association('Second Song', 'Artist')).toEqual({
+    track_id: third,
+    selected_at: '2026-09-08T12:00:00Z',
+  });
+  expect(associationSelects).toBe(4);
 });

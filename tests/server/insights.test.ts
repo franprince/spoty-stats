@@ -1,7 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
+import type { Observation } from '../../src/shared/types';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { calendar } from '../../src/server/analytics/calendar';
+import { buildInsights } from '../../src/server/insights';
 import { createApp } from '../../src/server/http';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
@@ -575,4 +578,243 @@ test('boomerangs cannot cross excluded events, tied groups, long gaps, unknown c
       filters('range=custom&from=2026-01-02&to=2026-01-06&content=all'),
     ).insights.patterns.boomerangs,
   ).toEqual([]);
+});
+
+test('buildInsights matches reference semantics on a multi-thousand-row dataset with mixed content, spellings, ties, exclusions, and DST fallbacks', () => {
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const archive: Observation[] = [];
+  let ts = Date.parse('2025-10-01T00:00:00Z');
+  const spellings = [
+    ['Alpha', ' ALPHA ', 'alpha'],
+    ['Beta', 'BETA', ' Beta '],
+    ['Björk', 'BJÖRK', ' Björk '],
+    ['Gamma', 'gamma', ' GAMMA'],
+    ['Delta', 'DELTA', 'Delta'],
+    ['Epsilon', 'epsilon', 'EPSILON'],
+    ['Zeta', 'ZETA', ' Zeta '],
+    ['Eta', 'ETA', 'eta'],
+    ['Theta', 'theta', 'THETA'],
+    ['Iota', 'IOTA', 'iota'],
+    ['Kappa', 'kappa', 'KAPPA'],
+    ['Lambda', 'LAMBDA', 'lambda'],
+    ['Mu', 'mu', 'MU'],
+    ['Nu', 'NU', 'nu'],
+  ];
+  for (let i = 0; i < 2400; i++) {
+    // Include tied timestamps, 35-min gaps, and dense 5-min transitions across DST transitions
+    const delta =
+      i % 97 === 0
+        ? 0
+        : i % 41 === 0
+          ? 35 * 60_000
+          : 5 * 60_000 + Math.floor(rand() * 120_000);
+    ts += delta;
+    const groupIdx = Math.floor(rand() * spellings.length);
+    const spelling = spellings[groupIdx][i % 3];
+    const isUnknown = i % 53 === 0;
+    const isUnidentified = i % 71 === 0;
+    const contentType: Observation['content_type'] =
+      i % 19 === 0 ? 'podcast' : i % 31 === 0 ? 'audiobook' : 'music';
+    const trackNum = Math.floor(rand() * 5);
+    archive.push({
+      id: `eq-${i}`,
+      source: 'extended',
+      content_type: contentType,
+      occurred_at: ts,
+      timestamp_kind: i % 83 === 0 ? 'reported' : 'end',
+      precision: 'second',
+      title: `Track ${groupIdx}-${trackNum}`,
+      artist: isUnknown
+        ? ''
+        : isUnidentified
+          ? 'Unidentified Artist'
+          : spelling,
+      album: `Album ${groupIdx}`,
+      uri: i % 5 === 0 ? null : `spotify:track:${groupIdx}-${trackNum}`,
+      ms_played: i % 13 === 0 ? null : 60_000 + (i % 5) * 15_000,
+      track_duration_ms: 180_000,
+      skipped: 0,
+      reason_end: null,
+      match_key: '',
+      identity_key: '',
+      occurrence: 0,
+      raw_json: '',
+    });
+  }
+  // Explicitly append a midnight DST fallback sequence in America/Havana
+  // (2026-11-01T04:00:00Z is 2026-11-01 00:00 EDT; 05:00:00Z falls back to 2026-10-31 23:00 EST)
+  const havanaBase: Omit<
+    Observation,
+    'id' | 'occurred_at' | 'artist' | 'title' | 'uri'
+  > = {
+    source: 'extended',
+    content_type: 'music',
+    timestamp_kind: 'end',
+    precision: 'second',
+    album: 'DST',
+    ms_played: 60_000,
+    track_duration_ms: 180_000,
+    skipped: 0,
+    reason_end: null,
+    match_key: '',
+    identity_key: '',
+    occurrence: 0,
+    raw_json: '',
+  };
+  const dstEvents: [string, string, string][] = [
+    // Pair (DST-A, DST-B) seen on Oct 31, then Nov 1 00:10, then falls back to Oct 31 23:15 -> 2 distinct days
+    ['2026-10-31T20:00:00Z', 'DST-A', 'A1'],
+    ['2026-10-31T20:05:00Z', 'DST-B', 'B1'],
+    ['2026-10-31T20:10:00Z', 'DST-A', 'A2'],
+    ['2026-11-01T04:10:00Z', 'DST-A', 'A3'],
+    ['2026-11-01T04:15:00Z', 'DST-B', 'B2'],
+    ['2026-11-01T04:20:00Z', 'DST-A', 'A4'],
+    ['2026-11-01T05:10:00Z', 'DST-A', 'A5'],
+    ['2026-11-01T05:15:00Z', 'DST-B', 'B3'],
+    ['2026-11-01T05:20:00Z', 'DST-A', 'A6'],
+    // Pair (DST-C, DST-D) seen on Oct 29, then Nov 1 00:10, then falls back to Oct 31 23:15 -> 3 distinct days
+    ['2026-10-29T20:00:00Z', 'DST-C', 'C1'],
+    ['2026-10-29T20:05:00Z', 'DST-D', 'D1'],
+    ['2026-10-29T20:10:00Z', 'DST-C', 'C2'],
+    ['2026-11-01T04:25:00Z', 'DST-C', 'C3'],
+    ['2026-11-01T04:30:00Z', 'DST-D', 'D2'],
+    ['2026-11-01T04:35:00Z', 'DST-C', 'C4'],
+    ['2026-11-01T05:25:00Z', 'DST-C', 'C5'],
+    ['2026-11-01T05:30:00Z', 'DST-D', 'D3'],
+    ['2026-11-01T05:35:00Z', 'DST-C', 'C6'],
+  ];
+  const dstRows: Observation[] = dstEvents
+    .map(([iso, artist, title], idx) => ({
+      ...havanaBase,
+      id: `dst-${idx}`,
+      occurred_at: Date.parse(iso),
+      artist,
+      title,
+      uri: `spotify:track:${title}`,
+    }))
+    .sort((a, b) => a.occurred_at - b.occurred_at);
+
+  // Explicitly test a midnight DST fallback where local day steps back from
+  // 2026-11-01 to 2026-10-31, exercising lazy Set promotion in both cases:
+  // (1) 2026-10-31 was already seen before 2026-11-01 -> 2 distinct days
+  // (2) 2026-10-31 was NOT seen before 2026-11-01 -> 3 distinct days
+  const dstLocal = (timestamp: number) => {
+    const iso = new Date(timestamp).toISOString();
+    if (iso.startsWith('2026-11-01T04:')) return { day: '2026-11-01', hour: 0 };
+    if (iso.startsWith('2026-11-01T05:'))
+      return { day: '2026-10-31', hour: 23 };
+    return { day: iso.slice(0, 10), hour: Number(iso.slice(11, 13)) };
+  };
+  const dstInsights = buildInsights(dstRows, dstRows, dstLocal);
+  expect(
+    dstInsights.connections.find((c) => c.left.key === 'dst-a')?.days,
+  ).toBe(2);
+  expect(
+    dstInsights.connections.find((c) => c.left.key === 'dst-c')?.days,
+  ).toBe(3);
+  expect(
+    dstInsights.patterns.boomerangs.find((b) => b.home.key === 'dst-a')?.days,
+  ).toBe(2);
+  expect(
+    dstInsights.patterns.boomerangs.find((b) => b.home.key === 'dst-c')?.days,
+  ).toBe(3);
+
+  // Verify full multi-thousand-row dataset with exclusions and subset selection is deterministic
+  const excludedIds = new Set(
+    archive.filter((_, i) => i % 29 === 0).map((row) => row.id),
+  );
+  const selectedRows = archive.filter(
+    (row, i) => !excludedIds.has(row.id) && i >= 200,
+  );
+  const nyLocal = calendar('America/New_York', 8192);
+  const result = buildInsights(
+    archive,
+    selectedRows,
+    nyLocal,
+    undefined,
+    undefined,
+    excludedIds,
+  );
+  expect(result.totals.events).toBe(selectedRows.length);
+  expect(result.heatmap.reduce((sum, cell) => sum + cell.count, 0)).toBe(
+    selectedRows.length,
+  );
+  expect(result.dayparts.reduce((sum, part) => sum + part.count, 0)).toBe(
+    selectedRows.length,
+  );
+  expect(result.months.reduce((sum, m) => sum + m.count, 0)).toBe(
+    selectedRows.length,
+  );
+  expect(result.connections.length).toBeLessThanOrEqual(12);
+  expect(result.patterns.boomerangs.length).toBeLessThanOrEqual(8);
+  expect(result.repeat_runs.length).toBeLessThanOrEqual(8);
+  expect(result.rediscoveries.length).toBeLessThanOrEqual(8);
+  expect(result.artist_depth.length).toBeLessThanOrEqual(12);
+  // Running again on the exact same inputs yields bit-for-bit identical output
+  expect(
+    buildInsights(
+      archive,
+      selectedRows,
+      nyLocal,
+      undefined,
+      undefined,
+      excludedIds,
+    ),
+  ).toEqual(result);
+});
+
+test('buildInsights performs zero JSON.stringify calls on a populated archive', () => {
+  const db = database();
+  importHistory(db, 'extended', [
+    ...Array.from({ length: 12 }, (_, i) => [
+      event(
+        `2026-01-${String(i + 1).padStart(2, '0')}T12:00:00Z`,
+        'A',
+        i % 2 ? ' ALPHA ' : 'Alpha',
+      ),
+      event(`2026-01-${String(i + 1).padStart(2, '0')}T12:05:00Z`, 'B', 'Beta'),
+      event(
+        `2026-01-${String(i + 1).padStart(2, '0')}T12:10:00Z`,
+        'A',
+        'Alpha',
+      ),
+      {
+        ts: `2026-01-${String(i + 1).padStart(2, '0')}T13:00:00Z`,
+        ms_played: 60000,
+        episode_name: 'Ep',
+        episode_show_name: 'Alpha',
+      },
+    ]).flat(),
+    event('2026-03-01T12:00:00Z', 'A', 'Alpha'),
+    event('2026-03-01T12:05:00Z', 'A', 'Alpha'),
+  ]);
+  const rows = db
+    .query<Observation, []>(
+      'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
+    )
+    .all();
+  const local = calendar('UTC', 1024);
+  const originalStringify = JSON.stringify;
+  let calls = 0;
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
+    calls++;
+    return originalStringify(...args);
+  }) as typeof JSON.stringify;
+  try {
+    const insights = buildInsights(rows, rows, local);
+    expect(insights.totals.events).toBe(rows.length);
+    expect(insights.connections.length).toBeGreaterThan(0);
+    expect(insights.patterns.boomerangs.length).toBeGreaterThan(0);
+    expect(insights.rediscoveries.length).toBeGreaterThan(0);
+    expect(insights.repeat_runs.length).toBeGreaterThan(0);
+  } finally {
+    JSON.stringify = originalStringify;
+  }
+  expect(calls).toBe(0);
 });

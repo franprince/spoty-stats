@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import type {
   ListeningStories as StoryData,
+  StoryMonth,
   StoryValue,
   TurningPoint,
 } from '../shared/listening-stories';
@@ -72,6 +73,48 @@ export function ListeningStories({
   );
 }
 
+const MonthSelect = memo(function MonthSelect({
+  label,
+  value,
+  months,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  months: StoryMonth[];
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <select
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+      >
+        {months.map((item, index) => (
+          <option key={item.month} value={index}>
+            {item.month}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+});
+
+function buildLandscapePoints(
+  months: StoryMonth[],
+  kind: 'artists' | 'genres',
+  metric: Metric,
+) {
+  return months.map((item) => ({
+    month: item.month,
+    missing: !item.events,
+    values: Object.fromEntries(
+      item[kind].map((value) => [value.key, valueOf(value, metric)]),
+    ),
+  }));
+}
+
 function StoryWorkspace({
   data,
   query,
@@ -100,20 +143,24 @@ function StoryWorkspace({
         )
       : data.months.length - 1,
   );
-  const months = data.months.slice(from, to + 1);
+  const months = useMemo(
+    () => data.months.slice(from, to + 1),
+    [data.months, from, to],
+  );
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
     datasetKey: `${query}:${fromMonth}:${throughMonth}:${months[0]?.month}:${metric}`,
     preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
+  const { seek } = playback;
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current || !initialMonth) return;
     seeded.current = true;
     const index = months.findIndex((m) => m.month === initialMonth);
-    if (index >= 0) playback.seek(index);
-  }, [initialMonth, months, playback]);
+    if (index >= 0) seek(index);
+  }, [initialMonth, months, seek]);
   const month = months[playback.index];
   const turn =
     data.turning_points.find(
@@ -125,25 +172,61 @@ function StoryWorkspace({
       : metric === 'hours'
         ? 'measured hours'
         : 'recorded events';
-  const points = (kind: 'artists' | 'genres') =>
-    months.map((item) => ({
-      month: item.month,
-      missing: !item.events,
-      values: Object.fromEntries(
-        item[kind].map((value) => [value.key, valueOf(value, metric)]),
-      ),
-    }));
-  function seekMonth(index: number) {
-    setTurnId('');
-    playback.seek(index);
-  }
+  const genrePoints = useMemo(
+    () => buildLandscapePoints(months, 'genres', metric),
+    [months, metric],
+  );
+  const artistPoints = useMemo(
+    () => buildLandscapePoints(months, 'artists', metric),
+    [months, metric],
+  );
+  const seekMonth = useCallback(
+    (index: number) => {
+      setTurnId('');
+      seek(index);
+    },
+    [seek],
+  );
   function selectTurn(item: TurningPoint) {
     setTurnId(item.id);
     const index = months.findIndex((value) => value.month === item.month);
-    if (index >= 0) playback.seek(index);
+    if (index >= 0) seek(index);
   }
-  const visibleTurns = data.turning_points.filter((item) =>
-    months.some((value) => value.month === item.month),
+  const visibleTurns = useMemo(() => {
+    const visibleMonths = new Set(months.map((value) => value.month));
+    return data.turning_points
+      .filter((item) => visibleMonths.has(item.month))
+      .map((item) => ({
+        item,
+        rising: [...item.contributors]
+          .sort((a, b) => b.change - a.change)
+          .find((value) => value.change > 0 && value.key !== 'other'),
+      }));
+  }, [data.turning_points, months]);
+  const eraNameByMonth = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of data.era_names) {
+      if (!map.has(entry.month)) map.set(entry.month, entry.name);
+    }
+    return map;
+  }, [data.era_names]);
+  const handleFromMonthChange = useCallback(
+    (value: number) => {
+      const nextMonth = data.months[value].month;
+      setFromMonth(nextMonth);
+      if (value > to) setThroughMonth(nextMonth);
+      setTurnId('');
+    },
+    [data.months, to],
+  );
+  const handleThroughMonthChange = useCallback(
+    (value: number) => {
+      const nextMonth = data.months[value].month;
+      setThroughMonth(nextMonth);
+      if (value < from) setFromMonth(nextMonth);
+      setTurnId('');
+    },
+    [data.months, from],
   );
   const selectedGenreArtists = month?.genre_artists[selectedGenre] || [];
   return (
@@ -187,42 +270,18 @@ function StoryWorkspace({
         <details className="story-fine-print">
           <summary>Date range, measures & recording details</summary>
           <div className="story-fields">
-            <label>
-              From month
-              <select
-                value={from}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  setFromMonth(data.months[value].month);
-                  if (value > to) setThroughMonth(data.months[value].month);
-                  setTurnId('');
-                }}
-              >
-                {data.months.map((item, index) => (
-                  <option key={item.month} value={index}>
-                    {item.month}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Through month
-              <select
-                value={to}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  setThroughMonth(data.months[value].month);
-                  if (value < from) setFromMonth(data.months[value].month);
-                  setTurnId('');
-                }}
-              >
-                {data.months.map((item, index) => (
-                  <option key={item.month} value={index}>
-                    {item.month}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <MonthSelect
+              label="From month"
+              value={from}
+              months={data.months}
+              onChange={handleFromMonthChange}
+            />
+            <MonthSelect
+              label="Through month"
+              value={to}
+              months={data.months}
+              onChange={handleThroughMonthChange}
+            />
             <label>
               Landscape measure
               <select
@@ -315,7 +374,7 @@ function StoryWorkspace({
         </div>
         <Landscape
           series={data.genre_categories}
-          points={points('genres')}
+          points={genrePoints}
           index={playback.index}
           selected={selectedGenre}
           onSelect={setSelectedGenre}
@@ -368,36 +427,30 @@ function StoryWorkspace({
           <span>Turning points & what followed</span>
         </div>
         <div className="turning-art-cards">
-          {visibleTurns.map((item) => {
-            const rising = [...item.contributors]
-              .sort((a, b) => b.change - a.change)
-              .find((value) => value.change > 0 && value.key !== 'other');
-            return (
-              <button
-                key={item.id}
-                aria-pressed={turn?.id === item.id}
-                onClick={() => selectTurn(item)}
-              >
-                <StoryArtwork
-                  media={
-                    rising ? data.media?.[`artist:${rising.key}`] : undefined
-                  }
-                  name={rising?.name || 'Listening change'}
-                  identity={rising?.key}
-                />
-                <span>
-                  <small>{item.month}</small>
-                  <strong>
-                    {data.era_names.find((name) => name.month === item.month)
-                      ?.name ||
-                      rising?.name ||
-                      'A new direction'}
-                  </strong>
-                  <em>{item.persistence}</em>
-                </span>
-              </button>
-            );
-          })}
+          {visibleTurns.map(({ item, rising }) => (
+            <button
+              key={item.id}
+              aria-pressed={turn?.id === item.id}
+              onClick={() => selectTurn(item)}
+            >
+              <StoryArtwork
+                media={
+                  rising ? data.media?.[`artist:${rising.key}`] : undefined
+                }
+                name={rising?.name || 'Listening change'}
+                identity={rising?.key}
+              />
+              <span>
+                <small>{item.month}</small>
+                <strong>
+                  {eraNameByMonth.get(item.month) ||
+                    rising?.name ||
+                    'A new direction'}
+                </strong>
+                <em>{item.persistence}</em>
+              </span>
+            </button>
+          ))}
         </div>
         {!visibleTurns.length && (
           <p>No supported turning points in this date range yet.</p>
@@ -416,10 +469,7 @@ function StoryWorkspace({
               <EraName
                 key={`name:${turn.id}`}
                 month={turn.month}
-                initial={
-                  data.era_names.find((name) => name.month === turn.month)
-                    ?.name || ''
-                }
+                initial={eraNameByMonth.get(turn.month) || ''}
               />
             </details>
           </>
@@ -432,7 +482,7 @@ function StoryWorkspace({
         </summary>
         <Landscape
           series={data.artist_categories}
-          points={points('artists')}
+          points={artistPoints}
           index={playback.index}
           selected={selectedArtist}
           onSelect={setSelectedArtist}

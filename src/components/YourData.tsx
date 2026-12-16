@@ -15,6 +15,11 @@ const CoverageCalendar = lazy(() =>
     default: m.CoverageCalendar,
   })),
 );
+const ArchiveCoverage = lazy(() =>
+  import('./archive/ArchiveCoverage').then((m) => ({
+    default: m.ArchiveCoverage,
+  })),
+);
 const sections = navigation.find((n) => n.id === 'data')!.sections;
 
 export function YourData({
@@ -54,7 +59,10 @@ export function YourData({
           />
         )}
         {section === 'coverage' && report && (
-          <CoverageCalendar active report={report} />
+          <div className="archive-group">
+            <CoverageCalendar active report={report} />
+            <ArchiveCoverage coverage={report.coverage} />
+          </div>
         )}
         {(section === 'import' ||
           section === 'library' ||

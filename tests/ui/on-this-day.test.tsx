@@ -676,10 +676,10 @@ it('stacks narrow year-card artist names below the header without mid-word break
     /\.otd-tower-col \{[^}]*container: otd-tower \/ inline-size;/,
   );
   expect(css).toMatch(
-    /@container otd-tower \(max-width: 520px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-label \{[^}]*flex: 1 1 auto;/,
+    /@container otd-tower \(max-width: 480px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-label \{[^}]*flex: 1 1 auto;/,
   );
   expect(css).toMatch(
-    /@container otd-tower \(max-width: 520px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-body \{[^}]*order: 1;[^}]*flex: 1 0 100%;[^}]*min-width: 100%;/,
+    /@container otd-tower \(max-width: 480px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-body \{[^}]*order: 1;[^}]*flex: 1 0 100%;[^}]*min-width: 100%;/,
   );
   expect(css).toMatch(
     /\.moments-panel \.otd-spine-names \.name-button \{[^}]*overflow-wrap: break-word;/,

@@ -365,7 +365,7 @@
     color: var(--text);
     font-weight: 600;
   }
-  @container otd-tower (max-width: 520px) {
+  @container otd-tower (max-width: 480px) {
     .otd-tower .kit-spine[data-size='large'] .kit-spine-label {
       flex: 1 1 auto;
     }

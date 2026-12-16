@@ -7,7 +7,7 @@ import type {
   SoundtrackSetup,
   SoundtrackStep,
 } from '../shared/soundtrack';
-import { calendar } from './analytics';
+import { sharedCalendar } from './analytics';
 import { artistResolver, exportArtistSettings } from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
@@ -49,7 +49,7 @@ function boundsFromMusic(
 ): SoundtrackBounds {
   const first = events[0]?.occurred_at ?? null;
   const last = events.at(-1)?.occurred_at ?? null;
-  const local = calendar(tz);
+  const local = sharedCalendar(tz);
   return {
     revision: Number(readState(db, 'revision')),
     timezone: tz,
@@ -259,7 +259,7 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
   const music = musicEvents(db);
   const bounds = boundsFromMusic(db, tz, music);
   const options = soundtrackOptions(input, bounds);
-  const local = calendar(options.timezone);
+  const local = sharedCalendar(options.timezone);
   const artistFor = artistResolver(db);
   const excluded = new Set(options.exclude_genres);
   const dropped = new Set(options.exclude_artists);

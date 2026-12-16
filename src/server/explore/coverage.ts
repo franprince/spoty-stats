@@ -1,5 +1,5 @@
 import type { Source } from '../../shared/types';
-import { calendar, parseFilters } from '../analytics';
+import { parseFilters } from '../analytics';
 import type { Analytics } from './shared';
 
 export function validateCoverageYear(year: number) {
@@ -14,10 +14,10 @@ export function parseCoverageYear(params: URLSearchParams) {
 
 export function coverage(analytics: Analytics, timezone: string, year: number) {
   validateCoverageYear(year);
-  const local = calendar(timezone);
   const data = analytics.exploreData(
     parseFilters(new URLSearchParams({ timezone, content: 'all' })),
   );
+  const { local } = data;
   const days = new Map<
     string,
     { day: string; total: number; sources: Record<Source, number> }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -245,4 +246,13 @@ it('shares a place between ties and follows the selected period', async () => {
     ),
   ).toBeInTheDocument();
   expect(kicker()).toBe('Number one');
+});
+
+it('lets the countdown dialog scroll so Replay and Drum roll stay reachable on short phones', () => {
+  const css = readFileSync('src/components/favorites/favorites.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  const rule = css.match(/\.countdown-dialog \{([^}]*)\}/)?.[1] ?? '';
+  expect(rule).toContain('overflow-y: auto;');
+  expect(rule).not.toMatch(/overflow: visible/);
 });

@@ -9,6 +9,7 @@ import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
+import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
   Button,
@@ -35,6 +36,7 @@ import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
+  hasAnyFilter,
   locationSearch,
   navigation,
   readLocation,
@@ -165,12 +167,13 @@ function Workspace({
     filters.timezone,
   );
   const query = filterQuery(filters);
+  const view = currentSection?.view ?? current.view;
   const customValid =
+    !view.filters.period ||
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const view = currentSection?.view ?? current.view;
   const needsReport = view.report !== 'none';
-  const showFilters = view.filters;
+  const showFilters = hasAnyFilter(view.filters);
   const reportQuery =
     view.report === 'insights' ? query : query + '&insights=0';
   const report = useQuery({
@@ -188,6 +191,24 @@ function Workspace({
     retryDelay: 5000,
   });
   const authenticated = !!session.data?.authenticated;
+  // Views without the report read the banner's coverage from the archive,
+  // which is the same unfiltered coverage the report carries.
+  const archiveCoverage = useQuery({
+    queryKey: ['archive'],
+    queryFn: () => api<ArchiveData>('/api/archive'),
+    enabled: authenticated && view.coverageBanner && !needsReport,
+  });
+  const archiveRevision = freshness.data?.revision;
+  const lastArchiveRevision = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (archiveRevision === undefined) return;
+    if (
+      lastArchiveRevision.current !== undefined &&
+      lastArchiveRevision.current !== archiveRevision
+    )
+      void client.invalidateQueries({ queryKey: ['archive'] });
+    lastArchiveRevision.current = archiveRevision;
+  }, [client, archiveRevision]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -274,7 +295,13 @@ function Workspace({
         />
       </Suspense>
     );
-  const c = needsReport ? report.data?.coverage : undefined;
+  const c = !view.coverageBanner
+    ? undefined
+    : needsReport
+      ? report.data?.coverage
+      : archiveCoverage.data?.coverage;
+  // Without the report the window shows only if it is already cached.
+  const selectedWindow = view.filters.period ? report.data?.period : undefined;
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null
       ? true
@@ -301,10 +328,9 @@ function Workspace({
           <>
             Listening history covers <strong>{c.first?.slice(0, 10)}</strong> to{' '}
             <strong>{c.last.slice(0, 10)}</strong>.{' '}
-            {report.data?.period.from && (
+            {selectedWindow?.from && (
               <>
-                Showing {report.data.period.from} to {report.data.period.to}
-                .{' '}
+                Showing {selectedWindow.from} to {selectedWindow.to}.{' '}
               </>
             )}
             Some dates may have gaps.
@@ -352,6 +378,7 @@ function Workspace({
             defaultTimezone={defaultZone ?? defaults.timezone}
             update={update}
             archive={freshness.data}
+            capabilities={view.filters}
           />
         )}
         <ThemeToggle {...appearance} />
@@ -405,7 +432,7 @@ function Workspace({
             }
           />
           {!hideCoverageBanner && coverageBanner}
-          {showFilters && !customValid && (
+          {view.filters.period && !customValid && (
             <Notice role="alert">Choose a valid start and end date.</Notice>
           )}
           {needsReport && (
@@ -517,30 +544,39 @@ function Workspace({
                     }
                   />
                 )}
-                {tab === 'favorites' && reportReady && (
-                  <Favorites
-                    key={query}
-                    report={reportReady}
-                    query={query}
-                    section={section}
-                    rankingKind={rankingKind}
-                    onSection={(id) =>
-                      navigate({ tab: 'favorites', section: id })
-                    }
-                    onKindChange={(kind) =>
-                      // Replace only: re-rendering would reset the ranking search.
-                      history.replaceState(
-                        null,
-                        '',
-                        locationSearch({ ...location, rankingKind: kind }),
-                      )
-                    }
-                  />
-                )}
+                {tab === 'favorites' &&
+                  customValid &&
+                  (!needsReport || !!reportReady) && (
+                    <Favorites
+                      report={reportReady}
+                      query={query}
+                      timezone={filters.timezone}
+                      revision={
+                        freshness.data?.revision ??
+                        reportReady?.coverage.revision ??
+                        0
+                      }
+                      section={section}
+                      rankingKind={rankingKind}
+                      onSection={(id) =>
+                        navigate({ tab: 'favorites', section: id })
+                      }
+                      onKindChange={(kind) =>
+                        // Replace only: re-rendering would reset the ranking search.
+                        history.replaceState(
+                          null,
+                          '',
+                          locationSearch({ ...location, rankingKind: kind }),
+                        )
+                      }
+                    />
+                  )}
                 {/* Tools that need the report wait inside Explore; the rest stay usable. */}
                 {tab === 'explore' && customValid && (
                   <Explore
                     report={reportReady}
+                    archive={freshness.data}
+                    archiveSettled={!freshness.isPending}
                     query={query}
                     section={section}
                     month={month}
@@ -557,6 +593,8 @@ function Workspace({
                     query={query}
                     timezone={filters.timezone}
                     report={reportReady}
+                    archive={freshness.data}
+                    archiveSettled={!freshness.isPending}
                     archiveEmpty={archiveEmpty}
                     onOpenImport={openImport}
                     onSection={(id) => navigate({ tab: 'data', section: id })}

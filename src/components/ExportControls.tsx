@@ -263,6 +263,12 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             {number(prepared.observations)} imported entries ·{' '}
             {number(prepared.bytes)} bytes (exact JSON size)
           </p>
+          <p className="muted">
+            Prepared selection: {prepared.source};{' '}
+            {prepared.from ?? 'no start date'} to {prepared.to ?? 'no end date'}{' '}
+            (UTC); new observations since confirmed export. Expires{' '}
+            {new Date(prepared.expires_at).toISOString()}.
+          </p>
           {prepared.observations === 0 && (
             <p>
               No entries match this selection. The empty partial export is still
@@ -282,21 +288,21 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             >
               I saved this export
             </button>
-            {!downloaded && (
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={() => void retryDownload()}
-              >
-                Download again
-              </button>
-            )}
+            {/* Always offered: the browser can't tell whether the file was
+                really saved (a cancelled Save dialog looks like success). */}
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => void retryDownload()}
+            >
+              Download again
+            </button>
             <button
               type="button"
               disabled={!!busy}
               onClick={() => void cancel()}
             >
-              Cancel
+              {confirmed ? 'Done' : 'Cancel'}
             </button>
           </div>
           {confirmed && (

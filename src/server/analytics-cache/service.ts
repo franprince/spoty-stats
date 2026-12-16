@@ -26,7 +26,12 @@ import {
 import { decodeEntry, encodeEntry, type Entry } from './entry';
 import { MemoryCache } from './memory';
 import { createResultStore, type ResultStore } from './store';
-import { AnalyticsError, createWorkerExecutor } from './worker';
+import {
+  AnalyticsError,
+  createWorkerExecutor,
+  MAX_WORKER_QUEUE,
+  normalizeConcurrency,
+} from './worker';
 
 const sourceRoot = join(import.meta.dir, '../..');
 let fingerprint: string | undefined;
@@ -74,6 +79,7 @@ export function createAnalyticsService(
     homeOnly?: boolean;
     store?: ResultStore;
     execute?: Executor;
+    concurrency?: number;
     deadlineMs?: number;
     now?: () => number;
   } = {},
@@ -85,8 +91,15 @@ export function createAnalyticsService(
   const store = options.store ?? createResultStore({ url: options.redisUrl });
   const worker =
     options.databasePath && options.databasePath !== ':memory:'
-      ? createWorkerExecutor(options.databasePath)
+      ? createWorkerExecutor(options.databasePath, {
+          concurrency: options.concurrency,
+        })
       : undefined;
+  const maxFlights = worker
+    ? worker.capacity
+    : (options.concurrency !== undefined
+        ? normalizeConcurrency(options.concurrency)
+        : 1) + MAX_WORKER_QUEUE;
   const execute = options.execute ?? worker?.execute ?? createCalculator(db);
   const flights = new Map<string, Flight>();
   const clockModes = new MemoryCache<boolean>(128, 128);
@@ -252,7 +265,7 @@ export function createAnalyticsService(
     let flight = flights.get(id);
     if (flight) stats.joined++;
     else {
-      if (flights.size >= 9) {
+      if (flights.size >= maxFlights) {
         stats.rejected++;
         return Promise.reject(
           new AnalyticsError('Analytics is busy. Retry shortly.'),

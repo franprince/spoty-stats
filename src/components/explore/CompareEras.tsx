@@ -12,6 +12,7 @@ import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
 import { useMoment } from '../motion/useMoment';
 import type { DashboardReport } from '../../shared/types';
+import type { RecordedSpan } from '../filters/period-years';
 import type { EraSummary } from '../../shared/explore';
 import type { ComparePeriods } from './discography/Liner';
 import { date, measured, sentence, yearOf } from './format';
@@ -50,19 +51,22 @@ const pictureOf = (item: Leader) =>
 export function CompareEras({
   active,
   report,
+  archive,
   query,
   seed,
   onArtistJourney,
 }: {
   active: boolean;
-  report: DashboardReport;
+  report?: DashboardReport;
+  archive?: RecordedSpan;
   query: string;
   /** Both periods, as handed over by a Discography record. */
   seed?: ComparePeriods;
   onArtistJourney: (key: string) => void;
 }) {
-  const archiveYear = yearOf(report.coverage.last);
-  const last = date(report.coverage.last);
+  const lastBound = archive?.last_day ?? report?.coverage.last ?? null;
+  const archiveYear = yearOf(lastBound);
+  const last = date(lastBound);
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);

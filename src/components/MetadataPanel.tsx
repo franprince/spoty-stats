@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, number } from '../api';
+import { InlineError } from './ui';
 
 interface Status {
   enabled: boolean;
@@ -29,8 +30,13 @@ export function MetadataPanel() {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
+    [actionError, setActionError] = useState(''),
+    [lastFailedAction, setLastFailedAction] = useState<{
+      path: string;
+      body: unknown;
+    } | null>(null),
     [limit, setLimit] = useState('');
-  const { data, error } = useQuery({
+  const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['metadata-status'],
     queryFn: () => api<Status>('/api/metadata'),
     refetchInterval: 15000,
@@ -38,6 +44,8 @@ export function MetadataPanel() {
   async function action(path: string, body: unknown) {
     setBusy(true);
     setMessage('');
+    setActionError('');
+    setLastFailedAction(null);
     try {
       const result = await api<{ selected?: number }>(path, {
         method: 'POST',
@@ -50,7 +58,10 @@ export function MetadataPanel() {
       );
       await client.invalidateQueries();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Metadata action failed.');
+      setActionError(
+        e instanceof Error ? e.message : 'Metadata action failed.',
+      );
+      setLastFailedAction({ path, body });
     } finally {
       setBusy(false);
     }
@@ -63,6 +74,18 @@ export function MetadataPanel() {
         This job uses your connected Spotify account; your listening statistics
         do not depend on its progress.
       </p>
+      {error && (
+        <InlineError
+          title={
+            data
+              ? "Couldn't update metadata status. Showing previous coverage counts."
+              : "Couldn't load metadata status"
+          }
+          message={error.message}
+          onRetry={() => void refetch()}
+          retryDisabled={isFetching}
+        />
+      )}
       {data && (
         <>
           <div className="coverage-grid">
@@ -172,8 +195,19 @@ export function MetadataPanel() {
           </details>
         </>
       )}
-      {!data && !error && <p>Loading completion status…</p>}
-      {error && <p role="alert">{error.message}</p>}
+      {!data && !error && <p role="status">Loading completion status…</p>}
+      {actionError && (
+        <InlineError
+          title="Metadata action failed"
+          message={actionError}
+          onRetry={
+            lastFailedAction
+              ? () => void action(lastFailedAction.path, lastFailedAction.body)
+              : undefined
+          }
+          retryDisabled={busy}
+        />
+      )}
       {message && <p role="status">{message}</p>}
     </section>
   );

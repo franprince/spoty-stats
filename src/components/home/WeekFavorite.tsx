@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
-import type { DashboardReport } from '../../shared/types';
+import type { WeeklyFavoritesResponse } from '../../shared/types';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
 import { useShown } from '../use-shown';
@@ -10,9 +10,9 @@ import { favoriteAccents } from '../weekly-favorites';
 
 /**
  * The latest weeks' favorite tracks as the shareable cards from Favorites →
- * Weekly favorites, side by side on the page grid. It reads the same dashboard report as Favorites (shared
- * cache), and only once the section nears the screen, so Home's first load
- * is unchanged.
+ * Weekly favorites, side by side on the page grid. It queries the dedicated
+ * weekly favorites endpoint only once the section nears the screen, so Home's
+ * first load is unchanged.
  */
 export function WeekFavorite({
   query,
@@ -25,18 +25,16 @@ export function WeekFavorite({
 }) {
   const headingId = useId();
   const { ref, shown, show } = useShown<HTMLElement>();
-  const reportQuery = query + '&insights=0';
-  const report = useQuery({
-    queryKey: ['report', reportQuery],
+  const weekly = useQuery({
+    queryKey: ['weekly-favorites', query],
     queryFn: ({ signal }) =>
-      api<DashboardReport>('/api/report?' + reportQuery, { signal }),
+      api<WeeklyFavoritesResponse>(
+        '/api/weekly-favorites?' + query + '&limit=3&full_first=1',
+        { signal },
+      ),
     enabled: shown,
   });
-  // Weeks arrive newest first. The week in progress often holds a day or two
-  // and a tie of single plays, so full weeks come first when there are any.
-  const all = report.data?.weekly ?? [];
-  const full = all.filter((item) => item.daily.every((day) => day.in_period));
-  const weeks = (full.length ? full : all).slice(0, 3);
+  const weeks = weekly.data?.weekly ?? [];
   // A steady ink per week, from the cards' own four.
   const accent = (start: string) =>
     favoriteAccents[
@@ -65,7 +63,7 @@ export function WeekFavorite({
           </button>
         )}
       </div>
-      <QueryFeedback query={report} label="Finding your weekly favorites…" />
+      <QueryFeedback query={weekly} label="Finding your weekly favorites…" />
       {weeks.length > 0 ? (
         <ol className="home-week-cards" aria-label="Latest weekly favorites">
           {weeks.map((week) => (
@@ -79,7 +77,7 @@ export function WeekFavorite({
           ))}
         </ol>
       ) : (
-        report.data && (
+        weekly.data && (
           <p className="muted">No recorded songs in this selection yet.</p>
         )
       )}

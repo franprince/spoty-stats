@@ -19,8 +19,15 @@ export function useRankingQuery<T extends RankingQueryPage>(
   const [search, setSearch] = useState('');
   // The search the server was last asked for; typing settles before it changes.
   const [term, setTerm] = useState('');
-  // A page belongs to the ranking it was opened in; another kind starts over.
+  // A page belongs to the ranking it was opened in; another kind or filter starts over.
   const [page, setPage] = useState({ kind, offset: 0 });
+  const [lastQuery, setLastQuery] = useState(query);
+  if (query !== lastQuery) {
+    setLastQuery(query);
+    setSearch('');
+    setTerm('');
+    setPage({ kind, offset: 0 });
+  }
   const offset = page.kind === kind ? page.offset : 0;
   const setOffset = (next: number) => setPage({ kind, offset: next });
   const tableRef = useRef<HTMLDivElement>(null);

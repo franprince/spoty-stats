@@ -277,6 +277,48 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
   await waitFor(() => expect(readState().loadedLabel).toBe('artists:0'));
 });
 
+it('resets pagination and search when query changes without unmounting', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    const search = url.searchParams.get('search') ?? '';
+    const range = url.searchParams.get('range') ?? 'all';
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${range}:${offset}:${search}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = createClient();
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <Harness kind="tracks" query="timezone=UTC&range=all" />
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('all:0:'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().offset).toBe(pageSize));
+  await user.type(screen.getByLabelText('Search rankings'), 'rock');
+  await waitFor(() => expect(readState().term).toBe('rock'));
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <Harness kind="tracks" query="timezone=UTC&range=28d" />
+    </QueryClientProvider>,
+  );
+
+  expect(readState().offset).toBe(0);
+  expect(readState().search).toBe('');
+  expect(readState().term).toBe('');
+  await waitFor(() => expect(readState().loadedLabel).toBe('28d:0:'));
+});
+
 it('scrolls the table ref to start when paging with go()', async () => {
   const user = userEvent.setup();
   const scrollIntoView = vi.fn();

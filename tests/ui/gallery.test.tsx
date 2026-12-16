@@ -167,6 +167,79 @@ it('counts filters the summary cannot name', () => {
   );
 });
 
+it('adapts PeriodControl summary and controls to capabilities and dismisses on Escape or outside click', async () => {
+  const user = userEvent.setup();
+  expect(
+    periodSummary(
+      { ...base, range: '28d', content: 'music' },
+      { period: false, content: true, count: true, timezone: true },
+    ),
+  ).toBe('Music');
+  expect(
+    periodSummary(
+      { ...base, range: 'all', content: 'music' },
+      { period: true, content: false, count: true, timezone: true },
+    ),
+  ).toBe('All history');
+  expect(
+    periodSummary(
+      { ...base, timezone: 'Asia/Tokyo' },
+      { period: false, content: false, count: false, timezone: true },
+    ),
+  ).toBe('Asia/Tokyo');
+
+  const { container, rerender } = render(
+    <PeriodControl
+      filters={base}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      capabilities={{
+        period: false,
+        content: false,
+        count: false,
+        timezone: false,
+      }}
+    />,
+  );
+  expect(container).toBeEmptyDOMElement();
+
+  rerender(
+    <div>
+      <PeriodControl
+        filters={{ ...base, range: '28d', minimum_ms: 30000 }}
+        defaultTimezone="UTC"
+        update={vi.fn()}
+        capabilities={{
+          period: false,
+          content: true,
+          count: true,
+          timezone: true,
+        }}
+      />
+      <button type="button">Outside</button>
+    </div>,
+  );
+  const toggle = screen.getByRole('button', { name: /^Filters:/ });
+  expect(toggle).toHaveTextContent('Music+1');
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
+  expect(screen.getByLabelText('Content')).toBeVisible();
+  expect(screen.getByLabelText('Count')).toBeVisible();
+  expect(screen.getByLabelText('Timezone')).toBeVisible();
+
+  // Escape closes the popover and returns focus to the toggle button.
+  await user.keyboard('{Escape}');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveFocus();
+
+  // Reopen and dismiss with an outside click.
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
 it('draws section tabs as a slim row, in the shell slot when there is one', async () => {
   const user = userEvent.setup();
   const onSelect = vi.fn();

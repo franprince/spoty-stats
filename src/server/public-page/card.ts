@@ -1,7 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import type { ShareCardData } from '../../shared/share-card';
+import { resolveRemotionBundle, spawnRemotionWorker } from '../remotion-spawn';
 
 const LIMIT_MS = 60000;
 
@@ -9,36 +10,19 @@ const LIMIT_MS = 60000;
 export async function renderShareCard(
   data: ShareCardData,
 ): Promise<Uint8Array> {
-  const bundle = resolve('dist-video');
-  if (!(await Bun.file(join(bundle, 'index.html')).exists()))
-    throw new Error('The video bundle is missing.');
+  const bundle = await resolveRemotionBundle('The video bundle is missing.');
   const directory = await mkdtemp(join(tmpdir(), 'share-card-'));
   try {
     const input = join(directory, 'card.json');
     const output = join(directory, 'card.jpg');
     await writeFile(input, JSON.stringify(data), { mode: 0o600 });
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        '--no-env-file',
-        resolve('src/server/share-card-worker.ts'),
-        input,
-        output,
-        bundle,
-      ],
-      {
-        stdin: 'ignore',
-        stdout: 'ignore',
-        stderr: 'pipe',
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          TMPDIR: process.env.TMPDIR,
-          VIDEO_BROWSER_EXECUTABLE: process.env.VIDEO_BROWSER_EXECUTABLE,
-          NODE_ENV: 'production',
-        },
-      },
-    );
+    const child = spawnRemotionWorker({
+      workerScript: 'src/server/share-card-worker.ts',
+      input,
+      output,
+      bundle,
+      stdout: 'ignore',
+    });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

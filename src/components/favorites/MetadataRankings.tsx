@@ -1,6 +1,6 @@
-import { Fragment, Suspense, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import type { Filters, Ranking } from '../../shared/types';
+import type { Filters } from '../../shared/types';
 import type { MetadataRankingKind } from '../../shared/rankings';
 import {
   metadataLeaderLimit,
@@ -13,21 +13,15 @@ import {
 import { hours, number } from '../../api';
 import { locationSearch } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
-import { ErrorBoundary } from '../ui';
-import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { TimeListened } from './TimeListened';
 import { useRankingQuery } from './ranking-query';
 import { RankingPagination, RankingSearchField } from './RankingControls';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../EntityDetailsDialog';
 import './rankings.css';
 import './metadata-rankings.css';
-
-const EntityDetails = lazyWithRetry(
-  () =>
-    import('../EntityDetails').then((module) => ({
-      default: module.EntityDetails,
-    })),
-  { key: 'metadata-entity-details' },
-);
 
 /** How each catalog-based ranking is worded. */
 const wording = {
@@ -99,10 +93,7 @@ export function MetadataRankings({
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
     useRankingQuery<MetadataRankingPage>(kind, query);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{
-    kind: 'artist' | 'album';
-    item: Ranking;
-  } | null>(null);
+  const [selected, setSelected] = useState<EntityDetailTarget | null>(null);
   const shown = rankings.data;
   const stale = rankings.isPlaceholderData;
   // These lists are music only: entity details must read the same selection.
@@ -120,11 +111,6 @@ export function MetadataRankings({
         key: leader.key,
         name: leader.name,
         artist: leader.artist,
-        uri: null,
-        count: leader.count,
-        measured_ms: leader.measured_ms,
-        measured_events: 0,
-        first_observed: '',
       },
     });
   const coverage = shown?.coverage;
@@ -365,24 +351,12 @@ export function MetadataRankings({
           </>
         )
       )}
-      {selected && (
-        <ErrorBoundary
-          tier="widget"
-          name="Listening details"
-          resetKey={selected.item.key}
-          onDismiss={() => setSelected(null)}
-        >
-          <Suspense fallback={<p role="status">Loading listening details…</p>}>
-            <EntityDetails
-              kind={selected.kind}
-              item={selected.item}
-              query={detailQuery}
-              timezone={filters.timezone}
-              close={() => setSelected(null)}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
+      <EntityDetailsDialog
+        detail={selected}
+        query={detailQuery}
+        timezone={filters.timezone}
+        onClose={() => setSelected(null)}
+      />
     </>
   );
 }

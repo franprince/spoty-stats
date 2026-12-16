@@ -88,7 +88,8 @@ export function openDatabase(
       occurrence INTEGER NOT NULL, raw_json TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS observations_date ON observations(occurred_at);
-    CREATE INDEX IF NOT EXISTS observations_match ON observations(match_key, source);
+    DROP INDEX IF EXISTS observations_match;
+    CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
     CREATE TABLE IF NOT EXISTS observation_arrivals (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,6 +107,34 @@ export function openDatabase(
       import_id TEXT NOT NULL REFERENCES imports(id), observation_id TEXT NOT NULL REFERENCES observations(id),
       PRIMARY KEY(import_id, observation_id)
     );
+    CREATE INDEX IF NOT EXISTS import_observations_observation ON import_observations(observation_id);
+    CREATE TABLE IF NOT EXISTS import_coverage (
+      import_id TEXT NOT NULL REFERENCES imports(id),
+      content_type TEXT NOT NULL,
+      first_occurred_at INTEGER NOT NULL,
+      last_occurred_at INTEGER NOT NULL,
+      PRIMARY KEY(import_id, content_type)
+    );
+    INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
+      SELECT io.import_id, o.content_type, MIN(o.occurred_at), MAX(o.occurred_at)
+      FROM import_observations io
+      JOIN observations o ON o.id=io.observation_id
+      WHERE o.source IN ('extended','standard')
+        AND NOT EXISTS (SELECT 1 FROM import_coverage)
+      GROUP BY io.import_id, o.content_type
+      ON CONFLICT(import_id, content_type) DO UPDATE SET
+        first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
+        last_occurred_at=MAX(import_coverage.last_occurred_at, excluded.last_occurred_at);
+    CREATE TRIGGER IF NOT EXISTS record_import_coverage AFTER INSERT ON import_observations
+      BEGIN
+        INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
+          SELECT NEW.import_id, o.content_type, o.occurred_at, o.occurred_at
+          FROM observations o
+          WHERE o.id=NEW.observation_id AND o.source IN ('extended','standard')
+        ON CONFLICT(import_id, content_type) DO UPDATE SET
+          first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
+          last_occurred_at=MAX(import_coverage.last_occurred_at, excluded.last_occurred_at);
+      END;
     CREATE TABLE IF NOT EXISTS rejected_records (
       import_id TEXT NOT NULL REFERENCES imports(id), row_number INTEGER NOT NULL,
       reason TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(import_id, row_number)
@@ -115,6 +144,8 @@ export function openDatabase(
       observation_id TEXT REFERENCES observations(id), raw_json TEXT NOT NULL,
       PRIMARY KEY(import_id,row_number)
     );
+    CREATE INDEX IF NOT EXISTS source_records_observation
+      ON source_records(observation_id) WHERE observation_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS reconciliation (
       observation_id TEXT PRIMARY KEY REFERENCES observations(id),
       status TEXT NOT NULL CHECK(status IN ('matched','review','covered')),

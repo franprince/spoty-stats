@@ -3,6 +3,8 @@ import type { createStaticHandler } from './static';
 
 export interface RequestIPSource {
   requestIP(req: Request): { address: string } | null;
+  /** Bun's per-request idle timeout in seconds; 0 turns it off. */
+  timeout?(req: Request, seconds: number): void;
 }
 
 export function createFetch(parts: {
@@ -16,8 +18,13 @@ export function createFetch(parts: {
     const url = new URL(req.url);
     const shared = parts.publicPage?.handle(req, url);
     if (shared) return shared;
-    if (url.pathname.startsWith('/api/'))
+    if (url.pathname.startsWith('/api/')) {
+      // A full export sends nothing until the archive is serialized, which can
+      // outlast Bun's 10s idle timeout on a large archive; the export bounds
+      // its own wait for the worker instead.
+      if (url.pathname === '/api/export') server?.timeout?.(req, 0);
       return parts.app.handle(req, parts.clientKey?.(req, server));
+    }
     if (parts.homePage) {
       try {
         const page = await parts.homePage(req, url);

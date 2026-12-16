@@ -11,7 +11,7 @@ import type { createTrackGroups } from '../track-groups';
 import { parseRankingRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { json } from './response';
-import { rankingDecorators } from './ranking-decoration';
+import { findArtistCatalog, rankingDecorators } from './ranking-decoration';
 import { isMetadataRankingKind } from '../../shared/rankings';
 import type { createMetadataRankings } from '../metadata-rankings';
 
@@ -96,6 +96,18 @@ export function routeReports(
       ),
     });
   }
+  if (path === '/api/chapter-summary' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const result = analytics.chapterSummary(filters);
+    return json({
+      summary: result.summary,
+      artists: result.artists.map((item) => ({
+        key: item.key,
+        name: item.name,
+        catalog: findArtistCatalog(item, catalog, artists),
+      })),
+    });
+  }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const report = includeReportInsights(url.searchParams)
@@ -130,9 +142,7 @@ export function routeReports(
       grouping:
         detail.kind === 'track'
           ? (() => {
-              const group = trackGroups
-                .review()
-                .groups.find((group) => group.key === detail.key);
+              const group = trackGroups.findGroup(detail.key);
               return group ? decorateGroup(group) : null;
             })()
           : null,

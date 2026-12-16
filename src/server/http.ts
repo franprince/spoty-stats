@@ -21,6 +21,11 @@ import { routeMetadata } from './routes/metadata';
 import { routeSpotify } from './routes/spotify';
 import { routeBackups } from './routes/backups';
 import { routePublicPage, type PublicPageControl } from './routes/public-page';
+import {
+  ArchiveExportError,
+  createArchiveExport,
+  type ArchiveExport,
+} from './archive-export';
 import { BackupError, type Backups } from './backups';
 import type { RequestIPSource } from './fetch';
 
@@ -34,6 +39,7 @@ interface Options {
   intervalMs?: number;
   importJobs?: ImportJobs;
   exports?: Awaited<ReturnType<typeof createExports>>;
+  archiveExport?: ArchiveExport;
   videos?: Awaited<ReturnType<typeof createVideos>>;
   backups?: Backups;
   publicPage?: PublicPageControl;
@@ -43,6 +49,11 @@ interface Options {
 export function createApp(db: Database, options: Options) {
   const analyticsService =
     options.analyticsService ?? createAnalyticsService(db);
+  const archiveExport =
+    options.archiveExport ??
+    (db.filename && db.filename !== ':memory:'
+      ? createArchiveExport(db)
+      : undefined);
   const catalog = createCatalog(db);
   const library = createLibrary(db, catalog);
   const spotify = createSpotify(db, {
@@ -242,7 +253,13 @@ export function createApp(db: Database, options: Options) {
       if (chapters) return chapters;
       const libraryResponse = await routeLibrary(req, url, library);
       if (libraryResponse) return libraryResponse;
-      const archiveResponse = await routeArchive(req, url, db, spotify);
+      const archiveResponse = await routeArchive(
+        req,
+        url,
+        db,
+        spotify,
+        archiveExport,
+      );
       if (archiveResponse) return archiveResponse;
       const metadataResponse = await routeMetadata(
         req,
@@ -266,6 +283,7 @@ export function createApp(db: Database, options: Options) {
       return json(
         { error: message },
         error instanceof AnalyticsError ||
+          error instanceof ArchiveExportError ||
           error instanceof SpotifyError ||
           error instanceof ImportJobError ||
           error instanceof VideoError ||
@@ -273,7 +291,11 @@ export function createApp(db: Database, options: Options) {
           error instanceof AuthError
           ? error.status
           : 400,
-        error instanceof AnalyticsError ? { 'Retry-After': '1' } : {},
+        error instanceof AnalyticsError
+          ? { 'Retry-After': '1' }
+          : error instanceof ArchiveExportError && error.retryAfter
+            ? { 'Retry-After': error.retryAfter }
+            : {},
       );
     } finally {
       if (writing) mutations--;
@@ -285,7 +307,10 @@ export function createApp(db: Database, options: Options) {
     pageSession(req: Request) {
       return acceptsHost(new URL(req.url)) ? auth.sessionStatus(req) : null;
     },
-    close: () => analyticsService.close(),
+    close: () => {
+      analyticsService.close();
+      return archiveExport?.close();
+    },
     spotify,
     metadata,
     backgroundBusy: () =>

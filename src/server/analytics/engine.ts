@@ -20,6 +20,7 @@ import { trackGroupAliases } from '../track-groups';
 import { artistResolver, exportArtistSettings } from '../artists';
 import {
   buildNeighborIntervals,
+  needsNeighborIntervalForSkip,
   skippedMusicEventIds,
 } from '../activity-estimates';
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
@@ -29,6 +30,7 @@ import { buildReport } from './report';
 import { buildWeeklyFavorites } from './weekly';
 import { buildEntityDetails } from './details';
 import {
+  byEvents,
   pageRanking,
   rankingSearchText,
   rankSelection,
@@ -72,11 +74,17 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let insightArchive: Observation[] = [];
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
-  let neighborIntervals = new Map<string, number>();
+  let neighborIntervals: Map<string, number> | null = null;
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
   let artistGroupMembers = new Map<string, string[]>();
+  const getNeighborIntervals = () => {
+    if (neighborIntervals === null) {
+      neighborIntervals = buildNeighborIntervals(all);
+    }
+    return neighborIntervals;
+  };
   const keyForTrack = (row: Observation) =>
     (row.content_type === 'music' && row.uri && aliases.get(row.uri)) ||
     trackKey(row);
@@ -85,7 +93,6 @@ export function createAnalytics(db: Database, clock = Date.now) {
     if (lastRevision !== revision) {
       cache.clear();
       rankedCache.clear();
-      calendars.clear();
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
       artistGroupMembers = new Map(
@@ -101,8 +108,13 @@ export function createAnalytics(db: Database, clock = Date.now) {
           'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
         )
         .all();
-      neighborIntervals = buildNeighborIntervals(all);
-      const skipped = skippedMusicEventIds(all, neighborIntervals);
+      neighborIntervals = null;
+      const skipped = skippedMusicEventIds(
+        all,
+        all.some(needsNeighborIntervalForSkip)
+          ? getNeighborIntervals()
+          : new Map(),
+      );
       const excluded = exclusionMatcher(listExclusions(db));
       excludedIds = new Set(all.filter(excluded).map((row) => row.id));
       includedAll = all.filter((row) => !excludedIds.has(row.id));
@@ -147,13 +159,14 @@ export function createAnalytics(db: Database, clock = Date.now) {
           ? null
           : end;
     const rows = contentRows.filter((row) => {
+      if (
+        filters.minimum_ms !== 0 &&
+        (row.ms_played === null || row.ms_played < filters.minimum_ms)
+      )
+        return false;
+      if (!from && !to) return true;
       const day = local(row.occurred_at).day;
-      return (
-        (!from || day >= from) &&
-        (!to || day <= to) &&
-        (filters.minimum_ms === 0 ||
-          (row.ms_played !== null && row.ms_played >= filters.minimum_ms))
-      );
+      return (!from || day >= from) && (!to || day <= to);
     });
     const result = { rows, contentRows, from, to };
     cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);
@@ -207,6 +220,48 @@ export function createAnalytics(db: Database, clock = Date.now) {
       fullFirst,
     });
   }
+  function chapterSummary(filters: Filters, artistLimit = 5, now?: number) {
+    const selected = select(filters, now);
+    let measured_ms = 0;
+    const artists = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        artist: string;
+        count: number;
+        measured_ms: number;
+        music_artist: boolean;
+      }
+    >();
+    for (const row of selected.rows) {
+      if (row.ms_played !== null) measured_ms += row.ms_played;
+      const resolved = resolveArtist(row);
+      let entry = artists.get(resolved.key);
+      if (!entry) {
+        entry = {
+          key: resolved.key,
+          name: resolved.name,
+          artist: resolved.name,
+          count: 0,
+          measured_ms: 0,
+          music_artist: true,
+        };
+        artists.set(resolved.key, entry);
+      }
+      entry.artist = resolved.name;
+      entry.count++;
+      entry.measured_ms += row.ms_played ?? 0;
+      entry.music_artist = entry.music_artist && row.content_type === 'music';
+    }
+    return {
+      summary: {
+        events: selected.rows.length,
+        measured_ms,
+      },
+      artists: [...artists.values()].sort(byEvents).slice(0, artistLimit),
+    };
+  }
   return {
     statisticalEvents: (): readonly Observation[] => {
       loadSnapshot();
@@ -217,6 +272,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
     weeklyFavorites,
+    chapterSummary,
     report: (filters: Filters, now?: number) => {
       const report = dashboard(filters, now);
       const selected = select(filters, now);
@@ -289,16 +345,17 @@ export function createAnalytics(db: Database, clock = Date.now) {
             term,
           ),
       );
+      const page = rows
+        .slice()
+        .reverse()
+        .slice(offset, offset + limit);
+      const intervals = page.length > 0 ? getNeighborIntervals() : null;
       return {
         total: rows.length,
-        items: rows
-          .slice()
-          .reverse()
-          .slice(offset, offset + limit)
-          .map((row) => ({
-            ...row,
-            neighbor_interval_ms: neighborIntervals.get(row.id) ?? null,
-          })),
+        items: page.map((row) => ({
+          ...row,
+          neighbor_interval_ms: intervals?.get(row.id) ?? null,
+        })),
         offset,
         limit,
       };

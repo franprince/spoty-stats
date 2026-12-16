@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import {
@@ -12,7 +15,14 @@ import {
   restoreTrackGroups,
 } from '../../src/server/track-groups';
 import { createApp } from '../../src/server/http';
-import { mergeCatalog } from '../../src/server/catalog';
+import { createCatalog, mergeCatalog } from '../../src/server/catalog';
+import { addExclusion } from '../../src/server/exclusions';
+import { createLibrary } from '../../src/server/routes/library';
+import { routeReports } from '../../src/server/routes/reports';
+import { createMetadataRankings } from '../../src/server/metadata-rankings';
+import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import { calculationFor } from '../../src/server/analytics-cache/request';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
 const memory = () => {
@@ -390,4 +400,318 @@ test('HTTP grouping is authenticated, rejects cross-origin writes, resolves memb
       )
     ).status,
   ).toBe(200);
+});
+
+test('findGroup returns null for ungrouped tracks without scanning, matches review() for grouped tracks, and uses fallback for excluded-only members', () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [
+    event('a', 0, { ms_played: 60000 }),
+    event('a', 1, {
+      ms_played: 90000,
+      master_metadata_album_album_name: 'Lost Dogs',
+    }),
+    event('b', 2, { ms_played: 45000 }),
+    event('c', 3, {
+      master_metadata_track_name: 'Ungrouped',
+      master_metadata_album_artist_name: 'Other Artist',
+    }),
+  ]);
+  let providerCalls = 0;
+  const analytics = createAnalytics(db);
+  const groups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      providerCalls++;
+      return analytics.statisticalEvents();
+    },
+  });
+
+  // Ungrouped track returns null immediately without reading statisticalEvents.
+  expect(groups.findGroup(uri('c'))).toBeNull();
+  expect(groups.findGroup('local:music:other artist:ungrouped')).toBeNull();
+  expect(providerCalls).toBe(0);
+
+  // Join a + b, then verify findGroup matches review().groups identically.
+  groups.join(selection(groups));
+  providerCalls = 0;
+  const direct = groups.findGroup(uri('a'));
+  expect(providerCalls).toBe(1);
+  expect(direct).toEqual(
+    groups.review().groups.find((group) => group.key === uri('a')) ?? null,
+  );
+  expect(direct).toMatchObject({
+    key: uri('a'),
+    name: 'Fatal',
+    artist: 'Pearl Jam',
+    album: 'Lost Dogs',
+  });
+  expect(direct!.members).toHaveLength(2);
+  expect(direct!.members[0]).toMatchObject({
+    uri: uri('a'),
+    count: 2,
+    measured_ms: 150000,
+    measured_events: 2,
+  });
+  expect(direct!.members[1]).toMatchObject({
+    uri: uri('b'),
+    count: 1,
+    measured_ms: 45000,
+    measured_events: 1,
+  });
+
+  // Excluding member b's only play exercises fallback(uri) and matches review().
+  addExclusion(db, { kind: 'track', key: uri('b') });
+  const freshAnalytics = createAnalytics(db);
+  const freshGroups = createTrackGroups(db, {
+    statisticalEvents: freshAnalytics.statisticalEvents,
+  });
+  const withFallback = freshGroups.findGroup(uri('a'));
+  expect(withFallback).toEqual(
+    freshGroups.review().groups.find((group) => group.key === uri('a')) ?? null,
+  );
+  expect(withFallback!.members[1]).toMatchObject({
+    key: uri('b'),
+    uri: uri('b'),
+    name: 'Fatal',
+    artist: 'Pearl Jam',
+    album: 'Lost Dogs',
+    count: 0,
+    measured_ms: 0,
+    measured_events: 0,
+    first_observed: '',
+  });
+});
+
+test('GET /api/entity?kind=track uses findGroup without calling trackGroups.review()', async () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [
+    event('a', 0),
+    event('b', 1),
+    event('c', 2, { master_metadata_track_name: 'Solo' }),
+  ]);
+  const setupGroups = createTrackGroups(db);
+  setupGroups.join(selection(setupGroups));
+
+  const analytics = createAnalytics(db);
+  const catalog = createCatalog(db);
+  const library = createLibrary(db, catalog, {
+    statisticalEvents: analytics.statisticalEvents,
+  });
+  let reviewCalls = 0;
+  let findGroupCalls = 0;
+  const spiedTrackGroups = {
+    ...library.trackGroups,
+    review: () => {
+      reviewCalls++;
+      return library.trackGroups.review();
+    },
+    findGroup: (groupKey: string) => {
+      findGroupCalls++;
+      return library.trackGroups.findGroup(groupKey);
+    },
+  };
+  const services = {
+    analytics,
+    catalog,
+    artists: library.artists,
+    trackGroups: spiedTrackGroups,
+    decorateGroup: library.decorateGroup,
+    metadataRankings: createMetadataRankings(db, analytics),
+  };
+
+  const base = 'http://127.0.0.1:3005';
+  const ungroupedUrl = new URL(
+    '/api/entity?kind=track&key=' + encodeURIComponent(uri('c')),
+    base,
+  );
+  const ungroupedRes = routeReports(
+    new Request(ungroupedUrl),
+    ungroupedUrl,
+    services,
+  )!;
+  expect((await ungroupedRes.json()).grouping).toBeNull();
+
+  const groupedUrl = new URL(
+    '/api/entity?kind=track&key=' + encodeURIComponent(uri('b')),
+    base,
+  );
+  const groupedRes = routeReports(
+    new Request(groupedUrl),
+    groupedUrl,
+    services,
+  )!;
+  const groupedBody = await groupedRes.json();
+  expect(groupedBody.grouping.key).toBe(uri('a'));
+  expect(
+    groupedBody.grouping.members.map((m: { uri: string }) => m.uri),
+  ).toEqual([uri('a'), uri('b')]);
+
+  expect(reviewCalls).toBe(0);
+  expect(findGroupCalls).toBe(2);
+});
+
+test('createCalculator shares analytics.statisticalEvents with createTrackGroups for zero redundant effective_events scans', async () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [
+    event('a', 0),
+    event('b', 1),
+    event('c', 2, { master_metadata_track_name: 'Other' }),
+    event('d', 3, { master_metadata_track_name: 'Other' }),
+  ]);
+  const tg = createTrackGroups(db);
+  tg.join(selection(tg, [0]));
+
+  const calculate = createCalculator(db);
+  const base = 'http://127.0.0.1:3005';
+
+  // Warm the calculator's analytics snapshot with /api/report?insights=0.
+  await calculate(
+    calculationFor(new URL('/api/report?insights=0', base))!,
+    Date.now(),
+  );
+
+  let effectiveScans = 0;
+  const originalQuery = db.query.bind(db);
+  db.query = ((sql: string, ...args: unknown[]) => {
+    if (sql.includes('FROM effective_events')) effectiveScans++;
+    return (originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>)(
+      sql,
+      ...args,
+    );
+  }) as typeof db.query;
+
+  try {
+    const entityRes = await calculate(
+      calculationFor(
+        new URL(
+          '/api/entity?kind=track&key=' + encodeURIComponent(uri('b')),
+          base,
+        ),
+      )!,
+      Date.now(),
+    );
+    expect(entityRes.status).toBe(200);
+    expect(effectiveScans).toBe(0);
+
+    const groupsRes = await calculate(
+      calculationFor(new URL('/api/track-groups', base))!,
+      Date.now(),
+    );
+    expect(groupsRes.status).toBe(200);
+    expect(effectiveScans).toBe(0);
+    const body = JSON.parse(new TextDecoder().decode(groupsRes.bytes));
+    expect(body.groups).toHaveLength(1);
+    expect(body.suggestions).toHaveLength(1);
+  } finally {
+    db.query = originalQuery;
+  }
+});
+
+test('GET /api/track-groups routes through analytics cache, canonicalizes uri, invalidates on mutations and catalog updates, and runs off-thread', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'track-groups-worker-'));
+  const path = join(dir, 'archive.db');
+  const db = openDatabase(path);
+  const analyticsService = createAnalyticsService(db, { databasePath: path });
+  try {
+    importHistory(db, 'tracks.json', [
+      event('a', 0),
+      event('b', 1),
+      event('c', 2, { master_metadata_track_name: 'Other' }),
+      event('d', 3, { master_metadata_track_name: 'Other' }),
+    ]);
+    const base = 'http://127.0.0.1:3005';
+    const app = createApp(db, { publicUrl: base, analyticsService });
+
+    const cold = await app.handle(new Request(`${base}/api/track-groups`));
+    expect(cold.status).toBe(200);
+    expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+    const coldText = await cold.text();
+
+    // Extra ignored dashboard params hit the same canonical cache entry.
+    const warm = await app.handle(
+      new Request(
+        `${base}/api/track-groups?timezone=America/New_York&range=30d&content=all`,
+      ),
+    );
+    expect(warm.status).toBe(200);
+    expect(warm.headers.get('X-Analytics-Cache')).toBe('hit');
+    expect(await warm.text()).toBe(coldText);
+
+    // Filtered ?uri= caches separately and returns only matching suggestions/groups.
+    const filteredCold = await app.handle(
+      new Request(
+        `${base}/api/track-groups?uri=${encodeURIComponent(uri('a'))}`,
+      ),
+    );
+    expect(filteredCold.headers.get('X-Analytics-Cache')).toBe('miss');
+    const filteredBody = await filteredCold.json();
+    expect(filteredBody.suggestions).toHaveLength(1);
+    expect(filteredBody.suggestions[0].members[0].uri).toBe(uri('a'));
+
+    const filteredWarm = await app.handle(
+      new Request(
+        `${base}/api/track-groups?uri=${encodeURIComponent(uri('a'))}`,
+      ),
+    );
+    expect(filteredWarm.headers.get('X-Analytics-Cache')).toBe('hit');
+
+    // Catalog updates invalidate cached /api/track-groups responses.
+    mergeCatalog(
+      db,
+      'track',
+      'a'.repeat(22),
+      { name: 'Fatal', image: 'https://i.scdn.co/image/cover' },
+      'spotify-api',
+    );
+    const afterCatalog = await app.handle(
+      new Request(
+        `${base}/api/track-groups?uri=${encodeURIComponent(uri('a'))}`,
+      ),
+    );
+    expect(afterCatalog.headers.get('X-Analytics-Cache')).toBe('miss');
+    const afterCatalogBody = await afterCatalog.json();
+    expect(afterCatalogBody.suggestions[0].members[0].catalog.image).toBe(
+      'https://i.scdn.co/image/cover',
+    );
+
+    // POST /api/track-groups invalidates the cache via revision bump.
+    const parsed = JSON.parse(coldText);
+    const postRes = await app.handle(
+      new Request(`${base}/api/track-groups`, {
+        method: 'POST',
+        body: JSON.stringify({
+          revision: parsed.revision,
+          groups: [
+            {
+              key: parsed.suggestions[0].key,
+              members: parsed.suggestions[0].members.map(
+                (m: { key: string }) => m.key,
+              ),
+            },
+          ],
+        }),
+      }),
+    );
+    expect(postRes.status).toBe(200);
+
+    const afterJoin = await app.handle(new Request(`${base}/api/track-groups`));
+    expect(afterJoin.headers.get('X-Analytics-Cache')).toBe('miss');
+    const afterJoinBody = await afterJoin.json();
+    expect(afterJoinBody.groups).toHaveLength(1);
+    expect(afterJoinBody.suggestions).toHaveLength(1);
+
+    // File-backed worker keeps /api/health responsive during /api/track-groups.
+    const reviewReq = app.handle(new Request(`${base}/api/track-groups`));
+    const healthRes = await Promise.race([
+      app.handle(new Request(`${base}/api/health`)),
+      Bun.sleep(500).then(() => {
+        throw new Error('HTTP blocked by GET /api/track-groups');
+      }),
+    ]);
+    expect(healthRes.status).toBe(200);
+    expect((await reviewReq).status).toBe(200);
+  } finally {
+    analyticsService.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

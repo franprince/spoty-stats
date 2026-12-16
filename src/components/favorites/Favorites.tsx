@@ -59,7 +59,7 @@ export function Favorites({
   const [videoVisited, setVideoVisited] = useState(section === 'video');
   if (section === 'video' && !videoVisited) setVideoVisited(true);
   const activeTimezone = timezone ?? report?.filters.timezone ?? 'UTC';
-  const activeRevision = revision ?? report?.coverage.revision ?? 0;
+  const activeRevision = revision ?? report?.coverage.revision;
   return (
     // `explore-layout` reuses the Explore tab styles scoped to that wrapper.
     <div className="explore-layout favorites-layout">

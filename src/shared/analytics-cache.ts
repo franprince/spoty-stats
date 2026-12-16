@@ -16,12 +16,10 @@ type Policy = {
   catalog: boolean;
   clock?: 'today' | 'anniversaries' | 'ignore-period';
 };
-// Chapter reports use the report endpoint with a separate React Query key.
 // Story favorites share their parent key, including invalidation.
-const report = { paths: ['/api/report'], catalog: true } as const;
 const policies = {
-  report,
-  'chapter-report': report,
+  report: { paths: ['/api/report'], catalog: true },
+  'chapter-report': { paths: ['/api/chapter-summary'], catalog: true },
   activity: { paths: ['/api/history'], catalog: true },
   entity: { paths: ['/api/entity'], catalog: true },
   'explore-compare': {
@@ -63,6 +61,11 @@ const policies = {
   'spoken-episodes': { paths: ['/api/spoken/episodes'], catalog: false },
   soundtrack: {
     paths: ['/api/soundtrack'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
+  'track-groups': {
+    paths: ['/api/track-groups'],
     catalog: true,
     clock: 'ignore-period',
   },

@@ -14,6 +14,8 @@ import {
   getCoverage,
   parseFilters,
 } from '../../src/server/analytics';
+import * as activityEstimates from '../../src/server/activity-estimates';
+import { coverage } from '../../src/server/explore/coverage';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
 const database = () => {
@@ -106,6 +108,133 @@ describe('lossless archive', () => {
       'First',
     ]);
     expect(getCoverage(db).effective).toBe(6);
+  });
+
+  test('buildNeighborIntervals handles unique, duplicate, interleaved, single-row, and unsorted inputs', () => {
+    const { buildNeighborIntervals } = activityEstimates;
+
+    // Empty and single-row inputs produce no intervals
+    expect(buildNeighborIntervals([])).toEqual(new Map());
+    expect(
+      buildNeighborIntervals([
+        { id: 'a', timestamp_kind: 'end', occurred_at: 1000 },
+      ]),
+    ).toEqual(new Map());
+
+    // Unique sorted timestamps
+    expect(
+      buildNeighborIntervals([
+        { id: 'a', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'b', timestamp_kind: 'end', occurred_at: 4000 },
+        { id: 'c', timestamp_kind: 'end', occurred_at: 9000 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['b', 3000],
+        ['c', 5000],
+      ]),
+    );
+
+    // Duplicate timestamp groups suppress all rows in the group and prevent
+    // the next unique row of the same kind from using the duplicate group as an anchor
+    expect(
+      buildNeighborIntervals([
+        { id: 'd1', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'd2', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'u1', timestamp_kind: 'end', occurred_at: 2000 },
+        { id: 'u2', timestamp_kind: 'end', occurred_at: 3500 },
+        { id: 'm1', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'm2', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'm3', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'u3', timestamp_kind: 'end', occurred_at: 8000 },
+        { id: 't1', timestamp_kind: 'end', occurred_at: 9000 },
+        { id: 't2', timestamp_kind: 'end', occurred_at: 9000 },
+      ]),
+    ).toEqual(new Map([['u2', 1500]]));
+
+    // Interleaved 'end' and 'reported' rows are tracked independently
+    expect(
+      buildNeighborIntervals([
+        { id: 'e1', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'r1', timestamp_kind: 'reported', occurred_at: 1000 },
+        { id: 'e2', timestamp_kind: 'end', occurred_at: 2500 },
+        { id: 'r2', timestamp_kind: 'reported', occurred_at: 3000 },
+        { id: 'r3', timestamp_kind: 'reported', occurred_at: 3000 },
+        { id: 'e3', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'r4', timestamp_kind: 'reported', occurred_at: 6000 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['e2', 1500],
+        ['e3', 2500],
+      ]),
+    );
+
+    // Unsorted fallback preserves exact two-pass behavior for unique, duplicate, and interleaved rows
+    expect(
+      buildNeighborIntervals([
+        { id: 'e1', timestamp_kind: 'end', occurred_at: 5000 },
+        { id: 'r1', timestamp_kind: 'reported', occurred_at: 1000 },
+        { id: 'e2', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'e3', timestamp_kind: 'end', occurred_at: 3000 },
+        { id: 'r2', timestamp_kind: 'reported', occurred_at: 2500 },
+        { id: 'e4', timestamp_kind: 'end', occurred_at: 4000 },
+        { id: 'e5', timestamp_kind: 'end', occurred_at: 3000 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['r2', 1500],
+        // e3@3000 is duplicated by e5@3000 so neither e3 nor e4 gets an interval
+      ]),
+    );
+    expect(
+      buildNeighborIntervals([
+        { id: 'a', timestamp_kind: 'end', occurred_at: 3000 },
+        { id: 'b', timestamp_kind: 'end', occurred_at: 1000 },
+        { id: 'c', timestamp_kind: 'end', occurred_at: 2000 },
+      ]),
+    ).toEqual(new Map([['c', 1000]]));
+  });
+
+  test('analytics defers neighbor interval calculation on measured archives until history is read', () => {
+    const db = database();
+    importHistory(db, 'measured.json', [
+      ext('2026-01-01T12:00:00Z', 180000, 'One'),
+      ext('2026-01-01T12:03:00Z', 180000, 'Two'),
+    ]);
+    const spy = spyOn(activityEstimates, 'buildNeighborIntervals');
+    try {
+      const analytics = createAnalytics(db);
+      expect(analytics.dashboard(filters()).summary.events).toBe(2);
+      expect(spy).not.toHaveBeenCalled();
+
+      const firstPage = analytics.history(filters(), 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(
+        firstPage.items.find((item) => item.title === 'Two')
+          ?.neighbor_interval_ms,
+      ).toBe(180000);
+
+      // Subsequent history reads reuse the cached map
+      analytics.history(filters(), 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      // Revision change invalidates cached neighbor intervals without rebuilding eagerly
+      importHistory(db, 'measured2.json', [
+        ext('2026-01-01T12:08:00Z', 180000, 'Three'),
+      ]);
+      expect(analytics.dashboard(filters()).summary.events).toBe(3);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      const updatedPage = analytics.history(filters(), 0, 10);
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(
+        updatedPage.items.find((item) => item.title === 'Three')
+          ?.neighbor_interval_ms,
+      ).toBe(300000);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test('preserves zero and partial listening, raw fields, and actual duration', () => {
@@ -431,20 +560,23 @@ describe('statistics semantics', () => {
       const afterDst = Date.parse('2026-03-08T07:05:00Z');
       const fallBack1 = Date.parse('2026-11-01T05:30:00Z');
       const fallBack2 = Date.parse('2026-11-01T06:30:00Z');
-      // Insert 3 distinct buckets to trigger rotation (generationLimit = 2):
-      // beforeDst and afterDst move to previous; fallBack1 is in current.
+      // Insert 3 distinct buckets on DST transition days to trigger rotation
+      // (generationLimit = 2): each DST day probes start/end offsets once (2 calls)
+      // then falls back to the 15-minute bucket cache (1 call per uncached bucket).
       expect(ny(beforeDst)).toEqual({ day: '2026-03-08', hour: 1 });
-      expect(ny(afterDst)).toEqual({ day: '2026-03-08', hour: 3 });
-      expect(ny(fallBack1)).toEqual({ day: '2026-11-01', hour: 1 });
       expect(formatSpy).toHaveBeenCalledTimes(3);
+      expect(ny(afterDst)).toEqual({ day: '2026-03-08', hour: 3 });
+      expect(formatSpy).toHaveBeenCalledTimes(4);
+      expect(ny(fallBack1)).toEqual({ day: '2026-11-01', hour: 1 });
+      expect(formatSpy).toHaveBeenCalledTimes(7);
       // Reading beforeDst promotes it from previous into current without re-formatting.
       expect(ny(beforeDst)).toEqual({ day: '2026-03-08', hour: 1 });
-      expect(formatSpy).toHaveBeenCalledTimes(3);
+      expect(formatSpy).toHaveBeenCalledTimes(7);
       // Trigger another rotation with fallBack2; beforeDst stays warm in previous.
       expect(ny(fallBack2)).toEqual({ day: '2026-11-01', hour: 1 });
-      expect(formatSpy).toHaveBeenCalledTimes(4);
+      expect(formatSpy).toHaveBeenCalledTimes(8);
       expect(ny(beforeDst)).toEqual({ day: '2026-03-08', hour: 1 });
-      expect(formatSpy).toHaveBeenCalledTimes(4);
+      expect(formatSpy).toHaveBeenCalledTimes(8);
     } finally {
       formatSpy.mockRestore();
     }
@@ -492,6 +624,122 @@ describe('statistics semantics', () => {
     } finally {
       deleteSpy.mockRestore();
     }
+  });
+  test('calendar matches raw Intl.DateTimeFormat across edge cases and caches per-day offsets', () => {
+    const zones = ['UTC', 'America/New_York', 'Asia/Kolkata', 'Asia/Kathmandu'];
+    const timestamps = [
+      Date.parse('2026-03-08T06:55:00Z'), // spring-forward before
+      Date.parse('2026-03-08T07:05:00Z'), // spring-forward after
+      Date.parse('2026-11-01T05:30:00Z'), // fall-back 1
+      Date.parse('2026-11-01T06:30:00Z'), // fall-back 2
+      Date.parse('2024-02-29T00:00:00Z'), // leap-day start
+      Date.parse('2024-02-29T18:35:00Z'), // leap-day evening
+      Date.parse('2024-02-29T23:59:59.999Z'), // leap-day end
+      -86_400_000, // negative epoch: 1969-12-31T00:00:00.000Z
+      -1, // negative epoch: 1969-12-31T23:59:59.999Z
+      Date.parse('1969-07-20T20:17:40Z'), // negative epoch mid-year
+    ];
+    for (const tz of zones) {
+      const raw = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        hourCycle: 'h23',
+      });
+      const local = calendar(tz);
+      for (const ts of timestamps) {
+        const parts = Object.fromEntries(
+          raw.formatToParts(ts).map((p) => [p.type, p.value]),
+        );
+        expect(local(ts)).toEqual({
+          day: `${parts.year}-${parts.month}-${parts.day}`,
+          hour: Number(parts.hour),
+        });
+      }
+    }
+
+    const nonDstDay = [
+      Date.parse('2026-01-15T00:15:00Z'),
+      Date.parse('2026-01-15T06:30:00Z'),
+      Date.parse('2026-01-15T18:45:00Z'),
+      Date.parse('2026-01-15T23:59:59.999Z'),
+    ];
+    const formatSpy = spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    try {
+      const utc = calendar('UTC');
+      for (const ts of [...timestamps, ...nonDstDay]) utc(ts);
+      expect(formatSpy).toHaveBeenCalledTimes(0);
+
+      for (const tz of ['America/New_York', 'Asia/Kolkata', 'Asia/Kathmandu']) {
+        formatSpy.mockClear();
+        const local = calendar(tz);
+        for (const ts of nonDstDay) local(ts);
+        expect(formatSpy.mock.calls.length).toBeLessThanOrEqual(2);
+      }
+    } finally {
+      formatSpy.mockRestore();
+    }
+  });
+  test('coverage reuses exploreData.local and select skips local() when range is all', () => {
+    const db = database();
+    importHistory(db, 'a', [
+      ext('2025-01-10T12:00:00Z'),
+      ext('2025-02-11T12:00:00Z'),
+      ext('2025-03-12T12:00:00Z'),
+      ext('2025-04-13T12:00:00Z'),
+      ext('2025-05-14T12:00:00Z'),
+    ]);
+    const analytics = createAnalytics(db, () =>
+      Date.parse('2025-06-15T12:00:00Z'),
+    );
+
+    // Verify select() skips local(row.occurred_at) when from and to are null (range=all):
+    // only today (2025-06-15) and latest event (2025-05-14) are probed (2 + 2 = 4 calls).
+    const formatSpy = spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    try {
+      const page = analytics.history(
+        filters('range=all&timezone=America/New_York'),
+        0,
+        50,
+      );
+      expect(page.total).toBe(5);
+      expect(formatSpy.mock.calls.length).toBeLessThanOrEqual(4);
+
+      // Revision updates preserve the timezone calendar cache (today and 2025-05-14 stay cached).
+      formatSpy.mockClear();
+      importHistory(db, 'b', [ext('2025-05-14T15:00:00Z')]);
+      const updated = analytics.history(
+        filters('range=all&timezone=America/New_York'),
+        0,
+        50,
+      );
+      expect(updated.total).toBe(6);
+      expect(formatSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      formatSpy.mockRestore();
+    }
+
+    // Verify coverage() reuses data.local instead of allocating a fresh calendar().
+    let localCalls = 0;
+    const baseExploreData = analytics.exploreData;
+    const wrapped = {
+      ...analytics,
+      exploreData: (f: ReturnType<typeof parseFilters>) => {
+        const data = baseExploreData(f);
+        return {
+          ...data,
+          local: (ts: number) => {
+            localCalls++;
+            return data.local(ts);
+          },
+        };
+      },
+    };
+    const result = coverage(wrapped, 'America/New_York', 2025);
+    expect(result.days).toHaveLength(5);
+    expect(localCalls).toBeGreaterThanOrEqual(6);
   });
   test('latest recorded windows remain useful for an outdated export; today stays empty', () => {
     const db = database();

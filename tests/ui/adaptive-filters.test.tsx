@@ -288,10 +288,11 @@ it('shows only Timezone on Rediscovery and Coverage calendar without requesting 
       return { anchor: '2026-06-15', items: [] };
     if (url.startsWith('/api/explore/coverage'))
       return {
-        year: 2026,
         first: '2026-01-01',
         last: '2026-06-15',
-        days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
+        years: {
+          '2026': [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
+        },
       };
     if (url === '/api/archive')
       return {

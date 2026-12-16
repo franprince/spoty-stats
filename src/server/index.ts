@@ -172,7 +172,7 @@ if (args[0] === '--import-catalog') {
       stopBackups();
       stopPublicPage?.();
       server.stop(true);
-      app.close();
+      await app.close();
       staticFiles.close();
       await importJobs.close();
       await exports.close();

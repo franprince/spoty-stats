@@ -17,7 +17,8 @@ import {
   isPartialMonth,
   monthWindow,
   nextMonth,
-  values,
+  topKByEvents,
+  topValues,
   type Values,
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
@@ -174,18 +175,14 @@ export function createHomeTimeline(
     const mediaKeys = new Set<string>();
     const shown = (b: Bucket | undefined) => {
       const leaders = b
-        ? withTies(values(b.artists, b.events, b.ms), LEADERS, LEADER_CAP)
+        ? withTies(
+            topValues(b.artists, b.events, b.ms, LEADER_CAP),
+            LEADERS,
+            LEADER_CAP,
+          )
         : [];
-      const songs = b
-        ? [...b.songs.values()]
-            .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
-            .slice(0, SONGS)
-        : [];
-      const albums = b
-        ? [...b.albums.values()]
-            .sort((x, y) => y.events - x.events || x.key.localeCompare(y.key))
-            .slice(0, ALBUMS)
-        : [];
+      const songs = b ? topKByEvents(b.songs.values(), SONGS) : [];
+      const albums = b ? topKByEvents(b.albums.values(), ALBUMS) : [];
       for (const l of leaders) mediaKeys.add('artist:' + l.key);
       for (const s of songs) mediaKeys.add('track:' + s.key);
       for (const a of albums) mediaKeys.add('album:' + a.key);

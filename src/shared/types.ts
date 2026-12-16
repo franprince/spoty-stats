@@ -186,6 +186,18 @@ export interface WeeklyFavorite {
 export interface WeeklyFavoritesResponse {
   weekly: WeeklyFavorite[];
 }
+export interface ChapterSummaryArtist {
+  key: string;
+  name: string;
+  catalog?: CatalogItem | null;
+}
+export interface ChapterSummary {
+  summary: {
+    events: number;
+    measured_ms: number;
+  };
+  artists: ChapterSummaryArtist[];
+}
 export interface Report extends DashboardReport {
   insights: import('./insights').ListeningInsights;
 }

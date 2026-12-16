@@ -96,6 +96,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
   const app = createApp(db, { publicUrl: base, analyticsService: cache });
   const paths = [
     '/api/report',
+    '/api/chapter-summary?range=custom&from=2026-01-01&to=2026-01-31',
     '/api/rankings?kind=artists',
     '/api/on-this-day?day=2026-01-01',
     '/api/milestones',
@@ -104,6 +105,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/spoken',
     '/api/spoken/episodes?kind=podcast&show=sample',
     '/api/soundtrack',
+    '/api/track-groups',
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',
@@ -258,10 +260,16 @@ test('catalog changes invalidate decorated results while numeric Explore hits re
   const cache = service(db);
   await get(cache);
   await get(cache, '/api/explore/coverage?year=2026');
+  await get(cache, '/api/explore/coverage');
   writeState(db, 'catalog_revision', '1');
   expect((await get(cache)).headers.get('X-Analytics-Cache')).toBe('miss');
   expect(
     (await get(cache, '/api/explore/coverage?year=2026')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+  expect(
+    (await get(cache, '/api/explore/coverage')).headers.get(
       'X-Analytics-Cache',
     ),
   ).toBe('hit');

@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { getCoverage, parsePagination } from '../analytics';
+import type { ArchiveExport } from '../archive-export';
 import { catalogStats } from '../catalog';
 import { exportBackup, importHistory } from '../importer';
 import type { createSpotify } from '../spotify';
@@ -10,6 +11,7 @@ export async function routeArchive(
   url: URL,
   db: Database,
   spotify: ReturnType<typeof createSpotify>,
+  archiveExport?: ArchiveExport,
 ): Promise<Response | null> {
   const path = url.pathname;
   if (path === '/api/archive' && req.method === 'GET')
@@ -40,10 +42,13 @@ export async function routeArchive(
       throw new Error('A filename is required.');
     return json(importHistory(db, body.name, body.data));
   }
-  if (path === '/api/export' && req.method === 'GET')
+  if (path === '/api/export' && req.method === 'GET') {
+    if (archiveExport && db.filename && db.filename !== ':memory:')
+      return await archiveExport.stream(req.signal);
     return json(exportBackup(db), 200, {
       'Content-Disposition': 'attachment; filename="spoty-stats-archive.json"',
     });
+  }
   if (path === '/api/review' && req.method === 'GET')
     return json({
       ambiguous: db

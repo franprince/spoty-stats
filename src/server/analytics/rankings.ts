@@ -42,7 +42,10 @@ export function parseRankingRequest(params: URLSearchParams): RankingRequest {
  * Events first, then measured time, then key: a total order, so ties never
  * move. Track-length estimates never affect the order.
  */
-const byEvents = (a: Ranking, b: Ranking) =>
+export const byEvents = (
+  a: Pick<Ranking, 'count' | 'measured_ms' | 'key'>,
+  b: Pick<Ranking, 'count' | 'measured_ms' | 'key'>,
+) =>
   b.count - a.count ||
   b.measured_ms - a.measured_ms ||
   a.key.localeCompare(b.key);

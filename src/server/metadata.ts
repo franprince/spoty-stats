@@ -30,6 +30,12 @@ interface MetadataResult {
   catalog: CatalogItem | null;
   embed_url: string | null;
 }
+interface MetadataCoverage {
+  tracks: number;
+  events: number | null;
+  tracks_with_artwork: number | null;
+  events_with_artwork: number | null;
+}
 const day = 86400000;
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -43,6 +49,7 @@ export function createMetadata(
   const active = new Map<string, Promise<MetadataResult>>();
   let ticking = false;
   let worker: Promise<unknown> = Promise.resolve();
+  let coverageCache: { key: string; value: MetadataCoverage } | null = null;
   const getJob = (key: string) =>
     db
       .query<Job, [string]>('SELECT * FROM metadata_jobs WHERE job_key=?')
@@ -315,6 +322,39 @@ export function createMetadata(
     void task.finally(() => active.delete(key)).catch(() => {});
     return task;
   }
+  function readCoverageStamp(): string {
+    const rows = db
+      .query<{ key: string; value: string }, []>(
+        "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage','catalog_revision','catalog_lineage')",
+      )
+      .all();
+    let revision = '';
+    let revisionLineage = '';
+    let catalogRevision = '';
+    let catalogLineage = '';
+    for (const row of rows) {
+      if (row.key === 'revision') revision = row.value;
+      else if (row.key === 'revision_lineage') revisionLineage = row.value;
+      else if (row.key === 'catalog_revision') catalogRevision = row.value;
+      else if (row.key === 'catalog_lineage') catalogLineage = row.value;
+    }
+    return `${revision}\0${revisionLineage}\0${catalogRevision}\0${catalogLineage}`;
+  }
+  function coverage(): MetadataCoverage {
+    const key = readCoverageStamp();
+    if (coverageCache && coverageCache.key === key)
+      return { ...coverageCache.value };
+    const value = db
+      .query<MetadataCoverage, []>(
+        `WITH h AS (SELECT substr(uri,15) id,COUNT(*) n FROM effective_events WHERE content_type='music' AND uri LIKE 'spotify:track:%' GROUP BY uri)
+        SELECT COUNT(*) AS tracks,SUM(h.n) AS events,SUM(json_extract(c.data_json,'$.image') IS NOT NULL) AS tracks_with_artwork,
+        SUM(CASE WHEN json_extract(c.data_json,'$.image') IS NOT NULL THEN h.n ELSE 0 END) AS events_with_artwork
+        FROM h LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id`,
+      )
+      .get()!;
+    coverageCache = { key, value };
+    return { ...value };
+  }
   function status() {
     return {
       enabled: readState(db, 'metadata_enabled') === 'true',
@@ -334,14 +374,7 @@ export function createMetadata(
           'SELECT * FROM metadata_jobs ORDER BY updated_at DESC,job_key LIMIT 20',
         )
         .all(),
-      coverage: db
-        .query(
-          `WITH h AS (SELECT substr(uri,15) id,COUNT(*) n FROM effective_events WHERE content_type='music' AND uri LIKE 'spotify:track:%' GROUP BY uri)
-        SELECT COUNT(*) AS tracks,SUM(h.n) AS events,SUM(json_extract(c.data_json,'$.image') IS NOT NULL) AS tracks_with_artwork,
-        SUM(CASE WHEN json_extract(c.data_json,'$.image') IS NOT NULL THEN h.n ELSE 0 END) AS events_with_artwork
-        FROM h LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id`,
-        )
-        .get(),
+      coverage: coverage(),
     };
   }
   return {
@@ -371,8 +404,10 @@ export function createMetadata(
         GROUP BY o.uri ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,n DESC,o.uri LIMIT ?`,
         )
         .all(now(), limit);
-      for (const row of rows) enqueue('track', row.id, 'spotify-api', row.n);
-      writeState(db, 'metadata_enabled', 'true');
+      db.transaction(() => {
+        for (const row of rows) enqueue('track', row.id, 'spotify-api', row.n);
+        writeState(db, 'metadata_enabled', 'true');
+      })();
       return { selected: rows.length };
     },
     configure(enabled: boolean, limit?: number) {

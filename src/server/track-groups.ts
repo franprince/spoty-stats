@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
 import type {
+  Observation,
   TrackGroupMember,
   TrackGroupReview,
   TrackGroupSet,
@@ -106,26 +107,68 @@ export function restoreTrackGroups(db: Database, input: unknown): number {
   })();
 }
 
-export function createTrackGroups(db: Database) {
+export type TrackGroupsOptions = {
+  statisticalEvents?: () => readonly Pick<
+    Observation,
+    | 'content_type'
+    | 'uri'
+    | 'title'
+    | 'artist'
+    | 'album'
+    | 'ms_played'
+    | 'occurred_at'
+  >[];
+};
+
+export function createTrackGroups(
+  db: Database,
+  options: TrackGroupsOptions = {},
+) {
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
   let cached: TrackGroupReview | undefined;
-  function review(): TrackGroupReview {
-    const revision = Number(readState(db, 'revision'));
-    if (cached?.revision === revision) return cached;
+  type Row = {
+    uri: string;
+    title: string;
+    artist: string;
+    album: string | null;
+    count: number;
+    measured_ms: number;
+    measured_events: number;
+    first: number;
+  };
+  const set = (key: string, list: TrackGroupMember[]): TrackGroupSet => ({
+    key,
+    name: list[0].name,
+    artist: list[0].artist,
+    album: list[0].album,
+    members: list,
+  });
+  const fallback = (uri: string): TrackGroupMember => {
+    const row = db
+      .query<{ title: string; artist: string; album: string | null }, [string]>(
+        "SELECT title,artist,album FROM observations WHERE content_type='music' AND uri=? ORDER BY occurred_at,id LIMIT 1",
+      )
+      .get(uri)!;
+    return {
+      key: uri,
+      uri,
+      name: row.title,
+      artist: row.artist,
+      album: row.album,
+      count: 0,
+      measured_ms: 0,
+      measured_events: 0,
+      first_observed: '',
+    };
+  };
+  function collectMembers(filter?: Set<string>) {
     const members = new Map<string, TrackGroupMember>();
     const identities = new Map<string, Set<string>>();
-    type Row = {
-      uri: string;
-      title: string;
-      artist: string;
-      album: string | null;
-      count: number;
-      measured_ms: number;
-      measured_events: number;
-      first: number;
-    };
     const aggregates = new Map<string, Row>();
-    for (const event of statisticalEvents(db)) {
+    for (const event of loadStatisticalEvents()) {
       if (event.content_type !== 'music' || !event.uri) continue;
+      if (filter && !filter.has(event.uri)) continue;
       const key = JSON.stringify([
         event.uri,
         event.title,
@@ -156,18 +199,22 @@ export function createTrackGroups(db: Database) {
     );
     for (const row of rows) {
       if (!validUri(row.uri)) continue;
-      const identity = [row.artist, row.title, row.album ?? ''].map(normalize);
-      // Missing values and conflicting tuples disqualify the whole URI, avoiding
-      // transitive joins between different albums through a shared Spotify ID.
-      const signatures = identities.get(row.uri) ?? new Set<string>();
-      signatures.add(
-        identity.every(Boolean) &&
-          identity[0] !== 'unidentified artist' &&
-          identity[1] !== 'unidentified item'
-          ? JSON.stringify(identity)
-          : '',
-      );
-      identities.set(row.uri, signatures);
+      if (!filter) {
+        const identity = [row.artist, row.title, row.album ?? ''].map(
+          normalize,
+        );
+        // Missing values and conflicting tuples disqualify the whole URI, avoiding
+        // transitive joins between different albums through a shared Spotify ID.
+        const signatures = identities.get(row.uri) ?? new Set<string>();
+        signatures.add(
+          identity.every(Boolean) &&
+            identity[0] !== 'unidentified artist' &&
+            identity[1] !== 'unidentified item'
+            ? JSON.stringify(identity)
+            : '',
+        );
+        identities.set(row.uri, signatures);
+      }
       const member = members.get(row.uri) ?? {
         key: row.uri,
         uri: row.uri,
@@ -188,16 +235,29 @@ export function createTrackGroups(db: Database) {
       ].sort()[0];
       members.set(row.uri, member);
     }
+    return { members, identities };
+  }
+  function findGroup(groupKey: string): TrackGroupSet | null {
+    const uris = db
+      .query<{ uri: string }, [string]>(
+        'SELECT uri FROM track_group_members WHERE group_key=? ORDER BY uri',
+      )
+      .all(groupKey)
+      .map((row) => row.uri);
+    if (!uris.length) return null;
+    const { members } = collectMembers(new Set(uris));
+    return set(
+      groupKey,
+      uris.map((uri) => members.get(uri) ?? fallback(uri)),
+    );
+  }
+  function review(): TrackGroupReview {
+    const revision = Number(readState(db, 'revision'));
+    if (cached?.revision === revision) return cached;
+    const { members, identities } = collectMembers();
     const saved = exportTrackGroups(db);
     const aliases = trackGroupAliases(db);
     const savedByKey = new Map(saved.map((group) => [group.key, group]));
-    const set = (key: string, list: TrackGroupMember[]): TrackGroupSet => ({
-      key,
-      name: list[0].name,
-      artist: list[0].artist,
-      album: list[0].album,
-      members: list,
-    });
     const buckets = new Map<string, TrackGroupMember[]>();
     for (const [uri, signatures] of identities) {
       const signature = [...signatures][0];
@@ -229,27 +289,6 @@ export function createTrackGroups(db: Database) {
         set(createHash('sha256').update(signature).digest('hex'), list),
       );
     }
-    const fallback = (uri: string): TrackGroupMember => {
-      const row = db
-        .query<
-          { title: string; artist: string; album: string | null },
-          [string]
-        >(
-          "SELECT title,artist,album FROM observations WHERE content_type='music' AND uri=? ORDER BY occurred_at,id LIMIT 1",
-        )
-        .get(uri)!;
-      return {
-        key: uri,
-        uri,
-        name: row.title,
-        artist: row.artist,
-        album: row.album,
-        count: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        first_observed: '',
-      };
-    };
     const groups = saved.map((group) =>
       set(
         group.key,
@@ -355,5 +394,5 @@ export function createTrackGroups(db: Database) {
       return { updated: true };
     })();
   }
-  return { review, join, undo };
+  return { review, findGroup, join, undo };
 }

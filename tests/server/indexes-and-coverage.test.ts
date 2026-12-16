@@ -3,10 +3,18 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../src/server/database';
+import {
+  bumpRevision,
+  openDatabase,
+  readState,
+  writeState,
+} from '../../src/server/database';
+import { mergeCatalog, setImageOverride } from '../../src/server/catalog';
 import { createExports } from '../../src/server/exporter';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { reconcile } from '../../src/server/importer/reconciliation';
+import { createMetadata } from '../../src/server/metadata';
+import { createSpotify } from '../../src/server/spotify';
 
 const dbs: Database[] = [];
 const dirs: string[] = [];
@@ -413,5 +421,365 @@ describe('targeted indexes and import_coverage', () => {
     ).toBe(true);
     for (const pattern of forbiddenScans)
       expect(exportSrPlan.some((d) => pattern.test(d))).toBe(false);
+  });
+});
+
+describe('metadata indexes, coverage cache, and batched backlog writes', () => {
+  const trackId = (index: number) => String(index).padStart(22, 'a');
+  const image = 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02abc';
+
+  function makePlay(index: number, offsetSeconds = 0) {
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1, 12, 0, offsetSeconds)).toISOString(),
+      ms_played: 180000,
+      master_metadata_track_name: `Song ${index}`,
+      master_metadata_album_artist_name: `Artist ${index}`,
+      master_metadata_album_album_name: `Album ${index}`,
+      spotify_track_uri: `spotify:track:${trackId(index)}`,
+    };
+  }
+
+  function connectedSpotify(db: Database) {
+    writeState(
+      db,
+      'spotify_tokens',
+      JSON.stringify({
+        access_token: 'fake',
+        refresh_token: 'refresh',
+        expires_at: Date.now() + 3600000,
+      }),
+    );
+    return createSpotify(db, {
+      clientId: 'test',
+      redirectUri: 'http://127.0.0.1:3005/api/spotify/callback',
+    });
+  }
+
+  test('openDatabase preserves schema version 2 and ensures metadata indexes exist on new and existing archives', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spoty-metadata-indexes-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'archive.db');
+    const first = openDatabase(dbPath);
+    expect(
+      first
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+    first.exec(`
+      DROP INDEX observations_uri;
+      DROP INDEX metadata_jobs_recent;
+      DROP INDEX metadata_jobs_tick;
+    `);
+    first.close();
+
+    const reopened = openDatabase(dbPath);
+    dbs.push(reopened);
+    const indexes = reopened
+      .query<{ name: string; sql: string | null }, []>(
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','metadata_jobs_recent','metadata_jobs_tick')",
+      )
+      .all();
+    expect(indexes.map((row) => row.name).sort()).toEqual([
+      'metadata_jobs_recent',
+      'metadata_jobs_tick',
+      'observations_uri',
+    ]);
+    const uriIndex = indexes.find((row) => row.name === 'observations_uri');
+    expect(uriIndex?.sql).toContain('WHERE uri IS NOT NULL');
+    expect(
+      reopened
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+  });
+
+  test('EXPLAIN QUERY PLAN uses indexes without full table scans for observations uri, status().recent, and tick()', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const hasFullTableScan = (details: string[], table: string) =>
+      details.some(
+        (detail) =>
+          new RegExp(`\\bSCAN ${table}\\b`).test(detail) &&
+          !detail.includes('USING INDEX') &&
+          !detail.includes('USING COVERING INDEX'),
+      );
+
+    const oembedPlan = planDetails(
+      db,
+      'SELECT title,artist,album FROM observations WHERE uri=? LIMIT 1',
+      [`spotify:track:${trackId(1)}`],
+    );
+    expect(hasFullTableScan(oembedPlan, 'observations')).toBe(false);
+    expect(
+      oembedPlan.some((detail) =>
+        detail.includes('SEARCH observations USING INDEX observations_uri'),
+      ),
+    ).toBe(true);
+
+    const trackGroupsPlan = planDetails(
+      db,
+      "SELECT title,artist,album FROM observations WHERE content_type='music' AND uri=? ORDER BY occurred_at,id LIMIT 1",
+      [`spotify:track:${trackId(1)}`],
+    );
+    expect(hasFullTableScan(trackGroupsPlan, 'observations')).toBe(false);
+    expect(
+      trackGroupsPlan.some((detail) =>
+        detail.includes('SEARCH observations USING INDEX observations_uri'),
+      ),
+    ).toBe(true);
+
+    const recentPlan = planDetails(
+      db,
+      'SELECT * FROM metadata_jobs ORDER BY updated_at DESC,job_key LIMIT 20',
+    );
+    expect(hasFullTableScan(recentPlan, 'metadata_jobs')).toBe(false);
+    expect(
+      recentPlan.some((detail) =>
+        detail.includes('USING INDEX metadata_jobs_recent'),
+      ),
+    ).toBe(true);
+    expect(recentPlan.some((detail) => detail.includes('TEMP B-TREE'))).toBe(
+      false,
+    );
+
+    const tickPlan = planDetails(
+      db,
+      "SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND (status='queued' OR (status='running' AND lease_until<=?)) AND next_attempt<=? ORDER BY priority DESC,updated_at LIMIT 1",
+      [1000, 1000],
+    );
+    expect(hasFullTableScan(tickPlan, 'metadata_jobs')).toBe(false);
+    expect(
+      tickPlan.some((detail) =>
+        detail.includes('SEARCH metadata_jobs USING INDEX metadata_jobs_tick'),
+      ),
+    ).toBe(true);
+  });
+
+  test('status().coverage caches by archive and catalog revisions/lineages while keeping dynamic fields live', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const id1 = trackId(1);
+    const id2 = trackId(2);
+    importHistory(db, 'history.json', [makePlay(1, 0), makePlay(1, 10)]);
+    const spotify = connectedSpotify(db);
+    const metadata = createMetadata(db, spotify);
+
+    const initial = metadata.status();
+    expect(initial.coverage).toEqual({
+      tracks: 1,
+      events: 2,
+      tracks_with_artwork: 0,
+      events_with_artwork: 0,
+    });
+
+    // Mutating the returned coverage object must not corrupt the cached value.
+    initial.coverage.tracks = 999;
+    expect(metadata.status().coverage.tracks).toBe(1);
+
+    // Direct catalog insert without bumping catalog_revision/lineage proves cache reuse.
+    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+      'track',
+      id1,
+      JSON.stringify({ id: id1, name: 'Song 1', image }),
+    );
+    expect(metadata.status().coverage).toEqual({
+      tracks: 1,
+      events: 2,
+      tracks_with_artwork: 0,
+      events_with_artwork: 0,
+    });
+
+    // Changing catalog_lineage alone invalidates the cache immediately.
+    writeState(db, 'catalog_lineage', 'rotated-catalog-lineage');
+    expect(metadata.status().coverage).toEqual({
+      tracks: 1,
+      events: 2,
+      tracks_with_artwork: 1,
+      events_with_artwork: 2,
+    });
+
+    // Importing history bumps revision and updates coverage immediately.
+    importHistory(db, 'history-2.json', [makePlay(2, 20)]);
+    expect(metadata.status().coverage).toEqual({
+      tracks: 2,
+      events: 3,
+      tracks_with_artwork: 1,
+      events_with_artwork: 2,
+    });
+
+    // Updating catalog via mergeCatalog bumps catalog_revision and updates coverage immediately.
+    mergeCatalog(db, 'track', id2, { name: 'Song 2', image }, 'spotify-oembed');
+    expect(metadata.status().coverage).toEqual({
+      tracks: 2,
+      events: 3,
+      tracks_with_artwork: 2,
+      events_with_artwork: 3,
+    });
+
+    setImageOverride(db, 'track', id2, null, true);
+    expect(metadata.status().coverage.tracks_with_artwork).toBe(2);
+    // Deleting catalog row without bumping revisions keeps the cached value until revision_lineage changes.
+    db.query("DELETE FROM catalog WHERE kind='track' AND id=?").run(id2);
+    expect(metadata.status().coverage.tracks_with_artwork).toBe(2);
+    writeState(db, 'revision_lineage', 'rotated-revision-lineage');
+    expect(metadata.status().coverage).toEqual({
+      tracks: 2,
+      events: 3,
+      tracks_with_artwork: 1,
+      events_with_artwork: 2,
+    });
+
+    // Dynamic status fields remain live even when coverage is served from cache.
+    expect(metadata.status().enabled).toBe(false);
+    expect(metadata.status().jobs).toEqual([]);
+    expect(metadata.status().recent).toEqual([]);
+    metadata.startBacklog(10);
+    const afterBacklog = metadata.status();
+    expect(afterBacklog.enabled).toBe(true);
+    expect(afterBacklog.jobs).toEqual([{ status: 'queued', count: 2 }]);
+    expect(afterBacklog.recent).toHaveLength(2);
+    expect(afterBacklog.coverage).toEqual({
+      tracks: 2,
+      events: 3,
+      tracks_with_artwork: 1,
+      events_with_artwork: 2,
+    });
+
+    // Bumping archive revision invalidates coverage immediately.
+    db.query("DELETE FROM catalog WHERE kind='track' AND id=?").run(id1);
+    bumpRevision(db);
+    expect(metadata.status().coverage).toEqual({
+      tracks: 2,
+      events: 3,
+      tracks_with_artwork: 0,
+      events_with_artwork: 0,
+    });
+  });
+
+  test('coverage cache is scoped per createMetadata instance across separate databases', () => {
+    const d1 = openDatabase(':memory:');
+    const d2 = openDatabase(':memory:');
+    dbs.push(d1, d2);
+    importHistory(d1, 'one.json', [makePlay(1, 0)]);
+    importHistory(d2, 'two.json', [
+      makePlay(1, 0),
+      makePlay(2, 10),
+      makePlay(3, 20),
+    ]);
+
+    writeState(d1, 'revision_lineage', 'same-rev');
+    writeState(d2, 'revision_lineage', 'same-rev');
+    writeState(d1, 'catalog_lineage', 'same-cat');
+    writeState(d2, 'catalog_lineage', 'same-cat');
+
+    const m1 = createMetadata(d1, connectedSpotify(d1));
+    const m2 = createMetadata(d2, connectedSpotify(d2));
+
+    expect(m1.status().coverage.tracks).toBe(1);
+    expect(m2.status().coverage.tracks).toBe(3);
+    expect(m1.status().coverage.tracks).toBe(1);
+  });
+
+  test('startBacklog enqueues candidate tracks atomically in one transaction and preserves skip and priority rules', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    importHistory(db, 'batch.json', [
+      makePlay(1, 0),
+      makePlay(1, 10),
+      makePlay(1, 20),
+      makePlay(2, 30),
+      makePlay(2, 40),
+      makePlay(3, 50),
+      makePlay(4, 60),
+      makePlay(5, 70),
+    ]);
+
+    const nowMs = Date.UTC(2026, 0, 2, 0, 0, 0);
+    const metadata = createMetadata(db, connectedSpotify(db), {
+      now: () => nowMs,
+    });
+
+    db.query(
+      `INSERT INTO metadata_jobs (job_key,kind,entity_id,provider,status,priority,attempts,next_attempt,lease_until,error,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      `spotify-api:track:${trackId(3)}`,
+      'track',
+      trackId(3),
+      'spotify-api',
+      'queued',
+      99,
+      0,
+      0,
+      0,
+      null,
+      '2026-01-01T00:00:00.000Z',
+    );
+    db.query(
+      `INSERT INTO metadata_jobs (job_key,kind,entity_id,provider,status,priority,attempts,next_attempt,lease_until,error,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      `spotify-api:track:${trackId(4)}`,
+      'track',
+      trackId(4),
+      'spotify-api',
+      'blocked',
+      5,
+      1,
+      0,
+      0,
+      'blocked',
+      '2026-01-01T00:00:00.000Z',
+    );
+    db.query(
+      `INSERT INTO metadata_jobs (job_key,kind,entity_id,provider,status,priority,attempts,next_attempt,lease_until,error,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      `spotify-api:track:${trackId(5)}`,
+      'track',
+      trackId(5),
+      'spotify-api',
+      'done',
+      1,
+      1,
+      nowMs + 86400000,
+      0,
+      null,
+      '2026-01-01T00:00:00.000Z',
+    );
+
+    expect(metadata.startBacklog(10)).toEqual({ selected: 2 });
+    expect(readState(db, 'metadata_enabled')).toBe('true');
+
+    const queued = db
+      .query<{ entity_id: string; priority: number; status: string }, []>(
+        "SELECT entity_id, priority, status FROM metadata_jobs WHERE status='queued' ORDER BY priority DESC, entity_id",
+      )
+      .all();
+    expect(queued).toEqual([
+      { entity_id: trackId(3), priority: 99, status: 'queued' },
+      { entity_id: trackId(1), priority: 3, status: 'queued' },
+      { entity_id: trackId(2), priority: 2, status: 'queued' },
+    ]);
+
+    const atomicDb = openDatabase(':memory:');
+    dbs.push(atomicDb);
+    importHistory(atomicDb, 'valid.json', [makePlay(10, 0)]);
+    atomicDb
+      .query(
+        `INSERT INTO observations (id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped,reason_end,match_key,identity_key,occurrence,raw_json)
+         VALUES ('bad-obs','extended','music',1767268800000,'played_at','second','Bad','Artist','Album','spotify:track:bad-id',1000,1000,0,NULL,'m','i',1,'{}')`,
+      )
+      .run();
+    const atomicMetadata = createMetadata(atomicDb, connectedSpotify(atomicDb));
+    expect(() => atomicMetadata.startBacklog(10)).toThrow(
+      'Invalid metadata entity or provider.',
+    );
+    expect(
+      atomicDb
+        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM metadata_jobs')
+        .get(),
+    ).toEqual({ n: 0 });
+    expect(readState(atomicDb, 'metadata_enabled')).toBeNull();
   });
 });

@@ -609,8 +609,7 @@ function Workspace({
                         timezone={filters.timezone}
                         revision={
                           freshness.data?.revision ??
-                          reportReady?.coverage.revision ??
-                          0
+                          reportReady?.coverage.revision
                         }
                         section={section}
                         rankingKind={rankingKind}

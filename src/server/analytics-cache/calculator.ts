@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import type { TrackGroupSet } from '../../shared/types';
 import { createLibrary } from '../routes/library';
 import { createAnalytics, parseFilters } from '../analytics';
 import { createCatalog } from '../catalog';
@@ -42,11 +43,22 @@ export function createCalculator(db: Database) {
         statisticalEvents: analytics.statisticalEvents,
       }),
       explore: createExplore(db, analytics),
-      stories: createListeningStories(db, analytics, () => clock, false),
-      favoriteStories: createFavoriteStories(db, analytics),
-      metadataRankings: createMetadataRankings(db, analytics, () => clock),
-      home: createHomeTimeline(db, analytics, false),
-      panels: createHomePanels(db, analytics, () => clock),
+      stories: createListeningStories(
+        db,
+        analytics,
+        () => clock,
+        false,
+        catalog,
+      ),
+      favoriteStories: createFavoriteStories(db, analytics, catalog),
+      metadataRankings: createMetadataRankings(
+        db,
+        analytics,
+        () => clock,
+        catalog,
+      ),
+      home: createHomeTimeline(db, analytics, false, catalog),
+      panels: createHomePanels(db, analytics, () => clock, catalog),
       spoken: createSpoken(analytics),
     };
   }
@@ -96,6 +108,20 @@ export function createCalculator(db: Database) {
       case '/api/soundtrack':
         body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC');
         break;
+      case '/api/track-groups': {
+        const review = current.trackGroups.review();
+        const uri = url.searchParams.get('uri');
+        const relevant = (group: TrackGroupSet) =>
+          !uri || group.members.some((member) => member.uri === uri);
+        body = {
+          ...review,
+          suggestions: review.suggestions
+            .filter(relevant)
+            .map(current.decorateGroup),
+          groups: review.groups.filter(relevant).map(current.decorateGroup),
+        };
+        break;
+      }
       default:
         throw new Error('Unknown analytical calculation.');
     }

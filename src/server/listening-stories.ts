@@ -16,6 +16,8 @@ import {
   isPartialMonth,
   monthWindow,
   nextMonth,
+  topKByEvents,
+  topValues,
   values,
   type Values,
 } from './story-values';
@@ -371,6 +373,8 @@ export function createListeningStories(
           days: new Set(),
         };
         const partial = isPartialMonth(month, first, last);
+        const artists = values(b.artists, b.events, b.ms);
+        const monthAlbums = monthlyAlbums.get(month);
         months.push({
           month,
           events: b.events,
@@ -379,19 +383,19 @@ export function createListeningStories(
           active_days: b.days.size,
           partial,
           supported: !partial && b.events >= 40 && b.days.size >= 7,
-          artists: values(b.artists, b.events, b.ms),
+          artists,
           genres: values(b.genres, b.events, b.ms),
           countries: values(b.countries, b.events, b.ms),
-          albums: [...(monthlyAlbums.get(month)?.values() ?? [])]
-            .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
-            .slice(0, 6),
-          leaders: values(b.artists, b.events, b.ms).slice(0, 6),
+          albums: monthAlbums ? topKByEvents(monthAlbums.values(), 6) : [],
+          leaders: artists.slice(0, 6),
           genre_artists: Object.fromEntries(
-            [...(genreArtists.get(month) ?? [])].map(([key, artists]) => [
+            [...(genreArtists.get(month) ?? [])].map(([key, contributors]) => [
               key,
-              values(artists, b.events, b.ms)
-                .slice(0, 12)
-                .map((v) => ({ key: v.key, name: v.name, events: v.events })),
+              topKByEvents(contributors.values(), 12).map((v) => ({
+                key: v.key,
+                name: v.name,
+                events: v.events,
+              })),
             ]),
           ),
           genre_coverage: b.events
@@ -402,8 +406,8 @@ export function createListeningStories(
             : 0,
         });
       }
-    const artistCategories = values(totalArtists, total, totalMs).slice(0, 8),
-      genreCategories = values(totalGenres, total, totalMs)
+    const artistCategories = topValues(totalArtists, total, totalMs, 8),
+      genreCategories = topValues(totalGenres, total, totalMs, 9)
         .filter((v) => v.key !== 'unknown')
         .slice(0, 8);
     const points = turningPoints(months);
@@ -457,13 +461,11 @@ export function createListeningStories(
               ([key]) => key === 'unknown' || visibleKeys.has(key),
             ),
           ),
-          other: values(otherArtists, m.events, m.measured_ms)
-            .slice(0, 12)
-            .map((artist) => ({
-              key: artist.key,
-              name: artist.name,
-              events: artist.events,
-            })),
+          other: topKByEvents(otherArtists.values(), 12).map((artist) => ({
+            key: artist.key,
+            name: artist.name,
+            events: artist.events,
+          })),
         };
       })(),
     }));

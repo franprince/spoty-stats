@@ -88,7 +88,7 @@ function stub({
         list = list.filter((c) => c.id !== body.id);
         value = { deleted: true };
       } else if (input === '/api/chapters') value = { chapters: list };
-      else if (input.startsWith('/api/report'))
+      else if (input.startsWith('/api/chapter-summary'))
         value = {
           summary: { events: 321, measured_ms: 7200000 },
           artists: [{ key: 'alpha', name: 'Alpha' }],
@@ -336,7 +336,7 @@ it('naming a record posts a chapter with its days and shelves it as one', async 
     expect(
       calls.some(
         (c) =>
-          c.url.startsWith('/api/report?') &&
+          c.url.startsWith('/api/chapter-summary?') &&
           c.url.includes('range=custom') &&
           c.url.includes('from=2025-01-03') &&
           c.url.includes('to=2025-05-31'),
@@ -543,7 +543,9 @@ it('asks for no report when a chapter’s days miss the counted days', async () 
   expect(liner()).toHaveTextContent(
     'No listening recorded on this chapter’s days in this selection.',
   );
-  expect(calls.some((c) => c.url.startsWith('/api/report'))).toBe(false);
+  expect(calls.some((c) => c.url.startsWith('/api/chapter-summary'))).toBe(
+    false,
+  );
 });
 
 it('never presses a closed chapter as the open record', async () => {

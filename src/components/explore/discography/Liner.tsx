@@ -1,6 +1,6 @@
 import { useId, useState, type CSSProperties } from 'react';
 import { number } from '../../../api';
-import type { DashboardReport } from '../../../shared/types';
+import type { ChapterSummary } from '../../../shared/types';
 import { Artwork } from '../../Artwork';
 import { QueryFeedback } from '../../QueryFeedback';
 import { Equalizer } from '../../motion/Equalizer';
@@ -24,7 +24,7 @@ import { recordDays, type PressedRecord } from './eras';
 
 /** The page's report query, as far as the liner reads it. */
 export type ChapterReport = {
-  data: DashboardReport | undefined;
+  data: ChapterSummary | undefined;
   error: Error | null;
   isFetching: boolean;
   isPaused: boolean;

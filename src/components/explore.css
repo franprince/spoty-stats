@@ -249,6 +249,16 @@
     font-size: var(--fs-meta);
   }
 
+  /* The journey's results dim as one block while a new search loads, yet keep
+   the panel's rhythm as if they were still its direct children. Before the
+   first answer they hold nothing and take no row. */
+  .explore-journey-results {
+    display: grid;
+    gap: inherit;
+  }
+  .explore-journey-results:empty {
+    display: none;
+  }
   .explore-journey-controls {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

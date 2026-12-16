@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Podcast } from 'lucide-react';
 import { api, number } from '../../api';
+import { useRetainedQuery } from '../../retained-query';
 import type {
   SpokenEpisodes,
   SpokenKind,
@@ -421,12 +422,9 @@ function Episodes({
 }) {
   const noun = words[kind];
   const [offset, setOffset] = useState(0);
-  const episodes = useQuery({
+  const episodes = useRetainedQuery<SpokenEpisodes>({
     queryKey: ['spoken-episodes', query, kind, show.key, offset],
-    queryFn: () =>
-      api<SpokenEpisodes>(
-        `/api/spoken/episodes?${query}&kind=${kind}&show=${encodeURIComponent(show.key)}&offset=${offset}&limit=${EPISODE_PAGE}`,
-      ),
+    path: `/api/spoken/episodes?${query}&kind=${kind}&show=${encodeURIComponent(show.key)}&offset=${offset}&limit=${EPISODE_PAGE}`,
   });
   const data = episodes.data;
   return (
@@ -448,7 +446,7 @@ function Episodes({
               ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
               : `No ${noun.episode} records in this selection.`}
           </p>
-          <ul>
+          <ul className="query-results" aria-busy={episodes.isPlaceholderData}>
             {data.items.map((item) => (
               <li key={item.key}>
                 <div>

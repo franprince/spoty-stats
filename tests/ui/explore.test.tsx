@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { parse } from 'postcss';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,6 +17,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
+import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
+import { searchDelayMs } from '../../src/retained-query';
 
 const report = {
   coverage: {
@@ -57,6 +62,7 @@ function mount() {
 }
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -345,6 +351,62 @@ it('holds Compare eras in its own loading state until the report arrives', async
   client.clear();
 });
 
+it('keeps Compare eras and its choices mounted across report-free tools', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) =>
+      Response.json(
+        input.startsWith('/api/explore/compare')
+          ? {
+              earlier: ERA('2025-01-01', '2025-12-31', 10),
+              later: ERA('2026-01-01', '2026-06-01', 12),
+              leaders: [],
+            }
+          : input === '/api/chapters'
+            ? { chapters: [] }
+            : {},
+      ),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  // As in the app: the report-free tools get the archive span, never the report.
+  const props = {
+    query: 'timezone=UTC&range=all&content=music&minimum_ms=0',
+    archive: { first_day: '2025-01-01', last_day: '2026-06-01' },
+    archiveSettled: true,
+    month: '',
+    onSection: () => {},
+  };
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="compare" />
+    </QueryClientProvider>,
+  );
+  const swap = await screen.findByRole('button', { name: 'Swap sides' });
+  await user.click(swap);
+  expect(swap).toHaveAttribute('aria-pressed', 'true');
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="chapters" />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { name: 'Your discography' });
+  expect(screen.queryByRole('button', { name: 'Swap sides' })).toBeNull();
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <Explore {...props} section="compare" />
+    </QueryClientProvider>,
+  );
+  // A remount would have reset the swap.
+  expect(
+    await screen.findByRole('button', { name: 'Swap sides' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  client.clear();
+});
+
 const ERA = (from: string, to: string, events: number) => ({
   from,
   to,
@@ -495,4 +557,181 @@ it('opens a Discography record’s days in Compare eras', async () => {
     ).toBe(true),
   );
   sessionStorage.clear();
+});
+
+it('debounces DiscoveryJourneys search, aborts superseded requests, retains results with aria-busy, and clears immediately', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const pending: {
+    url: string;
+    signal?: AbortSignal;
+    resolve: (res: Response) => void;
+  }[] = [];
+  const fetcher = vi.fn((input: string, init?: RequestInit) => {
+    return new Promise<Response>((resolve) => {
+      pending.push({ url: input, signal: init?.signal ?? undefined, resolve });
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const journeyPayload = (key: string, name: string) => ({
+    choices: [{ key, name, events: 5, music_artist: true }],
+    journey: {
+      key,
+      name,
+      first_day: '2025-01-01',
+      last_day: '2026-01-01',
+      events: 5,
+      measured_ms: 120000,
+      months: [{ month: '2025-01', events: 5 }],
+      returns: [],
+      music_artist: true,
+    },
+  });
+
+  function Wrapper() {
+    const [selectedKey, setSelectedKey] = useState('alpha');
+    return (
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        selectedKey={selectedKey}
+        onSelectKey={setSelectedKey}
+      />
+    );
+  }
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Wrapper />
+    </QueryClientProvider>,
+  );
+
+  await act(async () => {
+    pending[0].resolve(Response.json(journeyPayload('alpha', 'Alpha Artist')));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(
+    screen.getByRole('heading', { name: 'Alpha Artist' }),
+  ).toBeInTheDocument();
+
+  const input = screen.getByLabelText('Find an artist');
+  await user.click(input);
+  await user.type(input, 'B');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  await user.type(input, 'e');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs - 1);
+  });
+  // No intermediate request while typing rapidly.
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(pending[1].url).toContain('search=Be');
+  expect(pending[1].url).not.toContain('key=');
+  expect(
+    screen.getByRole('heading', { name: 'Alpha Artist' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Updating your listening data…')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  expect(document.activeElement).toBe(input);
+
+  // Typing again aborts the in-flight request.
+  await user.type(input, 'ta');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(pending[1].signal?.aborted).toBe(true);
+  expect(pending[2].url).toContain('search=Beta');
+
+  await act(async () => {
+    pending[2].resolve(Response.json(journeyPayload('beta', 'Beta Artist')));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(
+    screen.getByRole('heading', { name: 'Beta Artist' }),
+  ).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+
+  // Clearing restores the unfiltered query immediately without waiting 250ms.
+  await user.clear(input);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(pending[3].url).not.toContain('search=');
+  client.clear();
+});
+
+it('spaces Discovery journeys results on the panel rhythm while they can dim', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        choices: [
+          { key: 'alpha', name: 'Alpha', events: 5, music_artist: true },
+        ],
+        journey: {
+          key: 'alpha',
+          name: 'Alpha',
+          first_day: '2025-01-01',
+          last_day: '2026-01-01',
+          events: 5,
+          measured_ms: 120000,
+          months: [{ month: '2025-01', events: 5 }],
+          returns: [],
+          music_artist: true,
+        },
+      }),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        selectedKey=""
+        onSelectKey={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { name: 'Alpha' });
+  // The dimming wrapper sits where the results did: straight in the panel.
+  const results = document.querySelector('.query-results')!;
+  expect(results).toHaveClass('explore-journey-results');
+  expect(results.parentElement).toHaveClass('explore-panel');
+  expect(results.querySelector('.explore-artist-strip')).not.toBeNull();
+  // The panel spaces its children with a grid gap; the wrapper repeats it for
+  // the results inside and takes no row of its own while still empty.
+  const declarations = new Map<string, string>();
+  parse(readFileSync('src/components/explore.css', 'utf8')).walkDecls(
+    (decl) => {
+      const selector = (decl.parent as { selector?: string }).selector;
+      declarations.set(`${selector} :: ${decl.prop}`, decl.value);
+    },
+  );
+  expect(declarations.get('.explore-journey-results :: display')).toBe('grid');
+  expect(declarations.get('.explore-journey-results :: gap')).toBe('inherit');
+  expect(declarations.get('.explore-journey-results:empty :: display')).toBe(
+    'none',
+  );
+  client.clear();
 });

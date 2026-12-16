@@ -225,7 +225,13 @@ describe('offline app', () => {
       if (url === '/api/import-jobs/' + job.id) return job;
     });
     const client = mount(<Archive section="import" />);
-    await screen.findByText('Archive coverage');
+    await screen.findByRole('heading', { name: 'Add your listening history' });
+    expect(
+      screen.queryByRole('heading', { name: 'Archive coverage' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Public page' }),
+    ).not.toBeInTheDocument();
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     await waitFor(() =>
       expect(

@@ -38,7 +38,9 @@ export function createCalculator(db: Database) {
     return {
       analytics,
       catalog,
-      ...createLibrary(db, catalog),
+      ...createLibrary(db, catalog, {
+        statisticalEvents: analytics.statisticalEvents,
+      }),
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
       favoriteStories: createFavoriteStories(db, analytics),

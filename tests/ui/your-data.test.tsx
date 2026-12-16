@@ -52,7 +52,7 @@ it('shows one archive group per tab', async () => {
   ).not.toBeInTheDocument();
 });
 
-it('includes Coverage calendar', async () => {
+it('includes Coverage calendar and Archive coverage together', async () => {
   mount('coverage');
   expect(
     screen.getByRole('button', { name: 'Coverage calendar' }),
@@ -60,4 +60,37 @@ it('includes Coverage calendar', async () => {
   expect(
     await screen.findByRole('heading', { name: 'A year, day by day.' }),
   ).toBeInTheDocument();
+  expect(
+    await screen.findByRole('heading', { name: 'Archive coverage' }),
+  ).toBeInTheDocument();
+});
+
+it('renders PasskeyPanel and PublicPagePanel in Access & security', async () => {
+  mount('access');
+  expect(
+    await screen.findByRole('heading', { name: 'Access & security' }),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByRole('heading', { name: 'Public page' }),
+  ).toBeInTheDocument();
+});
+
+it('renders only import, export, scheduled backups, and import history in Import & backup', async () => {
+  mount('import');
+  expect(
+    await screen.findByRole('heading', { name: 'Add your listening history' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Export a selection')).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'Scheduled backups' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { name: 'Import history' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Public page' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Archive coverage' }),
+  ).not.toBeInTheDocument();
 });

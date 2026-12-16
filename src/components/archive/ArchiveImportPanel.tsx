@@ -2,7 +2,6 @@ import { Suspense, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { Coverage } from '../../shared/types';
 import { ImportControls } from '../ImportControls';
-import { ExportControls } from '../ExportControls';
 import { ErrorBoundary } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { readSummary, writeSummary, type StoredSummary } from './import-tape';
@@ -87,7 +86,6 @@ export function ArchiveImportPanel({
           {error}
         </p>
       )}
-      <ExportControls />
     </section>
   );
 }

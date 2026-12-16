@@ -321,12 +321,12 @@ function Workspace({
       setSignOutError(true);
     }
   }
-  const countdownHero =
+  const topListsView =
     tab === 'favorites' &&
     section === 'top' &&
     !!reportReady &&
     !emptySelection;
-  const hideCoverageBanner = countdownHero || (archiveEmpty && emptySelection);
+  const hideCoverageBanner = archiveEmpty && emptySelection;
   const coverageBanner = c && (
     <div className="coverage-banner">
       <span className="status-dot" />
@@ -419,7 +419,7 @@ function Workspace({
           tabIndex={-1}
         >
           <PageHeading
-            quiet={tab === 'home' || countdownHero}
+            quiet={tab === 'home' || topListsView}
             icon={currentSection?.icon}
             eyebrow={currentSection && current.label}
             compact={tab === 'data'}
@@ -571,7 +571,6 @@ function Workspace({
                   )}
                   {tab === 'favorites' && reportReady && (
                     <Favorites
-                      coverage={countdownHero ? coverageBanner : null}
                       key={query}
                       report={reportReady}
                       query={query}

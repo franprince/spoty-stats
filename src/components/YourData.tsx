@@ -21,6 +21,13 @@ const CoverageCalendar = lazyWithRetry(
     })),
   { key: 'data-coverage' },
 );
+const ArchiveCoverage = lazyWithRetry(
+  () =>
+    import('./archive/ArchiveCoverage').then((m) => ({
+      default: m.ArchiveCoverage,
+    })),
+  { key: 'data-archive-coverage' },
+);
 const sections = navigation.find((n) => n.id === 'data')!.sections;
 
 export function YourData({
@@ -69,7 +76,10 @@ export function YourData({
           )}
           {section === 'coverage' &&
             (report ? (
-              <CoverageCalendar active report={report} />
+              <div className="archive-group">
+                <CoverageCalendar active report={report} />
+                <ArchiveCoverage coverage={report.coverage} />
+              </div>
             ) : (
               <AnalyticsSkeleton label="Loading coverage…" />
             ))}

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import type { Database } from 'bun:sqlite';
-import { calendar } from '../analytics';
+import { sharedCalendar } from '../analytics';
 import { readPreferences } from '../preferences';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import type { PublicHomeBootstrap } from '../../shared/public-page';
@@ -104,7 +104,7 @@ export async function buildCopy(
   return {
     empty: false,
     copy: {
-      day: calendar(timezone)(now).day,
+      day: sharedCalendar(timezone)(now).day,
       build: options.build,
       built_at: initial.built_at,
       etag: `"${digest.slice(0, 32)}"`,

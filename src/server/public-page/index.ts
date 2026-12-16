@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
-import { calendar } from '../analytics';
+import { sharedCalendar } from '../analytics';
 import type { createAnalyticsService } from '../analytics-cache/service';
 import type {
   PublicHomeBootstrap,
@@ -40,7 +40,7 @@ export async function createPublicPage(
   let pausedUntil = 0;
   let inflight: Promise<void> | undefined;
 
-  const today = () => calendar(options.timezone())(now()).day;
+  const today = () => sharedCalendar(options.timezone())(now()).day;
   const stamp = () => `${today()}:${rendering?.build}`;
   const due = () =>
     !copy || copy.build !== rendering?.build || copy.day !== today();

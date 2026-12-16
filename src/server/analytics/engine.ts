@@ -93,7 +93,6 @@ export function createAnalytics(db: Database, clock = Date.now) {
     if (lastRevision !== revision) {
       cache.clear();
       rankedCache.clear();
-      calendars.clear();
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
       artistGroupMembers = new Map(
@@ -160,13 +159,14 @@ export function createAnalytics(db: Database, clock = Date.now) {
           ? null
           : end;
     const rows = contentRows.filter((row) => {
+      if (
+        filters.minimum_ms !== 0 &&
+        (row.ms_played === null || row.ms_played < filters.minimum_ms)
+      )
+        return false;
+      if (!from && !to) return true;
       const day = local(row.occurred_at).day;
-      return (
-        (!from || day >= from) &&
-        (!to || day <= to) &&
-        (filters.minimum_ms === 0 ||
-          (row.ms_played !== null && row.ms_played >= filters.minimum_ms))
-      );
+      return (!from || day >= from) && (!to || day <= to);
     });
     const result = { rows, contentRows, from, to };
     cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);

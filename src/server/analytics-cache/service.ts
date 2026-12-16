@@ -7,7 +7,7 @@ import { gunzip } from 'node:zlib';
 import { join, relative } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
-import { calendar } from '../analytics';
+import { sharedCalendar } from '../analytics';
 import { recordedSpan } from '../analytics/span';
 import {
   calculationFor,
@@ -143,7 +143,7 @@ export function createAnalyticsService(
     rejected: 0,
   };
   function localDay(timezone: string, timestamp: number) {
-    return calendar(timezone)(timestamp).day;
+    return sharedCalendar(timezone)(timestamp).day;
   }
   function key(request: Calculation, stamp: Stamp, day: string) {
     const digest = createHash('sha256')

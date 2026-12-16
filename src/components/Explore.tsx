@@ -1,7 +1,8 @@
 import { Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import type { DashboardReport, Report } from '../shared/types';
-import { navigation } from '../navigation';
+import type { RecordedSpan } from './filters/period-years';
+import { navigation, viewQuery } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import { ErrorBoundary } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -68,6 +69,8 @@ const sections = navigation.find((n) => n.id === 'explore')!.sections;
 
 export function Explore({
   report,
+  archive,
+  archiveSettled = false,
   query,
   section,
   month,
@@ -75,8 +78,10 @@ export function Explore({
   onOpenImport,
   onSection,
 }: {
-  // Absent only while Stories opens without the dashboard report.
+  // Absent on independent tools that do not request the dashboard report.
   report?: DashboardReport | Report;
+  archive?: RecordedSpan;
+  archiveSettled?: boolean;
   query: string;
   section: string;
   month: string;
@@ -95,7 +100,11 @@ export function Explore({
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
   if (section !== 'journeys' && journeyContent) setJourneyContent(undefined);
-  const journeyQuery = new URLSearchParams(query);
+  // Each tool sends only the filters its header shows, so a hidden one (say,
+  // an unfinished custom period) never narrows or breaks it.
+  const queryOf = (id: string) =>
+    viewQuery(query, sections.find((item) => item.id === id)!.view.filters);
+  const journeyQuery = new URLSearchParams(queryOf('journeys'));
   if (journeyContent) journeyQuery.set('content', journeyContent);
   // A record's "Open in Compare eras" seeds both periods.
   const [compareSeed, setCompareSeed] = useState<{
@@ -131,56 +140,63 @@ export function Explore({
           name="Habits"
           subject="this tool"
           active={section === 'habits'}
-          resetKey={query}
+          resetKey={queryOf('habits')}
         >
           <Suspense fallback={<AnalyticsSkeleton label="Loading habits…" />}>
             {report && 'insights' in report ? (
-              <Habits report={report} query={query} />
+              <Habits report={report} query={queryOf('habits')} />
             ) : (
               <AnalyticsSkeleton label="Loading habits…" />
             )}
           </Suspense>
         </ErrorBoundary>
       )}
-      {section === 'compare' && !report && (
-        <AnalyticsSkeleton label="Loading compare eras…" />
-      )}
-      {visited.has('compare') && report && (
-        <ErrorBoundary
-          tier="section"
-          name="Compare eras"
-          subject="this tool"
-          active={section === 'compare'}
-          resetKey={`${query}:${compareSeed?.count ?? 0}`}
-        >
-          <Suspense
-            fallback={<AnalyticsSkeleton label="Loading compare eras…" />}
+      {section === 'compare' &&
+        archive === undefined &&
+        !report &&
+        !compareSeed &&
+        !archiveSettled && <AnalyticsSkeleton label="Loading compare eras…" />}
+      {visited.has('compare') &&
+        (archive !== undefined ||
+          !!report ||
+          !!compareSeed ||
+          archiveSettled) && (
+          <ErrorBoundary
+            tier="section"
+            name="Compare eras"
+            subject="this tool"
+            active={section === 'compare'}
+            resetKey={`${queryOf('compare')}:${compareSeed?.count ?? 0}`}
           >
-            <CompareEras
-              key={compareSeed?.count ?? 0}
-              seed={compareSeed?.periods}
-              active={section === 'compare'}
-              report={report}
-              query={query}
-              onArtistJourney={openJourney}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
+            <Suspense
+              fallback={<AnalyticsSkeleton label="Loading compare eras…" />}
+            >
+              <CompareEras
+                key={compareSeed?.count ?? 0}
+                seed={compareSeed?.periods}
+                active={section === 'compare'}
+                report={report}
+                archive={archive}
+                query={queryOf('compare')}
+                onArtistJourney={openJourney}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
       {visited.has('chapters') && (
         <ErrorBoundary
           tier="section"
           name="Life chapters"
           subject="this tool"
           active={section === 'chapters'}
-          resetKey={query}
+          resetKey={queryOf('chapters')}
         >
           <Suspense
             fallback={<AnalyticsSkeleton label="Loading life chapters…" />}
           >
             <LifeChapters
               active={section === 'chapters'}
-              query={query}
+              query={queryOf('chapters')}
               onCompare={openCompare}
             />
           </Suspense>
@@ -192,14 +208,14 @@ export function Explore({
           name="Rediscovery"
           subject="this tool"
           active={section === 'rediscovery'}
-          resetKey={query}
+          resetKey={queryOf('rediscovery')}
         >
           <Suspense
             fallback={<AnalyticsSkeleton label="Loading rediscovery…" />}
           >
             <RediscoveryQueue
               active={section === 'rediscovery'}
-              query={query}
+              query={queryOf('rediscovery')}
               onArtistJourney={(key) => openJourney(key, 'music')}
             />
           </Suspense>
@@ -232,12 +248,15 @@ export function Explore({
           name="Listening context"
           subject="this tool"
           active={section === 'context'}
-          resetKey={query}
+          resetKey={queryOf('context')}
         >
           <Suspense
             fallback={<AnalyticsSkeleton label="Loading listening context…" />}
           >
-            <ListeningContext active={section === 'context'} query={query} />
+            <ListeningContext
+              active={section === 'context'}
+              query={queryOf('context')}
+            />
           </Suspense>
         </ErrorBoundary>
       )}
@@ -247,10 +266,13 @@ export function Explore({
           name="Sessions"
           subject="this tool"
           active={section === 'sessions'}
-          resetKey={query}
+          resetKey={queryOf('sessions')}
         >
           <Suspense fallback={<AnalyticsSkeleton label="Loading sessions…" />}>
-            <Sessions active={section === 'sessions'} query={query} />
+            <Sessions
+              active={section === 'sessions'}
+              query={queryOf('sessions')}
+            />
           </Suspense>
         </ErrorBoundary>
       )}
@@ -260,13 +282,13 @@ export function Explore({
           name="Stories"
           subject="this tool"
           active={section === 'stories'}
-          resetKey={`${query}:${storyMonth}`}
+          resetKey={`${queryOf('stories')}:${storyMonth}`}
         >
           <Suspense fallback={<AnalyticsSkeleton label="Loading stories…" />}>
             <ListeningStories
               key={storyMonth}
               active={section === 'stories'}
-              query={query}
+              query={queryOf('stories')}
               initialMonth={storyMonth}
               archiveEmpty={archiveEmpty}
               onOpenImport={onOpenImport}

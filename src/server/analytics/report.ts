@@ -3,12 +3,18 @@ import type {
   Filters,
   Observation,
   DashboardReport,
-  WeeklyFavorite,
 } from '../../shared/types';
 import { reportRankingLimit } from '../../shared/rankings';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
 import type { RankedSelection } from './rankings';
+import {
+  WEEKLY_FAVORITES_DEFAULT_LIMIT,
+  addWeeklyRow,
+  finalizeWeeklyBucket,
+  weekStart,
+  type WeeklyBuckets,
+} from './weekly';
 
 export function buildReport({
   filters,
@@ -36,15 +42,7 @@ export function buildReport({
     string,
     { date: string; count: number; measured_ms: number }
   >();
-  const weeks = new Map<
-    string,
-    Map<
-      string,
-      Omit<WeeklyFavorite, 'week' | 'daily' | 'tied_tracks'> & {
-        days: Map<string, number>;
-      }
-    >
-  >();
+  const weeks: WeeklyBuckets = new Map();
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   const summary: DashboardReport['summary'] = {
     events: rows.length,
@@ -62,8 +60,7 @@ export function buildReport({
   const weekFor = (day: string) => {
     let week = weekByDay.get(day);
     if (week === undefined) {
-      const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
-      week = shiftDay(day, -((weekday + 6) % 7));
+      week = weekStart(day);
       weekByDay.set(day, week);
     }
     return week;
@@ -84,28 +81,7 @@ export function buildReport({
     days.set(day, daily);
     hours[hour].count++;
     const week = weekFor(day);
-    let items = weeks.get(week);
-    if (!items) {
-      items = new Map();
-      weeks.set(week, items);
-    }
-    const trackKey = keyForTrack(row);
-    let item = items.get(trackKey);
-    if (!item) {
-      item = {
-        key: trackKey,
-        title: row.title,
-        artist: row.artist,
-        artist_key: artist.key,
-        album: row.album,
-        music: row.content_type === 'music',
-        count: 0,
-        days: new Map<string, number>(),
-      };
-      items.set(trackKey, item);
-    }
-    item.count++;
-    item.days.set(day, (item.days.get(day) || 0) + 1);
+    addWeeklyRow(weeks, week, day, row, keyForTrack(row), artist.key);
   }
   const observedDays = [...days.keys()].sort();
   let streak = 0;
@@ -146,32 +122,15 @@ export function buildReport({
     hours,
     weekly: [...weeks.entries()]
       .sort(([a], [b]) => b.localeCompare(a))
-      .slice(0, 12)
-      .map(([week, items]) => {
-        const ordered = [...items.values()].sort(
-          (a, b) =>
-            b.count - a.count ||
-            a.title.localeCompare(b.title) ||
-            a.key.localeCompare(b.key),
-        );
-        const { days: trackDays, ...winner } = ordered[0];
-        return {
+      .slice(0, WEEKLY_FAVORITES_DEFAULT_LIMIT)
+      .map(([week, items]) =>
+        finalizeWeeklyBucket(
           week,
-          ...winner,
-          tied_tracks: ordered.filter((item) => item.count === winner.count)
-            .length,
-          daily: Array.from({ length: 7 }, (_, i) => {
-            const date = shiftDay(week, i);
-            return {
-              date,
-              count: trackDays.get(date) || 0,
-              in_period:
-                date >= (from || observedDays[0]) &&
-                date <= (to || observedDays.at(-1)!),
-            };
-          }),
-        };
-      }),
+          items,
+          from || observedDays[0],
+          to || observedDays.at(-1)!,
+        ),
+      ),
   };
   return report;
 }

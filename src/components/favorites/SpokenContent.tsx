@@ -35,7 +35,7 @@ const words = {
   },
 } as const;
 const kinds: SpokenKind[] = ['podcast', 'audiobook'];
-// Favorites remounts when a filter changes; keep the chosen side across that.
+// Leaving the section unmounts it; keep the chosen side for the return.
 let rememberedKind: SpokenKind = 'podcast';
 
 /** Measured listening time, or Unknown when no event carried a measurement. */

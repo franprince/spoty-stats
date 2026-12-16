@@ -332,6 +332,10 @@ it('lists years from the app shell revision and keeps the year across views', as
       calls.some((url) => url.startsWith('/api/report?' + selection)),
     ).toBe(true),
   );
+  // Clicking the navigation button outside the panel dismissed it; reopen to verify the year persisted.
+  await user.click(
+    screen.getByRole('button', { name: /^Period and filters:/ }),
+  );
   expect(yearControl()).toHaveDisplayValue('2023');
   expect(window.location.search).toBe('?tab=favorites&section=top');
 });

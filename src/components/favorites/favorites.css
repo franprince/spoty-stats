@@ -1,10 +1,13 @@
 @layer sections {
   /* On-demand countdown modal: each chart has its own lighting: artists in the
      accent and peach, songs in purple and blue, albums in blue and green. */
+  /* Scrolls like every other dialog: on a short phone the finished stage is
+     taller than the screen, and Replay and Drum roll sit at its foot. */
   .countdown-dialog {
     padding: 0;
     background: transparent;
-    overflow: visible;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   .countdown-dialog-close-row {
     position: sticky;

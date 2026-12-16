@@ -39,6 +39,37 @@
     background: var(--error-bg);
     color: var(--error-ink);
   }
+  .ui-inline-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-16);
+    margin: var(--space-16) 0;
+    border: 1px solid color-mix(in srgb, var(--error-ink) 25%, transparent);
+  }
+  .ui-inline-error-body {
+    min-width: 0;
+  }
+  .ui-inline-error-body > strong,
+  .ui-inline-error-body > span {
+    display: block;
+  }
+  .ui-inline-error-body > strong + span {
+    margin-top: var(--space-4);
+  }
+  .ui-inline-error-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  @media (max-width: 750px) {
+    .ui-inline-error {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
 
   /* Tiered error boundary fallbacks. */
   .ui-error-recovery {

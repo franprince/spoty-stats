@@ -2,9 +2,18 @@ import type { Source } from '../../shared/types';
 import { calendar, parseFilters } from '../analytics';
 import type { Analytics } from './shared';
 
-export function coverage(analytics: Analytics, timezone: string, year: number) {
+export function validateCoverageYear(year: number) {
   if (!Number.isSafeInteger(year) || year < 1900 || year > 2100)
     throw new Error('Invalid coverage year.');
+  return year;
+}
+
+export function parseCoverageYear(params: URLSearchParams) {
+  return validateCoverageYear(Number(params.get('year')));
+}
+
+export function coverage(analytics: Analytics, timezone: string, year: number) {
+  validateCoverageYear(year);
   const local = calendar(timezone);
   const data = analytics.exploreData(
     parseFilters(new URLSearchParams({ timezone, content: 'all' })),

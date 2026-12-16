@@ -86,6 +86,11 @@ type ViewPolicy = {
   prefetch?: 'timeline' | 'stories';
   /** Shows the archive coverage banner above the view. */
   coverageBanner: boolean;
+  /**
+   * Without the report there is no empty selection to detect, so a view that
+   * still wants the import onboarding on an empty archive asks for it here.
+   */
+  emptyArchiveOnboarding?: boolean;
 };
 const independent: ViewPolicy = {
   filters: allFilters,
@@ -102,9 +107,13 @@ const dashboard: ViewPolicy = {
 };
 // Views that left the dashboard report but keep its coverage banner.
 const reportFree: ViewPolicy = { ...independent, coverageBanner: true };
+// Explore tools that read their own endpoints instead of the report, and still
+// open on the import onboarding while the archive is empty.
+const exploreTool: ViewPolicy = { ...reportFree, emptyArchiveOnboarding: true };
 const views = {
   independent,
   dashboard,
+  exploreTool,
   settings: { ...independent, filters: noFilters },
   timeline: { ...independent, prefetch: 'timeline' },
   stories: { ...independent, prefetch: 'stories', layout: 'story' },
@@ -119,17 +128,17 @@ const views = {
   },
   // Compare eras uses its own date pickers and follows Content, Count, Timezone.
   compare: {
-    ...reportFree,
+    ...exploreTool,
     filters: { period: false, content: true, count: true, timezone: true },
   },
   // Rediscovery reads the full music archive in the selected timezone.
   rediscovery: {
-    ...reportFree,
+    ...exploreTool,
     filters: { period: false, content: false, count: false, timezone: true },
   },
   // Discovery journeys reads full history for the selected content and timezone.
   journeys: {
-    ...reportFree,
+    ...exploreTool,
     filters: { period: false, content: true, count: false, timezone: true },
   },
   // Coverage calendar shows full years in the selected timezone.
@@ -253,7 +262,7 @@ export const navigation: {
       },
       {
         id: 'chapters',
-        view: views.dashboard,
+        view: views.exploreTool,
         label: 'Life chapters',
         hint: 'Name your moments',
         icon: StickyNote,
@@ -274,14 +283,14 @@ export const navigation: {
       },
       {
         id: 'context',
-        view: views.dashboard,
+        view: views.exploreTool,
         label: 'Listening context',
         hint: 'Read the details',
         icon: Compass,
       },
       {
         id: 'sessions',
-        view: views.dashboard,
+        view: views.exploreTool,
         label: 'Sessions',
         hint: 'Sittings and album runs',
         icon: Headphones,

@@ -309,8 +309,11 @@ function Workspace({
         ? false
         : report.data?.coverage.last === null;
   const reportReady = needsReport && customValid ? report.data : undefined;
+  // Report-free tools cannot see an empty selection, so an empty archive
+  // (from the freshness poll) opens their import onboarding instead.
   const emptySelection =
-    !!reportReady && !view.allowEmpty && reportReady.summary.events === 0;
+    (!!reportReady && !view.allowEmpty && reportReady.summary.events === 0) ||
+    (!needsReport && !!view.emptyArchiveOnboarding && archiveEmpty);
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });

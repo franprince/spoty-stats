@@ -1,12 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Activity } from '../../src/components/Activity';
+import { searchDelayMs } from '../../src/retained-query';
 import type { CatalogItem, Observation } from '../../src/shared/types';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -170,6 +173,219 @@ it.each(cases)(
     expect(fetcher).toHaveBeenCalledOnce();
   },
 );
+
+it('debounces search, aborts superseded requests, retains rows with aria-busy, never flashes 0 results, and clears immediately', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const pending: {
+    url: string;
+    signal?: AbortSignal;
+    resolve: (res: Response) => void;
+  }[] = [];
+  const fetcher = vi.fn((input: string, init?: RequestInit) => {
+    return new Promise<Response>((resolve) => {
+      pending.push({ url: input, signal: init?.signal ?? undefined, resolve });
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  // Before first data arrives, show neutral loading label instead of "0 results".
+  expect(screen.getByText('Loading results…')).toBeInTheDocument();
+  expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+  expect(pending).toHaveLength(1);
+
+  await act(async () => {
+    pending[0].resolve(
+      Response.json({
+        total: 120,
+        items: [{ ...observation, id: 'row-1', title: 'Initial song' }],
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Initial song')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+
+  const input = screen.getByLabelText('Search history');
+  await user.click(input);
+  expect(document.activeElement).toBe(input);
+
+  // Rapid typing should fire zero requests before 250ms.
+  await user.type(input, 'F');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  await user.type(input, 'r');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  await user.type(input, 'ed');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs - 1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  // At 250ms, one request fires while prior rows stay mounted with aria-busy="true".
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(pending[1].url).toContain('search=Fred');
+  expect(screen.getByText('Initial song')).toBeInTheDocument();
+  expect(screen.getByText('Updating your listening data…')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+  expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  expect(document.activeElement).toBe(input);
+
+  // Typing a new query while the previous request is in-flight aborts it.
+  await user.type(input, ' again');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(pending[1].signal?.aborted).toBe(true);
+  expect(pending[2].url).toContain('search=Fred%20again');
+
+  await act(async () => {
+    pending[2].resolve(
+      Response.json({
+        total: 2,
+        items: [{ ...observation, id: 'row-2', title: 'Delilah' }],
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Delilah')).toBeInTheDocument();
+  expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+
+  // Clearing the input restores the unfiltered query immediately without waiting 250ms.
+  await user.clear(input);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Initial song')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+});
+
+it('keeps Activity rows mounted with aria-busy and updating status while paging', async () => {
+  let resolvePage2!: (res: Response) => void;
+  const fetcher = vi.fn((input: string) => {
+    if (input.includes('offset=50')) {
+      return new Promise<Response>((resolve) => {
+        resolvePage2 = resolve;
+      });
+    }
+    return Promise.resolve(
+      Response.json({
+        total: 120,
+        items: [{ ...observation, id: 'p1', title: 'Page 1 song' }],
+      }),
+    );
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  const user = userEvent.setup();
+  await screen.findByText('Page 1 song');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+
+  expect(
+    await screen.findByText('Updating your listening data…'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Page 1 song')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+
+  await act(async () => {
+    resolvePage2(
+      Response.json({
+        total: 120,
+        items: [{ ...observation, id: 'p2', title: 'Page 2 song' }],
+      }),
+    );
+  });
+  expect(await screen.findByText('Page 2 song')).toBeInTheDocument();
+  expect(screen.getByText('51–100 of 120')).toBeInTheDocument();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+});
+
+it('returns to the first page whenever the search term changes, clearing included', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (input: string) => {
+    const params = new URLSearchParams(input.split('?')[1]);
+    const offset = Number(params.get('offset'));
+    const search = params.get('search') ?? '';
+    return Response.json({
+      total: 200,
+      items: [
+        {
+          ...observation,
+          id: `row-${search}-${offset}`,
+          title: `Row ${search || 'all'} at ${offset}`,
+        },
+      ],
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+  await screen.findByText('Row all at 0');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Row all at 50');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByText('Row all at 100')).toBeInTheDocument();
+  expect(screen.getByText('101–150 of 200')).toBeInTheDocument();
+
+  const input = screen.getByLabelText('Search history');
+  await user.type(input, 'x');
+  expect(await screen.findByText('Row x at 0')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 200')).toBeInTheDocument();
+
+  await user.clear(input);
+  expect(await screen.findByText('Row all at 0')).toBeInTheDocument();
+  expect(screen.getByText('1–50 of 200')).toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.filter(([url]) => url.includes('search=x')),
+  ).toHaveLength(1);
+  expect(fetcher.mock.calls.at(-1)?.[0]).toContain('offset=0');
+});
 
 const renderHistory = (items: unknown[], total = items.length) => {
   vi.stubGlobal(

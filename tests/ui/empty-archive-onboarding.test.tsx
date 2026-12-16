@@ -256,6 +256,77 @@ describe('empty-archive onboarding and import routing', () => {
     }
   });
 
+  it.each([
+    'compare',
+    'chapters',
+    'rediscovery',
+    'journeys',
+    'context',
+    'sessions',
+  ])(
+    'opens the empty-archive onboarding on the report-free Explore tool %s',
+    async (section) => {
+      const user = userEvent.setup();
+      const archiveApi = mockApi();
+      // The tools' own endpoints never answer: only the archive state decides.
+      const fetcher = vi.fn((input: string) =>
+        input.startsWith('/api/explore/') || input.startsWith('/api/chapters')
+          ? new Promise<Response>(() => {})
+          : archiveApi(input),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      mountApp(`/?tab=explore&section=${section}`);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeInTheDocument();
+      expect(
+        fetcher.mock.calls.some(([url]) => url.startsWith('/api/report')),
+      ).toBe(false);
+      // One import call to action: the banner's duplicate stays hidden.
+      expect(
+        screen.queryByText(
+          'Your archive is empty. Import history to get started.',
+        ),
+      ).toBeNull();
+      expect(screen.queryByText('No artists in this selection.')).toBeNull();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Import listening history' }),
+      );
+      await waitFor(() =>
+        expect(window.location.search).toBe('?tab=data&section=import'),
+      );
+    },
+  );
+
+  it.each(['chapters', 'journeys', 'context', 'sessions'])(
+    'keeps the report-free Explore tool %s and its coverage banner on a populated archive',
+    async (section) => {
+      const archiveApi = mockApi({ populated: true });
+      const fetcher = vi.fn((input: string) =>
+        input.startsWith('/api/explore/') || input.startsWith('/api/chapters')
+          ? new Promise<Response>(() => {})
+          : archiveApi(input),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      mountApp(`/?tab=explore&section=${section}`);
+      // The banner reads its coverage from the archive, not the report.
+      expect(
+        await screen.findByText(/Archive records span/),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeNull();
+      expect(
+        fetcher.mock.calls.some(([url]) => url.startsWith('/api/report')),
+      ).toBe(false);
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      );
+    },
+  );
+
   it('preserves filter-mismatch copy when a populated archive has zero events in selection', async () => {
     mockApi({ populated: true });
     mountApp('/');

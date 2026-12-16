@@ -356,3 +356,50 @@ it('calculates insights only on Habits and reuses Favorites on return', async ()
   await screen.findByRole('heading', { name: '10 recorded events' });
   expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(2);
 });
+
+it.each([
+  ['chapters', '/api/chapters'],
+  ['rediscovery', '/api/explore/rediscovery'],
+  ['journeys', '/api/explore/journeys'],
+  ['context', '/api/explore/context'],
+  ['sessions', '/api/explore/sessions'],
+])(
+  'opens independent Explore section %s with zero /api/report requests',
+  async (section, endpoint) => {
+    history.replaceState(null, '', `/?tab=explore&section=${section}`);
+    const calls: string[] = [];
+    const pending = deferred();
+    mount((url) => {
+      calls.push(url);
+      return pending.promise;
+    });
+    await waitFor(
+      () => expect(calls.some((url) => url.startsWith(endpoint))).toBe(true),
+      { timeout: 3000 },
+    );
+    expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+  },
+);
+
+it.each([
+  // Compare eras and the coverage calendar no longer read the report.
+  ['Habits', '/?tab=explore&section=habits'],
+])(
+  'renders one error banner and zero AnalyticsSkeleton elements when /api/report fails on %s',
+  async (_label, path) => {
+    history.replaceState(null, '', path);
+    mount(async (url) => {
+      if (url.startsWith('/api/report'))
+        return json({ error: 'Report unavailable' }, 400);
+      return json({});
+    });
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent("Couldn't load these results.");
+    expect(alerts[0]).toHaveTextContent('Report unavailable');
+    expect(
+      screen.getByRole('button', { name: 'Try again' }),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
+  },
+);

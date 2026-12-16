@@ -172,7 +172,10 @@ it('shows Habits in Explore only once the insights report is available', async (
   const { rerender } = render(
     <Explore {...props} report={dashboard} onSection={() => {}} />,
   );
-  expect(screen.getByText('Loading habits…')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Your daily rhythm' }),
+  ).not.toBeInTheDocument();
+  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
   rerender(<Explore {...props} report={report} onSection={() => {}} />);
   expect(
     await screen.findByRole('heading', { name: 'Your daily rhythm' }),

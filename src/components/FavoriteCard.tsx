@@ -33,7 +33,7 @@ export function FavoriteCard({
   const partial = week.daily.some((day) => !day.in_period);
   const tied = week.tied_tracks > 1;
   const weekLabel = favoriteWeekLabel(week.week);
-  const { svg, saving, message, save } = useCardDownload(
+  const { svg, saving, message, error, save } = useCardDownload(
     `music-stats-week-${week.week}.png`,
     'Card saved. Ready for your next post.',
   );
@@ -313,7 +313,7 @@ export function FavoriteCard({
         )}
       </div>
       <p className="weekly-export-status" role="status">
-        {message}
+        {message || error}
       </p>
     </article>
   );

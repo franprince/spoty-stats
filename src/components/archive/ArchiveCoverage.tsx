@@ -4,6 +4,7 @@ import type { Coverage } from '../../shared/types';
 import { formatSource } from '../../shared/labels';
 import type { ReviewData } from './types';
 import { api, number } from '../../api';
+import { InlineError } from '../ui';
 import './archive.css';
 
 export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
@@ -71,11 +72,14 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
       </button>
       {review && (
         <div className="review-list">
-          {reviewQuery.isPending && <p>Loading…</p>}
+          {reviewQuery.isPending && <p role="status">Loading…</p>}
           {reviewQuery.error && (
-            <p role="alert" className="error">
-              {reviewQuery.error.message}
-            </p>
+            <InlineError
+              title="Couldn't load review records."
+              message={reviewQuery.error.message}
+              onRetry={() => void reviewQuery.refetch()}
+              retryDisabled={reviewQuery.isFetching}
+            />
           )}
           {reviewQuery.data?.ambiguous.map((r, i) => (
             <p key={i}>

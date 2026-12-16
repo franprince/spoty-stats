@@ -1,17 +1,22 @@
 import type { ArchiveData } from './types';
 import { number } from '../../api';
+import { InlineError } from '../ui';
 
 export function SpotifyConnection({
   spotify,
   attempts,
   busy,
+  error,
+  onRetry,
   spotifyAction,
   togglePolling,
 }: {
   spotify?: ArchiveData['spotify'];
   attempts?: ArchiveData['spotify_attempts'];
   busy: string;
-  spotifyAction: (action: string) => Promise<void>;
+  error?: string;
+  onRetry?: () => void;
+  spotifyAction: (action: 'connect' | 'sync' | 'disconnect') => Promise<void>;
   togglePolling: (enabled: boolean) => Promise<void>;
 }) {
   // Preserve the archive's existing cooldown check on each render.
@@ -79,6 +84,14 @@ export function SpotifyConnection({
           A possible collection gap was observed. Reconcile it with a newer
           export.
         </p>
+      )}
+      {error && (
+        <InlineError
+          title="Spotify request failed"
+          message={error}
+          onRetry={onRetry}
+          retryDisabled={!!busy}
+        />
       )}
       <div className="actions">
         {spotify?.connected ? (

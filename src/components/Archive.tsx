@@ -10,6 +10,7 @@ import { CatalogSummary } from './archive/CatalogSummary';
 import { ImportHistory } from './archive/ImportHistory';
 import { PublicPagePanel } from './archive/PublicPagePanel';
 import { ScheduledBackups } from './archive/ScheduledBackups';
+import { InlineError } from './ui';
 import './archive/archive.css';
 
 export function Archive({
@@ -24,23 +25,32 @@ export function Archive({
     data,
     queryError,
     isPending,
+    isFetching,
+    refetch,
     busy,
     error,
+    retrySpotifyAction,
     spotifyAction,
     togglePolling,
   } = useArchive();
   return (
     <div className="archive-layout">
       {isPending && <p role="status">Loading archive details…</p>}
+      {/* Only a failed first load: a failed background refetch keeps the
+          data it already has on screen without a banner. */}
+      {queryError && !data && (
+        <InlineError
+          className="archive-wide"
+          title="Couldn't load archive details."
+          message={queryError.message}
+          onRetry={() => void refetch()}
+          retryDisabled={isFetching}
+        />
+      )}
       {section === 'import' && (
         <section className="archive-group archive-wide" id="archive-files">
           <h2 className="sr-only">Import & backup</h2>
-          <ArchiveImportPanel
-            busy={busy}
-            error={error || queryError?.message}
-            query={query}
-            coverage={data?.coverage}
-          />
+          <ArchiveImportPanel query={query} coverage={data?.coverage} />
           <section
             className="panel archive-wide"
             aria-labelledby="selective-export-title"
@@ -72,6 +82,8 @@ export function Archive({
             spotify={data?.spotify}
             attempts={data?.spotify_attempts}
             busy={busy}
+            error={error}
+            onRetry={retrySpotifyAction}
             spotifyAction={spotifyAction}
             togglePolling={togglePolling}
           />

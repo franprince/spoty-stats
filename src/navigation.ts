@@ -36,35 +36,108 @@ export interface Location {
   rankingKind: RankingKind;
   month: string;
 }
+export type FilterCapabilities = {
+  period: boolean;
+  content: boolean;
+  count: boolean;
+  timezone: boolean;
+};
+export const allFilters: FilterCapabilities = {
+  period: true,
+  content: true,
+  count: true,
+  timezone: true,
+};
+export const noFilters: FilterCapabilities = {
+  period: false,
+  content: false,
+  count: false,
+  timezone: false,
+};
+export function hasAnyFilter(filters: FilterCapabilities): boolean {
+  return filters.period || filters.content || filters.count || filters.timezone;
+}
+/** The query params each filter dimension sends. */
+const filterParams: Record<keyof FilterCapabilities, readonly string[]> = {
+  period: ['range', 'from', 'to', 'anchor'],
+  content: ['content'],
+  count: ['minimum_ms'],
+  timezone: ['timezone'],
+};
+/**
+ * The filter query a view sends: a dimension the header hides there is left
+ * out, so a filter the view cannot show never narrows or invalidates it.
+ */
+export function viewQuery(query: string, filters: FilterCapabilities) {
+  const params = new URLSearchParams(query);
+  for (const dimension of Object.keys(filterParams) as Array<
+    keyof FilterCapabilities
+  >)
+    if (!filters[dimension])
+      for (const key of filterParams[dimension]) params.delete(key);
+  return params.toString();
+}
+
 type ViewPolicy = {
-  filters: boolean;
+  filters: FilterCapabilities;
   report: 'none' | 'dashboard' | 'insights';
   allowEmpty: boolean;
   layout: 'dashboard' | 'table' | 'story';
   prefetch?: 'timeline' | 'stories';
+  /** Shows the archive coverage banner above the view. */
+  coverageBanner: boolean;
 };
 const independent: ViewPolicy = {
-  filters: true,
+  filters: allFilters,
   report: 'none',
   allowEmpty: true,
   layout: 'dashboard',
+  coverageBanner: false,
 };
 const dashboard: ViewPolicy = {
   ...independent,
   report: 'dashboard',
   allowEmpty: false,
+  coverageBanner: true,
 };
+// Views that left the dashboard report but keep its coverage banner.
+const reportFree: ViewPolicy = { ...independent, coverageBanner: true };
 const views = {
   independent,
   dashboard,
-  settings: { ...independent, filters: false },
+  settings: { ...independent, filters: noFilters },
   timeline: { ...independent, prefetch: 'timeline' },
   stories: { ...independent, prefetch: 'stories', layout: 'story' },
   topLists: { ...dashboard, layout: 'table' },
   insights: { ...dashboard, report: 'insights' },
-  // Spoken content ignores the dashboard's music filter.
-  spoken: { ...dashboard, allowEmpty: true },
-  coverage: { ...dashboard, allowEmpty: true, layout: 'table' },
+  // Soundtrack video manages its own period and always uses music.
+  video: { ...reportFree, filters: noFilters },
+  // Spoken content ignores the dashboard's Content filter.
+  spoken: {
+    ...reportFree,
+    filters: { period: true, content: false, count: true, timezone: true },
+  },
+  // Compare eras uses its own date pickers and follows Content, Count, Timezone.
+  compare: {
+    ...reportFree,
+    filters: { period: false, content: true, count: true, timezone: true },
+  },
+  // Rediscovery reads the full music archive in the selected timezone.
+  rediscovery: {
+    ...reportFree,
+    filters: { period: false, content: false, count: false, timezone: true },
+  },
+  // Discovery journeys reads full history for the selected content and timezone.
+  journeys: {
+    ...reportFree,
+    filters: { period: false, content: true, count: false, timezone: true },
+  },
+  // Coverage calendar shows full years in the selected timezone.
+  coverage: {
+    ...reportFree,
+    filters: { period: false, content: false, count: false, timezone: true },
+    layout: 'table',
+  },
 } satisfies Record<string, ViewPolicy>;
 type Section = {
   view: ViewPolicy;
@@ -136,7 +209,7 @@ export const navigation: {
       },
       {
         id: 'video',
-        view: views.dashboard,
+        view: views.video,
         label: 'Soundtrack video',
         hint: 'An artist race to share',
         icon: Film,
@@ -166,7 +239,7 @@ export const navigation: {
     sections: [
       {
         id: 'compare',
-        view: views.dashboard,
+        view: views.compare,
         label: 'Compare eras',
         hint: 'See what changed',
         icon: Layers3,
@@ -187,14 +260,14 @@ export const navigation: {
       },
       {
         id: 'rediscovery',
-        view: views.dashboard,
+        view: views.rediscovery,
         label: 'Rediscovery',
         hint: 'Return to old favorites',
         icon: RotateCcw,
       },
       {
         id: 'journeys',
-        view: views.dashboard,
+        view: views.journeys,
         label: 'Discovery journeys',
         hint: 'Follow an artist',
         icon: Route,

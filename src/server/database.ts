@@ -91,6 +91,7 @@ export function openDatabase(
     DROP INDEX IF EXISTS observations_match;
     CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
+    CREATE INDEX IF NOT EXISTS observations_uri ON observations(uri) WHERE uri IS NOT NULL;
     CREATE TABLE IF NOT EXISTS observation_arrivals (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)
@@ -206,6 +207,8 @@ export function openDatabase(
       attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
       lease_until INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS metadata_jobs_recent ON metadata_jobs(updated_at DESC, job_key);
+    CREATE INDEX IF NOT EXISTS metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
   `);
   return db;
 }

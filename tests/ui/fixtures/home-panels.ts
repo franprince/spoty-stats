@@ -87,7 +87,9 @@ export function homeReply(
     return response({ chapters: bodies.chapters ?? [] });
   if (url === '/api/listening-era-names')
     return response({ era_names: bodies.eraNames ?? [] });
-  // Your week on repeat (and Life chapters) read the dashboard report.
+  if (url.startsWith('/api/weekly-favorites'))
+    return response({ weekly: bodies.weekly ?? [] });
+  // Life chapters read the dashboard report.
   if (url.startsWith('/api/report'))
     return response({ ...report, weekly: bodies.weekly ?? [] });
   return response({ error: 'Not stubbed.' }, 404);

@@ -51,6 +51,7 @@ const policies = {
     catalog: true,
   },
   'home-timeline': { paths: ['/api/home-timeline'], catalog: true },
+  'weekly-favorites': { paths: ['/api/weekly-favorites'], catalog: true },
   rankings: { paths: ['/api/rankings'], catalog: true },
   'on-this-day': { paths: ['/api/on-this-day'], catalog: true, clock: 'today' },
   milestones: {

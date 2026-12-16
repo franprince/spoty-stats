@@ -3,6 +3,10 @@ import { AlertCircle } from 'lucide-react';
 import { Brand } from '../Brand';
 import { Button } from './Button';
 import { cx } from './classes';
+import {
+  LazyRetryContext,
+  type LazyRetrySignal,
+} from '../../lib/lazy-retry-signal';
 
 export type ErrorBoundaryTier = 'app' | 'section' | 'widget';
 
@@ -21,7 +25,10 @@ export interface ErrorBoundaryProps {
   description?: string;
   /** Optional helper line shown below the section recovery actions. */
   hint?: string | null;
-  /** When true in `widget` tier, failures degrade quietly to `null`. */
+  /**
+   * When true in `widget` tier, failures degrade quietly to `null`, and a lazy
+   * chunk that fails to load beneath it never reloads the page.
+   */
   silent?: boolean;
   /** Automatic reset key: changing this clears a caught error without reloading. */
   resetKey?: ResetKey;
@@ -110,6 +117,23 @@ export class ErrorBoundary extends Component<
     prevActive: this.props.active ?? true,
   };
 
+  // A new signal per attempt: lazy children that failed load again only then.
+  private signal: LazyRetrySignal | null = null;
+  private signalAttempt = -1;
+
+  private retrySignal(quiet: boolean): LazyRetrySignal {
+    const { attempt } = this.state;
+    if (
+      !this.signal ||
+      this.signalAttempt !== attempt ||
+      this.signal.quiet !== quiet
+    ) {
+      this.signal = { token: {}, quiet };
+      this.signalAttempt = attempt;
+    }
+    return this.signal;
+  }
+
   static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
     return { failed: true };
   }
@@ -170,7 +194,13 @@ export class ErrorBoundary extends Component<
     } = this.props;
 
     if (!this.state.failed) {
-      return <Fragment key={this.state.attempt}>{children}</Fragment>;
+      return (
+        <LazyRetryContext.Provider
+          value={this.retrySignal(tier === 'widget' && silent)}
+        >
+          <Fragment key={this.state.attempt}>{children}</Fragment>
+        </LazyRetryContext.Provider>
+      );
     }
 
     if (!active) return null;

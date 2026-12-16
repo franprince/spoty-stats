@@ -1,11 +1,14 @@
 import {
   createElement,
   lazy,
+  useContext,
   type ComponentProps,
   type ComponentType,
 } from 'react';
+import { LazyRetryContext, type LazyRetrySignal } from './lazy-retry-signal';
 
 const RELOAD_STORAGE_PREFIX = 'spotystats-chunk-reload:';
+const PRELOAD_KEY = 'vite-preload';
 
 const CHUNK_ERROR_PATTERNS = [
   /failed to fetch dynamically imported module/i,
@@ -75,10 +78,20 @@ export type LazyWithRetryOptions = {
   reload?: () => void;
 };
 
+// Chunks loading under a silent widget: their failures never reload the page,
+// so the Vite preload listener stands aside while any is in flight.
+let quietLoads = 0;
+
 /**
  * Wraps React.lazy so a failed dynamic import never permanently poisons the
  * component with a cached rejected promise. On stale chunk errors, attempts one
- * session-guarded reload before propagating to the nearest ErrorBoundary.
+ * session-guarded reload (never under a silent widget) before propagating to
+ * the nearest ErrorBoundary.
+ *
+ * A failed load is rendered as rejected, so the error reaches the boundary
+ * and its Try again card. Only when that boundary resets (a new retry token)
+ * does a fresh lazy call `loader()` again; React's own Suspense retries reuse
+ * the rejected one, so a chunk that keeps failing is never fetched in a loop.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyWithRetry<T extends ComponentType<any>>(
@@ -86,34 +99,56 @@ export function lazyWithRetry<T extends ComponentType<any>>(
   options?: LazyWithRetryOptions,
 ): ComponentType<ComponentProps<T>> {
   const key = options?.key ?? 'chunk';
+  let failed = false;
+  // Retry tokens of the boundaries that rendered the current lazy.
+  let seen = new WeakSet<object>();
+  let quiet = false;
   let Inner = createLazy();
 
   function createLazy() {
-    return lazy(() =>
-      loader().then(
+    failed = false;
+    seen = new WeakSet();
+    return lazy(() => {
+      const silent = quiet;
+      if (silent) quietLoads += 1;
+      const settle = () => {
+        if (silent) quietLoads -= 1;
+      };
+      return loader().then(
         (module) => {
+          settle();
           clearSessionReload(key);
           return module;
         },
         (error: unknown) => {
-          // Replace the cached React.lazy wrapper so the next render / Try again
-          // invokes `loader()` fresh instead of re-throwing the rejected promise.
-          Inner = createLazy();
+          settle();
           if (
+            !silent &&
             isChunkLoadError(error) &&
             trySessionReload(key, options?.reload)
           ) {
+            // The page is reloading; stay suspended until it does.
             return new Promise<{ default: T }>(() => {});
           }
+          failed = true;
           throw error;
         },
-      ),
-    );
+      );
+    });
+  }
+
+  // The lazy to render under a boundary's retry signal. A boundary that has
+  // not seen this failure yet has been reset (or is new): load again. The one
+  // that has keeps getting the rejected lazy, so its error card stays up.
+  function lazyFor(signal: LazyRetrySignal) {
+    quiet = signal.quiet;
+    if (failed && !seen.has(signal.token)) Inner = createLazy();
+    seen.add(signal.token);
+    return Inner;
   }
 
   function RetryableLazy(props: ComponentProps<T>) {
-    const Component = Inner;
-    return createElement(Component, props);
+    return createElement(lazyFor(useContext(LazyRetryContext)), props);
   }
 
   return RetryableLazy;
@@ -121,19 +156,31 @@ export function lazyWithRetry<T extends ComponentType<any>>(
 
 /**
  * Listens for Vite's `vite:preloadError` event and recovers stale chunk
- * preloads with at most one session-guarded reload.
+ * preloads with at most one session-guarded reload. The guard is cleared once
+ * the page has run `settleMs` without a preload error, so a later deploy can
+ * recover again; a page whose chunks fail as it opens keeps it, so a chunk
+ * that never loads cannot reload the page in a loop.
  */
 export function installChunkRecovery(
   reload: () => void = () => window.location.reload(),
+  { settleMs = 30_000 }: { settleMs?: number } = {},
 ): () => void {
   if (typeof window === 'undefined') return () => {};
+  let failedHere = false;
   const handlePreloadError = (event: Event) => {
-    if (trySessionReload('vite-preload', reload)) {
+    failedHere = true;
+    // A silent widget's chunk: let its error reach the widget, which hides.
+    if (quietLoads > 0) return;
+    if (trySessionReload(PRELOAD_KEY, reload)) {
       event.preventDefault();
     }
   };
   window.addEventListener('vite:preloadError', handlePreloadError);
+  const settled = window.setTimeout(() => {
+    if (!failedHere) clearSessionReload(PRELOAD_KEY);
+  }, settleMs);
   return () => {
+    window.clearTimeout(settled);
     window.removeEventListener('vite:preloadError', handlePreloadError);
   };
 }

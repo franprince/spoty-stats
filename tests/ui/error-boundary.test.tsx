@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
@@ -422,6 +422,139 @@ describe('lazyWithRetry and vite:preloadError chunk recovery', () => {
       await screen.findByText('Chunk recovered after retry'),
     ).toBeInTheDocument();
     expect(calls).toBeGreaterThan(callsBeforeRetry);
+  });
+
+  it('surfaces a chunk that keeps failing after a network delay instead of refetching it forever', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    // The one automatic reload this session is already spent.
+    expect(trySessionReload('slow-chunk', reload)).toBe(true);
+    let calls = 0;
+    let shouldFail = true;
+    const LazyWidget = lazyWithRetry(
+      () => {
+        calls += 1;
+        return new Promise<{ default: () => ReactElement }>((resolve, reject) =>
+          setTimeout(() => {
+            if (shouldFail) {
+              reject(
+                new TypeError(
+                  'Failed to fetch dynamically imported module: /x.js',
+                ),
+              );
+            } else {
+              resolve({ default: () => <p>Slow chunk loaded</p> });
+            }
+          }, 50),
+        );
+      },
+      { key: 'slow-chunk', reload },
+    );
+
+    render(
+      <ErrorBoundary tier="section" name="Widget">
+        <Suspense fallback={<p>Loading…</p>}>
+          <LazyWidget />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 2000 });
+    expect(alert).toHaveTextContent('Widget couldn’t load');
+    // Give a looping retry time to show itself.
+    await new Promise((done) => setTimeout(done, 300));
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    expect(calls).toBeLessThanOrEqual(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    shouldFail = false;
+    const before = calls;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Slow chunk loaded')).toBeInTheDocument();
+    expect(calls).toBe(before + 1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('never reloads the page for a chunk under a silent widget, and renders nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reload = vi.fn();
+    const uninstall = installChunkRecovery(reload);
+    let fail!: (error: unknown) => void;
+    const QuietWidget = lazyWithRetry(
+      () =>
+        new Promise<{ default: () => ReactElement }>((_, reject) => {
+          fail = reject;
+        }),
+      { key: 'quiet-chunk', reload },
+    );
+    try {
+      const { container } = render(
+        <section data-testid="host">
+          <p>Page content</p>
+          <ErrorBoundary tier="widget" silent>
+            <Suspense fallback={null}>
+              <QuietWidget />
+            </Suspense>
+          </ErrorBoundary>
+        </section>,
+      );
+      await waitFor(() => expect(fail).toBeTypeOf('function'));
+      // Vite reports the failed import while it is still in flight.
+      const preload = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(preload);
+      expect(preload.defaultPrevented).toBe(false);
+      fail(new TypeError('Failed to fetch dynamically imported module: /q.js'));
+      await waitFor(() =>
+        expect(
+          container.querySelector('[data-testid="host"]')!.children,
+        ).toHaveLength(1),
+      );
+      expect(screen.getByText('Page content')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(reload).not.toHaveBeenCalled();
+      expect(sessionStorage.length).toBe(0);
+    } finally {
+      uninstall();
+    }
+  });
+
+  it('can recover from a later stale deploy once the page has settled', () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    // This page was opened by the reload a stale chunk caused.
+    expect(trySessionReload('vite-preload', reload)).toBe(true);
+    const uninstall = installChunkRecovery(reload, { settleMs: 1000 });
+    try {
+      vi.advanceTimersByTime(1000);
+      const later = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(later);
+      expect(later.defaultPrevented).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(2);
+    } finally {
+      uninstall();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the reload guard when chunks fail before the page settles', () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    expect(trySessionReload('vite-preload', reload)).toBe(true);
+    const uninstall = installChunkRecovery(reload, { settleMs: 1000 });
+    try {
+      const early = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(early);
+      expect(early.defaultPrevented).toBe(false);
+      vi.advanceTimersByTime(5000);
+      const later = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(later);
+      expect(later.defaultPrevented).toBe(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      uninstall();
+      vi.useRealTimers();
+    }
   });
 
   it('guards vite:preloadError to a single session reload', () => {

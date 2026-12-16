@@ -450,7 +450,8 @@ function HomeView({
       )}
       {shown && wall.ready && !readOnly && (
         // Space for the card is held, so nothing below moves when it arrives.
-        <ErrorBoundary tier="widget" name="Weekly favorite" resetKey={query}>
+        // Silent: a card that cannot load is left out, never the page reloaded.
+        <ErrorBoundary tier="widget" silent resetKey={query}>
           <Suspense fallback={<div className="home-week" />}>
             <WeekFavorite
               query={query}

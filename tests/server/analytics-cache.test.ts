@@ -1298,6 +1298,16 @@ test('createAnalyticsService aligns in-flight admission cap with configured pool
   expect(responses.every((response) => response.status === 200)).toBe(true);
 });
 
+test('keeps one analytics worker unless ANALYTICS_WORKERS asks for more', () => {
+  const { path } = database(true);
+  const executor = createWorkerExecutor(path, () => {
+    throw new Error('no worker should start');
+  });
+  cleanups.push(() => executor.close());
+  expect(executor.concurrency).toBe(1);
+  expect(executor.capacity).toBe(1 + 8);
+});
+
 test('parseWorkerConcurrency validates ANALYTICS_WORKERS and compose.yaml forwards it', () => {
   expect(parseWorkerConcurrency(undefined)).toBeUndefined();
   expect(parseWorkerConcurrency('')).toBeUndefined();

@@ -1,4 +1,3 @@
-import { availableParallelism } from 'node:os';
 import type { CalculatedResult, Executor } from './calculator';
 import type { Calculation } from './request';
 
@@ -8,10 +7,9 @@ export class AnalyticsError extends Error {
 
 export const MAX_WORKER_QUEUE = 8;
 export const MAX_WORKER_CONCURRENCY = 8;
-export const DEFAULT_WORKER_CONCURRENCY = Math.min(
-  Math.max(2, Math.floor(availableParallelism() / 2)),
-  4,
-);
+// One worker unless ANALYTICS_WORKERS asks for more: each worker holds its
+// own full copy of the archive in memory, and small hosts can't afford two.
+export const DEFAULT_WORKER_CONCURRENCY = 1;
 
 export function normalizeConcurrency(value?: number): number {
   if (value === undefined || !Number.isFinite(value))

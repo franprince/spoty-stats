@@ -5,7 +5,6 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WeekFavorite } from '../../src/components/home/WeekFavorite';
 import type { WeeklyFavorite } from '../../src/shared/types';
-import { report } from './fixtures/report';
 
 afterEach(() => {
   cleanup();
@@ -40,7 +39,7 @@ function mount(weekly: WeeklyFavorite[], onOpenWeekly = vi.fn()) {
     'fetch',
     vi.fn(async (url: string) => {
       calls.push(url);
-      return new Response(JSON.stringify({ ...report, weekly }));
+      return new Response(JSON.stringify({ weekly }));
     }),
   );
   render(
@@ -58,17 +57,14 @@ function mount(weekly: WeeklyFavorite[], onOpenWeekly = vi.fn()) {
 it('shows the latest full weeks as shareable cards and links to every week', async () => {
   const user = userEvent.setup();
   const { calls, onOpenWeekly } = mount([
-    // The week in progress: two days fall after the selection ends.
-    week('2026-11-16', 'Barely started', 1, [5, 6]),
     week('2026-11-09', 'NO PLAN NOISE', 15),
     week('2026-11-02', 'Older', 9),
     week('2026-10-26', 'Oldest', 7),
-    week('2026-10-19', 'Not shown', 4),
   ]);
   const cards = await screen.findByRole('list', {
     name: 'Latest weekly favorites',
   });
-  // Three full weeks, newest first; the week in progress is left out.
+  // Three full weeks, newest first, rendered directly from /api/weekly-favorites.
   expect(
     within(cards)
       .getAllByRole('article')
@@ -83,19 +79,22 @@ it('shows the latest full weeks as shareable cards and links to every week', asy
       name: 'Save card for NO PLAN NOISE, week of 2026-11-09',
     }),
   ).toBeEnabled();
-  // The same report Favorites reads, so the two share one cached answer.
-  expect(calls).toEqual(['/api/report?range=all&timezone=UTC&insights=0']);
+  expect(calls).toEqual([
+    '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',
+  ]);
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   await user.click(screen.getByRole('button', { name: 'See every week' }));
   expect(onOpenWeekly).toHaveBeenCalledOnce();
 });
 
 it('falls back to the week in progress, and says when there is nothing to show', async () => {
-  mount([week('2026-11-16', 'Barely started', 2, [6])]);
+  const { calls } = mount([week('2026-11-16', 'Barely started', 2, [6])]);
   expect(
     await screen.findByRole('article', {
       name: 'Barely started · week of 2026-11-16',
     }),
   ).toBeInTheDocument();
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   cleanup();
   mount([]);
   expect(

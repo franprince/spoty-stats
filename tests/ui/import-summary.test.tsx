@@ -103,10 +103,7 @@ function mount(summary: StoredSummary | null = finished()) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ArchiveImportPanel
-        busy=""
-        query="timezone=UTC&content=music&range=12m"
-      />
+      <ArchiveImportPanel query="timezone=UTC&content=music&range=12m" />
     </QueryClientProvider>,
   );
 }
@@ -320,7 +317,6 @@ describe('from import to summary', () => {
     render(
       <QueryClientProvider client={client}>
         <ArchiveImportPanel
-          busy=""
           query="timezone=UTC"
           coverage={{
             first: '2017-01-01T09:00:00Z',

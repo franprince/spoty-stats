@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Archive } from '../../src/components/Archive';
+import { ArchiveCoverage } from '../../src/components/archive/ArchiveCoverage';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
@@ -294,5 +301,327 @@ describe('offline app', () => {
     expect(
       screen.getByRole('button', { name: 'Import JSON files' }),
     ).toBeEnabled();
+  });
+
+  it.each(['import', 'library', 'connections', 'access'] as const)(
+    'shows /api/archive failure with Try again on the %s tab',
+    async (section) => {
+      const user = userEvent.setup();
+      let failArchive = true;
+      const fetcher = vi.fn(async (input: string) => {
+        if (input === '/api/archive' && failArchive) {
+          return new Response(
+            JSON.stringify({ error: 'Archive database unavailable.' }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        const value =
+          input === '/api/import-jobs'
+            ? { jobs: [] }
+            : input.startsWith('/api/imports')
+              ? { total: 0, imports: [] }
+              : input === '/api/metadata'
+                ? {
+                    enabled: false,
+                    connected: false,
+                    running: false,
+                    pause_reason: null,
+                    cooldown_until: 0,
+                    budget: { used: 0, limit: 50 },
+                    jobs: [],
+                    recent: [],
+                    coverage: {
+                      tracks: 0,
+                      events: 0,
+                      tracks_with_artwork: 0,
+                      events_with_artwork: 0,
+                    },
+                  }
+                : input === '/api/passkeys'
+                  ? { passkeys: [], status: { enabled: false } }
+                  : input.startsWith('/api/backups') ||
+                      input.startsWith('/api/public-page') ||
+                      input.startsWith('/api/exclusions') ||
+                      input.startsWith('/api/groups')
+                    ? {}
+                    : archive;
+        return new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      vi.stubGlobal('fetch', fetcher);
+      mount(<Archive section={section} />);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Archive database unavailable.');
+      failArchive = false;
+      await user.click(
+        within(alert).getByRole('button', { name: 'Try again' }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByText('Archive database unavailable.'),
+        ).not.toBeInTheDocument(),
+      );
+    },
+  );
+
+  it('keeps archive details on screen without a banner when a background refetch fails', async () => {
+    let failArchive = false;
+    const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/archive' && failArchive) {
+        return new Response(
+          JSON.stringify({ error: 'Archive database unavailable.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const value = input.startsWith('/api/exclusions')
+        ? { exclusions: [] }
+        : input.startsWith('/api/groups')
+          ? { groups: [] }
+          : archive;
+      return new Response(JSON.stringify(value), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = mount(<Archive section="connections" />);
+    expect(
+      await screen.findByRole('button', { name: 'Connect Spotify' }),
+    ).toBeInTheDocument();
+    failArchive = true;
+    await client.refetchQueries({ queryKey: ['archive'], exact: true });
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.status).toBe('error'),
+    );
+    expect(
+      screen.queryByText('Archive database unavailable.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Couldn't load archive details."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Connect Spotify' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps Spotify buttons as they were while pending and shows failures with Try again on Connections', async () => {
+    const user = userEvent.setup();
+    let failSync = true;
+    let resolveSync: (() => void) | null = null;
+    const connectedArchive = {
+      ...archive,
+      spotify: {
+        configured: true,
+        connected: true,
+        enabled: true,
+        interval_minutes: 15,
+        cooldown_until: 0,
+      },
+    };
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === '/api/spotify/sync' && init?.method === 'POST') {
+        if (failSync) {
+          await new Promise<void>((resolve) => {
+            resolveSync = resolve;
+          });
+          return new Response(
+            JSON.stringify({ error: 'Spotify sync timed out.' }),
+            { status: 502, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input === '/api/spotify/polling' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ error: 'Could not update polling.' }),
+          { status: 500, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/metadata') {
+        return new Response(
+          JSON.stringify({
+            enabled: false,
+            connected: true,
+            running: false,
+            pause_reason: null,
+            cooldown_until: 0,
+            budget: { used: 0, limit: 50 },
+            jobs: [],
+            recent: [],
+            coverage: {
+              tracks: 0,
+              events: 0,
+              tracks_with_artwork: 0,
+              events_with_artwork: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(connectedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<Archive section="connections" />);
+    const syncBtn = await screen.findByRole('button', {
+      name: 'Sync recent activity',
+    });
+    const clickPromise = user.click(syncBtn);
+    // While pending, the buttons keep their labels and no status line appears.
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Sync recent activity' }),
+      ).toBeDisabled(),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Pause history polling' }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByText(
+        /Updating Spotify connection|Syncing recent activity…/,
+      ),
+    ).not.toBeInTheDocument();
+    resolveSync!();
+    await clickPromise;
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Spotify sync timed out.');
+    expect(alert.closest('#archive-connections')).toBeInTheDocument();
+    failSync = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Spotify sync timed out.'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/spotify/sync').length,
+    ).toBe(2);
+
+    // Polling failure clears prior errors and supports Try again.
+    await user.click(
+      screen.getByRole('button', { name: 'Pause history polling' }),
+    );
+    const pollingAlert = await screen.findByRole('alert');
+    expect(pollingAlert).toHaveTextContent('Could not update polling.');
+    await user.click(
+      within(pollingAlert).getByRole('button', { name: 'Try again' }),
+    );
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/spotify/polling')
+          .length,
+      ).toBe(2),
+    );
+  });
+
+  it('keeps the import history table while loading and empty, and retries a failed load', async () => {
+    const user = userEvent.setup();
+    let failImports = true;
+    let resolveImports: (() => void) | null = null;
+    const fetcher = vi.fn(async (input: string) => {
+      if (input.startsWith('/api/imports')) {
+        if (resolveImports === null && failImports) {
+          await new Promise<void>((resolve) => {
+            resolveImports = resolve;
+          });
+        }
+        if (failImports) {
+          return new Response(
+            JSON.stringify({ error: 'Failed to load imports.' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ total: 0, imports: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const value =
+        input === '/api/import-jobs'
+          ? { jobs: [] }
+          : input.startsWith('/api/backups') ||
+              input.startsWith('/api/public-page')
+            ? {}
+            : archive;
+      return new Response(JSON.stringify(value), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<Archive section="import" />);
+    const history = (
+      await screen.findByRole('heading', { name: 'Import history' })
+    ).closest('section')!;
+    // Loading: the empty table with its header row, as before.
+    await waitFor(() => expect(resolveImports).not.toBeNull());
+    for (const name of ['File', 'Source', 'Records', 'Imported'])
+      expect(
+        within(history).getByRole('columnheader', { name }),
+      ).toBeInTheDocument();
+    expect(within(history).queryByRole('status')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Loading import history/),
+    ).not.toBeInTheDocument();
+    resolveImports!();
+    const importAlert = await within(history).findByRole('alert');
+    expect(importAlert).toHaveTextContent('Failed to load imports.');
+    failImports = false;
+    await user.click(
+      within(importAlert).getByRole('button', { name: 'Try again' }),
+    );
+    await waitFor(() =>
+      expect(within(history).queryByRole('alert')).not.toBeInTheDocument(),
+    );
+    // Empty: still just the table with its header row.
+    expect(
+      within(history).getByRole('columnheader', { name: 'File' }),
+    ).toBeInTheDocument();
+    expect(within(history).getAllByRole('row')).toHaveLength(1);
+    expect(
+      screen.queryByText('No imports recorded yet.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('retries a failed review load in ArchiveCoverage', async () => {
+    const user = userEvent.setup();
+    let failReview = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        failReview
+          ? new Response(
+              JSON.stringify({ error: 'Review endpoint unavailable.' }),
+              { status: 500, headers: { 'Content-Type': 'application/json' } },
+            )
+          : new Response(JSON.stringify({ ambiguous: [], rejected: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+      ),
+    );
+    mount(<ArchiveCoverage coverage={coverage} />);
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect review records' }),
+    );
+    const reviewAlert = await screen.findByRole('alert');
+    expect(reviewAlert).toHaveTextContent('Review endpoint unavailable.');
+    failReview = false;
+    await user.click(
+      within(reviewAlert).getByRole('button', { name: 'Try again' }),
+    );
+    expect(
+      await screen.findByText('No records require review.'),
+    ).toBeInTheDocument();
   });
 });

@@ -32,6 +32,9 @@
     gap: var(--space-12);
     min-width: 0;
   }
+  .otd-tower-col {
+    container: otd-tower / inline-size;
+  }
 
   /* The deck: the kit's cassette deck with the page's plate in its header and
    the transport (the meter's reading, the keys, the scrub) in its controls
@@ -305,6 +308,7 @@
     background: none;
     color: inherit;
     font: inherit;
+    overflow-wrap: break-word;
     text-decoration: underline 1.5px transparent;
     text-underline-offset: 3px;
   }
@@ -360,6 +364,16 @@
   .otd-tower-foot strong {
     color: var(--text);
     font-weight: 600;
+  }
+  @container otd-tower (max-width: 480px) {
+    .otd-tower .kit-spine[data-size='large'] .kit-spine-label {
+      flex: 1 1 auto;
+    }
+    .otd-tower .kit-spine[data-size='large'] .kit-spine-body {
+      order: 1;
+      flex: 1 0 100%;
+      min-width: 100%;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .otd-key {

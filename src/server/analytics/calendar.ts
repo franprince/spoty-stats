@@ -7,22 +7,34 @@ export function calendar(timezone: string, maxEntries = 32000) {
     hour: '2-digit',
     hourCycle: 'h23',
   });
-  const cache = new Map<number, { day: string; hour: number }>();
+  const generationLimit = Math.max(1, Math.floor(maxEntries / 2));
+  let current = new Map<number, { day: string; hour: number }>();
+  let previous = new Map<number, { day: string; hour: number }>();
+  const set = (bucket: number, value: { day: string; hour: number }) => {
+    if (current.size >= generationLimit) {
+      previous = current;
+      current = new Map();
+    }
+    current.set(bucket, value);
+  };
   return (timestamp: number) => {
     // 15-minute buckets also handle half/quarter-hour timezone offsets and DST transitions.
     const bucket = Math.floor(timestamp / 900000);
-    let result = cache.get(bucket);
-    if (!result) {
-      const parts = Object.fromEntries(
-        format.formatToParts(timestamp).map((p) => [p.type, p.value]),
-      );
-      result = {
-        day: `${parts.year}-${parts.month}-${parts.day}`,
-        hour: Number(parts.hour),
-      };
-      if (cache.size >= maxEntries) cache.delete(cache.keys().next().value!);
-      cache.set(bucket, result);
+    let result = current.get(bucket);
+    if (result) return result;
+    result = previous.get(bucket);
+    if (result) {
+      set(bucket, result);
+      return result;
     }
+    const parts = Object.fromEntries(
+      format.formatToParts(timestamp).map((p) => [p.type, p.value]),
+    );
+    result = {
+      day: `${parts.year}-${parts.month}-${parts.day}`,
+      hour: Number(parts.hour),
+    };
+    set(bucket, result);
     return result;
   };
 }

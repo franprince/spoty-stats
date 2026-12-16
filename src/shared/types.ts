@@ -44,6 +44,14 @@ export interface AlbumArtwork {
   image: string;
   source_track_id: string;
 }
+export interface EntityDetailItem {
+  key: string;
+  name: string;
+  artist?: string;
+  uri?: string | null;
+  catalog?: CatalogItem | null;
+  album_artwork?: AlbumArtwork | null;
+}
 export interface Ranking {
   album_artwork?: AlbumArtwork | null;
   artist_names?: string[];
@@ -174,6 +182,9 @@ export interface WeeklyFavorite {
   image?: string | null;
   image_kind?: 'album' | 'artist' | null;
   spotify_url?: string | null;
+}
+export interface WeeklyFavoritesResponse {
+  weekly: WeeklyFavorite[];
 }
 export interface Report extends DashboardReport {
   insights: import('./insights').ListeningInsights;

@@ -51,6 +51,7 @@ const policies = {
     catalog: true,
   },
   'home-timeline': { paths: ['/api/home-timeline'], catalog: true },
+  'weekly-favorites': { paths: ['/api/weekly-favorites'], catalog: true },
   rankings: { paths: ['/api/rankings'], catalog: true },
   'on-this-day': { paths: ['/api/on-this-day'], catalog: true, clock: 'today' },
   milestones: {
@@ -60,6 +61,11 @@ const policies = {
   },
   spoken: { paths: ['/api/spoken'], catalog: false },
   'spoken-episodes': { paths: ['/api/spoken/episodes'], catalog: false },
+  soundtrack: {
+    paths: ['/api/soundtrack'],
+    catalog: true,
+    clock: 'ignore-period',
+  },
 } as const satisfies Record<string, Policy>;
 type Name = keyof typeof policies;
 export type CalculationKind = (typeof policies)[Name]['paths'][number];

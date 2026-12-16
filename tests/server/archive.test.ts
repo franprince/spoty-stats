@@ -423,6 +423,76 @@ describe('statistics semantics', () => {
       calendar('Asia/Kathmandu')(Date.parse('2026-03-08T18:20:00Z')).day,
     ).toBe('2026-03-09');
   });
+  test('calendar cache promotes hits across generations and preserves DST, half-hour, and quarter-hour offsets', () => {
+    const formatSpy = spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    try {
+      const ny = calendar('America/New_York', 4);
+      const beforeDst = Date.parse('2026-03-08T06:55:00Z');
+      const afterDst = Date.parse('2026-03-08T07:05:00Z');
+      const fallBack1 = Date.parse('2026-11-01T05:30:00Z');
+      const fallBack2 = Date.parse('2026-11-01T06:30:00Z');
+      // Insert 3 distinct buckets to trigger rotation (generationLimit = 2):
+      // beforeDst and afterDst move to previous; fallBack1 is in current.
+      expect(ny(beforeDst)).toEqual({ day: '2026-03-08', hour: 1 });
+      expect(ny(afterDst)).toEqual({ day: '2026-03-08', hour: 3 });
+      expect(ny(fallBack1)).toEqual({ day: '2026-11-01', hour: 1 });
+      expect(formatSpy).toHaveBeenCalledTimes(3);
+      // Reading beforeDst promotes it from previous into current without re-formatting.
+      expect(ny(beforeDst)).toEqual({ day: '2026-03-08', hour: 1 });
+      expect(formatSpy).toHaveBeenCalledTimes(3);
+      // Trigger another rotation with fallBack2; beforeDst stays warm in previous.
+      expect(ny(fallBack2)).toEqual({ day: '2026-11-01', hour: 1 });
+      expect(formatSpy).toHaveBeenCalledTimes(4);
+      expect(ny(beforeDst)).toEqual({ day: '2026-03-08', hour: 1 });
+      expect(formatSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      formatSpy.mockRestore();
+    }
+
+    // Half-hour (Asia/Kolkata, UTC+5:30) and quarter-hour (Asia/Kathmandu, UTC+5:45) offsets.
+    const kolkata = calendar('Asia/Kolkata', 4);
+    expect(kolkata(Date.parse('2026-03-08T18:25:00Z'))).toEqual({
+      day: '2026-03-08',
+      hour: 23,
+    });
+    expect(kolkata(Date.parse('2026-03-08T18:35:00Z'))).toEqual({
+      day: '2026-03-09',
+      hour: 0,
+    });
+    const kathmandu = calendar('Asia/Kathmandu', 4);
+    expect(kathmandu(Date.parse('2026-03-08T18:10:00Z'))).toEqual({
+      day: '2026-03-08',
+      hour: 23,
+    });
+    expect(kathmandu(Date.parse('2026-03-08T18:20:00Z'))).toEqual({
+      day: '2026-03-09',
+      hour: 0,
+    });
+  });
+  test('calendar sequential scans exceeding maxEntries do not trigger quadratic eviction', () => {
+    const deleteSpy = spyOn(Map.prototype, 'delete');
+    try {
+      const startMs = Date.UTC(2024, 0, 1);
+      const maxEntries = 2000;
+      for (const extra of [1, 1000]) {
+        const total = maxEntries + extra;
+        const local = calendar('America/New_York', maxEntries);
+        const t0 = performance.now();
+        for (let pass = 0; pass < 3; pass++) {
+          for (let i = 0; i < total; i++) {
+            const ts = startMs + i * 900000;
+            const res = local(ts);
+            if (i === 0) expect(res).toEqual({ day: '2023-12-31', hour: 19 });
+          }
+        }
+        const elapsedMs = performance.now() - t0;
+        expect(elapsedMs).toBeLessThan(5000);
+      }
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      deleteSpy.mockRestore();
+    }
+  });
   test('latest recorded windows remain useful for an outdated export; today stays empty', () => {
     const db = database();
     importHistory(db, 'a', [ext()]);

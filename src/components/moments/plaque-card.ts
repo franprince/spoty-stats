@@ -1,6 +1,7 @@
 import type { Milestone } from '../../shared/milestones';
 import { tierOf, type Tier } from '../motion/certification';
-import { favoritePng, posterLines } from '../weekly-favorites';
+import { downloadBlob, exportSvgWithFallback } from '../card-export';
+import { posterLines } from '../weekly-favorites';
 import { dayName } from './panel-query';
 import type { Story } from './unlock-story';
 
@@ -273,22 +274,14 @@ export async function savePlaque(card: {
   firstDay: string | null;
 }): Promise<boolean> {
   const size = { width: 1080, height: 1350 };
-  let blob: Blob;
-  let sleeve = false;
-  try {
-    blob = await favoritePng(plaqueSvg(card), size);
-  } catch (first) {
-    if (!card.image) throw first;
-    blob = await favoritePng(plaqueSvg({ ...card, image: null }), size);
-    sleeve = true;
-  }
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `music-stats-${card.item.id.replace(/[^\p{L}\p{N}]+/gu, '-')}.png`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return sleeve;
+  const { blob, usedFallback } = await exportSvgWithFallback(
+    plaqueSvg(card),
+    size,
+    card.image ? () => plaqueSvg({ ...card, image: null }) : undefined,
+  );
+  downloadBlob(
+    blob,
+    `music-stats-${card.item.id.replace(/[^\p{L}\p{N}]+/gu, '-')}.png`,
+  );
+  return usedFallback;
 }

@@ -1,24 +1,18 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
-import { favoritePng, posterLines } from '../weekly-favorites';
+import { CARD_PALETTES, type CardPalette } from '../card-export';
+import { useCardDownload } from '../useCardDownload';
+import { posterLines } from '../weekly-favorites';
 import { monthName } from './format';
 import { cardEvidence, cardMeasured } from './month-card';
 import '../on-repeat.css';
 import '../weekly-favorites.css';
 import './month-card.css';
 
-// The four On repeat palettes.
-const palettes = {
-  Lavender: '#d4bdff',
-  Lime: '#d8f577',
-  Peach: '#ffbd97',
-  'Sky blue': '#a9dce9',
-};
-type Palette = keyof typeof palettes;
-const names = Object.keys(palettes) as Palette[];
+const names = Object.keys(CARD_PALETTES) as CardPalette[];
 const ink = '#201d2b';
 const soft = '#393242';
 const pale = '#f7f4fc';
@@ -45,15 +39,22 @@ export function MonthCard({
   timezone: string;
 }) {
   const id = useId();
-  const svg = useRef<SVGSVGElement>(null);
-  const [color, setColor] = useState<Palette>(
+  const [color, setColor] = useState<CardPalette>(
     names[(Number(month.month.slice(5)) - 1) % names.length],
   );
   const [failedImage, setFailedImage] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState('');
-  const [error, setError] = useState('');
-  const accent = palettes[color];
+  const { svg, saving, message, error, save } = useCardDownload(
+    `music-stats-month-${month.month}.png`,
+    'Card saved. Ready to share.',
+    { width: 1080, height: 1350 },
+    {
+      fallbackOnImageError: true,
+      fallbackMessage:
+        'Card saved with the record sleeve: the artwork could not be downloaded.',
+      formatError: failure,
+    },
+  );
+  const accent = CARD_PALETTES[color];
   const name = monthName(month.month);
   const lead = month.leaders[0];
   const tied = !!lead && month.leaders[1]?.events === lead.events;
@@ -92,48 +93,6 @@ export function MonthCard({
   ]
     .filter(Boolean)
     .join(' ');
-
-  function download(blob: Blob) {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `music-stats-month-${month.month}.png`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  async function save() {
-    if (!svg.current || saving) return;
-    setSaving(true);
-    setSaved('');
-    setError('');
-    const size = { width: 1080, height: 1350 };
-    try {
-      let blob: Blob;
-      let sleeve = false;
-      try {
-        blob = await favoritePng(svg.current, size);
-      } catch (first) {
-        // The image host can refuse the download: keep the record sleeve instead.
-        if (!svg.current.querySelector('image')) throw first;
-        const bare = svg.current.cloneNode(true) as SVGSVGElement;
-        for (const node of bare.querySelectorAll('image')) node.remove();
-        blob = await favoritePng(bare, size);
-        sleeve = true;
-      }
-      download(blob);
-      setSaved(
-        sleeve
-          ? 'Card saved with the record sleeve: the artwork could not be downloaded.'
-          : 'Card saved. Ready to share.',
-      );
-    } catch (reason) {
-      setError(failure(reason));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <section className="month-card" aria-label={`Share card for ${name}`}>
@@ -449,7 +408,7 @@ export function MonthCard({
           <select
             aria-label={`${name} card palette`}
             value={color}
-            onChange={(event) => setColor(event.target.value as Palette)}
+            onChange={(event) => setColor(event.target.value as CardPalette)}
           >
             {names.map((option) => (
               <option key={option}>{option}</option>
@@ -472,7 +431,7 @@ export function MonthCard({
         </button>
       </div>
       <p className="weekly-export-status" role="status">
-        {saved}
+        {message}
       </p>
       {error && (
         <p className="month-card-error error" role="alert">

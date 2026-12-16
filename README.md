@@ -337,6 +337,8 @@ DB_PATH=/persistent/spotystats/listening.db
 
 Place the server behind HTTPS and mount its data directory on persistent storage. `PUBLIC_URL` must match the browser origin. Sessions use HttpOnly, SameSite cookies and Secure cookies for HTTPS. No CORS wildcard or Spotify-token authentication fallback exists. All archive API routes require the local session when a password is configured. Sessions expire after seven days and are cleared by a server restart. There is no destructive reset endpoint.
 
+When running behind a reverse proxy (such as Dokploy's Traefik, Nginx, or Caddy), set `TRUSTED_PROXIES` to a comma-separated list of your proxy's IP addresses, CIDRs, or `loopback` (for example `TRUSTED_PROXIES=172.16.0.0/12` in Docker/Dokploy). The server then reads the right-most untrusted hop from `X-Forwarded-For` so per-client login rate limits isolate individual visitors instead of treating the reverse proxy as one client. Leave `TRUSTED_PROXIES` unset when the server is reached directly so clients cannot spoof `X-Forwarded-For`.
+
 ## Sign in with a passkey
 
 1. Sign in with your archive password, then open **Your data → Passkeys**.
@@ -441,7 +443,7 @@ Open **Joined groups** to undo a group or separate a member of a larger group. A
 
 The JSON request limit is 512 MiB. For larger backups, use the local CLI. For filesystem backups of a running SQLite database, use SQLite's backup operation rather than copying only the `.db` file while WAL writes are active.
 
-The September 2026 refactor retains the original implementation under `legacy/`. Those scripts and tests are obsolete and some are destructive. Do not run them. A preserved history backup is at `data/backups/2026-09-08-legacy-history.db`; the original databases and exports remain untouched. The new archive was populated from the available raw exports, not from the old filtered database.
+The original pre-refactor implementation from before the September 2026 refactor is preserved in git history and is no longer present in the working tree. Those retired scripts and tests are obsolete and some are destructive—do not run them. A preserved history backup is at `data/backups/2026-09-08-legacy-history.db`; the original databases and exports remain untouched. The new archive was populated from the available raw exports, not from the old filtered database.
 
 ## Verification
 
@@ -453,7 +455,7 @@ bun run lint
 bun run build
 ```
 
-Server tests use in-memory databases or unique temporary directories and mock Spotify requests. `bunfig.toml` keeps default Bun test discovery inside the active server tests. Vitest discovers only the active UI tests. Persistent databases under the repository are rejected in test mode. The legacy source and tests are excluded from the active build and lint.
+Server tests use in-memory databases or unique temporary directories and mock Spotify requests. `bunfig.toml` keeps default Bun test discovery inside the active server tests. Vitest discovers only the active UI tests. Persistent databases under the repository are rejected in test mode.
 
 The full test command also requires Python 3 and runs the updater's temporary-archive and watch-loop checks. Run those separately with `bun run test:scripts`.
 

@@ -4,19 +4,19 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
+import { EmptyArchiveState } from '../ui';
 import { useMoment } from '../motion/useMoment';
 import {
   isAllHistory,
   selectionLabel,
   selectionPhrase,
 } from '../filters/selection-label';
-import { PanelDetails } from './PanelDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import {
   contentLabel,
   dayIn,
   historyQuery,
   monthDayName,
-  ranking,
   shiftMonthDay,
   type PanelDetail,
   type PanelProps,
@@ -31,7 +31,12 @@ const load = (params: string) => async () => {
   return body;
 };
 
-export function OnThisDay({ query, timezone }: PanelProps) {
+export function OnThisDay({
+  query,
+  timezone,
+  archiveEmpty,
+  onOpenImport,
+}: PanelProps) {
   const headingId = useId();
   const label = selectionLabel(query);
   const period = selectionPhrase(query);
@@ -63,7 +68,11 @@ export function OnThisDay({ query, timezone }: PanelProps) {
     setPicked(shiftMonthDay(current, amount));
   };
   const open: OpenEntry = (kind, item, day) =>
-    setDetail({ kind, item: ranking(item), query: historyQuery(query, day) });
+    setDetail({
+      kind,
+      item: { key: item.key, name: item.name, artist: item.artist },
+      query: historyQuery(query, day),
+    });
   const tapes = data ? tapeYears(data, wholeHistory) : [];
   // The page's moment: the deck rewinds from today, and the tapes slide in.
   const root = useRef<HTMLElement>(null);
@@ -121,9 +130,20 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           </button>
         </div>
       </header>
-      <QueryFeedback query={shown} label="Looking up this date…" />
-      {data && !tapes.length && (
-        <Empty data={data} period={wholeHistory ? null : period} />
+      {archiveEmpty && !tapes.length ? (
+        <EmptyArchiveState
+          variant="compact"
+          title="Your archive is empty"
+          description="Import your Spotify listening history to revisit what you played on this date in earlier years."
+          onImport={onOpenImport}
+        />
+      ) : (
+        <>
+          <QueryFeedback query={shown} label="Looking up this date…" />
+          {data && !tapes.length && (
+            <Empty data={data} period={wholeHistory ? null : period} />
+          )}
+        </>
       )}
       {data && tapes.length > 0 && (
         <TimeMachine
@@ -138,10 +158,11 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           open={open}
         />
       )}
-      <PanelDetails
+      <EntityDetailsDialog
         detail={detail}
+        query={detail?.query ?? query}
         timezone={timezone}
-        close={() => setDetail(null)}
+        onClose={() => setDetail(null)}
       />
     </section>
   );

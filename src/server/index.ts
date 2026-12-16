@@ -20,6 +20,7 @@ import { createImportJobs } from './import-jobs';
 import { createExports } from './exporter';
 import { createVideos } from './videos';
 import { backupConfig, createBackups } from './backups';
+import { parseTrustedProxies } from './auth/client';
 
 const db = openDatabase();
 if (process.env.DB_PATH !== ':memory:')
@@ -121,11 +122,13 @@ if (args[0] === '--import-catalog') {
           hosts: (url) => app.acceptsHost(url),
           busy,
         });
+  const trustedProxies = parseTrustedProxies(process.env.TRUSTED_PROXIES);
   const app: ReturnType<typeof createApp> = createApp(db, {
     analyticsService,
     publicPage,
     password,
     publicUrl,
+    trustedProxies,
     clientId:
       process.env.SPOTIFY_CLIENT_ID || process.env.VITE_SPOTIFY_CLIENT_ID,
     intervalMs: Number(process.env.SPOTIFY_POLL_MINUTES || 15) * 60000,
@@ -143,7 +146,13 @@ if (args[0] === '--import-catalog') {
     port,
     hostname,
     maxRequestBodySize: 512 * 1024 * 1024,
-    fetch: createFetch({ publicPage, app, homePage, staticFiles }),
+    fetch: createFetch({
+      publicPage,
+      app,
+      homePage,
+      staticFiles,
+      clientKey: (req, currentServer) => currentServer?.requestIP(req)?.address,
+    }),
   });
   const stop = app.spotify.start();
   const stopPublicPage = publicPage?.start();

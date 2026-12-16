@@ -1,8 +1,17 @@
-import type { CatalogKind, Ranking } from '../../shared/types';
+import type { CatalogKind, EntityDetailItem } from '../../shared/types';
 import { hours, number } from '../../api';
 
-export type PanelProps = { query: string; timezone: string };
-export type PanelDetail = { kind: CatalogKind; item: Ranking; query: string };
+export type PanelProps = {
+  query: string;
+  timezone: string;
+  archiveEmpty?: boolean;
+  onOpenImport?: () => void;
+};
+export type PanelDetail = {
+  kind: CatalogKind;
+  item: EntityDetailItem;
+  query: string;
+};
 
 /**
  * Scope entity details to the selection as it is, or to one local day of it:
@@ -34,23 +43,6 @@ export const measuredTime = (ms: number, measuredEvents: number) =>
     : ms < 3600000
       ? `${number(Math.round(ms / 60000))} measured min`
       : `${hours(ms)} measured hours`;
-export const ranking = (row: {
-  key: string;
-  name: string;
-  artist?: string;
-  events?: number;
-  measured_ms?: number;
-  measured_events?: number;
-}): Ranking => ({
-  key: row.key,
-  name: row.name,
-  artist: row.artist ?? '',
-  uri: null,
-  count: row.events ?? 0,
-  measured_ms: row.measured_ms ?? 0,
-  measured_events: row.measured_events ?? 0,
-  first_observed: '',
-});
 
 const leap = (year: number) =>
   (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;

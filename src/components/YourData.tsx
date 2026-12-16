@@ -15,6 +15,11 @@ const CoverageCalendar = lazy(() =>
     default: m.CoverageCalendar,
   })),
 );
+const ArchiveCoverage = lazy(() =>
+  import('./archive/ArchiveCoverage').then((m) => ({
+    default: m.ArchiveCoverage,
+  })),
+);
 const sections = navigation.find((n) => n.id === 'data')!.sections;
 
 export function YourData({
@@ -22,12 +27,16 @@ export function YourData({
   query,
   timezone,
   report,
+  archiveEmpty,
+  onOpenImport,
   onSection,
 }: {
   section: string;
   query: string;
   timezone: string;
   report?: DashboardReport;
+  archiveEmpty?: boolean;
+  onOpenImport?: () => void;
   onSection: (id: string) => void;
 }) {
   return (
@@ -41,11 +50,20 @@ export function YourData({
       />
       <Suspense fallback={<AnalyticsSkeleton label="Loading your data…" />}>
         {section === 'activity' && (
-          <Activity key={query} query={query} timezone={timezone} />
+          <Activity
+            key={query}
+            query={query}
+            timezone={timezone}
+            archiveEmpty={archiveEmpty}
+            onOpenImport={onOpenImport}
+          />
         )}
         {section === 'coverage' &&
           (report ? (
-            <CoverageCalendar active report={report} />
+            <div className="archive-group">
+              <CoverageCalendar active report={report} />
+              <ArchiveCoverage coverage={report.coverage} />
+            </div>
           ) : (
             <AnalyticsSkeleton label="Loading coverage…" />
           ))}

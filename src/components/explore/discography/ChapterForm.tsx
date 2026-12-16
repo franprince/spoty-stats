@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import type { ChapterDraft } from './draft';
 
 /**
@@ -24,7 +24,7 @@ export function ChapterForm({
   const [problem, setProblem] = useState('');
   const set = (field: keyof ChapterDraft) => (value: string) =>
     onChange({ ...draft, [field]: value });
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (draft.from_day > draft.to_day) {
       setProblem('Choose a start date on or before the end date.');

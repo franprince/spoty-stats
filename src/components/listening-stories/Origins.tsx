@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import type {
   ArtistOrigin,
   ListeningStories,
   StoryMonth,
+  StoryValue,
 } from '../../shared/listening-stories';
 import { useMotionPreference } from '../motion/motion-preference';
 import { EntityDetails } from '../EntityDetails';
@@ -18,6 +19,7 @@ interface Candidate {
   source_url: string;
   description: string;
 }
+const EMPTY_COUNTRIES: StoryValue[] = [];
 const countryName = (code: string) =>
   code === 'unknown' ? 'Unknown' : COUNTRY_POINTS[code]?.name || code;
 
@@ -37,22 +39,51 @@ export function Origins({
     ListeningStories['origins']['artists'][number] | null
   >(null);
   const selected =
-    metric === 'share' ? month?.countries || [] : data.origins.countries;
-  const values = selected.map((item) => ({
-    ...item,
-    value:
+    metric === 'share'
+      ? month?.countries || EMPTY_COUNTRIES
+      : data.origins.countries;
+  const values = useMemo(
+    () =>
+      selected.map((item) => ({
+        ...item,
+        value:
+          metric === 'share'
+            ? item.share * 100
+            : 'artist_count' in item
+              ? (item.artist_count as number)
+              : 0,
+      })),
+    [selected, metric],
+  );
+  const maximum = useMemo(
+    () =>
       metric === 'share'
-        ? item.share * 100
-        : 'artist_count' in item
-          ? (item.artist_count as number)
-          : 0,
-  }));
-  const maximum =
-    metric === 'share' ? 100 : Math.max(1, ...values.map((item) => item.value));
-  const contributors = data.origins.artists.filter((item) =>
-    country === 'unknown'
-      ? !item.countries.length
-      : item.countries.includes(country),
+        ? 100
+        : Math.max(1, ...values.map((item) => item.value)),
+    [metric, values],
+  );
+  const mapValues = useMemo(
+    () => values.filter((item) => COUNTRY_POINTS[item.key] && item.value > 0),
+    [values],
+  );
+  const sortedValues = useMemo(
+    () => [...values].sort((a, b) => b.value - a.value),
+    [values],
+  );
+  const contributors = useMemo(
+    () =>
+      country
+        ? data.origins.artists.filter((item) =>
+            country === 'unknown'
+              ? !item.countries.length
+              : item.countries.includes(country),
+          )
+        : [],
+    [data.origins.artists, country],
+  );
+  const originByArtist = useMemo(
+    () => new Map(data.origins.entries.map((item) => [item.artist_key, item])),
+    [data.origins.entries],
   );
   return (
     <section className="panel story-panel">
@@ -84,50 +115,46 @@ export function Origins({
           aria-label="World map with country marks proportional to selected values. Use country buttons below for details."
         >
           <path d={WORLD_LAND_PATH} className="story-land" />
-          {values
-            .filter((item) => COUNTRY_POINTS[item.key] && item.value > 0)
-            .map((item) => {
-              const point = COUNTRY_POINTS[item.key];
-              return (
-                <circle
-                  key={item.key}
-                  cx={point.x}
-                  cy={point.y}
-                  r={Math.sqrt(item.value / maximum) * 35}
-                  style={reducedMotion ? { transition: 'none' } : undefined}
-                  className={
-                    country === item.key
-                      ? 'story-country selected'
-                      : 'story-country'
-                  }
-                >
-                  <title>
-                    {point.name}: {item.value.toFixed(1)}
-                    {metric === 'share' ? '%' : ' artists'}
-                  </title>
-                </circle>
-              );
-            })}
+          {mapValues.map((item) => {
+            const point = COUNTRY_POINTS[item.key];
+            return (
+              <circle
+                key={item.key}
+                cx={point.x}
+                cy={point.y}
+                r={Math.sqrt(item.value / maximum) * 35}
+                style={reducedMotion ? { transition: 'none' } : undefined}
+                className={
+                  country === item.key
+                    ? 'story-country selected'
+                    : 'story-country'
+                }
+              >
+                <title>
+                  {point.name}: {item.value.toFixed(1)}
+                  {metric === 'share' ? '%' : ' artists'}
+                </title>
+              </circle>
+            );
+          })}
         </svg>
       </div>
       <div className="story-country-list">
-        {[...values]
-          .sort((a, b) => b.value - a.value)
-          .map((item) => (
-            <button
-              key={item.key}
-              aria-pressed={country === item.key}
-              onClick={() => setCountry(item.key)}
-            >
-              <span>{countryName(item.key)}</span>
-              <strong>
-                {item.value.toLocaleString(undefined, {
-                  maximumFractionDigits: 1,
-                })}
-                {metric === 'share' ? '%' : ' artists'}
-              </strong>
-            </button>
-          ))}
+        {sortedValues.map((item) => (
+          <button
+            key={item.key}
+            aria-pressed={country === item.key}
+            onClick={() => setCountry(item.key)}
+          >
+            <span>{countryName(item.key)}</span>
+            <strong>
+              {item.value.toLocaleString(undefined, {
+                maximumFractionDigits: 1,
+              })}
+              {metric === 'share' ? '%' : ' artists'}
+            </strong>
+          </button>
+        ))}
       </div>
       {country && (
         <div className="story-callout">
@@ -138,9 +165,7 @@ export function Origins({
           </p>
           <ul>
             {contributors.slice(0, 40).map((artist) => {
-              const origin = data.origins.entries.find(
-                (item) => item.artist_key === artist.key,
-              );
+              const origin = originByArtist.get(artist.key);
               return (
                 <li key={artist.key}>
                   <button onClick={() => setArtistDetail(artist)}>
@@ -177,11 +202,6 @@ export function Origins({
             key: artistDetail.key,
             name: artistDetail.name,
             artist: artistDetail.name,
-            uri: null,
-            count: artistDetail.events,
-            measured_ms: 0,
-            measured_events: 0,
-            first_observed: data.from || '',
           }}
           query={query}
           timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
@@ -203,7 +223,11 @@ export function Origins({
   );
 }
 
-function OriginEditor({ data }: { data: ListeningStories }) {
+const OriginEditor = memo(function OriginEditor({
+  data,
+}: {
+  data: ListeningStories;
+}) {
   const client = useQueryClient();
   const [artistKey, setArtistKey] = useState('');
   const [countries, setCountries] = useState('');
@@ -418,4 +442,4 @@ function OriginEditor({ data }: { data: ListeningStories }) {
       )}
     </details>
   );
-}
+});

@@ -121,11 +121,18 @@ it('says when it is waiting for a change, when nothing was written yet, and repo
   );
 });
 
-it('explains that BACKUP_DIR turns the feature on when it is off', async () => {
+it('collapses BACKUP_DIR setup instructions inside a closed disclosure when off', async () => {
+  const user = userEvent.setup();
   mount(() => json(disabledBackupStatus));
   expect(
     await screen.findByText(/Scheduled backups are off\./),
-  ).toHaveTextContent('set BACKUP_DIR to an absolute folder path');
+  ).toBeInTheDocument();
+  const summary = screen.getByText('Server setup instructions');
+  const disclosure = summary.closest('details');
+  expect(disclosure).not.toHaveAttribute('open');
+  await user.click(summary);
+  expect(disclosure).toHaveAttribute('open');
+  expect(screen.getByText('BACKUP_DIR')).toBeInTheDocument();
   expect(screen.getByText('BACKUP_INTERVAL_HOURS')).toBeInTheDocument();
   expect(screen.getByText('BACKUP_KEEP')).toBeInTheDocument();
   expect(

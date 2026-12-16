@@ -14,6 +14,7 @@ import { routeSpoken } from '../routes/spoken';
 import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
+import { soundtrackSetup } from '../soundtrack';
 import { readStamp, type Calculation, type Stamp } from './request';
 
 export interface CalculatedResult {
@@ -37,7 +38,9 @@ export function createCalculator(db: Database) {
     return {
       analytics,
       catalog,
-      ...createLibrary(db, catalog),
+      ...createLibrary(db, catalog, {
+        statisticalEvents: analytics.statisticalEvents,
+      }),
       explore: createExplore(db, analytics),
       stories: createListeningStories(db, analytics, () => clock, false),
       favoriteStories: createFavoriteStories(db, analytics),
@@ -89,6 +92,9 @@ export function createCalculator(db: Database) {
       }
       case '/api/home-timeline':
         body = current.home(filters);
+        break;
+      case '/api/soundtrack':
+        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC');
         break;
       default:
         throw new Error('Unknown analytical calculation.');

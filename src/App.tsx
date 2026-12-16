@@ -10,7 +10,13 @@ import { LogOut } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import { ThemeToggle } from './components/ThemeToggle';
-import { Button, Empty, Notice, PageHeading } from './components/ui';
+import {
+  Button,
+  Empty,
+  EmptyArchiveState,
+  Notice,
+  PageHeading,
+} from './components/ui';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { selectionLabel } from './components/filters/selection-label';
 import { SectionTabsSlot } from './components/section-tabs-slot';
@@ -95,9 +101,9 @@ export default function App(props: InitialView) {
   const session = useSession();
   const settings = useArchivePreferences(session.data);
   return (
-    <PreferenceContext.Provider value={settings}>
+    <PreferenceContext value={settings}>
       <Workspace session={session} {...props} />
-    </PreferenceContext.Provider>
+    </PreferenceContext>
   );
 }
 function Workspace({
@@ -269,15 +275,24 @@ function Workspace({
       </Suspense>
     );
   const c = needsReport ? report.data?.coverage : undefined;
+  const archiveEmpty =
+    freshness.data?.first_day === null && freshness.data?.last_day === null
+      ? true
+      : freshness.data?.first_day != null || freshness.data?.last_day != null
+        ? false
+        : report.data?.coverage.last === null;
   const reportReady = needsReport && customValid ? report.data : undefined;
   const emptySelection =
     !!reportReady && !view.allowEmpty && reportReady.summary.events === 0;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
-  const countdownHero =
+  const openConnections = () =>
+    navigate({ tab: 'data', section: 'connections' });
+  const topListsView =
     tab === 'favorites' &&
     section === 'top' &&
     !!reportReady &&
     !emptySelection;
+  const hideCoverageBanner = archiveEmpty && emptySelection;
   const coverageBanner = c && (
     <div className="coverage-banner">
       <span className="status-dot" />
@@ -373,7 +388,7 @@ function Workspace({
           tabIndex={-1}
         >
           <PageHeading
-            quiet={tab === 'home' || countdownHero}
+            quiet={tab === 'home' || topListsView}
             icon={currentSection?.icon}
             eyebrow={currentSection && current.label}
             compact={tab === 'data'}
@@ -388,7 +403,7 @@ function Workspace({
               )
             }
           />
-          {!countdownHero && coverageBanner}
+          {!hideCoverageBanner && coverageBanner}
           {showFilters && !customValid && (
             <Notice role="alert">Choose a valid start and end date.</Notice>
           )}
@@ -405,15 +420,28 @@ function Workspace({
             />
           )}
           {emptySelection ? (
-            <Empty
-              title="No listening events in this selection"
-              action={<Button onClick={openImport}>Open your data</Button>}
-            >
-              Choose all recorded history, end the window on your latest
-              recorded day, or import a newer export.
-            </Empty>
+            archiveEmpty ? (
+              <EmptyArchiveState
+                variant="compact"
+                title="Your archive is empty"
+                description={
+                  tab === 'favorites'
+                    ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
+                    : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
+                }
+                onImport={openImport}
+              />
+            ) : (
+              <Empty
+                title="No listening events in this selection"
+                action={<Button onClick={openImport}>Open your data</Button>}
+              >
+                Choose all recorded history, end the window on your latest
+                recorded day, or import a newer export.
+              </Empty>
+            )
           ) : (
-            <SectionTabsSlot.Provider value={false}>
+            <SectionTabsSlot value={false}>
               <Suspense
                 fallback={
                   <AnalyticsSkeleton
@@ -426,7 +454,9 @@ function Workspace({
                   <Home
                     query={query}
                     timezone={filters.timezone}
+                    archiveEmpty={archiveEmpty}
                     onOpenData={openImport}
+                    onOpenConnections={openConnections}
                     onOpenChapters={() =>
                       navigate({ tab: 'explore', section: 'chapters' })
                     }
@@ -479,6 +509,8 @@ function Workspace({
                     section={section}
                     query={query}
                     timezone={filters.timezone}
+                    archiveEmpty={archiveEmpty}
+                    onOpenImport={openImport}
                     onSection={(id) =>
                       navigate({ tab: 'moments', section: id })
                     }
@@ -486,7 +518,6 @@ function Workspace({
                 )}
                 {tab === 'favorites' && reportReady && (
                   <Favorites
-                    coverage={countdownHero ? coverageBanner : null}
                     key={query}
                     report={reportReady}
                     query={query}
@@ -512,6 +543,8 @@ function Workspace({
                     query={query}
                     section={section}
                     month={month}
+                    archiveEmpty={archiveEmpty}
+                    onOpenImport={openImport}
                     onSection={(id) =>
                       navigate({ tab: 'explore', section: id })
                     }
@@ -523,11 +556,13 @@ function Workspace({
                     query={query}
                     timezone={filters.timezone}
                     report={reportReady}
+                    archiveEmpty={archiveEmpty}
+                    onOpenImport={openImport}
                     onSection={(id) => navigate({ tab: 'data', section: id })}
                   />
                 )}
               </Suspense>
-            </SectionTabsSlot.Provider>
+            </SectionTabsSlot>
           )}
           {preferences?.failed && (
             <Notice tone="error" role="alert">

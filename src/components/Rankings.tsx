@@ -1,30 +1,28 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
 import {
   isMetadataRankingKind,
   rankingKinds,
-  rankingSearchLimit,
   reportRankingLimit,
   type EntityRankingKind,
   type RankedItem,
   type RankingKind,
   type RankingPage,
 } from '../shared/rankings';
-import { api, number } from '../api';
+import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { AnalyticsSkeleton, QueryFeedback } from './QueryFeedback';
 import { TimeListened } from './favorites/TimeListened';
-const EntityDetails = lazy(() =>
-  import('./EntityDetails').then((module) => ({
-    default: module.EntityDetails,
+import { pageSize, useRankingQuery } from './favorites/ranking-query';
+import {
+  RankingPagination,
+  RankingSearchField,
+} from './favorites/RankingControls';
+import { listens } from './favorites/countdown-copy';
+import { EntityDetailsDialog } from './EntityDetailsDialog';
+const CountdownModal = lazy(() =>
+  import('./favorites/TopLists').then((module) => ({
+    default: module.CountdownModal,
   })),
 );
 // Genres and decades are their own view, loaded only when one is opened.
@@ -33,11 +31,7 @@ const MetadataRankings = lazy(() =>
     default: module.MetadataRankings,
   })),
 );
-import { ArrowUpRight, Search, Trophy } from 'lucide-react';
 import './favorites/rankings.css';
-
-const pageSize = 50;
-const searchDelayMs = 250;
 
 /**
  * What each record-based ranking kind opens and how it is labelled. New kinds
@@ -88,27 +82,25 @@ export function Rankings({
   query,
   initialKind = 'tracks',
   onKindChange,
+  onOpenWeekly,
 }: {
   report: DashboardReport;
   query: string;
   initialKind?: RankingKind;
   onKindChange?: (kind: RankingKind) => void;
+  onOpenWeekly?: () => void;
 }) {
   const [kind, setKind] = useState<RankingKind>(initialKind);
   const heading = (
     <div className="section-heading">
       <div>
-        <span className="eyebrow">THE ONES THAT STAY WITH YOU</span>
+        <span className="eyebrow">Favorites / Top lists</span>
         <h2>Your most recorded {kind}</h2>
-        <p>
-          {isMetadataRankingKind(kind)
-            ? 'Counted music listens described by your saved catalog · ranked by listens, then measured listening time'
-            : `Every ranked entry in this selection, ${pageSize} per page · ranked by events, then measured listening time`}
-        </p>
       </div>
-      <div className="segmented">
+      <div className="segmented" role="group" aria-label="Ranking category">
         {rankingKinds.map((k) => (
           <button
+            type="button"
             aria-pressed={kind === k}
             className={kind === k ? 'selected' : ''}
             onClick={() => {
@@ -143,6 +135,7 @@ export function Rankings({
       heading={heading}
       report={report}
       query={query}
+      onOpenWeekly={onOpenWeekly}
     />
   );
 }
@@ -152,59 +145,29 @@ function EntityRankings({
   heading,
   report,
   query,
+  onOpenWeekly,
 }: {
   kind: EntityRankingKind;
   heading: ReactNode;
   report: DashboardReport;
   query: string;
+  onOpenWeekly?: () => void;
 }) {
-  const [search, setSearch] = useState('');
-  // The search the server was last asked for; typing settles before it changes.
-  const [term, setTerm] = useState('');
-  // A page belongs to the ranking it was opened in; another kind starts over.
-  const [page, setPage] = useState({ kind, offset: 0 });
-  const offset = page.kind === kind ? page.offset : 0;
-  const setOffset = (next: number) => setPage({ kind, offset: next });
+  const {
+    search,
+    term,
+    offset,
+    onSearchChange,
+    rankings,
+    loaded,
+    tableRef,
+    go,
+  } = useRankingQuery<RankingPage>(kind, query);
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
     item: Ranking;
   } | null>(null);
-  const table = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const next = search.trim();
-    if (next === term) return;
-    const timer = setTimeout(() => {
-      setTerm(next);
-      setPage((current) => ({ ...current, offset: 0 }));
-    }, searchDelayMs);
-    return () => clearTimeout(timer);
-  }, [search, term]);
-  const rankings = useQuery({
-    queryKey: ['rankings', query, kind, offset, term],
-    queryFn: ({ signal }) =>
-      api<RankingPage>(
-        `/api/rankings?${query}&` +
-          new URLSearchParams({
-            kind,
-            offset: String(offset),
-            limit: String(pageSize),
-            search: term,
-          }),
-        { signal },
-      ),
-    // Keep the previous page of the same ranking visible while the next loads.
-    placeholderData: (previous) =>
-      previous?.kind === kind ? previous : undefined,
-  });
-  const loaded = rankings.isPlaceholderData ? undefined : rankings.data;
-  // The list can shrink under a later page; step back to its last page.
-  if (
-    loaded &&
-    loaded.offset === offset &&
-    offset > 0 &&
-    offset >= loaded.total
-  )
-    setOffset(Math.floor(Math.max(0, loaded.total - 1) / pageSize) * pageSize);
+  const [countdownOpen, setCountdownOpen] = useState(false);
   const details = kindDetails[kind];
   const leaders =
     (report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? [];
@@ -216,70 +179,90 @@ function EntityRankings({
   const stale = !!shown && !seeded && shown !== loaded;
   const total = shown?.total ?? null;
   const open = (item: Ranking) => setSelected({ kind: details.entity, item });
-  const go = (next: number) => {
-    setOffset(next);
-    table.current?.scrollIntoView?.({ block: 'start' });
-  };
+  const leader = leaders[0];
+  const tiedAtOne =
+    !!leader && leaders.length > 1 && leaders[1].count === leader.count;
+  const allTime = !report.period?.from && !report.period?.to;
+  const hasWeekly = (report.weekly?.length ?? 0) > 0;
+
   return (
     <section className="panel rankings-panel">
       {heading}
-      {!term && leaders.length > 0 && (
-        <div className="ranking-highlights">
-          {leaders.slice(0, 3).map((item, index) => (
-            <article className="ranking-highlight" key={item.key}>
-              <span className="podium-rank">
-                {index === 0 ? <Trophy size={16} aria-hidden="true" /> : null}{' '}
-                No. {index + 1}
-              </span>
-              <Artwork
-                item={item.catalog}
-                fallbackImage={item.album_artwork?.image}
-                name={item.name}
-                artistKey={kind === 'artists' ? item.key : undefined}
-                large
-              />
-              <button className="name-button" onClick={() => open(item)}>
-                {item.name} <ArrowUpRight size={14} aria-hidden="true" />
-              </button>
-              <p>
-                {kind === 'artists'
-                  ? `${number(item.count)} recorded events`
-                  : item.artist}
+      {!term && leader && (
+        <section
+          className="ranking-spotlight"
+          aria-label="Number one spotlight"
+        >
+          <div className="ranking-spotlight-main">
+            <Artwork
+              item={leader.catalog}
+              fallbackImage={leader.album_artwork?.image}
+              name={leader.name}
+              artistKey={kind === 'artists' ? leader.key : undefined}
+            />
+            <div className="ranking-spotlight-copy">
+              <p className="ranking-spotlight-kicker">
+                <span className="ranking-spotlight-rank">No. 1</span>
+                {tiedAtOne ? ' · Tied' : ''}
+                {allTime ? ' · All time' : ''}
               </p>
-              {kind !== 'artists' && (
-                <span className="subtext">
-                  {number(item.count)} recorded events
+              <div className="ranking-spotlight-title">
+                <button
+                  type="button"
+                  className="name-button"
+                  onClick={() => open(leader)}
+                >
+                  {leader.name}
+                </button>
+                <span className="ranking-spotlight-meta">
+                  {kind !== 'artists' && leader.artist
+                    ? `${leader.artist} · `
+                    : ''}
+                  {listens(leader.count)}
+                  {leader.measured_events > 0
+                    ? ` · ${hours(leader.measured_ms)} h measured`
+                    : ''}
                 </span>
-              )}
-            </article>
-          ))}
-        </div>
+              </div>
+            </div>
+          </div>
+          <div className="ranking-spotlight-actions">
+            {hasWeekly && onOpenWeekly && (
+              <span className="ranking-spotlight-weekly">
+                Latest week:{' '}
+                <button
+                  type="button"
+                  className="ranking-spotlight-link"
+                  onClick={onOpenWeekly}
+                >
+                  See weekly favorites
+                </button>
+              </span>
+            )}
+            <button
+              type="button"
+              className="ranking-spotlight-play"
+              onClick={() => setCountdownOpen(true)}
+            >
+              Play countdown
+            </button>
+          </div>
+        </section>
       )}
-      <label className="search">
-        Search these rankings
-        <span className="search-field">
-          <Search size={17} aria-hidden="true" />
-          <input
-            value={search}
-            maxLength={rankingSearchLimit}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              // Clearing the search restores the full list without a pause.
-              if (!e.target.value.trim()) {
-                setTerm('');
-                setOffset(0);
-              }
-            }}
-            placeholder="Artist, track or album"
-          />
-        </span>
-      </label>
-      <p className="ranking-count" aria-live="polite">
-        {total === null
-          ? 'Counting results…'
-          : `${number(total)} ${total === 1 ? 'result' : 'results'}` +
-            (term && !stale ? ` for “${term}”` : '')}
-      </p>
+      <div className="ranking-search-bar">
+        <RankingSearchField
+          label="Search these rankings"
+          placeholder="Artist, track or album"
+          value={search}
+          onChange={onSearchChange}
+        />
+        <p className="ranking-count" aria-live="polite">
+          {total === null
+            ? 'Counting results…'
+            : `${number(total)} ${total === 1 ? 'result' : 'results'}` +
+              (term && !stale ? ` for “${term}”` : '')}
+        </p>
+      </div>
       {details.notice && <p className="notice">{details.notice}</p>}
       <QueryFeedback
         query={{
@@ -297,7 +280,7 @@ function EntityRankings({
       {shown && (
         <div
           className="table-scroll ranking-table"
-          ref={table}
+          ref={tableRef}
           aria-busy={stale}
         >
           <table>
@@ -323,6 +306,7 @@ function EntityRankings({
                       />
                       <div>
                         <button
+                          type="button"
                           className="name-button"
                           onClick={() => open(item)}
                         >
@@ -372,41 +356,25 @@ function EntityRankings({
         ) : (
           <p className="empty">No rankings for this selection.</p>
         ))}
-      {shown && (total === null || total > pageSize) && (
-        <nav className="pagination" aria-label="Ranking pages">
-          <button
-            disabled={offset === 0}
-            onClick={() => go(Math.max(0, offset - pageSize))}
-          >
-            Previous
-          </button>
-          <span>
-            {`${number(offset + 1)}–${number(
-              total === null
-                ? offset + pageSize
-                : Math.min(offset + pageSize, total),
-            )}` + (total === null ? '' : ` of ${number(total)}`)}
-          </span>
-          <button
-            disabled={total !== null && offset + pageSize >= total}
-            onClick={() => go(offset + pageSize)}
-          >
-            Next
-          </button>
-        </nav>
+      {shown && (
+        <RankingPagination offset={offset} total={total} onPageChange={go} />
       )}
       <p className="muted">
         Open a name for listening details. Artwork and catalog data come from
         your saved catalog; missing images do not affect statistics.
       </p>
-      {selected && (
-        <Suspense fallback={<p role="status">Loading listening details…</p>}>
-          <EntityDetails
-            kind={selected.kind}
-            item={selected.item}
-            query={query}
-            timezone={report.filters.timezone}
-            close={() => setSelected(null)}
+      <EntityDetailsDialog
+        detail={selected}
+        query={query}
+        timezone={report.filters.timezone}
+        onClose={() => setSelected(null)}
+      />
+      {countdownOpen && (
+        <Suspense fallback={<p role="status">Opening countdown…</p>}>
+          <CountdownModal
+            report={report}
+            kind={kind}
+            onClose={() => setCountdownOpen(false)}
           />
         </Suspense>
       )}

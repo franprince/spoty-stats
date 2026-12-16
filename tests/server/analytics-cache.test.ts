@@ -100,8 +100,10 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/on-this-day?day=2026-01-01',
     '/api/milestones',
     '/api/home-timeline',
+    '/api/weekly-favorites?limit=3&full_first=1',
     '/api/spoken',
     '/api/spoken/episodes?kind=podcast&show=sample',
+    '/api/soundtrack',
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',
@@ -1314,4 +1316,64 @@ test('parseWorkerConcurrency validates ANALYTICS_WORKERS and compose.yaml forwar
     'utf8',
   );
   expect(compose).toContain('ANALYTICS_WORKERS: ${ANALYTICS_WORKERS:-}');
+});
+
+test('/api/weekly-favorites caches, canonicalizes defaults, invalidates on catalog updates, and rejects invalid params', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'weekly-cache.json',
+    Array.from({ length: 30 }, (_, i) => row(i)),
+  );
+  const cache = service(db);
+  const first = await get(
+    cache,
+    '/api/weekly-favorites?range=all&timezone=UTC',
+  );
+  expect(first.headers.get('X-Analytics-Cache')).toBe('miss');
+  const firstBody = await first.json();
+  const explicitDefaults = await get(
+    cache,
+    '/api/weekly-favorites?timezone=UTC&range=all&limit=12&full_first=0',
+  );
+  expect(explicitDefaults.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await explicitDefaults.json()).toEqual(firstBody);
+  const home = await get(
+    cache,
+    '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',
+  );
+  expect(home.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(
+    (
+      await get(
+        cache,
+        '/api/weekly-favorites?full_first=1&limit=3&timezone=UTC&range=all',
+      )
+    ).headers.get('X-Analytics-Cache'),
+  ).toBe('hit');
+  expect(cache.stats.computations).toBe(2);
+  writeState(
+    db,
+    'catalog_revision',
+    String(Number(readState(db, 'catalog_revision')) + 1),
+  );
+  const afterCatalog = await get(
+    cache,
+    '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',
+  );
+  expect(afterCatalog.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(cache.stats.computations).toBe(3);
+  for (const invalid of [
+    '/api/weekly-favorites?limit=0',
+    '/api/weekly-favorites?limit=13',
+    '/api/weekly-favorites?limit=-1',
+    '/api/weekly-favorites?limit=3.5',
+    '/api/weekly-favorites?limit=abc',
+    '/api/weekly-favorites?limit=',
+    '/api/weekly-favorites?full_first=2',
+    '/api/weekly-favorites?full_first=true',
+    '/api/weekly-favorites?full_first=',
+  ])
+    await expect(get(cache, invalid)).rejects.toThrow();
+  expect(cache.stats.computations).toBe(3);
 });

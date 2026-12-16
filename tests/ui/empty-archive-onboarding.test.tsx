@@ -300,24 +300,32 @@ describe('empty-archive onboarding and import routing', () => {
     },
   );
 
-  it('keeps report-free Explore tools open on a populated archive', async () => {
-    const archiveApi = mockApi({ populated: true });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: string) =>
-        input.startsWith('/api/explore/')
+  it.each(['chapters', 'journeys', 'context', 'sessions'])(
+    'keeps the report-free Explore tool %s and its coverage banner on a populated archive',
+    async (section) => {
+      const archiveApi = mockApi({ populated: true });
+      const fetcher = vi.fn((input: string) =>
+        input.startsWith('/api/explore/') || input.startsWith('/api/chapters')
           ? new Promise<Response>(() => {})
           : archiveApi(input),
-      ),
-    );
-    mountApp('/?tab=explore&section=journeys');
-    expect(
-      await screen.findByRole('textbox', { name: 'Find an artist' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { name: 'Your archive is empty' }),
-    ).toBeNull();
-  });
+      );
+      vi.stubGlobal('fetch', fetcher);
+      mountApp(`/?tab=explore&section=${section}`);
+      // The banner reads its coverage from the archive, not the report.
+      expect(
+        await screen.findByText(/Archive records span/),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeNull();
+      expect(
+        fetcher.mock.calls.some(([url]) => url.startsWith('/api/report')),
+      ).toBe(false);
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      );
+    },
+  );
 
   it('preserves filter-mismatch copy when a populated archive has zero events in selection', async () => {
     mockApi({ populated: true });

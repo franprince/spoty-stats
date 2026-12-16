@@ -157,7 +157,7 @@ export function ArtistRace({
           ? bg
           : `radial-gradient(ellipse 860px 470px at 80% 0%, ${night ? '#571854' : accent + '54'}, ${bg})`,
         fontFamily:
-          "'Bricolage Grotesque Variable', 'Noto Sans', 'Noto Sans JP', sans-serif",
+          "'Bricolage Grotesque Variable', 'Noto Sans', 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', system-ui, sans-serif",
         fontWeight: 800,
         fontVariantNumeric: 'tabular-nums',
       }}

@@ -92,6 +92,8 @@ let quietLoads = 0;
  * and its Try again card. Only when that boundary resets (a new retry token)
  * does a fresh lazy call `loader()` again; React's own Suspense retries reuse
  * the rejected one, so a chunk that keeps failing is never fetched in a loop.
+ * Keep a Suspense between the boundary and the lazy, so the boundary commits
+ * (and keeps its token) while the chunk loads.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyWithRetry<T extends ComponentType<any>>(

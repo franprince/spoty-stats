@@ -2,7 +2,6 @@ import { Suspense, useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -663,6 +662,3 @@ describe('Bootstrap JSON and dynamic Home import guards', () => {
     expect(parseBootstrap(null)).toBeNull();
   });
 });
-
-// Silence unused import warning if fireEvent is not needed.
-void fireEvent;

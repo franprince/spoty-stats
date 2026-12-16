@@ -118,6 +118,37 @@
     background: var(--surface-soft);
     font-size: var(--fs-meta);
   }
+  .archive-disclosure > summary {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--fs-h3);
+    font-weight: 800;
+    line-height: 1.4;
+  }
+  .archive-export-embedded {
+    margin-top: var(--space-16);
+  }
+  .archive-export-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-16);
+    margin-top: var(--space-16);
+  }
+  .archive-export-options {
+    display: grid;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .archive-export-help {
+    max-width: 68ch;
+  }
+  .archive-export-confirm {
+    margin-top: var(--space-16);
+    padding-top: var(--space-16);
+    border-top: 1px solid var(--line);
+  }
 
   /* Library. */
   .metadata-budget {

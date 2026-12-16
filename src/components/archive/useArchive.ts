@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-import type { ArchiveData, ReviewData } from './types';
+import type { ArchiveData } from './types';
 
 export function useArchive() {
   const client = useQueryClient();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [review, setReview] = useState(false);
   const {
     data,
     error: queryError,
@@ -16,11 +15,6 @@ export function useArchive() {
     queryKey: ['archive'],
     queryFn: () => api<ArchiveData>('/api/archive'),
     refetchInterval: 30000,
-  });
-  const reviewQuery = useQuery({
-    queryKey: ['review'],
-    queryFn: () => api<ReviewData>('/api/review'),
-    enabled: review,
   });
   async function spotifyAction(action: string) {
     setBusy('Updating Spotify connection…');
@@ -57,9 +51,6 @@ export function useArchive() {
     isPending,
     busy,
     error,
-    review,
-    setReview,
-    reviewQuery,
     spotifyAction,
     togglePolling,
   };

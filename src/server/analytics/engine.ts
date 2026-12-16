@@ -29,6 +29,7 @@ import { buildReport } from './report';
 import { buildWeeklyFavorites } from './weekly';
 import { buildEntityDetails } from './details';
 import {
+  byEvents,
   pageRanking,
   rankingSearchText,
   rankSelection,
@@ -207,6 +208,48 @@ export function createAnalytics(db: Database, clock = Date.now) {
       fullFirst,
     });
   }
+  function chapterSummary(filters: Filters, artistLimit = 5, now?: number) {
+    const selected = select(filters, now);
+    let measured_ms = 0;
+    const artists = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        artist: string;
+        count: number;
+        measured_ms: number;
+        music_artist: boolean;
+      }
+    >();
+    for (const row of selected.rows) {
+      if (row.ms_played !== null) measured_ms += row.ms_played;
+      const resolved = resolveArtist(row);
+      let entry = artists.get(resolved.key);
+      if (!entry) {
+        entry = {
+          key: resolved.key,
+          name: resolved.name,
+          artist: resolved.name,
+          count: 0,
+          measured_ms: 0,
+          music_artist: true,
+        };
+        artists.set(resolved.key, entry);
+      }
+      entry.artist = resolved.name;
+      entry.count++;
+      entry.measured_ms += row.ms_played ?? 0;
+      entry.music_artist = entry.music_artist && row.content_type === 'music';
+    }
+    return {
+      summary: {
+        events: selected.rows.length,
+        measured_ms,
+      },
+      artists: [...artists.values()].sort(byEvents).slice(0, artistLimit),
+    };
+  }
   return {
     statisticalEvents: (): readonly Observation[] => {
       loadSnapshot();
@@ -217,6 +260,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
     weeklyFavorites,
+    chapterSummary,
     report: (filters: Filters, now?: number) => {
       const report = dashboard(filters, now);
       const selected = select(filters, now);

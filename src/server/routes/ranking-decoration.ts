@@ -3,6 +3,21 @@ import type { EntityRankingKind } from '../../shared/rankings';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 
+export function findArtistCatalog(
+  item: {
+    key: string;
+    name: string;
+    artist: string;
+    music_artist?: boolean;
+  },
+  catalog: ReturnType<typeof createCatalog>,
+  artists: ReturnType<typeof createArtists>,
+) {
+  return !!item.music_artist && artists.has(item.key)
+    ? artists.find(item.key)
+    : catalog.find('artist', item.name, item.artist);
+}
+
 /**
  * Catalog and artwork for ranked entries, one decorator per ranking kind, so
  * /api/report and /api/rankings describe the same entry identically.
@@ -22,9 +37,7 @@ export function rankingDecorators(
           artist_names: config?.group
             ? config.members.map((member) => member.name)
             : undefined,
-          catalog: owned
-            ? artists.find(item.key)
-            : catalog.find('artist', item.name, item.artist),
+          catalog: findArtistCatalog(item, catalog, artists),
         };
       }),
     albums: (items) => catalog.decorate('album', items),

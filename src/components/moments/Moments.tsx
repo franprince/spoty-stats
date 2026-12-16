@@ -34,13 +34,14 @@ export function Moments({
         onSelect={onSection}
       />
       <div className="moments-body">
-        {/* Keyed so a failed section resets when another section or selection is chosen. */}
+        {/* Keyed so each section or selection starts afresh: a picked day, an
+            open detail or a failure never carries over to the next one. */}
         <ErrorBoundary
+          key={`${current.id}:${query}`}
           tier="section"
           name={current.label}
           title={`${current.label} couldn’t be shown.`}
           description="The rest of the page is unaffected."
-          resetKey={`${current.id}:${query}`}
         >
           {current.id === 'milestones' ? (
             <Milestones {...props} />

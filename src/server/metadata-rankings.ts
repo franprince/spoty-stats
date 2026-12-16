@@ -116,8 +116,8 @@ export function createMetadataRankings(
   db: Database,
   analytics: Analytics,
   now = Date.now,
+  catalog = createCatalog(db),
 ) {
-  const catalog = createCatalog(db);
   const built = new Map<string, Built>();
   let stamp = '';
   function genres(rows: Observation[], data: Selection): Built {

@@ -41,8 +41,8 @@ export function createMilestones(
   db: Database,
   analytics: Analytics,
   clock: () => number = Date.now,
+  catalog = createCatalog(db),
 ) {
-  const catalog = createCatalog(db);
   return (filters: Filters): Milestones => {
     const data = analytics.exploreData(filters);
     const rows = data.rows;

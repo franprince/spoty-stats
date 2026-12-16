@@ -31,13 +31,9 @@ class Skippable extends Component<
 }
 
 export function ArchiveImportPanel({
-  busy,
-  error,
   query = '',
   coverage,
 }: {
-  busy: string;
-  error?: string;
   /** The app's filters, for the summary's milestones. */
   query?: string;
   /** The archive's coverage, compared before and after an import. */
@@ -97,12 +93,6 @@ export function ArchiveImportPanel({
             />
           </Suspense>
         </Skippable>
-      )}
-      {busy && <p role="status">{busy}</p>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
       )}
     </section>
   );

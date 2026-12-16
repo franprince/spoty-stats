@@ -26,6 +26,7 @@ import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import { buildReport } from './report';
+import { buildWeeklyFavorites } from './weekly';
 import { buildEntityDetails } from './details';
 import {
   pageRanking,
@@ -188,6 +189,24 @@ export function createAnalytics(db: Database, clock = Date.now) {
       resolveArtist,
     });
   }
+  function weeklyFavorites(
+    filters: Filters,
+    limit?: number,
+    fullFirst?: boolean,
+    now?: number,
+  ) {
+    const selected = select(filters, now);
+    return buildWeeklyFavorites({
+      rows: selected.rows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
+      keyForTrack,
+      resolveArtist,
+      limit,
+      fullFirst,
+    });
+  }
   return {
     statisticalEvents: (): readonly Observation[] => {
       loadSnapshot();
@@ -197,6 +216,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
+    weeklyFavorites,
     report: (filters: Filters, now?: number) => {
       const report = dashboard(filters, now);
       const selected = select(filters, now);

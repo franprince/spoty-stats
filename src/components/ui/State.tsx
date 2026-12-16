@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button } from './Button';
 import { cx } from './classes';
 
 /** Nothing to show: a title, a sentence on why, and the way out. */
@@ -44,5 +45,59 @@ export function Notice({
     >
       {children}
     </p>
+  );
+}
+
+/**
+ * An inline error banner with optional recovery and dismiss actions, matching
+ * the layout of QueryFeedback.
+ */
+export function InlineError({
+  title,
+  message,
+  onRetry,
+  retryLabel = 'Try again',
+  retryDisabled = false,
+  onDismiss,
+  dismissLabel = 'Dismiss',
+  className,
+}: {
+  title?: ReactNode;
+  message: ReactNode;
+  onRetry?: () => unknown;
+  retryLabel?: string;
+  retryDisabled?: boolean;
+  onDismiss?: () => void;
+  dismissLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={cx('ui-notice is-error ui-inline-error', className)}
+    >
+      <div className="ui-inline-error-body">
+        {title && <strong>{title}</strong>}
+        <span>{message}</span>
+      </div>
+      {(onRetry || onDismiss) && (
+        <div className="ui-inline-error-actions">
+          {onRetry && (
+            <Button
+              size="compact"
+              disabled={retryDisabled}
+              onClick={() => void onRetry()}
+            >
+              {retryLabel}
+            </Button>
+          )}
+          {onDismiss && (
+            <Button variant="quiet" size="compact" onClick={onDismiss}>
+              {dismissLabel}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

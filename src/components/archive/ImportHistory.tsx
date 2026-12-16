@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ImportPage } from './types';
 import { api, number } from '../../api';
+import { InlineError } from '../ui';
 
 const pageSize = 20;
 
 export function ImportHistory() {
   const [offset, setOffset] = useState(0);
   // Under the 'archive' key so finished imports and Spotify syncs refresh it.
-  const { data } = useQuery({
+  const { data, isFetching, error, refetch } = useQuery({
     queryKey: ['archive', 'imports', offset],
     queryFn: () =>
       api<ImportPage>(`/api/imports?offset=${offset}&limit=${pageSize}`),
@@ -18,6 +19,16 @@ export function ImportHistory() {
   return (
     <section className="panel archive-wide">
       <h2>Import history</h2>
+      {/* Only a failed first load: a failed background refetch keeps the
+          rows already shown without a banner. */}
+      {error && !data && (
+        <InlineError
+          title="Couldn't load import history."
+          message={error.message}
+          onRetry={() => void refetch()}
+          retryDisabled={isFetching}
+        />
+      )}
       <div className="table-scroll">
         <table>
           <thead>

@@ -23,10 +23,13 @@ export function Activity({
     new URLSearchParams(window.location.search).get('search') || '',
   );
   const debouncedSearch = useDebouncedValue(search.trim());
-  const [page, setPage] = useState({ search: debouncedSearch, offset: 0 });
-  const offset = page.search === debouncedSearch ? page.offset : 0;
-  const setOffset = (next: number) =>
-    setPage({ search: debouncedSearch, offset: next });
+  const [offset, setOffset] = useState(0);
+  // Every new search term, clearing included, starts again on the first page.
+  const [pagedSearch, setPagedSearch] = useState(debouncedSearch);
+  if (pagedSearch !== debouncedSearch) {
+    setPagedSearch(debouncedSearch);
+    setOffset(0);
+  }
   const [selected, setSelected] = useState<EntityDetailItem | null>(null);
   const history = useRetainedQuery<{
     total: number;

@@ -567,3 +567,34 @@ it('keeps the favorites timeline and its position through a failed refresh and a
   view.unmount();
   client.clear();
 });
+
+it('agrees month counts with one and keeps allocated shares to one decimal', async () => {
+  const user = userEvent.setup();
+  const single = {
+    ...month('2025-01', 1, [value('Rock', 1)], [value('AR', 1)]),
+    active_days: 1,
+    genre_artists: {
+      Rock: [
+        { ...value('A', 0.5), events: 12.5 },
+        { ...value('B', 0.5), events: 1 },
+      ],
+    },
+  };
+  mount(
+    async () => new Response(JSON.stringify({ ...data, months: [single] })),
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  expect(screen.getByText('1 recorded event')).toBeInTheDocument();
+  expect(screen.getByText(/^1 recorded day · /)).toBeInTheDocument();
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  const chips = document.querySelector('.genre-contributor-chips')!;
+  expect(chips).toHaveTextContent(
+    `${(12.5).toLocaleString()} allocated events`,
+  );
+  expect(chips).toHaveTextContent(/B1 allocated event$/);
+});

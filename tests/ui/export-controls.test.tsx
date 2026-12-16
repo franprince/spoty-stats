@@ -423,3 +423,20 @@ it('draws the new-observations tick box at its own size, beside its label', () =
     sheet.remove();
   }
 });
+
+it('reports a single exported observation in the singular', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/exports') return json({ ...prepared, observations: 1 });
+      if (init?.method === 'DELETE') return json({ discarded: true });
+      return new Response(file);
+    }),
+  );
+  render(<ExportControls />);
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+  expect(
+    await screen.findByText(`Exported 1 observation (${file.length} bytes).`),
+  ).toBeInTheDocument();
+});

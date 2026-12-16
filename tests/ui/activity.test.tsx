@@ -386,3 +386,44 @@ it('returns to the first page whenever the search term changes, clearing include
   ).toHaveLength(1);
   expect(fetcher.mock.calls.at(-1)?.[0]).toContain('offset=0');
 });
+
+const renderHistory = (items: unknown[], total = items.length) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ total, items }))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+};
+
+it('labels a listen’s source, content type and timestamp, and counts one event', async () => {
+  renderHistory([observation]);
+  await screen.findByRole('button', { name: 'Fixture song' });
+  const cells = screen.getAllByRole('cell');
+  expect(cells[0]).toHaveTextContent('Reported · millisecond precision');
+  expect(cells[3]).toHaveTextContent('Recent activityMusic');
+  expect(screen.getByText('1 event')).toBeInTheDocument();
+});
+
+it('shows values this client does not know instead of failing the table', async () => {
+  // An archive written by a newer server can carry values the client lacks.
+  renderHistory([
+    {
+      ...observation,
+      source: 'future-source',
+      content_type: 'video',
+      timestamp_kind: 'started',
+      precision: 'day',
+    },
+  ]);
+  await screen.findByRole('button', { name: 'Fixture song' });
+  const cells = screen.getAllByRole('cell');
+  expect(cells[0]).toHaveTextContent('started · day');
+  expect(cells[3]).toHaveTextContent('future-sourcevideo');
+});

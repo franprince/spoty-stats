@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { BackupStatus } from '../../shared/backups';
+import { counted } from '../../shared/labels';
 import '../query-feedback.css';
 
 const queryKey = ['archive', 'backups'];
@@ -125,7 +126,7 @@ export function ScheduledBackups() {
             <li>
               Last backup:{' '}
               {status.last_success
-                ? `${when(status.last_success.at)} · archive revision ${number(status.last_success.revision)} · ${number(status.last_success.observations)} observations · ${size(status.last_success.bytes)}`
+                ? `${when(status.last_success.at)} · archive revision ${number(status.last_success.revision)} · ${counted(status.last_success.observations, 'observation')} · ${size(status.last_success.bytes)}`
                 : 'none written yet'}
             </li>
             {status.last_success && (

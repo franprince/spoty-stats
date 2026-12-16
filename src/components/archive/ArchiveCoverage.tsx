@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Coverage } from '../../shared/types';
+import { formatSource } from '../../shared/labels';
 import type { ReviewData } from './types';
 import { api, number } from '../../api';
 import { InlineError } from '../ui';
@@ -51,7 +52,7 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           <tbody>
             {(c.sources ?? []).map((s) => (
               <tr key={s.source}>
-                <td>{s.source}</td>
+                <td>{formatSource(s.source)}</td>
                 <td>{number(s.count)}</td>
                 <td>{s.first.replace('T', ' ').slice(0, 19)}</td>
                 <td>{s.last.replace('T', ' ').slice(0, 19)}</td>

@@ -4,6 +4,13 @@ import { EmptyArchiveState } from './ui';
 import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
 import { number } from '../api';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
+import {
+  counted,
+  formatContentType,
+  formatPrecision,
+  formatSource,
+  formatTimestampKind,
+} from '../shared/labels';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetails } from './EntityDetails';
 import { Search } from 'lucide-react';
@@ -59,7 +66,9 @@ export function Activity({
             API timestamps are provisional.
           </p>
         </div>
-        <span className="badge">{data ? number(data.total) : '…'} events</span>
+        <span className="badge">
+          {data ? counted(data.total, 'event') : '… events'}
+        </span>
       </div>
       {archiveEmpty && !data?.total ? (
         <EmptyArchiveState
@@ -123,10 +132,8 @@ export function Activity({
                         <td>
                           {format.format(row.occurred_at)}
                           <span className="subtext">
-                            {row.timestamp_kind === 'end'
-                              ? 'Ended'
-                              : 'Reported'}{' '}
-                            · {row.precision} precision
+                            {formatTimestampKind(row.timestamp_kind)} ·{' '}
+                            {formatPrecision(row.precision)}
                           </span>
                         </td>
                         <td>
@@ -179,8 +186,12 @@ export function Activity({
                           )}
                         </td>
                         <td>
-                          <span className="badge">{row.source}</span>
-                          <span className="subtext">{row.content_type}</span>
+                          <span className="badge">
+                            {formatSource(row.source)}
+                          </span>
+                          <span className="subtext">
+                            {formatContentType(row.content_type)}
+                          </span>
                         </td>
                       </tr>
                     );

@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileMusic, Upload } from 'lucide-react';
 import { api, number } from '../api';
 import { terminalImport, type ImportJob } from '../shared/import-jobs';
+import { counted, formatImportStage, importStageOrder } from '../shared/labels';
 import type { Coverage } from '../shared/types';
 import {
   deckReading,
@@ -29,18 +30,6 @@ const jobsKey = ['import-jobs'] as const;
 const pollLimit = 30 * 60 * 1000;
 type Jobs = { jobs: ImportJob[] };
 
-const stages = {
-  uploading: 'Uploading to the server',
-  queued: 'Queued on the server',
-  parsing: 'Parsing JSON on the server',
-  validating: 'Validating records',
-  importing: 'Importing records',
-  reconciling: 'Reconciling observations',
-  complete: 'Import complete',
-  failed: 'Import failed',
-  interrupted: 'Import interrupted',
-};
-
 function newestJob(previous: ImportJob | undefined, next: ImportJob) {
   if (!previous) return next;
   const difference =
@@ -50,11 +39,11 @@ function newestJob(previous: ImportJob | undefined, next: ImportJob) {
     if (terminalImport(previous) && !terminalImport(next)) return previous;
     // Several progress updates can share a millisecond. Stages only move
     // forward within an attempt; an explicit retry replaces the old attempt.
-    const order = Object.keys(stages);
     if (
       !terminalImport(previous) &&
       !terminalImport(next) &&
-      order.indexOf(previous.stage) > order.indexOf(next.stage)
+      importStageOrder.indexOf(previous.stage) >
+        importStageOrder.indexOf(next.stage)
     )
       return previous;
     if (
@@ -249,7 +238,7 @@ export function ImportControls({
         job = await remember(next, signal);
       }
       if (job.stage !== 'complete') {
-        throw new Error(job.error || stages[job.stage]);
+        throw new Error(job.error || formatImportStage(job.stage));
       }
     } finally {
       clearTimeout(timer);
@@ -367,17 +356,17 @@ export function ImportControls({
         {job.result
           ? job.result.already_imported
             ? 'already imported'
-            : `${number(job.result.inserted)} observations added`
+            : `${counted(job.result.inserted, 'observation')} added`
           : 'Import complete'}
         {!!job.result?.catalog_inserted &&
-          ` · ${number(job.result.catalog_inserted)} catalog records added`}
+          ` · ${counted(job.result.catalog_inserted, 'catalog record')} added`}
         {!!job.result?.rejected &&
-          ` · ${number(job.result.rejected)} rejected records retained`}
+          ` · ${counted(job.result.rejected, 'rejected record')} retained`}
       </span>
     ) : terminalImport(job) ? (
       <>
         <span className="import-line error" role="alert">
-          {job.name}: {stages[job.stage]}
+          {job.name}: {formatImportStage(job.stage)}
           {job.error ? ` — ${job.error}` : ''}
         </span>
         {job.retryable && (
@@ -392,7 +381,7 @@ export function ImportControls({
       </>
     ) : (
       <span className="import-line" role="status">
-        {job.name}: {stages[job.stage]}
+        {job.name}: {formatImportStage(job.stage)}
         {job.processed !== undefined
           ? ` · ${number(job.processed)}${job.total !== undefined ? ` / ${number(job.total)}` : ''} rows processed`
           : job.total !== undefined

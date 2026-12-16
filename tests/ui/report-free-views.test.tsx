@@ -141,10 +141,9 @@ function respond(url: string): unknown {
     };
   if (url.startsWith('/api/explore/coverage'))
     return {
-      year: 2026,
       first: '2024-01-01',
       last: '2026-06-15',
-      days: [],
+      years: { '2024': [], '2025': [], '2026': [] },
     };
   return {};
 }

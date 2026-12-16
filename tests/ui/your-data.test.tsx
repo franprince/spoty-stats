@@ -127,7 +127,7 @@ it('reuses the shared archive cache when switching from Import & backup to Cover
         input === '/api/archive'
           ? archivePayload
           : input.startsWith('/api/explore/coverage')
-            ? { year: 2026, first: '2026-09-01', last: '2026-09-25', days: [] }
+            ? { first: '2026-09-01', last: '2026-09-25', years: { '2026': [] } }
             : input.startsWith('/api/imports')
               ? { total: 0, imports: [] }
               : {};
@@ -201,7 +201,7 @@ it('shows loading and retry feedback when /api/archive is pending or fails on Co
         );
       }
       const body = input.startsWith('/api/explore/coverage')
-        ? { year: 2026, first: '2026-09-01', last: '2026-09-25', days: [] }
+        ? { first: '2026-09-01', last: '2026-09-25', years: { '2026': [] } }
         : {};
       return Promise.resolve(
         new Response(JSON.stringify(body), {

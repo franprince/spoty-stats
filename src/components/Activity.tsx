@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
-import type { ActivityHistoryItem, Ranking } from '../shared/types';
+import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
 import { number } from '../api';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import { Artwork, SpotifyLink } from './Artwork';
@@ -27,7 +27,7 @@ export function Activity({
   const offset = page.search === debouncedSearch ? page.offset : 0;
   const setOffset = (next: number) =>
     setPage({ search: debouncedSearch, offset: next });
-  const [selected, setSelected] = useState<Ranking | null>(null);
+  const [selected, setSelected] = useState<EntityDetailItem | null>(null);
   const history = useRetainedQuery<{
     total: number;
     items: ActivityHistoryItem[];
@@ -140,14 +140,6 @@ export function Activity({
                                     name: row.title,
                                     artist: row.artist,
                                     uri: row.uri,
-                                    count: 1,
-                                    measured_ms: row.ms_played ?? 0,
-                                    measured_events: Number(
-                                      row.ms_played !== null,
-                                    ),
-                                    first_observed: new Date(
-                                      row.occurred_at,
-                                    ).toISOString(),
                                     catalog: row.catalog,
                                   })
                                 }

@@ -1,6 +1,9 @@
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import type { createExplore } from '../explore';
+import { parseComparePeriods } from '../explore/compare';
+import { parseCoverageYear } from '../explore/coverage';
+import { parseJourneyRequest } from '../explore/journeys';
 import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
@@ -22,12 +25,15 @@ export function routeExploreReports(
         : catalog.find('artist', name, name)
       : null;
   if (path === '/api/explore/compare' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const { earlier_from, earlier_to, later_from, later_to } =
+      parseComparePeriods(url.searchParams);
     const comparison = explore.compare(
-      parseFilters(url.searchParams),
-      url.searchParams.get('earlier_from') || '',
-      url.searchParams.get('earlier_to') || '',
-      url.searchParams.get('later_from') || '',
-      url.searchParams.get('later_to') || '',
+      filters,
+      earlier_from,
+      earlier_to,
+      later_from,
+      later_to,
     );
     return json({
       ...comparison,
@@ -50,15 +56,13 @@ export function routeExploreReports(
   if (path === '/api/explore/coverage' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     return json(
-      explore.coverage(filters.timezone, Number(url.searchParams.get('year'))),
+      explore.coverage(filters.timezone, parseCoverageYear(url.searchParams)),
     );
   }
   if (path === '/api/explore/journeys' && req.method === 'GET') {
-    const result = explore.journeys(
-      parseFilters(url.searchParams),
-      url.searchParams.get('key') || undefined,
-      url.searchParams.get('search') || '',
-    );
+    const filters = parseFilters(url.searchParams);
+    const { key, search } = parseJourneyRequest(url.searchParams);
+    const result = explore.journeys(filters, key || undefined, search);
     return json({
       choices: result.choices.map((item) => ({
         ...item,

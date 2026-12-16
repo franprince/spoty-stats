@@ -293,6 +293,20 @@ it('shows only Timezone on Rediscovery and Coverage calendar without requesting 
         last: '2026-06-15',
         days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
       };
+    if (url === '/api/archive')
+      return {
+        coverage: {
+          observations: 10,
+          effective: 8,
+          reconciled: 2,
+          review: 0,
+          rejected: 0,
+          revision: 3,
+          first: '2024-01-01T00:00:00Z',
+          last: '2026-06-15T00:00:00Z',
+          sources: [],
+        },
+      };
     return {};
   }, '/?tab=explore&section=rediscovery');
 
@@ -315,6 +329,9 @@ it('shows only Timezone on Rediscovery and Coverage calendar without requesting 
       true,
     ),
   );
+  expect(
+    await screen.findByRole('heading', { name: 'Archive coverage' }),
+  ).toBeInTheDocument();
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
   expect(screen.getByLabelText('Timezone')).toBeInTheDocument();

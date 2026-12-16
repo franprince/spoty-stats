@@ -61,7 +61,7 @@ export function ArtistOptions({
   return (
     <section className="artist-options">
       <h3>Artist options</h3>
-      <details open>
+      <details>
         <summary>Choose metadata profile</summary>
         <p>
           Choose which Spotify profile supplies artwork and details. This choice
@@ -79,7 +79,6 @@ export function ArtistOptions({
                 <Artwork item={candidate} name={candidate.name} artist />
                 <div>
                   <strong>{candidate.name}</strong>
-                  <code>{candidate.id}</code>
                   <SpotifyLink item={candidate} />
                 </div>
                 <button

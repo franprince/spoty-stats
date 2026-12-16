@@ -308,7 +308,7 @@ export const navigation: {
         id: 'access',
         view: views.settings,
         label: 'Access & security',
-        hint: 'Passkeys and password',
+        hint: 'Passkeys and public page',
         icon: KeyRound,
       },
       {

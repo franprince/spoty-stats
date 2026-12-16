@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { TrackGroupSet } from '../../shared/types';
-import { createArtists } from '../artists';
+import { createArtists, type ArtistsOptions } from '../artists';
 import { createTrackGroups } from '../track-groups';
 import type { createCatalog } from '../catalog';
 import { json } from './response';
@@ -8,9 +8,10 @@ import { json } from './response';
 export function createLibrary(
   db: Database,
   catalog: ReturnType<typeof createCatalog>,
+  options?: ArtistsOptions,
 ) {
   const trackGroups = createTrackGroups(db);
-  const artists = createArtists(db);
+  const artists = createArtists(db, options);
   const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
     ...group,
     members: group.members.map((member) => ({

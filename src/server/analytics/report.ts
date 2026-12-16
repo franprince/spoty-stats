@@ -58,6 +58,16 @@ export function buildReport({
     longest_observed_streak: 0,
     first_observed_artists: 0,
   };
+  const weekByDay = new Map<string, string>();
+  const weekFor = (day: string) => {
+    let week = weekByDay.get(day);
+    if (week === undefined) {
+      const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
+      week = shiftDay(day, -((weekday + 6) % 7));
+      weekByDay.set(day, week);
+    }
+    return week;
+  };
   for (const row of rows) {
     const { day, hour } = local(row.occurred_at);
     if (row.ms_played !== null) {
@@ -73,23 +83,29 @@ export function buildReport({
     daily.measured_ms += row.ms_played ?? 0;
     days.set(day, daily);
     hours[hour].count++;
-    const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
-    const week = shiftDay(day, -((weekday + 6) % 7));
-    const items = weeks.get(week) || new Map();
-    const item = items.get(keyForTrack(row)) || {
-      key: keyForTrack(row),
-      title: row.title,
-      artist: row.artist,
-      artist_key: artist.key,
-      album: row.album,
-      music: row.content_type === 'music',
-      count: 0,
-      days: new Map<string, number>(),
-    };
+    const week = weekFor(day);
+    let items = weeks.get(week);
+    if (!items) {
+      items = new Map();
+      weeks.set(week, items);
+    }
+    const trackKey = keyForTrack(row);
+    let item = items.get(trackKey);
+    if (!item) {
+      item = {
+        key: trackKey,
+        title: row.title,
+        artist: row.artist,
+        artist_key: artist.key,
+        album: row.album,
+        music: row.content_type === 'music',
+        count: 0,
+        days: new Map<string, number>(),
+      };
+      items.set(trackKey, item);
+    }
     item.count++;
     item.days.set(day, (item.days.get(day) || 0) + 1);
-    items.set(keyForTrack(row), item);
-    weeks.set(week, items);
   }
   const observedDays = [...days.keys()].sort();
   let streak = 0;

@@ -284,6 +284,10 @@
   }
 
   /* The kept sections, each a tile under the deck. */
+  .details-tabs {
+    margin-top: var(--space-16);
+    border-bottom: 1px solid var(--line);
+  }
   .details-tiles {
     display: grid;
     gap: var(--space-12);

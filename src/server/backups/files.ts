@@ -6,8 +6,6 @@ const backupName = /^music-stats-backup-(\d{8}T\d{6}Z)-rev(\d+)\.json\.gz$/;
 const temporaryName =
   /^\.music-stats-backup-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
 
-export const isBackupName = (name: string) => backupName.test(name);
-
 /** Not a backup name, so an interrupted write can never pass for a backup. */
 export const temporaryBackupName = (id: string) =>
   `.music-stats-backup-${id}.tmp`;

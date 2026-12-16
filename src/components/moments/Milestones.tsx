@@ -27,7 +27,7 @@ import {
 import type { Open } from './Badge';
 import { MilestoneYear } from './MilestoneYear';
 import { ArchiveWidgets, ArrivalBoard, GoalCard } from './MilestoneWidgets';
-import { PanelDetails } from './PanelDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import type { CloseHow } from './Unlock';
 import {
   planUnlocks,
@@ -41,7 +41,6 @@ import {
   dayName,
   historyQuery,
   measuredTime,
-  ranking,
   type PanelDetail,
   type PanelProps,
 } from './panel-query';
@@ -181,7 +180,11 @@ export function Milestones({
   };
 
   const open: Open = (kind, entity) =>
-    setDetail({ kind, item: ranking(entity), query: historyQuery(query) });
+    setDetail({
+      kind,
+      item: { key: entity.key, name: entity.name, artist: entity.artist },
+      query: historyQuery(query),
+    });
   const reached = data?.reached ?? [];
   const inPeriod = wholeHistory ? '' : ` within ${period}`;
   const empty = !data?.events
@@ -334,10 +337,11 @@ export function Milestones({
           )}
         </>
       )}
-      <PanelDetails
+      <EntityDetailsDialog
         detail={detail}
+        query={detail?.query ?? query}
         timezone={timezone}
-        close={() => setDetail(null)}
+        onClose={() => setDetail(null)}
       />
       {celebration && data && (
         <Skippable>

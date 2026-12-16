@@ -1,5 +1,8 @@
 import { lazy, Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api';
 import type { DashboardReport } from '../shared/types';
+import type { ArchiveData } from './archive/types';
 import type { RecordedSpan } from './filters/period-years';
 import { navigation } from '../navigation';
 import { SectionTabs } from './SectionTabs';
@@ -14,6 +17,11 @@ const Archive = lazy(() =>
 const CoverageCalendar = lazy(() =>
   import('./explore/CoverageCalendar').then((m) => ({
     default: m.CoverageCalendar,
+  })),
+);
+const ArchiveCoverage = lazy(() =>
+  import('./archive/ArchiveCoverage').then((m) => ({
+    default: m.ArchiveCoverage,
   })),
 );
 const sections = navigation.find((n) => n.id === 'data')!.sections;
@@ -40,6 +48,12 @@ export function YourData({
   onSection: (id: string) => void;
 }) {
   const coverageReady = archive !== undefined || !!report || archiveSettled;
+  const archiveQuery = useQuery({
+    queryKey: ['archive'],
+    queryFn: () => api<ArchiveData>('/api/archive'),
+    enabled: section === 'coverage' && !report,
+  });
+  const archiveCoverage = report?.coverage ?? archiveQuery.data?.coverage;
   return (
     // `explore-layout` scopes the shared tab styles, as Favorites does.
     <div className="explore-layout">
@@ -61,12 +75,17 @@ export function YourData({
         )}
         {section === 'coverage' &&
           (coverageReady ? (
-            <CoverageCalendar
-              active
-              report={report}
-              archive={archive}
-              timezone={timezone}
-            />
+            <div className="archive-group">
+              <CoverageCalendar
+                active
+                report={report}
+                archive={archive}
+                timezone={timezone}
+              />
+              {archiveCoverage && (
+                <ArchiveCoverage coverage={archiveCoverage} />
+              )}
+            </div>
           ) : (
             <AnalyticsSkeleton label="Loading coverage…" />
           ))}

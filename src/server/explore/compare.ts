@@ -3,6 +3,19 @@ import type { EraSummary } from '../../shared/explore';
 import { parseFilters } from '../analytics';
 import type { Analytics } from './shared';
 
+export function parseComparePeriods(params: URLSearchParams) {
+  const earlier_from = params.get('earlier_from') || '';
+  const earlier_to = params.get('earlier_to') || '';
+  const later_from = params.get('later_from') || '';
+  const later_to = params.get('later_to') || '';
+  for (const [from, to] of [
+    [earlier_from, earlier_to],
+    [later_from, later_to],
+  ])
+    parseFilters(new URLSearchParams({ range: 'custom', from, to }));
+  return { earlier_from, earlier_to, later_from, later_to };
+}
+
 function period(filters: Filters, from: string, to: string): Filters {
   const params = new URLSearchParams({
     timezone: filters.timezone,

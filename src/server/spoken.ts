@@ -10,6 +10,7 @@ import type {
   SpokenTally,
 } from '../shared/spoken';
 import type { Analytics } from './explore/shared';
+import { parsePagination } from './analytics';
 import { nextMonth } from './story-values';
 
 export const SPOKEN_SHOW_LIMIT = 200,
@@ -271,15 +272,10 @@ export function spokenEpisodeParams(params: URLSearchParams) {
   const show = params.get('show') || '';
   if (!show || show.length > 500 || show.includes('\0'))
     throw new Error('Invalid show.');
-  const offset = Number(params.get('offset') || 0);
-  const limit = Number(params.get('limit') || SPOKEN_EPISODE_PAGE);
-  if (
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > SPOKEN_EPISODE_PAGE_MAX
-  )
-    throw new Error('Invalid pagination.');
+  const { offset, limit } = parsePagination(
+    params,
+    SPOKEN_EPISODE_PAGE,
+    SPOKEN_EPISODE_PAGE_MAX,
+  );
   return { kind, show, offset, limit };
 }

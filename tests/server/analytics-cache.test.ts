@@ -98,6 +98,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/home-timeline',
     '/api/spoken',
     '/api/spoken/episodes?kind=podcast&show=sample',
+    '/api/soundtrack',
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',

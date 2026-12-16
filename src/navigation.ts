@@ -230,18 +230,18 @@ export const navigation: {
     description: 'Your recorded history and the tools that manage it.',
     sections: [
       {
-        id: 'activity',
-        view: views.independent,
-        label: 'Activity',
-        hint: 'Every recorded event',
-        icon: History,
-      },
-      {
         id: 'import',
         view: views.settings,
         label: 'Import & backup',
         hint: 'Bring in and export',
         icon: FolderInput,
+      },
+      {
+        id: 'activity',
+        view: views.independent,
+        label: 'Activity',
+        hint: 'Every recorded event',
+        icon: History,
       },
       {
         id: 'library',
@@ -296,9 +296,7 @@ export function parseLocation(search: string): Location {
   let tab: Destination = 'home',
     section = '';
   const destination = navigation.find((item) => item.id === requested);
-  if (requested === 'data' && !params.has('section'))
-    [tab, section] = ['data', 'import'];
-  else if (destination) {
+  if (destination) {
     tab = destination.id;
     const wanted = params.get('section');
     section = destination.sections.some((s) => s.id === wanted)

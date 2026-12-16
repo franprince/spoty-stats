@@ -1,41 +1,58 @@
 import { useRef, useState } from 'react';
-import { favoritePng } from './weekly-favorites';
+import {
+  downloadBlob,
+  exportSvgWithFallback,
+  stripSvgImages,
+  type ExportDimensions,
+} from './card-export';
+
+export type CardDownloadOptions = {
+  fallbackOnImageError?: boolean;
+  fallbackMessage?: string;
+  formatError?: (error: unknown) => string;
+};
+
+const defaultError = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : 'The card could not be saved. Please try again.';
 
 export function useCardDownload(
   filename: string,
   success: string,
-  size?: { width: number; height: number },
+  size?: ExportDimensions,
+  options?: CardDownloadOptions,
 ) {
   const svg = useRef<SVGSVGElement>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
   async function save() {
-    if (!svg.current || saving) return;
+    const current = svg.current;
+    if (!current || saving) return;
     setSaving(true);
     setMessage('');
+    setError('');
     try {
-      const blob = await favoritePng(svg.current, size);
-      const anchor = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      try {
-        anchor.href = url;
-        anchor.download = filename;
-        document.body.append(anchor);
-        anchor.click();
-        setMessage(success);
-      } finally {
-        anchor.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-    } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : 'The card could not be saved. Please try again.',
+      const { blob, usedFallback } = await exportSvgWithFallback(
+        current,
+        size,
+        options?.fallbackOnImageError
+          ? () =>
+              current.querySelector('image') ? stripSvgImages(current) : null
+          : undefined,
       );
+      downloadBlob(blob, filename);
+      setMessage(
+        usedFallback && options?.fallbackMessage
+          ? options.fallbackMessage
+          : success,
+      );
+    } catch (reason) {
+      setError((options?.formatError ?? defaultError)(reason));
     } finally {
       setSaving(false);
     }
   }
-  return { svg, saving, message, save };
+  return { svg, saving, message, error, save };
 }

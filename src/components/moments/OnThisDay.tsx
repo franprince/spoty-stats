@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
+import { EmptyArchiveState } from '../ui';
 import { useMoment } from '../motion/useMoment';
 import {
   isAllHistory,
@@ -31,7 +32,12 @@ const load = (params: string) => async () => {
   return body;
 };
 
-export function OnThisDay({ query, timezone }: PanelProps) {
+export function OnThisDay({
+  query,
+  timezone,
+  archiveEmpty,
+  onOpenImport,
+}: PanelProps) {
   const headingId = useId();
   const label = selectionLabel(query);
   const period = selectionPhrase(query);
@@ -121,9 +127,20 @@ export function OnThisDay({ query, timezone }: PanelProps) {
           </button>
         </div>
       </header>
-      <QueryFeedback query={shown} label="Looking up this date…" />
-      {data && !tapes.length && (
-        <Empty data={data} period={wholeHistory ? null : period} />
+      {archiveEmpty && !tapes.length ? (
+        <EmptyArchiveState
+          variant="compact"
+          title="Your archive is empty"
+          description="Import your Spotify listening history to revisit what you played on this date in earlier years."
+          onImport={onOpenImport}
+        />
+      ) : (
+        <>
+          <QueryFeedback query={shown} label="Looking up this date…" />
+          {data && !tapes.length && (
+            <Empty data={data} period={wholeHistory ? null : period} />
+          )}
+        </>
       )}
       {data && tapes.length > 0 && (
         <TimeMachine

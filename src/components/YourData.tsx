@@ -22,12 +22,16 @@ export function YourData({
   query,
   timezone,
   report,
+  archiveEmpty,
+  onOpenImport,
   onSection,
 }: {
   section: string;
   query: string;
   timezone: string;
   report?: DashboardReport;
+  archiveEmpty?: boolean;
+  onOpenImport?: () => void;
   onSection: (id: string) => void;
 }) {
   return (
@@ -41,7 +45,13 @@ export function YourData({
       />
       <Suspense fallback={<AnalyticsSkeleton label="Loading your data…" />}>
         {section === 'activity' && (
-          <Activity key={query} query={query} timezone={timezone} />
+          <Activity
+            key={query}
+            query={query}
+            timezone={timezone}
+            archiveEmpty={archiveEmpty}
+            onOpenImport={onOpenImport}
+          />
         )}
         {section === 'coverage' &&
           (report ? (

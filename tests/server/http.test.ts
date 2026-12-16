@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { openDatabase, writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
+import { createFetch } from '../../src/server/fetch';
+import { createSessions } from '../../src/server/auth/sessions';
 import { createSpotify } from '../../src/server/spotify';
 import { getCoverage } from '../../src/server/analytics';
 
@@ -472,5 +474,313 @@ describe('optional Spotify collection', () => {
     client.disconnect();
     expect(client.status().connected).toBe(false);
     expect(client.status().enabled).toBe(false);
+  });
+});
+
+describe('auth rate limiting and client partitioning', () => {
+  test('partitions password login rate limits per client IP via createFetch requestIP', async () => {
+    const app = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+    });
+    const fetch = createFetch({
+      app,
+      staticFiles: { handle: async () => new Response('static') },
+      clientKey: (req, server) => server?.requestIP(req)?.address,
+    });
+    const send = (ip: string, password: string) =>
+      fetch(request('/api/session', 'POST', { password }), {
+        requestIP: () => ({ address: ip }),
+      });
+
+    for (let i = 0; i < 10; i++)
+      expect((await send('203.0.113.10', 'wrong')).status).toBe(401);
+    expect((await send('203.0.113.10', 'owner-password')).status).toBe(429);
+    // A different client IP is unaffected and can still sign in.
+    expect((await send('198.51.100.5', 'owner-password')).status).toBe(200);
+    app.close();
+  });
+
+  test('ignores X-Forwarded-For unless trustedProxies is configured and uses right-most untrusted hop', async () => {
+    // Default: no trusted proxies -> X-Forwarded-For cannot bypass rate limits.
+    const directApp = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+    });
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await directApp.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              { 'X-Forwarded-For': `203.0.113.${i + 1}` },
+            ),
+            '198.51.100.9',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await directApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '203.0.113.99' },
+          ),
+          '198.51.100.9',
+        )
+      ).status,
+    ).toBe(429);
+    directApp.close();
+
+    // With trustedProxies enabled: use right-most untrusted hop only when peer is trusted.
+    const proxiedApp = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+      trustedProxies: ['127.0.0.1', '10.0.0.0/8'],
+    });
+    // Attacker behind trusted proxy spoofs left-most hop on every request; right-most untrusted hop stays 203.0.113.10.
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await proxiedApp.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              {
+                'X-Forwarded-For': `192.0.2.${i + 1}, 203.0.113.10, 10.0.0.2`,
+              },
+            ),
+            '::ffff:127.0.0.1',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await proxiedApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '192.0.2.250, 203.0.113.10, 10.0.0.3' },
+          ),
+          '127.0.0.1',
+        )
+      ).status,
+    ).toBe(429);
+    // Legitimate owner behind trusted proxy still succeeds.
+    expect(
+      (
+        await proxiedApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '198.51.100.5' },
+          ),
+          '127.0.0.1',
+        )
+      ).status,
+    ).toBe(200);
+    // Direct untrusted peer cannot spoof X-Forwarded-For even when trustedProxies is configured.
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await proxiedApp.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              { 'X-Forwarded-For': `203.0.113.${50 + i}` },
+            ),
+            '198.51.100.20',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await proxiedApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '203.0.113.200' },
+          ),
+          '198.51.100.20',
+        )
+      ).status,
+    ).toBe(429);
+    proxiedApp.close();
+  });
+
+  test('bounds tracked rate-limit keys with oldest-entry eviction without evicting fixed caps', () => {
+    const sessions = createSessions(
+      { publicUrl: base, password: 'owner-password' },
+      false,
+      3,
+    );
+    sessions.rateLimit('password', 1, 'client:a');
+    expect(() => sessions.rateLimit('password', 1, 'client:a')).toThrow(
+      'Too many login attempts',
+    );
+    // Exhaust a non-evictable global cap (limit 1) and a fixed owner bucket (limit 1).
+    sessions.checkPassword('owner-password', {
+      scope: 'client:g1',
+      globalScope: 'unauthenticated',
+      globalLimit: 1,
+    });
+    sessions.checkPassword('owner-password', {
+      scope: 'owner',
+      limit: 1,
+      bounded: false,
+    });
+    sessions.rateLimit('password', 1, 'client:b');
+    sessions.rateLimit('password', 1, 'client:c');
+    // Inserting a 4th dynamic key evicts the oldest dynamic entry (client:a).
+    sessions.rateLimit('password', 1, 'client:d');
+    expect(() => sessions.rateLimit('password', 1, 'client:a')).not.toThrow();
+    // Fixed global and owner caps remain enforced despite dynamic bucket eviction.
+    expect(() =>
+      sessions.checkPassword('owner-password', {
+        scope: 'client:g2',
+        globalScope: 'unauthenticated',
+        globalLimit: 1,
+      }),
+    ).toThrow('Too many login attempts');
+    expect(() =>
+      sessions.checkPassword('owner-password', {
+        scope: 'owner',
+        limit: 1,
+        bounded: false,
+      }),
+    ).toThrow('Too many login attempts');
+  });
+
+  test('buckets IPv6 clients by /64 prefix so host rotation cannot bypass per-client limits', async () => {
+    const app = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+      trustedProxies: ['172.16.0.0/12'],
+    });
+    // Attacker rotates host IDs and hex formatting within one IPv6 /64 behind a Docker proxy.
+    for (let i = 0; i < 10; i++) {
+      const addr =
+        i % 2 === 0
+          ? `2001:0db8:abcd:0012::${(i + 1).toString(16)}`
+          : `2001:db8:abcd:12:0:0:0:${(i + 1).toString(16)}`;
+      expect(
+        (
+          await app.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              { 'X-Forwarded-For': addr },
+            ),
+            '172.18.0.2',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    // 11th attempt from another host in the same /64 is rate-limited.
+    expect(
+      (
+        await app.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '2001:db8:abcd:12::ffff' },
+          ),
+          '172.18.0.2',
+        )
+      ).status,
+    ).toBe(429);
+    // Owner in a different IPv6 /64 is unaffected.
+    expect(
+      (
+        await app.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '2001:db8:abcd:13::1' },
+          ),
+          '172.18.0.2',
+        )
+      ).status,
+    ).toBe(200);
+    app.close();
+  });
+
+  test('enforces global unauthenticated password cap across many IPs without letting one noisy client exhaust it', async () => {
+    const app = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+    });
+    // One noisy client hammers 70 times: only 10 count toward the global cap before per-client 429s stop it.
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await app.handle(
+            request('/api/session', 'POST', { password: 'wrong' }),
+            '203.0.113.1',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    for (let i = 0; i < 60; i++) {
+      expect(
+        (
+          await app.handle(
+            request('/api/session', 'POST', { password: 'wrong' }),
+            '203.0.113.1',
+          )
+        ).status,
+      ).toBe(429);
+    }
+    // Owner on another IP can still sign in (only 10/60 global guesses used).
+    expect(
+      (
+        await app.handle(
+          request('/api/session', 'POST', { password: 'owner-password' }),
+          '198.51.100.5',
+        )
+      ).status,
+    ).toBe(200);
+
+    // Distributed brute-force across 49 more distinct IPs reaches the 60/min global cap (10 + 1 + 49 = 60).
+    for (let i = 0; i < 49; i++) {
+      expect(
+        (
+          await app.handle(
+            request('/api/session', 'POST', { password: 'wrong' }),
+            `192.0.2.${i + 1}`,
+          )
+        ).status,
+      ).toBe(401);
+    }
+    // The 61st attempt from a brand-new IP is blocked by the global cap.
+    expect(
+      (
+        await app.handle(
+          request('/api/session', 'POST', { password: 'owner-password' }),
+          '198.51.100.99',
+        )
+      ).status,
+    ).toBe(429);
+    app.close();
+  });
+
+  test('compose.yaml passes TRUSTED_PROXIES through to the runtime container', async () => {
+    const compose = await Bun.file('compose.yaml').text();
+    expect(compose).toContain('TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}');
   });
 });

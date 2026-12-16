@@ -14,7 +14,7 @@ Local password sessions protect network deployments. Optional server-side Spotif
 
 Rankings and activity display saved artwork. Track, artist and album names in rankings open a detail view with statistics for the current filters, recorded tracks/albums and saved catalog data. The owner can recover the legacy catalog read-only. Catalog matches and image availability never change listening facts; ambiguous matches and unknown metadata remain unknown. Saved metadata includes provenance and is preserved in portable backups. Image URLs require connectivity to Spotify's image CDN. Albums without a unique catalog match may show a representative saved cover from tracks with the same recorded album and artist. This display fallback does not select a Spotify edition or change listening statistics.
 
-Previous requirements for completion-only ingestion, playlist harvesting, fuzzy destructive enrichment, popularity statistics and browser-held Spotify credentials are retired. Their implementation remains in `legacy/` for reference and is not part of the active app.
+Previous requirements for completion-only ingestion, playlist harvesting, fuzzy destructive enrichment, popularity statistics and browser-held Spotify credentials are retired. Their implementation is preserved in git history for reference and is no longer present in the working tree.
 
 Metadata completion is optional: explicit detail actions load public artwork/player information or authenticated catalog fields. Owner-started batches process missing metadata under a daily request budget and visible pause/error states. Manual artwork overrides are reversible. History polling can be paused independently. See the [completion specification](specs/2026-09-09-metadata-completion/spec.md).
 

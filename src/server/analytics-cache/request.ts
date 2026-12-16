@@ -58,6 +58,23 @@ export function calculationFor(url: URL): Calculation | null {
   if (url.href.length > 8192)
     throw new Error('Analytical request URL is too long.');
   const kind = url.pathname as CalculationKind;
+  if (kind === '/api/soundtrack') {
+    const tz = url.searchParams.get('timezone') || 'UTC';
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: tz });
+    } catch {
+      throw new Error('Choose a valid timezone.');
+    }
+    const params = new URLSearchParams({ timezone: tz });
+    const policy = pathPolicy(kind);
+    return {
+      kind,
+      query: params.toString(),
+      timezone: tz,
+      catalog: policy.catalog,
+      clock: dependsOnDay(policy, params),
+    };
+  }
   const filters = parseFilters(url.searchParams);
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),

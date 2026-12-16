@@ -55,11 +55,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
     if (!local) {
-      // Report calculations revisit archive rows across selection, report,
-      // and insight passes. A bucket per archive row is a safe upper bound on
-      // distinct conversions, so retain the full snapshot's dates and avoid
-      // re-running Intl.DateTimeFormat after the cache churns on older rows.
-      local = calendar(timezone, Math.max(32000, all.length));
+      // Report, session, and story calculations revisit archive rows across
+      // multiple passes along with non-row timestamps (now, last, shifted
+      // session starts). Size the two-generation cache with working-set
+      // headroom above all.length so full scans stay in the current generation
+      // without rotating or re-formatting dates.
+      local = calendar(timezone, Math.max(32000, (all.length + 2048) * 2));
       calendars.set(timezone, local, 1);
     }
     return local;

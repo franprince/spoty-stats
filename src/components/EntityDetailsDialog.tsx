@@ -1,25 +1,30 @@
 import { lazy, Suspense } from 'react';
-import type { Detail } from './entity-detail';
+import type { CatalogKind, EntityDetailItem } from '../shared/types';
 
 const EntityDetails = lazy(() =>
-  import('../EntityDetails').then((module) => ({
+  import('./EntityDetails').then((module) => ({
     default: module.EntityDetails,
   })),
 );
 
+/** The entity to display in the details dialog. */
+export type EntityDetailTarget = {
+  kind: CatalogKind;
+  item: EntityDetailItem;
+};
+
 /**
- * An artist's, album's or song's details, opened from Home. Its code loads
- * the first time one opens; with nothing open it renders nothing. The modal
- * dialog sits in the top layer, so a clipping tile around it never cuts it.
+ * Shared lazy boundary for the listening-details dialog. Loads `EntityDetails`
+ * on demand, renders nothing when `detail` is `null`, and announces loading
+ * consistently across every view.
  */
-export function EntityDialog({
+export function EntityDetailsDialog({
   detail,
   query,
   timezone,
   onClose,
 }: {
-  detail: Detail | null;
-  /** The filters the details are counted with. */
+  detail: EntityDetailTarget | null;
   query: string;
   timezone: string;
   onClose: () => void;

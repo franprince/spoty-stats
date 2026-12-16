@@ -543,11 +543,6 @@ function FavoriteStory({
             key: detail.key,
             name: detail.name,
             artist: timeline.kind === 'artist' ? detail.name : '',
-            uri: null,
-            count: detail.events,
-            measured_ms: detail.measured_ms,
-            measured_events: 0,
-            first_observed: detail.first_recorded,
           }}
           query={query}
           timezone={new URLSearchParams(query).get('timezone') || 'UTC'}

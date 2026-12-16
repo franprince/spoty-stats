@@ -11,13 +11,12 @@ import {
   selectionLabel,
   selectionPhrase,
 } from '../filters/selection-label';
-import { PanelDetails } from './PanelDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import {
   contentLabel,
   dayIn,
   historyQuery,
   monthDayName,
-  ranking,
   shiftMonthDay,
   type PanelDetail,
   type PanelProps,
@@ -69,7 +68,11 @@ export function OnThisDay({
     setPicked(shiftMonthDay(current, amount));
   };
   const open: OpenEntry = (kind, item, day) =>
-    setDetail({ kind, item: ranking(item), query: historyQuery(query, day) });
+    setDetail({
+      kind,
+      item: { key: item.key, name: item.name, artist: item.artist },
+      query: historyQuery(query, day),
+    });
   const tapes = data ? tapeYears(data, wholeHistory) : [];
   // The page's moment: the deck rewinds from today, and the tapes slide in.
   const root = useRef<HTMLElement>(null);
@@ -155,10 +158,11 @@ export function OnThisDay({
           open={open}
         />
       )}
-      <PanelDetails
+      <EntityDetailsDialog
         detail={detail}
+        query={detail?.query ?? query}
         timezone={timezone}
-        close={() => setDetail(null)}
+        onClose={() => setDetail(null)}
       />
     </section>
   );

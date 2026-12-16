@@ -75,7 +75,10 @@ export function createPasskeys(
       throw new AuthError('Open the archive directly to use passkeys.');
     return response;
   }
-  async function handle(req: Request): Promise<Response | null> {
+  async function handle(
+    req: Request,
+    client = 'default',
+  ): Promise<Response | null> {
     const path = new URL(req.url).pathname;
     if (path !== '/api/passkeys' && !path.startsWith('/api/passkeys/'))
       return null;
@@ -105,7 +108,7 @@ export function createPasskeys(
       )
         throw new AuthError('Cross-origin mutation rejected.', 403);
       const body = await input(req);
-      checkPassword(body.password);
+      checkPassword(body.password, 'session:' + sessionKey(req));
       requireSession(req);
       if (typeof body.id !== 'string')
         throw new AuthError('Choose a passkey to remove.');
@@ -120,7 +123,7 @@ export function createPasskeys(
     const origin = requirePasskeyOrigin(req);
     if (path === '/api/passkeys/register/options') {
       const body = await input(req);
-      checkPassword(body.password);
+      checkPassword(body.password, 'session:' + sessionKey(req));
       requireSession(req);
       if (
         typeof body.name !== 'string' ||
@@ -165,7 +168,7 @@ export function createPasskeys(
       ]);
     }
     if (path === '/api/passkeys/register/verify') {
-      rateLimit('register-verify', 20);
+      rateLimit('register-verify', 20, 'session:' + sessionKey(req));
       const ceremony = take(req, 'register', origin);
       const response = credentialResponse(
         await input(req),
@@ -218,7 +221,7 @@ export function createPasskeys(
       ]);
     }
     if (path === '/api/passkeys/authenticate/options') {
-      rateLimit('authenticate-options', 20);
+      rateLimit('authenticate-options', 20, 'client:' + client);
       if (req.body) await input(req);
       const authentication = await generateAuthenticationOptions({
         rpID,
@@ -231,11 +234,12 @@ export function createPasskeys(
           kind: 'authenticate',
           origin,
           challenge: authentication.challenge,
+          client,
         }),
       ]);
     }
     if (path === '/api/passkeys/authenticate/verify') {
-      rateLimit('authenticate-verify', 20);
+      rateLimit('authenticate-verify', 20, 'client:' + client);
       const ceremony = take(req, 'authenticate', origin);
       const response = credentialResponse(
         await input(req),

@@ -3,8 +3,13 @@ import type { Options, Session } from './types';
 import { AuthError, digest, hash, random } from './request';
 
 const sessionAge = 7 * 86400;
+const defaultMaxRateLimitBuckets = 4096;
 
-export function createSessions(options: Options, secure: boolean) {
+export function createSessions(
+  options: Options,
+  secure: boolean,
+  maxRateLimitBuckets = defaultMaxRateLimitBuckets,
+) {
   const sessions = new Map<string, Session>();
   const attempts = new Map<string, number[]>();
   const cookie = (name: string, value: string, age: number, strict = false) =>
@@ -32,17 +37,32 @@ export function createSessions(options: Options, secure: boolean) {
     if (!options.password || !session(req))
       throw new AuthError('Sign in with your archive password first.', 401);
   }
-  function rateLimit(bucket: string, limit: number) {
-    const recent = (attempts.get(bucket) || []).filter(
-      (t) => t > Date.now() - 60000,
-    );
-    if (recent.length >= limit)
+  function rateLimit(bucket: string, limit: number, scope = 'default') {
+    const now = Date.now();
+    const cutoff = now - 60000;
+    const key = `${bucket}:${scope}`;
+    const recent = (attempts.get(key) || []).filter((t) => t > cutoff);
+    if (recent.length >= limit) {
+      attempts.delete(key);
+      attempts.set(key, recent);
       throw new AuthError('Too many login attempts. Wait one minute.', 429);
-    recent.push(Date.now());
-    attempts.set(bucket, recent);
+    }
+    recent.push(now);
+    attempts.delete(key);
+    if (attempts.size >= maxRateLimitBuckets) {
+      for (const [entryKey, times] of attempts) {
+        if (!times.some((t) => t > cutoff)) attempts.delete(entryKey);
+      }
+      while (attempts.size >= maxRateLimitBuckets) {
+        const oldest = attempts.keys().next().value;
+        if (oldest === undefined) break;
+        attempts.delete(oldest);
+      }
+    }
+    attempts.set(key, recent);
   }
-  function checkPassword(value: unknown) {
-    rateLimit('password', 10);
+  function checkPassword(value: unknown, scope = 'default') {
+    rateLimit('password', 10, scope);
     if (
       typeof value !== 'string' ||
       value.length > 4096 ||

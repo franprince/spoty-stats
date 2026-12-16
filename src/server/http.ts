@@ -24,6 +24,7 @@ import { routeSpotify } from './routes/spotify';
 import { routeBackups } from './routes/backups';
 import { routePublicPage, type PublicPageControl } from './routes/public-page';
 import { BackupError, type Backups } from './backups';
+import type { RequestIPSource } from './fetch';
 
 interface Options {
   analyticsService?: ReturnType<typeof createAnalyticsService>;
@@ -38,6 +39,8 @@ interface Options {
   videos?: Awaited<ReturnType<typeof createVideos>>;
   backups?: Backups;
   publicPage?: PublicPageControl;
+  clientKey?: (req: Request) => string | undefined;
+  trustedProxies?: string[];
 }
 export function createApp(db: Database, options: Options) {
   const analyticsService =
@@ -71,7 +74,16 @@ export function createApp(db: Database, options: Options) {
     );
   }
   let mutations = 0;
-  async function handle(req: Request): Promise<Response> {
+  async function handle(
+    req: Request,
+    client?: string | RequestIPSource,
+  ): Promise<Response> {
+    const clientIp =
+      typeof client === 'string'
+        ? client
+        : client && typeof client.requestIP === 'function'
+          ? client.requestIP(req)?.address
+          : undefined;
     const url = new URL(req.url);
     const path = url.pathname;
     let writing = false;
@@ -85,7 +97,7 @@ export function createApp(db: Database, options: Options) {
           return json({ error: 'Cross-origin mutation rejected.' }, 403);
       }
       if (path === '/api/health') return json({ ok: true });
-      const authResponse = await auth.handle(req);
+      const authResponse = await auth.handle(req, clientIp);
       if (authResponse) return authResponse;
       if (!auth.authorized(req))
         return json({ error: 'Sign in to your archive.' }, 401);

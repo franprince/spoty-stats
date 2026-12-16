@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { openDatabase, writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
+import { createFetch } from '../../src/server/fetch';
+import { createSessions } from '../../src/server/auth/sessions';
 import { createSpotify } from '../../src/server/spotify';
 import { getCoverage } from '../../src/server/analytics';
 
@@ -472,5 +474,166 @@ describe('optional Spotify collection', () => {
     client.disconnect();
     expect(client.status().connected).toBe(false);
     expect(client.status().enabled).toBe(false);
+  });
+});
+
+describe('auth rate limiting and client partitioning', () => {
+  test('partitions password login rate limits per client IP via createFetch requestIP', async () => {
+    const app = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+    });
+    const fetch = createFetch({
+      app,
+      staticFiles: { handle: async () => new Response('static') },
+      clientKey: (req, server) => server?.requestIP(req)?.address,
+    });
+    const send = (ip: string, password: string) =>
+      fetch(request('/api/session', 'POST', { password }), {
+        requestIP: () => ({ address: ip }),
+      });
+
+    for (let i = 0; i < 10; i++)
+      expect((await send('203.0.113.10', 'wrong')).status).toBe(401);
+    expect((await send('203.0.113.10', 'owner-password')).status).toBe(429);
+    // A different client IP is unaffected and can still sign in.
+    expect((await send('198.51.100.5', 'owner-password')).status).toBe(200);
+    app.close();
+  });
+
+  test('ignores X-Forwarded-For unless trustedProxies is configured and uses right-most untrusted hop', async () => {
+    // Default: no trusted proxies -> X-Forwarded-For cannot bypass rate limits.
+    const directApp = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+    });
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await directApp.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              { 'X-Forwarded-For': `203.0.113.${i + 1}` },
+            ),
+            '198.51.100.9',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await directApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '203.0.113.99' },
+          ),
+          '198.51.100.9',
+        )
+      ).status,
+    ).toBe(429);
+    directApp.close();
+
+    // With trustedProxies enabled: use right-most untrusted hop only when peer is trusted.
+    const proxiedApp = createApp(database(), {
+      publicUrl: base,
+      password: 'owner-password',
+      trustedProxies: ['127.0.0.1', '10.0.0.0/8'],
+    });
+    // Attacker behind trusted proxy spoofs left-most hop on every request; right-most untrusted hop stays 203.0.113.10.
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await proxiedApp.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              {
+                'X-Forwarded-For': `192.0.2.${i + 1}, 203.0.113.10, 10.0.0.2`,
+              },
+            ),
+            '::ffff:127.0.0.1',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await proxiedApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '192.0.2.250, 203.0.113.10, 10.0.0.3' },
+          ),
+          '127.0.0.1',
+        )
+      ).status,
+    ).toBe(429);
+    // Legitimate owner behind trusted proxy still succeeds.
+    expect(
+      (
+        await proxiedApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '198.51.100.5' },
+          ),
+          '127.0.0.1',
+        )
+      ).status,
+    ).toBe(200);
+    // Direct untrusted peer cannot spoof X-Forwarded-For even when trustedProxies is configured.
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (
+          await proxiedApp.handle(
+            request(
+              '/api/session',
+              'POST',
+              { password: 'wrong' },
+              { 'X-Forwarded-For': `203.0.113.${50 + i}` },
+            ),
+            '198.51.100.20',
+          )
+        ).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await proxiedApp.handle(
+          request(
+            '/api/session',
+            'POST',
+            { password: 'owner-password' },
+            { 'X-Forwarded-For': '203.0.113.200' },
+          ),
+          '198.51.100.20',
+        )
+      ).status,
+    ).toBe(429);
+    proxiedApp.close();
+  });
+
+  test('bounds tracked rate-limit keys with oldest-entry eviction', () => {
+    const sessions = createSessions(
+      { publicUrl: base, password: 'owner-password' },
+      false,
+      3,
+    );
+    sessions.rateLimit('password', 1, 'client:a');
+    expect(() => sessions.rateLimit('password', 1, 'client:a')).toThrow(
+      'Too many login attempts',
+    );
+    sessions.rateLimit('password', 1, 'client:b');
+    sessions.rateLimit('password', 1, 'client:c');
+    // Inserting a 4th key evicts the oldest entry (client:a).
+    sessions.rateLimit('password', 1, 'client:d');
+    expect(() => sessions.rateLimit('password', 1, 'client:a')).not.toThrow();
   });
 });

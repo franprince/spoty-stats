@@ -989,3 +989,171 @@ test('prepared archive exports also exclude passkey credentials and owner handle
     await exports.close();
   }
 });
+
+test('unauthenticated login exhaustion does not block authenticated passkey management', async () => {
+  const f = fixture();
+  const session = await f.login();
+  const device = await enrollment(f, session);
+
+  // Exhaust unauthenticated password login attempts from the exact same IP and another IP.
+  for (const ip of ['203.0.113.10', '198.51.100.5']) {
+    for (let i = 0; i < 10; i++) {
+      const response = await f.app.handle(
+        new Request(base + '/api/session', {
+          method: 'POST',
+          headers: {
+            Origin: base,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ password: 'wrong-password' }),
+        }),
+        ip,
+      );
+      expect(response.status).toBe(401);
+    }
+    const blocked = await f.app.handle(
+      new Request(base + '/api/session', {
+        method: 'POST',
+        headers: {
+          Origin: base,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password }),
+      }),
+      ip,
+    );
+    expect(blocked.status).toBe(429);
+  }
+
+  // Authenticated owner on the same IP can still register and remove passkeys.
+  const registerOptions = await f.app.handle(
+    new Request(base + '/api/passkeys/register/options', {
+      method: 'POST',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        Cookie: session,
+      },
+      body: JSON.stringify({ password, name: 'Backup key' }),
+    }),
+    '198.51.100.5',
+  );
+  expect(registerOptions.status).toBe(200);
+
+  const remove = await f.app.handle(
+    new Request(base + '/api/passkeys', {
+      method: 'DELETE',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        Cookie: session,
+      },
+      body: JSON.stringify({ password, id: device.id }),
+    }),
+    '198.51.100.5',
+  );
+  expect(remove.status).toBe(200);
+});
+
+test('partitions unauthenticated passkey rate limits per client and isolates registration ceremonies', async () => {
+  const f = fixture();
+  const session = await f.login();
+  const device = await enrollment(f, session);
+
+  // Client A exhausts authenticate/options (20 attempts).
+  for (let i = 0; i < 20; i++) {
+    const res = await f.app.handle(
+      new Request(base + '/api/passkeys/authenticate/options', {
+        method: 'POST',
+        headers: { Origin: base },
+      }),
+      '203.0.113.10',
+    );
+    expect(res.status).toBe(200);
+  }
+  expect(
+    (
+      await f.app.handle(
+        new Request(base + '/api/passkeys/authenticate/options', {
+          method: 'POST',
+          headers: { Origin: base },
+        }),
+        '203.0.113.10',
+      )
+    ).status,
+  ).toBe(429);
+
+  // Client B is unaffected and can start and complete passkey authentication.
+  const clientBOptions = await f.app.handle(
+    new Request(base + '/api/passkeys/authenticate/options', {
+      method: 'POST',
+      headers: { Origin: base },
+    }),
+    '198.51.100.5',
+  );
+  expect(clientBOptions.status).toBe(200);
+  const authCookie = cookies(clientBOptions);
+  const authOpts =
+    (await clientBOptions.json()) as PublicKeyCredentialRequestOptionsJSON;
+
+  // Client A exhausts authenticate/verify (20 attempts) without blocking Client B.
+  for (let i = 0; i < 20; i++) {
+    const res = await f.app.handle(
+      new Request(base + '/api/passkeys/authenticate/verify', {
+        method: 'POST',
+        headers: {
+          Origin: base,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ response: {} }),
+      }),
+      '203.0.113.10',
+    );
+    expect(res.status).toBe(400);
+  }
+  expect(
+    (
+      await f.app.handle(
+        new Request(base + '/api/passkeys/authenticate/verify', {
+          method: 'POST',
+          headers: {
+            Origin: base,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ response: {} }),
+        }),
+        '203.0.113.10',
+      )
+    ).status,
+  ).toBe(429);
+
+  const clientBVerify = await f.app.handle(
+    new Request(base + '/api/passkeys/authenticate/verify', {
+      method: 'POST',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        Cookie: authCookie,
+      },
+      body: JSON.stringify({ response: device.authenticate(authOpts) }),
+    }),
+    '198.51.100.5',
+  );
+  expect(clientBVerify.status).toBe(200);
+
+  // Flood >128 authentication ceremonies across many IPs.
+  for (let i = 0; i < 140; i++) {
+    const res = await f.app.handle(
+      new Request(base + '/api/passkeys/authenticate/options', {
+        method: 'POST',
+        headers: { Origin: base },
+      }),
+      `198.51.101.${(i % 200) + 1}`,
+    );
+    expect(res.status).toBe(200);
+  }
+
+  // Owner registration ceremony pool is isolated and succeeds end-to-end.
+  const secondDevice = await enrollment(f, session);
+  expect(secondDevice.id).toBeTruthy();
+});

@@ -1,0 +1,383 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ListeningStories } from '../../src/components/ListeningStories';
+import {
+  Landscape,
+  type LandscapePoint,
+  type LandscapeSeries,
+} from '../../src/components/listening-stories/Landscape';
+import type {
+  ListeningStories as StoryData,
+  StoryMonth,
+  StoryValue,
+} from '../../src/shared/listening-stories';
+import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
+
+const { useShownSpy, useQueryClientSpy, identityColorSpy } = vi.hoisted(() => ({
+  useShownSpy: vi.fn(),
+  useQueryClientSpy: vi.fn(),
+  identityColorSpy: vi.fn(),
+}));
+
+vi.mock('../../src/components/use-shown', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/components/use-shown')>();
+  return {
+    ...actual,
+    useShown: <T extends Element = HTMLElement>() => {
+      useShownSpy();
+      return actual.useShown<T>();
+    },
+  };
+});
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+  return {
+    ...actual,
+    useQueryClient: (...args: Parameters<typeof actual.useQueryClient>) => {
+      useQueryClientSpy();
+      return actual.useQueryClient(...args);
+    },
+  };
+});
+
+vi.mock('../../src/components/motion/identityColor', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('../../src/components/motion/identityColor')
+    >();
+  return {
+    ...actual,
+    identityColor: (key: string) => {
+      identityColorSpy(key);
+      return actual.identityColor(key);
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  useShownSpy.mockClear();
+  useQueryClientSpy.mockClear();
+  identityColorSpy.mockClear();
+});
+
+const value = (
+  key: string,
+  share: number,
+  events = Math.round(share * 100),
+  hours = share * 2,
+): StoryValue => ({
+  key,
+  name: key,
+  events,
+  share,
+  measured_ms: Math.round(hours * 3600000),
+  time_share: share,
+});
+
+const makeMonth = (
+  date: string,
+  events: number,
+  artists: StoryValue[],
+  genres: StoryValue[],
+  countries: StoryValue[],
+): StoryMonth => ({
+  month: date,
+  events,
+  measured_ms: events * 180000,
+  measured_events: events,
+  active_days: events ? 15 : 0,
+  partial: false,
+  supported: events > 0,
+  artists,
+  genres,
+  genre_artists: {},
+  countries,
+  genre_coverage: events ? 1 : 0,
+  origin_coverage: events ? 1 : 0,
+});
+
+const fixture: StoryData = {
+  revision: 'memo-test',
+  era_names: [],
+  mapping_revision: 'test-v1',
+  from: '2025-01-01',
+  to: '2025-03-31',
+  truncated: false,
+  rules: ['Synthetic fixture.'],
+  months: [
+    makeMonth(
+      '2025-01',
+      200,
+      [value('ArtistA', 0.8, 160, 8), value('ArtistB', 0.2, 40, 2)],
+      [value('Rock', 0.7, 140, 7), value('Jazz', 0.3, 60, 3)],
+      [value('AR', 1, 200, 10)],
+    ),
+    makeMonth(
+      '2025-02',
+      100,
+      [value('ArtistA', 0.4, 40, 2), value('ArtistB', 0.2, 20, 1)],
+      [value('Rock', 0.4, 40, 2), value('Jazz', 0.6, 60, 3)],
+      [value('UY', 1, 100, 5)],
+    ),
+    makeMonth(
+      '2025-03',
+      100,
+      [value('ArtistA', 0.2, 20, 1), value('ArtistB', 0.4, 40, 2)],
+      [value('Rock', 0.2, 20, 1), value('Jazz', 0.8, 80, 4)],
+      [value('AR', 1, 100, 5)],
+    ),
+  ],
+  artist_categories: [value('ArtistA', 0.5), value('ArtistB', 0.5)],
+  genre_categories: [value('Rock', 0.5), value('Jazz', 0.5)],
+  turning_points: [],
+  origins: {
+    entries: [],
+    artists: [
+      { key: 'ArtistA', name: 'ArtistA', events: 220, countries: ['AR'] },
+      { key: 'ArtistB', name: 'ArtistB', events: 100, countries: ['UY'] },
+    ],
+    countries: [
+      { ...value('AR', 0.7), artist_count: 1 },
+      { ...value('UY', 0.3), artist_count: 1 },
+    ],
+    unknown_events: 0,
+  },
+};
+
+const favoritesPart: FavoriteTimelinePart = {
+  kind: 'artist',
+  metric: 'events',
+  entities: [
+    ['ArtistA', 'ArtistA', '2025-01-01'],
+    ['ArtistB', 'ArtistB', '2025-01-01'],
+  ],
+  windows: [
+    {
+      to: '2025-01-28',
+      events: 100,
+      measured_events: 100,
+      measured_ms: 3600000,
+      active_days: 12,
+      supported: true,
+      ranks: [
+        [0, 60, 2160000, 8],
+        [1, 40, 1440000, 8],
+      ],
+    },
+  ],
+  moments: [],
+  media: {},
+};
+
+function mountStories() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/listening-stories/favorites?')
+        ? new Response(JSON.stringify(favoritesPart))
+        : new Response(JSON.stringify(fixture)),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ListeningStories active query="timezone=UTC&content=music" />
+    </QueryClientProvider>,
+  );
+  return { client, view };
+}
+
+it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and table when playback.index advances', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  // Wait for Favorites to finish its initial render.
+  const favSection = screen
+    .getByRole('heading', { name: 'New favorites & changing loyalties' })
+    .closest('section')!;
+  await within(favSection).findAllByRole('row');
+
+  expect(useShownSpy).toHaveBeenCalled();
+  expect(useQueryClientSpy).toHaveBeenCalled();
+
+  useShownSpy.mockClear();
+  useQueryClientSpy.mockClear();
+  const fromEntriesSpy = vi.spyOn(Object, 'fromEntries');
+
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  const cursorsBefore = Array.from(
+    document.querySelectorAll(
+      '.story-genre-room .story-cursor, .story-secondary .story-cursor',
+    ),
+  ).map((el) => el.getAttribute('x1'));
+  expect(cursorsBefore).toEqual(['0', '0']);
+
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+
+  const cursorsAfter = Array.from(
+    document.querySelectorAll(
+      '.story-genre-room .story-cursor, .story-secondary .story-cursor',
+    ),
+  ).map((el) => el.getAttribute('x1'));
+  expect(cursorsAfter).toEqual(['360', '360']);
+
+  // Memoized subtrees and timeline derivations skipped re-rendering on playback tick.
+  expect(useShownSpy).not.toHaveBeenCalled();
+  expect(useQueryClientSpy).not.toHaveBeenCalled();
+  expect(fromEntriesSpy).not.toHaveBeenCalled();
+
+  view.unmount();
+  client.clear();
+});
+
+it('isolates Landscape cursor updates from memoized bands, legend, and monthly table', () => {
+  const series: LandscapeSeries[] = [
+    { key: 'Rock', name: 'Rock' },
+    { key: 'Jazz', name: 'Jazz' },
+  ];
+  const points: LandscapePoint[] = [
+    { month: '2025-01', values: { Rock: 70, Jazz: 30 } },
+    { month: '2025-02', values: { Rock: 40, Jazz: 60 } },
+    { month: '2025-03', values: { Rock: 20, Jazz: 80 } },
+  ];
+  const onSelect = vi.fn();
+  const onSeek = vi.fn();
+
+  const { rerender, container } = render(
+    <Landscape
+      series={series}
+      points={points}
+      index={0}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="% of recorded events"
+    />,
+  );
+  expect(container.querySelector('.story-cursor')?.getAttribute('x1')).toBe(
+    '0',
+  );
+
+  identityColorSpy.mockClear();
+  const toLocaleSpy = vi.spyOn(Number.prototype, 'toLocaleString');
+
+  // Advancing only index updates the cursor line without re-rendering bands, legend, or table.
+  rerender(
+    <Landscape
+      series={series}
+      points={points}
+      index={2}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="% of recorded events"
+    />,
+  );
+  expect(container.querySelector('.story-cursor')?.getAttribute('x1')).toBe(
+    '720',
+  );
+  expect(identityColorSpy).not.toHaveBeenCalled();
+  expect(toLocaleSpy).not.toHaveBeenCalled();
+
+  // Changing selected updates bands and legend opacity/aria-pressed without re-rendering the table.
+  rerender(
+    <Landscape
+      series={series}
+      points={points}
+      index={2}
+      selected="Rock"
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="% of recorded events"
+    />,
+  );
+  expect(identityColorSpy).toHaveBeenCalled();
+  // Only the 3 Y-axis ticks format numbers inside LandscapeBands; the 6 table cells stay memoized.
+  expect(toLocaleSpy).toHaveBeenCalledTimes(3);
+  expect(screen.getByRole('button', { name: 'Rock' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+it('updates Landscape charts, monthly tables, and MonthStage scale when date range, measure, or selections change', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const artistDetails = screen.getByText('Musical eras').closest('details')!;
+
+  // Initial MonthStage scale uses maxShare = 0.8 (from 2025-01 ArtistA).
+  // Advance to 2025-02 where ArtistA has 0.4 share -> bar width is 0.4 / 0.8 = 50%.
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  const stageBefore = screen.getByRole('group', {
+    name: 'Monthly artist ranking',
+  });
+  const artistABarBefore = within(stageBefore)
+    .getByRole('button', { name: /ArtistA/ })
+    .querySelector('.month-rank-track span') as HTMLElement;
+  expect(artistABarBefore.style.width).toBe('50%');
+
+  // Narrow date range to 2025-02..2025-03: maxShare becomes 0.4, so ArtistA bar rescales to 100%.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  await user.selectOptions(screen.getByLabelText('From month'), '1');
+  const artistABarAfter = within(
+    screen.getByRole('group', { name: 'Monthly artist ranking' }),
+  )
+    .getByRole('button', { name: /ArtistA/ })
+    .querySelector('.month-rank-track span') as HTMLElement;
+  expect(artistABarAfter.style.width).toBe('100%');
+  expect(within(genreSection).getAllByRole('row')).toHaveLength(3); // header + 2 months
+
+  // Change measure to events and verify both Landscape tables update.
+  await user.selectOptions(
+    screen.getByLabelText('Landscape measure'),
+    'events',
+  );
+  expect(
+    within(genreSection).getByText('Monthly values (listens)'),
+  ).toBeInTheDocument();
+  expect(
+    within(artistDetails).getByText('Monthly values (listens)'),
+  ).toBeInTheDocument();
+
+  // Select a genre in the legend and an artist in Musical eras legend.
+  const rockLegendButton = within(
+    genreSection.querySelector('.story-legend')! as HTMLElement,
+  ).getByRole('button', { name: 'Rock' });
+  await user.click(rockLegendButton);
+  expect(rockLegendButton).toHaveAttribute('aria-pressed', 'true');
+
+  const artistLegendButton = within(
+    artistDetails.querySelector('.story-legend')! as HTMLElement,
+  ).getByRole('button', { name: 'ArtistB' });
+  await user.click(artistLegendButton);
+  expect(artistLegendButton).toHaveAttribute('aria-pressed', 'true');
+
+  view.unmount();
+  client.clear();
+});

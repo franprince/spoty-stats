@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
@@ -15,6 +15,15 @@ import {
   setImageOverride,
 } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
+import { addExclusion } from '../../src/server/exclusions';
+import { createLibrary } from '../../src/server/routes/library';
+import { routeReports } from '../../src/server/routes/reports';
+import { rankingDecorators } from '../../src/server/routes/ranking-decoration';
+import { routeExploreReports } from '../../src/server/routes/explore';
+import { createExplore } from '../../src/server/explore';
+import { createMetadataRankings } from '../../src/server/metadata-rankings';
+import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import { calculationFor } from '../../src/server/analytics-cache/request';
 
 test('an explicit artwork lookup replaces an owner-supplied name with provider evidence and retains the override', async () => {
   const { db, artists } = fixture();
@@ -544,4 +553,251 @@ test('artist routes require authentication and same origin, expose options for m
     ).status,
   ).toBe(200);
   expect(calls).toBe(0);
+});
+
+test('shared analytics statisticalEvents produces identical routeReports, rankingDecorators, and routeExploreReports payloads', async () => {
+  const db = memory();
+  const excludedTrackUri = `spotify:track:${id('x')}`;
+  importHistory(db, 'equivalence.json', [
+    {
+      ts: '2025-02-01T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Alpha One',
+      master_metadata_album_artist_name: 'Alpha',
+      master_metadata_album_album_name: 'Alpha Album',
+      spotify_track_uri: `spotify:track:${id('a')}`,
+    },
+    {
+      ts: '2025-02-02T12:00:00Z',
+      ms_played: 15000,
+      skipped: true,
+      master_metadata_track_name: 'Alpha Skipped',
+      master_metadata_album_artist_name: 'Alpha',
+      master_metadata_album_album_name: 'Alpha Album',
+      spotify_track_uri: `spotify:track:${id('b')}`,
+    },
+    {
+      ts: '2025-02-03T12:00:00Z',
+      ms_played: 10000,
+      skipped: true,
+      master_metadata_track_name: 'Skip Track',
+      master_metadata_album_artist_name: 'Skipped Only',
+      master_metadata_album_album_name: 'Skip Album',
+      spotify_track_uri: `spotify:track:${id('s')}`,
+    },
+    {
+      ts: '2025-02-04T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Excluded Song',
+      master_metadata_album_artist_name: 'Excluded Artist',
+      master_metadata_album_album_name: 'Excluded Album',
+      spotify_track_uri: `spotify:track:${id('e')}`,
+    },
+    {
+      ts: '2025-02-05T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Excluded Track Only',
+      master_metadata_album_artist_name: 'Beta',
+      master_metadata_album_album_name: 'Beta Album',
+      spotify_track_uri: excludedTrackUri,
+    },
+    {
+      ts: '2026-01-10T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Beta Song',
+      master_metadata_album_artist_name: 'Beta',
+      master_metadata_album_album_name: 'Beta Album',
+      spotify_track_uri: `spotify:track:${id('c')}`,
+    },
+    {
+      ts: '2026-01-11T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Gamma Song',
+      master_metadata_album_artist_name: 'Gamma',
+      master_metadata_album_album_name: 'Gamma Album',
+      spotify_track_uri: `spotify:track:${id('g')}`,
+    },
+    {
+      ts: '2026-01-12T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Gamma JP',
+      master_metadata_album_artist_name: 'ガンマ',
+      master_metadata_album_album_name: 'Gamma Album',
+      spotify_track_uri: `spotify:track:${id('h')}`,
+    },
+  ]);
+  mergeCatalog(
+    db,
+    'artist',
+    id('1'),
+    { name: 'Alpha', image: 'https://i.scdn.co/image/alpha' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    id('2'),
+    { name: 'Beta', image: 'https://i.scdn.co/image/beta' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    id('3'),
+    { name: 'Combined Gamma', image: 'https://i.scdn.co/image/gamma' },
+    'spotify-api',
+  );
+  const setupArtists = createArtists(db);
+  setupArtists.profile({
+    key: 'alpha',
+    revision: setupArtists.configuration('alpha').revision,
+    id: id('1'),
+  });
+  const group = setupArtists.group({
+    key: 'gamma',
+    revision: setupArtists.configuration('gamma').revision,
+    name: 'Combined Gamma',
+    members: ['gamma', 'ガンマ'],
+  });
+  setupArtists.profile({
+    key: group.key,
+    revision: setupArtists.configuration(group.key).revision,
+    id: id('3'),
+  });
+  addExclusion(db, { kind: 'artist', key: 'excluded artist' });
+  addExclusion(db, { kind: 'track', key: excludedTrackUri });
+
+  const makeServices = (shared: boolean) => {
+    const analytics = createAnalytics(db);
+    const catalog = createCatalog(db);
+    const library = shared
+      ? createLibrary(db, catalog, {
+          statisticalEvents: analytics.statisticalEvents,
+        })
+      : createLibrary(db, catalog);
+    return {
+      analytics,
+      catalog,
+      ...library,
+      explore: createExplore(db, analytics),
+      metadataRankings: createMetadataRankings(db, analytics),
+    };
+  };
+
+  const shared = makeServices(true);
+  const standalone = makeServices(false);
+
+  expect(shared.artists.has('skipped only')).toBe(false);
+  expect(shared.artists.has('excluded artist')).toBe(false);
+  expect(shared.artists.has('alpha')).toBe(true);
+  expect(shared.artists.has(group.key)).toBe(true);
+
+  const rawArtists = shared.analytics.report(filters).artists;
+  expect(
+    JSON.stringify(
+      rankingDecorators(shared.catalog, shared.artists).artists(rawArtists),
+    ),
+  ).toBe(
+    JSON.stringify(
+      rankingDecorators(standalone.catalog, standalone.artists).artists(
+        rawArtists,
+      ),
+    ),
+  );
+
+  const reportPaths = [
+    '/api/report',
+    '/api/rankings?kind=artists',
+    '/api/entity?kind=artist&key=alpha',
+    `/api/entity?kind=artist&key=${group.key}`,
+  ];
+  for (const path of reportPaths) {
+    const url = new URL(path, 'http://127.0.0.1:3005');
+    const sharedRes = routeReports(new Request(url), url, shared)!;
+    const standaloneRes = routeReports(new Request(url), url, standalone)!;
+    expect(sharedRes.status).toBe(standaloneRes.status);
+    expect(await sharedRes.text()).toBe(await standaloneRes.text());
+  }
+
+  const explorePaths = [
+    '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31',
+    '/api/explore/journeys?key=alpha',
+    `/api/explore/journeys?key=${group.key}`,
+  ];
+  for (const path of explorePaths) {
+    const url = new URL(path, 'http://127.0.0.1:3005');
+    const sharedRes = routeExploreReports(
+      new Request(url),
+      url,
+      shared.explore,
+      shared.catalog,
+      shared.artists,
+    )!;
+    const standaloneRes = routeExploreReports(
+      new Request(url),
+      url,
+      standalone.explore,
+      standalone.catalog,
+      standalone.artists,
+    )!;
+    expect(sharedRes.status).toBe(standaloneRes.status);
+    expect(await sharedRes.text()).toBe(await standaloneRes.text());
+  }
+});
+
+test('cold /api/report decoration performs zero direct effective_events scans when wired to analytics.statisticalEvents', async () => {
+  const { db } = fixture();
+  let fullEventScans = 0;
+  let anyEffectiveEventQueries = 0;
+  const querySpy = spyOn(db, 'query').mockImplementation(((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('effective_events')) {
+      anyEffectiveEventQueries++;
+      if (sql.includes('ORDER BY occurred_at,id')) fullEventScans++;
+    }
+    return (
+      Object.getPrototypeOf(db).query as (
+        s: string,
+        ...args: unknown[]
+      ) => unknown
+    ).call(db, sql, ...rest);
+  }) as typeof db.query);
+
+  try {
+    // 1. Cold createCalculator /api/report performs exactly one full effective_events scan
+    const calculate = createCalculator(db);
+    const calc = calculationFor(
+      new URL('/api/report', 'http://127.0.0.1:3005'),
+    )!;
+    const result = await calculate(calc, Date.now());
+    expect(result.status).toBe(200);
+    expect(fullEventScans).toBe(1);
+
+    // 2. Cold artist decoration with analytics.statisticalEvents adds zero effective_events queries
+    fullEventScans = 0;
+    anyEffectiveEventQueries = 0;
+    const analytics = createAnalytics(db);
+    const catalog = createCatalog(db);
+    const shared = createLibrary(db, catalog, {
+      statisticalEvents: analytics.statisticalEvents,
+    });
+    const report = analytics.report(filters);
+    expect(fullEventScans).toBe(1);
+    const queriesBeforeDecoration = anyEffectiveEventQueries;
+    rankingDecorators(catalog, shared.artists).artists(report.artists);
+    expect(fullEventScans).toBe(1);
+    expect(anyEffectiveEventQueries).toBe(queriesBeforeDecoration);
+
+    // 3. Revision bump refreshes analytics.statisticalEvents and artists together
+    importHistory(db, 'delta.json', [event('Delta', 4)]);
+    expect(shared.artists.has('delta')).toBe(true);
+    expect(fullEventScans).toBe(2);
+    // Subsequent analytics.report on the same revision reuses the snapshot
+    analytics.report(filters);
+    expect(fullEventScans).toBe(2);
+  } finally {
+    querySpy.mockRestore();
+  }
 });

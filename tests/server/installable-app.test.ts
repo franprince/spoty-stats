@@ -102,6 +102,20 @@ test('no service worker is shipped: private data is never cached offline', () =>
   expect(manifest).not.toHaveProperty('serviceworker');
 });
 
+test('unused template and attribution assets are absent from public/', async () => {
+  const request = site();
+  for (const path of [
+    '/vite.svg',
+    '/spotify-logo.svg',
+    '/spotify-logo-source.md',
+  ]) {
+    expect(existsSync(join(root, 'public', path))).toBe(false);
+    expect((await request(path)).headers.get('Content-Type')).toStartWith(
+      'text/html',
+    );
+  }
+});
+
 test('the manifest and icons are served without a session and with correct types', async () => {
   const request = site();
   const served = await request('/manifest.webmanifest');

@@ -2,11 +2,67 @@ import type { ContentType } from '../shared/types';
 import type { InsightEntity, ListeningPatterns } from '../shared/insights';
 
 const identity = (entity: InsightEntity) =>
-  JSON.stringify([entity.content_type, entity.key]);
+  `${entity.content_type}\0${entity.key}`;
 const order = (a: InsightEntity, b: InsightEntity) =>
   a.name.localeCompare(b.name) || identity(a).localeCompare(identity(b));
 const monthIndex = (month: string) =>
   Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7));
+
+interface DayTracker {
+  dayCount: number;
+  lastDay: string;
+  prevDay: string;
+  days?: Set<string>;
+}
+
+function recordDay(tracker: DayTracker, day: string) {
+  if (tracker.days) {
+    tracker.days.add(day);
+    return;
+  }
+  if (day === tracker.lastDay) return;
+  if (day > tracker.lastDay) {
+    tracker.prevDay = tracker.lastDay;
+    tracker.lastDay = day;
+    tracker.dayCount++;
+    return;
+  }
+  const set = new Set<string>();
+  if (tracker.prevDay) set.add(tracker.prevDay);
+  set.add(tracker.lastDay);
+  tracker.dayCount -= set.size;
+  set.add(day);
+  tracker.days = set;
+}
+
+const distinctDays = (tracker: DayTracker) =>
+  tracker.days ? tracker.dayCount + tracker.days.size : tracker.dayCount;
+
+function topK<T>(
+  items: Iterable<T>,
+  limit: number,
+  compare: (a: T, b: T) => number,
+): T[] {
+  const best: T[] = [];
+  for (const item of items) {
+    if (best.length < limit) {
+      let i = best.length;
+      while (i > 0 && compare(item, best[i - 1]) < 0) {
+        best[i] = best[i - 1];
+        i--;
+      }
+      best[i] = item;
+    } else if (compare(item, best[limit - 1]) < 0) {
+      let i = limit - 1;
+      while (i > 0 && compare(item, best[i - 1]) < 0) {
+        best[i] = best[i - 1];
+        i--;
+      }
+      best[i] = item;
+    }
+  }
+  return best;
+}
 
 /** Collect during existing passes: no extra archive scan or event-pair expansion. */
 export function createPatternCollector() {
@@ -17,27 +73,31 @@ export function createPatternCollector() {
       count: number;
       hours: number[];
       days: Set<string>;
+      lastDay: string;
     }
   >();
   const types = new Map<
     ContentType,
     {
       days: Set<string>;
+      lastDay: string;
       hours: number[];
       count: number;
       months: Map<string, Map<string, number>>;
+      lastMonth: string;
+      lastMonthShares: Map<string, number> | null;
     }
   >();
   const loops = new Map<
     string,
-    {
+    DayTracker & {
       home: InsightEntity;
       away: InsightEntity;
       count: number;
-      days: Set<string>;
     }
   >();
   let lastLeft: InsightEntity | null = null;
+  let lastLeftKey = '';
 
   return {
     observe(
@@ -45,55 +105,93 @@ export function createPatternCollector() {
       artist: InsightEntity | null,
       day: string,
       hour: number,
+      artistKey?: string,
     ) {
-      const group = types.get(type) ?? {
-        days: new Set<string>(),
-        hours: Array<number>(24).fill(0),
-        count: 0,
-        months: new Map<string, Map<string, number>>(),
-      };
-      group.days.add(day);
-      types.set(type, group);
+      let group = types.get(type);
+      if (!group) {
+        group = {
+          days: new Set<string>(),
+          lastDay: '',
+          hours: Array<number>(24).fill(0),
+          count: 0,
+          months: new Map<string, Map<string, number>>(),
+          lastMonth: '',
+          lastMonthShares: null,
+        };
+        types.set(type, group);
+      }
+      if (day !== group.lastDay) {
+        group.days.add(day);
+        group.lastDay = day;
+      }
       if (!artist) return;
       group.count++;
       group.hours[hour]++;
-      const key = identity(artist);
-      const month = day.slice(0, 7);
-      const shares = group.months.get(month) ?? new Map<string, number>();
+      const key = artistKey || identity(artist);
+      let shares = group.lastMonthShares;
+      if (!shares || !day.startsWith(group.lastMonth)) {
+        const month = day.slice(0, 7);
+        shares = group.months.get(month) ?? null;
+        if (!shares) {
+          shares = new Map<string, number>();
+          group.months.set(month, shares);
+        }
+        group.lastMonth = month;
+        group.lastMonthShares = shares;
+      }
       shares.set(key, (shares.get(key) ?? 0) + 1);
-      group.months.set(month, shares);
-      const item = artists.get(key) ?? {
-        entity: artist,
-        count: 0,
-        hours: Array<number>(24).fill(0),
-        days: new Set<string>(),
-      };
+      let item = artists.get(key);
+      if (!item) {
+        item = {
+          entity: artist,
+          count: 0,
+          hours: Array<number>(24).fill(0),
+          days: new Set<string>(),
+          lastDay: '',
+        };
+        artists.set(key, item);
+      }
       item.count++;
       item.hours[hour]++;
-      item.days.add(day);
-      artists.set(key, item);
+      if (day !== item.lastDay) {
+        item.days.add(day);
+        item.lastDay = day;
+      }
     },
     // Call for every archive row; null breaks the chain at any ineligible edge.
-    edge(left: InsightEntity | null, right: InsightEntity | null, day: string) {
-      if (
-        left &&
-        right &&
-        lastLeft &&
-        identity(lastLeft) === identity(right) &&
-        identity(left) !== identity(right)
-      ) {
-        const key = JSON.stringify([identity(right), identity(left)]);
-        const item = loops.get(key) ?? {
-          home: right,
-          away: left,
-          count: 0,
-          days: new Set<string>(),
-        };
-        item.count++;
-        item.days.add(day);
-        loops.set(key, item);
+    edge(
+      left: InsightEntity | null,
+      right: InsightEntity | null,
+      day: string,
+      leftKey?: string,
+      rightKey?: string,
+    ) {
+      if (left && right) {
+        const lk = leftKey || identity(left);
+        const rk = rightKey || identity(right);
+        if (lastLeft && lastLeftKey === rk && lk !== rk) {
+          const key = `${rk}\0${lk}`;
+          const item = loops.get(key);
+          if (item) {
+            item.count++;
+            recordDay(item, day);
+          } else {
+            loops.set(key, {
+              home: right,
+              away: left,
+              count: 1,
+              dayCount: 1,
+              lastDay: day,
+              prevDay: '',
+            });
+          }
+        }
+        lastLeft = left;
+        lastLeftKey = lk;
+      } else {
+        lastLeft = null;
+        lastLeftKey = '';
       }
-      lastLeft = left && right ? left : null;
     },
     finish(): ListeningPatterns {
       const ranked = [...artists.values()].sort(
@@ -184,30 +282,34 @@ export function createPatternCollector() {
       }
       return {
         clocks,
-        shared_days: shared
-          .sort(
-            (a, b) =>
-              b.lift - a.lift ||
-              b.shared_days - a.shared_days ||
-              order(a.left, b.left) ||
-              order(a.right, b.right),
-          )
-          .slice(0, 12),
+        shared_days: topK(
+          shared,
+          12,
+          (a, b) =>
+            b.lift - a.lift ||
+            b.shared_days - a.shared_days ||
+            order(a.left, b.left) ||
+            order(a.right, b.right),
+        ),
         taste_shifts: shifts.sort(
           (a, b) =>
             a.to.localeCompare(b.to) ||
             a.content_type.localeCompare(b.content_type),
         ),
-        boomerangs: [...loops.values()]
-          .sort(
-            (a, b) =>
-              b.count - a.count ||
-              b.days.size - a.days.size ||
-              order(a.home, b.home) ||
-              order(a.away, b.away),
-          )
-          .slice(0, 8)
-          .map((a) => ({ ...a, days: a.days.size })),
+        boomerangs: topK(
+          loops.values(),
+          8,
+          (a, b) =>
+            b.count - a.count ||
+            distinctDays(b) - distinctDays(a) ||
+            order(a.home, b.home) ||
+            order(a.away, b.away),
+        ).map((a) => ({
+          home: a.home,
+          away: a.away,
+          count: a.count,
+          days: distinctDays(a),
+        })),
       };
     },
   };

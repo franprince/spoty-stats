@@ -43,10 +43,10 @@ function Shell({ initial }: { initial: PublicHomeBootstrap }) {
 
 export function PublicHome({ initial }: { initial: PublicHomeBootstrap }) {
   return (
-    <ReadOnlyContext.Provider value={initial.frames}>
-      <PreferenceContext.Provider value={null}>
+    <ReadOnlyContext value={initial.frames}>
+      <PreferenceContext value={null}>
         <Shell initial={initial} />
-      </PreferenceContext.Provider>
-    </ReadOnlyContext.Provider>
+      </PreferenceContext>
+    </ReadOnlyContext>
   );
 }

@@ -215,9 +215,9 @@ it('draws section tabs as a slim row, in the shell slot when there is one', asyn
   const slot = document.createElement('div');
   document.body.append(slot);
   render(
-    <SectionTabsSlot.Provider value={slot}>
+    <SectionTabsSlot value={slot}>
       <div data-testid="page">{tabs}</div>
-    </SectionTabsSlot.Provider>,
+    </SectionTabsSlot>,
   );
   expect(slot).toContainElement(
     screen.getByRole('navigation', { name: 'Favorites sections' }),

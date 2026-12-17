@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
@@ -260,6 +260,17 @@ function Workspace({
   }
   const openDestination = (id: Destination) =>
     navigate({ tab: id, section: defaultSection[id] });
+  const setHomeMonth = useCallback((nextMonth: string | null) => {
+    const normalized = nextMonth ?? '';
+    const search = locationSearch({ tab: 'home', month: normalized });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+    setLocation((was) =>
+      was.tab === 'home' && was.section === '' && was.month === normalized
+        ? was
+        : { ...was, tab: 'home', section: '', month: normalized },
+    );
+  }, []);
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
     // Any other choice of period forgets the one a dragged span replaced.
@@ -394,7 +405,7 @@ function Workspace({
         Skip to content
       </a>
       <header className="app-bar">
-        <Brand />
+        <Brand onNavigate={() => openDestination('home')} />
         <nav className="app-nav" aria-label="Main navigation">
           {navigation.map((n) => (
             <button
@@ -535,6 +546,8 @@ function Workspace({
                     <Home
                       query={query}
                       timezone={filters.timezone}
+                      month={month}
+                      onMonthChange={setHomeMonth}
                       archiveEmpty={archiveEmpty}
                       onOpenData={openImport}
                       onOpenConnections={openConnections}

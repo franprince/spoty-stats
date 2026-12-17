@@ -535,7 +535,7 @@ describe('Coverage as tape', () => {
       '3 years not read yet. Pick one to load it into the deck.',
     );
     expect(
-      [...document.querySelectorAll('.cov-scrub-dots > span')].map((dot) =>
+      [...document.querySelectorAll('.kit-deck-scrub-dots > span')].map((dot) =>
         dot.getAttribute('data-state'),
       ),
     ).toEqual(['unread', 'unread', 'unread']);
@@ -595,7 +595,7 @@ describe('Coverage across time zones', () => {
     expect(list.querySelector('.kit-spine[data-blank]')).toBeNull();
     expect(yearButton(2017)).toHaveAttribute('aria-pressed', 'true');
     expect(yearButton(2017)).toHaveTextContent('1 of 1 days');
-    expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
+    expect(document.querySelector('.kit-deck-plate-model')).toHaveTextContent(
       'Jan 1, 2016 – Jan 1, 2017',
     );
     expect(requests).toEqual(['/api/explore/coverage?timezone=Asia%2FTokyo']);
@@ -622,7 +622,7 @@ describe('Coverage across time zones', () => {
     expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
     expect(yearButton(2016)).toHaveAttribute('aria-pressed', 'true');
     expect(key('Later')).toBeDisabled();
-    expect(document.querySelector('.cov-plate-model')).toHaveTextContent(
+    expect(document.querySelector('.kit-deck-plate-model')).toHaveTextContent(
       'Dec 31, 2015 – Dec 31, 2016',
     );
   });

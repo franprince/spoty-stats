@@ -36,93 +36,12 @@
     container: otd-tower / inline-size;
   }
 
-  /* The deck: the kit's cassette deck with the page's plate in its header and
-   the transport (the meter's reading, the keys, the scrub) in its controls
-   row, on the deck's own dark shell in both themes. */
+  /* The deck: scroll margin when bringing the deck into view on narrow screens. */
   .otd-deck {
-    --otd-ink: var(--object-flap-ink);
-    --otd-muted: color-mix(
-      in srgb,
-      var(--object-flap-ink) 66%,
-      var(--object-shell)
-    );
     scroll-margin-top: 16px;
   }
-  .otd-plate-name {
-    font-family: var(--font-display);
-    font-size: var(--fs-h3);
-    font-stretch: 75%;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    line-height: 1;
-  }
-  .otd-plate-model {
-    color: var(--otd-muted);
-    font-size: var(--fs-meta);
-  }
-  .otd-meter-read {
-    display: grid;
-    flex: 0 0 auto;
-    color: var(--otd-muted);
-    font-size: var(--fs-meta);
-    line-height: 1.2;
-  }
-  .otd-meter-read b {
-    color: var(--otd-ink);
-    font-family: var(--font-display);
-    font-size: var(--fs-h2);
-    font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    line-height: 1;
-  }
 
-  /* Transport keys: Earlier and Later side by side, Rewind from today across. */
-  .otd-keys {
-    flex: 1 1 220px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-12) var(--space-8);
-  }
-  .otd-key {
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    gap: var(--space-8);
-    min-height: 48px;
-    padding: var(--space-8) var(--space-12);
-    border: 0;
-    background: linear-gradient(
-      color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
-      color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
-    );
-    color: var(--otd-ink);
-    font-size: var(--fs-body);
-    font-weight: 600;
-    line-height: 1.15;
-    box-shadow:
-      0 5px 0 var(--object-vinyl),
-      inset 0 1px 0 color-mix(in srgb, var(--object-metal) 22%, transparent);
-    cursor: pointer;
-    transition:
-      translate var(--motion-quick) var(--ease-out),
-      box-shadow var(--motion-quick) var(--ease-out);
-  }
-  .otd-key:hover:not(:disabled) {
-    background: linear-gradient(
-      color-mix(in srgb, var(--object-shell) 70%, var(--object-metal)),
-      color-mix(in srgb, var(--object-shell) 86%, var(--object-metal))
-    );
-  }
-  .otd-key:active:not(:disabled) {
-    translate: 0 4px;
-    box-shadow:
-      0 1px 0 var(--object-vinyl),
-      inset 0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
-  }
-  .otd-key:disabled {
-    opacity: 0.42;
-    cursor: default;
-  }
+  /* Accent key spanning the transport grid below Earlier and Later. */
   .otd-key-rewind {
     grid-column: 1 / -1;
     background: linear-gradient(
@@ -141,95 +60,6 @@
     box-shadow:
       0 1px 0 color-mix(in srgb, var(--accent) 50%, var(--object-vinyl)),
       inset 0 1px 0 color-mix(in srgb, var(--object-paper) 20%, transparent);
-  }
-
-  /* Scrub: wind straight to a year. Dots under the track mark the years with
-   records (filled) and the blank ones (rings), oldest on the left. */
-  .otd-scrub {
-    display: grid;
-    flex: 1 1 100%;
-    gap: var(--space-6);
-  }
-  .otd-scrub-label {
-    color: var(--otd-muted);
-    font-size: var(--fs-meta);
-  }
-  .moments-panel .otd-scrub-range {
-    width: 100%;
-    height: 30px;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    cursor: pointer;
-    appearance: none;
-  }
-  .otd-scrub-range::-webkit-slider-runnable-track {
-    height: 8px;
-    border-radius: var(--radius-mark);
-    background: var(--object-vinyl);
-    box-shadow: inset 0 1px 3px var(--object-shadow);
-  }
-  .otd-scrub-range::-webkit-slider-thumb {
-    width: 22px;
-    height: 30px;
-    margin-top: calc(-1 * var(--space-12));
-    border: 0;
-    border-radius: var(--radius-mark);
-    background: linear-gradient(
-      var(--object-paper),
-      color-mix(in srgb, var(--object-paper) 80%, var(--object-metal))
-    );
-    box-shadow: 0 2px 4px var(--object-shadow);
-    appearance: none;
-  }
-  .otd-scrub-range::-moz-range-track {
-    height: 8px;
-    border-radius: var(--radius-mark);
-    background: var(--object-vinyl);
-  }
-  .otd-scrub-range::-moz-range-thumb {
-    width: 22px;
-    height: 30px;
-    border: 0;
-    border-radius: var(--radius-mark);
-    background: var(--object-paper);
-  }
-  .otd-scrub-range:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
-  .otd-scrub-dots {
-    display: flex;
-    justify-content: space-between;
-    padding: 0 var(--space-12);
-  }
-  .otd-scrub-dots > span {
-    position: relative;
-    width: 0;
-    height: 9px;
-  }
-  .otd-scrub-dots > span::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -4px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--otd-muted);
-  }
-  .otd-scrub-dots > span[data-blank]::before {
-    background: transparent;
-    box-shadow: inset 0 0 0 1.5px var(--otd-muted);
-  }
-  .otd-scrub-ends {
-    display: flex;
-    justify-content: space-between;
-    color: var(--otd-muted);
-    font-size: var(--fs-meta);
   }
 
   /* What is in the deck, in words. */
@@ -374,13 +204,5 @@
       flex: 1 0 100%;
       min-width: 100%;
     }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .otd-key {
-      transition: none;
-    }
-  }
-  :root[data-reduce-motion] .otd-key {
-    transition: none;
   }
 }

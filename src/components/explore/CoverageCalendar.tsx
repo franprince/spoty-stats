@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCoverageYears } from './useCoverageYears';
-import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { number } from '../../api';
 import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
@@ -10,6 +10,12 @@ import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
 import { TapeDeck, type Reels } from '../motion/TapeDeck';
+import {
+  scrollDeckIntoView,
+  TapeDeckTransport,
+  TapeYearScrub,
+  type TapeYearState,
+} from '../motion/TapeDeckTransport';
 import { TapeSpine } from '../motion/TapeSpine';
 import { useMoment } from '../motion/useMoment';
 import {
@@ -40,12 +46,10 @@ const records = (n: number) => (
   </>
 );
 /**
-/**
  * How a year of the tower reads: not yet read (loading or failed), wholly
  * off the tape, on the tape with no records, or recorded.
  */
-type Status = 'unread' | 'off' | 'blank' | 'recorded';
-const statusOf = (tape: YearTape | null): Status =>
+const statusOf = (tape: YearTape | null): TapeYearState =>
   !tape
     ? 'unread'
     : !tape.onTape
@@ -96,18 +100,10 @@ export function CoverageCalendar({
   const wind = useRef<ReturnType<typeof setTimeout>>(undefined);
   const root = useRef<HTMLElement>(null);
   const deck = useRef<HTMLDivElement>(null);
-  const earlier = useRef<HTMLButtonElement>(null);
-  const later = useRef<HTMLButtonElement>(null);
-  // A key that disables itself hands focus to the other one, after render.
-  const refocus = useRef<HTMLButtonElement | null>(null);
   const monthsId = useId();
   const sourcesId = useId();
   const { reducedMotion } = useMotionPreference();
   useEffect(() => () => clearTimeout(wind.current), []);
-  useEffect(() => {
-    refocus.current?.focus();
-    refocus.current = null;
-  });
 
   const [drawn, setDrawn] = useState(false);
   if (active && settled && !drawn) setDrawn(true);
@@ -143,19 +139,9 @@ export function CoverageCalendar({
     setTold(tell ? next : null);
     // On a phone the deck sits above the tower: bring it into view, for a
     // pointer only, so a keyboard's focus never stays behind off screen.
-    const box = scroll ? deck.current?.getBoundingClientRect() : null;
-    if (box && (box.top < 0 || box.top > window.innerHeight * 0.5))
-      deck.current?.scrollIntoView?.({
-        behavior: reducedMotion ? 'auto' : 'smooth',
-        block: 'start',
-      });
+    if (scroll) scrollDeckIntoView(deck.current, reducedMotion);
   };
-  const step = (by: -1 | 1) => {
-    const next = shown + by;
-    load(next);
-    if (next <= firstYear) refocus.current = later.current;
-    if (next >= lastYear) refocus.current = earlier.current;
-  };
+  const step = (by: -1 | 1) => load(shown + by);
 
   if (!active) return null;
   const sources = archiveSources ?? report?.coverage.sources ?? [];
@@ -163,7 +149,7 @@ export function CoverageCalendar({
   const onTape = tapes.filter((item) => item && item.onTape > 0);
   const recordedYears = onTape.filter((item) => item!.recorded).length;
   const unreadYears = tapes.filter((item) => !item).length;
-  const said = (status: Status, item: YearTape | null) =>
+  const said = (status: TapeYearState, item: YearTape | null) =>
     status === 'unread'
       ? unread(shown)
       : status === 'off'
@@ -206,8 +192,8 @@ export function CoverageCalendar({
                 <TapeDeck
                   plate={
                     <>
-                      <span className="cov-plate-name">Archive tape</span>
-                      <span className="cov-plate-model">
+                      <span className="kit-deck-plate-name">Archive tape</span>
+                      <span className="kit-deck-plate-model">
                         {first && last
                           ? `${dayName(first)} – ${dayName(last)}`
                           : 'No records yet'}
@@ -246,42 +232,24 @@ export function CoverageCalendar({
                   reels={deckReels}
                 >
                   {/* The meter's reading; the tower says it in words. */}
-                  <span className="cov-meter-read" aria-hidden="true">
+                  <span className="kit-deck-meter-read" aria-hidden="true">
                     <b>{number(tape?.recorded ?? 0)}</b>
                     {tape?.onTape
                       ? `of ${number(tape.onTape)} days`
                       : 'days on the tape'}
                   </span>
-                  <span
-                    className="cov-keys"
-                    role="group"
-                    aria-label="Transport"
-                  >
-                    <button
-                      ref={earlier}
-                      type="button"
-                      className="cov-key"
-                      disabled={shown <= firstYear}
-                      onClick={() => step(-1)}
-                    >
-                      <ChevronsLeft size={18} aria-hidden="true" />
-                      Earlier
-                    </button>
-                    <button
-                      ref={later}
-                      type="button"
-                      className="cov-key"
-                      disabled={shown >= lastYear}
-                      onClick={() => step(1)}
-                    >
-                      Later
-                      <ChevronsRight size={18} aria-hidden="true" />
-                    </button>
-                  </span>
-                  <Scrub
-                    years={years}
-                    statuses={tapes.map(statusOf)}
-                    shown={shown}
+                  <TapeDeckTransport
+                    disableEarlier={shown <= firstYear}
+                    disableLater={shown >= lastYear}
+                    onEarlier={() => step(-1)}
+                    onLater={() => step(1)}
+                  />
+                  <TapeYearScrub
+                    items={years.map((item, i) => ({
+                      year: item,
+                      state: statusOf(tapes[i]),
+                    }))}
+                    year={shown}
                     valueText={`${shown}: ${said(shownStatus, tape)}`}
                     onPick={(next) => load(next, { tell: false })}
                   />
@@ -568,56 +536,5 @@ function Month({
       </span>{' '}
       <span className="cov-words">{gapWords(month)}</span>
     </TapeSpine>
-  );
-}
-
-/**
- * Wind straight to a year; dots mark the years with records, rings the blank
- * ones, and a faint point a year not read (or off the tape).
- */
-function Scrub({
-  years,
-  statuses,
-  shown,
-  valueText,
-  onPick,
-}: {
-  /** Newest first. */
-  years: number[];
-  statuses: Status[];
-  shown: number;
-  valueText: string;
-  onPick: (year: number) => void;
-}) {
-  const id = useId();
-  const oldest = years.at(-1)!;
-  // Oldest on the left, as the counter runs.
-  const oldestFirst = years
-    .map((item, i) => ({ item, status: statuses[i] }))
-    .reverse();
-  return (
-    <span className="cov-scrub">
-      <label htmlFor={id}>Wind to a year</label>
-      <input
-        id={id}
-        type="range"
-        min={0}
-        max={years.length - 1}
-        step={1}
-        value={shown - oldest}
-        aria-valuetext={valueText}
-        disabled={years.length === 1}
-        onChange={(event) => onPick(oldest + Number(event.target.value))}
-      />
-      <span className="cov-scrub-dots" aria-hidden="true">
-        {oldestFirst.map(({ item, status }) => (
-          <span key={item} data-state={status} />
-        ))}
-      </span>
-      <span className="cov-scrub-ends" aria-hidden="true">
-        <span>{oldest}</span>
-        <span>{years[0]}</span>
-      </span>
-    </span>
   );
 }

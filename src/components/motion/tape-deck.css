@@ -10,6 +10,13 @@
     --deck-door: clamp(6px, 3cqw, 14px);
     /* One reel turn while playing; a page sets its own with `turn`. */
     --deck-turn: 2400ms;
+    /* Inks on the dark shell, shared by the plate, meter readout and transport. */
+    --deck-ink: var(--object-flap-ink);
+    --deck-muted: color-mix(
+      in srgb,
+      var(--object-flap-ink) 66%,
+      var(--object-shell)
+    );
     container-type: inline-size;
     display: grid;
     gap: var(--space-12);
@@ -49,6 +56,18 @@
     gap: 2px;
     min-width: 0;
   }
+  .kit-deck-plate-name {
+    font-family: var(--font-display);
+    font-size: var(--fs-h3);
+    font-stretch: 75%;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .kit-deck-plate-model {
+    color: var(--deck-muted);
+    font-size: var(--fs-meta);
+  }
 
   /* The controls row: the meter, then the page's controls, wrapping under it
    when the deck is narrow. */
@@ -58,6 +77,178 @@
     align-items: center;
     gap: var(--space-12) var(--space-16);
     min-width: 0;
+  }
+  .kit-deck-meter-read {
+    display: grid;
+    flex: 0 0 auto;
+    color: var(--deck-muted);
+    font-size: var(--fs-meta);
+    line-height: 1.2;
+  }
+  .kit-deck-meter-read b {
+    color: var(--deck-ink);
+    font-family: var(--font-display);
+    font-size: var(--fs-h2);
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  /* Transport keys: Earlier and Later, dark raised keys that press down. */
+  .kit-deck-keys {
+    display: grid;
+    flex: 1 1 200px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-12) var(--space-8);
+    padding-bottom: var(--space-6);
+  }
+  .kit-deck-key {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: 48px;
+    padding: var(--space-8) var(--space-12);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: linear-gradient(
+      color-mix(in srgb, var(--object-shell) 78%, var(--object-metal)),
+      color-mix(in srgb, var(--object-shell) 92%, var(--object-metal))
+    );
+    color: var(--deck-ink);
+    font-size: var(--fs-body);
+    font-weight: 600;
+    line-height: 1.15;
+    box-shadow:
+      0 5px 0 var(--object-vinyl),
+      inset 0 1px 0 color-mix(in srgb, var(--object-metal) 22%, transparent);
+    cursor: pointer;
+    transition:
+      translate var(--motion-quick) var(--ease-out),
+      box-shadow var(--motion-quick) var(--ease-out);
+  }
+  .kit-deck-key:hover:not(:disabled) {
+    background: linear-gradient(
+      color-mix(in srgb, var(--object-shell) 70%, var(--object-metal)),
+      color-mix(in srgb, var(--object-shell) 86%, var(--object-metal))
+    );
+  }
+  .kit-deck-key:active:not(:disabled) {
+    translate: 0 4px;
+    box-shadow:
+      0 1px 0 var(--object-vinyl),
+      inset 0 1px 0 color-mix(in srgb, var(--object-metal) 10%, transparent);
+  }
+  .kit-deck-key:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  .kit-deck-key:focus-visible {
+    outline: 2px solid var(--deck-ink);
+    outline-offset: 3px;
+  }
+
+  /* Scrub: wind straight to a year. Dots under the track mark the years with
+   records (filled), blank ones (rings), and unread/off-tape (faint points). */
+  .kit-deck-scrub {
+    display: grid;
+    flex: 1 1 100%;
+    gap: var(--space-6);
+  }
+  .kit-deck-scrub-label {
+    display: block;
+    color: var(--deck-muted);
+    font-size: var(--fs-meta);
+    font-weight: 400;
+  }
+  .kit-deck-scrub-range {
+    width: 100%;
+    height: 30px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+  }
+  .kit-deck-scrub-range::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: var(--radius-mark);
+    background: var(--object-vinyl);
+    box-shadow: inset 0 1px 3px var(--object-shadow);
+  }
+  .kit-deck-scrub-range::-webkit-slider-thumb {
+    width: 22px;
+    height: 30px;
+    margin-top: calc(-1 * var(--space-12));
+    border: 0;
+    border-radius: var(--radius-mark);
+    background: linear-gradient(
+      var(--object-paper),
+      color-mix(in srgb, var(--object-paper) 80%, var(--object-metal))
+    );
+    box-shadow: 0 2px 4px var(--object-shadow);
+    appearance: none;
+  }
+  .kit-deck-scrub-range::-moz-range-track {
+    height: 8px;
+    border-radius: var(--radius-mark);
+    background: var(--object-vinyl);
+  }
+  .kit-deck-scrub-range::-moz-range-thumb {
+    width: 22px;
+    height: 30px;
+    border: 0;
+    border-radius: var(--radius-mark);
+    background: var(--object-paper);
+  }
+  .kit-deck-scrub-range:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .kit-deck-scrub-range:focus-visible {
+    outline: 2px solid var(--deck-ink);
+    outline-offset: 2px;
+  }
+  .kit-deck-scrub-dots {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 var(--space-12);
+  }
+  .kit-deck-scrub-dots > span {
+    position: relative;
+    width: 0;
+    height: 9px;
+  }
+  .kit-deck-scrub-dots > span::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--deck-muted);
+  }
+  .kit-deck-scrub-dots > span[data-state='blank']::before {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--deck-muted);
+  }
+  .kit-deck-scrub-dots
+    > span:is([data-state='unread'], [data-state='off'])::before {
+    top: 2px;
+    left: -2px;
+    width: 4px;
+    height: 4px;
+    opacity: 0.6;
+  }
+  .kit-deck-scrub-ends {
+    display: flex;
+    justify-content: space-between;
+    color: var(--deck-muted);
+    font-size: var(--fs-meta);
   }
 
   /* The tape counter: drum digits in a dark window, shaded top and bottom. */
@@ -438,12 +629,18 @@
     .kit-deck-needle {
       transition: none;
     }
+    .kit-deck-key {
+      transition: none;
+    }
   }
   :root[data-reduce-motion] .kit-deck[data-reels] .kit-deck-hub {
     animation: none;
   }
   :root[data-reduce-motion] .kit-deck-pack,
   :root[data-reduce-motion] .kit-deck-needle {
+    transition: none;
+  }
+  :root[data-reduce-motion] .kit-deck-key {
     transition: none;
   }
 }

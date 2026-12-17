@@ -169,6 +169,8 @@ export function CountdownModal({
       className="countdown-dialog"
       closeLabel="Close countdown"
       closeClassName="countdown-dialog-close"
+      closeRowClassName="countdown-dialog-close-row"
+      closeOnBackdrop
       onClose={dismiss}
     >
       <section

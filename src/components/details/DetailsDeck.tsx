@@ -146,6 +146,8 @@ export function DetailsDeck({
           <h2
             id="entity-title"
             className="details-name"
+            // Focus lands here when going Back removes the control that had it.
+            tabIndex={-1}
             data-cjk={fit.cjk ? '' : undefined}
             data-long={fit.long ? '' : undefined}
           >

@@ -29,8 +29,15 @@ function isBackdropClick(
 }
 
 /**
- * A portalled modal dialog. Traps focus in the top layer, dismisses on Escape,
- * backdrop click, or the close button, and restores focus to its opener.
+ * A portalled modal dialog. Traps focus in the top layer, dismisses on Escape
+ * or the close button (and on a backdrop click when `closeOnBackdrop` is set),
+ * and restores focus to its opener. Escape that a control inside the dialog
+ * already handled (its keydown default prevented) leaves the dialog open.
+ *
+ * With `closeRowClassName` the close control is the poster-style round button
+ * (`.dialog-close`, 20px icon) floating in a zero-height sticky row over the
+ * content; otherwise it is the quiet icon button. A `header` (anything but
+ * `null`/`undefined`) renders a sticky bar that carries the close control.
  */
 export function Dialog({
   labelledBy,
@@ -39,7 +46,9 @@ export function Dialog({
   onClose,
   closeLabel = 'Close',
   closeClassName,
+  closeRowClassName,
   hideClose = false,
+  closeOnBackdrop = false,
   header,
   returnFocusTo,
   restoreFocus = true,
@@ -57,7 +66,9 @@ export function Dialog({
   onClose: () => void;
   closeLabel?: string;
   closeClassName?: string;
+  closeRowClassName?: string;
   hideClose?: boolean;
+  closeOnBackdrop?: boolean;
   header?: ReactNode;
   returnFocusTo?: RefObject<HTMLElement | null>;
   restoreFocus?: boolean;
@@ -105,15 +116,7 @@ export function Dialog({
     if (node && !node.contains(document.activeElement)) {
       node.querySelector<HTMLElement>('button')?.focus();
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        dismiss();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       closing.current = true;
       if (node?.open) {
         if (typeof node.close === 'function') node.close();
@@ -121,6 +124,26 @@ export function Dialog({
       }
     };
   }, [dismiss]);
+
+  const closeControl = hideClose ? null : closeRowClassName ? (
+    <button
+      type="button"
+      className={cx('dialog-close', closeClassName)}
+      aria-label={closeLabel}
+      onClick={dismiss}
+    >
+      <X size={20} aria-hidden="true" />
+    </button>
+  ) : (
+    <IconButton
+      label={closeLabel}
+      variant="quiet"
+      className={cx('ui-dialog-close', closeClassName)}
+      onClick={dismiss}
+    >
+      <X size={16} aria-hidden="true" />
+    </IconButton>
+  );
 
   const content = (
     <dialog
@@ -135,38 +158,31 @@ export function Dialog({
         dismiss();
       }}
       onClose={dismiss}
+      onKeyDown={(event) => {
+        rest.onKeyDown?.(event);
+        // A control inside (a combobox, an inline confirmation) that handled
+        // Escape itself prevents its default; only an unhandled Escape closes.
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          dismiss();
+        }
+      }}
       onClick={(event) => {
         onClick?.(event);
-        if (!event.defaultPrevented && ref.current) {
+        if (closeOnBackdrop && !event.defaultPrevented && ref.current) {
           if (isBackdropClick(ref.current, event)) dismiss();
         }
       }}
     >
-      {header !== undefined ? (
+      {header != null ? (
         <div className="ui-dialog-header">
           <div className="ui-dialog-header-lead">{header}</div>
-          {!hideClose && (
-            <IconButton
-              label={closeLabel}
-              variant="quiet"
-              className={cx('ui-dialog-close', closeClassName)}
-              onClick={dismiss}
-            >
-              <X size={16} aria-hidden="true" />
-            </IconButton>
-          )}
+          {closeControl}
         </div>
+      ) : closeRowClassName && closeControl ? (
+        <div className={closeRowClassName}>{closeControl}</div>
       ) : (
-        !hideClose && (
-          <IconButton
-            label={closeLabel}
-            variant="quiet"
-            className={cx('ui-dialog-close', closeClassName)}
-            onClick={dismiss}
-          >
-            <X size={16} aria-hidden="true" />
-          </IconButton>
-        )
+        closeControl
       )}
       {children}
     </dialog>

@@ -13,6 +13,7 @@ import {
   Empty,
   Field,
   IconButton,
+  InlineConfirm,
   InlineError,
   Input,
   Metric,
@@ -385,7 +386,24 @@ it('Dialog opens as a modal and reports every way out', async () => {
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
 
-  // Backdrop click dismisses consistently and restores focus.
+  // A backdrop click leaves a plain dialog open (a stray click never
+  // dismisses a prompt)...
+  const onStrayClose = vi.fn();
+  rerender(
+    <Dialog
+      key="stray"
+      labelledBy="song"
+      onClose={onStrayClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  await user.click(screen.getByRole('dialog', { name: 'Second Summer' }));
+  expect(onStrayClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: 'Second Summer' })).toBeVisible();
+
+  // ...and dismisses one that opts in, restoring focus.
   const onBackdropClose = vi.fn();
   trigger.focus();
   rerender(
@@ -394,6 +412,7 @@ it('Dialog opens as a modal and reports every way out', async () => {
       labelledBy="song"
       onClose={onBackdropClose}
       closeLabel="Close details"
+      closeOnBackdrop
     >
       <h2 id="song">Second Summer</h2>
     </Dialog>,
@@ -419,4 +438,129 @@ it('Dialog opens as a modal and reports every way out', async () => {
   expect(onEscapeClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
   trigger.remove();
+});
+
+function stubDialogMethods() {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    },
+  });
+}
+
+it('Dialog leaves an Escape a control inside already handled to that control', async () => {
+  const user = userEvent.setup();
+  stubDialogMethods();
+  const onClose = vi.fn();
+  render(
+    <Dialog labelledBy="song" onClose={onClose}>
+      <h2 id="song">Second Summer</h2>
+      <InlineConfirm
+        triggerLabel="Exclude"
+        prompt="Exclude this song?"
+        confirmLabel="Exclude it"
+        onConfirm={() => {}}
+      />
+    </Dialog>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Exclude' }));
+  expect(
+    screen.getByRole('group', { name: 'Exclude this song?' }),
+  ).toBeInTheDocument();
+
+  // The first Escape only backs out of the confirmation.
+  await user.keyboard('{Escape}');
+  expect(
+    screen.queryByRole('group', { name: 'Exclude this song?' }),
+  ).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: 'Second Summer' })).toBeVisible();
+
+  // The next one, unhandled, closes the dialog.
+  screen.getByRole('button', { name: 'Exclude' }).focus();
+  await user.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('Dialog stays open when a combobox inside closes its list on Escape', async () => {
+  const user = userEvent.setup();
+  stubDialogMethods();
+  const onClose = vi.fn();
+  const onListClose = vi.fn();
+  render(
+    <Dialog labelledBy="song" onClose={onClose}>
+      <h2 id="song">Second Summer</h2>
+      <input
+        role="combobox"
+        aria-label="Find an artist"
+        aria-expanded="true"
+        onKeyDown={(event) => {
+          // Like SoundtrackExclusions: handled, default prevented, still bubbles.
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onListClose();
+          }
+        }}
+      />
+    </Dialog>,
+  );
+  await user.click(screen.getByRole('combobox', { name: 'Find an artist' }));
+  await user.keyboard('{Escape}');
+  expect(onListClose).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('Dialog draws a header bar only for a header, never for null', () => {
+  stubDialogMethods();
+  const { rerender } = render(
+    <Dialog labelledBy="song" onClose={() => {}} header={null}>
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Second Summer' });
+  expect(dialog.querySelector('.ui-dialog-header')).toBeNull();
+  rerender(
+    <Dialog
+      labelledBy="song"
+      onClose={() => {}}
+      header={<button type="button">Back</button>}
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  const header = dialog.querySelector('.ui-dialog-header');
+  expect(header).not.toBeNull();
+  expect(
+    within(header as HTMLElement).getByRole('button', { name: 'Back' }),
+  ).toBeInTheDocument();
+  expect(
+    within(header as HTMLElement).getByRole('button', { name: 'Close' }),
+  ).toBeInTheDocument();
+});
+
+it('Dialog keeps the round poster close button in its own row when asked', () => {
+  stubDialogMethods();
+  render(
+    <Dialog
+      labelledBy="song"
+      onClose={() => {}}
+      closeLabel="Close details"
+      closeRowClassName="details-close-row"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  const close = screen.getByRole('button', { name: 'Close details' });
+  expect(close).toHaveClass('dialog-close');
+  expect(close).not.toHaveClass('is-icon');
+  expect(close.parentElement).toHaveClass('details-close-row');
+  // The same 20px mark as before the dialogs shared one contract.
+  expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 });

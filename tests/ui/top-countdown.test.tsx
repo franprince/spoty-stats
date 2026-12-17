@@ -263,3 +263,21 @@ it('lets the countdown dialog scroll so Replay and Drum roll stay reachable on s
   expect(rule).toContain('overflow-y: auto;');
   expect(rule).not.toMatch(/overflow: visible/);
 });
+
+it('keeps its own round close button floating in its row', () => {
+  const { onClose } = mount(make(9));
+  const close = screen.getByRole('button', { name: 'Close countdown' });
+  expect(close).toHaveClass('dialog-close', 'countdown-dialog-close');
+  expect(close.parentElement).toHaveClass('countdown-dialog-close-row');
+  expect(close.querySelector('svg')).toHaveAttribute('width', '20');
+  expect(onClose).not.toHaveBeenCalled();
+  const css = readFileSync('src/components/favorites/favorites.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  const row = css.match(/\.countdown-dialog-close-row \{([^}]*)\}/)?.[1] ?? '';
+  expect(row).toContain('position: sticky;');
+  expect(row).toContain('height: 0;');
+  const button = css.match(/\.countdown-dialog-close \{([^}]*)\}/)?.[1] ?? '';
+  expect(button).toContain('width: var(--control-m);');
+  expect(button).toContain('height: var(--control-m);');
+});

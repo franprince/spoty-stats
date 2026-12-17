@@ -77,6 +77,8 @@ export function EntityDetailsDialog({
             label="Listening details"
             className="entity-dialog details-dialog details-loading-dialog"
             closeLabel="Close details"
+            closeRowClassName="details-close-row"
+            closeOnBackdrop
             returnFocusTo={openerRef}
             onClose={onClose}
           >

@@ -1,5 +1,11 @@
-import { Fragment, useRef, useState, type RefObject } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  Fragment,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
@@ -30,6 +36,13 @@ import { isAllHistory } from './filters/selection-label';
 import type { EntityDetailTarget } from './EntityDetailsDialog';
 import './details/details.css';
 
+/**
+ * One level of the in-modal history. `formerKeys` lists the keys this same
+ * entity was shown under before Artist options moved it, so its last figures
+ * can stay on screen while the new key loads.
+ */
+type DetailsEntry = EntityDetailTarget & { formerKeys?: string[] };
+
 const DETAIL_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'catalog', label: 'Catalog & options' },
@@ -55,12 +68,13 @@ export function EntityDetails({
   const rootKey = `${kind}:${item.key}`;
   const [nav, setNav] = useState<{
     rootKey: string;
-    stack: EntityDetailTarget[];
+    stack: DetailsEntry[];
   }>(() => ({
     rootKey,
     stack: [{ kind, item }],
   }));
-  const stack = nav.rootKey === rootKey ? nav.stack : [{ kind, item }];
+  const stack: DetailsEntry[] =
+    nav.rootKey === rootKey ? nav.stack : [{ kind, item }];
   const current = stack[stack.length - 1];
   const [tabState, setTabState] = useState<{
     rootKey: string;
@@ -70,6 +84,21 @@ export function EntityDetails({
   const setTab = (next: 'overview' | 'catalog') =>
     setTabState({ rootKey, tab: next });
   const bodyRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  // Set when a pop removes the control that held focus (Back at the top
+  // level, or the breadcrumb link that becomes the current crumb).
+  const [refocus, setRefocus] = useState(0);
+  useLayoutEffect(() => {
+    if (!refocus) return;
+    const dialog = bodyRef.current?.closest('dialog');
+    const active = document.activeElement;
+    if (dialog && active instanceof Node && dialog.contains(active)) return;
+    const target =
+      backRef.current ??
+      dialog?.querySelector<HTMLElement>('#entity-title') ??
+      null;
+    target?.focus();
+  }, [refocus]);
 
   const scrollDialogTop = () => {
     const dialog = bodyRef.current?.closest('dialog');
@@ -92,6 +121,7 @@ export function EntityDetails({
       stack: stack.slice(0, index + 1),
     });
     setTab('overview');
+    setRefocus((n) => n + 1);
     scrollDialogTop();
   };
 
@@ -100,7 +130,11 @@ export function EntityDetails({
       rootKey,
       stack: [
         ...stack.slice(0, -1),
-        { kind: current.kind, item: { ...current.item, key: nextKey } },
+        {
+          kind: current.kind,
+          item: { ...current.item, key: nextKey },
+          formerKeys: [...(current.formerKeys ?? []), current.item.key],
+        },
       ],
     });
   };
@@ -111,10 +145,20 @@ export function EntityDetails({
       api<Detail>(
         `/api/entity?${query}&kind=${current.kind}&key=${encodeURIComponent(current.item.key)}`,
       ),
-    // When Artist options moves the details to a new key, the deck keeps
-    // showing the last details until the new ones arrive, rather than
-    // emptying and playing its entrance again.
-    placeholderData: keepPreviousData,
+    // When Artist options moves the details to a new key (or the filters
+    // change), the deck keeps showing the last details until the new ones
+    // arrive, rather than emptying and playing its entrance again. A
+    // different entity (drilling in or going back) never borrows them: it
+    // shows its own loading state instead of the last entity's figures.
+    placeholderData: (previous, previousQuery) => {
+      if (!previous || !previousQuery) return undefined;
+      const [, previousKind, previousKey] = previousQuery.queryKey;
+      if (previousKind !== current.kind) return undefined;
+      return previousKey === current.item.key ||
+        current.formerKeys?.includes(previousKey as string)
+        ? previous
+        : undefined;
+    },
   });
   const { data } = detail;
   const activeKind = current.kind;
@@ -137,6 +181,7 @@ export function EntityDetails({
     stack.length > 1 ? (
       <div className="details-nav">
         <button
+          ref={backRef}
           type="button"
           className="details-back"
           onClick={() => popTo(stack.length - 2)}
@@ -184,7 +229,8 @@ export function EntityDetails({
       labelledBy="entity-title"
       className="entity-dialog details-dialog"
       closeLabel="Close details"
-      closeClassName="details-dialog-close"
+      closeRowClassName="details-close-row"
+      closeOnBackdrop
       header={header}
       returnFocusTo={returnFocusTo}
       onClose={close}

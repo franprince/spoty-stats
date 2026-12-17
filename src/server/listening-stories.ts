@@ -29,7 +29,7 @@ import {
 import { createStoryArtwork } from './story-artwork';
 import { createAlbumKeyMemoizer } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { readState } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
@@ -264,37 +264,14 @@ function resolveArtistMedia(
     .map((key) => 'artist:' + key)
     .slice(0, 4096);
   if (!boundedKeys.length) return {};
-  const art = createStoryArtwork(catalog, profiles);
-  const unresolved = new Set<string>();
-  for (const key of boundedKeys) {
-    const artistKey = key.slice(7);
-    const name = musicArtists.get(artistKey);
-    if (name !== undefined && art.resolveArtist(artistKey, name))
-      unresolved.add(artistKey);
-  }
-  if (firstEligible !== -1 && unresolved.size) {
-    const rows = data.rows;
-    for (let i = firstEligible; i < rows.length; i++) {
-      const row = rows[i];
-      if (row.content_type !== 'music') continue;
-      const artistKey = data.resolveArtist(row).key;
-      if (!unresolved.has(artistKey)) continue;
-      if (art.fallbackArtist(artistKey, art.track(row)))
-        unresolved.delete(artistKey);
-      if (!unresolved.size) break;
-    }
-  }
-  return Object.fromEntries(
-    boundedKeys.map((key): [string, StoryMedia] => [
-      key,
-      art.media.get(key) ?? {
-        kind: 'artist',
-        name: key.slice(7),
-        image: null,
-        artwork_kind: null,
-      },
-    ]),
-  );
+  return createStoryArtwork(catalog, profiles).resolveBatch({
+    keys: boundedKeys,
+    rows: data.rows,
+    startIndex: firstEligible,
+    artistNames: musicArtists,
+    resolveArtistKey: (row) => data.resolveArtist(row).key,
+    includePlaceholders: true,
+  });
 }
 export function createListeningStories(
   db: Database,
@@ -326,12 +303,7 @@ export function createListeningStories(
     const first = rows.length ? data.local(rows[0].occurred_at).day : null,
       last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
     const start = monthWindow(first, last);
-    const profiles = new Map(
-      exportArtistSettings(db).artist_profiles.map((p) => [
-        p.artist_key,
-        p.artist_id,
-      ]),
-    );
+    const profiles = artistProfileMap(db);
     const monthData = new Map<
       string,
       {
@@ -547,14 +519,8 @@ export function createListeningStories(
       artists: musicArtists,
       albums: albumLabels,
     });
-    for (const month of displayedMonths) {
-      month.albums = (month.albums ?? []).map((album) => ({
-        ...album,
-        image: art.hidden.has('album:' + album.key)
-          ? null
-          : (art.media.get('album:' + album.key)?.image ?? album.image),
-      }));
-    }
+    for (const month of displayedMonths)
+      month.albums = art.hydrateAlbums(month.albums ?? []);
     // The aggregate references a bounded gallery rather than shipping the saved
     // catalog. Unknown/missing images remain null and cause no provider lookups.
     const media = Object.fromEntries(
@@ -620,12 +586,7 @@ export function createListeningStoriesEras(
     const first = rows.length ? data.local(rows[0].occurred_at).day : null,
       last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
     const start = monthWindow(first, last);
-    const profiles = new Map(
-      exportArtistSettings(db).artist_profiles.map((p) => [
-        p.artist_key,
-        p.artist_id,
-      ]),
-    );
+    const profiles = artistProfileMap(db);
     const monthData = new Map<
       string,
       { artists: Values; events: number; ms: number; days: Set<string> }
@@ -876,12 +837,7 @@ export function createListeningStoriesGenreArtists(
     const first = rows.length ? data.local(rows[0].occurred_at).day : null,
       last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
     const start = monthWindow(first, last);
-    const profiles = new Map(
-      exportArtistSettings(db).artist_profiles.map((p) => [
-        p.artist_key,
-        p.artist_id,
-      ]),
-    );
+    const profiles = artistProfileMap(db);
     const allocate = genreAllocator(catalog, profiles);
     const musicArtists = new Map<string, string>();
     const totalGenres: Values = new Map();

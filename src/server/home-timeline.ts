@@ -9,7 +9,7 @@ import type {
 } from '../shared/home-timeline';
 import type { Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { readState } from './database';
 import { createAlbumKeyMemoizer } from './importer';
 import {
@@ -71,13 +71,7 @@ export function createHomeTimeline(
     const first = rows.length ? data.local(rows[0].occurred_at).day : null,
       last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
     const start = monthWindow(first, last);
-    const profiles = new Map(
-      exportArtistSettings(db).artist_profiles.map((p) => [
-        p.artist_key,
-        p.artist_id,
-      ]),
-    );
-    const art = createStoryArtwork(catalog, profiles);
+    const art = createStoryArtwork(catalog, artistProfileMap(db));
     const albumKey = createAlbumKeyMemoizer();
     const musicArtists = new Map<string, string>();
     const trackLabels = new Map<string, { title: string; artist: string }>();
@@ -273,15 +267,8 @@ export function createHomeTimeline(
       lastTracks: lastTrackRows,
       albums: albumLabels,
     });
-    const hydrateAlbums = (albums: StoryAlbum[]) =>
-      albums.map((album) => ({
-        ...album,
-        image: art.hidden.has('album:' + album.key)
-          ? null
-          : (art.media.get('album:' + album.key)?.image ?? album.image),
-      }));
-    for (const month of months) month.albums = hydrateAlbums(month.albums);
-    summary.albums = hydrateAlbums(summary.albums);
+    for (const month of months) month.albums = art.hydrateAlbums(month.albums);
+    summary.albums = art.hydrateAlbums(summary.albums);
     const media: Record<string, StoryMedia> = {};
     for (const k of mediaKeys) {
       const item = art.media.get(k);

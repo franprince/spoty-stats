@@ -8,7 +8,7 @@ import type {
 } from '../shared/on-this-day';
 import type { Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { createStoryArtwork } from './story-artwork';
 
 const TOP = 3;
@@ -50,15 +50,7 @@ export function createOnThisDay(
     const day = requested ?? data.local(clock()).day;
     const monthDay = day.slice(5),
       before = day.slice(0, 4);
-    const art = createStoryArtwork(
-      catalog,
-      new Map(
-        exportArtistSettings(db).artist_profiles.map((p) => [
-          p.artist_key,
-          p.artist_id,
-        ]),
-      ),
-    );
+    const art = createStoryArtwork(catalog, artistProfileMap(db));
     type Bucket = Omit<OnThisDayYear, 'artists' | 'songs'> & {
       artists: Map<string, OnThisDayEntry>;
       songs: Map<string, OnThisDayEntry>;

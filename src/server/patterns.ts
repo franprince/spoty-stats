@@ -206,32 +206,44 @@ export function createPatternCollector() {
       }
     },
     finish(): ListeningPatterns {
-      const ranked = [...artists.values()].sort(
-        (a, b) => b.count - a.count || order(a.entity, b.entity),
-      );
-      const clocks = ranked
-        .filter((a) => a.count >= 10)
-        .slice(0, 12)
-        .map((a) => {
-          const baseline = types.get(a.entity.content_type)!;
-          const peak = a.hours.indexOf(Math.max(...a.hours));
-          return {
-            entity: a.entity,
-            count: a.count,
-            hours: a.hours,
-            baseline_hours: baseline.hours,
-            baseline_count: baseline.count,
-            peak_hour: peak,
-            peak_lift:
-              a.hours[peak] / a.count / (baseline.hours[peak] / baseline.count),
-          };
-        });
+      const artistOrder = (
+        a: { entity: InsightEntity; count: number },
+        b: { entity: InsightEntity; count: number },
+      ) => b.count - a.count || order(a.entity, b.entity);
+      const clocks = topK(
+        (function* () {
+          for (const a of artists.values()) {
+            if (a.count >= 10) yield a;
+          }
+        })(),
+        12,
+        artistOrder,
+      ).map((a) => {
+        const baseline = types.get(a.entity.content_type)!;
+        const peak = a.hours.indexOf(Math.max(...a.hours));
+        return {
+          entity: a.entity,
+          count: a.count,
+          hours: a.hours,
+          baseline_hours: baseline.hours,
+          baseline_count: baseline.count,
+          peak_hour: peak,
+          peak_lift:
+            a.hours[peak] / a.count / (baseline.hours[peak] / baseline.count),
+        };
+      });
       const shared: ListeningPatterns['shared_days'] = [];
       const shifts: ListeningPatterns['taste_shifts'] = [];
       for (const [type, baseline] of types) {
-        const candidates = ranked
-          .filter((a) => a.entity.content_type === type && a.days.size >= 5)
-          .slice(0, 40);
+        const candidates = topK(
+          (function* () {
+            for (const a of artists.values()) {
+              if (a.entity.content_type === type && a.days.size >= 5) yield a;
+            }
+          })(),
+          40,
+          artistOrder,
+        );
         for (let i = 0; i < candidates.length; i++) {
           for (let j = i + 1; j < candidates.length; j++) {
             const [a, b] = [candidates[i], candidates[j]].sort((x, y) =>

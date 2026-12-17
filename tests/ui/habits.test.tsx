@@ -213,6 +213,8 @@ it('retries a gateway timeout and says the report is taking longer, as the repor
     ),
   ).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  // The notice shows during the retry wait; answer once the retry is sent.
+  await waitFor(() => expect(resolveRetry).toBeTypeOf('function'));
   await act(async () => resolveRetry(Response.json(baseHabits)));
   expect(
     await screen.findByRole('button', { name: '21:00 · 9 recorded events' }),

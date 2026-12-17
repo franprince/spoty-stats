@@ -11,6 +11,7 @@ type ViteManifestEntry = {
   file: string;
   imports?: string[];
   css?: string[];
+  isDynamicEntry?: boolean;
 };
 
 const manifestPath = resolve(process.cwd(), 'dist/.vite/manifest.json');
@@ -162,8 +163,25 @@ describe('EntityDetailsDialog', () => {
         'src/components/listening-stories/Origins.tsx',
       ];
 
-      for (const root of routeChunks) {
-        expect(manifest[root]).toBeDefined();
+      // A route module shared with a sibling chunk is keyed by its hashed
+      // chunk name ("_ListeningStories-….js") instead of its source path.
+      const chunkKey = (src: string) => {
+        if (manifest[src]) return src;
+        const name = src
+          .split('/')
+          .pop()!
+          .replace(/\.tsx?$/, '');
+        return Object.keys(manifest).find(
+          (key) =>
+            key.startsWith(`_${name}-`) &&
+            key.endsWith('.js') &&
+            manifest[key].isDynamicEntry,
+        );
+      };
+      for (const route of routeChunks) {
+        const root = chunkKey(route);
+        expect(root, `${route} must have its own chunk`).toBeDefined();
+        if (!root) continue;
         const visited = new Set<string>();
         const css = new Set<string>();
         const stack = [root];

@@ -60,20 +60,120 @@
     font-weight: 400;
   }
   .moments-panel-steps {
+    position: relative;
     display: flex;
     flex: 0 0 auto;
-    gap: var(--space-4);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
   }
   .moments-step {
-    min-width: 32px;
-    min-height: 32px;
-    padding: var(--space-4) var(--space-12);
-    background: transparent;
+    min-width: var(--control-l);
+    min-height: var(--control-l);
+    padding: 0 var(--space-16);
+    background: var(--surface);
     font-size: var(--fs-meta);
+  }
+  .moments-step-icon {
+    width: var(--control-l);
+    padding: 0;
+    border-radius: var(--radius-round);
+  }
+  .moments-date-picker {
+    position: relative;
+  }
+  .moments-date-trigger {
+    gap: var(--space-8);
+    padding: 0 var(--space-16);
+  }
+  .moments-date-trigger[aria-expanded='true'] {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .moments-date-trigger > svg:first-child {
+    color: var(--accent);
+  }
+  .moments-date-popover {
+    position: absolute;
+    top: calc(100% + var(--space-8));
+    right: 0;
+    z-index: 20;
+    width: 288px;
+    max-width: calc(100cqi - var(--space-16));
+    padding: var(--space-16);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow-raised);
+  }
+  .moments-date-form {
+    display: grid;
+    gap: var(--space-12);
+  }
+  .moments-date-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-12);
+  }
+  .moments-date-field > span {
+    font-size: var(--fs-meta);
+    letter-spacing: var(--tracking-kicker);
+    text-transform: uppercase;
+  }
+  .moments-date-field > .ui-input {
+    min-height: var(--control-l);
+    padding: 0 var(--space-12);
+    border-radius: var(--radius-control);
+  }
+  .moments-date-note {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .moments-date-submit {
+    width: 100%;
+  }
+  .moments-scope-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-12) var(--space-16);
+    padding: var(--space-12) var(--space-16);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+  }
+  .moments-scope-bar > .moments-panel-note {
+    color: var(--text);
+  }
+  .moments-all-history-btn {
+    flex: 0 0 auto;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .moments-all-history-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .moments-empty-copy {
+    display: grid;
+    gap: var(--space-4);
   }
   .moments-panel-empty {
     display: grid;
     gap: var(--space-4);
+  }
+  @container moments (max-width: 480px) {
+    .moments-date-picker {
+      position: static;
+    }
+    .moments-date-popover {
+      left: 0;
+      right: 0;
+      width: auto;
+      max-width: 100%;
+    }
   }
   /* The shared loading label is enough inside a short card. */
   .moments-panel .analytics-loading,

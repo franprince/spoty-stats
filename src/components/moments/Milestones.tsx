@@ -7,7 +7,7 @@ import {
 } from '../../shared/milestones';
 import { api, hours, number } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptyArchiveState, ErrorBoundary } from '../ui';
+import { Button, EmptyArchiveState, ErrorBoundary } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMoment } from '../motion/useMoment';
@@ -71,6 +71,7 @@ export function Milestones({
   timezone,
   archiveEmpty,
   onOpenImport,
+  onAllHistory,
 }: PanelProps) {
   const headingId = useId();
   const label = selectionLabel(query);
@@ -249,10 +250,21 @@ export function Milestones({
                   </ul>
                 </div>
               ) : (
-                <p className="moments-panel-note">
-                  Coming up and Next count your whole history. Choose All
-                  history to see them.
-                </p>
+                <div className="moments-scope-bar">
+                  <p className="moments-panel-note">
+                    Coming up and Next count your whole history. Choose All
+                    history to see them.
+                  </p>
+                  {!wholeHistory && onAllHistory && (
+                    <Button
+                      size="large"
+                      className="moments-all-history-btn"
+                      onClick={onAllHistory}
+                    >
+                      Switch to All history
+                    </Button>
+                  )}
+                </div>
               )}
               {next && (
                 <div className="ms-group">

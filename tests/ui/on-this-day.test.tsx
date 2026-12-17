@@ -79,6 +79,7 @@ afterEach(() => {
 function mount(
   reply: Reply = () => undefined,
   query = 'range=28d&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
+  onAllHistory?: () => void,
 ) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -98,6 +99,7 @@ function mount(
         section="on-this-day"
         query={query}
         timezone="UTC"
+        onAllHistory={onAllHistory}
         onSection={vi.fn()}
       />
     </QueryClientProvider>,
@@ -683,5 +685,234 @@ it('stacks narrow year-card artist names below the header without mid-word break
   );
   expect(css).toMatch(
     /\.moments-panel \.otd-spine-names \.name-button \{[^}]*overflow-wrap: break-word;/,
+  );
+});
+
+it('jumps directly to another month and day in one API request via the inline date picker', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls = mount((url) => {
+    if (!url.startsWith('/api/on-this-day')) return undefined;
+    const day = new URL(url, 'http://local').searchParams.get('day');
+    return response(
+      panel({
+        day: day ?? '2026-12-16',
+        today: !day,
+        years: [
+          year(2025, { day: (day ?? '2026-12-16').replace('2026', '2025') }),
+        ],
+      }),
+    );
+  }, query);
+  const region = await onThisDay();
+  expect(await within(region).findByText('December 16')).toBeInTheDocument();
+  const trigger = within(region).getByRole('button', {
+    name: 'Choose date, December 16',
+  });
+  expect(trigger).toHaveTextContent('Dec 16');
+  expect(panelCalls(calls)).toHaveLength(1);
+
+  await user.click(trigger);
+  const dialog = within(region).getByRole('dialog', { name: 'Jump to date' });
+  const monthSelect = within(dialog).getByLabelText('Month');
+  const daySelect = within(dialog).getByLabelText('Day');
+  expect(monthSelect).toHaveFocus();
+
+  // Changing month and day in the popover makes no API call until Jump to date.
+  await user.selectOptions(monthSelect, '6');
+  await user.selectOptions(daySelect, '15');
+  expect(panelCalls(calls)).toHaveLength(1);
+
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Jump to date' }),
+  );
+  expect(
+    within(region).queryByRole('dialog', { name: 'Jump to date' }),
+  ).not.toBeInTheDocument();
+  expect(await within(region).findByText('June 15')).toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Choose date, June 15' }),
+  ).toHaveFocus();
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query,
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
+});
+
+it('supports February 29 and clamps invalid days when switching months in the picker', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls = mount((url) => {
+    if (!url.startsWith('/api/on-this-day')) return undefined;
+    const day = new URL(url, 'http://local').searchParams.get('day');
+    return response(
+      panel({
+        day: day ?? '2026-01-31',
+        today: !day,
+        years: day?.endsWith('02-29')
+          ? [year(2024, { day: '2024-02-29' })]
+          : [year(2025, { day: '2025-01-31' })],
+      }),
+    );
+  }, query);
+  const region = await onThisDay();
+  expect(await within(region).findByText('January 31')).toBeInTheDocument();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Choose date, January 31' }),
+  );
+  const dialog = within(region).getByRole('dialog', { name: 'Jump to date' });
+  const monthSelect = within(dialog).getByLabelText('Month');
+  const daySelect = within(dialog).getByLabelText('Day');
+
+  // Switching from January 31 to February clamps day to 29.
+  await user.selectOptions(monthSelect, '2');
+  expect(daySelect).toHaveValue('29');
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Jump to date' }),
+  );
+  expect(await within(region).findByText('February 29')).toBeInTheDocument();
+  expect(panelCalls(calls).at(-1)).toBe(
+    '/api/on-this-day?' + query + '&day=2028-02-29',
+  );
+});
+
+it('closes the inline date picker on Escape (returning focus) and outside click', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  mount();
+  const region = await onThisDay();
+  await within(region).findByText('November 18');
+  const trigger = within(region).getByRole('button', {
+    name: 'Choose date, November 18',
+  });
+
+  await user.click(trigger);
+  expect(
+    within(region).getByRole('dialog', { name: 'Jump to date' }),
+  ).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(
+    within(region).queryByRole('dialog', { name: 'Jump to date' }),
+  ).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+
+  await user.click(trigger);
+  expect(
+    within(region).getByRole('dialog', { name: 'Jump to date' }),
+  ).toBeVisible();
+  await user.click(within(region).getByText('November 18'));
+  expect(
+    within(region).queryByRole('dialog', { name: 'Jump to date' }),
+  ).not.toBeInTheDocument();
+});
+
+it('cancels superseded in-flight /api/on-this-day requests during rapid stepping', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const signals = new Map<string, AbortSignal>();
+  const resolvers = new Map<string, (res: Response) => void>();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/on-this-day')) {
+        const day = new URL(url, 'http://local').searchParams.get('day');
+        if (day && init?.signal) {
+          signals.set(day, init.signal);
+          return new Promise<Response>((resolve) => {
+            resolvers.set(day, resolve);
+          });
+        }
+        return Promise.resolve(response(panel({ day: '2026-11-18' })));
+      }
+      return Promise.resolve(homeReply(url, { onThisDay: panel() }));
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Moments
+        section="on-this-day"
+        query="range=all&content=music&timezone=UTC"
+        timezone="UTC"
+        onSection={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const region = await onThisDay();
+  await within(region).findByText('November 18');
+
+  const nextBtn = within(region).getByRole('button', { name: 'Next day' });
+  await user.click(nextBtn);
+  await waitFor(() => expect(signals.has('2026-11-19')).toBe(true));
+  expect(signals.get('2026-11-19')?.aborted).toBe(false);
+
+  // Rapid second click supersedes the first in-flight request.
+  await user.click(nextBtn);
+  await waitFor(() => expect(signals.get('2026-11-19')?.aborted).toBe(true));
+  await waitFor(() => expect(signals.has('2026-11-20')).toBe(true));
+  expect(signals.get('2026-11-20')?.aborted).toBe(false);
+
+  resolvers.get('2026-11-20')?.(
+    response(panel({ day: '2026-11-20', today: false })),
+  );
+  expect(await within(region).findByText('November 20')).toBeInTheDocument();
+});
+
+it('shows Switch to All history recovery under narrow periods in empty and populated states', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  mount(
+    (url) =>
+      url.startsWith('/api/on-this-day')
+        ? response(panel({ years: [], first_day: '2026-01-04' }))
+        : undefined,
+    'range=custom&from=2026-01-01&to=2026-12-31&content=music&timezone=UTC',
+    onAllHistory,
+  );
+  const region = await onThisDay();
+  expect(
+    await within(region).findByText(
+      'Within 2026 there are no earlier years to look back on.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledOnce();
+
+  // Populated narrow-period view also shows the scope callout bar.
+  cleanup();
+  onAllHistory.mockClear();
+  mount(() => undefined, 'range=12m&content=music&timezone=UTC', onAllHistory);
+  const scoped = await onThisDay();
+  await tower(scoped);
+  await user.click(
+    within(scoped).getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledOnce();
+
+  // All history view does not render the recovery button.
+  cleanup();
+  mount(() => undefined, 'range=all&content=music&timezone=UTC', onAllHistory);
+  const all = await onThisDay();
+  await tower(all);
+  expect(
+    within(all).queryByRole('button', { name: 'Switch to All history' }),
+  ).not.toBeInTheDocument();
+});
+
+it('sizes date navigation controls to the 44px large control token', () => {
+  const css = readFileSync('src/components/moments/moments.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  expect(css).toMatch(
+    /\.moments-step \{[^}]*min-width: var\(--control-l\);[^}]*min-height: var\(--control-l\);/,
   );
 });

@@ -14,6 +14,7 @@ export function Moments({
   timezone,
   archiveEmpty,
   onOpenImport,
+  onAllHistory,
   onSection,
 }: {
   section: string;
@@ -21,10 +22,11 @@ export function Moments({
   timezone: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
+  onAllHistory?: () => void;
   onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
-  const props = { query, timezone, archiveEmpty, onOpenImport };
+  const props = { query, timezone, archiveEmpty, onOpenImport, onAllHistory };
   return (
     <div className="moments">
       <SectionTabs

@@ -1,10 +1,15 @@
-import { useId, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptyArchiveState } from '../ui';
+import { Button, EmptyArchiveState, Field, Select } from '../ui';
 import { useMoment } from '../motion/useMoment';
 import {
   isAllHistory,
@@ -13,37 +18,55 @@ import {
 } from '../filters/selection-label';
 import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import {
+  MONTHS,
   contentLabel,
   dayIn,
+  daysInMonth,
+  formatMonthDay,
   historyQuery,
   monthDayName,
   shiftMonthDay,
+  shortMonthDayName,
   type PanelDetail,
   type PanelProps,
 } from './panel-query';
 import { tapeYears } from './time-machine';
 import { TimeMachine, type OpenEntry } from './TimeMachine';
 
-const load = (params: string) => async () => {
-  const body = await api<OnThisDayResult>('/api/on-this-day?' + params);
-  if (!body || !Array.isArray(body.years) || typeof body.day !== 'string')
-    throw new Error('Unexpected response.');
-  return body;
-};
+const load =
+  (params: string) =>
+  async ({ signal }: { signal: AbortSignal }) => {
+    const body = await api<OnThisDayResult>('/api/on-this-day?' + params, {
+      signal,
+    });
+    if (!body || !Array.isArray(body.years) || typeof body.day !== 'string')
+      throw new Error('Unexpected response.');
+    return body;
+  };
 
 export function OnThisDay({
   query,
   timezone,
   archiveEmpty,
   onOpenImport,
+  onAllHistory,
 }: PanelProps) {
   const headingId = useId();
+  const popoverId = useId();
+  const queryClient = useQueryClient();
   const label = selectionLabel(query);
   const period = selectionPhrase(query);
   const wholeHistory = isAllHistory(query);
   // A month-and-day other than today's, or null for today.
   const [picked, setPicked] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [draftMonth, setDraftMonth] = useState(1);
+  const [draftDay, setDraftDay] = useState(1);
   const [detail, setDetail] = useState<PanelDetail | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const monthSelectRef = useRef<HTMLSelectElement>(null);
+  const prevOtherParamsRef = useRef<string | null>(null);
   const today = useQuery({
     queryKey: ['on-this-day', query],
     queryFn: load(query),
@@ -55,6 +78,28 @@ export function OnThisDay({
     monthDay && todayDay
       ? `${query}&day=${dayIn(Number(todayDay.slice(0, 4)), monthDay)}`
       : query;
+  useEffect(() => {
+    const previous = prevOtherParamsRef.current;
+    if (previous && previous !== params) {
+      void queryClient.cancelQueries({
+        queryKey: ['on-this-day', previous],
+        exact: true,
+      });
+    }
+    prevOtherParamsRef.current = monthDay ? params : null;
+  }, [monthDay, params, queryClient]);
+  useEffect(
+    () => () => {
+      const active = prevOtherParamsRef.current;
+      if (active) {
+        void queryClient.cancelQueries({
+          queryKey: ['on-this-day', active],
+          exact: true,
+        });
+      }
+    },
+    [queryClient],
+  );
   const other = useQuery({
     queryKey: ['on-this-day', params],
     queryFn: load(params),
@@ -67,6 +112,49 @@ export function OnThisDay({
     if (!current) return;
     setPicked(shiftMonthDay(current, amount));
   };
+  const closePicker = (returnFocus: boolean) => {
+    setPickerOpen(false);
+    if (returnFocus) triggerRef.current?.focus();
+  };
+  const openPicker = () => {
+    if (!current) return;
+    const [m, d] = current.split('-').map(Number);
+    setDraftMonth(m);
+    setDraftDay(d);
+    setPickerOpen(true);
+  };
+  useEffect(() => {
+    if (!pickerOpen) return;
+    monthSelectRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closePicker(true);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (
+        popoverRef.current?.contains(target) ||
+        triggerRef.current?.contains(target)
+      )
+        return;
+      closePicker(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [pickerOpen]);
+  const jumpToDate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const next = formatMonthDay(draftMonth, draftDay);
+    setPicked(todayDay && next === todayDay.slice(5) ? null : next);
+    closePicker(true);
+  };
+  const maxDay = daysInMonth(draftMonth);
   const open: OpenEntry = (kind, item, day) =>
     setDetail({
       kind,
@@ -104,13 +192,92 @@ export function OnThisDay({
         >
           <button
             type="button"
-            className="moments-step"
+            className="moments-step moments-step-icon"
             aria-label="Previous day"
             disabled={!current}
             onClick={() => step(-1)}
           >
-            <ChevronLeft size={14} aria-hidden="true" />
+            <ChevronLeft size={16} aria-hidden="true" />
           </button>
+          <div className="moments-date-picker">
+            <button
+              ref={triggerRef}
+              type="button"
+              className="moments-step moments-date-trigger"
+              disabled={!current}
+              aria-haspopup="dialog"
+              aria-expanded={pickerOpen}
+              aria-controls={popoverId}
+              aria-label={
+                current
+                  ? `Choose date, ${monthDayName(current)}`
+                  : 'Choose date'
+              }
+              onClick={() => (pickerOpen ? closePicker(false) : openPicker())}
+            >
+              <CalendarDays size={16} aria-hidden="true" />
+              <span>{current ? shortMonthDayName(current) : 'Date'}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {pickerOpen && (
+              <div
+                ref={popoverRef}
+                id={popoverId}
+                role="dialog"
+                aria-label="Jump to date"
+                className="moments-date-popover"
+              >
+                <form className="moments-date-form" onSubmit={jumpToDate}>
+                  <div className="moments-date-fields">
+                    <Field label="Month" className="moments-date-field">
+                      <Select
+                        ref={monthSelectRef}
+                        value={draftMonth}
+                        onChange={(event) => {
+                          const nextMonth = Number(event.target.value);
+                          setDraftMonth(nextMonth);
+                          setDraftDay((d) =>
+                            Math.min(d, daysInMonth(nextMonth)),
+                          );
+                        }}
+                      >
+                        {MONTHS.map((name, index) => (
+                          <option key={name} value={index + 1}>
+                            {name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Day" className="moments-date-field">
+                      <Select
+                        value={draftDay}
+                        onChange={(event) =>
+                          setDraftDay(Number(event.target.value))
+                        }
+                      >
+                        {Array.from({ length: maxDay }, (_, index) => (
+                          <option key={index + 1} value={index + 1}>
+                            {index + 1}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+                  <p className="moments-date-note">
+                    Includes Feb 29 in leap years
+                  </p>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="large"
+                    className="moments-date-submit"
+                  >
+                    Jump to date
+                  </Button>
+                </form>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             className="moments-step"
@@ -121,12 +288,12 @@ export function OnThisDay({
           </button>
           <button
             type="button"
-            className="moments-step"
+            className="moments-step moments-step-icon"
             aria-label="Next day"
             disabled={!current}
             onClick={() => step(1)}
           >
-            <ChevronRight size={14} aria-hidden="true" />
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -141,22 +308,43 @@ export function OnThisDay({
         <>
           <QueryFeedback query={shown} label="Looking up this date…" />
           {data && !tapes.length && (
-            <Empty data={data} period={wholeHistory ? null : period} />
+            <Empty
+              data={data}
+              period={wholeHistory ? null : period}
+              onAllHistory={wholeHistory ? undefined : onAllHistory}
+            />
           )}
         </>
       )}
       {data && tapes.length > 0 && (
-        <TimeMachine
-          key={data.day}
-          data={data}
-          tapes={tapes}
-          wholeHistory={wholeHistory}
-          period={period}
-          thisYear={Number((todayDay ?? data.day).slice(0, 4))}
-          playing={moment.state === 'play'}
-          rewind={moment.canReplay ? moment.replay : undefined}
-          open={open}
-        />
+        <>
+          {!wholeHistory && onAllHistory && (
+            <div className="moments-scope-bar">
+              <p className="moments-panel-note">
+                Scoped to {period}. Switch to All history to see every earlier
+                year.
+              </p>
+              <Button
+                size="large"
+                className="moments-all-history-btn"
+                onClick={onAllHistory}
+              >
+                Switch to All history
+              </Button>
+            </div>
+          )}
+          <TimeMachine
+            key={data.day}
+            data={data}
+            tapes={tapes}
+            wholeHistory={wholeHistory}
+            period={period}
+            thisYear={Number((todayDay ?? data.day).slice(0, 4))}
+            playing={moment.state === 'play'}
+            rewind={moment.canReplay ? moment.replay : undefined}
+            open={open}
+          />
+        </>
       )}
       <EntityDetailsDialog
         detail={detail}
@@ -172,9 +360,11 @@ export function OnThisDay({
 function Empty({
   data,
   period,
+  onAllHistory,
 }: {
   data: OnThisDayResult;
   period: string | null;
+  onAllHistory?: () => void;
 }) {
   const year = Number(data.day.slice(0, 4));
   const first = data.first_day ? Number(data.first_day.slice(0, 4)) : null;
@@ -188,28 +378,41 @@ function Empty({
   );
   return (
     <div className="moments-panel-empty">
-      {first === null ? (
-        <p>
-          {period
-            ? `Nothing is recorded for this content within ${period}.`
-            : 'Nothing is recorded for this content yet.'}
-        </p>
-      ) : first >= year ? (
-        <p>
-          {period
-            ? `Within ${period} there are no earlier years to look back on.`
-            : `Your recorded history starts in ${first}, so there are no earlier years to look back on yet.`}
-        </p>
-      ) : (
-        <>
-          <p>
-            {period
-              ? `No records on ${monthDayName(data.day.slice(5))} within ${period}.`
-              : 'No records on this date in earlier years.'}
-          </p>
-          {note}
-        </>
-      )}
+      <div className={period && onAllHistory ? 'moments-scope-bar' : undefined}>
+        <div className="moments-empty-copy">
+          {first === null ? (
+            <p>
+              {period
+                ? `Nothing is recorded for this content within ${period}.`
+                : 'Nothing is recorded for this content yet.'}
+            </p>
+          ) : first >= year ? (
+            <p>
+              {period
+                ? `Within ${period} there are no earlier years to look back on.`
+                : `Your recorded history starts in ${first}, so there are no earlier years to look back on yet.`}
+            </p>
+          ) : (
+            <>
+              <p>
+                {period
+                  ? `No records on ${monthDayName(data.day.slice(5))} within ${period}.`
+                  : 'No records on this date in earlier years.'}
+              </p>
+              {note}
+            </>
+          )}
+        </div>
+        {period && onAllHistory && (
+          <Button
+            size="large"
+            className="moments-all-history-btn"
+            onClick={onAllHistory}
+          >
+            Switch to All history
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

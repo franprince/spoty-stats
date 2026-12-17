@@ -44,9 +44,20 @@ export function TrackGrouping({ uri }: { uri?: string }) {
     enabled: open,
   });
   const data = query.data;
+  // Retained data keeps page and search changes steady, but after a mode switch
+  // it belongs to the other list: show loading rather than its cards or pager.
+  const [settled, setSettled] = useState<{
+    data: TrackGroupReview;
+    mode: typeof mode;
+  } | null>(null);
+  if (data && !query.isPlaceholderData && settled?.data !== data)
+    setSettled({ data, mode });
+  const switchingMode =
+    query.isPlaceholderData &&
+    (settled?.data !== data || settled?.mode !== mode);
   const selected =
     selection.revision === data?.revision ? selection.groups : [];
-  const shown = data?.[mode] ?? [];
+  const shown = (!switchingMode && data?.[mode]) || [];
   const suggestionsTotal =
     data?.suggestions_total ?? data?.suggestions.length ?? 0;
   const groupsTotal = data?.groups_total ?? data?.groups.length ?? 0;
@@ -180,7 +191,9 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               }}
             />
           </label>
-          {query.isPending && <p role="status">Loading track groups…</p>}
+          {(query.isPending || switchingMode) && (
+            <p role="status">Loading track groups…</p>
+          )}
           {(error || query.error) && (
             <p className="error" role="alert">
               {error || query.error?.message}
@@ -241,7 +254,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                   : 'No joined groups yet.'}
             </p>
           )}
-          {filteredTotal > pageSize && (
+          {!switchingMode && filteredTotal > pageSize && (
             <div className="actions">
               <button
                 disabled={currentPage === 0 || busy}

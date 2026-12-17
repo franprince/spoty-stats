@@ -366,3 +366,60 @@ it('keeps previous page visible while loading the next page and shows server tot
     }),
   ).toBeInTheDocument();
 });
+
+it('shows loading instead of the other list’s pager while switching modes', async () => {
+  const user = userEvent.setup();
+  let resolveGroups: ((res: Response) => void) | undefined;
+  const suggestions = Array.from({ length: 20 }, (_, i) =>
+    group(`s${i}`, `Suggested Song ${i}`),
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      const mode = new URL(path, 'http://localhost').searchParams.get('mode');
+      if (mode === 'groups')
+        return await new Promise<Response>((resolve) => {
+          resolveGroups = resolve;
+        });
+      return Response.json({
+        revision: 1,
+        suggestions,
+        groups: [],
+        suggestions_total: 50,
+        groups_total: 1,
+        filtered_total: 50,
+        page: 0,
+        limit: 20,
+      } satisfies TrackGroupReview);
+    }),
+  );
+  await mount();
+  expect(await screen.findByText('Page 1 of 3')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Joined groups (1)' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading track groups…');
+  expect(screen.queryByText(/^Page \d+ of \d+$/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Next groups' }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  expect(screen.queryByText('No joined groups yet.')).not.toBeInTheDocument();
+
+  resolveGroups!(
+    Response.json({
+      revision: 1,
+      suggestions: [],
+      groups: [group('joined', 'Joined Song')],
+      suggestions_total: 50,
+      groups_total: 1,
+      filtered_total: 1,
+      page: 0,
+      limit: 20,
+    } satisfies TrackGroupReview),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Undo this group' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('Loading track groups…')).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Page \d+ of \d+$/)).not.toBeInTheDocument();
+});

@@ -207,6 +207,50 @@ it('makes heatmap cells selectable by keyboard-accessible buttons and explains e
   ).toBeInTheDocument();
 });
 
+it('navigates WeeklyPulse as a single Tab stop with arrow keys, Home, End, and Enter', async () => {
+  const user = userEvent.setup();
+  render(<Insights report={report} query="content=music" />);
+
+  const cells = [
+    ...document.querySelectorAll<HTMLButtonElement>('.heatmap-cell'),
+  ];
+  expect(cells).toHaveLength(168);
+  expect(cells.filter((cell) => cell.tabIndex === 0)).toHaveLength(1);
+
+  const peak = screen.getByRole('button', { name: 'Monday 12:00: 7 events' });
+  expect(peak).toHaveAttribute('tabindex', '0');
+
+  peak.focus();
+  expect(peak).toHaveFocus();
+
+  await user.keyboard('{ArrowRight}');
+  const mon13 = screen.getByRole('button', { name: 'Monday 13:00: 3 events' });
+  expect(mon13).toHaveFocus();
+  expect(mon13).toHaveAttribute('tabindex', '0');
+  expect(peak).toHaveAttribute('tabindex', '-1');
+
+  await user.keyboard('{ArrowDown}');
+  const tue13 = screen.getByRole('button', { name: 'Tuesday 13:00: 0 events' });
+  expect(tue13).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(tue13).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Tuesday · 13:00–13:59')).toBeInTheDocument();
+
+  await user.keyboard('{Home}');
+  expect(
+    screen.getByRole('button', { name: 'Monday 00:00: 0 events' }),
+  ).toHaveFocus();
+
+  await user.keyboard('{End}');
+  const sun23 = screen.getByRole('button', { name: 'Sunday 23:00: 0 events' });
+  expect(sun23).toHaveFocus();
+
+  // Tab exits the 168-cell heatmap in a single stop.
+  await user.tab();
+  expect(document.activeElement).not.toHaveClass('heatmap-cell');
+});
+
 it('switches monthly years and preserves filters in entity drilldowns', async () => {
   const user = userEvent.setup();
   render(

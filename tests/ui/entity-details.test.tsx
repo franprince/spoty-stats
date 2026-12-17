@@ -1034,15 +1034,16 @@ it('opens with no header bar, and the round close button in its row', async () =
   ).toHaveClass('dialog-close');
 });
 
-it('keeps focus in the dialog, on the title, after Back reaches the top', async () => {
+it('keeps focus in the dialog: on Back after drilling, on the title after Back reaches the top', async () => {
   const user = userEvent.setup();
   const { release, close } = drillSetup();
   release();
   const dialog = await screen.findByRole('dialog', { name: 'Beta' });
   await drillIntoFirstTrack(user, dialog);
   await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' });
+  // The row drilled into is gone; focus waits on Back, not the page behind.
+  expect(within(dialog).getByRole('button', { name: 'Back' })).toHaveFocus();
 
-  within(dialog).getByRole('button', { name: 'Back' }).focus();
   await user.keyboard('{Enter}');
   const title = await within(dialog).findByRole('heading', {
     level: 2,

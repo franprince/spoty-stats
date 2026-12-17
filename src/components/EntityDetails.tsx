@@ -85,8 +85,10 @@ export function EntityDetails({
     setTabState({ rootKey, tab: next });
   const bodyRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
-  // Set when a pop removes the control that held focus (Back at the top
-  // level, or the breadcrumb link that becomes the current crumb).
+  // Bumped on every move through the history: the control that held focus
+  // (a list row drilled into, Back at the top level, the breadcrumb link that
+  // becomes the current crumb) may be gone, so focus goes to Back or, at the
+  // top, to the title, never to the page behind.
   const [refocus, setRefocus] = useState(0);
   useLayoutEffect(() => {
     if (!refocus) return;
@@ -111,6 +113,7 @@ export function EntityDetails({
       stack: [...stack, { kind: nextKind, item: nextItem }],
     });
     setTab('overview');
+    setRefocus((n) => n + 1);
     scrollDialogTop();
   };
 

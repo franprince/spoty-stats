@@ -79,8 +79,15 @@
     font-size: inherit;
     font-weight: 500;
     cursor: pointer;
+    /* Shrinks and ends in an ellipsis, rather than clipping both ends of a
+       centred label. A block, since an ellipsis never ends a flex box. */
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
+    text-align: start;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .details-breadcrumb-link:hover {
     background: transparent;

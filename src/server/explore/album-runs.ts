@@ -1,19 +1,11 @@
 import type { Observation } from '../../shared/types';
 import type { AlbumRunSummary } from '../../shared/explore';
-import { normalize } from '../importer';
+import { createAlbumKeyMemoizer, normalize } from '../importer';
 import { startOf, type ExploreData } from './sessions';
 
 const MINIMUM_TRACKS = 5;
 
 type Credit = { artist: string; album: string; count: number };
-type Run = {
-  identity: string;
-  /** Earliest start among the events sharing the run's first timestamp. */
-  start: number;
-  artist: string;
-  tracks: Set<string>;
-  credits: Map<string, Credit>;
-};
 
 /**
  * Album runs inside estimated sessions: consecutive counted music events that
@@ -60,7 +52,7 @@ export function summarizeAlbumRuns(
   }
 
   const albums = new Map<
-    string,
+    number,
     {
       artist: string;
       credits: Map<string, Credit>;
@@ -69,36 +61,72 @@ export function summarizeAlbumRuns(
       last_day: string;
     }
   >();
+  const identities = new Map<string, Map<string, number>>();
+  let nextIdentity = 1;
+  const identify = (row: Observation): number | null => {
+    const name = albumName(row);
+    if (!name) return null;
+    const artistKey = data.resolveArtist(row).key;
+    let byAlbum = identities.get(artistKey);
+    if (!byAlbum) {
+      byAlbum = new Map<string, number>();
+      identities.set(artistKey, byAlbum);
+    }
+    let id = byAlbum.get(name);
+    if (id === undefined) {
+      id = nextIdentity++;
+      byAlbum.set(name, id);
+    }
+    return id;
+  };
   let runs = 0;
-  // Held in an object so the closure below and the loop share one binding.
-  const open: { run: Run | null } = { run: null };
-  const flush = () => {
-    const run = open.run;
-    open.run = null;
-    if (!run || run.tracks.size < MINIMUM_TRACKS) return;
-    const day = data.local(run.start).day;
+  let runIdentity: number | null = null;
+  let runStart = 0;
+  let runOpeningEnd = 0;
+  let runEnd = 0;
+  const tracks = new Set<string>();
+  const albumKey = createAlbumKeyMemoizer();
+  const flush = (session: Observation[]) => {
+    const identity = runIdentity;
+    runIdentity = null;
+    if (identity === null || runEnd - runStart < MINIMUM_TRACKS) return;
+    tracks.clear();
+    for (let i = runStart; i < runEnd; i++) {
+      // A repeated track neither adds a song nor ends the run.
+      tracks.add(data.keyForTrack(session[i]));
+    }
+    if (tracks.size < MINIMUM_TRACKS) return;
+    let start = Infinity;
+    for (let i = runStart; i < runOpeningEnd; i++) {
+      start = Math.min(start, startOf(session[i]));
+    }
+    const day = data.local(start).day;
     runs++;
     year(day.slice(0, 4)).runs++;
-    const album = albums.get(run.identity) ?? {
-      artist: run.artist,
-      credits: new Map<string, Credit>(),
-      runs: 0,
-      longest: 0,
-      last_day: day,
-    };
-    album.runs++;
-    album.longest = Math.max(album.longest, run.tracks.size);
-    if (day > album.last_day) album.last_day = day;
-    for (const [key, credit] of run.credits) {
-      const total = album.credits.get(key) ?? { ...credit, count: 0 };
-      total.count += credit.count;
-      album.credits.set(key, total);
+    let album = albums.get(identity);
+    if (!album) {
+      album = {
+        artist: data.resolveArtist(session[runStart]).name,
+        credits: new Map<string, Credit>(),
+        runs: 0,
+        longest: 0,
+        last_day: day,
+      };
+      albums.set(identity, album);
     }
-    albums.set(run.identity, album);
-  };
-  const identify = (row: Observation) => {
-    const name = albumName(row);
-    return name ? JSON.stringify([data.resolveArtist(row).key, name]) : null;
+    album.runs++;
+    album.longest = Math.max(album.longest, tracks.size);
+    if (day > album.last_day) album.last_day = day;
+    for (let i = runStart; i < runEnd; i++) {
+      const row = session[i];
+      const key = albumKey(row.artist, row.album!);
+      let total = album.credits.get(key);
+      if (!total) {
+        total = { artist: row.artist, album: row.album!, count: 0 };
+        album.credits.set(key, total);
+      }
+      total.count++;
+    }
   };
   for (const session of sessions) {
     if (session[0].content_type !== 'music') continue;
@@ -109,35 +137,19 @@ export function summarizeAlbumRuns(
       let sameAlbum = true;
       for (; to < session.length && session[to].occurred_at === at; to++)
         sameAlbum &&= identify(session[to]) === identity;
-      if (!sameAlbum || identity !== open.run?.identity) flush();
+      if (!sameAlbum || identity !== runIdentity) flush(session);
       // A tie across albums ends the run and starts none: which album came
       // last is unknown. A tie within one album continues it.
-      if (!sameAlbum || !identity) continue;
-      const run = (open.run ??= {
-        identity,
-        start: Infinity,
-        artist: data.resolveArtist(session[from]).name,
-        tracks: new Set(),
-        credits: new Map(),
-      });
-      const opening = run.start === Infinity;
-      for (let i = from; i < to; i++) {
-        const row = session[i];
-        if (opening) run.start = Math.min(run.start, startOf(row));
-        // A repeated track neither adds a song nor ends the run.
-        run.tracks.add(data.keyForTrack(row));
-        const key = `${normalize(row.artist)}:${albumName(row)}`;
-        const credit = run.credits.get(key) ?? {
-          artist: row.artist,
-          album: row.album!,
-          count: 0,
-        };
-        credit.count++;
-        run.credits.set(key, credit);
+      if (!sameAlbum || identity === null) continue;
+      if (runIdentity === null) {
+        runIdentity = identity;
+        runStart = from;
+        runOpeningEnd = to;
       }
+      runEnd = to;
     }
     // Sessions never continue into each other.
-    flush();
+    flush(session);
   }
 
   const top = [...albums.values()]

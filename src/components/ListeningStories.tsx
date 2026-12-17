@@ -153,7 +153,9 @@ function StoryWorkspace({
   const [fromMonth, setFromMonth] = useState('');
   const [throughMonth, setThroughMonth] = useState('');
   const [erasOpen, setErasOpen] = useState(false);
-  const [worldOpen, setWorldOpen] = useState(false);
+  // Origins mounts on first open and then stays mounted, so collapsing the
+  // panel keeps its metric, selected country and half-filled correction form.
+  const [worldSeen, setWorldSeen] = useState(false);
   const from = Math.max(
     0,
     data.months.findIndex((month) => month.month === fromMonth),
@@ -531,13 +533,15 @@ function StoryWorkspace({
       </details>
       <details
         className="story-secondary story-world-details"
-        onToggle={(e) => setWorldOpen(e.currentTarget.open)}
+        onToggle={(e) => {
+          if (e.currentTarget.open) setWorldSeen(true);
+        }}
       >
         <summary>
           <span>Your music around the world</span>
           <small>Sourced artist geography, country ranks & corrections</small>
         </summary>
-        {worldOpen && (
+        {worldSeen && (
           <ErrorBoundary tier="widget" name="Artist geography">
             <Suspense fallback={<p role="status">Loading world map…</p>}>
               <Origins data={data} month={month} query={query} />

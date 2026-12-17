@@ -641,3 +641,20 @@ it('keeps Musical eras and Origins unmounted until their details panels are open
     }),
   ).toBeInTheDocument();
 });
+
+it('keeps Origins state when the world panel is collapsed and reopened', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const toggle = screen.getByText('Your music around the world');
+
+  await user.click(toggle);
+  const measure = await screen.findByLabelText('Country measure');
+  await user.selectOptions(measure, 'artists');
+  expect(measure).toHaveValue('artists');
+
+  await user.click(toggle);
+  expect(toggle.closest('details')).not.toHaveAttribute('open');
+  await user.click(toggle);
+  expect(screen.getByLabelText('Country measure')).toHaveValue('artists');
+});

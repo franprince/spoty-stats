@@ -59,13 +59,6 @@ function boundsFromMusic(
     to: last === null ? null : local(last).day,
   };
 }
-export function soundtrackBounds(
-  db: Database,
-  zone: unknown,
-): SoundtrackBounds {
-  const tz = timezone(zone);
-  return boundsFromMusic(db, tz, musicEvents(db));
-}
 export function soundtrackOptions(
   input: unknown,
   bounds: SoundtrackBounds,
@@ -196,7 +189,13 @@ function genreReader(db: Database) {
 }
 type Choices = Pick<SoundtrackSetup, 'genres' | 'artists'>;
 const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
-function choicesFromMusic(db: Database, music?: StatisticalEvent[]): Choices {
+/**
+ * What the studio offers to exclude: every known genre among the counted
+ * music listens, in alphabetical order, and the 500 most played artists.
+ * The studio asks on every poll, so the lists are kept until the archive or
+ * the catalog changes.
+ */
+function choicesFromMusic(db: Database, music: StatisticalEvent[]): Choices {
   const stamp = [
     readState(db, 'revision'),
     readState(db, 'catalog_revision'),
@@ -208,7 +207,7 @@ function choicesFromMusic(db: Database, music?: StatisticalEvent[]): Choices {
   const artistFor = artistResolver(db);
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
-  for (const row of music ?? musicEvents(db)) {
+  for (const row of music) {
     for (const genre of genresOf(row)) genres.add(genre);
     const artist = artistFor(row);
     const item = plays.get(artist.key) ?? { ...artist, count: 0 };
@@ -225,15 +224,6 @@ function choicesFromMusic(db: Database, music?: StatisticalEvent[]): Choices {
   };
   choiceLists.set(db, { stamp, ...choices });
   return choices;
-}
-/**
- * What the studio offers to exclude: every known genre among the counted
- * music listens, in alphabetical order, and the 500 most played artists.
- * The studio asks on every poll, so the lists are kept until the archive or
- * the catalog changes.
- */
-export function soundtrackChoices(db: Database): Choices {
-  return choicesFromMusic(db);
 }
 /** Compute both bounds and choice lists from a single statisticalEvents pass. */
 export function soundtrackSetup(db: Database, zone: unknown): SoundtrackSetup {
@@ -386,11 +376,6 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
     measured_ms: rows.reduce((sum, r) => sum + (r.ms ?? 0), 0),
     steps,
   };
-}
-
-/** Freeze presentation aggregates from one read snapshot. Never export raw observations. */
-export function buildSoundtrack(db: Database, input: unknown): SoundtrackData {
-  return db.transaction(() => computeSoundtrack(db, input))();
 }
 
 /** Compute soundtrack data and exclusion snapshot inside a single read transaction. */

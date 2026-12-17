@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -906,6 +907,73 @@ it('shows Switch to All history recovery under narrow periods in empty and popul
   expect(
     within(all).queryByRole('button', { name: 'Switch to All history' }),
   ).not.toBeInTheDocument();
+});
+
+it('keeps the chosen day and focus in the panel when switching to All history, and only then', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const scoped = 'range=12m&content=music&timezone=UTC';
+  const all = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(panel({ day: day ?? '2026-11-18', today: !day }));
+    }),
+  );
+  let setQuery: (query: string) => void = () => {};
+  function Harness() {
+    const [query, set] = useState(scoped);
+    setQuery = set;
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        onAllHistory={() => set(all)}
+        onSection={vi.fn()}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Harness />
+    </QueryClientProvider>,
+  );
+  let region = await onThisDay();
+  await tower(region);
+  await user.click(within(region).getByRole('button', { name: 'Next day' }));
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+
+  // The new selection opens on the same day, and focus stays in the panel.
+  region = await onThisDay();
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  expect(
+    within(region).getByRole('heading', { name: 'On this day' }),
+  ).toHaveFocus();
+  expect(
+    within(region).getByRole('button', { name: 'Today' }),
+  ).not.toBeDisabled();
+  expect(panelCalls(calls).at(-1)).toBe(
+    '/api/on-this-day?' + all + '&day=2026-11-19',
+  );
+
+  // Any other change of selection still starts afresh, on today.
+  act(() => setQuery(scoped));
+  region = await onThisDay();
+  expect(await within(region).findByText('November 18')).toBeInTheDocument();
+  expect(within(region).getByRole('button', { name: 'Today' })).toBeDisabled();
 });
 
 it('sizes date navigation controls to the 44px large control token', () => {

@@ -50,15 +50,32 @@ export function OnThisDay({
   archiveEmpty,
   onOpenImport,
   onAllHistory,
-}: PanelProps) {
+  carried,
+}: Omit<PanelProps, 'onAllHistory'> & {
+  /** Switches to All history, keeping the shown day (null for today). */
+  onAllHistory?: (day: string | null) => void;
+  /** Set when this panel opens from that switch, with the day to keep. */
+  carried?: { day: string | null } | null;
+}) {
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The switch button that had focus is gone with the old panel: keep focus
+  // in this one, on its heading.
+  const arrivedFromSwitch = useRef(!!carried);
+  useEffect(() => {
+    if (!arrivedFromSwitch.current) return;
+    arrivedFromSwitch.current = false;
+    headingRef.current?.focus();
+  }, []);
   const popoverId = useId();
   const queryClient = useQueryClient();
   const label = selectionLabel(query);
   const period = selectionPhrase(query);
   const wholeHistory = isAllHistory(query);
   // A month-and-day other than today's, or null for today.
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(
+    () => carried?.day ?? null,
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [draftMonth, setDraftMonth] = useState(1);
   const [draftDay, setDraftDay] = useState(1);
@@ -173,7 +190,7 @@ export function OnThisDay({
       data-moment={moment.state}
     >
       <header className="moments-panel-head">
-        <h2 className="sr-only" id={headingId}>
+        <h2 className="sr-only" id={headingId} ref={headingRef} tabIndex={-1}>
           On this day
         </h2>
         <p className="moments-panel-sub">
@@ -311,7 +328,11 @@ export function OnThisDay({
             <Empty
               data={data}
               period={wholeHistory ? null : period}
-              onAllHistory={wholeHistory ? undefined : onAllHistory}
+              onAllHistory={
+                wholeHistory || !onAllHistory
+                  ? undefined
+                  : () => onAllHistory(monthDay)
+              }
             />
           )}
         </>
@@ -327,7 +348,7 @@ export function OnThisDay({
               <Button
                 size="large"
                 className="moments-all-history-btn"
-                onClick={onAllHistory}
+                onClick={() => onAllHistory(monthDay)}
               >
                 Switch to All history
               </Button>

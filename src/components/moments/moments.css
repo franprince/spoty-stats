@@ -79,8 +79,11 @@
     padding: 0;
     border-radius: var(--radius-round);
   }
+  /* The popover hangs from the whole step row, not the date button: when the
+     row wraps under the heading it starts at the container's edge, and its
+     right end is far enough out for the popover to fit. */
   .moments-date-picker {
-    position: relative;
+    position: static;
   }
   .moments-date-trigger {
     gap: var(--space-8);
@@ -165,9 +168,6 @@
     gap: var(--space-4);
   }
   @container moments (max-width: 480px) {
-    .moments-date-picker {
-      position: static;
-    }
     .moments-date-popover {
       left: 0;
       right: 0;

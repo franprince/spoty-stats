@@ -8,7 +8,7 @@ import type {
   StoryValue,
 } from '../../shared/listening-stories';
 import { useMotionPreference } from '../motion/motion-preference';
-import { EntityDetails } from '../EntityDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { WORLD_LAND_PATH, COUNTRY_POINTS } from '../../shared/world-map';
 
 interface Candidate {
@@ -195,19 +195,23 @@ export function Origins({
         </div>
       )}
       <OriginEditor data={data} />
-      {artistDetail && (
-        <EntityDetails
-          kind="artist"
-          item={{
-            key: artistDetail.key,
-            name: artistDetail.name,
-            artist: artistDetail.name,
-          }}
-          query={query}
-          timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-          close={() => setArtistDetail(null)}
-        />
-      )}
+      <EntityDetailsDialog
+        detail={
+          artistDetail
+            ? {
+                kind: 'artist',
+                item: {
+                  key: artistDetail.key,
+                  name: artistDetail.name,
+                  artist: artistDetail.name,
+                },
+              }
+            : null
+        }
+        query={query}
+        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+        onClose={() => setArtistDetail(null)}
+      />
       <p className="story-footnote">
         Map geometry:{' '}
         <a

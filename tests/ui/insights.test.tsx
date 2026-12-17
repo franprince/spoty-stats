@@ -238,9 +238,9 @@ it('switches monthly years and preserves filters in entity drilldowns', async ()
   await user.click(
     screen.getAllByRole('button', { name: 'Alpha', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Alpha' })).toHaveTextContent(
-    'range=28d&minimum_ms=30000&timezone=UTC&content=music',
-  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Alpha' }),
+  ).toHaveTextContent('range=28d&minimum_ms=30000&timezone=UTC&content=music');
   await user.click(screen.getByRole('button', { name: 'Close details' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -354,7 +354,9 @@ it('renders populated relationships, repeat runs, returns and artist depth with 
   await user.click(
     screen.getAllByRole('button', { name: 'Favorite', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Favorite' })).toBeInTheDocument();
+  expect(
+    await screen.findByRole('dialog', { name: 'Favorite' }),
+  ).toBeInTheDocument();
 });
 
 const beta: InsightEntity = {
@@ -474,7 +476,7 @@ it('renders all four new graphics with evidence and supports keyboard artist sel
   await user.click(
     screen.getAllByRole('button', { name: 'Beta', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Beta' })).toHaveTextContent(
+  expect(await screen.findByRole('dialog', { name: 'Beta' })).toHaveTextContent(
     'range=28d&minimum_ms=30000&content=music&timezone=UTC',
   );
 });

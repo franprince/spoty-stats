@@ -56,6 +56,8 @@ const policies = {
       '/api/listening-stories/origins',
       '/api/listening-stories/genre-artists',
       '/api/listening-stories/favorites',
+      // The origin editor's archive-wide artist search.
+      '/api/artist-origins/artists',
     ],
     catalog: true,
   },

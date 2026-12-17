@@ -23,6 +23,7 @@ import {
 } from '../../src/server/listening-stories-origins';
 import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
+import { calculationFor } from '../../src/server/analytics-cache/request';
 const event = (day: string, artist = 'Alpha', minute = 0) => ({
   ts: day + `T10:${String(minute).padStart(2, '0')}:00Z`,
   ms_played: 120000,
@@ -541,6 +542,232 @@ test('favorites requests validate the kind and measure and default to the openin
       expect(invalid.status).toBe(400);
       expect((await invalid.json()).error).toMatch(/^Invalid favorites/);
     }
+    app.close();
+  } finally {
+    db.close();
+  }
+});
+
+test('artist-origins/artists searches beyond top 500, preserves canonical artist groups, joins saved origins, and clamps limit', async () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    // Create 520 distinct artists: Artist 001..518 with 2 plays each, plus two
+    // lower-ranked artists (1 play each) and two grouped variants.
+    for (let i = 1; i <= 518; i++) {
+      const name = `Archive Artist ${String(i).padStart(3, '0')}`;
+      const day = `2025-01-${String((i % 28) + 1).padStart(2, '0')}`;
+      rows.push(event(day, name, i % 59));
+      rows.push(event(day, name, (i + 1) % 59));
+    }
+    rows.push(event('2025-01-15', 'Deep Cut Rarities', 1));
+    rows.push(event('2025-01-16', 'Alias One', 2));
+    rows.push(event('2025-01-17', 'Alias Two', 3));
+    importHistory(db, 'many.json', rows);
+
+    const app = createApp(db, { publicUrl: 'http://localhost:3001' });
+    const artistsRes = await (
+      await app.handle(
+        new Request('http://localhost:3001/api/artists?search=alias'),
+      )
+    ).json();
+    const groupRes = await app.handle(
+      new Request('http://localhost:3001/api/artist-groups', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost:3001',
+        },
+        body: JSON.stringify({
+          key: 'alias one',
+          revision: artistsRes.revision,
+          name: 'Canonical Alias',
+          members: ['alias one', 'alias two'],
+        }),
+      }),
+    );
+    expect(groupRes.status).toBe(200);
+    const { key: groupKey } = (await groupRes.json()) as { key: string };
+    expect(groupKey).toMatch(/^artist-group:/);
+
+    saveArtistOrigin(db, {
+      artist_key: groupKey,
+      countries: ['AR', 'ES'],
+      meaning: 'origin',
+      source_url: 'https://example.org/canonical-alias',
+      note: 'Grouped canonical artist',
+    });
+
+    // Main listening-stories origins payload remains capped at 500 artists.
+    const originsPayload = createListeningStoriesOrigins(
+      db,
+      createAnalytics(db),
+    )(filter());
+    expect(originsPayload.origins.artists).toHaveLength(500);
+    expect(
+      originsPayload.origins.artists.some((a) => a.key === 'deep cut rarities'),
+    ).toBe(false);
+
+    // Search finds artist ranked beyond 500.
+    const deepRes = await app.handle(
+      new Request(
+        'http://localhost:3001/api/artist-origins/artists?q=deep%20cut',
+      ),
+    );
+    expect(deepRes.status).toBe(200);
+    const deepBody = (await deepRes.json()) as {
+      total: number;
+      archive_total: number;
+      artists: {
+        key: string;
+        name: string;
+        count: number;
+        ms: number;
+        rank: number;
+        origin?: { countries: string[] };
+      }[];
+    };
+    expect(deepBody.archive_total).toBe(520);
+    expect(deepBody.total).toBe(1);
+    expect(deepBody.artists[0]).toMatchObject({
+      key: 'deep cut rarities',
+      name: 'Deep Cut Rarities',
+      count: 1,
+      ms: 120000,
+    });
+    expect(deepBody.artists[0].rank).toBeGreaterThan(500);
+
+    // Search resolves canonical group key, aggregates member plays, and joins saved origin.
+    const groupSearch = await (
+      await app.handle(
+        new Request(
+          'http://localhost:3001/api/artist-origins/artists?q=canonical',
+        ),
+      )
+    ).json();
+    expect(groupSearch.total).toBe(1);
+    expect(groupSearch.artists[0]).toMatchObject({
+      key: groupKey,
+      name: 'Canonical Alias',
+      count: 2,
+      ms: 240000,
+      origin: {
+        artist_key: groupKey,
+        countries: ['AR', 'ES'],
+      },
+    });
+
+    // Default limit is 50; limit > 100 is clamped to 100; limit < 1 is clamped to 1.
+    const defaultPage = await (
+      await app.handle(
+        new Request('http://localhost:3001/api/artist-origins/artists'),
+      )
+    ).json();
+    expect(defaultPage.total).toBe(520);
+    expect(defaultPage.artists).toHaveLength(50);
+
+    const cappedPage = await (
+      await app.handle(
+        new Request(
+          'http://localhost:3001/api/artist-origins/artists?limit=500',
+        ),
+      )
+    ).json();
+    expect(cappedPage.artists).toHaveLength(100);
+
+    const minPage = await (
+      await app.handle(
+        new Request('http://localhost:3001/api/artist-origins/artists?limit=0'),
+      )
+    ).json();
+    expect(minPage.artists).toHaveLength(1);
+
+    app.close();
+  } finally {
+    db.close();
+  }
+});
+
+test('artist-origins/artists is an analytics calculation with a canonical cache key that a saved origin invalidates', async () => {
+  const base = 'http://localhost:3001';
+  const key = (path: string) => calculationFor(new URL(path, base))!;
+  const search = '/api/artist-origins/artists';
+  // q is normalized, limit clamped and content fixed to music in the key.
+  const canonical = key(`${search}?range=all&timezone=UTC&q=Deep&limit=5`);
+  expect(canonical.kind).toBe(search);
+  expect(canonical.catalog).toBe(true);
+  for (const variant of [
+    `${search}?timezone=UTC&range=all&q=%20%20deep%20&limit=5`,
+    `${search}?range=all&timezone=UTC&q=DEEP&limit=5.9&content=podcast`,
+  ])
+    expect(key(variant).query).toBe(canonical.query);
+  expect(new URLSearchParams(canonical.query).get('content')).toBe('music');
+  expect(key(`${search}?range=all&q=deeper&limit=5`).query).not.toBe(
+    canonical.query,
+  );
+  for (const [limit, expected] of [
+    ['', '50'],
+    ['abc', '50'],
+    ['0', '1'],
+    ['-4', '1'],
+    ['101', '100'],
+    ['1e9', '100'],
+  ])
+    expect(
+      new URLSearchParams(key(`${search}?limit=${limit}`).query).get('limit'),
+    ).toBe(expected);
+  expect(new URLSearchParams(key(search).query).has('q')).toBe(false);
+
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'a.json', [
+      event('2025-01-01', 'Deep Cut'),
+      event('2025-01-02', 'Deep Cut', 1),
+      event('2025-01-03', 'Other'),
+    ]);
+    const app = createApp(db, { publicUrl: base });
+    const get = (query: string) =>
+      app.handle(
+        new Request(`${base}${search}?range=all&timezone=UTC${query}`),
+      );
+
+    const cold = await get('&q=deep');
+    expect(cold.status).toBe(200);
+    expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+    const revision = cold.headers.get('X-Analytics-Revision');
+    expect(await cold.json()).toEqual({
+      total: 1,
+      archive_total: 2,
+      artists: [
+        { key: 'deep cut', name: 'Deep Cut', count: 2, ms: 240000, rank: 1 },
+      ],
+    });
+    // A differently spelled but equivalent query is served from the cache.
+    const warm = await get('&q=%20DEEP%20&content=podcast');
+    expect(warm.headers.get('X-Analytics-Cache')).toBe('hit');
+
+    // Saving an origin bumps the revision, so the next read recalculates.
+    saveArtistOrigin(db, {
+      artist_key: 'deep cut',
+      countries: ['AR'],
+      meaning: 'origin',
+      source_url: 'https://example.org/deep-cut',
+      note: '',
+    });
+    const fresh = await get('&q=deep');
+    expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
+    expect(fresh.headers.get('X-Analytics-Revision')).not.toBe(revision);
+    expect((await fresh.json()).artists[0].origin).toMatchObject({
+      artist_key: 'deep cut',
+      countries: ['AR'],
+    });
+
+    // Filters are still validated before any calculation.
+    const invalid = await app.handle(
+      new Request(`${base}${search}?range=all&timezone=Not/AZone&q=deep`),
+    );
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).error).toBe('Invalid timezone.');
     app.close();
   } finally {
     db.close();

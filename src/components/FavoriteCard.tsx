@@ -1,7 +1,15 @@
-import { useState, useId } from 'react';
+import { useId } from 'react';
 import { useCardDownload } from './useCardDownload';
-import { ArrowUpRight, Download, LoaderCircle } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import type { WeeklyFavorite } from '../shared/types';
+import {
+  PosterChromeDefs,
+  PosterFooterBackdrop,
+  PosterFooterBar,
+  PosterRecordSleeve,
+  SaveSpinner,
+  fitPosterLines,
+} from './share-poster-chrome';
 import { favoriteWeekLabel, posterLines } from './weekly-favorites';
 import './weekly-favorites.css';
 
@@ -16,16 +24,11 @@ export function FavoriteCard({
   accent: string;
 }) {
   const id = useId();
-  const [failedImage, setFailedImage] = useState<string | null>(null);
-  const image = week.image && week.image !== failedImage ? week.image : null;
-  const titleSize =
-    [48, 42, 36, 32].find(
-      (size) =>
-        !posterLines(week.title, 600 / size)
-          .at(-1)
-          ?.endsWith('…'),
-    ) ?? 32;
-  const title = posterLines(week.title, 600 / titleSize);
+  const { size: titleSize, lines: title } = fitPosterLines(
+    week.title,
+    600,
+    [48, 42, 36, 32],
+  );
   const countLabel = week.count.toLocaleString('en');
   const countSize = Math.min(66, 200 / (countLabel.length * 0.6));
   const artist = posterLines(week.artist || 'Unknown artist', 22, 1);
@@ -58,17 +61,7 @@ export function FavoriteCard({
         <desc id={`${id}-description`}>
           {`${week.count} recorded events. ${tied ? `Tied for first with ${week.tied_tracks - 1} other tracks. ` : ''}${partial ? 'Partial week. ' : ''}Daily events in ${timezone}: ${week.daily.map((day) => `${day.date}: ${day.in_period ? day.count : 'outside selected period'}`).join('; ')}.`}
         </desc>
-        <defs>
-          <linearGradient id={`${id}-background`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#292635" />
-            <stop offset="1" stopColor="#13151c" />
-          </linearGradient>
-          <linearGradient id={`${id}-sleeve`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor={accent} />
-            <stop offset="1" stopColor="#696080" />
-          </linearGradient>
-        </defs>
-        <rect width="720" height="900" fill={`url(#${id}-background)`} />
+        <PosterChromeDefs id={id} accent={accent} />
         <path d="M0 110H720 M480 110V538" stroke="#ffffff" strokeOpacity=".1" />
         <text
           x="44"
@@ -98,51 +91,14 @@ export function FavoriteCard({
             <circle key={r} cx="444" cy="330" r={r} />
           ))}
         </g>
-        <rect
-          x="54"
-          y="140"
-          width="416"
-          height="416"
-          fill="#000"
-          opacity=".24"
+        <PosterRecordSleeve
+          id={id}
+          x={44}
+          y={130}
+          size={416}
+          src={week.image}
+          fallbackCaption="A RECORD WORTH REPEATING"
         />
-        <rect
-          x="44"
-          y="130"
-          width="416"
-          height="416"
-          fill={`url(#${id}-sleeve)`}
-        />
-        <g fill="none" stroke="#24212f">
-          <circle cx="252" cy="338" r="152" strokeWidth="2" />
-          <circle cx="252" cy="338" r="137" strokeWidth="1" />
-          <circle cx="252" cy="338" r="117" strokeWidth="1" />
-          <circle cx="252" cy="338" r="53" strokeWidth="32" />
-          <circle cx="252" cy="338" r="6" fill="#24212f" />
-        </g>
-        {!image && (
-          <text
-            x="252"
-            y="515"
-            textAnchor="middle"
-            fill="#24212f"
-            fontSize="14"
-            letterSpacing="3"
-          >
-            A RECORD WORTH REPEATING
-          </text>
-        )}
-        {image && (
-          <image
-            href={image}
-            x="44"
-            y="130"
-            width="416"
-            height="416"
-            preserveAspectRatio="xMidYMid meet"
-            onError={() => setFailedImage(image)}
-          />
-        )}
         <text
           x="501"
           y="187"
@@ -198,7 +154,7 @@ export function FavoriteCard({
         <text x="46" y="690" fill={accent} fontSize="28" fontWeight="600">
           {artist[0]}
         </text>
-        <rect x="0" y="724" width="720" height="176" fill={accent} />
+        <PosterFooterBackdrop accent={accent} />
         <text
           x="42"
           y="806"
@@ -262,26 +218,15 @@ export function FavoriteCard({
             </g>
           );
         })}
-        <path d="M44 856H676" stroke="#201d2b" strokeOpacity=".18" />
-        <text
-          x="44"
-          y="880"
-          fill="#393242"
-          fontSize="13"
-          fontWeight="700"
-          letterSpacing="1"
-        >
-          MUSIC STATS
-        </text>
-        <text x="676" y="880" fill="#393242" fontSize="12" textAnchor="end">
-          {[
+        <PosterFooterBar
+          attribution={[
             partial ? 'PARTIAL WEEK' : 'FROM MY LISTENING ARCHIVE',
             tied ? `${week.tied_tracks} TRACKS TIED` : '',
             timezone,
           ]
             .filter(Boolean)
             .join(' · ')}
-        </text>
+        />
       </svg>
       <div className="weekly-poster-actions">
         <div>
@@ -293,12 +238,7 @@ export function FavoriteCard({
           disabled={saving}
           aria-label={`Save card for ${week.title}, week of ${week.week}`}
         >
-          {saving ? (
-            <LoaderCircle size={16} className="weekly-saving" />
-          ) : (
-            <Download size={16} />
-          )}
-          {saving ? 'Saving…' : 'Save card'}
+          <SaveSpinner saving={saving} label="Save card" size={16} />
         </button>
         {week.spotify_url && (
           <a

@@ -2,7 +2,7 @@ import { useState, useId, type ReactNode } from 'react';
 import { useCardDownload } from './useCardDownload';
 import type { Ranking } from '../shared/types';
 import { posterLines } from './weekly-favorites';
-import { Download, LoaderCircle } from 'lucide-react';
+import { SaveSpinner } from './share-poster-chrome';
 import { number } from '../api';
 import { Artwork } from './Artwork';
 import { CARD_PALETTES, type CardPalette } from './card-export';
@@ -78,12 +78,7 @@ function ExportCard({
           </select>
         </label>
         <button onClick={() => void save()} disabled={saving}>
-          {saving ? (
-            <LoaderCircle size={15} className="weekly-saving" />
-          ) : (
-            <Download size={15} />
-          )}
-          {saving ? 'Saving…' : `Save ${label.toLowerCase()}`}
+          <SaveSpinner saving={saving} label={`Save ${label.toLowerCase()}`} />
         </button>
       </div>
       <p className="weekly-export-status" role="status">

@@ -195,11 +195,9 @@ export class ErrorBoundary extends Component<
 
     if (!this.state.failed) {
       return (
-        <LazyRetryContext.Provider
-          value={this.retrySignal(tier === 'widget' && silent)}
-        >
+        <LazyRetryContext value={this.retrySignal(tier === 'widget' && silent)}>
           <Fragment key={this.state.attempt}>{children}</Fragment>
-        </LazyRetryContext.Provider>
+        </LazyRetryContext>
       );
     }
 

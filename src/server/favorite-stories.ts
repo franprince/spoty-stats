@@ -36,6 +36,7 @@ export function favoriteStoryEvents(
   analytics: Analytics,
   filters: Filters,
   kind?: FavoriteKind,
+  art?: ReturnType<typeof createStoryArtwork>,
 ) {
   void db;
   const data = analytics.exploreData(filters),
@@ -91,6 +92,12 @@ export function favoriteStoryEvents(
       if (row.content_type === 'music' && !trackLabels.has(trackKey))
         trackLabels.set(trackKey, { title: row.title, artist: row.artist });
     }
+    if (art?.canFallback && row.content_type === 'music') {
+      art.captureCandidate(row, {
+        artistKey: wantArtist ? artistKey : undefined,
+        trackKey: wantTrack ? trackKey : undefined,
+      });
+    }
     events.push({
       day,
       artist_key: artistKey,
@@ -122,16 +129,6 @@ export function createFavoriteStories(
     kind: FavoriteKind,
     metric: FavoriteMetric,
   ): FavoriteTimelinePart => {
-    const source = favoriteStoryEvents(db, analytics, filters, kind);
-    const [timeline] = favoriteTimelines(source.events, source.firstRecorded, {
-      kind,
-      metric,
-    });
-    const keys = new Set<string>();
-    for (const window of timeline.windows)
-      for (const rank of window.ranks) keys.add(kind + ':' + rank.key);
-    const boundedKeys = [...keys].slice(0, 4096);
-    if (!boundedKeys.length) return compactFavoriteTimeline(timeline, {});
     const art = createStoryArtwork(
       catalog,
       new Map(
@@ -141,41 +138,20 @@ export function createFavoriteStories(
         ]),
       ),
     );
-    const unresolved = new Set<string>();
-    for (const key of boundedKeys) {
-      const entityKey = key.slice(key.indexOf(':') + 1);
-      if (kind === 'artist') {
-        const name = source.musicArtists.get(entityKey);
-        if (name !== undefined && art.resolveArtist(entityKey, name))
-          unresolved.add(entityKey);
-      } else {
-        const label = source.trackLabels.get(entityKey);
-        if (
-          label &&
-          art.resolveTrackDirect(entityKey, label.title, label.artist)
-        )
-          unresolved.add(entityKey);
-      }
-    }
-    if (source.firstEligible !== -1 && unresolved.size) {
-      const rows = source.data.rows;
-      for (let i = source.firstEligible; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.content_type !== 'music') continue;
-        if (kind === 'artist') {
-          const artistKey = source.data.resolveArtist(row).key;
-          if (!unresolved.has(artistKey)) continue;
-          if (art.fallbackArtist(artistKey, art.track(row)))
-            unresolved.delete(artistKey);
-        } else {
-          const trackKey = source.data.keyForTrack(row);
-          if (!unresolved.has(trackKey)) continue;
-          if (art.fallbackTrack(row, trackKey, art.track(row)))
-            unresolved.delete(trackKey);
-        }
-        if (!unresolved.size) break;
-      }
-    }
+    const source = favoriteStoryEvents(db, analytics, filters, kind, art);
+    const [timeline] = favoriteTimelines(source.events, source.firstRecorded, {
+      kind,
+      metric,
+    });
+    const keys = new Set<string>();
+    for (const window of timeline.windows)
+      for (const rank of window.ranks) keys.add(kind + ':' + rank.key);
+    const boundedKeys = [...keys].slice(0, 4096);
+    if (!boundedKeys.length) return compactFavoriteTimeline(timeline, {});
+    art.resolveKeys(boundedKeys, {
+      artists: kind === 'artist' ? source.musicArtists : undefined,
+      tracks: kind === 'track' ? source.trackLabels : undefined,
+    });
     // Unknown or missing images stay null and cause no provider lookups.
     const media = Object.fromEntries(
       boundedKeys.map((key): [string, StoryMedia] => [

@@ -209,7 +209,14 @@ export function Explore({
               <Habits
                 active={section === 'habits'}
                 query={queryOf('habits')}
+                filters={filters}
+                archive={archive}
                 onOpenImport={onOpenImport}
+                onAllHistory={onAllHistory}
+                onAnchorLatest={onAnchorLatest}
+                onClearMinimumMs={onClearMinimumMs}
+                onShowAllMusic={onShowAllMusic}
+                onResetFilters={onResetFilters}
               />
             </Suspense>
           </ErrorBoundary>
@@ -347,6 +354,14 @@ export function Explore({
               <ListeningContext
                 active={section === 'context'}
                 query={queryOf('context')}
+                filters={filters}
+                archive={archive}
+                onOpenImport={onOpenImport}
+                onAllHistory={onAllHistory}
+                onAnchorLatest={onAnchorLatest}
+                onClearMinimumMs={onClearMinimumMs}
+                onShowAllMusic={onShowAllMusic}
+                onResetFilters={onResetFilters}
               />
             </Suspense>
           </ErrorBoundary>

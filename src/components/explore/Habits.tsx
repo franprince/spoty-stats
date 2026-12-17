@@ -1,13 +1,15 @@
 import { Suspense, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { DailyTrend, HabitsReport } from '../../shared/types';
+import type { DailyTrend, Filters, HabitsReport } from '../../shared/types';
 import { api, hours, number } from '../../api';
+import { navigation } from '../../navigation';
 import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
+import type { RecordedSpan } from '../filters/period-years';
 import { Insights } from '../Insights';
 import { QueryFeedback } from '../QueryFeedback';
-import { Button, Empty, ErrorBoundary } from '../ui';
+import { EmptySelectionState, ErrorBoundary, filtersFromQuery } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './habits.css';
 
@@ -15,14 +17,32 @@ const ListeningTrend = lazyWithRetry(() => import('../ListeningTrend'), {
   key: 'habits-trend',
 });
 
+const habitsCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'habits')!.view.filters;
+
 export function Habits({
   active = true,
   query,
+  filters,
+  archive,
   onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
 }: {
   active?: boolean;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
   onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
 }) {
   const [trendOpen, setTrendOpen] = useState(false);
   const habits = useQuery({ ...habitsQuery(query), enabled: active });
@@ -52,17 +72,18 @@ export function Habits({
     return (
       <>
         {feedback}
-        <Empty
-          title="No listening events in this selection"
-          action={
-            onOpenImport ? (
-              <Button onClick={onOpenImport}>Open your data</Button>
-            ) : undefined
-          }
-        >
-          Choose all recorded history, end the window on your latest recorded
-          day, or import a newer export.
-        </Empty>
+        <EmptySelectionState
+          filters={filters ?? report.filters ?? filtersFromQuery(query)}
+          capabilities={habitsCapabilities}
+          archive={archive}
+          resolvedPeriod={report.period}
+          onAllHistory={onAllHistory}
+          onAnchorLatest={onAnchorLatest}
+          onClearMinimumMs={onClearMinimumMs}
+          onShowAllMusic={onShowAllMusic}
+          onResetFilters={onResetFilters}
+          onOpenData={onOpenImport}
+        />
       </>
     );
   }

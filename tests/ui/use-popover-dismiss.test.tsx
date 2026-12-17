@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useRef } from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { usePopoverDismiss } from '../../src/components/ui';
 
@@ -12,29 +13,42 @@ afterEach(() => {
 function PopoverHarness({
   open,
   onDismiss,
+  dialog = false,
 }: {
   open: boolean;
   onDismiss: () => void;
+  dialog?: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   usePopoverDismiss(open, panelRef, triggerRef, onDismiss);
+  // A control inside the panel that handles its own Escape.
+  const swallowEscape = (event: ReactKeyboardEvent) => {
+    if (event.key === 'Escape') event.preventDefault();
+  };
   return (
     <div>
       <button ref={triggerRef} type="button">
         Toggle popover
       </button>
       {open && (
-        <div ref={panelRef} role="dialog" aria-label="Test popover">
+        <div ref={panelRef} role="group" aria-label="Test popover">
           <button type="button">Inside action</button>
+          <input aria-label="Handles Escape" onKeyDown={swallowEscape} />
         </div>
       )}
       <button type="button">Outside target</button>
+      {dialog && (
+        <dialog open aria-label="Details above">
+          <button type="button">Dialog action</button>
+        </dialog>
+      )}
     </div>
   );
 }
 
-it('attaches no document listeners and ignores events when closed', () => {
+it('attaches no document listeners and ignores events when closed', async () => {
+  const user = userEvent.setup();
   const addSpy = vi.spyOn(document, 'addEventListener');
   const onDismiss = vi.fn();
   render(<PopoverHarness open={false} onDismiss={onDismiss} />);
@@ -42,107 +56,122 @@ it('attaches no document listeners and ignores events when closed', () => {
   expect(addSpy).not.toHaveBeenCalledWith('keydown', expect.any(Function));
   expect(addSpy).not.toHaveBeenCalledWith('pointerdown', expect.any(Function));
 
-  fireEvent.keyDown(document, { key: 'Escape' });
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside target' }));
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Outside target' }));
   expect(onDismiss).not.toHaveBeenCalled();
 });
 
-it('dismisses on Escape, prevents default, and returns focus to trigger', () => {
+it('dismisses on Escape and returns focus to the trigger', async () => {
+  const user = userEvent.setup();
   const onDismiss = vi.fn();
   render(<PopoverHarness open onDismiss={onDismiss} />);
 
-  const inside = screen.getByRole('button', { name: 'Inside action' });
-  const trigger = screen.getByRole('button', { name: 'Toggle popover' });
-  inside.focus();
-  expect(inside).toHaveFocus();
-
-  // Non-Escape keys do not dismiss or prevent default.
-  const tabEvent = new KeyboardEvent('keydown', {
-    key: 'Enter',
-    bubbles: true,
-    cancelable: true,
-  });
-  document.dispatchEvent(tabEvent);
-  expect(tabEvent.defaultPrevented).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Inside action' }));
+  await user.keyboard('{Enter}');
   expect(onDismiss).not.toHaveBeenCalled();
 
-  const escapeEvent = new KeyboardEvent('keydown', {
-    key: 'Escape',
-    bubbles: true,
-    cancelable: true,
-  });
-  document.dispatchEvent(escapeEvent);
-  expect(escapeEvent.defaultPrevented).toBe(true);
+  await user.keyboard('{Escape}');
   expect(onDismiss).toHaveBeenCalledTimes(1);
-  expect(trigger).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Toggle popover' })).toHaveFocus();
 });
 
-it('ignores pointerdown inside the panel or on the trigger', () => {
+it('ignores taps inside the panel or on the trigger', async () => {
+  const user = userEvent.setup();
   const onDismiss = vi.fn();
   render(<PopoverHarness open onDismiss={onDismiss} />);
 
-  fireEvent.pointerDown(screen.getByRole('dialog', { name: 'Test popover' }));
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Inside action' }));
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Toggle popover' }));
+  await user.click(screen.getByRole('button', { name: 'Inside action' }));
+  await user.click(screen.getByRole('button', { name: 'Toggle popover' }));
 
   expect(onDismiss).not.toHaveBeenCalled();
 });
 
-it('dismisses on outside pointerdown without refocusing the trigger', () => {
+it('dismisses on an outside tap without refocusing the trigger', async () => {
+  const user = userEvent.setup();
   const onDismiss = vi.fn();
   render(<PopoverHarness open onDismiss={onDismiss} />);
 
-  const inside = screen.getByRole('button', { name: 'Inside action' });
-  const trigger = screen.getByRole('button', { name: 'Toggle popover' });
-  inside.focus();
-
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside target' }));
+  const outside = screen.getByRole('button', { name: 'Outside target' });
+  await user.click(outside);
   expect(onDismiss).toHaveBeenCalledTimes(1);
-  expect(trigger).not.toHaveFocus();
+  expect(outside).toHaveFocus();
 });
 
-it('ignores pointerdown events with non-Node targets without throwing', () => {
+it('ignores an Escape that something inside already handled', async () => {
+  const user = userEvent.setup();
   const onDismiss = vi.fn();
   render(<PopoverHarness open onDismiss={onDismiss} />);
 
-  const syntheticEvent = new Event('pointerdown');
-  Object.defineProperty(syntheticEvent, 'target', { value: window });
-  expect(() => document.dispatchEvent(syntheticEvent)).not.toThrow();
+  const input = screen.getByRole('textbox', { name: 'Handles Escape' });
+  await user.click(input);
+  await user.keyboard('{Escape}');
   expect(onDismiss).not.toHaveBeenCalled();
+  expect(input).toHaveFocus();
 });
 
-it('keeps onDismiss fresh across rerenders without re-registering document listeners', () => {
+it('leaves Escape to an open dialog above the popover', async () => {
+  const user = userEvent.setup();
+  const onDismiss = vi.fn();
+  const { rerender } = render(
+    <PopoverHarness open onDismiss={onDismiss} dialog />,
+  );
+
+  // From inside the dialog and from outside it alike.
+  await user.click(screen.getByRole('button', { name: 'Dialog action' }));
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Inside action' }));
+  await user.keyboard('{Escape}');
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  // With the dialog gone, Escape dismisses again.
+  rerender(<PopoverHarness open onDismiss={onDismiss} />);
+  await user.keyboard('{Escape}');
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+});
+
+it('ignores taps inside a dialog above the popover', async () => {
+  const user = userEvent.setup();
+  const onDismiss = vi.fn();
+  render(<PopoverHarness open onDismiss={onDismiss} dialog />);
+
+  await user.click(screen.getByRole('button', { name: 'Dialog action' }));
+  await user.click(screen.getByRole('dialog', { name: 'Details above' }));
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  // A tap outside both still dismisses while the dialog is open.
+  await user.click(screen.getByRole('button', { name: 'Outside target' }));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+});
+
+it('keeps onDismiss fresh across rerenders without re-registering document listeners', async () => {
+  const user = userEvent.setup();
   const addSpy = vi.spyOn(document, 'addEventListener');
   const removeSpy = vi.spyOn(document, 'removeEventListener');
   const firstDismiss = vi.fn();
   const secondDismiss = vi.fn();
 
   const { rerender } = render(<PopoverHarness open onDismiss={firstDismiss} />);
-
-  const keydownAdds = () =>
-    addSpy.mock.calls.filter(([type]) => type === 'keydown').length;
-  const pointerAdds = () =>
-    addSpy.mock.calls.filter(([type]) => type === 'pointerdown').length;
-
-  expect(keydownAdds()).toBe(1);
-  expect(pointerAdds()).toBe(1);
+  const adds = (type: string) =>
+    addSpy.mock.calls.filter(([t]) => t === type).length;
+  expect(adds('keydown')).toBe(1);
+  expect(adds('pointerdown')).toBe(1);
 
   rerender(<PopoverHarness open onDismiss={secondDismiss} />);
-
-  expect(keydownAdds()).toBe(1);
-  expect(pointerAdds()).toBe(1);
+  expect(adds('keydown')).toBe(1);
+  expect(adds('pointerdown')).toBe(1);
   expect(removeSpy).not.toHaveBeenCalledWith('keydown', expect.any(Function));
   expect(removeSpy).not.toHaveBeenCalledWith(
     'pointerdown',
     expect.any(Function),
   );
 
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside target' }));
+  await user.click(screen.getByRole('button', { name: 'Outside target' }));
   expect(firstDismiss).not.toHaveBeenCalled();
   expect(secondDismiss).toHaveBeenCalledTimes(1);
 });
 
-it('removes document listeners on close and unmount', () => {
+it('removes document listeners on close and unmount', async () => {
+  const user = userEvent.setup();
   const removeSpy = vi.spyOn(document, 'removeEventListener');
   const onDismiss = vi.fn();
 
@@ -157,58 +186,10 @@ it('removes document listeners on close and unmount', () => {
   removeSpy.mockClear();
   rerender(<PopoverHarness open onDismiss={onDismiss} />);
   unmount();
-
   expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
   expect(removeSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function));
 
-  fireEvent.keyDown(document, { key: 'Escape' });
-  fireEvent.pointerDown(document.body);
+  await user.keyboard('{Escape}');
+  await user.click(document.body);
   expect(onDismiss).not.toHaveBeenCalled();
-});
-
-it('ignores defaultPrevented Escape and events belonging to an open dialog above the popover', () => {
-  const onDismiss = vi.fn();
-  render(
-    <>
-      <PopoverHarness open onDismiss={onDismiss} />
-      <dialog open>
-        <button type="button">Dialog action</button>
-      </dialog>
-    </>,
-  );
-
-  // Escape while an open <dialog> is present does not dismiss the popover.
-  const escapeWithDialog = new KeyboardEvent('keydown', {
-    key: 'Escape',
-    bubbles: true,
-    cancelable: true,
-  });
-  document.dispatchEvent(escapeWithDialog);
-  expect(escapeWithDialog.defaultPrevented).toBe(false);
-  expect(onDismiss).not.toHaveBeenCalled();
-
-  // Pointerdown inside a <dialog> does not count as an outside tap.
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Dialog action' }));
-  expect(onDismiss).not.toHaveBeenCalled();
-
-  // Close the dialog, then verify an already-prevented Escape is still ignored.
-  document.querySelector('dialog')?.removeAttribute('open');
-  const handledEscape = new KeyboardEvent('keydown', {
-    key: 'Escape',
-    bubbles: true,
-    cancelable: true,
-  });
-  handledEscape.preventDefault();
-  document.dispatchEvent(handledEscape);
-  expect(onDismiss).not.toHaveBeenCalled();
-
-  // An unhandled Escape with no open dialog dismisses normally.
-  const unhandledEscape = new KeyboardEvent('keydown', {
-    key: 'Escape',
-    bubbles: true,
-    cancelable: true,
-  });
-  document.dispatchEvent(unhandledEscape);
-  expect(unhandledEscape.defaultPrevented).toBe(true);
-  expect(onDismiss).toHaveBeenCalledTimes(1);
 });

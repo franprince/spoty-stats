@@ -80,7 +80,9 @@ export function PeriodControl({
   const panelRef = useRef<HTMLDivElement>(null);
   const enabled = hasAnyFilter(capabilities);
 
-  usePopoverDismiss(open && enabled, panelRef, toggleRef, () => setOpen(false));
+  // Closing goes through setOpen so a controlled header panel hears it too.
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  usePopoverDismiss(open && enabled, panelRef, toggleRef, close);
 
   if (!enabled) return null;
 

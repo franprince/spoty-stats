@@ -134,6 +134,75 @@ export function restoreExclusions(db: Database, input: unknown): number {
   })();
 }
 
+function compareNullableText(a: string | null, b: string | null): number {
+  if (a === b) return 0;
+  if (a === null) return -1;
+  if (b === null) return 1;
+  return a < b ? -1 : 1;
+}
+
+function compareTrackRow(a: Identity, b: Identity): number {
+  return (
+    compareNullableText(a.artist, b.artist) ||
+    compareNullableText(a.title, b.title) ||
+    compareNullableText(a.uri, b.uri)
+  );
+}
+
+function findTrackTarget(
+  db: Database,
+  members: string[],
+): Identity | undefined {
+  const uris = members.filter((member) => !member.startsWith('local:music:'));
+  const localKeys = members.filter((member) =>
+    member.startsWith('local:music:'),
+  );
+  let best: Identity | undefined;
+  if (uris.length) {
+    const placeholders = uris.map(() => '?').join(',');
+    best =
+      db
+        .query<Identity, string[]>(
+          `SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NOT NULL AND uri IN (${placeholders}) ORDER BY artist,title,uri LIMIT 1`,
+        )
+        .get(...uris) ?? undefined;
+  }
+  if (localKeys.length) {
+    const localSelected = new Set(localKeys);
+    const localRows = db
+      .query<Identity, []>(
+        "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NULL",
+      )
+      .all();
+    for (const row of localRows) {
+      if (!localSelected.has(trackIdentity(row))) continue;
+      if (!best || compareTrackRow(row, best) < 0) best = row;
+    }
+  }
+  return best;
+}
+
+function findArtistTarget(
+  db: Database,
+  members: string[],
+): { artist: string } | undefined {
+  if (!members.length) return undefined;
+  const selected = new Set(members);
+  const placeholders = members.map(() => '?').join(',');
+  const fast = db
+    .query<{ artist: string }, string[]>(
+      `SELECT artist FROM observations WHERE content_type='music' AND lower(trim(artist)) IN (${placeholders}) ORDER BY artist LIMIT 1`,
+    )
+    .get(...members);
+  if (fast && selected.has(normalize(fast.artist))) return fast;
+  const rows = db
+    .query<{ artist: string }, []>(
+      "SELECT DISTINCT artist FROM observations WHERE content_type='music' ORDER BY artist",
+    )
+    .all();
+  return rows.find((row) => selected.has(normalize(row.artist)));
+}
+
 export function addExclusion(db: Database, input: unknown): ListeningExclusion {
   if (
     !object(input) ||
@@ -176,18 +245,11 @@ export function addExclusion(db: Database, input: unknown): ListeningExclusion {
           .map((row) => row.artist_key);
       }
     }
-    const selected = new Set(members);
-    const rows = db
-      .query<Identity, []>(
-        "SELECT DISTINCT content_type,uri,title,artist FROM observations WHERE content_type='music' ORDER BY artist,title,uri",
-      )
-      .all();
-    const first = rows.find((row) =>
-      selected.has(
-        kind === 'track' ? trackIdentity(row) : normalize(row.artist),
-      ),
-    );
-    if (!first)
+    const target =
+      kind === 'track'
+        ? findTrackTarget(db, members)
+        : findArtistTarget(db, members);
+    if (!target)
       throw new Error(
         'This music entry is no longer available. Refresh and try again.',
       );
@@ -196,12 +258,20 @@ export function addExclusion(db: Database, input: unknown): ListeningExclusion {
       id: ruleId(kind, members),
       kind,
       members,
-      name: kind === 'artist' ? groupName || first.artist : first.title,
-      artist: first.artist,
+      name:
+        kind === 'artist'
+          ? groupName || target.artist
+          : (target as Identity).title,
+      artist: target.artist,
       created_at: new Date().toISOString(),
     });
-    restoreExclusions(db, [rule]);
-    return listExclusions(db).find((saved) => saved.id === rule.id)!;
+    if (restoreExclusions(db, [rule])) return rule;
+    const existing = db
+      .query<{ data_json: string }, [string]>(
+        'SELECT data_json FROM listening_exclusions WHERE id=?',
+      )
+      .get(rule.id);
+    return validate(JSON.parse(existing!.data_json));
   })();
 }
 

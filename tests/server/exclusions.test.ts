@@ -380,3 +380,161 @@ test('exclusion routes enforce authentication, origin and input validation', asy
     [],
   );
 });
+
+test('addExclusion resolves Spotify URI tracks, local:music: tracks, and grouped tracks deterministically', () => {
+  const db = memory();
+  const trackA = uri('a');
+  const trackB = uri('b');
+  importHistory(db, 'tracks.json', [
+    event('2026-01-01', 'a', 'Zeta', {
+      master_metadata_track_name: 'Song Z',
+      spotify_track_uri: trackA,
+    }),
+    event('2026-01-02', 'a', 'Alpha', {
+      master_metadata_track_name: 'Song B',
+      spotify_track_uri: trackA,
+    }),
+    event('2026-01-03', 'a', 'Alpha', {
+      master_metadata_track_name: 'Song A',
+      spotify_track_uri: trackA,
+    }),
+    event('2026-01-04', 'b', 'Beta', {
+      master_metadata_track_name: 'Song Early',
+      spotify_track_uri: trackB,
+    }),
+  ]);
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-02-01 12:00',
+      trackName: 'local song',
+      artistName: 'local artist',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-02 12:00',
+      trackName: 'Local Song',
+      artistName: 'Local Artist',
+      msPlayed: 180000,
+    },
+  ]);
+
+  const singleUri = addExclusion(db, { kind: 'track', key: trackA });
+  expect(singleUri).toMatchObject({
+    kind: 'track',
+    name: 'Song A',
+    artist: 'Alpha',
+    members: [trackA],
+  });
+
+  const localRule = addExclusion(db, {
+    kind: 'track',
+    key: 'local:music:local artist:local song',
+  });
+  expect(localRule).toMatchObject({
+    kind: 'track',
+    name: 'Local Song',
+    artist: 'Local Artist',
+    members: ['local:music:local artist:local song'],
+  });
+
+  restoreTrackGroups(db, [
+    {
+      key: trackA,
+      members: [trackA, trackB],
+      joined_at: new Date().toISOString(),
+    },
+  ]);
+  const groupedRule = addExclusion(db, { kind: 'track', key: trackB });
+  expect(groupedRule).toMatchObject({
+    kind: 'track',
+    name: 'Song A',
+    artist: 'Alpha',
+    members: [trackA, trackB],
+  });
+
+  expect(() => addExclusion(db, { kind: 'track', key: uri('z') })).toThrow(
+    'This music entry is no longer available. Refresh and try again.',
+  );
+  expect(() =>
+    addExclusion(db, { kind: 'track', key: 'local:music:missing:song' }),
+  ).toThrow('This music entry is no longer available. Refresh and try again.');
+});
+
+test('addExclusion matches ASCII and non-ASCII Unicode artists including covering-index fallback', () => {
+  const db = memory();
+  importHistory(db, 'artists.json', [
+    event('2026-01-01', 'a', '  Alpha  '),
+    event('2026-01-02', 'b', 'ALPHA'),
+    event('2026-01-03', 'c', 'Édith Piaf'),
+    event('2026-01-04', 'd', 'Cafe\u0301'),
+    event('2026-01-05', 'e', '\tTab Artist\u00a0'),
+  ]);
+
+  const ascii = addExclusion(db, { kind: 'artist', key: 'alpha' });
+  expect(ascii).toMatchObject({
+    kind: 'artist',
+    name: '  Alpha  ',
+    artist: '  Alpha  ',
+    members: ['alpha'],
+  });
+
+  const accented = addExclusion(db, { kind: 'artist', key: 'édith piaf' });
+  expect(accented).toMatchObject({
+    kind: 'artist',
+    name: 'Édith Piaf',
+    artist: 'Édith Piaf',
+    members: ['édith piaf'],
+  });
+
+  const nfc = addExclusion(db, { kind: 'artist', key: 'café' });
+  expect(nfc).toMatchObject({
+    kind: 'artist',
+    name: 'Cafe\u0301',
+    artist: 'Cafe\u0301',
+    members: ['café'],
+  });
+
+  const whitespace = addExclusion(db, {
+    kind: 'artist',
+    key: 'tab artist',
+  });
+  expect(whitespace).toMatchObject({
+    kind: 'artist',
+    name: '\tTab Artist\u00a0',
+    artist: '\tTab Artist\u00a0',
+    members: ['tab artist'],
+  });
+
+  // Non-NFC input must not falsely match even when NFD exists in observations.
+  expect(() => addExclusion(db, { kind: 'artist', key: 'cafe\u0301' })).toThrow(
+    'This music entry is no longer available. Refresh and try again.',
+  );
+});
+
+test('duplicate addExclusion saves preserve original created_at without bumping revision', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2026-01-01', 'a', 'Alpha'),
+    event('2026-01-02', 'b', 'Beta'),
+  ]);
+
+  addExclusion(db, { kind: 'track', key: uri('b') });
+  const track = addExclusion(db, { kind: 'track', key: uri('a') });
+  const artist = addExclusion(db, { kind: 'artist', key: 'alpha' });
+
+  const originalCreatedAt = '2020-01-01T00:00:00.000Z';
+  for (const rule of [track, artist]) {
+    db.query('UPDATE listening_exclusions SET data_json=? WHERE id=?').run(
+      JSON.stringify({ ...rule, created_at: originalCreatedAt }),
+      rule.id,
+    );
+  }
+  const revisionBefore = readState(db, 'revision');
+
+  const dupTrack = addExclusion(db, { kind: 'track', key: uri('a') });
+  const dupArtist = addExclusion(db, { kind: 'artist', key: 'alpha' });
+
+  expect(dupTrack).toEqual({ ...track, created_at: originalCreatedAt });
+  expect(dupArtist).toEqual({ ...artist, created_at: originalCreatedAt });
+  expect(readState(db, 'revision')).toBe(revisionBefore);
+});

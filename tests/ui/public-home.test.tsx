@@ -286,3 +286,44 @@ it('a drag on the public timeline browses months and never picks a period', asyn
   ).not.toBeInTheDocument();
   expect(fetchSpy).not.toHaveBeenCalled();
 });
+
+it('renders a skip link and a single top-level h1 before h2 headings', async () => {
+  mount();
+  await findWall();
+  const skip = screen.getByRole('link', { name: 'Skip to content' });
+  expect(skip).toHaveClass('skip-link');
+  expect(skip).toHaveAttribute('href', '#main-content');
+  expect(document.getElementById('main-content')).not.toBeNull();
+
+  const h1s = screen.getAllByRole('heading', { level: 1 });
+  expect(h1s).toHaveLength(1);
+  expect(h1s[0]).toHaveTextContent('Shared listening history');
+
+  const h2s = screen.getAllByRole('heading', { level: 2 });
+  expect(h2s.length).toBeGreaterThanOrEqual(2);
+  for (const h2 of h2s) {
+    expect(
+      h1s[0].compareDocumentPosition(h2) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+});
+
+it('uses neutral snapshot copy with no second-person "your" phrasing', async () => {
+  mount();
+  await findWall();
+  expect(deck()).toHaveTextContent(
+    'Leading artist, 10 listens ahead of Beta Duo.',
+  );
+  expect(deck()).toHaveTextContent('of 150 counted listens');
+  expect(document.body).toHaveTextContent(
+    'This wall always shows the whole shared history.',
+  );
+  expect(document.body).toHaveTextContent(
+    'The records behind the whole shared history',
+  );
+  expect(document.body).toHaveTextContent('at the pace of the last 3 months');
+  expect(document.body).toHaveTextContent(
+    'The pace is the average of the last 3 complete months with listening',
+  );
+  expect(document.body.textContent ?? '').not.toMatch(/\byour\b/i);
+});

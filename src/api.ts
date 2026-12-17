@@ -126,6 +126,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       path !== '/api/session' &&
       path !== '/api/passkeys' &&
       !path.startsWith('/api/passkeys/') &&
+      path !== '/api/public-page/refresh' &&
       init?.method &&
       !['GET', 'HEAD'].includes(init.method.toUpperCase())
     ) {

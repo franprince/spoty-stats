@@ -246,7 +246,7 @@ function HomeView({
   const run = shown && selected ? leadRun(data.months, selected.month) : null;
   // The way to the next listens mark, over All history only.
   const goal = shown ? homeGoal(data, isAllHistory(query)) : null;
-  const pace = goal && paceNote(goal);
+  const pace = goal && paceNote(goal, { readOnly });
   // The view's one accent is its leading artist's colour; the top bar's
   // marker follows it for as long as Home is shown.
   const leader = shown ? (selected ?? data.summary).leaders[0]?.key : undefined;
@@ -356,7 +356,11 @@ function HomeView({
         <>
           <QueryFeedback
             query={timeline}
-            label="Gathering your monthly timeline…"
+            label={
+              readOnly
+                ? 'Gathering the monthly timeline…'
+                : 'Gathering your monthly timeline…'
+            }
             layout="cards"
           />
           {data && !listened.length && (
@@ -426,7 +430,7 @@ function HomeView({
               since={
                 (isAllHistory(query) && data.from
                   ? `counted listens since ${dayName(data.from)}`
-                  : `counted listens in ${selectionPhrase(query)}`) +
+                  : `counted listens in ${selectionPhrase(query, { readOnly })}`) +
                 (data.summary.measured_events === 0
                   ? ', measured time unknown'
                   : `, over ${wholeHours(data.summary.measured_ms)} measured hours`)

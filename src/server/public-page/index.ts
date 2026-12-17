@@ -13,6 +13,23 @@ import { createPublicStore, type Copy, type Setting } from './store';
 
 const RETRY_AFTER_FAILURE_MS = 60000;
 
+/** An owner request the route answers with `status` and this message. */
+export class PublicPageError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export class PublicPageConflictError extends PublicPageError {
+  constructor(message: string) {
+    super(message, 409);
+  }
+}
+
+type Outcome = 'built' | 'empty' | 'failed';
+
 export async function createPublicPage(
   db: Database,
   options: {
@@ -38,14 +55,14 @@ export async function createPublicPage(
   let empty = false;
   let emptyMark: string | null = null;
   let pausedUntil = 0;
-  let inflight: Promise<void> | undefined;
+  let inflight: Promise<Outcome> | undefined;
 
   const today = () => sharedCalendar(options.timezone())(now()).day;
   const stamp = () => `${today()}:${rendering?.build}`;
   const due = () =>
     !copy || copy.build !== rendering?.build || copy.day !== today();
 
-  async function run() {
+  async function run(): Promise<Outcome> {
     try {
       const result = await buildCopy(db, {
         analytics: options.analytics,
@@ -62,22 +79,24 @@ export async function createPublicPage(
         await store.clearCopy();
         empty = true;
         emptyMark = stamp();
-        return;
+        return 'empty';
       }
       await store.writeCopy(result.copy);
       copy = result.copy;
       empty = false;
       emptyMark = null;
+      return 'built';
     } catch (error) {
       console.warn(
         'Public page build failed:',
         error instanceof Error ? error.message : String(error),
       );
       pausedUntil = now() + RETRY_AFTER_FAILURE_MS;
+      return 'failed';
     }
   }
 
-  async function attempt(force: boolean) {
+  async function attempt(force: boolean): Promise<Outcome | undefined> {
     if (inflight) return inflight;
     if (!rendering || !setting.enabled || (!force && !due())) return;
     if (!force && emptyMark === stamp()) return;
@@ -138,6 +157,29 @@ export async function createPublicPage(
     async replaceLink(): Promise<PublicPageState> {
       if (!rendering) throw new Error('The public page is unavailable.');
       await change((current) => ({ ...current, token: newToken() }));
+      return state();
+    },
+    async rebuild(): Promise<PublicPageState> {
+      if (!rendering) throw new Error('The public page is unavailable.');
+      if (!setting.enabled)
+        throw new PublicPageConflictError(
+          'Turn on the public page before refreshing it.',
+        );
+      if (options.busy())
+        throw new PublicPageConflictError(
+          'History import is running. Retry refreshing the public page after it finishes.',
+        );
+      // Joins a scheduled build already running; its outcome is this one's.
+      const outcome = await attempt(true);
+      if (outcome === 'failed')
+        throw new PublicPageError(
+          "Couldn't rebuild the public page. Visitors still see the last build. Try again in a minute.",
+          500,
+        );
+      if (outcome === 'empty')
+        throw new PublicPageConflictError(
+          'There is no listening history to share yet, so the public page has nothing to show.',
+        );
       return state();
     },
     refresh,

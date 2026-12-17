@@ -95,8 +95,8 @@ export function LeaderDetail({
       item: { key: row.key, name: row.name, artist: row.artist },
     });
   const oneMonth = noun === 'month';
-  // Mid-sentence, the selection reads "your whole history"; a month keeps its name.
-  const inName = oneMonth ? name : selectionPhrase(query);
+  // Mid-sentence, the selection reads "your whole history" (or "the whole shared history"); a month keeps its name.
+  const inName = oneMonth ? name : selectionPhrase(query, { readOnly });
   const others = counts.leaders.slice(1);
   const cover = (item: (typeof counts.albums)[number]) =>
     item.image ?? media['album:' + item.key]?.image;

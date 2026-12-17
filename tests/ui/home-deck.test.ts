@@ -308,6 +308,25 @@ it('words the deck: the leader, the gap to the next and the top song', () => {
   expect(
     text(deckSentence({ leaders: [lead('gamma', 9)], songs: [] }, '2025-02')),
   ).toBe('The leading artist of February 2025.');
+  expect(text(deckSentence(pair, null, { readOnly: true }))).toBe(
+    'Leading artist, 10 listens ahead of BETA. Most played song: Song one, 14 listens.',
+  );
+  expect(
+    text(
+      deckSentence(
+        { leaders: [lead('alpha', 40), lead('beta', 40)], songs: [] },
+        null,
+        { readOnly: true },
+      ),
+    ),
+  ).toBe('Joint leading artist, level with BETA at 40 listens.');
+  expect(
+    text(
+      deckSentence({ leaders: [lead('alpha', 40)], songs: [] }, null, {
+        readOnly: true,
+      }),
+    ),
+  ).toBe('Leading artist.');
 });
 
 it('sets CJK names in their own spacing and long names a size down', () => {

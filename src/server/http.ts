@@ -191,7 +191,11 @@ export function createApp(db: Database, options: Options) {
             },
             409,
           );
-        if (path !== '/api/public-page' && path !== '/api/public-page/link') {
+        if (
+          path !== '/api/public-page' &&
+          path !== '/api/public-page/link' &&
+          path !== '/api/public-page/refresh'
+        ) {
           writing = true;
           mutations++;
         }

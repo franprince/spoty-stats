@@ -7,20 +7,27 @@ export type Segment = string | { strong: string };
 /**
  * The deck's sentence under the leader's name: the leader, how far ahead of
  * the next artist it is, and the top song. The summary says "Your leading
- * artist"; a month names itself. `null` without a leader.
+ * artist" (or "Leading artist" when read-only); a month names itself. `null`
+ * without a leader.
  */
 export function deckSentence(
   counts: Pick<HomeSummary, 'leaders' | 'songs'>,
   month: string | null,
+  options?: { readOnly?: boolean },
 ): Segment[] | null {
   const [lead, second] = counts.leaders;
   if (!lead) return null;
   const when = month ? monthName(month) : null;
+  const readOnly = Boolean(options?.readOnly);
   const gap = second ? lead.events - second.events : 0;
   let opening: Segment[];
   if (second && gap > 0)
     opening = [
-      when ? `The leading artist of ${when}, ` : 'Your leading artist, ',
+      when
+        ? `The leading artist of ${when}, `
+        : readOnly
+          ? 'Leading artist, '
+          : 'Your leading artist, ',
       { strong: listens(gap) },
       ` ahead of ${second.name}.`,
     ];
@@ -28,13 +35,19 @@ export function deckSentence(
     opening = [
       when
         ? `Joint leading artist of ${when}, level with ${second.name} at `
-        : `Your joint leading artist, level with ${second.name} at `,
+        : readOnly
+          ? `Joint leading artist, level with ${second.name} at `
+          : `Your joint leading artist, level with ${second.name} at `,
       { strong: listens(lead.events) },
       '.',
     ];
   else
     opening = [
-      when ? `The leading artist of ${when}.` : 'Your leading artist.',
+      when
+        ? `The leading artist of ${when}.`
+        : readOnly
+          ? 'Leading artist.'
+          : 'Your leading artist.',
     ];
   const song = counts.songs[0];
   return song

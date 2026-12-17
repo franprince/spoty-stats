@@ -15,17 +15,20 @@ export function PasskeyPanel() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [removing, setRemoving] = useState<SavedPasskey | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<'add' | 'remove' | null>(
+    null,
+  );
+  const busy = pendingAction !== null;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const issue = passkeyBrowserIssue(query.data?.status);
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
-    setError('');
-    setMessage('');
     const confirmation = password;
     const removed = removing;
+    setPendingAction(removed ? 'remove' : 'add');
+    setError('');
+    setMessage('');
     setPassword('');
     try {
       if (removed) {
@@ -60,7 +63,7 @@ export function PasskeyPanel() {
     } catch (error) {
       setError(passkeyError(error));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   }
   return (
@@ -156,11 +159,13 @@ export function PasskeyPanel() {
               </label>
               <div className="actions">
                 <button className="primary" disabled={busy}>
-                  {busy
-                    ? 'Waiting…'
-                    : removing
-                      ? 'Remove passkey'
-                      : 'Add passkey'}
+                  {pendingAction === 'remove'
+                    ? 'Removing passkey…'
+                    : pendingAction === 'add'
+                      ? 'Waiting…'
+                      : removing
+                        ? 'Remove passkey'
+                        : 'Add passkey'}
                 </button>
                 {removing && (
                   <button
@@ -180,7 +185,10 @@ export function PasskeyPanel() {
           )}
         </>
       )}
-      {busy && <p role="status">Complete the request on your device…</p>}
+      {pendingAction === 'add' && (
+        <p role="status">Complete the request on your device…</p>
+      )}
+      {pendingAction === 'remove' && <p role="status">Removing passkey…</p>}
       {error && (
         <p className="error" role="alert">
           {error}

@@ -224,10 +224,17 @@ it('keeps failed decisions reviewable and supports undo of the configured group'
   });
   await openGroup(user);
   await user.click(screen.getByRole('button', { name: 'Save artist group' }));
-  expect(await screen.findByText(/The archive changed/)).toBeInTheDocument();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveClass('error');
+  expect(alert).toHaveTextContent(/The archive changed/);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(changed).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Undo artist group' }));
   await waitFor(() => expect(changed).toHaveBeenCalledWith('alpha', true));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Artist option removed.',
+  );
   expect(
     fetcher.mock.calls.filter(([path]) => path === '/api/artist-groups').at(-1),
   ).toEqual([

@@ -222,6 +222,7 @@ function Workspace({
     from: { tab: Destination; section: string; label: string };
     nonce: number;
   } | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   const [sessionEndReason, setSessionEndReason] =
     useState<SessionEndReason | null>(null);
@@ -482,6 +483,8 @@ function Workspace({
     navigate({ tab: 'explore', section: 'journeys' });
   };
   async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
     setSignOutError(false);
     try {
       await api('/api/session', { method: 'DELETE' });
@@ -491,6 +494,8 @@ function Workspace({
       await session.refetch();
     } catch {
       setSignOutError(true);
+    } finally {
+      setSigningOut(false);
     }
   }
   const topListsView =
@@ -574,12 +579,14 @@ function Workspace({
                 variant="quiet"
                 size="large"
                 className="sign-out-button"
-                aria-label="Sign out"
+                aria-label={signingOut ? 'Signing out…' : 'Sign out'}
+                disabled={signingOut}
                 onClick={() => {
                   void handleSignOut();
                 }}
               >
-                <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+                <LogOut size={16} aria-hidden="true" />{' '}
+                <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
               </Button>
             )}
           </div>
@@ -622,7 +629,11 @@ function Workspace({
             {signOutError && (
               <Notice tone="error" role="alert">
                 Could not sign out. Check your connection and try again.
-                <Button size="compact" onClick={() => void handleSignOut()}>
+                <Button
+                  size="compact"
+                  disabled={signingOut}
+                  onClick={() => void handleSignOut()}
+                >
                   Try again
                 </Button>
               </Notice>

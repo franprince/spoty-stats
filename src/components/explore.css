@@ -272,9 +272,11 @@
   .explore-artwork-lookup > span {
     padding: var(--space-6);
     border-radius: var(--radius-mark);
+    font-size: var(--fs-meta);
+  }
+  .explore-artwork-lookup > span[role='status'] {
     background: var(--surface);
     color: var(--muted);
-    font-size: var(--fs-meta);
   }
 
   /* The journey's results dim as one block while a new search loads, yet keep

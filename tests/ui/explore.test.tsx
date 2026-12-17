@@ -354,6 +354,84 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   client.clear();
 });
 
+it('renders artwork lookup failures as error alerts and clears them on retry', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Spotify oEmbed unavailable.' },
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Network timeout.' }), {
+        status: 504,
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+    );
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <QueryClientProvider client={client}>
+      <ArtworkLookup kind="track" id={'B'.repeat(22)} />
+    </QueryClientProvider>,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  const jobAlert = await screen.findByRole('alert');
+  expect(jobAlert).toHaveClass('error');
+  expect(jobAlert).toHaveTextContent('Spotify oEmbed unavailable.');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  const errorAlert = await screen.findByRole('alert');
+  expect(errorAlert).toHaveClass('error');
+  expect(errorAlert).toHaveTextContent('Network timeout.');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Artwork updated.',
+  );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  client.clear();
+});
+
+it.each([
+  ['queued', 'Provider cooldown is active.'],
+  ['unavailable', 'Spotify has no page for this ID.'],
+])(
+  'reports a %s artwork job as plain status, not an error',
+  async (status, error) => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response(JSON.stringify({ job: { status, error } })),
+      ),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <ArtworkLookup kind="track" id={'B'.repeat(22)} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Find cover' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(error);
+    expect(screen.getByRole('status')).not.toHaveClass('error');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    client.clear();
+  },
+);
+
 it('holds Compare eras in its own loading state until the archive span arrives', async () => {
   vi.stubGlobal(
     'fetch',

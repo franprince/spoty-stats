@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { navigation } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { Milestones } from './Milestones';
@@ -32,12 +32,16 @@ export function Moments({
   // the remount that the new selection causes; any other change starts fresh.
   const [carry, setCarry] = useState<{
     from: string;
+    to?: string;
     day: string | null;
   } | null>(null);
-  const carried = carry && carry.from !== query ? carry : null;
-  useEffect(() => {
-    if (carry && carry.from !== query) setCarry(null);
-  }, [carry, query]);
+  const [seen, setSeen] = useState(query);
+  if (seen !== query) {
+    setSeen(query);
+    // Only the first change after the switch carries the day.
+    setCarry(carry && carry.from === seen ? { ...carry, to: query } : null);
+  }
+  const carried = carry?.to === query ? carry : null;
   const toAllHistory =
     onAllHistory &&
     ((day: string | null) => {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -223,6 +224,23 @@ it('places .month-spotlight as a sibling outside .month-cover-scene', async () =
   expect(scene.contains(spotlight)).toBe(false);
   expect(spotlight.parentElement).toBe(column);
   expect(scene.parentElement).toBe(column);
+});
+it('keeps the full-size scene and sets the caption in flow below it', () => {
+  const css = readFileSync(
+    'src/components/listening-stories.css',
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  const spotlight = css.match(/ \.month-spotlight \{([^}]*)\}/)![1];
+  expect(spotlight).not.toMatch(/position: absolute/);
+  const scenes = [...css.matchAll(/ \.month-cover-scene \{([^}]*)\}/g)].map(
+    (match) => match[1],
+  );
+  expect(scenes.map((rule) => rule.match(/height: (\d+)px/)?.[1])).toEqual([
+    '375',
+    '365',
+    '335',
+  ]);
+  expect(scenes[0]).not.toContain('width');
 });
 it('preserves favorite ties in the table and opens the selected durable identity', async () => {
   const user = userEvent.setup();

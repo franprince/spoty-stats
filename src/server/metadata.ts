@@ -49,6 +49,12 @@ export function createMetadata(
   const active = new Map<string, Promise<MetadataResult>>();
   let ticking = false;
   let worker: Promise<unknown> = Promise.resolve();
+  let archiveTrackCountsCache: {
+    key: string;
+    counts: Map<string, number>;
+    tracks: number;
+    events: number;
+  } | null = null;
   let coverageCache: { key: string; value: MetadataCoverage } | null = null;
   const getJob = (key: string) =>
     db
@@ -322,19 +328,67 @@ export function createMetadata(
     void task.finally(() => active.delete(key)).catch(() => {});
     return task;
   }
+  function archiveTrackCounts(archiveKey: string) {
+    if (archiveTrackCountsCache && archiveTrackCountsCache.key === archiveKey)
+      return archiveTrackCountsCache;
+    const rows = db
+      .query<{ id: string; n: number }, []>(
+        `SELECT substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
+        WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
+        GROUP BY uri`,
+      )
+      .all();
+    const counts = new Map<string, number>();
+    let events = 0;
+    for (const row of rows) {
+      counts.set(row.id, row.n);
+      events += row.n;
+    }
+    archiveTrackCountsCache = {
+      key: archiveKey,
+      counts,
+      tracks: rows.length,
+      events,
+    };
+    return archiveTrackCountsCache;
+  }
   function coverage(): MetadataCoverage {
     const state = readRevisionState(db);
-    const key = `${state.revision ?? ''}\0${state.revision_lineage ?? ''}\0${state.catalog_revision ?? ''}\0${state.catalog_lineage ?? ''}`;
+    const archiveKey = `${state.revision ?? ''}\0${state.revision_lineage ?? ''}`;
+    const key = `${archiveKey}\0${state.catalog_revision ?? ''}\0${state.catalog_lineage ?? ''}`;
     if (coverageCache && coverageCache.key === key)
       return { ...coverageCache.value };
-    const value = db
-      .query<MetadataCoverage, []>(
-        `WITH h AS (SELECT substr(uri,15) id,COUNT(*) n FROM effective_events WHERE content_type='music' AND uri LIKE 'spotify:track:%' GROUP BY uri)
-        SELECT COUNT(*) AS tracks,SUM(h.n) AS events,SUM(json_extract(c.data_json,'$.image') IS NOT NULL) AS tracks_with_artwork,
-        SUM(CASE WHEN json_extract(c.data_json,'$.image') IS NOT NULL THEN h.n ELSE 0 END) AS events_with_artwork
-        FROM h LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id`,
-      )
-      .get()!;
+    const trackCounts = archiveTrackCounts(archiveKey);
+    let value: MetadataCoverage;
+    if (trackCounts.tracks === 0) {
+      value = {
+        tracks: 0,
+        events: null,
+        tracks_with_artwork: null,
+        events_with_artwork: null,
+      };
+    } else {
+      let tracks_with_artwork = 0;
+      let events_with_artwork = 0;
+      const rows = db
+        .query<{ id: string }, []>(
+          "SELECT id FROM catalog WHERE kind='track' AND json_extract(data_json,'$.image') IS NOT NULL",
+        )
+        .all();
+      for (const row of rows) {
+        const count = trackCounts.counts.get(row.id);
+        if (count !== undefined) {
+          tracks_with_artwork += 1;
+          events_with_artwork += count;
+        }
+      }
+      value = {
+        tracks: trackCounts.tracks,
+        events: trackCounts.events,
+        tracks_with_artwork,
+        events_with_artwork,
+      };
+    }
     coverageCache = { key, value };
     return { ...value };
   }

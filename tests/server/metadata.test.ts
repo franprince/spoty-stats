@@ -6,6 +6,7 @@ import {
   getCatalog,
   displayCatalog,
   mergeCatalog,
+  restoreCatalog,
   setImageOverride,
   ingestSpotifyCatalog,
   safeImage,
@@ -415,4 +416,198 @@ test('HTTP metadata writes require a local session and same-origin access; unsaf
   expect((await open.handle(bad)).status).toBe(400);
   expect(calls).toBe(0);
   expect(readState(d, 'revision')).toBe('0');
+});
+
+test('coverage splits archive and catalog caches, matches original SQL across archive/catalog mutations, and uses sargable URI bounds', () => {
+  const d = db();
+  const rawQuery = d.query.bind(d);
+  const originalCoverage = () =>
+    rawQuery(
+      `WITH h AS (SELECT substr(uri,15) id,COUNT(*) n FROM effective_events WHERE content_type='music' AND uri LIKE 'spotify:track:%' GROUP BY uri)
+        SELECT COUNT(*) AS tracks,SUM(h.n) AS events,SUM(json_extract(c.data_json,'$.image') IS NOT NULL) AS tracks_with_artwork,
+        SUM(CASE WHEN json_extract(c.data_json,'$.image') IS NOT NULL THEN h.n ELSE 0 END) AS events_with_artwork
+        FROM h LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id`,
+    ).get() as {
+      tracks: number;
+      events: number | null;
+      tracks_with_artwork: number | null;
+      events_with_artwork: number | null;
+    };
+
+  const queryLog: string[] = [];
+  d.query = ((sql: string) => {
+    queryLog.push(sql);
+    return rawQuery(sql);
+  }) as typeof d.query;
+
+  const effectiveEventQueries = () =>
+    queryLog.filter((sql) => sql.includes('effective_events')).length;
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+
+  // 1. Empty archive semantics
+  const emptyCoverage = metadata.status().coverage;
+  expect(emptyCoverage).toEqual({
+    tracks: 0,
+    events: null,
+    tracks_with_artwork: null,
+    events_with_artwork: null,
+  });
+  expect(emptyCoverage).toEqual(originalCoverage());
+  expect(effectiveEventQueries()).toBe(1);
+
+  // Mutating returned coverage object must not corrupt cached state
+  emptyCoverage.tracks = 999;
+  expect(metadata.status().coverage).toEqual({
+    tracks: 0,
+    events: null,
+    tracks_with_artwork: null,
+    events_with_artwork: null,
+  });
+  expect(effectiveEventQueries()).toBe(1);
+
+  // 2. Archive import with multiple tracks, duplicate plays, podcast & non-track URIs, and reconciled observation
+  importHistory(d, 'history.json', [
+    history,
+    { ...history, ts: '2026-01-01T13:00:00Z' },
+    {
+      ...history,
+      ts: '2026-01-02T12:00:00Z',
+      spotify_track_uri: 'spotify:track:' + other,
+    },
+    {
+      ...history,
+      ts: '2026-01-03T12:00:00Z',
+      spotify_track_uri: 'spotify:local:Artist:Album:Song:123',
+    },
+    {
+      ts: '2026-01-04T12:00:00Z',
+      ms_played: 5000,
+      episode_name: 'Ep 1',
+      episode_show_name: 'Show',
+      spotify_episode_uri: 'spotify:episode:' + aid,
+    },
+  ]);
+  // Reconcile an overlapping recent play against the extended observation so it is excluded from effective_events
+  importHistory(
+    d,
+    'recent-overlap.json',
+    [{ played_at: '2026-01-01T12:00:00Z', track }],
+    'recent',
+  );
+  // Remove passive catalog entry created by recent import so we start from zero artwork
+  rawQuery("DELETE FROM catalog WHERE kind='track' AND id=?").run(id);
+  rawQuery(
+    "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+  ).run();
+  expect(
+    (
+      rawQuery('SELECT COUNT(*) AS n FROM reconciliation').get() as {
+        n: number;
+      }
+    ).n,
+  ).toBeGreaterThan(0);
+
+  // Zero artwork initially (revision bumped by importHistory -> refreshes archive counts)
+  const zeroArt = metadata.status().coverage;
+  expect(zeroArt).toEqual({
+    tracks: 2,
+    events: 3,
+    tracks_with_artwork: 0,
+    events_with_artwork: 0,
+  });
+  expect(zeroArt).toEqual(originalCoverage());
+  expect(effectiveEventQueries()).toBe(2);
+
+  // 3. Catalog enrichment (mergeCatalog) updates catalog_revision WITHOUT re-querying effective_events
+  // Also add an unrelated track and an artist in catalog to verify filtering
+  mergeCatalog(
+    d,
+    'track',
+    id,
+    { name: 'Song', artist: 'Artist', image },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'track',
+    'd'.repeat(22),
+    { name: 'Unheard', artist: 'Other', image },
+    'spotify-api',
+  );
+  mergeCatalog(d, 'artist', artistId, { name: 'Artist', image }, 'spotify-api');
+
+  const partialArt = metadata.status().coverage;
+  expect(partialArt).toEqual({
+    tracks: 2,
+    events: 3,
+    tracks_with_artwork: 1,
+    events_with_artwork: 2,
+  });
+  expect(partialArt).toEqual(originalCoverage());
+  expect(effectiveEventQueries()).toBe(2);
+
+  // 4. Manual artwork override updates catalog_revision WITHOUT re-querying effective_events
+  setImageOverride(d, 'track', id, image2);
+  const afterOverride = metadata.status().coverage;
+  expect(afterOverride).toEqual(originalCoverage());
+  expect(effectiveEventQueries()).toBe(2);
+
+  // 5. Catalog restore updates catalog_revision WITHOUT re-querying effective_events
+  restoreCatalog(d, [
+    {
+      kind: 'track',
+      id: other,
+      name: 'Other Song',
+      artist: 'Artist',
+      album: 'Album',
+      album_id: null,
+      image,
+      genres: [],
+      release_date: null,
+      source: 'spotify-api',
+      recovered_at: '2026-01-01T00:00:00Z',
+    },
+  ]);
+  const afterRestore = metadata.status().coverage;
+  expect(afterRestore).toEqual({
+    tracks: 2,
+    events: 3,
+    tracks_with_artwork: 2,
+    events_with_artwork: 3,
+  });
+  expect(afterRestore).toEqual(originalCoverage());
+  expect(effectiveEventQueries()).toBe(2);
+
+  // 6. Importing more history bumps revision and refreshes archive track counts
+  importHistory(d, 'history-2.json', [
+    { ...history, ts: '2026-01-05T12:00:00Z' },
+  ]);
+  const afterSecondImport = metadata.status().coverage;
+  expect(afterSecondImport).toEqual({
+    tracks: 2,
+    events: 4,
+    tracks_with_artwork: 2,
+    events_with_artwork: 4,
+  });
+  expect(afterSecondImport).toEqual(originalCoverage());
+  expect(effectiveEventQueries()).toBe(3);
+
+  // 7. Confirm EXPLAIN QUERY PLAN uses sargable index bounds on observations_content_uri
+  const plan = rawQuery(
+    `EXPLAIN QUERY PLAN
+     SELECT substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
+     WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
+     GROUP BY uri`,
+  ).all() as Array<{ detail: string }>;
+  expect(
+    plan.some((row) =>
+      row.detail.includes(
+        'observations_content_uri (content_type=? AND uri>? AND uri<?)',
+      ),
+    ),
+  ).toBe(true);
 });

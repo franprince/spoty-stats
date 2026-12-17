@@ -925,18 +925,21 @@ it('keeps the chosen day and focus in the panel when switching to All history, a
       return response(panel({ day: day ?? '2026-11-18', today: !day }));
     }),
   );
-  let setQuery: (query: string) => void = () => {};
   function Harness() {
     const [query, set] = useState(scoped);
-    setQuery = set;
     return (
-      <Moments
-        section="on-this-day"
-        query={query}
-        timezone="UTC"
-        onAllHistory={() => set(all)}
-        onSection={vi.fn()}
-      />
+      <>
+        <button type="button" onClick={() => set(scoped)}>
+          Last 12 months
+        </button>
+        <Moments
+          section="on-this-day"
+          query={query}
+          timezone="UTC"
+          onAllHistory={() => set(all)}
+          onSection={vi.fn()}
+        />
+      </>
     );
   }
   render(
@@ -970,7 +973,7 @@ it('keeps the chosen day and focus in the panel when switching to All history, a
   );
 
   // Any other change of selection still starts afresh, on today.
-  act(() => setQuery(scoped));
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
   region = await onThisDay();
   expect(await within(region).findByText('November 18')).toBeInTheDocument();
   expect(within(region).getByRole('button', { name: 'Today' })).toBeDisabled();

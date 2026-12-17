@@ -1,9 +1,9 @@
 import { memo, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { originsQuery } from './origins-query';
 import { api } from '../../api';
 import type {
   ArtistOrigin,
-  ListeningStoriesOrigins,
   StoryOriginsData,
   StoryValue,
 } from '../../shared/listening-stories';
@@ -37,11 +37,7 @@ export function Origins({
   const [artistDetail, setArtistDetail] = useState<
     StoryOriginsData['artists'][number] | null
   >(null);
-  const result = useQuery({
-    queryKey: ['listening-stories', query, 'origins'],
-    queryFn: () =>
-      api<ListeningStoriesOrigins>('/api/listening-stories/origins?' + query),
-  });
+  const result = useQuery(originsQuery(query));
   const originsData = result.data;
   const monthByKey = useMemo(
     () =>
@@ -102,24 +98,21 @@ export function Origins({
       ),
     [originsData?.origins.entries],
   );
+  const failed = !!result.error && !result.isFetching;
   if (!originsData) {
+    // Loading reads as the map's own chunk did; only a failure or a lost
+    // connection gets a panel.
+    if (!failed && !result.isPaused)
+      return <p role="status">Loading world map…</p>;
     return (
       <section className="panel story-panel">
-        <QueryFeedback
-          query={result}
-          label="Loading artist geography…"
-          layout="story"
-        />
+        <QueryFeedback query={result} />
       </section>
     );
   }
   return (
     <section className="panel story-panel">
-      <QueryFeedback
-        query={result}
-        label="Loading artist geography…"
-        layout="story"
-      />
+      {failed && <QueryFeedback query={result} />}
       <h2>Where your soundtrack came from</h2>
       <p>
         Sourced artist geography, using each entry’s stated meaning. Multiple

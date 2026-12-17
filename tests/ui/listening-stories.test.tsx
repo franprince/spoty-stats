@@ -642,8 +642,7 @@ it('agrees month counts with one and keeps allocated shares to one decimal', asy
       ? new Response(
           JSON.stringify({
             genre: 'Rock',
-            month: '2025-01',
-            artists: single.genre_artists.Rock,
+            months: { '2025-01': single.genre_artists.Rock },
             media: {},
           }),
         )
@@ -723,4 +722,134 @@ it('keeps Origins state when the world panel is collapsed and reopened', async (
   expect(toggle.closest('details')).not.toHaveAttribute('open');
   await user.click(toggle);
   expect(screen.getByLabelText('Country measure')).toHaveValue('artists');
+});
+
+it('reads every month of a genre from one request and keeps the chips while another genre loads', async () => {
+  const user = userEvent.setup();
+  const both = [value('Rock', 0.5), value('Jazz', 0.5)];
+  const chip = (key: string) => ({ key, name: key, events: 3 });
+  const genreMonths = {
+    Rock: {
+      '2025-01': [chip('Rock one'), chip('Rock two')],
+      '2025-02': [chip('Rock three')],
+    },
+    Jazz: {
+      '2025-01': [chip('Jazz one')],
+      '2025-02': [chip('Jazz two')],
+    },
+  };
+  let releaseJazz!: () => void;
+  const jazzHeld = new Promise<void>((done) => {
+    releaseJazz = done;
+  });
+  const calls = mount(async (url) => {
+    if (!url.startsWith(genreArtistsUrl))
+      return new Response(
+        JSON.stringify({
+          ...data,
+          months: [
+            month('2025-01', 100, both),
+            month('2025-02', 100, both),
+            month('2025-03', 100, both),
+          ],
+        }),
+      );
+    const genre = new URL(url, 'http://local').searchParams.get('genre') as
+      'Rock' | 'Jazz';
+    if (genre === 'Jazz') await jazzHeld;
+    return new Response(
+      JSON.stringify({ genre, months: genreMonths[genre], media: {} }),
+    );
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreCalls = () =>
+    calls.filter((call) => call.url.startsWith(genreArtistsUrl));
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  const chips = await waitFor(() => {
+    const row = document.querySelector('.genre-contributor-chips')!;
+    expect(row).toHaveTextContent('Rock one');
+    return row;
+  });
+  expect(genreCalls()).toHaveLength(1);
+  expect(
+    new URL(genreCalls()[0].url, 'http://local').searchParams.has('month'),
+  ).toBe(false);
+  expect(genreCalls()[0].init?.signal).toBeInstanceOf(AbortSignal);
+
+  // Months come from the same response, at once and without a request each.
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(chips).toHaveTextContent('Rock three');
+  expect(chips).not.toHaveTextContent('Rock one');
+  expect(genreCalls()).toHaveLength(1);
+
+  // The row keeps its chips while the next genre loads.
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Jazz/, pressed: false })[0],
+  );
+  await waitFor(() => expect(genreCalls()).toHaveLength(2));
+  expect(chips.isConnected).toBe(true);
+  expect(chips).toHaveTextContent('Rock three');
+  await act(async () => releaseJazz());
+  await waitFor(() => expect(chips).toHaveTextContent('Jazz two'));
+  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
+  expect(chips).toHaveTextContent('Jazz one');
+  expect(genreCalls()).toHaveLength(2);
+});
+
+it('keeps the world panel free of update lines while saved geography refreshes', async () => {
+  const user = userEvent.setup();
+  let saved = false;
+  let refreshing = false;
+  let releaseRefresh!: () => void;
+  const refreshHeld = new Promise<void>((done) => {
+    releaseRefresh = done;
+  });
+  mount(async (url, init) => {
+    if (url === '/api/artist-origins' && init?.method === 'POST') {
+      saved = true;
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    if (url.startsWith(originsUrl)) {
+      if (saved) {
+        refreshing = true;
+        await refreshHeld;
+      }
+      return new Response(JSON.stringify(originsData));
+    }
+    return new Response(JSON.stringify(data));
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+  await user.click(
+    within(origin).getByText('Add or correct sourced artist geography'),
+  );
+  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
+  const codes = screen.getByLabelText('Country codes (ISO 2, comma separated)');
+  await user.clear(codes);
+  await user.type(codes, 'AR');
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://musicbrainz.org/artist/mbid',
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  );
+  // Saving refreshes the geography; the panel keeps its height meanwhile.
+  await waitFor(() => expect(refreshing).toBe(true));
+  expect(
+    within(origin).queryByText('Updating your listening data…'),
+  ).not.toBeInTheDocument();
+  expect(within(origin).queryByRole('status')).not.toBeInTheDocument();
+  await act(async () => releaseRefresh());
+  await screen.findByText('Artist geography updated.');
 });

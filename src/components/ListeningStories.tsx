@@ -9,7 +9,11 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState, ErrorBoundary } from './ui';
-import { useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '../api';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
@@ -26,6 +30,7 @@ import { Landscape } from './listening-stories/Landscape';
 import { Favorites } from './listening-stories/Favorites';
 import { MonthStage } from './listening-stories/MonthStage';
 import { StoryArtwork } from './listening-stories/StoryArtwork';
+import { originsQuery } from './listening-stories/origins-query';
 import './listening-stories.css';
 
 import { EraName } from './listening-stories/EraName';
@@ -255,28 +260,27 @@ function StoryWorkspace({
     },
     [data.months, from],
   );
+  // One request carries every month of the selected genre, so playback and
+  // month changes read it at once; while another genre loads, the previous
+  // chips hold the row's place.
   const genreArtistsQuery = useQuery({
-    queryKey: [
-      'listening-stories',
-      query,
-      'genre-artists',
-      selectedGenre,
-      month?.month ?? '',
-    ],
-    queryFn: () => {
+    queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('genre', selectedGenre);
-      if (month) params.set('month', month.month);
       return api<ListeningStoriesGenreArtists>(
         '/api/listening-stories/genre-artists?' + params,
+        { signal },
       );
     },
     enabled: Boolean(selectedGenre && month),
+    placeholderData: keepPreviousData,
   });
   const selectedGenreArtists =
-    genreArtistsQuery.data?.artists ??
     (month ? genreArtistsQuery.data?.months?.[month.month] : undefined) ??
-    month?.genre_artists[selectedGenre] ??
+    (genreArtistsQuery.data && !genreArtistsQuery.isPlaceholderData
+      ? undefined
+      : month?.genre_artists[selectedGenre]) ??
     [];
   return (
     <div
@@ -567,6 +571,7 @@ function StoryWorkspace({
           <span>Your music around the world</span>
           <small>Sourced artist geography, country ranks & corrections</small>
         </summary>
+        {worldSeen && <PrefetchOrigins query={query} />}
         {worldSeen && (
           <ErrorBoundary tier="widget" name="Artist geography">
             <Suspense fallback={<p role="status">Loading world map…</p>}>
@@ -578,6 +583,19 @@ function StoryWorkspace({
     </div>
   );
 }
+
+/** Starts the geography with the map's chunk instead of after it. */
+const PrefetchOrigins = memo(function PrefetchOrigins({
+  query,
+}: {
+  query: string;
+}) {
+  const client = useQueryClient();
+  useEffect(() => {
+    void client.prefetchQuery(originsQuery(query));
+  }, [client, query]);
+  return null;
+});
 
 function PeriodRanking({
   values,

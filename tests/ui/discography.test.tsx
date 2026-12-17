@@ -857,3 +857,27 @@ it('keeps Delete chapter at its siblings’ size, says Deleting only for its own
   releasePost!();
   await saving;
 });
+
+it('opens on the eras of a cached Stories response without reading the archive again', async () => {
+  const calls = stub();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  // Stories cached its response under its own key just before.
+  client.setQueryData(['listening-stories', ALL], STORIES);
+  render(
+    <QueryClientProvider client={client}>
+      <LifeChapters active query={ALL} onCompare={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText('Reading your archive…')).not.toBeInTheDocument();
+  expect(await spines()).not.toHaveLength(0);
+  expect(screen.queryByText('Reading your archive…')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('Updating your listening data…'),
+  ).not.toBeInTheDocument();
+  expect(
+    calls.some((call) => call.url.startsWith('/api/listening-stories')),
+  ).toBe(false);
+  client.clear();
+});

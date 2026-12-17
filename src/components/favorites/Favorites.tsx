@@ -80,7 +80,6 @@ export function Favorites({
           {/* Top lists render immediately; only the lazy sections wait. */}
           {section === 'top' && report && (
             <Rankings
-              key={rankingKind}
               report={report}
               query={queryOf(query, 'top')}
               initialKind={rankingKind}

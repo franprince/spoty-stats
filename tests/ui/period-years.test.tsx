@@ -337,5 +337,7 @@ it('lists years from the app shell revision and keeps the year across views', as
     screen.getByRole('button', { name: /^Period and filters:/ }),
   );
   expect(yearControl()).toHaveDisplayValue('2023');
-  expect(window.location.search).toBe('?tab=favorites&section=top');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&range=custom&from=2023-01-01&to=2023-12-31',
+  );
 });

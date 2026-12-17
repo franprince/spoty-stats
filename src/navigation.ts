@@ -28,14 +28,19 @@ import {
 } from 'lucide-react';
 import { isRankingKind, type RankingKind } from './shared/rankings';
 import { homeMonthParam } from './shared/home-timeline';
+import { rollingRanges, type Filters } from './shared/types';
+import { defaultFilters } from './home-bootstrap';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
 export type { RankingKind };
+export type UrlFilters = Omit<Filters, 'timezone'>;
 export interface Location {
   tab: Destination;
   section: string;
   rankingKind: RankingKind;
   month: string;
+  search: string;
+  filters: UrlFilters;
 }
 export type FilterCapabilities = {
   period: boolean;
@@ -371,6 +376,66 @@ const legacy: Record<string, [Destination, string]> = {
   activity: ['data', 'activity'],
 };
 
+const defaultUrlFilters: UrlFilters = (() => {
+  const { timezone: _timezone, ...rest } = defaultFilters('UTC');
+  void _timezone;
+  return rest;
+})();
+const allowedRanges = new Set<string>(['all', 'custom', ...rollingRanges]);
+const allowedAnchors = new Set<string>(['latest', 'today']);
+const allowedContent = new Set<string>([
+  'all',
+  'music',
+  'podcast',
+  'audiobook',
+  'unknown',
+]);
+const allowedMinimumMs = new Set<number>([0, 30000]);
+
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = Date.parse(value);
+  return (
+    Number.isFinite(parsed) &&
+    new Date(parsed).toISOString().slice(0, 10) === value
+  );
+}
+
+function parseUrlFilters(params: URLSearchParams): UrlFilters {
+  const rawRange = params.get('range');
+  const range =
+    rawRange && allowedRanges.has(rawRange)
+      ? (rawRange as Filters['range'])
+      : defaultUrlFilters.range;
+  const rawAnchor = params.get('anchor');
+  const anchor =
+    rawAnchor && allowedAnchors.has(rawAnchor)
+      ? (rawAnchor as Filters['anchor'])
+      : defaultUrlFilters.anchor;
+  const rawFrom = params.get('from') ?? '';
+  const rawTo = params.get('to') ?? '';
+  const from =
+    range === 'custom' && isValidIsoDate(rawFrom)
+      ? rawFrom
+      : defaultUrlFilters.from;
+  const to =
+    range === 'custom' && isValidIsoDate(rawTo) ? rawTo : defaultUrlFilters.to;
+  const rawContent = params.get('content');
+  const content =
+    rawContent && allowedContent.has(rawContent)
+      ? (rawContent as Filters['content'])
+      : defaultUrlFilters.content;
+  const rawMin = params.get('minimum_ms');
+  const parsedMin =
+    rawMin !== null && rawMin !== ''
+      ? Number(rawMin)
+      : defaultUrlFilters.minimum_ms;
+  const minimum_ms = allowedMinimumMs.has(parsedMin)
+    ? parsedMin
+    : defaultUrlFilters.minimum_ms;
+  return { range, anchor, from, to, content, minimum_ms };
+}
+
 export function parseLocation(search: string): Location {
   const params = new URLSearchParams(search);
   const requested = params.get('tab') || '';
@@ -385,22 +450,75 @@ export function parseLocation(search: string): Location {
       ? wanted!
       : defaultSection[tab];
   } else if (legacy[requested]) [tab, section] = legacy[requested];
+  const activitySearch =
+    tab === 'data' && section === 'activity'
+      ? (params.get('search') ?? '').trim()
+      : '';
   return {
     tab,
     section,
     rankingKind: isRankingKind(kind) ? kind : 'tracks',
     month: homeMonthParam(params.get('month')),
+    search: activitySearch,
+    filters: parseUrlFilters(params),
   };
 }
 export const readLocation = () => parseLocation(window.location.search);
 
 export function locationSearch(
-  next: Partial<Location> & { tab: Destination },
+  next: Partial<Omit<Location, 'filters'>> & {
+    tab: Destination;
+    filters?: Partial<UrlFilters>;
+  },
 ): string {
   const params = new URLSearchParams({ tab: next.tab });
   if (next.section) params.set('section', next.section);
   if (next.tab === 'favorites' && next.section === 'top' && next.rankingKind)
     params.set('kind', next.rankingKind);
   if (next.month) params.set('month', next.month);
+  if (next.tab === 'data' && next.section === 'activity') {
+    const trimmed = next.search?.trim();
+    if (trimmed) params.set('search', trimmed);
+  }
+  const filters = next.filters;
+  if (filters) {
+    const range =
+      filters.range && allowedRanges.has(filters.range)
+        ? filters.range
+        : defaultUrlFilters.range;
+    if (range !== defaultUrlFilters.range) params.set('range', range);
+    if (range === 'custom') {
+      if (
+        filters.from &&
+        filters.from !== defaultUrlFilters.from &&
+        isValidIsoDate(filters.from)
+      )
+        params.set('from', filters.from);
+      if (
+        filters.to &&
+        filters.to !== defaultUrlFilters.to &&
+        isValidIsoDate(filters.to)
+      )
+        params.set('to', filters.to);
+    }
+    if (
+      filters.anchor &&
+      allowedAnchors.has(filters.anchor) &&
+      filters.anchor !== defaultUrlFilters.anchor
+    )
+      params.set('anchor', filters.anchor);
+    if (
+      filters.content &&
+      allowedContent.has(filters.content) &&
+      filters.content !== defaultUrlFilters.content
+    )
+      params.set('content', filters.content);
+    if (
+      filters.minimum_ms !== undefined &&
+      allowedMinimumMs.has(filters.minimum_ms) &&
+      filters.minimum_ms !== defaultUrlFilters.minimum_ms
+    )
+      params.set('minimum_ms', String(filters.minimum_ms));
+  }
   return '?' + params.toString();
 }

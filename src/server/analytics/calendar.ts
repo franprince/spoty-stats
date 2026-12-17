@@ -165,4 +165,15 @@ export function monthsBefore(day: string, months: number) {
   date.setUTCDate(Math.min(originalDay, last));
   return date.toISOString().slice(0, 10);
 }
+export function formatLocalDay(
+  timezone: string,
+  timestamp = Date.now(),
+): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(timestamp);
+}
 export const sixMonthsBefore = (day: string) => monthsBefore(day, 6);

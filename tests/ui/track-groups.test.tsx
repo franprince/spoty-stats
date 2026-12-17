@@ -90,7 +90,7 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
   ).toBeDisabled();
   expect(screen.getAllByText('215 combined events')).toHaveLength(2);
   expect(
-    screen.getAllByRole('link', { name: /Open Spotify/ })[0],
+    screen.getAllByRole('link', { name: 'Open on Spotify: Fatal' })[0],
   ).toHaveAttribute('href', `https://open.spotify.com/track/${'a'.repeat(22)}`);
   await user.click(
     screen.getByRole('checkbox', { name: 'Fatal · Pearl Jam · Lost Dogs' }),
@@ -125,35 +125,72 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
 
 it('selects the visible page only and retains explicit selections across pages/search', async () => {
   const user = userEvent.setup();
-  const review: TrackGroupReview = {
-    revision: 1,
-    suggestions: Array.from({ length: 21 }, (_, i) =>
-      group(`g${i}`, `Song ${i}`),
-    ),
-    groups: [],
-  };
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json(review)),
+  const allSuggestions = Array.from({ length: 21 }, (_, i) =>
+    group(`g${i}`, `Song ${i}`),
   );
+  const fetcher = vi.fn(async (path: string) => {
+    const url = new URL(path, 'http://localhost');
+    const mode = url.searchParams.get('mode') ?? 'suggestions';
+    const page = Number(url.searchParams.get('page') ?? 0);
+    const limit = Number(url.searchParams.get('limit') ?? 20);
+    const search = (url.searchParams.get('search') ?? '')
+      .normalize('NFC')
+      .trim()
+      .toLowerCase();
+    const active = mode === 'groups' ? [] : allSuggestions;
+    const filtered = search
+      ? active.filter((item) =>
+          `${item.name} ${item.artist} ${item.album ?? ''} ${item.members.map((m) => m.uri ?? '').join(' ')}`
+            .normalize('NFC')
+            .toLowerCase()
+            .includes(search),
+        )
+      : active;
+    const pageItems = filtered.slice(page * limit, (page + 1) * limit);
+    return Response.json({
+      revision: 1,
+      suggestions: mode === 'suggestions' ? pageItems : [],
+      groups: mode === 'groups' ? pageItems : [],
+      suggestions_total: allSuggestions.length,
+      groups_total: 0,
+      filtered_total: filtered.length,
+      page,
+      limit,
+    } satisfies TrackGroupReview);
+  });
+  vi.stubGlobal('fetch', fetcher);
   await mount();
   await screen.findByRole('checkbox', {
     name: 'Song 0 · Pearl Jam · Lost Dogs',
   });
+  expect(
+    screen.getByRole('button', { name: 'Suggestions (21)' }),
+  ).toBeInTheDocument();
   expect(screen.getAllByRole('checkbox')).toHaveLength(20);
   await user.click(screen.getByRole('button', { name: 'Select this page' }));
   expect(
     screen.getByRole('button', { name: 'Join selected groups (20)' }),
   ).toBeEnabled();
   await user.click(screen.getByRole('button', { name: 'Next groups' }));
-  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(
+    await screen.findByRole('checkbox', {
+      name: 'Song 20 · Pearl Jam · Lost Dogs',
+    }),
+  ).not.toBeChecked();
   await user.click(screen.getByRole('checkbox'));
   expect(
     screen.getByRole('button', { name: 'Join selected groups (21)' }),
   ).toBeEnabled();
   await user.clear(screen.getByRole('searchbox'));
   await user.type(screen.getByRole('searchbox'), 'missing');
-  expect(screen.getByText('No groups match your search.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('No groups match your search.'),
+  ).toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.some(([path]) =>
+      String(path).includes('search=missing'),
+    ),
+  ).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Clear selection' }));
   expect(
     screen.getByRole('button', { name: 'Join selected groups (0)' }),
@@ -218,7 +255,8 @@ it('loads only the requested track context and separates an individual member of
   );
   await screen.findByText('Track removed from the group. Statistics updated.');
   expect(fetcher.mock.calls[0][0]).toBe(
-    '/api/track-groups?uri=' + encodeURIComponent(uri('b')),
+    '/api/track-groups?mode=suggestions&page=0&limit=20&uri=' +
+      encodeURIComponent(uri('b')),
   );
   const mutation = fetcher.mock.calls.find(
     (call) => call[1]?.method === 'DELETE',
@@ -258,4 +296,130 @@ it('says one event for a song recorded once', async () => {
   expect(
     screen.getByText('0 events · Unknown listening time'),
   ).toBeInTheDocument();
+});
+
+it('keeps previous page visible while loading the next page and shows server total counts', async () => {
+  const user = userEvent.setup();
+  let resolvePage1: ((res: Response) => void) | undefined;
+  const page0Items = Array.from({ length: 20 }, (_, i) =>
+    group(`p0-${i}`, `Page Zero Song ${i}`),
+  );
+  const page1Items = [group('p1-0', 'Page One Song 0')];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://localhost');
+      const page = Number(url.searchParams.get('page') ?? 0);
+      if (page === 1) {
+        return await new Promise<Response>((resolve) => {
+          resolvePage1 = resolve;
+        });
+      }
+      return Response.json({
+        revision: 1,
+        suggestions: page0Items,
+        groups: [],
+        suggestions_total: 21,
+        groups_total: 5,
+        filtered_total: 21,
+        page: 0,
+        limit: 20,
+      } satisfies TrackGroupReview);
+    }),
+  );
+  await mount();
+  expect(
+    await screen.findByRole('checkbox', {
+      name: 'Page Zero Song 0 · Pearl Jam · Lost Dogs',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Suggestions (21)' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Joined groups (5)' }),
+  ).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Next groups' }));
+  // Previous page stays visible while page 1 is still loading.
+  expect(
+    screen.getByRole('checkbox', {
+      name: 'Page Zero Song 0 · Pearl Jam · Lost Dogs',
+    }),
+  ).toBeInTheDocument();
+
+  resolvePage1!(
+    Response.json({
+      revision: 1,
+      suggestions: page1Items,
+      groups: [],
+      suggestions_total: 21,
+      groups_total: 5,
+      filtered_total: 21,
+      page: 1,
+      limit: 20,
+    } satisfies TrackGroupReview),
+  );
+  expect(
+    await screen.findByRole('checkbox', {
+      name: 'Page One Song 0 · Pearl Jam · Lost Dogs',
+    }),
+  ).toBeInTheDocument();
+});
+
+it('shows loading instead of the other list’s pager while switching modes', async () => {
+  const user = userEvent.setup();
+  let resolveGroups: ((res: Response) => void) | undefined;
+  const suggestions = Array.from({ length: 20 }, (_, i) =>
+    group(`s${i}`, `Suggested Song ${i}`),
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      const mode = new URL(path, 'http://localhost').searchParams.get('mode');
+      if (mode === 'groups')
+        return await new Promise<Response>((resolve) => {
+          resolveGroups = resolve;
+        });
+      return Response.json({
+        revision: 1,
+        suggestions,
+        groups: [],
+        suggestions_total: 50,
+        groups_total: 1,
+        filtered_total: 50,
+        page: 0,
+        limit: 20,
+      } satisfies TrackGroupReview);
+    }),
+  );
+  await mount();
+  expect(await screen.findByText('Page 1 of 3')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Joined groups (1)' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading track groups…');
+  expect(screen.queryByText(/^Page \d+ of \d+$/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Next groups' }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  expect(screen.queryByText('No joined groups yet.')).not.toBeInTheDocument();
+
+  resolveGroups!(
+    Response.json({
+      revision: 1,
+      suggestions: [],
+      groups: [group('joined', 'Joined Song')],
+      suggestions_total: 50,
+      groups_total: 1,
+      filtered_total: 1,
+      page: 0,
+      limit: 20,
+    } satisfies TrackGroupReview),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Undo this group' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('Loading track groups…')).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Page \d+ of \d+$/)).not.toBeInTheDocument();
 });

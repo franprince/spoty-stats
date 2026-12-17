@@ -356,6 +356,28 @@ export function createStoryArtwork(
       }
     }
   }
+  function collectMedia(
+    orderedKeys: Iterable<string>,
+    includePlaceholders: boolean,
+  ): Record<string, StoryMedia> {
+    const result: Record<string, StoryMedia> = {};
+    for (const key of orderedKeys) {
+      const item = media.get(key);
+      if (item) result[key] = item;
+      else if (includePlaceholders)
+        result[key] = {
+          kind: key.startsWith('artist:')
+            ? 'artist'
+            : key.startsWith('album:')
+              ? 'album'
+              : 'track',
+          name: key.slice(key.indexOf(':') + 1),
+          image: null,
+          artwork_kind: null,
+        };
+    }
+    return result;
+  }
   function resolveKeys(
     keys: Iterable<string>,
     labels: {
@@ -365,8 +387,11 @@ export function createStoryArtwork(
       lastTracks?: Map<string, { title: string; artist: string }>;
       albums?: Map<string, { name: string; artist: string }>;
     },
-  ) {
-    for (const k of keys) {
+    includePlaceholders = false,
+  ): Record<string, StoryMedia> {
+    const orderedKeys =
+      Array.isArray(keys) || keys instanceof Set ? keys : [...keys];
+    for (const k of orderedKeys) {
       if (k.startsWith('artist:')) {
         const artistKey = k.slice(7);
         const name = labels.artists?.get(artistKey);
@@ -405,6 +430,7 @@ export function createStoryArtwork(
         }
       }
     }
+    return collectMedia(orderedKeys, includePlaceholders);
   }
   function resolveBatch({
     keys,
@@ -508,23 +534,7 @@ export function createStoryArtwork(
           break;
       }
     }
-    const result: Record<string, StoryMedia> = {};
-    for (const key of orderedKeys) {
-      const item = media.get(key);
-      if (item) result[key] = item;
-      else if (includePlaceholders)
-        result[key] = {
-          kind: key.startsWith('artist:')
-            ? 'artist'
-            : key.startsWith('album:')
-              ? 'album'
-              : 'track',
-          name: key.slice(key.indexOf(':') + 1),
-          image: null,
-          artwork_kind: null,
-        };
-    }
-    return result;
+    return collectMedia(orderedKeys, includePlaceholders);
   }
   function hydrateAlbums(albums: readonly StoryAlbum[]): StoryAlbum[] {
     return albums.map((item) => ({

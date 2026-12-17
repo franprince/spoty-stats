@@ -1,4 +1,10 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { dialogOpen, insideDialog } from './dialog-layer';
 
 /**
@@ -52,4 +58,25 @@ export function usePopoverDismiss(
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open]);
+}
+
+/**
+ * Manages a boolean open state that works either uncontrolled (defaulting to
+ * `false`) or controlled via `controlledOpen`, invoking `onOpenChange` in both
+ * modes.
+ */
+export function useControllableOpen(
+  controlledOpen?: boolean,
+  onOpenChange?: (open: boolean) => void,
+): [boolean, (next: boolean) => void] {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
+  return [open, setOpen];
 }

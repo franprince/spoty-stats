@@ -15,7 +15,7 @@ import {
   dateList,
   flapWords,
   weekFact,
-  artistRuns,
+  runBands,
   artistTallies,
   topSong,
 } from './weekly-board';
@@ -82,7 +82,7 @@ function WeeksAtNumberOne({
       WEEK_MS,
   );
   const oldest = [...weeks].reverse();
-  const runs = artistRuns(oldest);
+  const bands = runBands(oldest);
   const tallies = artistTallies(weeks);
   const song = topSong(weeks);
   const pick = (next: number) => {
@@ -183,54 +183,81 @@ function WeeksAtNumberOne({
       <div className="weeks-run">
         <h3 id={`${id}-run`}>The run</h3>
         <div
-          className="weeks-run-grid"
+          className="weeks-run-bands"
           role="group"
           aria-labelledby={`${id}-run`}
-          data-runs={runs.length ? 'yes' : undefined}
         >
-          {runs.map((run) => (
-            <div
-              key={run.from}
-              className="weeks-bracket"
-              style={
-                {
-                  '--c': identityColor(run.key),
-                  '--span': `${run.from + 1} / ${run.to + 2}`,
-                } as CSSProperties
-              }
-            >
-              {/* Clipped to its weeks' columns, so the full text is a tooltip. */}
-              <span title={run.text}>{run.text}</span>
+          {bands.map((band) => (
+            <div key={band.offset} className="weeks-run-band">
+              <div
+                className="weeks-run-grid"
+                data-runs={band.brackets.length ? 'yes' : undefined}
+              >
+                {band.brackets.map((bracket) => {
+                  const continues =
+                    bracket.continuesFromPrevious && bracket.continuesToNext
+                      ? 'both'
+                      : bracket.continuesFromPrevious
+                        ? 'start'
+                        : bracket.continuesToNext
+                          ? 'end'
+                          : undefined;
+                  return (
+                    <div
+                      key={`${band.offset}-${bracket.from}`}
+                      className="weeks-bracket"
+                      aria-hidden={bracket.primary ? undefined : true}
+                      data-continues={continues}
+                      style={
+                        {
+                          '--c': identityColor(bracket.key),
+                          '--span': `${bracket.from + 1} / ${bracket.to + 2}`,
+                        } as CSSProperties
+                      }
+                    >
+                      {/* Clipped to its weeks' columns, so the full text is a tooltip. */}
+                      {bracket.primary && (
+                        <span title={bracket.text}>{bracket.text}</span>
+                      )}
+                    </div>
+                  );
+                })}
+                {band.weeks.map((tile, col) => {
+                  const position = band.offset + col;
+                  const at = total - 1 - position;
+                  return (
+                    <button
+                      key={tile.week}
+                      type="button"
+                      className="weeks-tile"
+                      aria-pressed={at === index}
+                      style={
+                        {
+                          '--c': identityColor(tile.artist_key),
+                          '--col': col + 1,
+                        } as CSSProperties
+                      }
+                      onClick={() => pick(at)}
+                    >
+                      <span className="weeks-tile-date">
+                        {weekDate(tile.week)}
+                      </span>{' '}
+                      <span className="weeks-tile-title">{tile.title}</span>{' '}
+                      <span className="weeks-tile-artist">
+                        {artistName(tile)}
+                      </span>
+                      {at === 0 && (
+                        <>
+                          {' '}
+                          <span className="weeks-tile-now">Latest</span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ))}
-          {oldest.map((tile, position) => {
-            const at = total - 1 - position;
-            return (
-              <button
-                key={tile.week}
-                type="button"
-                className="weeks-tile"
-                aria-pressed={at === index}
-                style={
-                  {
-                    '--c': identityColor(tile.artist_key),
-                    '--col': position + 1,
-                  } as CSSProperties
-                }
-                onClick={() => pick(at)}
-              >
-                <span className="weeks-tile-date">{weekDate(tile.week)}</span>{' '}
-                <span className="weeks-tile-title">{tile.title}</span>{' '}
-                <span className="weeks-tile-artist">{artistName(tile)}</span>
-                {at === 0 && (
-                  <>
-                    {' '}
-                    <span className="weeks-tile-now">Latest</span>
-                  </>
-                )}
-              </button>
-            );
-          })}
         </div>
       </div>
       <div className="weeks-tallies">

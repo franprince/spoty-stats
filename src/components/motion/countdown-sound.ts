@@ -13,14 +13,13 @@ let sound: Sound | null = null;
 
 function audio(): Sound | null {
   if (!sound) {
-    const Context =
-      typeof window === 'undefined'
-        ? undefined
-        : (window.AudioContext ??
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext);
-    if (!Context) return null;
-    const context = new Context();
+    if (
+      typeof window === 'undefined' ||
+      typeof window.AudioContext !== 'function'
+    ) {
+      return null;
+    }
+    const context = new window.AudioContext();
     const length = context.sampleRate * 2;
     const noise = context.createBuffer(1, length, context.sampleRate);
     const data = noise.getChannelData(0);

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { Filters, Observation } from '../shared/types';
-import type { StoryAlbum, StoryMedia } from '../shared/listening-stories';
+import type { StoryAlbum } from '../shared/listening-stories';
 import type {
   HomeMonth,
   HomeSummary,
@@ -8,6 +8,7 @@ import type {
   HomeTimeline,
 } from '../shared/home-timeline';
 import type { Analytics } from './explore/shared';
+import { formatLocalDay } from './analytics/calendar';
 import { createCatalog } from './catalog';
 import { artistProfileMap } from './artists';
 import { readState } from './database';
@@ -58,12 +59,7 @@ export function createHomeTimeline(
     const key = JSON.stringify([
       revision,
       filters,
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: filters.timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(Date.now()),
+      formatLocalDay(filters.timezone),
     ]);
     if (cached && cacheKey === key) return cached;
     const data = analytics.exploreData(filters),
@@ -261,7 +257,7 @@ export function createHomeTimeline(
       months: buckets.size + preWindowMonths.size,
       ...shown(rows.length ? whole : undefined),
     };
-    art.resolveKeys(mediaKeys, {
+    const media = art.resolveKeys(mediaKeys, {
       artists: musicArtists,
       tracks: trackLabels,
       lastTracks: lastTrackRows,
@@ -269,11 +265,6 @@ export function createHomeTimeline(
     });
     for (const month of months) month.albums = art.hydrateAlbums(month.albums);
     summary.albums = art.hydrateAlbums(summary.albums);
-    const media: Record<string, StoryMedia> = {};
-    for (const k of mediaKeys) {
-      const item = art.media.get(k);
-      if (item) media[k] = item;
-    }
     const result: HomeTimeline = {
       revision,
       period: { from: data.from, to: data.to },

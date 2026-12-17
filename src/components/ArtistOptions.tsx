@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
+import type { CatalogItem } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
 import { InlineConfirm } from './ui';
@@ -93,7 +94,10 @@ export function ArtistOptions({
                 <Artwork item={candidate} name={candidate.name} artist />
                 <div>
                   <strong>{candidate.name}</strong>
-                  <SpotifyLink item={candidate} />
+                  <SpotifyLink
+                    item={candidate}
+                    name={candidateLinkName(config.candidates, candidate)}
+                  />
                 </div>
                 <button
                   disabled={busy || config.profile?.artist_id === candidate.id}
@@ -286,4 +290,14 @@ export function ArtistOptions({
       {message && <p role="status">{message}</p>}
     </section>
   );
+}
+
+/** Same-named candidates get their place among them, so each link's name is unique. */
+function candidateLinkName(
+  candidates: readonly CatalogItem[],
+  candidate: CatalogItem,
+) {
+  const namesakes = candidates.filter((item) => item.name === candidate.name);
+  if (namesakes.length < 2) return candidate.name;
+  return `${candidate.name} (profile ${namesakes.indexOf(candidate) + 1} of ${namesakes.length})`;
 }

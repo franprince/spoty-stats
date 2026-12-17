@@ -352,6 +352,7 @@ function EntityRankings({
                         <SpotifyLink
                           item={item.catalog}
                           uri={kind === 'tracks' ? item.uri : null}
+                          name={item.name}
                         />
                       </div>
                     </div>

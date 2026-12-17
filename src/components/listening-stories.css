@@ -252,11 +252,6 @@
     font-weight: var(--weight-strong);
     color: var(--text);
   }
-  .story-combobox-hint {
-    font-weight: var(--weight-regular);
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
   .story-combobox-input {
     width: 100%;
     min-width: 0;

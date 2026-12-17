@@ -1,10 +1,8 @@
+import { isLeapYear } from '../../shared/calendar';
 import type { OnThisDay, OnThisDayYear } from '../../shared/on-this-day';
 
 /** One tape in the tower: a year's date, and its records, or none. */
 export type Tape = { year: number; day: string; record: OnThisDayYear | null };
-
-const leap = (year: number) =>
-  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 
 /**
  * Every year the date can be looked back on, newest first: from the first
@@ -29,7 +27,7 @@ export function tapeYears(data: OnThisDay, wholeHistory: boolean): Tape[] {
     : Math.max(...recorded);
   const tapes: Tape[] = [];
   for (let year = last; year >= first; year--) {
-    if (monthDay === '02-29' && !leap(year)) continue;
+    if (monthDay === '02-29' && !isLeapYear(year)) continue;
     const record = records.get(year) ?? null;
     tapes.push({ year, day: record?.day ?? `${year}-${monthDay}`, record });
   }

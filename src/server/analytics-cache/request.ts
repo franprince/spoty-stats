@@ -58,6 +58,59 @@ export function sameStamp(a: Stamp, b: Stamp, catalog: boolean) {
         a.catalog_lineage === b.catalog_lineage))
   );
 }
+export const DEFAULT_TRACK_GROUPS_LIMIT = 20;
+export const MAX_TRACK_GROUPS_LIMIT = 100;
+
+export type TrackGroupsMode = 'suggestions' | 'groups';
+
+export interface ParsedTrackGroupsRequest {
+  uri?: string;
+  paginated: boolean;
+  mode: TrackGroupsMode;
+  search: string;
+  page: number;
+  limit: number;
+}
+
+export function parseTrackGroupsRequest(
+  params: URLSearchParams,
+): ParsedTrackGroupsRequest {
+  const uri = params.get('uri') || undefined;
+  const paginated =
+    params.has('mode') ||
+    params.has('search') ||
+    params.has('page') ||
+    params.has('limit');
+  const rawMode = params.get('mode');
+  let mode: TrackGroupsMode = 'suggestions';
+  if (rawMode !== null && rawMode !== '') {
+    if (rawMode !== 'suggestions' && rawMode !== 'groups')
+      throw new Error('Invalid track groups mode.');
+    mode = rawMode;
+  }
+  const search = (params.get('search') ?? '')
+    .normalize('NFC')
+    .trim()
+    .toLowerCase();
+  const rawPage = params.get('page');
+  let page = 0;
+  if (rawPage !== null && rawPage.trim() !== '') {
+    const parsedPage = Number(rawPage);
+    if (!Number.isSafeInteger(parsedPage) || parsedPage < 0)
+      throw new Error('Invalid pagination.');
+    page = parsedPage;
+  }
+  const rawLimit = params.get('limit');
+  let limit = DEFAULT_TRACK_GROUPS_LIMIT;
+  if (rawLimit !== null && rawLimit.trim() !== '') {
+    const parsedLimit = Number(rawLimit);
+    if (!Number.isFinite(parsedLimit) || !Number.isInteger(parsedLimit))
+      throw new Error('Invalid pagination.');
+    limit = Math.min(MAX_TRACK_GROUPS_LIMIT, Math.max(1, parsedLimit));
+  }
+  return { uri, paginated, mode, search, page, limit };
+}
+
 /** Validate before storage lookup; canonicalize only where response semantics agree. */
 export function calculationFor(url: URL): Calculation | null {
   if (!analyticalPaths.includes(url.pathname as CalculationKind)) return null;
@@ -82,9 +135,16 @@ export function calculationFor(url: URL): Calculation | null {
     };
   }
   if (kind === '/api/track-groups') {
+    const parsed = parseTrackGroupsRequest(url.searchParams);
     const params = new URLSearchParams();
-    const uri = url.searchParams.get('uri');
-    if (uri) params.set('uri', uri);
+    if (parsed.uri) params.set('uri', parsed.uri);
+    if (parsed.paginated) {
+      params.set('mode', parsed.mode);
+      params.set('page', String(parsed.page));
+      params.set('limit', String(parsed.limit));
+      if (parsed.search) params.set('search', parsed.search);
+    }
+    params.sort();
     const policy = pathPolicy(kind);
     return {
       kind,

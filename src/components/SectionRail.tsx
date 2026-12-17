@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import type { navigation } from '../navigation';
-import { dialogOpen, insideDialog } from './ui';
+import { useControllableOpen, usePopoverDismiss } from './ui';
 
 /** Section links stay available through loading, empty and failed queries. */
 export function SectionRail({
@@ -17,15 +17,7 @@ export function SectionRail({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const open = controlledOpen ?? uncontrolledOpen;
-  const setOpen = useCallback(
-    (next: boolean) => {
-      if (controlledOpen === undefined) setUncontrolledOpen(next);
-      onOpenChange?.(next);
-    },
-    [controlledOpen, onOpenChange],
-  );
+  const [open, setOpen] = useControllableOpen(controlledOpen, onOpenChange);
   const id = useId();
   const railRef = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -34,30 +26,8 @@ export function SectionRail({
     destination.sections[0];
   const ActiveIcon = active?.icon ?? LayoutGrid;
 
-  useEffect(() => {
-    if (!open) return;
-    // A modal dialog (artist details opened from the page) sits above the
-    // menu: its Escape and taps belong to it, so the menu stays as it was.
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (dialogOpen()) return;
-      event.preventDefault();
-      setOpen(false);
-      toggle.current?.focus();
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (railRef.current?.contains(target) || insideDialog(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [open, setOpen]);
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  usePopoverDismiss(open, railRef, toggle, close);
 
   function collapse() {
     if (!open) return;

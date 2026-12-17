@@ -1,12 +1,19 @@
 import { useId, useState } from 'react';
-import { Download, LoaderCircle } from 'lucide-react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
-import { number } from '../../api';
+import { listens, number } from '../../api';
 import { CARD_PALETTES, type CardPalette } from '../card-export';
+import {
+  PosterChromeDefs,
+  PosterFooterBackdrop,
+  PosterFooterBar,
+  PosterRecordSleeve,
+  SaveSpinner,
+  fitPosterLines,
+} from '../share-poster-chrome';
 import { useCardDownload } from '../useCardDownload';
 import { posterLines } from '../weekly-favorites';
-import { monthName } from './format';
+import { monthName, shareText } from './format';
 import { cardEvidence, cardMeasured } from './month-card';
 import '../on-repeat.css';
 import '../weekly-favorites.css';
@@ -18,8 +25,6 @@ const soft = '#393242';
 const pale = '#f7f4fc';
 const quiet = '#c2becb';
 
-const share = (value: number) => (value * 100).toFixed(1) + '%';
-const listens = (n: number) => `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 const rank = (rows: { events: number }[], events: number) =>
   1 + rows.filter((row) => row.events > events).length;
 const one = (text: string, units: number) => posterLines(text, units, 1)[0];
@@ -42,7 +47,6 @@ export function MonthCard({
   const [color, setColor] = useState<CardPalette>(
     names[(Number(month.month.slice(5)) - 1) % names.length],
   );
-  const [failedImage, setFailedImage] = useState<string | null>(null);
   const { svg, saving, message, error, save } = useCardDownload(
     `music-stats-month-${month.month}.png`,
     'Card saved. Ready to share.',
@@ -59,29 +63,25 @@ export function MonthCard({
   const lead = month.leaders[0];
   const tied = !!lead && month.leaders[1]?.events === lead.events;
   const source = lead ? media['artist:' + lead.key]?.image : null;
-  const image = source && source !== failedImage ? source : null;
   const next = month.leaders.slice(1, 5);
   const songs = month.songs.slice(0, 4);
   const evidence = cardEvidence(month);
   const measured = cardMeasured(month);
   const leadName = lead?.name || 'Unknown artist';
-  const nameSize =
-    [40, 34, 28].find(
-      (size) =>
-        !posterLines(leadName, 300 / size)
-          .at(-1)
-          ?.endsWith('…'),
-    ) ?? 28;
-  const leadLines = posterLines(leadName, 300 / nameSize);
+  const { size: nameSize, lines: leadLines } = fitPosterLines(
+    leadName,
+    300,
+    [40, 34, 28],
+  );
   const total = number(month.events);
   const totalSize = Math.min(60, 190 / (total.length * 0.6));
   const measuredSize = Math.min(44, 215 / (measured.value.length * 0.6));
   const description = [
     lead
-      ? `${tied ? 'Joint leading artist' : 'Leading artist'}: ${lead.name}, ${share(lead.share)} — ${number(lead.events)} of ${total} counted listens.`
+      ? `${tied ? 'Joint leading artist' : 'Leading artist'}: ${lead.name}, ${shareText(lead.share)} — ${number(lead.events)} of ${total} counted listens.`
       : 'No artist names recorded in this month.',
     next.length
-      ? `Next: ${next.map((item) => `${item.name} ${share(item.share)}`).join(', ')}.`
+      ? `Next: ${next.map((item) => `${item.name} ${shareText(item.share)}`).join(', ')}.`
       : '',
     songs.length
       ? `Top songs: ${songs.map((item) => `${item.name} by ${item.artist || 'Unknown artist'}, ${listens(item.events)}`).join('; ')}.`
@@ -108,17 +108,7 @@ export function MonthCard({
       >
         <title id={`${id}-title`}>{name} — my month in music</title>
         <desc id={`${id}-description`}>{description}</desc>
-        <defs>
-          <linearGradient id={`${id}-background`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#292635" />
-            <stop offset="1" stopColor="#13151c" />
-          </linearGradient>
-          <linearGradient id={`${id}-sleeve`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor={accent} />
-            <stop offset="1" stopColor="#696080" />
-          </linearGradient>
-        </defs>
-        <rect width="720" height="900" fill={`url(#${id}-background)`} />
+        <PosterChromeDefs id={id} accent={accent} />
         <path d="M0 122H720" stroke="#ffffff" strokeOpacity=".1" />
         <text
           x="44"
@@ -171,39 +161,7 @@ export function MonthCard({
             <circle key={r} cx="344" cy="294" r={r} />
           ))}
         </g>
-        <rect
-          x="54"
-          y="154"
-          width="300"
-          height="300"
-          fill="#000"
-          opacity=".24"
-        />
-        <rect
-          x="44"
-          y="144"
-          width="300"
-          height="300"
-          fill={`url(#${id}-sleeve)`}
-        />
-        <g fill="none" stroke="#24212f">
-          <circle cx="194" cy="294" r="110" strokeWidth="2" />
-          <circle cx="194" cy="294" r="99" strokeWidth="1" />
-          <circle cx="194" cy="294" r="84" strokeWidth="1" />
-          <circle cx="194" cy="294" r="38" strokeWidth="23" />
-          <circle cx="194" cy="294" r="4" fill="#24212f" />
-        </g>
-        {image && (
-          <image
-            href={image}
-            x="44"
-            y="144"
-            width="300"
-            height="300"
-            preserveAspectRatio="xMidYMid meet"
-            onError={() => setFailedImage(image)}
-          />
-        )}
+        <PosterRecordSleeve id={id} x={44} y={144} size={300} src={source} />
         <text x="376" y="176" fill={accent} fontSize="15" letterSpacing="2">
           {tied ? 'JOINT LEADING ARTIST' : 'LEADING ARTIST'}
         </text>
@@ -231,7 +189,7 @@ export function MonthCard({
               fontWeight="900"
               letterSpacing="-4"
             >
-              {share(lead.share)}
+              {shareText(lead.share)}
             </text>
             <text x="376" y="414" fill={quiet} fontSize="17">
               {number(lead.events)} of {total} counted listens
@@ -282,7 +240,7 @@ export function MonthCard({
                 fontSize="15"
                 textAnchor="end"
               >
-                {share(item.share)}
+                {shareText(item.share)}
               </text>
             </g>
           ))
@@ -329,7 +287,7 @@ export function MonthCard({
             No song names recorded
           </text>
         )}
-        <rect x="0" y="724" width="720" height="176" fill={accent} />
+        <PosterFooterBackdrop accent={accent} />
         <text
           x="42"
           y="802"
@@ -387,20 +345,9 @@ export function MonthCard({
         >
           {number(month.active_days)}
         </text>
-        <path d="M44 856H676" stroke={ink} strokeOpacity=".18" />
-        <text
-          x="44"
-          y="880"
-          fill={soft}
-          fontSize="13"
-          fontWeight="700"
-          letterSpacing="1"
-        >
-          MUSIC STATS
-        </text>
-        <text x="676" y="880" fill={soft} fontSize="12" textAnchor="end">
-          FROM MY LISTENING ARCHIVE · {one(timezone, 22)}
-        </text>
+        <PosterFooterBar
+          attribution={`FROM MY LISTENING ARCHIVE · ${one(timezone, 22)}`}
+        />
       </svg>
       <div className="repeat-actions month-card-actions">
         <label>
@@ -422,12 +369,7 @@ export function MonthCard({
           disabled={saving}
           aria-label={`Download the ${name} card as a PNG`}
         >
-          {saving ? (
-            <LoaderCircle size={15} className="weekly-saving" />
-          ) : (
-            <Download size={15} />
-          )}
-          {saving ? 'Saving…' : 'Download PNG'}
+          <SaveSpinner saving={saving} label="Download PNG" />
         </button>
       </div>
       <p className="weekly-export-status" role="status">

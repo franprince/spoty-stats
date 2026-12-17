@@ -68,7 +68,23 @@ it('shows ambiguous candidates without selecting or fetching, and saves the chos
     screen.getAllByRole('button', { name: 'Use this profile' }),
   ).toHaveLength(2);
   expect(screen.queryByText('a'.repeat(22))).not.toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: 'Open Spotify' })).toHaveLength(2);
+  // Namesake candidates still get distinct link names.
+  expect(
+    screen.getByRole('link', {
+      name: 'Open on Spotify: Alpha (profile 1 of 2)',
+    }),
+  ).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/artist/' + 'a'.repeat(22),
+  );
+  expect(
+    screen.getByRole('link', {
+      name: 'Open on Spotify: Alpha (profile 2 of 2)',
+    }),
+  ).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/artist/' + 'b'.repeat(22),
+  );
   await user.click(
     screen.getAllByRole('button', { name: 'Use this profile' })[1],
   );

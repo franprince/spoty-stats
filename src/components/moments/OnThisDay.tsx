@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
@@ -153,7 +153,7 @@ export function OnThisDay({
   usePopoverDismiss(pickerOpen, popoverRef, triggerRef, () =>
     setPickerOpen(false),
   );
-  const jumpToDate = (event: FormEvent<HTMLFormElement>) => {
+  const jumpToDate = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = formatMonthDay(draftMonth, draftDay);
     setPicked(todayDay && next === todayDay.slice(5) ? null : next);

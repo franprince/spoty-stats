@@ -636,6 +636,7 @@ it('shows per-field inline validation errors, clears date errors on Full history
   await user.click(fullHistory);
   await user.clear(start);
   await user.type(start, '2010-01-01');
+  await user.tab();
   expect(start).toHaveAttribute('aria-invalid', 'true');
   expect(start).toHaveAccessibleDescription(
     `Choose a start date between ${bounds.from} and ${bounds.to}.`,
@@ -650,6 +651,7 @@ it('shows per-field inline validation errors, clears date errors on Full history
   await user.type(start, '2024-01-01');
   await user.clear(end);
   await user.type(end, '2022-01-01');
+  await user.tab();
   expect(start).not.toHaveAttribute('aria-invalid');
   expect(end).toHaveAttribute('aria-invalid', 'true');
   expect(end).toHaveAccessibleDescription(
@@ -676,6 +678,7 @@ it('shows per-field inline validation errors, clears date errors on Full history
   const lengthInput = screen.getByLabelText('Video length (seconds)');
   await user.clear(lengthInput);
   await user.type(lengthInput, '10');
+  await user.tab();
   expect(lengthInput).toHaveAttribute('aria-invalid', 'true');
   expect(lengthInput).toHaveAccessibleDescription(
     'Choose a duration between 15 and 90 seconds.',
@@ -692,6 +695,7 @@ it('shows per-field inline validation errors, clears date errors on Full history
 
   const titleInput = screen.getByLabelText('Video title');
   await user.clear(titleInput);
+  await user.tab();
   expect(titleInput).toHaveAttribute('aria-invalid', 'true');
   expect(titleInput).toHaveAccessibleDescription('Enter a video title.');
   expect(updateButton).toBeDisabled();
@@ -777,4 +781,107 @@ it('supports arrow, Home, End, Enter, Escape, blur, and outside-click dismissal 
   expect(
     screen.getByText('No matching genre in your archive.'),
   ).toBeInTheDocument();
+});
+
+it('keeps field errors quiet while typing and shows them politely once the field is left', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  const { container } = await mount();
+  const updateButton = await screen.findByRole('button', {
+    name: 'Update video preview',
+  });
+  const createButton = screen.getByRole('button', { name: 'Create preview' });
+  await user.click(screen.getByText('More video options'));
+  const lengthInput = screen.getByLabelText('Video length (seconds)');
+
+  // Clearing the length to retype it neither shows nor announces an error.
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '3');
+  expect(
+    screen.queryByText('Choose a duration between 15 and 90 seconds.'),
+  ).not.toBeInTheDocument();
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  // The preview stays unavailable while the value is invalid.
+  expect(updateButton).toBeDisabled();
+  expect(createButton).toBeDisabled();
+
+  // Leaving the field reveals the error through a polite live region.
+  await user.tab();
+  const message = screen.getByText(
+    'Choose a duration between 15 and 90 seconds.',
+  );
+  expect(message).toHaveAttribute('aria-live', 'polite');
+  expect(lengthInput).toHaveAttribute('aria-invalid', 'true');
+  expect(lengthInput).toHaveAccessibleDescription(message.textContent!);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  const details = container.querySelector(
+    'details.soundtrack-more',
+  ) as HTMLDetailsElement;
+  await user.click(screen.getByText('More video options'));
+  expect(details.open).toBe(true);
+
+  await user.type(lengthInput, '0');
+  expect(message).not.toBeInTheDocument();
+  expect(updateButton).toBeEnabled();
+
+  // The same holds for the custom dates.
+  await user.click(screen.getByLabelText(/Full history/));
+  const start = screen.getByLabelText('Video starts');
+  await user.clear(start);
+  expect(screen.queryByText('Choose a start date.')).not.toBeInTheDocument();
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(updateButton).toBeDisabled();
+  await user.tab();
+  expect(screen.getByText('Choose a start date.')).toHaveAttribute(
+    'aria-live',
+    'polite',
+  );
+  expect(start).toHaveAttribute('aria-invalid', 'true');
+});
+
+it('keeps exclusion options out of the tab order so Tab leaves the combobox and closes its list', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+  await user.click(await screen.findByText('More video options'));
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
+
+  await user.type(genres, 'ro');
+  await user.keyboard('{ArrowDown}');
+  const listbox = screen.getByRole('listbox', { name: 'Matching genres' });
+  expect(genres).toHaveAttribute('aria-expanded', 'true');
+
+  await user.tab();
+  expect(listbox).not.toContainElement(document.activeElement as HTMLElement);
+  expect(artists).toHaveFocus();
+  expect(genres).toHaveAttribute('aria-expanded', 'false');
+  expect(genres).not.toHaveAttribute('aria-activedescendant');
+
+  // Shift+Tab back, reopen, and Escape closes the list from the input.
+  await user.tab({ shift: true });
+  expect(genres).toHaveFocus();
+  await user.keyboard('{ArrowDown}');
+  expect(genres).toHaveAttribute('aria-expanded', 'true');
+  await user.keyboard('{Escape}');
+  expect(genres).toHaveAttribute('aria-expanded', 'false');
+  expect(genres).toHaveFocus();
+  // Options are reachable only from the input's arrow keys.
+  await user.keyboard('{ArrowDown}');
+  for (const option of within(listbox).getAllByRole('button')) {
+    expect(option).toHaveAttribute('tabindex', '-1');
+  }
 });

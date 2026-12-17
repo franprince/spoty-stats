@@ -49,6 +49,12 @@ export function SoundtrackStudio({
     },
   );
   const [moreOpen, setMoreOpen] = useState(false);
+  // Field errors stay quiet while typing: a field shows its error once it has
+  // been left, or once a preview was asked for with invalid settings.
+  const [touched, setTouched] = useState<
+    Partial<Record<'from' | 'to' | 'seconds' | 'title', true>>
+  >({});
+  const [attempted, setAttempted] = useState(false);
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
   const [job, setJob] = useState<SoundtrackJob | null>(null);
@@ -127,7 +133,13 @@ export function SoundtrackStudio({
       ? 'Choose a duration between 15 and 90 seconds.'
       : '';
   const titleError = !options.title ? 'Enter a video title.' : '';
-  const hasCollapsedError = Boolean(secondsError || titleError);
+  const shown = (field: keyof typeof touched, message: string) =>
+    touched[field] || attempted ? message : '';
+  const fromShown = shown('from', fromError);
+  const toShown = shown('to', toError);
+  const secondsShown = shown('seconds', secondsError);
+  const titleShown = shown('title', titleError);
+  const hasCollapsedError = Boolean(secondsShown || titleShown);
   const valid = Boolean(
     boundsFrom && !fromError && !toError && !secondsError && !titleError,
   );
@@ -163,7 +175,11 @@ export function SoundtrackStudio({
       setPending(false);
     }
   }
+  function touch(field: keyof typeof touched) {
+    setTouched((old) => (old[field] ? old : { ...old, [field]: true }));
+  }
   function requestPreview() {
+    if (!valid) setAttempted(true);
     if (pending || !valid) return;
     void action(async () => {
       const built = await api<SoundtrackPreview>('/api/soundtrack/previews', {
@@ -240,22 +256,23 @@ export function SoundtrackStudio({
                   id={fromInputId}
                   type="date"
                   aria-label="Video starts"
-                  aria-invalid={fromError ? true : undefined}
-                  aria-describedby={fromError ? fromErrorId : undefined}
+                  aria-invalid={fromShown ? true : undefined}
+                  aria-describedby={fromShown ? fromErrorId : undefined}
                   min={bounds.data.from}
                   max={bounds.data.to!}
                   value={options.from}
                   disabled={settings.period === 'full'}
                   required
                   onChange={(event) => update('from', event.target.value)}
+                  onBlur={() => touch('from')}
                 />
-                {fromError && (
+                {fromShown && (
                   <span
                     id={fromErrorId}
                     className="ui-field-error"
-                    role="alert"
+                    aria-live="polite"
                   >
-                    {fromError}
+                    {fromShown}
                   </span>
                 )}
               </div>
@@ -265,18 +282,23 @@ export function SoundtrackStudio({
                   id={toInputId}
                   type="date"
                   aria-label="Video ends"
-                  aria-invalid={toError ? true : undefined}
-                  aria-describedby={toError ? toErrorId : undefined}
+                  aria-invalid={toShown ? true : undefined}
+                  aria-describedby={toShown ? toErrorId : undefined}
                   min={options.from || bounds.data.from}
                   max={bounds.data.to!}
                   value={options.to}
                   disabled={settings.period === 'full'}
                   required
                   onChange={(event) => update('to', event.target.value)}
+                  onBlur={() => touch('to')}
                 />
-                {toError && (
-                  <span id={toErrorId} className="ui-field-error" role="alert">
-                    {toError}
+                {toShown && (
+                  <span
+                    id={toErrorId}
+                    className="ui-field-error"
+                    aria-live="polite"
+                  >
+                    {toShown}
                   </span>
                 )}
               </div>
@@ -384,9 +406,9 @@ export function SoundtrackStudio({
                     <input
                       id={secondsInputId}
                       type="number"
-                      aria-invalid={secondsError ? true : undefined}
+                      aria-invalid={secondsShown ? true : undefined}
                       aria-describedby={
-                        secondsError ? secondsErrorId : undefined
+                        secondsShown ? secondsErrorId : undefined
                       }
                       min="15"
                       max="90"
@@ -395,15 +417,16 @@ export function SoundtrackStudio({
                       onChange={(event) =>
                         update('seconds', Number(event.target.value))
                       }
+                      onBlur={() => touch('seconds')}
                       required
                     />
-                    {secondsError && (
+                    {secondsShown && (
                       <span
                         id={secondsErrorId}
                         className="ui-field-error"
-                        role="alert"
+                        aria-live="polite"
                       >
-                        {secondsError}
+                        {secondsShown}
                       </span>
                     )}
                   </div>
@@ -457,20 +480,21 @@ export function SoundtrackStudio({
                     <label htmlFor={titleInputId}>Video title</label>
                     <input
                       id={titleInputId}
-                      aria-invalid={titleError ? true : undefined}
-                      aria-describedby={titleError ? titleErrorId : undefined}
+                      aria-invalid={titleShown ? true : undefined}
+                      aria-describedby={titleShown ? titleErrorId : undefined}
                       maxLength={70}
                       value={settings.title}
                       onChange={(event) => update('title', event.target.value)}
+                      onBlur={() => touch('title')}
                       required
                     />
-                    {titleError && (
+                    {titleShown && (
                       <span
                         id={titleErrorId}
                         className="ui-field-error"
-                        role="alert"
+                        aria-live="polite"
                       >
-                        {titleError}
+                        {titleShown}
                       </span>
                     )}
                   </div>

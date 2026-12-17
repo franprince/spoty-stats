@@ -151,6 +151,12 @@ export function SoundtrackExclusions({
               setActiveIndex(matches.length - 1);
               return;
             }
+            if (event.key === 'Tab') {
+              // Let focus move on; the list closes behind it.
+              setOpen(false);
+              setActiveIndex(-1);
+              return;
+            }
             if (event.key === 'Escape') {
               if (!isOpen) return;
               event.preventDefault();
@@ -181,8 +187,11 @@ export function SoundtrackExclusions({
             role="option"
             aria-selected={index === safeActiveIndex}
           >
+            {/* Options are picked with the arrow keys from the input, so they
+                are not tab stops (WAI-ARIA combobox pattern). */}
             <button
               type="button"
+              tabIndex={-1}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => add(choice.key)}
             >

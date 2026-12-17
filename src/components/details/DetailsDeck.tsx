@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from 'react';
+import { Suspense, useId, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { hours, number } from '../../api';
 import type {
@@ -23,7 +23,9 @@ import { Vinyl } from '../motion/Vinyl';
 import { Waveform } from '../motion/Waveform';
 import { ArtistArt } from '../artwork/ArtistArt';
 import { useArtistFrame } from '../artwork/frames';
-import { FrameToggle, FrameEditor } from '../artwork/FrameEditor';
+import { FrameToggle } from '../artwork/FrameToggle';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { ErrorBoundary } from '../ui';
 import {
   busiestMonth,
   certification,
@@ -33,6 +35,14 @@ import {
   numberOneRuns,
   waveSummary,
 } from './deck-model';
+
+const FrameEditor = lazyWithRetry(
+  () =>
+    import('../artwork/FrameEditor').then((module) => ({
+      default: module.FrameEditor,
+    })),
+  { key: 'frame-editor' },
+);
 
 const KIND_NAME: Record<CatalogKind, string> = {
   artist: 'Artist',
@@ -288,13 +298,22 @@ export function DetailsDeck({
         </div>
       </div>
       {kind === 'artist' && framing.editing && (
-        <FrameEditor
-          key={identity}
-          name={name}
-          control={framing}
-          artistKey={identity}
-          image={image}
-        />
+        <ErrorBoundary
+          tier="widget"
+          name="Artwork frame"
+          resetKey={identity}
+          onDismiss={framing.cancel}
+        >
+          <Suspense fallback={null}>
+            <FrameEditor
+              key={identity}
+              name={name}
+              control={framing}
+              artistKey={identity}
+              image={image}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {data && (
         <div className="details-wave">

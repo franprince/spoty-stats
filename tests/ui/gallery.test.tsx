@@ -546,7 +546,7 @@ it('previews a frame without changing the catalog image, and cancels the draft',
     fireEvent.click(within(view).getByRole('button', { name }));
   expect(art).toHaveAttribute('data-finish', 'Sleeve');
   click('Frame art');
-  click('Gallery');
+  fireEvent.click(await within(view).findByRole('button', { name: 'Gallery' }));
   click('Lilac');
   expect(art).toHaveAttribute('data-finish', 'Gallery');
   expect(within(view).getByAltText('ALPHA · artist portrait')).toHaveAttribute(

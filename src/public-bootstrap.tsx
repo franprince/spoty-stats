@@ -5,7 +5,7 @@ import { PublicHome } from './components/public/PublicHome';
 import { createPublicClient } from './components/public/public-client';
 import type { PublicHomeBootstrap } from './shared/public-page';
 import { AppErrorFallback, ErrorBoundary } from './components/ui';
-import { parseBootstrap } from './bootstrap';
+import { parseBootstrap } from './parse-bootstrap';
 
 export type PublicMountDeps = {
   createRootFn?: typeof createRoot;

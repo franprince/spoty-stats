@@ -208,6 +208,21 @@ it('opens on the month passed as initialMonth', async () => {
   expect(
     within(genre).getByRole('heading', { name: '2025-02 · genres' }),
   ).toBeInTheDocument();
+  const scene = document.querySelector('.month-cover-scene')!;
+  expect(scene.querySelector('.month-empty-record')).toBeInTheDocument();
+  expect(document.querySelector('.month-spotlight')).not.toBeInTheDocument();
+});
+it('places .month-spotlight as a sibling outside .month-cover-scene', async () => {
+  mount(undefined, '2025-01');
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const column = document.querySelector('.month-cover-column')!;
+  const scene = column.querySelector('.month-cover-scene')!;
+  const spotlight = column.querySelector('.month-spotlight')!;
+  expect(scene).toBeInTheDocument();
+  expect(spotlight).toBeInTheDocument();
+  expect(scene.contains(spotlight)).toBe(false);
+  expect(spotlight.parentElement).toBe(column);
+  expect(scene.parentElement).toBe(column);
 });
 it('preserves favorite ties in the table and opens the selected durable identity', async () => {
   const user = userEvent.setup();

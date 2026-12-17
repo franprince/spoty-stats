@@ -124,6 +124,7 @@ export function Shelf({
                   data-spine={spine.id}
                   data-short={spine.short ? '' : undefined}
                   data-pressing={spine.pressing ? '' : undefined}
+                  data-long-years={spine.years.length > 4 ? '' : undefined}
                   aria-pressed={spine.id === pulled}
                   aria-label={spine.label}
                   tabIndex={spine.id === stop ? 0 : -1}

@@ -158,6 +158,23 @@ it('keeps an empty shelf quiet', () => {
   expect(screen.getByRole('list', { name: 'Empty' })).toBeEmptyDOMElement();
 });
 
+it('marks multi-year spines with data-long-years', () => {
+  render(
+    <Shelf
+      spines={[
+        spine('1', 4, { years: '2024' }),
+        spine('2', 6, { years: '2025–26', pressing: true }),
+      ]}
+      pulled="2"
+      onPull={() => {}}
+      label="Records, oldest first"
+    />,
+  );
+  const [singleYear, multiYear] = screen.getAllByRole('button');
+  expect(singleYear).not.toHaveAttribute('data-long-years');
+  expect(multiYear).toHaveAttribute('data-long-years');
+});
+
 it('styles the shelf from tokens and guards its motion', () => {
   const css = readFileSync('src/components/motion/shelf.css', 'utf8').replace(
     /\s+/g,
@@ -167,7 +184,7 @@ it('styles the shelf from tokens and guards its motion', () => {
     /--u: min\(\s*10px,\s*calc\(\(100cqi - 2 \* var\(--shelf-pad\)\) \/ var\(--shelf-units, 1\)\)\s*\)/,
   );
   expect(css).toMatch(
-    /font-size: max\( 13px, min\( calc\(var\(--u\) \* var\(--units\) \* 0\.6\), calc\(var\(--room\) \/ \(var\(--len, 10\) \* 0\.6\)\), 28px \) \);/,
+    /font-size: max\( 13px, min\( calc\(var\(--u\) \* var\(--units\) \* 0\.6\), calc\(var\(--room\) \/ \(var\(--len, 10\) \* 0\.68\)\), 28px \) \);/,
   );
   expect(css).toContain('@container kit-shelf (max-width: 600px)');
   expect(css).toContain(

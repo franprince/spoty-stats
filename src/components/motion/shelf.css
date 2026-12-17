@@ -108,11 +108,11 @@
   }
   .kit-shelf-spine[data-pressing]::after {
     content: '';
-    position: absolute;
-    bottom: 52px;
-    left: 15%;
+    order: 1;
+    flex: none;
     width: 70%;
     height: 3px;
+    margin: 0 0 var(--space-8);
     background: var(--accent);
   }
   .kit-shelf-cat,
@@ -124,6 +124,7 @@
     line-height: 1;
   }
   .kit-shelf-years {
+    order: 2;
     font-weight: 600;
     writing-mode: vertical-rl;
   }
@@ -137,26 +138,36 @@
     /* As large as the spine allows: about 0.6 of its width, and small enough
      for the name (--len, its length in Latin letters) to run down the room
      between the number and the years in one column. */
-    --room: 132px;
+    --room-base: 132px;
+    --room-years: 0px;
+    --room-pressing: 0px;
+    --room: calc(var(--room-base) - var(--room-years) - var(--room-pressing));
     font-family: var(--font-display);
     font-size: max(
       13px,
       min(
         calc(var(--u) * var(--units) * 0.6),
-        calc(var(--room) / (var(--len, 10) * 0.6)),
+        calc(var(--room) / (var(--len, 10) * 0.68)),
         28px
       )
     );
     font-weight: 760;
     line-height: 1.08;
     letter-spacing: 0.01em;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
     text-orientation: mixed;
     writing-mode: vertical-rl;
   }
   /* A single's name has less height to run down. */
   .kit-shelf-spine[data-short] .kit-shelf-name {
-    --room: 64px;
+    --room-base: 64px;
+  }
+  /* Multi-year labels and the pressing rule reserve vertical room. */
+  .kit-shelf-spine[data-long-years] .kit-shelf-name {
+    --room-years: 20px;
+  }
+  .kit-shelf-spine[data-pressing] .kit-shelf-name {
+    --room-pressing: 12px;
   }
   /* "Now pressing", under the ledge, ending at its spine's right edge. */
   .kit-shelf-tag {
@@ -263,12 +274,9 @@
       translate: 22px 0;
     }
     .kit-shelf-spine[data-pressing]::after {
-      top: 20%;
-      right: 86px;
-      bottom: auto;
-      left: auto;
       width: 3px;
       height: 60%;
+      margin: 0 var(--space-8) 0 0;
     }
     .kit-shelf-name {
       flex: 1 1 auto;

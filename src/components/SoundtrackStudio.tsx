@@ -614,14 +614,14 @@ export function SoundtrackStudio({
             ) : (
               <div className="soundtrack-placeholder">
                 <p>
-                  Choose your period and update the preview to watch the race.
+                  Choose your period and create a preview to watch the race.
                 </p>
                 <Button
                   type="button"
                   disabled={pending}
                   onClick={requestPreview}
                 >
-                  {previewButtonLabel}
+                  Create preview
                 </Button>
               </div>
             )}

@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -95,7 +94,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   expect(theme).toHaveValue('phase-shift');
   await user.selectOptions(theme, 'Night Drive');
   await user.click(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   );
   expect(
     await screen.findByText('Preview: 2020-01-01 to 2022-12-31'),
@@ -172,7 +171,7 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
     screen.getByRole('button', { name: 'Stop excluding Los Verdes' }),
   ).toBeInTheDocument();
   await user.click(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   );
   const exportButton = await screen.findByRole('button', {
     name: 'Export MP4',
@@ -221,7 +220,7 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
   vi.stubGlobal('fetch', fetcher);
   const { client } = await mount();
   await user.click(
-    (await screen.findAllByRole('button', { name: 'Create video preview' }))[0],
+    await screen.findByRole('button', { name: 'Create video preview' }),
   );
   await user.click(await screen.findByRole('button', { name: 'Export MP4' }));
   expect(await screen.findByText('Rendering video: 42%')).toBeInTheDocument();
@@ -266,7 +265,7 @@ it('keeps Export available when new listens arrived just before the preview was 
   );
   await mount();
   await user.click(
-    (await screen.findAllByRole('button', { name: 'Create video preview' }))[0],
+    await screen.findByRole('button', { name: 'Create video preview' }),
   );
   expect(
     await screen.findByRole('button', { name: 'Export MP4' }),
@@ -292,7 +291,7 @@ it('refreshes full-history dates when the archive changes and surfaces empty arc
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-01'),
   );
   await user.click(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'No music records',
@@ -349,7 +348,7 @@ it('recovers a rendering job after remount and permits a fresh export after the 
     await screen.findByRole('button', { name: 'Refresh video status' }),
   ).toBeInTheDocument();
   await user.click(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   );
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Export MP4' })).toBeEnabled(),
@@ -430,11 +429,11 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
 
   // While a preview builds, the button keeps its label and no line is added.
   const previewClick = user.click(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   );
   await waitFor(() => expect(resolvePreview).not.toBeNull());
   expect(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   ).toBeDisabled();
   expect(screen.queryByText(/Building/)).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -482,7 +481,7 @@ it('keeps the studio without a banner when a background refresh of the listening
   );
   const { client } = await mount();
   expect(
-    (await screen.findAllByRole('button', { name: 'Create video preview' }))[0],
+    await screen.findByRole('button', { name: 'Create video preview' }),
   ).toBeInTheDocument();
   failBounds = true;
   await client.refetchQueries({ queryKey: ['soundtrack-bounds'] });
@@ -497,7 +496,7 @@ it('keeps the studio without a banner when a background refresh of the listening
     screen.queryByText(/Couldn't (load|refresh) your listening period/),
   ).not.toBeInTheDocument();
   expect(
-    screen.getAllByRole('button', { name: 'Create video preview' })[0],
+    screen.getByRole('button', { name: 'Create video preview' }),
   ).toBeInTheDocument();
 });
 
@@ -583,14 +582,18 @@ it('collapses secondary options behind More video options, aligns initial previe
     }),
   );
   const { container } = await mount();
-  const [formButton, placeholderButton] = await screen.findAllByRole('button', {
+  const formButton = await screen.findByRole('button', {
     name: 'Create video preview',
+  });
+  const placeholderButton = screen.getByRole('button', {
+    name: 'Create preview',
   });
   const details = container.querySelector('details.soundtrack-more');
   expect(details).not.toBeNull();
   expect(details).not.toHaveAttribute('open');
+  // Each button has its own name.
   expect(
-    screen.getAllByRole('button', { name: 'Create video preview' }),
+    screen.getAllByRole('button', { name: /Create (video )?preview/ }),
   ).toHaveLength(2);
   expect(
     screen.queryByRole('button', { name: 'Update video preview' }),
@@ -632,8 +635,11 @@ it('shows per-field inline validation errors, keeps preview buttons clickable, c
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
   const fullHistory = screen.getByLabelText(/Full history/);
-  const [formButton, placeholderButton] = screen.getAllByRole('button', {
+  const formButton = screen.getByRole('button', {
     name: 'Create video preview',
+  });
+  const placeholderButton = screen.getByRole('button', {
+    name: 'Create preview',
   });
 
   await user.click(fullHistory);
@@ -796,8 +802,11 @@ it('keeps field errors quiet while typing and shows them politely once the field
     }),
   );
   const { container } = await mount();
-  const [formButton, placeholderButton] = await screen.findAllByRole('button', {
+  const formButton = await screen.findByRole('button', {
     name: 'Create video preview',
+  });
+  const placeholderButton = screen.getByRole('button', {
+    name: 'Create preview',
   });
   await user.click(screen.getByText('More video options'));
   const lengthInput = screen.getByLabelText('Video length (seconds)');
@@ -904,8 +913,11 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
   await mount();
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
-  const [formButton, placeholderButton] = screen.getAllByRole('button', {
+  const formButton = screen.getByRole('button', {
     name: 'Create video preview',
+  });
+  const placeholderButton = screen.getByRole('button', {
+    name: 'Create preview',
   });
 
   await user.click(screen.getByLabelText(/Full history/));
@@ -960,8 +972,11 @@ it('auto-expands More video options and focuses the first invalid collapsed fiel
   });
   vi.stubGlobal('fetch', fetcher);
   const { container } = await mount();
-  const [formButton, placeholderButton] = await screen.findAllByRole('button', {
+  const formButton = await screen.findByRole('button', {
     name: 'Create video preview',
+  });
+  const placeholderButton = screen.getByRole('button', {
+    name: 'Create preview',
   });
   const details = container.querySelector(
     'details.soundtrack-more',
@@ -999,7 +1014,7 @@ it('auto-expands More video options and focuses the first invalid collapsed fiel
   ).toHaveLength(0);
 });
 
-it('surfaces the inverted date range error on Video ends when Video starts blurs', async () => {
+it('surfaces the inverted date range error on Video ends once Video starts was left', async () => {
   const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
@@ -1013,15 +1028,19 @@ it('surfaces the inverted date range error on Video ends when Video starts blurs
   const end = screen.getByLabelText('Video ends');
 
   await user.click(screen.getByLabelText(/Full history/));
-  // Set an earlier end date without blurring Video ends so touched.to stays false,
-  // then move start date past it and blur only Video starts.
-  fireEvent.change(end, { target: { value: '2022-01-01' } });
   await user.clear(start);
   await user.type(start, '2024-01-01');
+  // Leaving Video starts while the span is still valid shows nothing.
+  await user.tab();
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(end).toHaveFocus();
   expect(end).not.toHaveAttribute('aria-invalid');
 
-  // Blur Video starts without ever blurring Video ends.
-  await user.tab();
+  // An end before the start is flagged on Video ends while it is still being
+  // edited, because Video starts was already left.
+  await user.clear(end);
+  await user.type(end, '2022-01-01');
+  expect(end).toHaveFocus();
   expect(start).not.toHaveAttribute('aria-invalid');
   expect(end).toHaveAttribute('aria-invalid', 'true');
   expect(end).toHaveAccessibleDescription(

@@ -881,3 +881,170 @@ it('opens on the eras of a cached Stories response without reading the archive a
   ).toBe(false);
   client.clear();
 });
+
+it('focuses and scrolls the add panel when opened, uses the themed Textarea, and returns focus on close', async () => {
+  const user = userEvent.setup();
+  const scrollIntoView = vi.fn();
+  const originalScroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('disco-add')) {
+        return {
+          top: window.innerHeight + 120,
+          bottom: window.innerHeight + 480,
+          left: 0,
+          right: 600,
+          width: 600,
+          height: 360,
+          x: 0,
+          y: window.innerHeight + 120,
+          toJSON: () => ({}),
+        };
+      }
+      return {
+        top: 0,
+        bottom: 100,
+        left: 0,
+        right: 100,
+        width: 100,
+        height: 100,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      };
+    });
+
+  try {
+    stub();
+    mount();
+    await spines();
+
+    const trigger = screen.getByRole('button', { name: 'Add a chapter' });
+    await user.click(trigger);
+
+    const heading = screen.getByRole('heading', { name: 'Add a chapter' });
+    expect(heading).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'nearest',
+      behavior: 'smooth',
+    });
+
+    const note = screen.getByLabelText('Private note');
+    expect(note.tagName).toBe('TEXTAREA');
+    expect(note).toHaveClass('ui-input');
+
+    // Closing via Cancel returns focus to the trigger button.
+    const panel = heading.closest('article')!;
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.queryByRole('heading', { name: 'Add a chapter' }),
+    ).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Toggling the header button opens, then closes and keeps focus on trigger.
+    await user.click(trigger);
+    expect(
+      screen.getByRole('heading', { name: 'Add a chapter' }),
+    ).toHaveFocus();
+    await user.click(trigger);
+    expect(
+      screen.queryByRole('heading', { name: 'Add a chapter' }),
+    ).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  } finally {
+    rectSpy.mockRestore();
+    Element.prototype.scrollIntoView = originalScroll;
+  }
+});
+
+it('focuses and scrolls the add panel when opening or switching outside chapters', async () => {
+  const user = userEvent.setup();
+  const scrollIntoView = vi.fn();
+  const originalScroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('disco-add')) {
+        return {
+          top: -80,
+          bottom: 200,
+          left: 0,
+          right: 600,
+          width: 600,
+          height: 280,
+          x: 0,
+          y: -80,
+          toJSON: () => ({}),
+        };
+      }
+      return {
+        top: 0,
+        bottom: 100,
+        left: 0,
+        right: 100,
+        width: 100,
+        height: 100,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      };
+    });
+
+  try {
+    stub({
+      chapters: [
+        {
+          ...TRIP,
+          id: 'first-out',
+          title: 'First outside',
+          from_day: '2001-01-01',
+          to_day: '2001-01-02',
+        },
+        {
+          ...TRIP,
+          id: 'second-out',
+          title: 'Second outside',
+          from_day: '2002-01-01',
+          to_day: '2002-01-02',
+        },
+      ],
+    });
+    mount();
+    await spines();
+
+    await user.click(screen.getByRole('button', { name: 'First outside' }));
+    const heading = screen.getByRole('heading', { name: 'Edit chapter' });
+    expect(heading).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    // Move focus away, then click the second outside chapter: heading re-focuses.
+    await user.click(screen.getByLabelText('Chapter name'));
+    expect(heading).not.toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Second outside' }));
+    expect(screen.getByRole('heading', { name: 'Edit chapter' })).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  } finally {
+    rectSpy.mockRestore();
+    Element.prototype.scrollIntoView = originalScroll;
+  }
+});
+
+it('does not steal focus or auto-scroll when the add panel mounts for an empty selection', async () => {
+  const scrollIntoView = vi.fn();
+  const originalScroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  try {
+    stub({ stories: { summary: { events: 0 } } });
+    mount();
+    const heading = await screen.findByRole('heading', {
+      name: 'Add a chapter',
+    });
+    expect(heading).not.toHaveFocus();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    Element.prototype.scrollIntoView = originalScroll;
+  }
+});

@@ -224,11 +224,36 @@ it('parses and validates global filters and Activity search with safe fallbacks'
       range: 'custom',
       from: '2024-01-01',
       to: '2024-06-30',
-      anchor: 'today',
+      // Only a rolling window has an end to anchor, so a stray anchor drops.
+      anchor: 'latest',
       content: 'podcast',
       minimum_ms: 30000,
     },
   });
+
+  // A rolling window keeps its anchor.
+  expect(parseLocation('?tab=home&range=28d&anchor=today').filters).toEqual({
+    range: '28d',
+    from: '',
+    to: '',
+    anchor: 'today',
+    content: 'music',
+    minimum_ms: 0,
+  });
+
+  // A partial or reversed custom span opens All history instead of a failed
+  // request.
+  for (const query of [
+    'range=custom&to=2024-06-30',
+    'range=custom&from=2024-01-01',
+    'range=custom&from=2024-06-30&to=2024-01-01',
+    'range=custom&from=2024-01-01&to=2024-02-30',
+  ])
+    expect(parseLocation('?tab=home&' + query).filters).toMatchObject({
+      range: 'all',
+      from: '',
+      to: '',
+    });
 
   // Invalid or out-of-range values fall back to defaults.
   expect(
@@ -304,8 +329,15 @@ it('serializes non-default filters and Activity search while omitting default fi
       },
     }),
   ).toBe(
-    '?tab=favorites&section=top&kind=artists&range=custom&from=2024-01-01&to=2024-06-30&anchor=today&content=podcast&minimum_ms=30000',
+    '?tab=favorites&section=top&kind=artists&range=custom&from=2024-01-01&to=2024-06-30&content=podcast&minimum_ms=30000',
   );
+  // The anchor is written only for a rolling window.
+  expect(
+    locationSearch({
+      tab: 'home',
+      filters: { range: '28d', anchor: 'today' },
+    }),
+  ).toBe('?tab=home&range=28d&anchor=today');
 
   // Activity search is serialized only on Activity routes.
   expect(

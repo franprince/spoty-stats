@@ -96,9 +96,11 @@ const defaults = defaultFilters(
 );
 const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
 type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
-function initialFilters(): Filters {
+// A hydrating page keeps the server's default filters for its first render
+// and reads the link's filters after hydration.
+function initialFilters(hydrating: boolean): Filters {
   if (typeof window === 'undefined') return defaults;
-  const urlFilters = readLocation().filters;
+  const urlFilters = hydrating ? {} : readLocation().filters;
   let timezone = defaults.timezone;
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
@@ -133,10 +135,12 @@ export default function App(props: InitialView) {
 }
 function Workspace({
   session,
-  initialHome: Home = LazyHome,
+  initialHome,
   initialTimezone,
   initialMonth,
 }: InitialView & { session: ReturnType<typeof useSession> }) {
+  // Only a server-rendered page passes its Home in, to hydrate.
+  const Home = initialHome ?? LazyHome;
   const hydrating = useHydrating();
   const appearance = useTheme();
   useReduceMotionAttribute();
@@ -153,9 +157,20 @@ function Workspace({
       : readLocation(),
   );
   const { tab, section, rankingKind, month } = location;
-  const [localFilters, setFilters] = useState<Filters>(initialFilters);
+  const [localFilters, setFilters] = useState<Filters>(() =>
+    initialFilters(!!initialHome),
+  );
   const localFiltersRef = useRef(localFilters);
+  const hydratedFromServer = useRef(!!initialHome);
   useEffect(() => {
+    if (hydratedFromServer.current) {
+      const was = localFiltersRef.current;
+      const linked = { ...was, ...readLocation().filters };
+      if (filterQuery(linked) !== filterQuery(was)) {
+        localFiltersRef.current = linked;
+        setFilters(linked);
+      }
+    }
     // Old links land on their canonical URL without a new history entry.
     const canonical = locationSearch(readLocation());
     if (window.location.search && canonical !== window.location.search)
@@ -323,10 +338,19 @@ function Workspace({
         : { ...was, tab: 'home', section: '', month: normalized },
     );
   }, []);
-  function update<K extends keyof Filters>(key: K, value: Filters[K]) {
-    const next = { ...localFiltersRef.current, [key]: value };
+  // Every filter change goes through here, so the URL and the ref that
+  // navigation reads never fall behind the filters on screen.
+  function applyFilters(next: Filters) {
     localFiltersRef.current = next;
     setFilters(next);
+    syncFiltersToUrl(next);
+  }
+  function update<K extends keyof Filters>(key: K, value: Filters[K]) {
+    const next = { ...localFiltersRef.current, [key]: value };
+    if (key === 'timezone') {
+      localFiltersRef.current = next;
+      setFilters(next);
+    } else applyFilters(next);
     // Any other choice of period forgets the one a dragged span replaced.
     if ((PERIOD_KEYS as readonly string[]).includes(key)) setBeforeSpan(null);
     if (key === 'timezone' && typeof value === 'string') {
@@ -339,8 +363,6 @@ function Workspace({
       } catch {
         /* Local storage may be unavailable. */
       }
-    } else {
-      syncFiltersToUrl(next);
     }
   }
   if (session.isPending)
@@ -417,7 +439,7 @@ function Workspace({
   const onAnchorLatest = () => update('anchor', 'latest');
   const onClearMinimumMs = () => update('minimum_ms', 0);
   const onResetFilters = () => {
-    setFilters((old) => defaultFilters(old.timezone));
+    applyFilters(defaultFilters(localFiltersRef.current.timezone));
     setBeforeSpan(null);
   };
   const archiveSpan =
@@ -670,15 +692,12 @@ function Workspace({
                               },
                           );
                           // One change, so Home redraws and asks once.
-                          const next: Filters = {
+                          applyFilters({
                             ...localFiltersRef.current,
                             range: 'custom',
                             from,
                             to,
-                          };
-                          localFiltersRef.current = next;
-                          setFilters(next);
-                          syncFiltersToUrl(next);
+                          });
                         }}
                         periodBack={
                           beforeSpan
@@ -687,14 +706,11 @@ function Workspace({
                                   new URLSearchParams(beforeSpan).toString(),
                                 ),
                                 onBack: () => {
-                                  const next: Filters = {
+                                  applyFilters({
                                     ...localFiltersRef.current,
                                     ...beforeSpan,
-                                  };
-                                  localFiltersRef.current = next;
-                                  setFilters(next);
+                                  });
                                   setBeforeSpan(null);
-                                  syncFiltersToUrl(next);
                                 },
                               }
                             : undefined

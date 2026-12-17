@@ -392,6 +392,9 @@ const allowedContent = new Set<string>([
 ]);
 const allowedMinimumMs = new Set<number>([0, 30000]);
 
+const isRolling = (range: string | undefined) =>
+  (rollingRanges as readonly string[]).includes(range ?? '');
+
 function isValidIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = Date.parse(value);
@@ -403,23 +406,26 @@ function isValidIsoDate(value: string): boolean {
 
 function parseUrlFilters(params: URLSearchParams): UrlFilters {
   const rawRange = params.get('range');
-  const range =
+  let range =
     rawRange && allowedRanges.has(rawRange)
       ? (rawRange as Filters['range'])
       : defaultUrlFilters.range;
-  const rawAnchor = params.get('anchor');
-  const anchor =
-    rawAnchor && allowedAnchors.has(rawAnchor)
-      ? (rawAnchor as Filters['anchor'])
-      : defaultUrlFilters.anchor;
+
   const rawFrom = params.get('from') ?? '';
   const rawTo = params.get('to') ?? '';
-  const from =
-    range === 'custom' && isValidIsoDate(rawFrom)
-      ? rawFrom
-      : defaultUrlFilters.from;
-  const to =
-    range === 'custom' && isValidIsoDate(rawTo) ? rawTo : defaultUrlFilters.to;
+  // A link's custom dates must make a whole span, as the server requires;
+  // anything less opens All history rather than a failed request.
+  const customValid =
+    isValidIsoDate(rawFrom) && isValidIsoDate(rawTo) && rawFrom <= rawTo;
+  if (range === 'custom' && !customValid) range = defaultUrlFilters.range;
+  // Only a rolling window has an end to anchor.
+  const rawAnchor = params.get('anchor');
+  const anchor =
+    isRolling(range) && rawAnchor && allowedAnchors.has(rawAnchor)
+      ? (rawAnchor as Filters['anchor'])
+      : defaultUrlFilters.anchor;
+  const from = range === 'custom' ? rawFrom : defaultUrlFilters.from;
+  const to = range === 'custom' ? rawTo : defaultUrlFilters.to;
   const rawContent = params.get('content');
   const content =
     rawContent && allowedContent.has(rawContent)
@@ -502,6 +508,7 @@ export function locationSearch(
         params.set('to', filters.to);
     }
     if (
+      isRolling(range) &&
       filters.anchor &&
       allowedAnchors.has(filters.anchor) &&
       filters.anchor !== defaultUrlFilters.anchor

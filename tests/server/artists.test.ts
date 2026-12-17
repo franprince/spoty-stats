@@ -19,7 +19,8 @@ import {
 } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { addExclusion } from '../../src/server/exclusions';
-import { createLibrary } from '../../src/server/routes/library';
+import { createLibrary, routeLibrary } from '../../src/server/routes/library';
+import { AnalyticsError } from '../../src/server/analytics-cache/worker';
 import { routeReports } from '../../src/server/routes/reports';
 import { rankingDecorators } from '../../src/server/routes/ranking-decoration';
 import { routeExploreReports } from '../../src/server/routes/explore';
@@ -1006,4 +1007,37 @@ test('GET /api/artists and artist mutations run off-thread without main-thread e
     db.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('artist saves still succeed when the analytics worker is busy', async () => {
+  const { db, artists } = fixture();
+  const library = createLibrary(db, createCatalog(db));
+  const busy = async () => {
+    throw new AnalyticsError('Analytics is busy. Retry shortly.');
+  };
+  const base = 'http://127.0.0.1:3005';
+  const input = {
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    id: id('b'),
+  };
+  const response = await routeLibrary(
+    new Request(base + '/api/artists/profile', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+    new URL(base + '/api/artists/profile'),
+    library,
+    busy,
+  );
+  expect(response!.status).toBe(200);
+  const app = createApp(db, { publicUrl: base });
+  const detail = await (
+    await app.handle(
+      new Request(base + '/api/entity?kind=artist&key=alpha', {
+        headers: { Origin: base },
+      }),
+    )
+  ).json();
+  expect(detail.catalog.id).toBe(id('b'));
 });

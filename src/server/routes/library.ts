@@ -48,8 +48,11 @@ export async function routeLibrary(
     try {
       return await preloadArtistEntries(req.signal);
     } catch (error) {
+      // A busy or failed worker must not fail the save: without a snapshot
+      // the write computes on the main thread, as it always did.
+      if (req.signal.aborted) throw error;
       artists.validate(body);
-      throw error;
+      return undefined;
     }
   }
   if (

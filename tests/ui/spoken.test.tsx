@@ -563,3 +563,180 @@ it('keeps episode rows mounted with aria-busy and inline updating status while p
     'false',
   );
 });
+
+it('resets episode pagination to page 1 without a stale-offset fetch when global query narrows', async () => {
+  const user = userEvent.setup();
+  const calls = serve(both, (url) => {
+    const params = new URLSearchParams(url.split('?')[1]);
+    const range = params.get('range');
+    const offset = Number(params.get('offset'));
+    if (range === '30d') {
+      return page({
+        total: 10,
+        offset,
+        items:
+          offset === 0
+            ? [{ ...page().items[0], key: 'narrow-1', title: 'Recent ep' }]
+            : [],
+      });
+    }
+    return offset === 25
+      ? page({
+          total: 26,
+          offset: 25,
+          items: [{ ...page().items[1], key: 'last', title: 'Last one' }],
+        })
+      : page({ total: 26, offset });
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  // Pre-seed the narrowed /api/spoken overview so <Side> and <Episodes> stay
+  // mounted across the query prop change (as when switching to a cached period).
+  client.setQueryData(['spoken', 'timezone=UTC&range=30d&minimum_ms=0'], both);
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <SpokenContent query={query} />
+    </QueryClientProvider>,
+  );
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Show episodes of Deep Talks' }),
+  );
+  const region = await screen.findByRole('region', {
+    name: 'episodes of Deep Talks',
+  });
+  expect(await within(region).findByText('Opening')).toBeInTheDocument();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  );
+  expect(await within(region).findByText('Last one')).toBeInTheDocument();
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <SpokenContent query="timezone=UTC&range=30d&content=music&minimum_ms=0" />
+    </QueryClientProvider>,
+  );
+
+  expect(await within(region).findByText('Recent ep')).toBeInTheDocument();
+  expect(within(region).getByText(/episodes 1–1 of 10/)).toBeInTheDocument();
+  expect(
+    within(region).queryByRole('button', { name: 'Previous episodes' }),
+  ).not.toBeInTheDocument();
+  const narrowedEpisodeCalls = calls.filter(
+    (url) =>
+      url.startsWith('/api/spoken/episodes') && url.includes('range=30d'),
+  );
+  expect(narrowedEpisodeCalls).toEqual([
+    '/api/spoken/episodes?timezone=UTC&range=30d&minimum_ms=0&kind=podcast&show=deep%20talks&offset=0&limit=25',
+  ]);
+});
+
+it('clamps episode offset when total shrinks and never prints an inverted range or hides the pager while offset > 0', async () => {
+  const user = userEvent.setup();
+  let total = 60;
+  let forceMismatchedEmpty = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      if (url.startsWith('/api/spoken/episodes')) {
+        const params = new URLSearchParams(url.split('?')[1]);
+        const offset = Number(params.get('offset'));
+        if (forceMismatchedEmpty) {
+          return Promise.resolve(
+            Response.json(page({ total: 10, offset: 0, items: [] })),
+          );
+        }
+        const items =
+          offset < total
+            ? [
+                {
+                  ...page().items[0],
+                  key: `ep-${total}-${offset}`,
+                  title: `Episode ${total} at ${offset}`,
+                },
+              ]
+            : [];
+        return Promise.resolve(Response.json(page({ total, offset, items })));
+      }
+      return Promise.resolve(Response.json(both));
+    }),
+  );
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  render(
+    <QueryClientProvider client={client}>
+      <SpokenContent query={query} />
+    </QueryClientProvider>,
+  );
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Show episodes of Deep Talks' }),
+  );
+  const region = await screen.findByRole('region', {
+    name: 'episodes of Deep Talks',
+  });
+  expect(
+    await within(region).findByText('Episode 60 at 0'),
+  ).toBeInTheDocument();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  );
+  expect(
+    await within(region).findByText('Episode 60 at 25'),
+  ).toBeInTheDocument();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  );
+  expect(
+    await within(region).findByText('Episode 60 at 50'),
+  ).toBeInTheDocument();
+  expect(within(region).getByText(/episodes 51–51 of 60/)).toBeInTheDocument();
+
+  // Shrink total to 30: offset=50 clamps to the last valid page (offset=25).
+  total = 30;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['spoken-episodes'] });
+  });
+  expect(
+    await within(region).findByText('Episode 30 at 25'),
+  ).toBeInTheDocument();
+  expect(within(region).getByText(/episodes 26–26 of 30/)).toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  ).toBeDisabled();
+
+  // While on offset=25, an empty response with total <= 25 must never print an
+  // inverted range and must keep the pager visible with Previous enabled.
+  forceMismatchedEmpty = true;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['spoken-episodes'] });
+  });
+  expect(await within(region).findByText(/10 episodes,/)).toBeInTheDocument();
+  expect(within(region).queryByText(/1–0 of 10/)).not.toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Previous episodes' }),
+  ).toBeEnabled();
+  expect(
+    within(region).getByRole('button', { name: 'Next episodes' }),
+  ).toBeDisabled();
+
+  // When a settled response matches offset=25 with total=10, offset clamps to 0.
+  forceMismatchedEmpty = false;
+  total = 10;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['spoken-episodes'] });
+  });
+  expect(
+    await within(region).findByText('Episode 10 at 0'),
+  ).toBeInTheDocument();
+  expect(within(region).getByText(/episodes 1–1 of 10/)).toBeInTheDocument();
+});

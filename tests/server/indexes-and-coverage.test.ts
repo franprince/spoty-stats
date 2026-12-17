@@ -9,11 +9,18 @@ import {
   readState,
   writeState,
 } from '../../src/server/database';
-import { mergeCatalog, setImageOverride } from '../../src/server/catalog';
+import { getCoverage } from '../../src/server/analytics/coverage';
+import {
+  catalogStats,
+  mergeCatalog,
+  restoreCatalog,
+  setImageOverride,
+} from '../../src/server/catalog';
 import { createExports } from '../../src/server/exporter';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { reconcile } from '../../src/server/importer/reconciliation';
 import { createMetadata } from '../../src/server/metadata';
+import { routeArchive } from '../../src/server/routes/archive';
 import { createSpotify } from '../../src/server/spotify';
 
 const dbs: Database[] = [];
@@ -781,5 +788,444 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
         .get(),
     ).toEqual({ n: 0 });
     expect(readState(atomicDb, 'metadata_enabled')).toBeNull();
+  });
+});
+
+describe('reconciliation status index, deduplicated coverage, and archive stats caches', () => {
+  const trackId = (index: number) => String(index).padStart(22, 'c');
+  const image = 'https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02def';
+
+  function insertObservation(
+    db: Database,
+    id: string,
+    source: 'extended' | 'standard' | 'recent',
+    occurredAt: number,
+  ) {
+    db.query(
+      `INSERT INTO observations (
+        id, source, content_type, occurred_at, timestamp_kind, precision,
+        title, artist, album, uri, ms_played, track_duration_ms,
+        skipped, reason_end, match_key, identity_key, occurrence, raw_json
+      ) VALUES (?, ?, 'music', ?, 'end', 'second', ?, 'Artist', 'Album', NULL, 180000, 180000, 0, 'trackdone', ?, ?, 0, '{}')`,
+    ).run(id, source, occurredAt, `Song ${id}`, `mk-${id}`, `ik-${id}`);
+  }
+
+  function uncachedCoverage(db: Database) {
+    const counts = db
+      .query<
+        {
+          observations: number;
+          effective: number;
+          first: number | null;
+          last: number | null;
+          reconciled: number;
+          review: number;
+          rejected: number;
+        },
+        []
+      >(
+        `SELECT (SELECT COUNT(*) FROM observations) AS observations,
+          COUNT(*) AS effective, MIN(occurred_at) AS first, MAX(occurred_at) AS last,
+          (SELECT COUNT(*) FROM reconciliation WHERE status!='review') AS reconciled,
+          (SELECT COUNT(*) FROM reconciliation WHERE status='review') AS review,
+          (SELECT COUNT(*) FROM rejected_records) AS rejected
+        FROM effective_events`,
+      )
+      .get()!;
+    const sources = db
+      .query<
+        { source: string; count: number; first: number; last: number },
+        []
+      >(
+        'SELECT source, COUNT(*) AS count, MIN(occurred_at) AS first, MAX(occurred_at) AS last FROM effective_events GROUP BY source',
+      )
+      .all();
+    return {
+      ...counts,
+      first:
+        counts.first === null ? null : new Date(counts.first).toISOString(),
+      last: counts.last === null ? null : new Date(counts.last).toISOString(),
+      sources: sources.map((s) => ({
+        ...s,
+        first: new Date(s.first).toISOString(),
+        last: new Date(s.last).toISOString(),
+      })),
+      revision: Number(readState(db, 'revision')),
+    };
+  }
+
+  function uncachedCatalogStats(db: Database) {
+    return {
+      entities: db
+        .query<{ kind: string; count: number; images: number }, []>(
+          `SELECT kind, COUNT(*) AS count, SUM(json_extract(data_json,'$.image') IS NOT NULL) AS images FROM catalog GROUP BY kind ORDER BY kind`,
+        )
+        .all(),
+    };
+  }
+
+  test('openDatabase creates reconciliation_status on new and upgraded v2 databases and EXPLAIN QUERY PLAN uses it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spoty-reconciliation-index-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'archive.db');
+
+    const first = openDatabase(dbPath);
+    first.exec('DROP INDEX reconciliation_status');
+    first.close();
+
+    const db = openDatabase(dbPath);
+    dbs.push(db);
+
+    const indexes = db
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name='reconciliation_status'",
+      )
+      .all();
+    expect(indexes).toEqual([{ name: 'reconciliation_status' }]);
+    expect(
+      db
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+
+    const groupPlan = planDetails(
+      db,
+      'SELECT status, COUNT(*) AS count FROM reconciliation GROUP BY status',
+    );
+    expect(
+      groupPlan.some((d) =>
+        d.includes('USING COVERING INDEX reconciliation_status'),
+      ),
+    ).toBe(true);
+
+    const reviewRoutePlan = planDetails(
+      db,
+      `SELECT o.title,o.artist,o.occurred_at,o.ms_played,r.reason
+       FROM reconciliation r JOIN observations o ON r.observation_id=o.id
+       WHERE r.status='review' ORDER BY o.occurred_at DESC LIMIT 100`,
+    );
+    expect(
+      reviewRoutePlan.some((d) =>
+        d.includes('SEARCH r USING INDEX reconciliation_status'),
+      ),
+    ).toBe(true);
+    expect(
+      reviewRoutePlan.some(
+        (d) =>
+          /\bSCAN\s+(?:reconciliation|r)\b/.test(d) &&
+          !d.includes('USING INDEX') &&
+          !d.includes('USING COVERING INDEX'),
+      ),
+    ).toBe(false);
+  });
+
+  test('getCoverage and catalogStats match uncached SQL outputs across empty, all-reconciled, and populated archives', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+
+    // Empty archive
+    expect(getCoverage(db)).toEqual({
+      observations: 0,
+      effective: 0,
+      first: null,
+      last: null,
+      reconciled: 0,
+      review: 0,
+      rejected: 0,
+      sources: [],
+      revision: 0,
+    });
+    expect(getCoverage(db)).toEqual(uncachedCoverage(db));
+    expect(catalogStats(db)).toEqual({ entities: [] });
+    expect(catalogStats(db)).toEqual(uncachedCatalogStats(db));
+
+    // All observations reconciled -> effective_events is empty
+    insertObservation(db, 'obs-only-rec', 'standard', 1_700_000_000_000);
+    db.query(
+      "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES (?, 'review', NULL, 'ambiguous')",
+    ).run('obs-only-rec');
+    bumpRevision(db);
+
+    expect(getCoverage(db)).toEqual({
+      observations: 1,
+      effective: 0,
+      first: null,
+      last: null,
+      reconciled: 0,
+      review: 1,
+      rejected: 0,
+      sources: [],
+      revision: 1,
+    });
+    expect(getCoverage(db)).toEqual(uncachedCoverage(db));
+
+    // Populated archive with multiple sources, reconciliation statuses, rejected records, and catalog rows
+    insertObservation(db, 'obs-ext-1', 'extended', 1_700_000_100_000);
+    insertObservation(db, 'obs-ext-2', 'extended', 1_700_000_500_000);
+    insertObservation(db, 'obs-std-1', 'standard', 1_700_000_200_000);
+    insertObservation(db, 'obs-std-matched', 'standard', 1_700_000_100_000);
+    insertObservation(db, 'obs-rec-1', 'recent', 1_700_000_900_000);
+    insertObservation(db, 'obs-rec-covered', 'recent', 1_700_000_300_000);
+    db.query(
+      "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES (?, 'matched', ?, 'exact')",
+    ).run('obs-std-matched', 'obs-ext-1');
+    db.query(
+      "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES (?, 'covered', NULL, 'covered')",
+    ).run('obs-rec-covered');
+    db.query(
+      "INSERT INTO imports (id, name, source, imported_at, records, rejected) VALUES ('imp-1', 'bad.json', 'extended', '2026-01-01T00:00:00Z', 1, 1)",
+    ).run();
+    db.query(
+      "INSERT INTO rejected_records (import_id, row_number, reason, raw_json) VALUES ('imp-1', 1, 'bad row', '{}')",
+    ).run();
+    bumpRevision(db);
+
+    expect(getCoverage(db)).toEqual(uncachedCoverage(db));
+    expect(getCoverage(db)).toEqual({
+      observations: 7,
+      effective: 4,
+      first: new Date(1_700_000_100_000).toISOString(),
+      last: new Date(1_700_000_900_000).toISOString(),
+      reconciled: 2,
+      review: 1,
+      rejected: 1,
+      sources: [
+        {
+          source: 'extended',
+          count: 2,
+          first: new Date(1_700_000_100_000).toISOString(),
+          last: new Date(1_700_000_500_000).toISOString(),
+        },
+        {
+          source: 'recent',
+          count: 1,
+          first: new Date(1_700_000_900_000).toISOString(),
+          last: new Date(1_700_000_900_000).toISOString(),
+        },
+        {
+          source: 'standard',
+          count: 1,
+          first: new Date(1_700_000_200_000).toISOString(),
+          last: new Date(1_700_000_200_000).toISOString(),
+        },
+      ],
+      revision: 2,
+    });
+
+    mergeCatalog(db, 'track', trackId(1), { name: 'T1', image }, 'spotify-api');
+    mergeCatalog(
+      db,
+      'track',
+      trackId(2),
+      { name: 'T2', image: null },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      trackId(3),
+      { name: 'A1', image },
+      'spotify-api',
+    );
+    expect(catalogStats(db)).toEqual(uncachedCatalogStats(db));
+    expect(catalogStats(db)).toEqual({
+      entities: [
+        { kind: 'artist', count: 1, images: 1 },
+        { kind: 'track', count: 2, images: 1 },
+      ],
+    });
+  });
+
+  test('getCoverage and catalogStats invalidate on revision/lineage changes, resist caller mutation, and isolate databases', async () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    insertObservation(db, 'obs-1', 'extended', 1_700_000_000_000);
+    bumpRevision(db);
+
+    const cov1 = getCoverage(db);
+    expect(cov1.effective).toBe(1);
+    expect(cov1.sources).toHaveLength(1);
+
+    // Mutating returned coverage object, sources array, and source item must not corrupt cache.
+    cov1.effective = 999;
+    cov1.sources[0].count = 999;
+    cov1.sources.push({
+      source: 'recent',
+      count: 42,
+      first: '2026-01-01T00:00:00.000Z',
+      last: '2026-01-01T00:00:00.000Z',
+    });
+    expect(getCoverage(db).effective).toBe(1);
+    expect(getCoverage(db).sources).toEqual([
+      {
+        source: 'extended',
+        count: 1,
+        first: new Date(1_700_000_000_000).toISOString(),
+        last: new Date(1_700_000_000_000).toISOString(),
+      },
+    ]);
+
+    // Direct insert without bumping revision/lineage proves cache reuse.
+    insertObservation(db, 'obs-2', 'extended', 1_700_000_100_000);
+    expect(getCoverage(db).effective).toBe(1);
+
+    // Changing revision_lineage alone invalidates the cache.
+    writeState(db, 'revision_lineage', 'rotated-coverage-lineage');
+    expect(getCoverage(db).effective).toBe(2);
+
+    // Direct insert followed by bumpRevision invalidates the cache.
+    insertObservation(db, 'obs-3', 'recent', 1_700_000_200_000);
+    expect(getCoverage(db).effective).toBe(2);
+    bumpRevision(db);
+    expect(getCoverage(db).effective).toBe(3);
+
+    // Catalog stats caching, mutation isolation, and invalidation
+    mergeCatalog(db, 'track', trackId(1), { name: 'T1', image }, 'spotify-api');
+    const cat1 = catalogStats(db);
+    expect(cat1).toEqual({
+      entities: [{ kind: 'track', count: 1, images: 1 }],
+    });
+
+    cat1.entities[0].count = 999;
+    cat1.entities.push({ kind: 'album', count: 5, images: 5 });
+    expect(catalogStats(db)).toEqual({
+      entities: [{ kind: 'track', count: 1, images: 1 }],
+    });
+
+    // Direct catalog insert without bumping catalog_revision/lineage proves cache reuse.
+    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+      'artist',
+      trackId(2),
+      JSON.stringify({ kind: 'artist', id: trackId(2), name: 'A1', image }),
+    );
+    expect(catalogStats(db)).toEqual({
+      entities: [{ kind: 'track', count: 1, images: 1 }],
+    });
+
+    // Changing catalog_lineage alone invalidates the cache.
+    writeState(db, 'catalog_lineage', 'rotated-catalog-lineage');
+    expect(catalogStats(db)).toEqual({
+      entities: [
+        { kind: 'artist', count: 1, images: 1 },
+        { kind: 'track', count: 1, images: 1 },
+      ],
+    });
+
+    // Updating catalog_revision via restoreCatalog invalidates the cache.
+    restoreCatalog(db, [
+      {
+        kind: 'album',
+        id: trackId(3),
+        name: 'Album 1',
+        artist: 'Artist 1',
+        album: null,
+        album_id: null,
+        image: null,
+        genres: [],
+        release_date: null,
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    expect(catalogStats(db)).toEqual({
+      entities: [
+        { kind: 'album', count: 1, images: 0 },
+        { kind: 'artist', count: 1, images: 1 },
+        { kind: 'track', count: 1, images: 1 },
+      ],
+    });
+
+    // GET /api/archive keeps dynamic fields live while coverage and catalog are cached.
+    const spotify = createSpotify(db, {
+      clientId: 'test',
+      redirectUri: 'http://127.0.0.1:3005/api/spotify/callback',
+    });
+    const req = new Request('http://localhost/api/archive');
+    const url = new URL(req.url);
+    const res1 = await routeArchive(req, url, db, spotify);
+    const body1 = (await res1!.json()) as {
+      coverage: { effective: number };
+      catalog: { entities: unknown[] };
+      spotify_attempts: unknown[];
+      spotify: { connected: boolean };
+    };
+    expect(body1.coverage.effective).toBe(3);
+    expect(body1.catalog.entities).toHaveLength(3);
+    expect(body1.spotify_attempts).toEqual([]);
+    expect(body1.spotify.connected).toBe(false);
+
+    db.query(
+      "INSERT INTO spotify_sync_attempts (started_at, completed_at, outcome, received, inserted) VALUES ('2026-01-01T00:00:00Z', '2026-01-01T00:00:01Z', 'success', 5, 2)",
+    ).run();
+    writeState(
+      db,
+      'spotify_tokens',
+      JSON.stringify({
+        access_token: 'tok',
+        refresh_token: 'ref',
+        expires_at: Date.now() + 3600000,
+      }),
+    );
+
+    const res2 = await routeArchive(req, url, db, spotify);
+    const body2 = (await res2!.json()) as {
+      coverage: { effective: number };
+      catalog: { entities: unknown[] };
+      spotify_attempts: unknown[];
+      spotify: { connected: boolean };
+    };
+    expect(body2.coverage.effective).toBe(3);
+    expect(body2.catalog.entities).toHaveLength(3);
+    expect(body2.spotify_attempts).toHaveLength(1);
+    expect(body2.spotify.connected).toBe(true);
+
+    // Cross-database isolation when two databases share identical revision and lineage values.
+    const d1 = openDatabase(':memory:');
+    const d2 = openDatabase(':memory:');
+    dbs.push(d1, d2);
+    insertObservation(d1, 'd1-obs-1', 'extended', 1_700_000_000_000);
+    insertObservation(d2, 'd2-obs-1', 'extended', 1_700_000_000_000);
+    insertObservation(d2, 'd2-obs-2', 'extended', 1_700_000_100_000);
+    mergeCatalog(
+      d1,
+      'track',
+      trackId(10),
+      { name: 'D1', image },
+      'spotify-api',
+    );
+    mergeCatalog(
+      d2,
+      'track',
+      trackId(10),
+      { name: 'D2', image },
+      'spotify-api',
+    );
+    mergeCatalog(
+      d2,
+      'track',
+      trackId(11),
+      { name: 'D2b', image },
+      'spotify-api',
+    );
+
+    for (const target of [d1, d2]) {
+      writeState(target, 'revision', '5');
+      writeState(target, 'revision_lineage', 'shared-rev-lineage');
+      writeState(target, 'catalog_revision', '5');
+      writeState(target, 'catalog_lineage', 'shared-cat-lineage');
+    }
+
+    expect(getCoverage(d1).effective).toBe(1);
+    expect(getCoverage(d2).effective).toBe(2);
+    expect(getCoverage(d1).effective).toBe(1);
+    expect(catalogStats(d1).entities).toEqual([
+      { kind: 'track', count: 1, images: 1 },
+    ]);
+    expect(catalogStats(d2).entities).toEqual([
+      { kind: 'track', count: 2, images: 2 },
+    ]);
+    expect(catalogStats(d1).entities).toEqual([
+      { kind: 'track', count: 1, images: 1 },
+    ]);
   });
 });

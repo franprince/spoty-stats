@@ -152,6 +152,7 @@ export function openDatabase(
       status TEXT NOT NULL CHECK(status IN ('matched','review','covered')),
       preferred_id TEXT REFERENCES observations(id), reason TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS reconciliation_status ON reconciliation(status);
     CREATE VIEW IF NOT EXISTS effective_events AS
       SELECT o.* FROM observations o LEFT JOIN reconciliation r ON r.observation_id=o.id
       WHERE r.observation_id IS NULL;

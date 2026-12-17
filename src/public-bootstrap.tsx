@@ -7,7 +7,7 @@ import type { PublicHomeBootstrap } from './shared/public-page';
 import { AppErrorFallback, ErrorBoundary } from './components/ui';
 import { parseBootstrap } from './bootstrap';
 
-export type PublicMountDeps = {
+type PublicMountDeps = {
   createRootFn?: typeof createRoot;
   hydrateRootFn?: typeof hydrateRoot;
   bootstrapElement?: HTMLElement | null;

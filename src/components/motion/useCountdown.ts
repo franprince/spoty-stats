@@ -6,7 +6,7 @@ import { ROLL_MS, stepMs } from './countdown-timing';
  * Where a countdown stands: `'count'` while entries come up from the last one
  * to number two, `'roll'` for the drum roll, `'one'` once number one is in.
  */
-export type CountdownPhase = 'count' | 'roll' | 'one';
+type CountdownPhase = 'count' | 'roll' | 'one';
 
 export type CountdownState = {
   /** The index on the podium while counting; 0 in the roll and at the end. */
@@ -19,7 +19,7 @@ export type CountdownState = {
   run: number;
 };
 
-export type Countdown = CountdownState & {
+type Countdown = CountdownState & {
   /** Count down from the last entry; a list of one goes straight to the roll. */
   play(): void;
   /** End now on number one; with `drop` (the default) it drops in. */

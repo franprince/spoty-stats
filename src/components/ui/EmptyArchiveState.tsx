@@ -4,7 +4,7 @@ import { useReadOnly } from '../../read-only';
 import { Button } from './Button';
 import { cx } from './classes';
 
-export interface EmptyArchiveStateProps {
+interface EmptyArchiveStateProps {
   /** `hero` for Home onboarding; `compact` for secondary tabs. */
   variant?: 'hero' | 'compact';
   title?: ReactNode;

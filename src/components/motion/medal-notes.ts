@@ -5,7 +5,7 @@
  * starts) and its glyph (`shape`: a crotchet, a quaver, a beamed pair or a
  * dot).
  */
-export type NoteVector = {
+type NoteVector = {
   dx: number;
   dy: number;
   r: number;

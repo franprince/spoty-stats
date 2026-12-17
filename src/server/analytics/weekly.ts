@@ -3,16 +3,16 @@ import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
 
 export const WEEKLY_FAVORITES_DEFAULT_LIMIT = 12;
-export const WEEKLY_FAVORITES_MAX_LIMIT = 12;
+const WEEKLY_FAVORITES_MAX_LIMIT = 12;
 
-export type WeeklyBucketItem = Omit<
+type WeeklyBucketItem = Omit<
   WeeklyFavorite,
   'week' | 'daily' | 'tied_tracks'
 > & {
   days: Map<string, number>;
 };
 
-export type WeeklyBuckets = Map<string, Map<string, WeeklyBucketItem>>;
+type WeeklyBuckets = Map<string, Map<string, WeeklyBucketItem>>;
 
 export function parseWeeklyFavoritesRequest(params: URLSearchParams): {
   limit: number;
@@ -38,15 +38,11 @@ export function weekStart(day: string): string {
   return shiftDay(day, -((weekday + 6) % 7));
 }
 
-export function isFullWeek(
-  week: string,
-  firstDay: string,
-  lastDay: string,
-): boolean {
+function isFullWeek(week: string, firstDay: string, lastDay: string): boolean {
   return week >= firstDay && shiftDay(week, 6) <= lastDay;
 }
 
-export function addWeeklyRow(
+function addWeeklyRow(
   weeks: WeeklyBuckets,
   week: string,
   day: string,
@@ -86,7 +82,7 @@ export function addWeeklyRow(
   item.days.set(day, (item.days.get(day) || 0) + 1);
 }
 
-export function finalizeWeeklyBucket(
+function finalizeWeeklyBucket(
   week: string,
   items: Map<string, WeeklyBucketItem>,
   firstDay: string,

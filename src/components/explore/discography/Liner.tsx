@@ -26,7 +26,7 @@ import {
 import { recordDays, type PressedRecord } from './eras';
 
 /** The page's report query, as far as the liner reads it. */
-export type ChapterReport = {
+type ChapterReport = {
   data: ChapterSummary | undefined;
   error: Error | null;
   isFetching: boolean;

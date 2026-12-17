@@ -6,7 +6,7 @@ const sessionAge = 7 * 86400;
 const defaultMaxRateLimitBuckets = 4096;
 const defaultPasswordLimit = 10;
 
-export interface PasswordCheckOptions {
+interface PasswordCheckOptions {
   scope?: string;
   limit?: number;
   bounded?: boolean;

@@ -27,7 +27,7 @@ export async function removeFile(path: string) {
   }
 }
 
-export interface BackupFile {
+interface BackupFile {
   name: string;
   bytes: number;
 }

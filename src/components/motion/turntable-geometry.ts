@@ -11,8 +11,8 @@ export type Groove = { share: number; color: string };
  * The grooved band, in units of a 100-unit disc (radius 50) whose label edge
  * is at 24: the outermost groove's outer edge, and the innermost's inner edge.
  */
-export const GROOVE_OUTER = 47;
-export const GROOVE_INNER = 27;
+const GROOVE_OUTER = 47;
+const GROOVE_INNER = 27;
 
 /** Grooves are never wider than a sixth of the band, so a short record keeps a lead-out. */
 const FEWEST = 6;

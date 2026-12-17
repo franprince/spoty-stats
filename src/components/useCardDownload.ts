@@ -6,7 +6,7 @@ import {
   type ExportDimensions,
 } from './card-export';
 
-export type CardDownloadOptions = {
+type CardDownloadOptions = {
   fallbackOnImageError?: boolean;
   fallbackMessage?: string;
   formatError?: (error: unknown) => string;

@@ -5,12 +5,7 @@ import type { Marked } from '../motion/certification';
 import { unlockRank } from './unlock-seen';
 
 // The certification helpers live in the motion kit; Moments keeps its imports.
-export {
-  albumCertification,
-  pillText,
-  tierOf,
-  type Tier,
-} from '../motion/certification';
+export { albumCertification, pillText, tierOf } from '../motion/certification';
 
 export const spokenAmount = (item: Marked) =>
   item.kind === 'hours'
@@ -24,7 +19,7 @@ export function mediaKey(item: Milestone): string | null {
   return item.track ? `track:${item.track.key}` : null;
 }
 
-export interface YearBadges {
+interface YearBadges {
   headline: Milestone;
   badges: Milestone[];
   songs: Milestone[];

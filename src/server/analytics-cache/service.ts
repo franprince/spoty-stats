@@ -41,7 +41,7 @@ let fingerprint: string | undefined;
  * Redis keys survive restarts and releases only while every server-side source
  * file is unchanged, so a release cannot serve results from older algorithms.
  */
-export function codeFingerprint() {
+function codeFingerprint() {
   if (fingerprint) return fingerprint;
   const hash = createHash('sha256').update(ANALYTICS_VERSION);
   for (const dir of ['server', 'shared']) {

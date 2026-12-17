@@ -4,7 +4,7 @@ import { Vinyl } from './Vinyl';
 import './sleeve.css';
 
 /** Where a sleeve's record is: behind the case, peeking, half out or up. */
-export type SleeveRecord = 'in' | 'peek' | 'out' | 'up';
+type SleeveRecord = 'in' | 'peek' | 'out' | 'up';
 
 /**
  * A record sleeve: the caller's `art` in a square case, with, when asked, the

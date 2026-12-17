@@ -89,7 +89,7 @@ export function waveSummary(months: EntityMonth[]): string {
     : `Counted listens per month, ${first} to ${last}. Most in ${most}.`;
 }
 
-export type Certification = {
+type Certification = {
   /** The rule the marks come from: artists and albums, or songs. */
   rule: 'artist' | 'song';
   tier: Tier | null;

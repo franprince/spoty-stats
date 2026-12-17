@@ -12,7 +12,7 @@ export class ArchiveExportError extends Error {
   }
 }
 
-export interface ArchiveExportOptions {
+interface ArchiveExportOptions {
   /**
    * Longest the server waits on the worker for its next chunk before killing
    * it. Time spent waiting on a slow client does not count.

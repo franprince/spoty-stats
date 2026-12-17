@@ -88,7 +88,7 @@ export const nextMonth = (month: string, delta = 1) => {
   d.setUTCMonth(d.getUTCMonth() + delta);
   return d.toISOString().slice(0, 7);
 };
-export const MAX_MONTHS = 240;
+const MAX_MONTHS = 240;
 /** First month shown: the archive start, or the latest MAX_MONTHS months. */
 export function monthWindow(first: string | null, last: string | null) {
   if (!first || !last) return null;

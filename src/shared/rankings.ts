@@ -17,7 +17,7 @@ export const isRankingKind = (value: unknown): value is RankingKind =>
  * ranked selection that only the archive revision invalidates, nor of the
  * report. Their pages are described in ./metadata-rankings.
  */
-export const metadataRankingKinds = ['genres', 'decades'] as const;
+const metadataRankingKinds = ['genres', 'decades'] as const;
 export type MetadataRankingKind = (typeof metadataRankingKinds)[number];
 export const isMetadataRankingKind = (
   value: unknown,

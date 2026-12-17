@@ -24,7 +24,7 @@ type Services = {
   metadataRankings: ReturnType<typeof createMetadataRankings>;
 };
 
-export function decorateWeeklyFavorites(
+function decorateWeeklyFavorites(
   weekly: WeeklyFavorite[],
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,

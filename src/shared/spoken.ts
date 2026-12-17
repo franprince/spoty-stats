@@ -33,7 +33,7 @@ export interface SpokenMonth {
     measured_events: number;
   } | null;
 }
-export interface SpokenRecent {
+interface SpokenRecent {
   id: string;
   day: string; // local day of the record
   show: string;

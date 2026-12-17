@@ -49,7 +49,7 @@ export const allFilters: FilterCapabilities = {
   count: true,
   timezone: true,
 };
-export const noFilters: FilterCapabilities = {
+const noFilters: FilterCapabilities = {
   period: false,
   content: false,
   count: false,

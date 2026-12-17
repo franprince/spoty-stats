@@ -10,11 +10,11 @@ export const contextFields = [
   'reason_end',
   'country',
 ] as const;
-export type ContextFieldName = (typeof contextFields)[number];
+type ContextFieldName = (typeof contextFields)[number];
 export const fieldAt = (name: ContextFieldName) => contextFields.indexOf(name);
 
 /** One short label per allowlisted field; '' means the row did not supply it. */
-export function allowedLabels(raw: string): string[] {
+function allowedLabels(raw: string): string[] {
   let value: Record<string, unknown>;
   try {
     value = JSON.parse(raw);

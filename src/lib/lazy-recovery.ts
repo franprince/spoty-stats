@@ -62,7 +62,7 @@ export function trySessionReload(
 }
 
 /** Clears the session reload guard once a chunk loads cleanly. */
-export function clearSessionReload(key = 'default'): void {
+function clearSessionReload(key = 'default'): void {
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.removeItem(reloadKey(key));
@@ -71,7 +71,7 @@ export function clearSessionReload(key = 'default'): void {
   }
 }
 
-export type LazyWithRetryOptions = {
+type LazyWithRetryOptions = {
   /** Session storage key used to cap automatic reload attempts to one. */
   key?: string;
   /** Override reload implementation (used by tests). */

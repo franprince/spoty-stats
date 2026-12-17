@@ -2,7 +2,7 @@ import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryValue } from '../../shared/listening-stories';
 
 /** How much a month's record can be trusted: the waveform's bar states. */
-export type WallState = 'full' | 'partial' | 'few' | 'none' | 'unknown';
+type WallState = 'full' | 'partial' | 'few' | 'none' | 'unknown';
 
 /** One month of a year row: its column, leader, share and state. */
 export interface WallMonth {
@@ -15,7 +15,7 @@ export interface WallMonth {
 }
 
 /** A run of consecutive columns one artist led, within one half of a year. */
-export interface WallBand {
+interface WallBand {
   key: string;
   name: string;
   start: number;
@@ -25,7 +25,7 @@ export interface WallBand {
 }
 
 /** One year's row: its months, tallest share, leader and bands. */
-export interface WallYear {
+interface WallYear {
   year: string;
   months: WallMonth[];
   tallest: number;

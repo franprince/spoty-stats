@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-export interface ExclusionChoice {
+interface ExclusionChoice {
   key: string;
   name: string;
 }

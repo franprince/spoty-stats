@@ -7,7 +7,7 @@ interface CidrRule {
   mask: bigint;
 }
 
-export function normalizeIp(raw: string | undefined | null): string | null {
+function normalizeIp(raw: string | undefined | null): string | null {
   if (!raw) return null;
   let value = raw.trim();
   if (!value) return null;
@@ -127,7 +127,7 @@ export function parseTrustedProxies(
   return entries;
 }
 
-export function canonicalClientKey(ip: string): string {
+function canonicalClientKey(ip: string): string {
   const parsed = parseIpAddress(ip);
   if (!parsed || parsed.version === 4) return ip;
   if (parsed.value === 1n) return '::1';

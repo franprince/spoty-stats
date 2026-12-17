@@ -37,7 +37,7 @@ export function counted(
   return `${format.format(count)} ${shown === 1 ? one : many}`;
 }
 
-export const sourceLabels = {
+const sourceLabels = {
   extended: 'Extended history',
   standard: 'Standard history',
   recent: 'Recent activity',
@@ -45,7 +45,7 @@ export const sourceLabels = {
 
 export const formatSource = (source: Source) => label(sourceLabels, source);
 
-export const exportSourceLabels = {
+const exportSourceLabels = {
   recent: 'Recent activity (Spotify API)',
   all: 'All sources',
   standard: 'Standard history',
@@ -55,7 +55,7 @@ export const exportSourceLabels = {
 export const formatExportSource = (source: ArchiveExportSource) =>
   label(exportSourceLabels, source);
 
-export const contentTypeLabels = {
+const contentTypeLabels = {
   music: 'Music',
   podcast: 'Podcast',
   audiobook: 'Audiobook',
@@ -65,7 +65,7 @@ export const contentTypeLabels = {
 export const formatContentType = (contentType: ContentType) =>
   label(contentTypeLabels, contentType);
 
-export const catalogSourceLabels = {
+const catalogSourceLabels = {
   'owner-selection': 'Selected by you',
   'legacy-cache': 'Previous Spotify cache',
   'spotify-oembed': 'Spotify oEmbed',
@@ -76,7 +76,7 @@ export const catalogSourceLabels = {
 export const formatCatalogSource = (source: CatalogSource) =>
   label(catalogSourceLabels, source);
 
-export const catalogFieldStatusLabels = {
+const catalogFieldStatusLabels = {
   supplied: 'Supplied',
   absent: 'Missing',
   stale: 'Stale',
@@ -85,7 +85,7 @@ export const catalogFieldStatusLabels = {
 export const formatCatalogFieldStatus = (status: CatalogField['status']) =>
   label(catalogFieldStatusLabels, status);
 
-export const timestampKindLabels = {
+const timestampKindLabels = {
   end: 'Ended',
   reported: 'Reported',
 } as const satisfies Record<Observation['timestamp_kind'], string>;
@@ -93,7 +93,7 @@ export const timestampKindLabels = {
 export const formatTimestampKind = (kind: Observation['timestamp_kind']) =>
   label(timestampKindLabels, kind);
 
-export const precisionLabels = {
+const precisionLabels = {
   minute: 'minute precision',
   second: 'second precision',
   millisecond: 'millisecond precision',
@@ -103,7 +103,7 @@ export const formatPrecision = (precision: Observation['precision']) =>
   label(precisionLabels, precision);
 
 /** In the order an import moves through them. */
-export const importStageLabels = {
+const importStageLabels = {
   uploading: 'Uploading to the server',
   queued: 'Queued on the server',
   parsing: 'Parsing JSON on the server',

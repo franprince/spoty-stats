@@ -31,7 +31,7 @@ export function parseDay(value: string | null): string | null {
 export const identifiedArtist = (key: string) =>
   !!key && key !== 'unidentified artist';
 /** Most listens, then most measured time, then name and key so ties never move. */
-export const byListens = (a: OnThisDayEntry, b: OnThisDayEntry) =>
+const byListens = (a: OnThisDayEntry, b: OnThisDayEntry) =>
   b.events - a.events ||
   b.measured_ms - a.measured_ms ||
   a.name.localeCompare(b.name) ||

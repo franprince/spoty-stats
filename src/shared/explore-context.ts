@@ -1,6 +1,6 @@
 /** Extra views of /api/explore/context; the default view has no `view` parameter. */
-export const contextViews = ['starts', 'places'] as const;
-export type ContextView = (typeof contextViews)[number];
+const contextViews = ['starts', 'places'] as const;
+type ContextView = (typeof contextViews)[number];
 /** The requested extra view, or '' for the default; anything else is refused. */
 export function contextView(params: URLSearchParams): ContextView | '' {
   const view = params.get('view') || '';
@@ -9,9 +9,8 @@ export function contextView(params: URLSearchParams): ContextView | '' {
   return view as ContextView | '';
 }
 
-export const startKinds = ['chosen', 'continued', 'skipped', 'other'] as const;
-export type StartKind = (typeof startKinds)[number];
-export type StartCounts = Record<StartKind, number>;
+export type StartKind = 'chosen' | 'continued' | 'skipped' | 'other';
+type StartCounts = Record<StartKind, number>;
 
 /** A song or artist with the start reasons of its counted extended events. */
 export interface StartEntity extends StartCounts {

@@ -13,10 +13,10 @@ import type { Analytics } from './explore/shared';
 import { parsePagination } from './analytics';
 import { nextMonth } from './story-values';
 
-export const SPOKEN_SHOW_LIMIT = 200,
-  SPOKEN_RECENT = 10,
+const SPOKEN_SHOW_LIMIT = 200,
   SPOKEN_EPISODE_PAGE = 25,
   SPOKEN_EPISODE_PAGE_MAX = 100;
+export const SPOKEN_RECENT = 10;
 
 type Tally = {
   events: number;

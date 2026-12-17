@@ -15,6 +15,7 @@
     "build": "tsc -b && vite build --manifest && vite build --ssr src/entry-server.tsx --outDir dist-ssr && bun run build:video",
     "build:video": "node src/video/build.ts",
     "lint": "eslint .",
+    "check:exports": "bun scripts/check-unused-exports.ts",
     "format": "prettier --write src tests package.json vite.config.ts vitest.config.ts eslint.config.js",
     "format:check": "prettier --check src tests package.json vite.config.ts vitest.config.ts eslint.config.js",
     "test": "bun test tests/server && vitest run && python3 -m unittest discover -s tests/scripts",
@@ -30,7 +31,7 @@
     "spotify:update:uninstall-service": "bash scripts/systemd/uninstall-spotify-sync-service.sh",
     "preview": "vite preview",
     "hooks:install": "bash scripts/install-git-hooks.sh",
-    "ci": "bun run test && python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v && bun run lint && bun run build && bun test tests/server/public-page-assets.test.ts && python3 -B tests/deployment/persistence.py && bun run test:redis",
+    "ci": "bun run test && python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v && bun run lint && bun run check:exports && bun run build && bun test tests/server/public-page-assets.test.ts && python3 -B tests/deployment/persistence.py && bun run test:redis",
     "test:redis": "python3 -B tests/deployment/redis.py"
   },
   "dependencies": {

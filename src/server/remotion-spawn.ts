@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 
-export interface SpawnRemotionWorkerOptions<TStdout extends 'pipe' | 'ignore'> {
+interface SpawnRemotionWorkerOptions<TStdout extends 'pipe' | 'ignore'> {
   workerScript: string;
   input: string;
   output: string;

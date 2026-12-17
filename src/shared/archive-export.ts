@@ -1,12 +1,5 @@
 export type ArchiveExportSource = 'all' | 'recent' | 'standard' | 'extended';
 
-export interface ArchiveExportInput {
-  source?: ArchiveExportSource;
-  from?: string;
-  to?: string;
-  incremental?: boolean;
-}
-
 export interface ArchiveExportFilters {
   source: ArchiveExportSource;
   from: string | null;

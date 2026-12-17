@@ -4,8 +4,7 @@ import { useMotionPreference } from '../../motion/motion-preference';
 /** The record drops and the arm swings on before the needle reaches groove 1. */
 export const DROP_MS = 1200;
 /** A whole record plays in 260ms a month, between 2.6 and 9 seconds. */
-export const runMs = (count: number) =>
-  Math.max(2600, Math.min(9000, count * 260));
+const runMs = (count: number) => Math.max(2600, Math.min(9000, count * 260));
 
 type Needle = { record: string | null; index: number; running: boolean };
 const REST: Needle = { record: null, index: -1, running: false };

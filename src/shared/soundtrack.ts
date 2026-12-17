@@ -11,7 +11,7 @@ export const soundtrackDefaultTitles: Record<SoundtrackLanguage, string> = {
   es: 'Mi banda sonora',
 };
 
-export type SoundtrackMode = 'rolling' | 'year' | 'cumulative';
+type SoundtrackMode = 'rolling' | 'year' | 'cumulative';
 export interface SoundtrackOptions {
   period: 'full' | 'custom';
   from: string;
@@ -43,7 +43,7 @@ export interface SoundtrackSetup extends SoundtrackBounds {
   /** The most played artists, for the exclusion list. */
   artists: { key: string; name: string }[];
 }
-export interface SoundtrackArtist {
+interface SoundtrackArtist {
   key: string;
   name: string;
   value: number;

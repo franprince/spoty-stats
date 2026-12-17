@@ -6,7 +6,7 @@ export type ExportDimensions = {
   height: number;
 };
 
-export type ExportSvgResult = {
+type ExportSvgResult = {
   blob: Blob;
   usedFallback: boolean;
 };

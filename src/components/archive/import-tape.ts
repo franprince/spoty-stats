@@ -225,7 +225,7 @@ export function settleBatch(
 }
 
 /** What the deck shows: never a status sentence, which the page says in words. */
-export type DeckReading = {
+type DeckReading = {
   /** The plate: the file's name, or the deck's own when no tape is in. */
   plate: string;
   /** The label: a stage word, and what it is doing. */

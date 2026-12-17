@@ -13,7 +13,7 @@ import { summarizeAlbumRuns } from './album-runs';
 export type ExploreData = ReturnType<Analytics['exploreData']>;
 
 /** The same 30 minutes Insights allows between adjacent events. */
-export const SESSION_GAP_MS = 30 * 60000;
+const SESSION_GAP_MS = 30 * 60000;
 const OPENER_MINIMUM_EVENTS = 3;
 const OPENER_MINIMUM_SESSIONS = 2;
 const MINUTE = 60000;
@@ -27,7 +27,7 @@ const lengths = [
 ];
 
 /** Only an end timestamp with measured time yields a start. */
-export const startDerived = (row: Observation) =>
+const startDerived = (row: Observation) =>
   row.timestamp_kind === 'end' && row.ms_played !== null;
 export const startOf = (row: Observation) =>
   startDerived(row) ? row.occurred_at - row.ms_played! : row.occurred_at;
@@ -69,10 +69,10 @@ export function estimatedSessions(rows: Observation[]) {
 }
 
 /** Events sharing a session's earliest timestamp have no knowable order. */
-export const firstEventKnown = (rows: Observation[]) =>
+const firstEventKnown = (rows: Observation[]) =>
   rows.length < 2 || rows[1].occurred_at !== rows[0].occurred_at;
 /** The earliest start among the events that share the earliest timestamp. */
-export function openingEvent(rows: Observation[]) {
+function openingEvent(rows: Observation[]) {
   let opening = rows[0];
   for (
     let i = 1;
@@ -99,7 +99,7 @@ const byCount = (a: SessionOpener, b: SessionOpener) =>
   a.entity.name.localeCompare(b.entity.name) ||
   identity(a.entity).localeCompare(identity(b.entity));
 
-export function summarizeSessions(
+function summarizeSessions(
   data: ExploreData,
   groups: Observation[][],
 ): SessionSummary {

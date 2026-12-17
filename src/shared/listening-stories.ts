@@ -51,7 +51,7 @@ export interface ArtistOrigin {
   note: string;
   updated_at: string;
 }
-export interface StoryCheckpoint {
+interface StoryCheckpoint {
   months_after: number;
   month: string;
   supported: boolean;

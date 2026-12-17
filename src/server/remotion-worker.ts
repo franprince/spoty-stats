@@ -8,7 +8,7 @@ type BrowserInstance = Awaited<ReturnType<typeof openBrowser>>;
 type Composition = Awaited<ReturnType<typeof selectComposition>>;
 type CancelSignal = ReturnType<typeof makeCancelSignal>['cancelSignal'];
 
-export interface RemotionWorkerContext<TData> {
+interface RemotionWorkerContext<TData> {
   browser: BrowserInstance;
   composition: Composition;
   serveUrl: string;
@@ -17,7 +17,7 @@ export interface RemotionWorkerContext<TData> {
   cancelSignal?: CancelSignal;
 }
 
-export interface RemotionWorkerOptions<TData> {
+interface RemotionWorkerOptions<TData> {
   compositionId: string;
   fallbackError: string;
   cancellable?: boolean;

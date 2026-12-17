@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './classes';
 
-export interface InlineConfirmProps {
+interface InlineConfirmProps {
   /** Content shown on the initial trigger button. */
   triggerLabel: ReactNode;
   /** Accessible name for the trigger button when it differs from the visible label. */

@@ -31,8 +31,6 @@ import { Liner, type ComparePeriods } from './discography/Liner';
 import { useNeedle } from './discography/useNeedle';
 import './discography/discography.css';
 
-export type { ComparePeriods } from './discography/Liner';
-
 const LEGEND: ShelfLegend = {
   title: 'Thicker spine, longer era',
   items: [

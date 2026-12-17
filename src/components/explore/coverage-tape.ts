@@ -9,7 +9,7 @@ export type CoverageDay = {
   total: number;
   sources: Record<string, number>;
 };
-export type Gap = { from: string; to: string; days: number };
+type Gap = { from: string; to: string; days: number };
 export type MonthTape = {
   /** 0–11. */
   month: number;
@@ -38,7 +38,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 /** The `YYYY-MM-DD` label of a day, counted in UTC (labels are local days). */
 const label = (year: number, month: number, day: number) =>
   `${year}-${pad(month + 1)}-${pad(day)}`;
-export const daysInMonth = (year: number, month: number) =>
+const daysInMonth = (year: number, month: number) =>
   new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
 /** Where a day sits on the tape: off it, recorded, or in a blank stretch. */

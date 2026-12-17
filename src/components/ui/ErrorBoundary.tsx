@@ -8,11 +8,11 @@ import {
   type LazyRetrySignal,
 } from '../../lib/lazy-retry-signal';
 
-export type ErrorBoundaryTier = 'app' | 'section' | 'widget';
+type ErrorBoundaryTier = 'app' | 'section' | 'widget';
 
 type ResetKey = string | number | boolean | null | undefined;
 
-export interface ErrorBoundaryProps {
+interface ErrorBoundaryProps {
   /** Presentation tier: full-page app poster, inline section card, or compact/silent widget. */
   tier?: ErrorBoundaryTier;
   /** Human-readable name of the route, section, tool, or widget (e.g. "Compare eras"). */

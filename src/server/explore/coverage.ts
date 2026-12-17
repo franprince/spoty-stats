@@ -2,7 +2,7 @@ import type { Source } from '../../shared/types';
 import { parseFilters } from '../analytics';
 import type { Analytics } from './shared';
 
-export type CoverageDayRecord = {
+type CoverageDayRecord = {
   day: string;
   total: number;
   sources: Record<Source, number>;

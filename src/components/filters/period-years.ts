@@ -5,7 +5,7 @@ import type { Filters } from '../../shared/types';
 export type RecordedSpan = Partial<
   Pick<AnalyticsRevision, 'day' | 'first_day' | 'last_day'>
 >;
-export interface YearChoice {
+interface YearChoice {
   year: number;
   label: string;
   /** Why the year is not a full year of records; null when the span covers it. */

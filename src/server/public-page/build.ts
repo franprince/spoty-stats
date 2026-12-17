@@ -13,7 +13,7 @@ import type { Card, Copy } from './store';
 const gzipAsync = promisify(gzip);
 const brotliAsync = promisify(brotliCompress);
 
-export interface BuildOptions {
+interface BuildOptions {
   analytics: {
     handle(req: Request, url: URL): Promise<Response | null>;
   };
@@ -26,7 +26,7 @@ export interface BuildOptions {
   now: number;
 }
 
-export type BuildResult = { empty: true } | { empty: false; copy: Copy };
+type BuildResult = { empty: true } | { empty: false; copy: Copy };
 
 export async function buildCopy(
   db: Database,

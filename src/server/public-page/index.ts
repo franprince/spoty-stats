@@ -22,7 +22,7 @@ export class PublicPageError extends Error {
   }
 }
 
-export class PublicPageConflictError extends PublicPageError {
+class PublicPageConflictError extends PublicPageError {
   constructor(message: string) {
     super(message, 409);
   }

@@ -52,7 +52,7 @@ const initials = (name: string) => {
  * label (the artwork, or initials), the medal, the figure in the tier's
  * metal, the name, the line, and the foot. `image` is the label's artwork.
  */
-export function plaqueSvg({
+function plaqueSvg({
   item,
   story,
   image,

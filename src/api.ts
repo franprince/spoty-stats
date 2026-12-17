@@ -13,7 +13,7 @@ export type SessionEndReason =
   | { kind: 'signed-out' }
   | { kind: 'passkey-removed'; passkeyName?: string };
 
-export type ApiEvent =
+type ApiEvent =
   | {
       type: 'response';
       path: string;

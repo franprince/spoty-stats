@@ -29,7 +29,7 @@ import {
 } from './files';
 import { readBackupMarker } from './marker';
 
-export { backupConfig, type BackupConfig } from './config';
+export { backupConfig } from './config';
 
 export class BackupError extends Error {
   readonly status: number;
@@ -39,7 +39,7 @@ export class BackupError extends Error {
   }
 }
 
-export interface BackupWorkerResult {
+interface BackupWorkerResult {
   revision: number;
   marker: string;
   exported_at: string;

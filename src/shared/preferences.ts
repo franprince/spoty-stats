@@ -7,7 +7,7 @@ export type Finish = {
   pad: number;
 };
 
-export type SharedFrame = Finish & { source: 'Catalog' | 'Initials' };
+type SharedFrame = Finish & { source: 'Catalog' | 'Initials' };
 export type Preferences = {
   theme?: 'light' | 'dark';
   timezone?: string;

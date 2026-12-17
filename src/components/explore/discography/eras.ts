@@ -54,13 +54,13 @@ export interface PressedRecord {
   /** Other months' top artists, credited as features. */
   guests: { key: string; name: string; months: string[] }[];
 }
-export interface MonthInput {
+interface MonthInput {
   month: string;
   events: number;
   measured_ms: number;
   leaders?: readonly StoryValue[];
 }
-export interface StoriesInput {
+interface StoriesInput {
   /** The selection's first and last counted days. */
   from: string | null;
   to: string | null;
@@ -88,18 +88,18 @@ export const formatOf = (months: number): RecordFormat =>
 /** A spine's thickness in shelf units: longer eras, thicker spines (P4-R3). */
 export const spineUnits = (months: number) => Math.min(16, 3 + 0.36 * months);
 
-export const nextMonth = (month: string) => {
+const nextMonth = (month: string) => {
   const [y, m] = month.split('-').map(Number);
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
 };
 /** Every month from `first` to `last`, inclusive. */
-export function monthsBetween(first: string, last: string): string[] {
+function monthsBetween(first: string, last: string): string[] {
   const out: string[] = [];
   for (let m = first; m <= last && out.length < 1200; m = nextMonth(m))
     out.push(m);
   return out;
 }
-export const lastDayOf = (month: string) => {
+const lastDayOf = (month: string) => {
   const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 };

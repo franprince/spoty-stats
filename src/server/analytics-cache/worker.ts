@@ -6,10 +6,10 @@ export class AnalyticsError extends Error {
 }
 
 export const MAX_WORKER_QUEUE = 8;
-export const MAX_WORKER_CONCURRENCY = 8;
+const MAX_WORKER_CONCURRENCY = 8;
 // One worker unless ANALYTICS_WORKERS asks for more: each worker holds its
 // own full copy of the archive in memory, and small hosts can't afford two.
-export const DEFAULT_WORKER_CONCURRENCY = 1;
+const DEFAULT_WORKER_CONCURRENCY = 1;
 
 export function normalizeConcurrency(value?: number): number {
   if (value === undefined || !Number.isFinite(value))
@@ -51,7 +51,7 @@ type Slot = {
   active?: Job;
 };
 
-export type WorkerExecutorOptions = {
+type WorkerExecutorOptions = {
   concurrency?: number;
   maxQueueSize?: number;
   makeWorker?: () => Worker;

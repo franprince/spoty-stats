@@ -11,7 +11,7 @@ import {
   type EntityDetailTarget,
 } from './EntityDetailsDialog';
 
-export type EntityDetailsController = {
+type EntityDetailsController = {
   openEntityDetails: (target: EntityDetailTarget) => void;
   openArtistJourney?: (artistKey: string) => void;
 };

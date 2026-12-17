@@ -53,7 +53,7 @@ const lower = (format: RecordFormat) =>
     ? FORMAT_NAME[format]
     : FORMAT_NAME[format].toLowerCase();
 /** 'an EP', 'a double LP'. */
-export const withArticle = (format: RecordFormat) =>
+const withArticle = (format: RecordFormat) =>
   `${format === 'ep' || format === 'lp' ? 'an' : 'a'} ${lower(format)}`;
 /** 'An EP of 4 months'. */
 export const formatSentence = (record: PressedRecord) => {
@@ -99,7 +99,7 @@ export function spineLabel(record: PressedRecord, pressing: boolean) {
   return `${record.title}${by}, ${kind}${withArticle(record.format)}, ${span(record.first, record.last)}${pressing ? ', now pressing' : ''}`;
 }
 
-export type Side = {
+type Side = {
   letter: string;
   year: string;
   tracks: { month: PressedMonth; index: number }[];

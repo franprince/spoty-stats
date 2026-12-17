@@ -26,7 +26,7 @@ export function parseBootstrap<T extends object>(
   }
 }
 
-export type MainMountDeps = {
+type MainMountDeps = {
   createRootFn?: typeof createRoot;
   hydrateRootFn?: typeof hydrateRoot;
   loadHome?: () => Promise<typeof import('./components/home/Home').Home>;

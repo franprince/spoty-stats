@@ -88,7 +88,7 @@ export interface Journey {
   returns: { day: string; days_away: number }[];
 }
 
-export interface ContextBucket {
+interface ContextBucket {
   name: string;
   count: number;
 }
@@ -136,7 +136,7 @@ export interface SessionSummary {
     tracks: SessionOpener[];
   };
 }
-export interface AlbumRunAlbum {
+interface AlbumRunAlbum {
   /** Entity-details album identity: one credited artist and album name. */
   key: string;
   name: string;

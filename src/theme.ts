@@ -3,8 +3,8 @@ import { useLayoutEffect, useState } from 'react';
 import { useHydrating } from './hydration';
 import { usePreferences } from './preferences';
 export type Theme = 'light' | 'dark';
-export const THEME_KEY = 'spotystats-theme';
-export function readTheme(): Theme {
+const THEME_KEY = 'spotystats-theme';
+function readTheme(): Theme {
   try {
     // Dark is the default; only a saved light choice changes it.
     return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';

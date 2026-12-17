@@ -186,7 +186,7 @@ export interface WeeklyFavorite {
 export interface WeeklyFavoritesResponse {
   weekly: WeeklyFavorite[];
 }
-export interface ChapterSummaryArtist {
+interface ChapterSummaryArtist {
   key: string;
   name: string;
   catalog?: CatalogItem | null;

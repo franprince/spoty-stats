@@ -4,8 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePreferences } from '../../preferences';
 import { useReadOnly } from '../../read-only';
 import type { Finish } from '../../shared/preferences';
-export { mats, styles, type Finish } from '../../shared/preferences';
-export type ArtistFrame = Finish & {
+export { mats, styles } from '../../shared/preferences';
+type ArtistFrame = Finish & {
   source: 'Catalog' | 'Initials' | 'Photo';
   photo?: Blob;
   fill: boolean;
@@ -14,7 +14,7 @@ export type ArtistFrame = Finish & {
   y: number;
 };
 export const center = { fill: false, zoom: 100, x: 50, y: 50 };
-export const original: Finish = {
+const original: Finish = {
   style: 'Sleeve',
   mat: 'Ivory',
   size: 28,

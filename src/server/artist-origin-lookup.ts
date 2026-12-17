@@ -1,6 +1,6 @@
 import { ISO_COUNTRIES } from '../shared/countries';
 
-export interface ArtistOriginCandidate {
+interface ArtistOriginCandidate {
   id: string;
   name: string;
   countries: string[];

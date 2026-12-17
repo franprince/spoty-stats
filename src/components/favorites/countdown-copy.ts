@@ -20,7 +20,7 @@ export type ChartRow = {
   artistKey: string;
 };
 
-export const CHART_LIMIT = 20;
+const CHART_LIMIT = 20;
 
 /**
  * The first `limit` entries of a ranking as chart rows. Places and gaps are

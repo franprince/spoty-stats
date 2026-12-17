@@ -18,19 +18,15 @@ export const shiftDay = (day: string, days: number) =>
     .slice(0, 10);
 
 /** What never changes between windows. One identity may carry several names. */
-export type FavoriteEntity = [
-  key: string,
-  name: string,
-  first_recorded: string,
-];
+type FavoriteEntity = [key: string, name: string, first_recorded: string];
 /** What one window recorded for one entity; the first value indexes `entities`. */
-export type FavoriteRankFacts = [
+type FavoriteRankFacts = [
   entity: number,
   events: number,
   measured_ms: number,
   active_days: number,
 ];
-export interface FavoriteWindowFacts {
+interface FavoriteWindowFacts {
   to: string;
   events: number;
   measured_events: number;

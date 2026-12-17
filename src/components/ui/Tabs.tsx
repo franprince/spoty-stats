@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export type TabItem = { id: string; label: string; hint?: string };
+type TabItem = { id: string; label: string; hint?: string };
 
 /**
  * A row of tabs that scrolls when it does not fit. The current tab is kept

@@ -1275,3 +1275,99 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
     ]);
   });
 });
+
+describe('exclusion lookup indexes and query plans', () => {
+  test('openDatabase preserves schema version 2 and ensures observations_music_artist exists on new and existing archives', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spoty-exclusion-index-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'archive.db');
+
+    const first = openDatabase(dbPath);
+    expect(
+      first
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+    first.exec('DROP INDEX observations_music_artist');
+    first.close();
+
+    const reopened = openDatabase(dbPath);
+    dbs.push(reopened);
+    const index = reopened
+      .query<{ name: string; sql: string | null }, []>(
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name='observations_music_artist'",
+      )
+      .get();
+    expect(index?.name).toBe('observations_music_artist');
+    expect(index?.sql).toContain("WHERE content_type = 'music'");
+    expect(
+      reopened
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+  });
+
+  test('EXPLAIN QUERY PLAN uses indexed lookups for addExclusion track, artist, and duplicate rule queries', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const hasFullTableScan = (details: string[], table: string) =>
+      details.some(
+        (detail) =>
+          new RegExp(`\\bSCAN ${table}\\b`).test(detail) &&
+          !detail.includes('USING INDEX') &&
+          !detail.includes('USING COVERING INDEX'),
+      );
+
+    // Either URI index serves the lookup (observations_content_uri may sit
+    // next to observations_uri); what matters is an index search, not a scan.
+    const uriIndexSearch =
+      /\bSEARCH observations USING (COVERING )?INDEX observations_(content_)?uri\b/;
+    const trackUriPlan = planDetails(
+      db,
+      "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NOT NULL AND uri IN (?) ORDER BY artist,title,uri LIMIT 1",
+      ['spotify:track:' + 'a'.repeat(22)],
+    );
+    expect(hasFullTableScan(trackUriPlan, 'observations')).toBe(false);
+    expect(trackUriPlan.some((d) => uriIndexSearch.test(d))).toBe(true);
+
+    const groupedTrackPlan = planDetails(
+      db,
+      "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NOT NULL AND uri IN (?,?) ORDER BY artist,title,uri LIMIT 1",
+      ['spotify:track:' + 'a'.repeat(22), 'spotify:track:' + 'b'.repeat(22)],
+    );
+    expect(hasFullTableScan(groupedTrackPlan, 'observations')).toBe(false);
+    expect(groupedTrackPlan.some((d) => uriIndexSearch.test(d))).toBe(true);
+
+    const artistFallbackPlan = planDetails(
+      db,
+      "SELECT DISTINCT artist FROM observations WHERE content_type='music' ORDER BY artist",
+    );
+    expect(hasFullTableScan(artistFallbackPlan, 'observations')).toBe(false);
+    expect(
+      artistFallbackPlan.some((d) =>
+        d.includes(
+          'SCAN observations USING COVERING INDEX observations_music_artist',
+        ),
+      ),
+    ).toBe(true);
+    expect(artistFallbackPlan.some((d) => d.includes('TEMP B-TREE'))).toBe(
+      false,
+    );
+
+    const duplicateRulePlan = planDetails(
+      db,
+      'SELECT data_json FROM listening_exclusions WHERE id=?',
+      ['a'.repeat(64)],
+    );
+    expect(hasFullTableScan(duplicateRulePlan, 'listening_exclusions')).toBe(
+      false,
+    );
+    expect(
+      duplicateRulePlan.some((d) =>
+        d.includes(
+          'SEARCH listening_exclusions USING INDEX sqlite_autoindex_listening_exclusions_1',
+        ),
+      ),
+    ).toBe(true);
+  });
+});

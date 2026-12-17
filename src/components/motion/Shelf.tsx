@@ -126,6 +126,7 @@ export function Shelf({
                   data-pressing={spine.pressing ? '' : undefined}
                   aria-pressed={spine.id === pulled}
                   aria-label={spine.label}
+                  title={spine.title}
                   tabIndex={spine.id === stop ? 0 : -1}
                   style={
                     {

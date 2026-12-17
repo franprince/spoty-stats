@@ -158,6 +158,10 @@
   /* A single's name has less height to run down. */
   .kit-shelf-spine[data-short] .kit-shelf-name {
     --room: 64px;
+    margin: var(--space-8) 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* "Now pressing", under the ledge, ending at its spine's right edge. */
   .kit-shelf-tag {
@@ -278,6 +282,9 @@
       text-overflow: ellipsis;
       white-space: nowrap;
       writing-mode: horizontal-tb;
+    }
+    .kit-shelf-spine[data-short] .kit-shelf-name {
+      margin: 0 var(--space-8);
     }
     .kit-shelf-years {
       writing-mode: horizontal-tb;

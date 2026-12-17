@@ -66,6 +66,11 @@ it('names each spine and marks the pulled one', () => {
     'Record 2, an LP',
     'Record 3, an LP',
   ]);
+  expect(buttons.map((b) => b.getAttribute('title'))).toEqual([
+    'Record 1',
+    'Record 2',
+    'Record 3',
+  ]);
   expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual([
     'false',
     'true',
@@ -190,4 +195,26 @@ it('wraps a long single-word name down the spine instead of clipping it', () => 
   )![1];
   expect(bar).not.toContain('position: absolute');
   expect(bar).toContain('order: 1;');
+});
+
+it('truncates short desktop spine titles to one vertical column with ellipsis', () => {
+  const css = readFileSync('src/components/motion/shelf.css', 'utf8').replace(
+    /\s+/g,
+    ' ',
+  );
+  const shortName = css.match(
+    / \.kit-shelf-spine\[data-short\] \.kit-shelf-name \{([^}]*)\}/,
+  )![1];
+  expect(shortName).toContain('--room: 64px;');
+  expect(shortName).toContain('margin: var(--space-8) 0;');
+  expect(shortName).toContain('overflow: hidden;');
+  expect(shortName).toContain('text-overflow: ellipsis;');
+  expect(shortName).toContain('white-space: nowrap;');
+  const pile = css.slice(
+    css.indexOf('@container kit-shelf (max-width: 600px)'),
+  );
+  const pileShortName = pile.match(
+    / \.kit-shelf-spine\[data-short\] \.kit-shelf-name \{([^}]*)\}/,
+  )![1];
+  expect(pileShortName).toContain('margin: 0 var(--space-8);');
 });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { CatalogItem, CatalogKind } from '../shared/types';
+import { jobFailed } from './metadata-job';
 import './catalog-controls.css';
 
 export function MetadataControls({
@@ -41,7 +42,11 @@ export function MetadataControls({
             : 'Artwork lookup saved.',
         );
         if (provider === 'spotify-oembed') setEmbed(true);
-      } else setError(result.job.error || `Metadata ${result.job.status}.`);
+      } else if (jobFailed(result.job.status))
+        setError(result.job.error || `Metadata ${result.job.status}.`);
+      // Queued for a retry (a provider cooldown) or unavailable at the
+      // provider is news, not a failure: it reads as plain status.
+      else setMessage(result.job.error || `Metadata ${result.job.status}.`);
       await client.invalidateQueries();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Metadata lookup failed.');

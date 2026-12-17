@@ -17,11 +17,14 @@ export function EditionChooser({
   selected?: string;
 }) {
   const client = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  // The edition being saved ('' while removing the association). Its own
+  // button says so in place, so nothing below the list appears and moves.
+  const [pending, setPending] = useState<string | null>(null);
+  const busy = pending !== null;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   async function choose(id?: string) {
-    setBusy(true);
+    setPending(id ?? '');
     setError('');
     setMessage('');
     try {
@@ -40,7 +43,7 @@ export function EditionChooser({
         caught instanceof Error ? caught.message : 'Could not save edition.',
       );
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
   if (!candidates.length && !selected)
@@ -55,7 +58,7 @@ export function EditionChooser({
       </section>
     );
   return (
-    <section className="metadata-controls">
+    <section className="metadata-controls" aria-busy={busy}>
       <h3>Choose a display edition</h3>
       <p>
         This export saved names without a Spotify ID. Choose which edition
@@ -80,22 +83,28 @@ export function EditionChooser({
               <SpotifyLink item={candidate} />
               <button
                 disabled={busy || selected === candidate.id}
+                aria-busy={pending === candidate.id}
                 onClick={() => void choose(candidate.id)}
               >
-                {selected === candidate.id
-                  ? 'Selected edition'
-                  : 'Use this edition'}
+                {pending === candidate.id
+                  ? 'Saving…'
+                  : selected === candidate.id
+                    ? 'Selected edition'
+                    : 'Use this edition'}
               </button>
             </div>
           </li>
         ))}
       </ul>
       {selected && (
-        <button disabled={busy} onClick={() => void choose()}>
-          Remove display association
+        <button
+          disabled={busy}
+          aria-busy={pending === ''}
+          onClick={() => void choose()}
+        >
+          {pending === '' ? 'Removing…' : 'Remove display association'}
         </button>
       )}
-      {busy && <p role="status">Saving display edition…</p>}
       {error && (
         <p className="error" role="alert">
           {error}

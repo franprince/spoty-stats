@@ -88,6 +88,32 @@ it('shows connection or quota failures without pretending metadata was completed
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
 });
+it.each([
+  ['queued', 'Provider cooldown is active.'],
+  ['unavailable', 'Spotify has no page for this ID.'],
+])(
+  'reports a %s metadata job as plain status, not an error',
+  async (status, error) => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ job: { status, error }, embed_url: null }),
+          ),
+      ),
+    );
+    mount(<MetadataControls kind="track" id={id} />);
+    await user.click(
+      screen.getByRole('button', { name: 'Fetch missing details' }),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(error);
+    expect(screen.getByRole('status')).not.toHaveClass('error');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.querySelector('.error')).toBeNull();
+  },
+);
 it('keeps a Spotify link available from a known URI without a catalog row', () => {
   render(<SpotifyLink uri={'spotify:track:' + id} />);
   expect(screen.getByRole('link', { name: 'Open Spotify' })).toHaveAttribute(
@@ -218,7 +244,7 @@ it('explains why a name-only entry has no local edition candidates', () => {
   ).not.toBeInTheDocument();
 });
 
-it('shows pending status while saving an edition and renders save errors as alerts', async () => {
+it('says a pending edition save on its button and renders save errors as alerts', async () => {
   const user = userEvent.setup();
   let resolveRequest!: (response: Response) => void;
   const fetcher = vi.fn(
@@ -246,10 +272,12 @@ it('shows pending status while saving an edition and renders save errors as aler
   );
   const chooseButton = screen.getByRole('button', { name: 'Use this edition' });
   await user.click(chooseButton);
+  // The pending save is said on the button itself: no line appears below.
   expect(chooseButton).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Saving display edition…',
-  );
+  expect(chooseButton).toHaveAccessibleName('Saving…');
+  expect(chooseButton).toHaveAttribute('aria-busy', 'true');
+  expect(chooseButton.closest('section')).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   resolveRequest(
     new Response(JSON.stringify({ error: 'Edition could not be saved.' }), {
       status: 500,
@@ -260,6 +288,8 @@ it('shows pending status while saving an edition and renders save errors as aler
   expect(alert).toHaveTextContent('Edition could not be saved.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(chooseButton).toBeEnabled();
+  expect(chooseButton).toHaveAccessibleName('Use this edition');
+  expect(chooseButton).toHaveAttribute('aria-busy', 'false');
 });
 
 it('shows retryable query errors and separates mutation failures into role=alert in MetadataPanel', async () => {

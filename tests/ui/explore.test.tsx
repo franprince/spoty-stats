@@ -403,6 +403,35 @@ it('renders artwork lookup failures as error alerts and clears them on retry', a
   client.clear();
 });
 
+it.each([
+  ['queued', 'Provider cooldown is active.'],
+  ['unavailable', 'Spotify has no page for this ID.'],
+])(
+  'reports a %s artwork job as plain status, not an error',
+  async (status, error) => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response(JSON.stringify({ job: { status, error } })),
+      ),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <ArtworkLookup kind="track" id={'B'.repeat(22)} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Find cover' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(error);
+    expect(screen.getByRole('status')).not.toHaveClass('error');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    client.clear();
+  },
+);
+
 it('holds Compare eras in its own loading state until the report arrives', async () => {
   vi.stubGlobal(
     'fetch',

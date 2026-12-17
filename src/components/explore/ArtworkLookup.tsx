@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
 import { api } from '../../api';
+import { jobFailed } from '../metadata-job';
 
 export function ArtworkLookup({
   kind,
@@ -29,8 +30,11 @@ export function ArtworkLookup({
       });
       if (result.job.status === 'done') {
         setMessage('Artwork updated.');
-      } else {
+      } else if (jobFailed(result.job.status)) {
         setError(result.job.error || `Artwork ${result.job.status}.`);
+      } else {
+        // Queued for a retry or unavailable at the provider reads as status.
+        setMessage(result.job.error || `Artwork ${result.job.status}.`);
       }
       await client.invalidateQueries();
     } catch (caught) {

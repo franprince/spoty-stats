@@ -14,10 +14,9 @@ import { importHistory } from '../../src/server/importer';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
 import {
-  buildSoundtrack,
-  soundtrackBounds,
-  soundtrackChoices,
+  buildSoundtrackPreviewSnapshot,
   soundtrackOptions,
+  soundtrackSetup,
 } from '../../src/server/soundtrack';
 import { createVideos } from '../../src/server/videos';
 import { createApp } from '../../src/server/http';
@@ -91,14 +90,14 @@ test('bounds follow effective music records and timezone, including unknown dura
       spotify_episode_uri: 'spotify:episode:' + 'p'.repeat(22),
     },
   ]);
-  expect(soundtrackBounds(db, 'UTC')).toMatchObject({
+  expect(soundtrackSetup(db, 'UTC')).toMatchObject({
     from: '2023-01-01',
     to: '2024-03-16',
     last: '2024-03-16T01:00:00.000Z',
   });
-  const bounds = soundtrackBounds(db, 'America/Argentina/Buenos_Aires');
+  const bounds = soundtrackSetup(db, 'America/Argentina/Buenos_Aires');
   expect(bounds.to).toBe('2024-03-15');
-  const data = buildSoundtrack(db, {
+  const { data } = buildSoundtrackPreviewSnapshot(db, {
     ...options,
     period: 'custom',
     timezone: bounds.timezone,
@@ -118,22 +117,31 @@ test('all modes respect selected boundaries and represent missing months and unk
     from: '2023-06-12',
     to: '2024-03-15',
   };
-  const cumulative = buildSoundtrack(db, custom);
+  const cumulative = buildSoundtrackPreviewSnapshot(db, custom).data;
   expect(cumulative.events).toBe(3);
   expect(cumulative.steps.at(-1)?.events).toBe(3);
   expect(
     cumulative.steps.find((step) => step.date === '2023-07-31'),
   ).toMatchObject({ events: 1, new_events: 0 });
   expect(cumulative.steps.every((step) => step.from >= custom.from)).toBe(true);
-  const year = buildSoundtrack(db, { ...custom, mode: 'year' });
+  const year = buildSoundtrackPreviewSnapshot(db, {
+    ...custom,
+    mode: 'year',
+  }).data;
   expect(year.steps.at(-1)).toMatchObject({
     from: '2024-01-01',
     events: 2,
     partial: true,
   });
-  const rolling = buildSoundtrack(db, { ...options, mode: 'rolling' });
+  const rolling = buildSoundtrackPreviewSnapshot(db, {
+    ...options,
+    mode: 'rolling',
+  }).data;
   expect(rolling.steps.at(-1)).toMatchObject({ from: '2023-04-01', events: 3 });
-  const hours = buildSoundtrack(db, { ...custom, metric: 'hours' });
+  const hours = buildSoundtrackPreviewSnapshot(db, {
+    ...custom,
+    metric: 'hours',
+  }).data;
   expect(hours).toMatchObject({ unknown_events: 1, measured_ms: 7200000 });
   expect(hours.steps.at(-1)?.artists).toEqual([
     { key: 'beta', name: 'Beta', value: 2, rank: 0 },
@@ -141,9 +149,12 @@ test('all modes respect selected boundaries and represent missing months and unk
 });
 test('every video theme preserves the same frozen rankings', () => {
   const db = fixture();
-  const original = buildSoundtrack(db, options);
+  const original = buildSoundtrackPreviewSnapshot(db, options).data;
   for (const theme of ['mixtape', 'phase-shift', 'night-drive']) {
-    const snapshot = buildSoundtrack(db, { ...options, theme });
+    const snapshot = buildSoundtrackPreviewSnapshot(db, {
+      ...options,
+      theme,
+    }).data;
     expect(snapshot.options.theme).toBe(theme);
     expect(snapshot.steps).toEqual(original.steps);
   }
@@ -158,7 +169,7 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
     { name: 'Beta', genres: ['Rock', ' indie '] },
     'spotify-api',
   );
-  expect(soundtrackChoices(db)).toEqual({
+  expect(soundtrackSetup(db, 'UTC')).toMatchObject({
     genres: ['indie', 'rock'],
     // Most played first.
     artists: [
@@ -167,12 +178,12 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
       { key: 'アルファ', name: 'アルファ' },
     ],
   });
-  const all = buildSoundtrack(db, options);
-  const data = buildSoundtrack(db, {
+  const all = buildSoundtrackPreviewSnapshot(db, options).data;
+  const data = buildSoundtrackPreviewSnapshot(db, {
     ...options,
     language: 'es',
     exclude_genres: [' ROCK', 'rock', 'ambient'],
-  });
+  }).data;
   expect(data.options).toMatchObject({
     language: 'es',
     exclude_genres: ['ambient', 'rock'],
@@ -182,10 +193,10 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
     data.steps.flatMap((step) => step.artists.map((artist) => artist.name)),
   ).not.toContain('Beta');
   // An excluded artist leaves whatever their genre is.
-  const noAlpha = buildSoundtrack(db, {
+  const noAlpha = buildSoundtrackPreviewSnapshot(db, {
     ...options,
     exclude_artists: ['alpha', 'alpha'],
-  });
+  }).data;
   expect(noAlpha.options.exclude_artists).toEqual(['alpha']);
   expect(noAlpha.events).toBe(all.events - 1);
   expect(
@@ -193,11 +204,13 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
   ).not.toContain('alpha');
   // Older clients send none of these options.
   const { language, exclude_genres, exclude_artists, ...legacy } = options;
-  expect(buildSoundtrack(db, legacy).options).toMatchObject({
-    language,
-    exclude_genres,
-    exclude_artists,
-  });
+  expect(buildSoundtrackPreviewSnapshot(db, legacy).data.options).toMatchObject(
+    {
+      language,
+      exclude_genres,
+      exclude_artists,
+    },
+  );
   for (const patch of [
     { language: 'fr' },
     { exclude_genres: 'rock' },
@@ -205,9 +218,11 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
     { exclude_artists: [7] },
     { exclude_genres: Array.from({ length: 51 }, (_, i) => 'g' + i) },
   ])
-    expect(() => buildSoundtrack(db, { ...options, ...patch })).toThrow();
+    expect(() =>
+      buildSoundtrackPreviewSnapshot(db, { ...options, ...patch }),
+    ).toThrow();
   expect(() =>
-    buildSoundtrack(db, {
+    buildSoundtrackPreviewSnapshot(db, {
       ...options,
       period: 'custom',
       from: '2023-06-01',
@@ -226,7 +241,7 @@ test('artist groups aggregate into stable chosen names without rewriting source 
     name: '植田真梨恵',
     members: ['alpha', 'アルファ'],
   });
-  const data = buildSoundtrack(db, options);
+  const data = buildSoundtrackPreviewSnapshot(db, options).data;
   expect(
     data.steps.at(-1)?.artists.find((item) => item.key === group.key),
   ).toMatchObject({ name: '植田真梨恵', value: 2 });
@@ -246,7 +261,7 @@ test('artist groups aggregate into stable chosen names without rewriting source 
 });
 test('options reject malformed dates, ranges, enums and empty periods while full history follows new imports', () => {
   const db = fixture();
-  const bounds = soundtrackBounds(db, 'UTC');
+  const bounds = soundtrackSetup(db, 'UTC');
   for (const patch of [
     { period: ['full'] },
     { mode: ['rolling'] },
@@ -267,7 +282,7 @@ test('options reject malformed dates, ranges, enums and empty periods while full
     expect(() => soundtrackOptions({ ...options, ...patch }, bounds)).toThrow();
   }
   expect(() =>
-    buildSoundtrack(db, {
+    buildSoundtrackPreviewSnapshot(db, {
       ...options,
       period: 'custom',
       from: '2023-02-01',
@@ -275,11 +290,15 @@ test('options reject malformed dates, ranges, enums and empty periods while full
     }),
   ).toThrow('No music records');
   importHistory(db, 'new.json', [event('2026-01-01')]);
-  expect(buildSoundtrack(db, options).options.to).toBe('2026-01-01');
+  expect(buildSoundtrackPreviewSnapshot(db, options).data.options.to).toBe(
+    '2026-01-01',
+  );
   const empty = openDatabase(':memory:');
   databases.push(empty);
-  expect(soundtrackBounds(empty, 'UTC').first).toBeNull();
-  expect(() => buildSoundtrack(empty, options)).toThrow('Import music history');
+  expect(soundtrackSetup(empty, 'UTC').first).toBeNull();
+  expect(() => buildSoundtrackPreviewSnapshot(empty, options)).toThrow(
+    'Import music history',
+  );
 });
 
 async function manager(settings: Parameters<typeof createVideos>[2] = {}) {

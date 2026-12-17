@@ -25,7 +25,10 @@ import {
   restoreTrackGroups,
   createTrackGroups,
 } from '../../src/server/track-groups';
-import { buildSoundtrack, soundtrackBounds } from '../../src/server/soundtrack';
+import {
+  buildSoundtrackPreviewSnapshot,
+  soundtrackSetup,
+} from '../../src/server/soundtrack';
 import { createApp } from '../../src/server/http';
 
 const databases: ReturnType<typeof openDatabase>[] = [];
@@ -130,8 +133,8 @@ test('artist exclusions invalidate every analytical surface and removal restores
       analytics,
     )(filters).origins.artists.map((a) => a.name),
   ).toEqual(['Beta']);
-  expect(buildSoundtrack(db, video).events).toBe(2);
-  expect(soundtrackBounds(db, 'UTC').from).toBe('2025-06-01');
+  expect(buildSoundtrackPreviewSnapshot(db, video).data.events).toBe(2);
+  expect(soundtrackSetup(db, 'UTC').from).toBe('2025-06-01');
   expect(getCoverage(db).observations).toBe(5);
   const after = exportBackup(db);
   for (const key of [

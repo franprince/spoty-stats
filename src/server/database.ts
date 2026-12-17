@@ -87,7 +87,8 @@ export function openDatabase(
       match_key TEXT NOT NULL, identity_key TEXT NOT NULL,
       occurrence INTEGER NOT NULL, raw_json TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS observations_date ON observations(occurred_at);
+    DROP INDEX IF EXISTS observations_date;
+    CREATE INDEX IF NOT EXISTS observations_date_id ON observations(occurred_at, id);
     DROP INDEX IF EXISTS observations_match;
     CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);

@@ -1,5 +1,8 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   bumpRevision,
   openDatabase,
@@ -385,5 +388,67 @@ describe('snapshot loader optimization', () => {
 
     bumpRevision(combinedDb);
     expect(getCoverage(combinedDb)).toEqual(uncachedCoverage(combinedDb));
+  });
+
+  test('a write committed mid-load never caches coverage from mixed snapshots', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'snapshot-race-'));
+    const path = join(dir, 'archive.db');
+    const writer = openDatabase(path);
+    dbs.push(writer);
+    importHistory(writer, 'extended.json', [
+      extendedRow(1),
+      extendedRow(2),
+      extendedRow(3),
+    ]);
+    // The analytics worker reads on its own read-only connection.
+    const reader = new Database(path, { readonly: true, strict: true });
+    dbs.push(reader);
+    let committed = false;
+    const spy = spyOn(reader, 'query').mockImplementation(((
+      sql: string,
+      ...rest: unknown[]
+    ) => {
+      // Commit an import after the reconciliation counts are read but before
+      // the events query runs: a standard-history duplicate that reconciles plus one new play.
+      if (!committed && /ORDER BY occurred_at,id/.test(sql)) {
+        committed = true;
+        importHistory(writer, 'standard.json', [
+          {
+            endTime: '2025-01-01 10:01',
+            msPlayed: 180000,
+            trackName: 'Track 1',
+            artistName: 'Artist 1',
+          },
+        ]);
+        importHistory(writer, 'more.json', [extendedRow(4)]);
+      }
+      return (
+        Object.getPrototypeOf(reader).query as (
+          s: string,
+          ...args: unknown[]
+        ) => unknown
+      ).call(reader, sql, ...rest);
+    }) as typeof reader.query);
+    try {
+      const analytics = createAnalytics(reader);
+      const first = analytics.report(defaultFilters).coverage;
+      expect(committed).toBe(true);
+      // The first load saw one consistent snapshot: the archive before the import.
+      expect(first).toMatchObject({ observations: 3, effective: 3, review: 0 });
+      expect(first.reconciled).toBe(0);
+      // The next request sees the new revision and reloads everything.
+      const truth = uncachedCoverage(writer);
+      expect(truth.observations).toBeGreaterThan(truth.effective);
+      expect(analytics.report(defaultFilters).coverage).toEqual(truth);
+      expect(analytics.exploreData(defaultFilters).all).toHaveLength(
+        truth.effective,
+      );
+    } finally {
+      spy.mockRestore();
+      reader.close();
+      writer.close();
+      dbs.splice(0);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

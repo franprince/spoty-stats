@@ -23,6 +23,7 @@ import { lazyWithRetry } from './lib/lazy-recovery';
 import { PeriodControl } from './components/filters/PeriodControl';
 import { selectionLabel } from './components/filters/selection-label';
 import { SectionTabsSlot } from './components/section-tabs-slot';
+import { EntityDetailsProvider } from './components/entity-details-context';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
 import {
   PreferenceContext,
@@ -167,6 +168,11 @@ function Workspace({
   const [localFilters, setFilters] = useState<Filters>(initialFilters);
   // The period held before a span was dragged on Home's timeline.
   const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
+  const [journeyLaunch, setJourneyLaunch] = useState<{
+    key: string;
+    from: { tab: Destination; section: string; label: string };
+    nonce: number;
+  } | null>(null);
   const [signOutError, setSignOutError] = useState(false);
   const [sessionEndReason, setSessionEndReason] =
     useState<SessionEndReason | null>(null);
@@ -378,6 +384,15 @@ function Workspace({
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });
+  const openArtistJourney = (artistKey: string) => {
+    const fromLabel = currentSection ? currentSection.label : current.label;
+    setJourneyLaunch((prev) => ({
+      key: artistKey,
+      from: { tab, section, label: fromLabel },
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    navigate({ tab: 'explore', section: 'journeys' });
+  };
   async function handleSignOut() {
     setSignOutError(false);
     try {
@@ -428,300 +443,318 @@ function Workspace({
     </div>
   );
   return (
-    <div className="app-shell">
-      <a className="skip-link" href="#main-content">
-        Skip to content
-      </a>
-      <header className="app-bar">
-        <Brand onNavigate={() => openDestination('home')} />
-        <nav className="app-nav" aria-label="Main navigation">
-          {navigation.map((n) => (
-            <button
-              type="button"
-              className="app-nav-item"
-              aria-current={tab === n.id ? 'page' : undefined}
-              key={n.id}
-              onClick={() => openDestination(n.id)}
-            >
-              <n.icon size={20} aria-hidden="true" />
-              <span>{n.label}</span>
-            </button>
-          ))}
-        </nav>
-        {showFilters && (
-          <PeriodControl
-            filters={filters}
-            defaultTimezone={defaultZone ?? defaults.timezone}
-            update={update}
-            archive={freshness.data}
-            capabilities={view.filters}
-          />
-        )}
-        <div className="app-bar-actions">
-          <ThemeToggle {...appearance} />
-          {session.data.password_required && (
-            <Button
-              variant="quiet"
-              size="large"
-              className="sign-out-button"
-              aria-label="Sign out"
-              onClick={() => {
-                void handleSignOut();
-              }}
-            >
-              <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
-            </Button>
-          )}
-        </div>
-      </header>
-      <div className="app-workspace">
-        {current.sections.length > 0 && (
-          <SectionRail
-            key={tab}
-            destination={current}
-            section={section}
-            onSelect={(id) => navigate({ tab, section: id })}
-          />
-        )}
-        <main
-          className="main"
-          id="main-content"
-          data-section={tab}
-          data-subsection={section || undefined}
-          tabIndex={-1}
-        >
-          <PageHeading
-            quiet={tab === 'home' || topListsView}
-            icon={currentSection?.icon}
-            eyebrow={currentSection && current.label}
-            compact={tab === 'data'}
-            title={currentSection ? currentSection.label : current.label}
-            line={tab === 'home' ? current.description : undefined}
-            aside={
-              tab === 'home' && (
-                <span className="page-edition" aria-hidden="true">
-                  {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
-                  {String(navigation.length).padStart(2, '0')}
-                </span>
-              )
-            }
-          />
-          {!hideCoverageBanner && coverageBanner}
-          {signOutError && (
-            <Notice tone="error" role="alert">
-              Could not sign out. Check your connection and try again.
-              <Button size="compact" onClick={() => void handleSignOut()}>
-                Try again
-              </Button>
-            </Notice>
-          )}
-          {view.filters.period && !customValid && (
-            <Notice role="alert">Choose a valid start and end date.</Notice>
-          )}
-          {needsReport && (
-            <QueryFeedback
-              query={report}
-              recoveryLabel={
-                recoveringReport
-                  ? 'The report is taking longer than expected. Retrying the same selection…'
-                  : undefined
-              }
-              enabled={customValid}
-              layout={view.layout}
+    <EntityDetailsProvider
+      query={query}
+      timezone={filters.timezone}
+      onOpenJourney={openArtistJourney}
+    >
+      <div className="app-shell">
+        <a className="skip-link" href="#main-content">
+          Skip to content
+        </a>
+        <header className="app-bar">
+          <Brand onNavigate={() => openDestination('home')} />
+          <nav className="app-nav" aria-label="Main navigation">
+            {navigation.map((n) => (
+              <button
+                type="button"
+                className="app-nav-item"
+                aria-current={tab === n.id ? 'page' : undefined}
+                key={n.id}
+                onClick={() => openDestination(n.id)}
+              >
+                <n.icon size={20} aria-hidden="true" />
+                <span>{n.label}</span>
+              </button>
+            ))}
+          </nav>
+          {showFilters && (
+            <PeriodControl
+              filters={filters}
+              defaultTimezone={defaultZone ?? defaults.timezone}
+              update={update}
+              archive={freshness.data}
+              capabilities={view.filters}
             />
           )}
-          {emptySelection ? (
-            archiveEmpty ? (
-              <EmptyArchiveState
-                variant="compact"
-                title="Your archive is empty"
-                description={
-                  tab === 'favorites'
-                    ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
-                    : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
+          <div className="app-bar-actions">
+            <ThemeToggle {...appearance} />
+            {session.data.password_required && (
+              <Button
+                variant="quiet"
+                size="large"
+                className="sign-out-button"
+                aria-label="Sign out"
+                onClick={() => {
+                  void handleSignOut();
+                }}
+              >
+                <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+              </Button>
+            )}
+          </div>
+        </header>
+        <div className="app-workspace">
+          {current.sections.length > 0 && (
+            <SectionRail
+              key={tab}
+              destination={current}
+              section={section}
+              onSelect={(id) => navigate({ tab, section: id })}
+            />
+          )}
+          <main
+            className="main"
+            id="main-content"
+            data-section={tab}
+            data-subsection={section || undefined}
+            tabIndex={-1}
+          >
+            <PageHeading
+              quiet={tab === 'home' || topListsView}
+              icon={currentSection?.icon}
+              eyebrow={currentSection && current.label}
+              compact={tab === 'data'}
+              title={currentSection ? currentSection.label : current.label}
+              line={tab === 'home' ? current.description : undefined}
+              aside={
+                tab === 'home' && (
+                  <span className="page-edition" aria-hidden="true">
+                    {String(navigation.indexOf(current) + 1).padStart(2, '0')} /{' '}
+                    {String(navigation.length).padStart(2, '0')}
+                  </span>
+                )
+              }
+            />
+            {!hideCoverageBanner && coverageBanner}
+            {signOutError && (
+              <Notice tone="error" role="alert">
+                Could not sign out. Check your connection and try again.
+                <Button size="compact" onClick={() => void handleSignOut()}>
+                  Try again
+                </Button>
+              </Notice>
+            )}
+            {view.filters.period && !customValid && (
+              <Notice role="alert">Choose a valid start and end date.</Notice>
+            )}
+            {needsReport && (
+              <QueryFeedback
+                query={report}
+                recoveryLabel={
+                  recoveringReport
+                    ? 'The report is taking longer than expected. Retrying the same selection…'
+                    : undefined
                 }
-                onImport={openImport}
+                enabled={customValid}
+                layout={view.layout}
               />
-            ) : (
-              <Empty
-                title="No listening events in this selection"
-                action={<Button onClick={openImport}>Open your data</Button>}
-              >
-                Choose all recorded history, end the window on your latest
-                recorded day, or import a newer export.
-              </Empty>
-            )
-          ) : (
-            <SectionTabsSlot value={false}>
-              <ErrorBoundary
-                tier="section"
-                name={currentSection ? currentSection.label : current.label}
-                subject="this section"
-                hint={
-                  current.sections.length > 0
-                    ? 'You can also switch to another section from the sidebar.'
-                    : 'You can also switch to another tab from the top navigation.'
-                }
-                resetKey={`${tab}:${section}:${query}`}
-              >
-                <Suspense
-                  fallback={
-                    <AnalyticsSkeleton
-                      label={`Loading ${current.label.toLowerCase()}…`}
-                      layout={view.layout}
-                    />
+            )}
+            {emptySelection ? (
+              archiveEmpty ? (
+                <EmptyArchiveState
+                  variant="compact"
+                  title="Your archive is empty"
+                  description={
+                    tab === 'favorites'
+                      ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
+                      : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
                   }
+                  onImport={openImport}
+                />
+              ) : (
+                <Empty
+                  title="No listening events in this selection"
+                  action={<Button onClick={openImport}>Open your data</Button>}
                 >
-                  {tab === 'home' && customValid && (
-                    <Home
-                      query={query}
-                      timezone={filters.timezone}
-                      month={month}
-                      onMonthChange={setHomeMonth}
-                      archiveEmpty={archiveEmpty}
-                      onOpenData={openImport}
-                      onOpenConnections={openConnections}
-                      onOpenChapters={() =>
-                        navigate({ tab: 'explore', section: 'chapters' })
-                      }
-                      onOpenWeekly={() =>
-                        navigate({ tab: 'favorites', section: 'weekly' })
-                      }
-                      onAllHistory={() => update('range', 'all')}
-                      onSelectPeriod={(from, to) => {
-                        setBeforeSpan(
-                          (was) =>
-                            was ?? {
-                              range: filters.range,
-                              anchor: filters.anchor,
-                              from: filters.from,
-                              to: filters.to,
-                            },
-                        );
-                        // One change, so Home redraws and asks once.
-                        setFilters((old) => ({
-                          ...old,
-                          range: 'custom',
-                          from,
-                          to,
-                        }));
-                      }}
-                      periodBack={
-                        beforeSpan
-                          ? {
-                              label: selectionLabel(
-                                new URLSearchParams(beforeSpan).toString(),
-                              ),
-                              onBack: () => {
-                                setFilters((old) => ({
-                                  ...old,
-                                  ...beforeSpan,
-                                }));
-                                setBeforeSpan(null);
-                              },
-                            }
-                          : undefined
-                      }
-                      onPlayStory={(storyMonth) =>
-                        navigate({
-                          tab: 'explore',
-                          section: 'stories',
-                          month: storyMonth,
-                        })
-                      }
-                    />
-                  )}
-                  {tab === 'moments' && customValid && (
-                    <Moments
-                      section={section}
-                      query={query}
-                      timezone={filters.timezone}
-                      archiveEmpty={archiveEmpty}
-                      onOpenImport={openImport}
-                      onAllHistory={() => update('range', 'all')}
-                      onSection={(id) =>
-                        navigate({ tab: 'moments', section: id })
-                      }
-                    />
-                  )}
-                  {tab === 'favorites' &&
-                    customValid &&
-                    (!needsReport || !!reportReady) && (
-                      <Favorites
-                        report={reportReady}
+                  Choose all recorded history, end the window on your latest
+                  recorded day, or import a newer export.
+                </Empty>
+              )
+            ) : (
+              <SectionTabsSlot value={false}>
+                <ErrorBoundary
+                  tier="section"
+                  name={currentSection ? currentSection.label : current.label}
+                  subject="this section"
+                  hint={
+                    current.sections.length > 0
+                      ? 'You can also switch to another section from the sidebar.'
+                      : 'You can also switch to another tab from the top navigation.'
+                  }
+                  resetKey={`${tab}:${section}:${query}`}
+                >
+                  <Suspense
+                    fallback={
+                      <AnalyticsSkeleton
+                        label={`Loading ${current.label.toLowerCase()}…`}
+                        layout={view.layout}
+                      />
+                    }
+                  >
+                    {tab === 'home' && customValid && (
+                      <Home
                         query={query}
                         timezone={filters.timezone}
-                        revision={
-                          freshness.data?.revision ??
-                          reportReady?.coverage.revision
+                        month={month}
+                        onMonthChange={setHomeMonth}
+                        archiveEmpty={archiveEmpty}
+                        onOpenData={openImport}
+                        onOpenConnections={openConnections}
+                        onOpenChapters={() =>
+                          navigate({ tab: 'explore', section: 'chapters' })
                         }
-                        section={section}
-                        rankingKind={rankingKind}
-                        onSection={(id) =>
-                          navigate({ tab: 'favorites', section: id })
+                        onOpenWeekly={() =>
+                          navigate({ tab: 'favorites', section: 'weekly' })
                         }
-                        onKindChange={(kind) =>
-                          // Replace only: re-rendering would reset the ranking search.
-                          history.replaceState(
-                            null,
-                            '',
-                            locationSearch({ ...location, rankingKind: kind }),
-                          )
+                        onAllHistory={() => update('range', 'all')}
+                        onSelectPeriod={(from, to) => {
+                          setBeforeSpan(
+                            (was) =>
+                              was ?? {
+                                range: filters.range,
+                                anchor: filters.anchor,
+                                from: filters.from,
+                                to: filters.to,
+                              },
+                          );
+                          // One change, so Home redraws and asks once.
+                          setFilters((old) => ({
+                            ...old,
+                            range: 'custom',
+                            from,
+                            to,
+                          }));
+                        }}
+                        periodBack={
+                          beforeSpan
+                            ? {
+                                label: selectionLabel(
+                                  new URLSearchParams(beforeSpan).toString(),
+                                ),
+                                onBack: () => {
+                                  setFilters((old) => ({
+                                    ...old,
+                                    ...beforeSpan,
+                                  }));
+                                  setBeforeSpan(null);
+                                },
+                              }
+                            : undefined
+                        }
+                        onPlayStory={(storyMonth) =>
+                          navigate({
+                            tab: 'explore',
+                            section: 'stories',
+                            month: storyMonth,
+                          })
                         }
                       />
                     )}
-                  {/* Tools that need the report wait inside Explore; the rest stay usable. */}
-                  {tab === 'explore' && customValid && (
-                    <Explore
-                      report={reportReady}
-                      archive={freshness.data}
-                      archiveSettled={!freshness.isPending}
-                      query={query}
-                      section={section}
-                      month={month}
-                      archiveEmpty={archiveEmpty}
-                      onOpenImport={openImport}
-                      onSection={(id) =>
-                        navigate({ tab: 'explore', section: id })
-                      }
-                    />
-                  )}
-                  {tab === 'data' && (
-                    <YourData
-                      section={section}
-                      query={query}
-                      timezone={filters.timezone}
-                      report={reportReady}
-                      archive={freshness.data}
-                      archiveSettled={!freshness.isPending}
-                      archiveEmpty={archiveEmpty}
-                      onOpenImport={openImport}
-                      onSection={(id) => navigate({ tab: 'data', section: id })}
-                    />
-                  )}
-                </Suspense>
-              </ErrorBoundary>
-            </SectionTabsSlot>
-          )}
-          {preferences?.failed && (
-            <Notice tone="error" role="alert">
-              Could not sync display settings. Try the change again.
-            </Notice>
-          )}
-          {freshness.isError && (
-            <Notice tone="error">
-              Could not verify whether your listening data is up to date.
-              <Button size="compact" onClick={() => void freshness.refetch()}>
-                Check for updates
-              </Button>
-            </Notice>
-          )}
-          <footer>
-            Listening time uses measured source durations. Unknown values stay
-            unknown. <span>Music Stats · Your personal listening library</span>
-          </footer>
-        </main>
+                    {tab === 'moments' && customValid && (
+                      <Moments
+                        section={section}
+                        query={query}
+                        timezone={filters.timezone}
+                        archiveEmpty={archiveEmpty}
+                        onOpenImport={openImport}
+                        onAllHistory={() => update('range', 'all')}
+                        onSection={(id) =>
+                          navigate({ tab: 'moments', section: id })
+                        }
+                      />
+                    )}
+                    {tab === 'favorites' &&
+                      customValid &&
+                      (!needsReport || !!reportReady) && (
+                        <Favorites
+                          report={reportReady}
+                          query={query}
+                          timezone={filters.timezone}
+                          revision={
+                            freshness.data?.revision ??
+                            reportReady?.coverage.revision
+                          }
+                          section={section}
+                          rankingKind={rankingKind}
+                          onSection={(id) =>
+                            navigate({ tab: 'favorites', section: id })
+                          }
+                          onKindChange={(kind) =>
+                            // Replace only: re-rendering would reset the ranking search.
+                            history.replaceState(
+                              null,
+                              '',
+                              locationSearch({
+                                ...location,
+                                rankingKind: kind,
+                              }),
+                            )
+                          }
+                        />
+                      )}
+                    {/* Tools that need the report wait inside Explore; the rest stay usable. */}
+                    {tab === 'explore' && customValid && (
+                      <Explore
+                        report={reportReady}
+                        archive={freshness.data}
+                        archiveSettled={!freshness.isPending}
+                        query={query}
+                        timezone={filters.timezone}
+                        section={section}
+                        month={month}
+                        archiveEmpty={archiveEmpty}
+                        journeyLaunch={journeyLaunch}
+                        onReturnFromJourney={(from) => {
+                          setJourneyLaunch(null);
+                          navigate({ tab: from.tab, section: from.section });
+                        }}
+                        onOpenImport={openImport}
+                        onSection={(id) =>
+                          navigate({ tab: 'explore', section: id })
+                        }
+                      />
+                    )}
+                    {tab === 'data' && (
+                      <YourData
+                        section={section}
+                        query={query}
+                        timezone={filters.timezone}
+                        report={reportReady}
+                        archive={freshness.data}
+                        archiveSettled={!freshness.isPending}
+                        archiveEmpty={archiveEmpty}
+                        onOpenImport={openImport}
+                        onSection={(id) =>
+                          navigate({ tab: 'data', section: id })
+                        }
+                      />
+                    )}
+                  </Suspense>
+                </ErrorBoundary>
+              </SectionTabsSlot>
+            )}
+            {preferences?.failed && (
+              <Notice tone="error" role="alert">
+                Could not sync display settings. Try the change again.
+              </Notice>
+            )}
+            {freshness.isError && (
+              <Notice tone="error">
+                Could not verify whether your listening data is up to date.
+                <Button size="compact" onClick={() => void freshness.refetch()}>
+                  Check for updates
+                </Button>
+              </Notice>
+            )}
+            <footer>
+              Listening time uses measured source durations. Unknown values stay
+              unknown.{' '}
+              <span>Music Stats · Your personal listening library</span>
+            </footer>
+          </main>
+        </div>
       </div>
-    </div>
+    </EntityDetailsProvider>
   );
 }

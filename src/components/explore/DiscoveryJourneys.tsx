@@ -2,10 +2,13 @@ import { identityColor } from '../motion/identityColor';
 import { calendarJourney } from '../motion/journey';
 import { QueryFeedback } from '../QueryFeedback';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CalendarHeart, Search } from 'lucide-react';
+import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
 import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
+import { Button } from '../ui';
+import { useEntityDetails } from '../entity-details-context';
+import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import type { Journey, JourneyChoice } from '../../shared/explore';
 import { ArtworkLookup } from './ArtworkLookup';
 import { measured } from './format';
@@ -17,12 +20,20 @@ export function DiscoveryJourneys({
   query,
   selectedKey,
   onSelectKey,
+  returnLabel,
+  onReturn,
+  onOpenEntity,
 }: {
   active: boolean;
   query: string;
   selectedKey: string;
   onSelectKey: (key: string) => void;
+  returnLabel?: string;
+  onReturn?: () => void;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
+  const details = useEntityDetails();
+  const openEntity = onOpenEntity ?? details?.openEntityDetails;
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
@@ -63,6 +74,19 @@ export function DiscoveryJourneys({
   if (!active) return null;
   return (
     <section className="panel ui-section-body explore-panel explore-journeys">
+      {returnLabel && onReturn && (
+        <div className="explore-return-bar">
+          <Button
+            variant="quiet"
+            size="compact"
+            className="explore-return-button"
+            onClick={onReturn}
+          >
+            <ChevronLeft size={15} aria-hidden="true" />
+            <span>Back to {returnLabel}</span>
+          </Button>
+        </div>
+      )}
       <header className="explore-panel-heading">
         <h2 className="sr-only">Discovery journeys</h2>
         <p>
@@ -165,6 +189,26 @@ export function DiscoveryJourneys({
                   {number(journey.events)} recorded events ·{' '}
                   {measured(journey.measured_ms)}
                 </span>
+                {openEntity && (
+                  <div className="explore-journey-hero-actions">
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      onClick={() =>
+                        openEntity({
+                          kind: 'artist',
+                          item: {
+                            key: journey.key,
+                            name: journey.name,
+                            catalog: journey.catalog,
+                          },
+                        })
+                      }
+                    >
+                      Artist details
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
             <h3>{journey?.name} · recorded monthly events</h3>

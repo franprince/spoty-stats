@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
+import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { OnRepeat } from '../../src/components/OnRepeat';
 import * as exports from '../../src/components/weekly-favorites';
 import type { ReactNode } from 'react';
@@ -304,4 +305,42 @@ it('opens the direct route, loads the report and respects changed filters', asyn
   await screen.findAllByText('Recent song');
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
   client.clear();
+});
+
+it('opens song details from the active cassette deck when wrapped in EntityDetailsProvider', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/entity')) {
+        return new Response(
+          JSON.stringify({
+            kind: 'track',
+            key: 'song',
+            name: 'A song',
+            artist: 'An artist',
+            catalog: null,
+            events: 20,
+            measured_ms: 120000,
+            measured_events: 1,
+            first: '2026-09-01T00:00:00Z',
+            last: '2026-09-28T00:00:00Z',
+            tracks: [],
+            albums: [],
+          }),
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }),
+  );
+  render(
+    <EntityDetailsProvider query="timezone=UTC&range=all" timezone="UTC">
+      <OnRepeat report={report} />
+    </EntityDetailsProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Song details' }));
+  const dialog = await screen.findByRole('dialog', { name: 'A song' });
+  expect(
+    within(dialog).getByRole('heading', { level: 2, name: 'A song' }),
+  ).toBeInTheDocument();
 });

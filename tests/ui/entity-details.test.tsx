@@ -827,3 +827,231 @@ it('leads a named era with its name, and folds a long run of eras', async () => 
   );
   expect(within(eras).getAllByRole('listitem')).toHaveLength(9);
 });
+
+it('drills into tracks inside the same modal with Back and breadcrumb history and restores focus on backdrop close', async () => {
+  const user = userEvent.setup();
+  const trackKey = `spotify:track:${String(1).padStart(22, '0')}`;
+  const TRACK: Detail = {
+    ...ARTIST,
+    kind: 'track',
+    key: trackKey,
+    name: 'Song 1',
+    artist: 'Beta',
+    music_artist: undefined,
+    music_track: true,
+    events: 99,
+    tracks: [],
+    albums: [],
+  };
+  const fetcher = vi.fn(async (input: string) => {
+    if (input.includes('kind=track'))
+      return new Response(JSON.stringify(TRACK));
+    if (input.startsWith('/api/entity'))
+      return new Response(JSON.stringify(ARTIST));
+    return new Response('{}', { status: 500 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const opener = document.createElement('button');
+  opener.textContent = 'Open Beta';
+  document.body.append(opener);
+  opener.focus();
+
+  const close = vi.fn();
+  const onOpenJourney = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <EntityDetails
+        kind="artist"
+        item={item('artist', 'beta', 'Beta')}
+        query={ALL}
+        timezone="UTC"
+        close={close}
+        returnFocusTo={opener}
+        onOpenJourney={onOpenJourney}
+      />
+    </QueryClientProvider>,
+  );
+
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  expect(
+    within(dialog).queryByRole('button', { name: 'Back' }),
+  ).not.toBeInTheDocument();
+
+  // Secondary Discovery journey button appears for artists.
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Discovery journey' }),
+  );
+  expect(onOpenJourney).toHaveBeenCalledWith('beta');
+
+  // Drill into Song 1 inside the same dialog.
+  const tracksSection = (
+    await within(dialog).findByRole('heading', {
+      name: 'Tracks in this selection',
+    })
+  ).closest('section')!;
+  await user.click(within(tracksSection).getAllByRole('button')[0]);
+  expect(
+    await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(
+    within(dialog).getByRole('button', { name: 'Back' }),
+  ).toBeInTheDocument();
+  const nav = within(dialog).getByRole('navigation', { name: 'Breadcrumb' });
+  expect(nav).toHaveTextContent('Beta');
+  expect(nav).toHaveTextContent('Song 1');
+
+  // Click Back to return to Beta.
+  await user.click(within(dialog).getByRole('button', { name: 'Back' }));
+  expect(
+    await within(dialog).findByRole('heading', { level: 2, name: 'Beta' }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole('button', { name: 'Back' }),
+  ).not.toBeInTheDocument();
+
+  // Drill in again, then dismiss by clicking the backdrop; focus restores to opener.
+  const tracksAgain = (
+    await within(dialog).findByRole('heading', {
+      name: 'Tracks in this selection',
+    })
+  ).closest('section')!;
+  await user.click(within(tracksAgain).getAllByRole('button')[0]);
+  await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' });
+  await user.click(dialog);
+  expect(close).toHaveBeenCalledOnce();
+  expect(opener).toHaveFocus();
+  opener.remove();
+});
+
+function drillSetup() {
+  const trackKey = `spotify:track:${String(1).padStart(22, '0')}`;
+  const TRACK: Detail = {
+    ...ARTIST,
+    kind: 'track',
+    key: trackKey,
+    name: 'Song 1',
+    artist: 'Beta',
+    music_artist: undefined,
+    music_track: true,
+    events: 99,
+    tracks: [],
+    albums: [],
+  };
+  let release: () => void = () => {};
+  const trackGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetcher = vi.fn(async (input: string) => {
+    if (input.includes('kind=track')) {
+      await trackGate;
+      return new Response(JSON.stringify(TRACK));
+    }
+    if (input.startsWith('/api/entity'))
+      return new Response(JSON.stringify(ARTIST));
+    return new Response('{}', { status: 500 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const close = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <EntityDetails
+        kind="artist"
+        item={item('artist', 'beta', 'Beta')}
+        query={ALL}
+        timezone="UTC"
+        close={close}
+      />
+    </QueryClientProvider>,
+  );
+  return { close, release: () => release() };
+}
+
+async function drillIntoFirstTrack(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+) {
+  const tracks = (
+    await within(dialog).findByRole('heading', {
+      name: 'Tracks in this selection',
+    })
+  ).closest('section')!;
+  await user.click(within(tracks).getAllByRole('button')[0]);
+}
+
+it('never shows the last entity’s figures under the entity drilled into', async () => {
+  const user = userEvent.setup();
+  const { release } = drillSetup();
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  await within(dialog).findByRole('heading', {
+    name: 'Tracks in this selection',
+  });
+  await drillIntoFirstTrack(user, dialog);
+
+  // The song is still loading: its own name, no borrowed artist figures.
+  expect(
+    within(dialog).getByRole('heading', { level: 2, name: 'Song 1' }),
+  ).toBeInTheDocument();
+  const nav = within(dialog).getByRole('navigation', { name: 'Breadcrumb' });
+  expect(nav).toHaveTextContent(/^Beta\s*\/\s*Song 1$/);
+  expect(
+    within(dialog).queryByRole('heading', {
+      name: 'Tracks in this selection',
+    }),
+  ).not.toBeInTheDocument();
+  expect(within(dialog).getByText('Loading listening details…')).toBeVisible();
+
+  release();
+  expect(
+    await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' }),
+  ).toBeInTheDocument();
+});
+
+it('opens with no header bar, and the round close button in its row', async () => {
+  const user = userEvent.setup();
+  const { release } = drillSetup();
+  release();
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  expect(dialog.querySelector('.ui-dialog-header')).toBeNull();
+  const close = within(dialog).getByRole('button', { name: 'Close details' });
+  expect(close).toHaveClass('dialog-close');
+  expect(close.parentElement).toHaveClass('details-close-row');
+  expect(close.querySelector('svg')).toHaveAttribute('width', '20');
+
+  // Drilled in, the header bar carries Back and the same close button.
+  await drillIntoFirstTrack(user, dialog);
+  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(within(header).getByRole('button', { name: 'Back' })).toBeVisible();
+  expect(
+    within(header).getByRole('button', { name: 'Close details' }),
+  ).toHaveClass('dialog-close');
+});
+
+it('keeps focus in the dialog: on Back after drilling, on the title after Back reaches the top', async () => {
+  const user = userEvent.setup();
+  const { release, close } = drillSetup();
+  release();
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  await drillIntoFirstTrack(user, dialog);
+  await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' });
+  // The row drilled into is gone; focus waits on Back, not the page behind.
+  expect(within(dialog).getByRole('button', { name: 'Back' })).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  const title = await within(dialog).findByRole('heading', {
+    level: 2,
+    name: 'Beta',
+  });
+  expect(title).toHaveFocus();
+
+  // Escape from there still closes the details.
+  await user.keyboard('{Escape}');
+  expect(close).toHaveBeenCalledOnce();
+});

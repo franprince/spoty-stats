@@ -312,12 +312,19 @@
   }
   .weeks-tally-name {
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     font-family: var(--font-display);
     font-size: var(--fs-h3);
     font-weight: 700;
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .weeks-song-trigger {
+    font: inherit;
+    color: inherit;
+    text-align: left;
   }
   .weeks-tally-count {
     color: var(--muted);

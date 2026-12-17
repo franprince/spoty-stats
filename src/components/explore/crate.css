@@ -137,6 +137,12 @@
   .crate-liner h3 > a {
     color: inherit;
   }
+  .crate-artist-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-8) var(--space-16);
+  }
   .crate-liner .name-button {
     font-size: var(--fs-lead);
     font-weight: 600;

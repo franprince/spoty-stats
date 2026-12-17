@@ -7,6 +7,8 @@ import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Button } from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
+import { useEntityDetails } from '../entity-details-context';
+import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
@@ -55,6 +57,7 @@ export function CompareEras({
   query,
   seed,
   onArtistJourney,
+  onOpenEntity,
 }: {
   active: boolean;
   report?: DashboardReport;
@@ -63,7 +66,10 @@ export function CompareEras({
   /** Both periods, as handed over by a Discography record. */
   seed?: ComparePeriods;
   onArtistJourney: (key: string) => void;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
+  const details = useEntityDetails();
+  const openEntity = onOpenEntity ?? details?.openEntityDetails;
   const lastBound = archive?.last_day ?? report?.coverage.last ?? null;
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
@@ -321,8 +327,20 @@ export function CompareEras({
                     />
                     <div className="explore-leader-content">
                       <button
+                        type="button"
                         className="name-button"
-                        onClick={() => onArtistJourney(item.key)}
+                        onClick={() =>
+                          openEntity
+                            ? openEntity({
+                                kind: 'artist',
+                                item: {
+                                  key: item.key,
+                                  name: item.name,
+                                  catalog: item.catalog,
+                                },
+                              })
+                            : onArtistJourney(item.key)
+                        }
                       >
                         {item.name}
                       </button>
@@ -348,10 +366,21 @@ export function CompareEras({
                           }}
                         />
                       </div>
-                      <span className="explore-leader-counts">
-                        {number(item.earlier)} earlier · {number(item.later)}{' '}
-                        later
-                      </span>
+                      <div className="explore-leader-footer">
+                        <span className="explore-leader-counts">
+                          {number(item.earlier)} earlier · {number(item.later)}{' '}
+                          later
+                        </span>
+                        <button
+                          type="button"
+                          className="text-button explore-journey-link"
+                          aria-label={`Discovery journey for ${item.name}`}
+                          onClick={() => onArtistJourney(item.key)}
+                        >
+                          Discovery journey{' '}
+                          <ArrowRight size={12} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                     <span
                       className={`explore-change ${item.change >= 0 ? 'rise' : 'fall'}`}
@@ -382,8 +411,9 @@ export function CompareEras({
             )}
             {!!leaders.length && (
               <p className="explore-footnote">
-                Select an artist to follow their full discovery journey. The two
-                bars show recorded events, not listening duration.
+                Select an artist to inspect listening details, or open their
+                discovery journey. The two bars show recorded events, not
+                listening duration.
               </p>
             )}
           </>

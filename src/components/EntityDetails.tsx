@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import {
+  Fragment,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import type {
@@ -23,11 +28,20 @@ import { ArtistOptions } from './ArtistOptions';
 import { DetailsDeck } from './details/DetailsDeck';
 import { DetailsEras } from './details/DetailsEras';
 import { DetailsOnThisDay } from './details/DetailsOnThisDay';
+import { Dialog } from './ui';
 import { Tabs } from './ui/Tabs';
 import { listens } from './home/format';
 import { identityColor } from './motion/identityColor';
 import { isAllHistory } from './filters/selection-label';
+import type { EntityDetailTarget } from './EntityDetailsDialog';
 import './details/details.css';
+
+/**
+ * One level of the in-modal history. `formerKeys` lists the keys this same
+ * entity was shown under before Artist options moved it, so its last figures
+ * can stay on screen while the new key loads.
+ */
+type DetailsEntry = EntityDetailTarget & { formerKeys?: string[] };
 
 const DETAIL_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -40,44 +54,124 @@ export function EntityDetails({
   query,
   timezone,
   close,
+  returnFocusTo,
+  onOpenJourney,
 }: {
   kind: CatalogKind;
   item: EntityDetailItem;
   query: string;
   timezone: string;
   close: () => void;
+  returnFocusTo?: RefObject<HTMLElement | null>;
+  onOpenJourney?: (artistKey: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [targetKey, setTargetKey] = useState(item.key);
-  const [tab, setTab] = useState<'overview' | 'catalog'>('overview');
-  const dismiss = () => {
-    // Close before React removes the dialog so the browser restores focus to its opener.
-    dialog.current?.close();
-    close();
+  const rootKey = `${kind}:${item.key}`;
+  const [nav, setNav] = useState<{
+    rootKey: string;
+    stack: DetailsEntry[];
+  }>(() => ({
+    rootKey,
+    stack: [{ kind, item }],
+  }));
+  const stack: DetailsEntry[] =
+    nav.rootKey === rootKey ? nav.stack : [{ kind, item }];
+  const current = stack[stack.length - 1];
+  const [tabState, setTabState] = useState<{
+    rootKey: string;
+    tab: 'overview' | 'catalog';
+  }>({ rootKey, tab: 'overview' });
+  const tab = tabState.rootKey === rootKey ? tabState.tab : 'overview';
+  const setTab = (next: 'overview' | 'catalog') =>
+    setTabState({ rootKey, tab: next });
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  // Bumped on every move through the history: the control that held focus
+  // (a list row drilled into, Back at the top level, the breadcrumb link that
+  // becomes the current crumb) may be gone, so focus goes to Back or, at the
+  // top, to the title, never to the page behind.
+  const [refocus, setRefocus] = useState(0);
+  useLayoutEffect(() => {
+    if (!refocus) return;
+    const dialog = bodyRef.current?.closest('dialog');
+    const active = document.activeElement;
+    if (dialog && active instanceof Node && dialog.contains(active)) return;
+    const target =
+      backRef.current ??
+      dialog?.querySelector<HTMLElement>('#entity-title') ??
+      null;
+    target?.focus();
+  }, [refocus]);
+
+  const scrollDialogTop = () => {
+    const dialog = bodyRef.current?.closest('dialog');
+    dialog?.scrollTo?.({ top: 0 });
   };
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, []);
+
+  const pushEntity = (nextKind: CatalogKind, nextItem: EntityDetailItem) => {
+    setNav({
+      rootKey,
+      stack: [...stack, { kind: nextKind, item: nextItem }],
+    });
+    setTab('overview');
+    setRefocus((n) => n + 1);
+    scrollDialogTop();
+  };
+
+  const popTo = (index: number) => {
+    if (index < 0 || index >= stack.length - 1) return;
+    setNav({
+      rootKey,
+      stack: stack.slice(0, index + 1),
+    });
+    setTab('overview');
+    setRefocus((n) => n + 1);
+    scrollDialogTop();
+  };
+
+  const replaceCurrentKey = (nextKey: string) => {
+    setNav({
+      rootKey,
+      stack: [
+        ...stack.slice(0, -1),
+        {
+          kind: current.kind,
+          item: { ...current.item, key: nextKey },
+          formerKeys: [...(current.formerKeys ?? []), current.item.key],
+        },
+      ],
+    });
+  };
+
   const detail = useQuery({
-    queryKey: ['entity', kind, targetKey, query],
+    queryKey: ['entity', current.kind, current.item.key, query],
     queryFn: () =>
       api<Detail>(
-        `/api/entity?${query}&kind=${kind}&key=${encodeURIComponent(targetKey)}`,
+        `/api/entity?${query}&kind=${current.kind}&key=${encodeURIComponent(current.item.key)}`,
       ),
-    // When Artist options moves the details to a new key, the deck keeps
-    // showing the last details until the new ones arrive, rather than
-    // emptying and playing its entrance again.
-    placeholderData: keepPreviousData,
+    // When Artist options moves the details to a new key (or the filters
+    // change), the deck keeps showing the last details until the new ones
+    // arrive, rather than emptying and playing its entrance again. A
+    // different entity (drilling in or going back) never borrows them: it
+    // shows its own loading state instead of the last entity's figures.
+    placeholderData: (previous, previousQuery) => {
+      if (!previous || !previousQuery) return undefined;
+      const [, previousKind, previousKey] = previousQuery.queryKey;
+      if (previousKind !== current.kind) return undefined;
+      return previousKey === current.item.key ||
+        current.formerKeys?.includes(previousKey as string)
+        ? previous
+        : undefined;
+    },
   });
   const { data } = detail;
-  const uri = item.uri ?? null;
-  const catalog = data ? data.catalog : item.catalog;
-  const albumArtwork = data ? data.album_artwork : item.album_artwork;
+  const activeKind = current.kind;
+  const activeItem = current.item;
+  const uri = activeItem.uri ?? null;
+  const catalog = data ? data.catalog : activeItem.catalog;
+  const albumArtwork = data ? data.album_artwork : activeItem.album_artwork;
   const spotifyId =
     catalog?.id ??
-    (kind === 'track'
+    (activeKind === 'track'
       ? uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
       : undefined);
   const date = (s: string) =>
@@ -85,257 +179,319 @@ export function EntityDetails({
       timeZone: timezone,
       dateStyle: 'medium',
     }).format(new Date(s));
-  // Portalled out of the page (R18): a moment root or a paused page around
-  // the opener never reaches the dialog's own entrance or loops.
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className="ui-dialog entity-dialog details-dialog"
-      aria-labelledby="entity-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        dismiss();
-      }}
-    >
-      <div className="details-close-row">
+
+  const header =
+    stack.length > 1 ? (
+      <div className="details-nav">
         <button
-          className="dialog-close"
-          onClick={dismiss}
-          aria-label="Close details"
+          ref={backRef}
+          type="button"
+          className="details-back"
+          onClick={() => popTo(stack.length - 2)}
         >
-          <X size={20} />
+          <ChevronLeft size={14} aria-hidden="true" />
+          <span>Back</span>
         </button>
+        <nav aria-label="Breadcrumb" className="details-breadcrumb">
+          {stack.map((entry, idx) => {
+            const isLast = idx === stack.length - 1;
+            const entryName =
+              isLast && data?.name ? data.name : entry.item.name;
+            return (
+              <Fragment key={`${entry.kind}:${entry.item.key}:${idx}`}>
+                {idx > 0 && (
+                  <span className="details-breadcrumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                )}
+                {isLast ? (
+                  <span
+                    aria-current="page"
+                    className="details-breadcrumb-current"
+                  >
+                    {entryName}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="details-breadcrumb-link"
+                    onClick={() => popTo(idx)}
+                  >
+                    {entryName}
+                  </button>
+                )}
+              </Fragment>
+            );
+          })}
+        </nav>
       </div>
-      <DetailsDeck
-        kind={kind}
-        item={item}
-        data={data}
-        catalog={catalog}
-        albumArtwork={albumArtwork}
-        query={query}
-        timezone={timezone}
-        allHistory={isAllHistory(query)}
-      />
-      <QueryFeedback
-        query={detail}
-        label="Loading listening details…"
-        layout="cards"
-      />
-      <div className="details-tabs">
-        <Tabs
-          label="Entity details sections"
-          items={DETAIL_TABS}
-          current={tab}
-          onSelect={(id) => setTab(id as 'overview' | 'catalog')}
+    ) : null;
+
+  return (
+    <Dialog
+      labelledBy="entity-title"
+      className="entity-dialog details-dialog"
+      closeLabel="Close details"
+      closeRowClassName="details-close-row"
+      closeOnBackdrop
+      header={header}
+      returnFocusTo={returnFocusTo}
+      onClose={close}
+    >
+      <div ref={bodyRef}>
+        <DetailsDeck
+          kind={activeKind}
+          item={activeItem}
+          data={data}
+          catalog={catalog}
+          albumArtwork={albumArtwork}
+          query={query}
+          timezone={timezone}
+          allHistory={isAllHistory(query)}
+          onOpenJourney={
+            activeKind === 'artist' && onOpenJourney
+              ? () => onOpenJourney(data?.key ?? activeItem.key)
+              : undefined
+          }
         />
-      </div>
-      <div className="details-tiles">
-        {tab === 'overview' && (
-          <>
-            {data && ((kind === 'track' && !uri) || data.grouping) && (
-              <section
-                className="details-notes"
-                aria-label="About these figures"
-              >
-                {kind === 'track' && !uri && (
-                  <p>
-                    This history identity uses source names. A catalog match
-                    supplies display information; records with a Spotify URI
-                    remain a separate history identity.
-                  </p>
-                )}
-                {data.grouping && (
-                  <p className="notice">
-                    These statistics combine {data.grouping.members.length}{' '}
-                    Spotify IDs. Review the group in Catalog &amp; options to
-                    see each release or undo the join.
-                  </p>
-                )}
-              </section>
-            )}
-            {data && kind === 'artist' && (
-              <DetailsEras
-                artistKey={data.key}
-                name={data.name}
-                query={query}
-                color={identityColor(data.key)}
-              />
-            )}
-            {data && kind !== 'album' && (
-              <DetailsOnThisDay
-                kind={kind}
-                entityKey={data.key}
-                name={data.name}
-                query={query}
-              />
-            )}
-            {data && kind !== 'track' && (
-              <div className="details-lists">
-                <section>
-                  <h3>Tracks in this selection</h3>
-                  <p>Up to 50 tracks, ranked within this {kind}.</p>
-                  <DetailList items={data.tracks} noun="tracks" />
+        <QueryFeedback
+          query={detail}
+          label="Loading listening details…"
+          layout="cards"
+        />
+        <div className="details-tabs">
+          <Tabs
+            label="Entity details sections"
+            items={DETAIL_TABS}
+            current={tab}
+            onSelect={(id) => setTab(id as 'overview' | 'catalog')}
+          />
+        </div>
+        <div className="details-tiles">
+          {tab === 'overview' && (
+            <>
+              {data && ((activeKind === 'track' && !uri) || data.grouping) && (
+                <section
+                  className="details-notes"
+                  aria-label="About these figures"
+                >
+                  {activeKind === 'track' && !uri && (
+                    <p>
+                      This history identity uses source names. A catalog match
+                      supplies display information; records with a Spotify URI
+                      remain a separate history identity.
+                    </p>
+                  )}
+                  {data.grouping && (
+                    <p className="notice">
+                      These statistics combine {data.grouping.members.length}{' '}
+                      Spotify IDs. Review the group in Catalog &amp; options to
+                      see each release or undo the join.
+                    </p>
+                  )}
                 </section>
-                {kind === 'artist' && (
+              )}
+              {data && activeKind === 'artist' && (
+                <DetailsEras
+                  artistKey={data.key ?? activeItem.key}
+                  name={data.name ?? activeItem.name}
+                  query={query}
+                  color={identityColor(data.key ?? activeItem.key)}
+                />
+              )}
+              {data && activeKind !== 'album' && (
+                <DetailsOnThisDay
+                  kind={activeKind}
+                  entityKey={data.key ?? activeItem.key}
+                  name={data.name ?? activeItem.name}
+                  query={query}
+                />
+              )}
+              {data && activeKind !== 'track' && (
+                <div className="details-lists">
                   <section>
-                    <h3>Albums in your history</h3>
-                    <p>
-                      Up to 50 albums identified by your source records. This is
-                      not a full discography.
-                    </p>
-                    <DetailList items={data.albums} noun="albums" />
-                    {!data.albums.length && (
-                      <p>No album names recorded for this selection.</p>
-                    )}
+                    <h3>Tracks in this selection</h3>
+                    <p>Up to 50 tracks, ranked within this {activeKind}.</p>
+                    <DetailList
+                      key={`${activeKind}:${activeItem.key}:tracks`}
+                      items={data.tracks}
+                      noun="tracks"
+                      onSelect={(next) => pushEntity('track', next)}
+                    />
                   </section>
+                  {activeKind === 'artist' && (
+                    <section>
+                      <h3>Albums in your history</h3>
+                      <p>
+                        Up to 50 albums identified by your source records. This
+                        is not a full discography.
+                      </p>
+                      <DetailList
+                        key={`${activeKind}:${activeItem.key}:albums`}
+                        items={data.albums}
+                        noun="albums"
+                        onSelect={(next) => pushEntity('album', next)}
+                      />
+                      {!data.albums.length && (
+                        <p>No album names recorded for this selection.</p>
+                      )}
+                    </section>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+          {tab === 'catalog' && (
+            <>
+              <section className="catalog-note">
+                <h3>Saved catalog data</h3>
+                {albumArtwork && !catalog?.image && (
+                  <p className="muted">
+                    Representative cover from a saved track on this album.
+                  </p>
                 )}
-              </div>
-            )}
-          </>
-        )}
-        {tab === 'catalog' && (
-          <>
-            <section className="catalog-note">
-              <h3>Saved catalog data</h3>
-              {albumArtwork && !catalog?.image && (
-                <p className="muted">
-                  Representative cover from a saved track on this album.
-                </p>
-              )}
-              {catalog ? (
-                <>
-                  {catalog.genres.length > 0 && (
-                    <p className="genre-list">
-                      {catalog.genres.map((genre) => (
-                        <span className="badge" key={genre}>
-                          {genre}
-                        </span>
-                      ))}
-                    </p>
-                  )}
-                  {kind === 'artist' && !catalog.genres.length && (
-                    <p>No genres saved.</p>
-                  )}
-                  {kind !== 'artist' && (
-                    <p>Release date: {catalog.release_date || 'Not saved'}</p>
-                  )}
-                  {!catalog.image && !albumArtwork && (
-                    <p>No artwork URL saved.</p>
-                  )}
-                  {catalog.source === 'owner-selection' ? (
-                    <p className="muted">
-                      Profile selected by you. Spotify metadata has not been
-                      fetched for this identity.
-                    </p>
-                  ) : catalog.source === 'legacy-cache' ? (
-                    <p className="muted">
-                      Recovered from your previous Spotify cache. Original fetch
-                      date is unknown; this information may be outdated.
-                    </p>
-                  ) : (
-                    <p className="muted">
-                      Last metadata lookup:{' '}
-                      {catalog.fetched_at
-                        ? date(catalog.fetched_at)
-                        : 'Unknown'}
-                      . Sources are recorded per field.
-                    </p>
-                  )}
-                  {catalog.fields && (
-                    <details>
-                      <summary>Metadata sources and missing fields</summary>
-                      <ul className="results">
-                        {Object.entries(catalog.fields).map(
-                          ([field, evidence]) => (
-                            <li key={field}>
-                              {field.replaceAll('_', ' ')} ·{' '}
-                              {formatCatalogFieldStatus(evidence.status)} ·{' '}
-                              {formatCatalogSource(evidence.source)}
-                              {evidence.fetched_at
-                                ? ' · ' + date(evidence.fetched_at)
-                                : evidence.source === 'owner-selection'
-                                  ? ' · selected by you'
-                                  : ' · original date unknown'}
-                            </li>
-                          ),
-                        )}
-                      </ul>
-                    </details>
-                  )}
-                  {catalog.overrides && <p>Artwork has a manual override.</p>}
-                  {!!catalog.artists?.length && (
-                    <p>
-                      Credited artists:{' '}
-                      {catalog.artists.map((a) => a.name).join(', ')}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p>
-                  No unambiguous catalog match is saved. Your listening history
-                  is still available.
-                </p>
-              )}
-            </section>
-            {data &&
-              ((kind === 'track' && data.music_track) ||
-                (kind === 'artist' && data.music_artist)) && (
-                <ExcludeButton
-                  kind={kind as 'track' | 'artist'}
-                  identity={data.key}
-                  name={data.name}
-                  excluded={dismiss}
-                />
-              )}
-            {kind === 'track' &&
-              /^spotify:track:[a-zA-Z0-9]{22}$/.test(item.key) && (
-                <TrackGrouping uri={item.key} />
-              )}
-            {data &&
-              kind === 'track' &&
-              item.key.startsWith('local:music:') && (
-                <EditionChooser
-                  name={data.name}
-                  artist={data.artist}
-                  candidates={data.candidates || []}
-                  selected={data.association?.track_id}
-                />
-              )}
-            {data?.artist_config && (
-              <ArtistOptions
-                key={`${data.artist_config.key}:${data.artist_config.revision}`}
-                config={data.artist_config}
-                changed={(key, undone) =>
-                  undone ? dismiss() : setTargetKey(key)
-                }
-              />
-            )}
-            {spotifyId ? (
-              <MetadataControls
-                key={`${kind}:${spotifyId}`}
-                kind={kind}
-                id={spotifyId}
-                catalog={catalog}
-              />
-            ) : (
-              <section className="details-unmatched">
-                <p className="muted">
-                  An exact Spotify ID is needed before fetching metadata. This
-                  name-only entry remains unmatched.
-                </p>
+                {catalog ? (
+                  <>
+                    {catalog.genres.length > 0 && (
+                      <p className="genre-list">
+                        {catalog.genres.map((genre) => (
+                          <span className="badge" key={genre}>
+                            {genre}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                    {activeKind === 'artist' && !catalog.genres.length && (
+                      <p>No genres saved.</p>
+                    )}
+                    {activeKind !== 'artist' && (
+                      <p>Release date: {catalog.release_date || 'Not saved'}</p>
+                    )}
+                    {!catalog.image && !albumArtwork && (
+                      <p>No artwork URL saved.</p>
+                    )}
+                    {catalog.source === 'owner-selection' ? (
+                      <p className="muted">
+                        Profile selected by you. Spotify metadata has not been
+                        fetched for this identity.
+                      </p>
+                    ) : catalog.source === 'legacy-cache' ? (
+                      <p className="muted">
+                        Recovered from your previous Spotify cache. Original
+                        fetch date is unknown; this information may be outdated.
+                      </p>
+                    ) : (
+                      <p className="muted">
+                        Last metadata lookup:{' '}
+                        {catalog.fetched_at
+                          ? date(catalog.fetched_at)
+                          : 'Unknown'}
+                        . Sources are recorded per field.
+                      </p>
+                    )}
+                    {catalog.fields && (
+                      <details>
+                        <summary>Metadata sources and missing fields</summary>
+                        <ul className="results">
+                          {Object.entries(catalog.fields).map(
+                            ([field, evidence]) => (
+                              <li key={field}>
+                                {field.replaceAll('_', ' ')} ·{' '}
+                                {formatCatalogFieldStatus(evidence.status)} ·{' '}
+                                {formatCatalogSource(evidence.source)}
+                                {evidence.fetched_at
+                                  ? ' · ' + date(evidence.fetched_at)
+                                  : evidence.source === 'owner-selection'
+                                    ? ' · selected by you'
+                                    : ' · original date unknown'}
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                      </details>
+                    )}
+                    {catalog.overrides && <p>Artwork has a manual override.</p>}
+                    {!!catalog.artists?.length && (
+                      <p>
+                        Credited artists:{' '}
+                        {catalog.artists.map((a) => a.name).join(', ')}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p>
+                    No unambiguous catalog match is saved. Your listening
+                    history is still available.
+                  </p>
+                )}
               </section>
-            )}
-          </>
-        )}
+              {data &&
+                ((activeKind === 'track' && data.music_track) ||
+                  (activeKind === 'artist' && data.music_artist)) && (
+                  <ExcludeButton
+                    kind={activeKind as 'track' | 'artist'}
+                    identity={data.key}
+                    name={data.name}
+                    excluded={close}
+                  />
+                )}
+              {activeKind === 'track' &&
+                /^spotify:track:[a-zA-Z0-9]{22}$/.test(activeItem.key) && (
+                  <TrackGrouping uri={activeItem.key} />
+                )}
+              {data &&
+                activeKind === 'track' &&
+                activeItem.key.startsWith('local:music:') && (
+                  <EditionChooser
+                    name={data.name}
+                    artist={data.artist}
+                    candidates={data.candidates || []}
+                    selected={data.association?.track_id}
+                  />
+                )}
+              {data?.artist_config && (
+                <ArtistOptions
+                  key={`${data.artist_config.key}:${data.artist_config.revision}`}
+                  config={data.artist_config}
+                  changed={(key, undone) =>
+                    undone ? close() : replaceCurrentKey(key)
+                  }
+                />
+              )}
+              {spotifyId ? (
+                <MetadataControls
+                  key={`${activeKind}:${spotifyId}`}
+                  kind={activeKind}
+                  id={spotifyId}
+                  catalog={catalog}
+                />
+              ) : (
+                <section className="details-unmatched">
+                  <p className="muted">
+                    An exact Spotify ID is needed before fetching metadata. This
+                    name-only entry remains unmatched.
+                  </p>
+                </section>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }
 /** How many of a list show before "Show all". */
 const FIRST = 10;
 
-function DetailList({ items, noun }: { items: Ranking[]; noun: string }) {
+function DetailList({
+  items,
+  noun,
+  onSelect,
+}: {
+  items: Ranking[];
+  noun: string;
+  onSelect: (item: Ranking) => void;
+}) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, FIRST);
   return (
@@ -343,24 +499,36 @@ function DetailList({ items, noun }: { items: Ranking[]; noun: string }) {
       <ul className="entity-list">
         {shown.map((item) => (
           <li key={item.key}>
-            <Artwork
-              item={item.catalog}
-              fallbackImage={item.album_artwork?.image}
-              name={item.name}
-            />
-            <div className="entity-list-name">
-              <strong>{item.name}</strong>
-              <span className="subtext">{item.artist}</span>
-              <SpotifyLink item={item.catalog} />
-            </div>
-            <div className="entity-list-count">
-              {listens(item.count)}
-              <span className="subtext">
-                {item.measured_events
-                  ? hours(item.measured_ms) + ' hrs'
-                  : 'Unknown time'}
+            <button
+              type="button"
+              className="entity-list-button"
+              onClick={() => onSelect(item)}
+            >
+              <Artwork
+                item={item.catalog}
+                fallbackImage={item.album_artwork?.image}
+                name={item.name}
+                linked={false}
+              />
+              <span className="entity-list-name">
+                <strong>{item.name}</strong>
+                <span className="subtext">{item.artist}</span>
               </span>
-            </div>
+              <span className="entity-list-count">
+                {listens(item.count)}
+                <span className="subtext">
+                  {item.measured_events
+                    ? hours(item.measured_ms) + ' hrs'
+                    : 'Unknown time'}
+                </span>
+              </span>
+              <ChevronRight
+                size={16}
+                className="entity-list-chevron"
+                aria-hidden="true"
+              />
+            </button>
+            <SpotifyLink item={item.catalog} />
           </li>
         ))}
       </ul>

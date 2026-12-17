@@ -2,11 +2,12 @@ import { Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import type { DashboardReport, Report } from '../shared/types';
 import type { RecordedSpan } from './filters/period-years';
-import { navigation, viewQuery } from '../navigation';
+import { navigation, viewQuery, type Destination } from '../navigation';
 import { SectionTabs } from './SectionTabs';
 import { ErrorBoundary } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import type { ComparePeriods } from './explore/discography/Liner';
+import { EntityDetailsProvider } from './entity-details-context';
 const CompareEras = lazyWithRetry(
   () =>
     import('./explore/CompareEras').then((module) => ({
@@ -72,9 +73,12 @@ export function Explore({
   archive,
   archiveSettled = false,
   query,
+  timezone,
   section,
   month,
   archiveEmpty,
+  journeyLaunch,
+  onReturnFromJourney,
   onOpenImport,
   onSection,
 }: {
@@ -83,9 +87,16 @@ export function Explore({
   archive?: RecordedSpan;
   archiveSettled?: boolean;
   query: string;
+  timezone?: string;
   section: string;
   month: string;
   archiveEmpty?: boolean;
+  journeyLaunch?: {
+    key: string;
+    from: { tab: Destination; section: string; label: string };
+    nonce: number;
+  } | null;
+  onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
   onOpenImport?: () => void;
   onSection: (id: string) => void;
 }) {
@@ -99,6 +110,24 @@ export function Explore({
   const [journeyKey, setJourneyKey] = useState('');
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
+  const [journeyReturn, setJourneyReturn] = useState<{
+    tab?: Destination;
+    section: string;
+    label: string;
+  } | null>(null);
+  const [handledLaunchNonce, setHandledLaunchNonce] = useState(0);
+  if (journeyLaunch && journeyLaunch.nonce !== handledLaunchNonce) {
+    setHandledLaunchNonce(journeyLaunch.nonce);
+    setJourneyContent(undefined);
+    setJourneyKey(journeyLaunch.key);
+    setJourneyRequest((value) => value + 1);
+    setJourneyReturn(
+      journeyLaunch.from.tab === 'explore' &&
+        journeyLaunch.from.section === 'journeys'
+        ? null
+        : journeyLaunch.from,
+    );
+  }
   if (section !== 'journeys' && journeyContent) setJourneyContent(undefined);
   // Each tool sends only the filters its header shows, so a hidden one (say,
   // an unfinished custom period) never narrows or breaks it.
@@ -115,184 +144,245 @@ export function Explore({
     setCompareSeed((seed) => ({ periods, count: (seed?.count ?? 0) + 1 }));
     onSection('compare');
   }
-  function openJourney(key: string, content?: 'music') {
+  function openJourney(
+    key: string,
+    content?: 'music',
+    from?: { section: string; label: string },
+  ) {
     setJourneyContent(content);
     setJourneyKey(key);
     setJourneyRequest((value) => value + 1);
+    setJourneyReturn(from ?? null);
     onSection('journeys');
   }
 
-  return (
-    <div className="explore-layout">
-      <SectionTabs
-        label="Explore sections"
-        sections={sections}
-        current={section}
-        onSelect={(id) => {
-          if (id === 'journeys') setJourneyContent(undefined);
-          onSection(id);
-        }}
-      />
+  const activeTimezone = timezone ?? report?.filters.timezone ?? 'UTC';
+  const currentSectionLabel =
+    sections.find((item) => item.id === section)?.label ?? 'Explore';
 
-      {/* The app's report feedback is Habits' only loading and error state. */}
-      {section === 'habits' && report && 'insights' in report && (
-        <ErrorBoundary
-          tier="section"
-          name="Habits"
-          subject="this tool"
-          active={section === 'habits'}
-          resetKey={queryOf('habits')}
-        >
-          <Suspense fallback={<AnalyticsSkeleton label="Loading habits…" />}>
-            <Habits report={report} query={queryOf('habits')} />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {section === 'compare' &&
-        archive === undefined &&
-        !report &&
-        !compareSeed &&
-        !archiveSettled && <AnalyticsSkeleton label="Loading compare eras…" />}
-      {visited.has('compare') &&
-        (archive !== undefined ||
-          !!report ||
-          !!compareSeed ||
-          archiveSettled) && (
+  return (
+    <EntityDetailsProvider
+      query={query}
+      timezone={activeTimezone}
+      onOpenJourney={(key) =>
+        openJourney(
+          key,
+          undefined,
+          section !== 'journeys'
+            ? { section, label: currentSectionLabel }
+            : undefined,
+        )
+      }
+    >
+      <div className="explore-layout">
+        <SectionTabs
+          label="Explore sections"
+          sections={sections}
+          current={section}
+          onSelect={(id) => {
+            if (id === 'journeys') {
+              setJourneyContent(undefined);
+              setJourneyReturn(null);
+            }
+            onSection(id);
+          }}
+        />
+
+        {/* The app's report feedback is Habits' only loading and error state. */}
+        {section === 'habits' && report && 'insights' in report && (
           <ErrorBoundary
             tier="section"
-            name="Compare eras"
+            name="Habits"
             subject="this tool"
-            active={section === 'compare'}
-            resetKey={`${queryOf('compare')}:${compareSeed?.count ?? 0}`}
+            active={section === 'habits'}
+            resetKey={queryOf('habits')}
+          >
+            <Suspense fallback={<AnalyticsSkeleton label="Loading habits…" />}>
+              <Habits report={report} query={queryOf('habits')} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        {section === 'compare' &&
+          archive === undefined &&
+          !report &&
+          !compareSeed &&
+          !archiveSettled && (
+            <AnalyticsSkeleton label="Loading compare eras…" />
+          )}
+        {visited.has('compare') &&
+          (archive !== undefined ||
+            !!report ||
+            !!compareSeed ||
+            archiveSettled) && (
+            <ErrorBoundary
+              tier="section"
+              name="Compare eras"
+              subject="this tool"
+              active={section === 'compare'}
+              resetKey={`${queryOf('compare')}:${compareSeed?.count ?? 0}`}
+            >
+              <Suspense
+                fallback={<AnalyticsSkeleton label="Loading compare eras…" />}
+              >
+                <CompareEras
+                  key={compareSeed?.count ?? 0}
+                  seed={compareSeed?.periods}
+                  active={section === 'compare'}
+                  report={report}
+                  archive={archive}
+                  query={queryOf('compare')}
+                  onArtistJourney={(key) =>
+                    openJourney(key, undefined, {
+                      section: 'compare',
+                      label: 'Compare eras',
+                    })
+                  }
+                />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+        {visited.has('chapters') && (
+          <ErrorBoundary
+            tier="section"
+            name="Life chapters"
+            subject="this tool"
+            active={section === 'chapters'}
+            resetKey={queryOf('chapters')}
           >
             <Suspense
-              fallback={<AnalyticsSkeleton label="Loading compare eras…" />}
+              fallback={<AnalyticsSkeleton label="Loading life chapters…" />}
             >
-              <CompareEras
-                key={compareSeed?.count ?? 0}
-                seed={compareSeed?.periods}
-                active={section === 'compare'}
-                report={report}
-                archive={archive}
-                query={queryOf('compare')}
-                onArtistJourney={openJourney}
+              <LifeChapters
+                active={section === 'chapters'}
+                query={queryOf('chapters')}
+                onCompare={openCompare}
               />
             </Suspense>
           </ErrorBoundary>
         )}
-      {visited.has('chapters') && (
-        <ErrorBoundary
-          tier="section"
-          name="Life chapters"
-          subject="this tool"
-          active={section === 'chapters'}
-          resetKey={queryOf('chapters')}
-        >
-          <Suspense
-            fallback={<AnalyticsSkeleton label="Loading life chapters…" />}
+        {visited.has('rediscovery') && (
+          <ErrorBoundary
+            tier="section"
+            name="Rediscovery"
+            subject="this tool"
+            active={section === 'rediscovery'}
+            resetKey={queryOf('rediscovery')}
           >
-            <LifeChapters
-              active={section === 'chapters'}
-              query={queryOf('chapters')}
-              onCompare={openCompare}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {visited.has('rediscovery') && (
-        <ErrorBoundary
-          tier="section"
-          name="Rediscovery"
-          subject="this tool"
-          active={section === 'rediscovery'}
-          resetKey={queryOf('rediscovery')}
-        >
-          <Suspense
-            fallback={<AnalyticsSkeleton label="Loading rediscovery…" />}
+            <Suspense
+              fallback={<AnalyticsSkeleton label="Loading rediscovery…" />}
+            >
+              <RediscoveryQueue
+                active={section === 'rediscovery'}
+                query={queryOf('rediscovery')}
+                onArtistJourney={(key) =>
+                  openJourney(key, 'music', {
+                    section: 'rediscovery',
+                    label: 'Rediscovery',
+                  })
+                }
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        {visited.has('journeys') && (
+          <ErrorBoundary
+            tier="section"
+            name="Discovery journeys"
+            subject="this tool"
+            active={section === 'journeys'}
+            resetKey={`${journeyQuery.toString()}:${journeyRequest}`}
           >
-            <RediscoveryQueue
-              active={section === 'rediscovery'}
-              query={queryOf('rediscovery')}
-              onArtistJourney={(key) => openJourney(key, 'music')}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {visited.has('journeys') && (
-        <ErrorBoundary
-          tier="section"
-          name="Discovery journeys"
-          subject="this tool"
-          active={section === 'journeys'}
-          resetKey={`${journeyQuery.toString()}:${journeyRequest}`}
-        >
-          <Suspense
-            fallback={<AnalyticsSkeleton label="Loading discovery journeys…" />}
+            <Suspense
+              fallback={
+                <AnalyticsSkeleton label="Loading discovery journeys…" />
+              }
+            >
+              <DiscoveryJourneys
+                active={section === 'journeys'}
+                query={journeyQuery.toString()}
+                key={journeyRequest}
+                selectedKey={journeyKey}
+                onSelectKey={setJourneyKey}
+                returnLabel={journeyReturn?.label}
+                onReturn={
+                  journeyReturn
+                    ? () => {
+                        const target = journeyReturn;
+                        setJourneyReturn(null);
+                        if (target.tab && target.tab !== 'explore') {
+                          onReturnFromJourney?.({
+                            tab: target.tab,
+                            section: target.section,
+                          });
+                        } else {
+                          onSection(target.section);
+                        }
+                      }
+                    : undefined
+                }
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        {visited.has('context') && (
+          <ErrorBoundary
+            tier="section"
+            name="Listening context"
+            subject="this tool"
+            active={section === 'context'}
+            resetKey={queryOf('context')}
           >
-            <DiscoveryJourneys
-              active={section === 'journeys'}
-              query={journeyQuery.toString()}
-              key={journeyRequest}
-              selectedKey={journeyKey}
-              onSelectKey={setJourneyKey}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {visited.has('context') && (
-        <ErrorBoundary
-          tier="section"
-          name="Listening context"
-          subject="this tool"
-          active={section === 'context'}
-          resetKey={queryOf('context')}
-        >
-          <Suspense
-            fallback={<AnalyticsSkeleton label="Loading listening context…" />}
+            <Suspense
+              fallback={
+                <AnalyticsSkeleton label="Loading listening context…" />
+              }
+            >
+              <ListeningContext
+                active={section === 'context'}
+                query={queryOf('context')}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        {visited.has('sessions') && (
+          <ErrorBoundary
+            tier="section"
+            name="Sessions"
+            subject="this tool"
+            active={section === 'sessions'}
+            resetKey={queryOf('sessions')}
           >
-            <ListeningContext
-              active={section === 'context'}
-              query={queryOf('context')}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {visited.has('sessions') && (
-        <ErrorBoundary
-          tier="section"
-          name="Sessions"
-          subject="this tool"
-          active={section === 'sessions'}
-          resetKey={queryOf('sessions')}
-        >
-          <Suspense fallback={<AnalyticsSkeleton label="Loading sessions…" />}>
-            <Sessions
-              active={section === 'sessions'}
-              query={queryOf('sessions')}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {visited.has('stories') && (
-        <ErrorBoundary
-          tier="section"
-          name="Stories"
-          subject="this tool"
-          active={section === 'stories'}
-          resetKey={`${queryOf('stories')}:${storyMonth}`}
-        >
-          <Suspense fallback={<AnalyticsSkeleton label="Loading stories…" />}>
-            <ListeningStories
-              key={storyMonth}
-              active={section === 'stories'}
-              query={queryOf('stories')}
-              initialMonth={storyMonth}
-              archiveEmpty={archiveEmpty}
-              onOpenImport={onOpenImport}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-    </div>
+            <Suspense
+              fallback={<AnalyticsSkeleton label="Loading sessions…" />}
+            >
+              <Sessions
+                active={section === 'sessions'}
+                query={queryOf('sessions')}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        {visited.has('stories') && (
+          <ErrorBoundary
+            tier="section"
+            name="Stories"
+            subject="this tool"
+            active={section === 'stories'}
+            resetKey={`${queryOf('stories')}:${storyMonth}`}
+          >
+            <Suspense fallback={<AnalyticsSkeleton label="Loading stories…" />}>
+              <ListeningStories
+                key={storyMonth}
+                active={section === 'stories'}
+                query={queryOf('stories')}
+                initialMonth={storyMonth}
+                archiveEmpty={archiveEmpty}
+                onOpenImport={onOpenImport}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+      </div>
+    </EntityDetailsProvider>
   );
 }

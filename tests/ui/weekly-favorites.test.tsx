@@ -9,6 +9,8 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { WeeklyFavorites } from '../../src/components/WeeklyFavorites';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import {
@@ -325,4 +327,68 @@ it('says "at least" for a run that reaches the oldest of the weeks kept', () => 
   expect(short.querySelector('.weeks-bracket')).toHaveTextContent(
     'Same, 3 weeks in a row',
   );
+});
+
+it('opens song and artist details from the featured week, callout, and tallies', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/entity')) {
+        const isArtist = input.includes('kind=artist');
+        return new Response(
+          JSON.stringify({
+            kind: isArtist ? 'artist' : 'track',
+            key: isArtist ? 'often' : 'again',
+            name: isArtist ? 'Often' : 'Again',
+            artist: 'Often',
+            catalog: null,
+            events: 18,
+            measured_ms: 120000,
+            measured_events: 1,
+            first: '2026-08-31T00:00:00Z',
+            last: '2026-09-21T00:00:00Z',
+            tracks: [],
+            albums: [],
+          }),
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <EntityDetailsProvider query="timezone=UTC&range=all" timezone="UTC">
+        <WeeklyFavorites
+          weeks={[
+            at('2026-09-21', 'Again', 'Often'),
+            at('2026-09-14', 'Between', 'Often'),
+            at('2026-08-31', 'Again', 'Often'),
+          ]}
+          timezone="UTC"
+        />
+      </EntityDetailsProvider>
+    </QueryClientProvider>,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Song details' }));
+  const songDialog = await screen.findByRole('dialog', { name: 'Again' });
+  expect(
+    within(songDialog).getByRole('heading', { level: 2, name: 'Again' }),
+  ).toBeInTheDocument();
+  await user.click(
+    within(songDialog).getByRole('button', { name: 'Close details' }),
+  );
+
+  const tallies = screen.getByRole('list', {
+    name: 'Weeks at the top, by artist',
+  });
+  await user.click(within(tallies).getByRole('button', { name: 'Often' }));
+  const artistDialog = await screen.findByRole('dialog', { name: 'Often' });
+  expect(
+    within(artistDialog).getByRole('heading', { level: 2, name: 'Often' }),
+  ).toBeInTheDocument();
 });

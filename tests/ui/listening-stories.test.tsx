@@ -429,7 +429,7 @@ it('discards a late origin lookup candidate when the selected artist has changed
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
 });
 
-it('opens the origin editor from a country contributor row with saved countries preloaded as chips', async () => {
+it('preloads a searched artist’s saved countries as chips in the origin editor', async () => {
   const user = userEvent.setup();
   const sourcedOrigins: ListeningStoriesOrigins = {
     ...originsData,
@@ -478,18 +478,18 @@ it('opens the origin editor from a country contributor row with saved countries 
       name: 'Where your soundtrack came from',
     })
   ).closest('section')!;
+  // Contributor rows stay as on main: no per-row edit control.
   await user.click(
     within(originSection).getByRole('button', { name: /Argentina\s*100%/ }),
   );
+  expect(
+    within(originSection).queryByRole('button', { name: /Edit origin/ }),
+  ).toBeNull();
   await user.click(
-    within(originSection).getByRole('button', { name: 'Edit origin' }),
+    within(originSection).getByText('Add or correct sourced artist geography'),
   );
-  expect(
-    originSection.querySelector('details.story-origin-editor'),
-  ).toHaveAttribute('open');
-  expect(
-    within(originSection).getByRole('button', { name: 'Editing' }),
-  ).toBeInTheDocument();
+  await user.click(screen.getByRole('combobox', { name: /Archive artist/ }));
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
   expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
   expect(screen.getByText('Spain (ES)')).toBeInTheDocument();
   expect(screen.getByLabelText('Public source URL')).toHaveValue(

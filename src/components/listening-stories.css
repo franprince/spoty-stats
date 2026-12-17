@@ -239,48 +239,6 @@
     padding-top: var(--space-12);
     border-top: 1px solid var(--line);
   }
-  .story-contributor-list {
-    list-style: none;
-    padding: 0;
-    margin: var(--space-12) 0 0;
-    display: grid;
-    gap: var(--space-8);
-  }
-  .story-contributor-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-12);
-    padding: var(--space-8) var(--space-12);
-    border-radius: var(--radius-control);
-    border: 1px solid transparent;
-    border-bottom-color: var(--line);
-  }
-  .story-contributor-row.is-editing {
-    background: var(--surface);
-    border-color: var(--accent);
-  }
-  .story-contributor-main {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-8);
-    min-width: 0;
-  }
-  .story-contributor-meta {
-    font-variant-numeric: tabular-nums;
-  }
-  .story-contributor-edit {
-    flex: 0 0 auto;
-    font-size: var(--fs-meta);
-    padding: var(--space-4) var(--space-12);
-    border-radius: var(--radius-control);
-  }
-  .story-contributor-edit.is-editing {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-  }
   .story-combobox,
   .story-country-picker {
     position: relative;

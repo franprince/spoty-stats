@@ -1,12 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { originsQuery } from './origins-query';
 import { api } from '../../api';
@@ -83,7 +75,6 @@ export function Origins({
   const [selectedArtist, setSelectedArtist] =
     useState<SelectedOriginArtist | null>(null);
   const [artistInput, setArtistInput] = useState('');
-  const editorRef = useRef<HTMLDetailsElement | null>(null);
   const result = useQuery(originsQuery(query));
   const originsData = result.data;
   const monthByKey = useMemo(
@@ -145,35 +136,6 @@ export function Origins({
       ),
     [originsData?.origins.entries],
   );
-  function scrollEditorIntoView() {
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        editorRef.current?.scrollIntoView?.({
-          behavior: reducedMotion ? 'auto' : 'smooth',
-          block: 'nearest',
-        });
-      });
-    } else {
-      editorRef.current?.scrollIntoView?.({
-        behavior: reducedMotion ? 'auto' : 'smooth',
-        block: 'nearest',
-      });
-    }
-  }
-
-  function handleEditContributor(artist: StoryOriginsData['artists'][number]) {
-    const origin = originByArtist.get(artist.key);
-    setSelectedArtist({
-      key: artist.key,
-      name: artist.name,
-      count: artist.events,
-      origin,
-    });
-    setArtistInput(artist.name);
-    setEditorOpen(true);
-    scrollEditorIntoView();
-  }
-
   // Stable, so playback ticks re-rendering Origins skip the memoized editor;
   // the editor prefers the live saved origin over this snapshot anyway.
   const handleSelectArtist = useCallback((artist: OriginArtistSearchItem) => {
@@ -278,57 +240,28 @@ export function Origins({
             Event totals below cover the dashboard date range (not the month
             brush).
           </p>
-          <ul className="story-contributor-list">
+          <ul>
             {contributors.slice(0, 40).map((artist) => {
               const origin = originByArtist.get(artist.key);
-              const isEditing =
-                editorOpen && selectedArtist?.key === artist.key;
               return (
-                <li
-                  key={artist.key}
-                  className={
-                    isEditing
-                      ? 'story-contributor-row is-editing'
-                      : 'story-contributor-row'
-                  }
-                >
-                  <div className="story-contributor-main">
-                    <button
-                      type="button"
-                      onClick={() => setArtistDetail(artist)}
-                    >
-                      {artist.name}
-                    </button>
-                    <span className="story-contributor-meta">
-                      {formatEventCount(artist.events)}
-                      {origin && (
-                        <>
-                          {' '}
-                          · {origin.meaning} ·{' '}
-                          <a
-                            href={origin.source_url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Source
-                          </a>
-                          {origin.note && ` · ${origin.note}`}
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className={
-                      isEditing
-                        ? 'story-contributor-edit is-editing'
-                        : 'story-contributor-edit'
-                    }
-                    aria-pressed={isEditing}
-                    onClick={() => handleEditContributor(artist)}
-                  >
-                    {isEditing ? 'Editing' : 'Edit origin'}
-                  </button>
+                <li key={artist.key}>
+                  <button onClick={() => setArtistDetail(artist)}>
+                    {artist.name}
+                  </button>{' '}
+                  · {artist.events.toLocaleString()} events{' '}
+                  {origin && (
+                    <>
+                      · {origin.meaning} ·{' '}
+                      <a
+                        href={origin.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Source
+                      </a>
+                      {origin.note && ` · ${origin.note}`}
+                    </>
+                  )}
                 </li>
               );
             })}
@@ -348,7 +281,6 @@ export function Origins({
         onArtistInputChange={setArtistInput}
         onSelectArtist={handleSelectArtist}
         originByArtist={originByArtist}
-        editorRef={editorRef}
       />
       <EntityDetailsDialog
         detail={
@@ -392,7 +324,6 @@ const OriginEditor = memo(function OriginEditor({
   onArtistInputChange,
   onSelectArtist,
   originByArtist,
-  editorRef,
 }: {
   origins: StoryOriginsData;
   query: string;
@@ -403,7 +334,6 @@ const OriginEditor = memo(function OriginEditor({
   onArtistInputChange: (value: string) => void;
   onSelectArtist: (artist: OriginArtistSearchItem) => void;
   originByArtist: Map<string, ArtistOrigin>;
-  editorRef: React.RefObject<HTMLDetailsElement | null>;
 }) {
   const artistInputId = useId();
   const artistListboxId = useId();
@@ -501,7 +431,6 @@ const OriginEditor = memo(function OriginEditor({
 
   return (
     <details
-      ref={editorRef}
       open={open}
       onToggle={(event) => onOpenChange(event.currentTarget.open)}
       className="story-origin-editor"

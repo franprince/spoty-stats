@@ -94,13 +94,13 @@
     line-height: 1;
   }
 
-  /* Transport keys: Earlier and Later, dark raised keys that press down. */
+  /* Transport keys: Earlier and Later, dark raised keys that press down. A
+   page may round them further or space extra keys (see time-machine.css). */
   .kit-deck-keys {
     display: grid;
     flex: 1 1 200px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-12) var(--space-8);
-    padding-bottom: var(--space-6);
+    gap: var(--space-8);
   }
   .kit-deck-key {
     display: inline-flex;
@@ -108,6 +108,7 @@
     align-items: center;
     gap: var(--space-8);
     min-height: 48px;
+    margin-bottom: var(--space-6);
     padding: var(--space-8) var(--space-12);
     border: 0;
     border-radius: var(--radius-control);
@@ -168,7 +169,6 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: 0;
     background: transparent;
     cursor: pointer;
     appearance: none;

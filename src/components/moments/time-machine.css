@@ -41,6 +41,31 @@
     scroll-margin-top: 16px;
   }
 
+  /* The kit's transport as this page has always drawn it: wider pill keys
+   with room for Rewind below them, the base label and the base focus ring. */
+  .otd-deck .kit-deck-keys {
+    flex: 1 1 220px;
+    row-gap: var(--space-12);
+  }
+  .otd-deck .kit-deck-key {
+    margin-bottom: 0;
+    border-radius: var(--radius-pill);
+  }
+  .otd-deck .kit-deck-key:focus-visible {
+    outline-color: var(--accent);
+  }
+  .otd-deck .kit-deck-scrub-label {
+    display: flex;
+    font-weight: 500;
+  }
+  .otd-deck .kit-deck-scrub-range {
+    border-radius: 0;
+  }
+  .otd-deck .kit-deck-scrub-range:focus-visible {
+    outline-color: var(--accent);
+    outline-offset: 3px;
+  }
+
   /* Accent key spanning the transport grid below Earlier and Later. */
   .otd-key-rewind {
     grid-column: 1 / -1;

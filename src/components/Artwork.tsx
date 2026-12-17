@@ -83,9 +83,11 @@ export function Artwork({
 export function SpotifyLink({
   item,
   uri,
+  name,
 }: {
   item?: CatalogItem | null;
   uri?: string | null;
+  name?: string | null;
 }) {
   const match = uri?.match(/^spotify:(track|album|artist):([a-zA-Z0-9]{22})$/);
   const path = item
@@ -94,13 +96,15 @@ export function SpotifyLink({
       ? `${match[1]}/${match[2]}`
       : null;
   if (!path) return null;
+  const label = name?.trim() || item?.name?.trim();
   return (
     <a
       className="spotify-link"
       href={`https://open.spotify.com/${path}`}
       target="_blank"
       rel="noreferrer"
-      aria-label="Open Spotify"
+      // Starts with the visible text, so speech input can say what it sees.
+      aria-label={label ? `Open on Spotify: ${label}` : undefined}
     >
       Open on Spotify <span aria-hidden="true">↗</span>
     </a>

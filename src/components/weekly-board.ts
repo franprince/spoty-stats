@@ -93,6 +93,7 @@ export interface ArtistRunSegment {
   text: string;
   continuesFromPrevious: boolean;
   continuesToNext: boolean;
+  /** Whether this segment carries the label: the run's longest, earliest on ties. */
   primary: boolean;
 }
 
@@ -136,12 +137,33 @@ export function runBands(
   if (!oldest.length) return [];
   const bandSize = Math.max(1, Math.floor(size));
   const runs = artistRuns(oldest);
+  // A run's label (and its accessible name) goes on its longest segment, so
+  // it isn't clipped on a sliver; ties keep the earliest segment.
+  const labelOffsets = runs.map((run) => {
+    let best = -1;
+    let bestLength = 0;
+    for (
+      let offset = run.from - (run.from % bandSize);
+      offset <= run.to;
+      offset += bandSize
+    ) {
+      const length =
+        Math.min(run.to, offset + bandSize - 1) -
+        Math.max(run.from, offset) +
+        1;
+      if (length > bestLength) {
+        best = offset;
+        bestLength = length;
+      }
+    }
+    return best;
+  });
   const bands: RunBand[] = [];
   for (let offset = 0; offset < oldest.length; offset += bandSize) {
     const weeks = oldest.slice(offset, offset + bandSize);
     const bandEnd = offset + weeks.length - 1;
     const brackets: ArtistRunSegment[] = [];
-    for (const run of runs) {
+    for (const [index, run] of runs.entries()) {
       if (run.to < offset || run.from > bandEnd) continue;
       const continuesFromPrevious = run.from < offset;
       const continuesToNext = run.to > bandEnd;
@@ -152,7 +174,7 @@ export function runBands(
         text: run.text,
         continuesFromPrevious,
         continuesToNext,
-        primary: !continuesFromPrevious,
+        primary: labelOffsets[index] === offset,
       });
     }
     bands.push({ offset, weeks, brackets });

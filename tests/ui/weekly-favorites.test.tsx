@@ -530,3 +530,33 @@ it('renders 12 weeks in two 6-column bands with row-aware brackets and keyboard 
     1,
   );
 });
+
+it('labels a cross-band streak on its longest segment, not a sliver before the break', () => {
+  // Oldest first: indices 5..9 are one artist, so band 0 holds a single week
+  // of the run and band 1 holds four.
+  const oldest = Array.from({ length: 12 }, (_, i) =>
+    at(
+      new Date(Date.UTC(2026, 6, 6 + i * 7)).toISOString().slice(0, 10),
+      `Track ${i + 1}`,
+      i >= 5 && i <= 9 ? 'Paper Lanterns' : `Artist ${i + 1}`,
+    ),
+  );
+  const { container } = render(
+    <WeeklyFavorites weeks={[...oldest].reverse()} timezone="UTC" />,
+  );
+  const bands = [...container.querySelectorAll('.weeks-run-band')];
+  expect(bands).toHaveLength(2);
+  const sliver = bands[0].querySelector<HTMLElement>('.weeks-bracket')!;
+  const longest = bands[1].querySelector<HTMLElement>('.weeks-bracket')!;
+  expect(sliver.style.getPropertyValue('--span')).toBe('6 / 7');
+  expect(sliver).toHaveAttribute('aria-hidden', 'true');
+  expect(sliver).toHaveTextContent('');
+  expect(longest.style.getPropertyValue('--span')).toBe('1 / 5');
+  expect(longest).not.toHaveAttribute('aria-hidden');
+  expect(
+    within(longest).getByText('Paper Lanterns, 5 weeks in a row'),
+  ).toHaveAttribute('title', 'Paper Lanterns, 5 weeks in a row');
+  expect(screen.getAllByText('Paper Lanterns, 5 weeks in a row')).toHaveLength(
+    1,
+  );
+});

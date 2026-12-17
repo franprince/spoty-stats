@@ -694,6 +694,69 @@ describe('Coverage for keyboards and screen readers', () => {
       'In the deck: 2026, 3 of 10 days recorded, 2 blank stretches, longest 5 days, Jan 5 – Jan 9',
     );
   });
+
+  it('uses a single Tab stop across all 12 months with arrow and PageUp/PageDown navigation and resets on year change', async () => {
+    const user = userEvent.setup();
+    mount();
+    await tower();
+
+    const dayButtons = () => [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '.cov-days-grid > button',
+      ),
+    ];
+    expect(dayButtons()).toHaveLength(365);
+    expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+
+    const jan1 = dayButton('2026-01-01: 1 record');
+    expect(jan1).toHaveAttribute('tabindex', '0');
+
+    act(() => jan1.focus());
+    expect(jan1).toHaveFocus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(dayButton('2026-01-02: 0 records')).toHaveFocus();
+
+    await user.keyboard('{ArrowDown}');
+    expect(dayButton('2026-01-09: 0 records')).toHaveFocus();
+
+    await user.keyboard('{ArrowUp}');
+    expect(dayButton('2026-01-02: 0 records')).toHaveFocus();
+
+    await user.keyboard('{ArrowLeft}');
+    expect(jan1).toHaveFocus();
+
+    await user.keyboard('{PageDown}');
+    expect(dayButton('2026-02-01: 0 records')).toHaveFocus();
+
+    await user.keyboard('{PageUp}');
+    expect(jan1).toHaveFocus();
+
+    await user.keyboard('{End}');
+    expect(dayButton('2026-12-31: 0 records')).toHaveFocus();
+
+    // Tab exits the entire 12-month day grid in 1 stop.
+    await user.tab();
+    expect(document.activeElement?.closest('.cov-days-grid')).toBeNull();
+
+    // Load leap year 2024, navigate to Feb 29 via Jan 31 -> PageDown, then switch to non-leap 2025.
+    await user.click(yearButton(2024));
+    expect(dayButtons()).toHaveLength(366);
+    expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+
+    const jan31_2024 = dayButton('2024-01-31: 0 records');
+    act(() => jan31_2024.focus());
+    await user.keyboard('{PageDown}');
+    const feb29_2024 = dayButton('2024-02-29: 0 records');
+    expect(feb29_2024).toHaveFocus();
+    expect(feb29_2024).toHaveAttribute('tabindex', '0');
+
+    // Switch to 2025 (non-leap year): active Tab stop resets cleanly to a valid day button.
+    await user.click(yearButton(2025));
+    expect(dayButtons()).toHaveLength(365);
+    expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+    expect(dayButton('2025-01-01: 0 records')).toHaveAttribute('tabindex', '0');
+  });
 });
 
 describe('Coverage of a long archive', () => {

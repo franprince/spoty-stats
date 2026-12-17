@@ -691,3 +691,48 @@ it('keeps Origins state when the world panel is collapsed and reopened', async (
   await user.click(toggle);
   expect(screen.getByLabelText('Country measure')).toHaveValue('artists');
 });
+
+it('selects countries by clicking Origins map circles without adding duplicate SVG Tab stops', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+
+  const map = within(origin).getByRole('img', {
+    name: /Click a country mark or use the country buttons below for details\./,
+  });
+  expect(map).toBeInTheDocument();
+
+  const circles = [
+    ...origin.querySelectorAll<SVGCircleElement>('.story-country'),
+  ];
+  expect(circles).toHaveLength(1);
+  expect(circles[0]).not.toHaveAttribute('tabindex');
+  expect(circles[0]).not.toHaveClass('selected');
+
+  const argentinaBtn = within(origin).getByRole('button', {
+    name: /Argentina\s*100%/,
+  });
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+
+  await user.click(circles[0]);
+  expect(circles[0]).toHaveClass('selected');
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  const css = readFileSync(
+    'src/components/listening-stories.css',
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  expect(css).toMatch(/\.story-country \{[^}]*cursor: pointer;/);
+  expect(css).toMatch(/\.story-country:hover \{/);
+});

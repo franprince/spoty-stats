@@ -112,7 +112,7 @@ export function Origins({
         <svg
           viewBox="0 0 720 360"
           role="img"
-          aria-label="World map with country marks proportional to selected values. Use country buttons below for details."
+          aria-label="World map with country marks proportional to selected values. Click a country mark or use the country buttons below for details."
         >
           <path d={WORLD_LAND_PATH} className="story-land" />
           {mapValues.map((item) => {
@@ -129,6 +129,7 @@ export function Origins({
                     ? 'story-country selected'
                     : 'story-country'
                 }
+                onClick={() => setCountry(item.key)}
               >
                 <title>
                   {point.name}: {item.value.toFixed(1)}

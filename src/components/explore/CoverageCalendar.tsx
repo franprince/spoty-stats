@@ -1,5 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useCoverageYears } from './useCoverageYears';
+import { useRovingGrid, type RovingCellProps } from '../use-roving-grid';
 import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
 import { number } from '../../api';
 import type { Coverage, DashboardReport, Source } from '../../shared/types';
@@ -126,6 +134,45 @@ export function CoverageCalendar({
   );
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
+  const monthStarts = useMemo(() => {
+    if (!tape) return [];
+    const starts: number[] = [];
+    let offset = 0;
+    for (const month of tape.months) {
+      starts.push(offset);
+      offset += month.days;
+    }
+    return starts;
+  }, [tape]);
+  const totalDays = useMemo(
+    () => (tape ? tape.months.reduce((sum, month) => sum + month.days, 0) : 0),
+    [tape],
+  );
+  const moveMonth = useCallback(
+    (index: number, direction: -1 | 1) => {
+      if (!tape || !monthStarts.length) return index;
+      let monthIndex = 0;
+      for (let i = 0; i < monthStarts.length; i++) {
+        if (index >= monthStarts[i]) monthIndex = i;
+        else break;
+      }
+      const targetMonth = Math.max(
+        0,
+        Math.min(tape.months.length - 1, monthIndex + direction),
+      );
+      const dayOffset = index - monthStarts[monthIndex];
+      const clampedDay = Math.min(dayOffset, tape.months[targetMonth].days - 1);
+      return monthStarts[targetMonth] + clampedDay;
+    },
+    [monthStarts, tape],
+  );
+  const { getCellProps, setActiveIndex } = useRovingGrid({
+    count: totalDays,
+    columns: 7,
+    initialIndex: 0,
+    resetKey: shown,
+    onPageMove: moveMonth,
+  });
 
   const load = (
     next: number,
@@ -447,7 +494,12 @@ export function CoverageCalendar({
                           first={first}
                           last={last}
                           selectedDay={selectedDay}
-                          onSelect={setSelectedDay}
+                          startIndex={monthStarts[month.month] ?? 0}
+                          getCellProps={getCellProps}
+                          onSelect={(day, dayIndex) => {
+                            setActiveIndex(dayIndex);
+                            setSelectedDay(day);
+                          }}
                         />
                         {/* Where the deck's own line would be out of view
                             (one column, a short window), the picked day is
@@ -520,6 +572,8 @@ function Month({
   first,
   last,
   selectedDay,
+  startIndex,
+  getCellProps,
   onSelect,
 }: {
   year: number;
@@ -528,7 +582,9 @@ function Month({
   first: string | null;
   last: string | null;
   selectedDay: string;
-  onSelect: (day: string) => void;
+  startIndex: number;
+  getCellProps: (index: number) => RovingCellProps;
+  onSelect: (day: string, dayIndex: number) => void;
 }) {
   const totals = new Map(recorded.map((item) => [item.day, item.total]));
   const prefix = `${year}-${pad(month.month + 1)}`;
@@ -546,19 +602,21 @@ function Month({
       <span className="cov-days">
         <span className="cov-days-grid">
           {Array.from({ length: month.days }, (_, index) => {
+            const dayIndex = startIndex + index;
             const day = `${prefix}-${pad(index + 1)}`;
             const count = totals.get(day) ?? 0;
             const state = dayState(day, count > 0, first, last);
             return (
               <button
                 key={day}
+                {...getCellProps(dayIndex)}
                 className={count ? `recorded level-${dayLevel(count)}` : ''}
                 aria-pressed={selectedDay === day}
                 aria-label={`${day}: ${sentence(count, 'record')}`}
                 title={`${day}: ${sentence(count, 'record')}`}
                 data-gap={state === 'gap' ? '' : undefined}
                 data-off={state === 'off' ? '' : undefined}
-                onClick={() => onSelect(day)}
+                onClick={() => onSelect(day, dayIndex)}
               >
                 {index + 1}
               </button>

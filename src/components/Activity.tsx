@@ -97,10 +97,10 @@ export function Activity({
           />
           {data && (
             <div
-              className="table-scroll query-results"
+              className="table-scroll query-results is-stacked"
               aria-busy={isPlaceholderData}
             >
-              <table>
+              <table className="ui-table-stacked ui-table-stacked-activity is-stacked">
                 <thead>
                   <tr>
                     <th>When</th>
@@ -129,14 +129,14 @@ export function Activity({
                         : row.ms_played);
                     return (
                       <tr key={row.id}>
-                        <td>
+                        <td className="ui-table-stacked-when">
                           {format.format(row.occurred_at)}
                           <span className="subtext">
                             {formatTimestampKind(row.timestamp_kind)} ·{' '}
                             {formatPrecision(row.precision)}
                           </span>
                         </td>
-                        <td>
+                        <td className="ui-table-stacked-item">
                           <div className="catalog-cell">
                             <Artwork item={row.catalog} name={row.title} />
                             <div>
@@ -172,7 +172,7 @@ export function Activity({
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td className="ui-table-stacked-duration">
                           {displayedMs === null
                             ? 'Unknown'
                             : (displayedMs / 60000).toFixed(2) + ' min'}
@@ -185,8 +185,8 @@ export function Activity({
                             </span>
                           )}
                         </td>
-                        <td>
-                          <span className="badge">
+                        <td className="ui-table-stacked-evidence">
+                          <span className="badge ui-table-stacked-badge">
                             {formatSource(row.source)}
                           </span>
                           <span className="subtext">

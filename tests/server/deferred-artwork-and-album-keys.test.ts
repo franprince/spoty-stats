@@ -8,6 +8,7 @@ import {
   mergeCatalog,
   setImageOverride,
 } from '../../src/server/catalog';
+import { createFavoriteStories } from '../../src/server/favorite-stories';
 import { createHomeTimeline } from '../../src/server/home-timeline';
 import {
   createAlbumKeyMemoizer,
@@ -15,6 +16,7 @@ import {
   normalize,
 } from '../../src/server/importer';
 import { createListeningStories } from '../../src/server/listening-stories';
+import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { createStoryArtwork } from '../../src/server/story-artwork';
 import { restoreTrackGroups } from '../../src/server/track-groups';
 
@@ -584,6 +586,310 @@ test('createAlbumKeyMemoizer matches uncached normalization and rankSelection us
       count: 2,
       measured_ms: 240000,
     });
+  } finally {
+    db.close();
+  }
+});
+
+test('fallback artwork resolution executes zero catalog.find("track", ...) probes on an empty catalog across all three builders', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const events = [];
+    for (let day = 1; day <= 14; day++) {
+      const d = String(day).padStart(2, '0');
+      for (let i = 0; i < 4; i++) {
+        events.push({
+          ts: `2025-01-${d}T1${i}:00:00Z`,
+          ms_played: 180000,
+          master_metadata_track_name: `Song ${i}`,
+          master_metadata_album_artist_name: `Artist ${i}`,
+          master_metadata_album_album_name: `Album ${i}`,
+          spotify_track_uri: uri(i + 1),
+          skipped: false,
+        });
+      }
+    }
+    importHistory(db, 'empty-catalog.json', events);
+    const analytics = createAnalytics(db);
+    const f = filters();
+
+    const makeCountingCatalog = () => {
+      const base = createCatalog(db);
+      const counts = { album: 0, artist: 0, track: 0 };
+      const wrapped = {
+        ...base,
+        find: ((kind, name, artist, trackUri) => {
+          counts[kind]++;
+          return base.find(kind, name, artist, trackUri);
+        }) as typeof base.find,
+      };
+      return { wrapped, counts };
+    };
+
+    const homeCat = makeCountingCatalog();
+    const home = createHomeTimeline(db, analytics, false, homeCat.wrapped)(f);
+    expect(homeCat.counts.track).toBe(0);
+    expect(home.summary.events).toBe(56);
+    expect(Object.keys(home.media)).toEqual(
+      expect.arrayContaining([
+        'artist:artist 0',
+        'album:artist 0:album 0',
+        'track:' + uri(1),
+      ]),
+    );
+    expect(home.media['track:' + uri(1)]).toEqual({
+      kind: 'track',
+      name: 'Song 0',
+      artist: 'Artist 0',
+      image: null,
+      artwork_kind: null,
+    });
+
+    const favArtistCat = makeCountingCatalog();
+    const favArtist = createFavoriteStories(
+      db,
+      analytics,
+      favArtistCat.wrapped,
+    )(f, 'artist', 'events');
+    expect(favArtistCat.counts.track).toBe(0);
+    expect(Object.keys(favArtist.media).length).toBeGreaterThan(0);
+
+    const favTrackCat = makeCountingCatalog();
+    const favTrack = createFavoriteStories(db, analytics, favTrackCat.wrapped)(
+      f,
+      'track',
+      'events',
+    );
+    expect(favTrackCat.counts.track).toBe(0);
+    expect(favTrack.media['track:' + uri(1)]).toEqual({
+      kind: 'track',
+      name: 'Song 0',
+      artist: 'Artist 0',
+      image: null,
+      artwork_kind: null,
+    });
+
+    // On a completely empty catalog, genreAllocator probes each unique track once (4)
+    // and fallback artwork resolution adds zero extra track probes.
+    const emptyStoryCat = makeCountingCatalog();
+    const emptyStories = createListeningStories(
+      db,
+      analytics,
+      Date.now,
+      false,
+      emptyStoryCat.wrapped,
+    )(f);
+    expect(emptyStoryCat.counts.track).toBe(4);
+    expect(emptyStories.months).toHaveLength(1);
+    expect(emptyStories.months[0].events).toBe(56);
+
+    // With explicit artist profiles (still zero catalog tracks), genreAllocator
+    // skips track lookups too, confirming zero track probes end-to-end.
+    const artists = createArtists(db);
+    for (let i = 0; i < 4; i++) {
+      artists.profile({
+        key: `artist ${i}`,
+        id: id(500 + i),
+        revision: Number(readState(db, 'revision')),
+      });
+    }
+    const storyCat = makeCountingCatalog();
+    const stories = createListeningStories(
+      db,
+      analytics,
+      Date.now,
+      false,
+      storyCat.wrapped,
+    )(f);
+    expect(storyCat.counts.track).toBe(0);
+    expect(stories.months).toHaveLength(1);
+    expect(stories.months[0].events).toBe(56);
+  } finally {
+    db.close();
+  }
+});
+
+test('createCatalog indexes saved track artwork and explicit null overrides per revision', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const catalog = createCatalog(db);
+    expect(catalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song A', 'Artist A', uri(1)),
+    ).toBeNull();
+
+    // Track without image or null override does not activate the index.
+    mergeCatalog(
+      db,
+      'track',
+      id(1),
+      { name: 'Song A', artist: 'Artist A', album: 'Album A' },
+      'spotify-api',
+    );
+    expect(catalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song A', 'Artist A', uri(1)),
+    ).toBeNull();
+
+    // Adding a valid saved image activates the index for both URI and local/alias lookup.
+    mergeCatalog(
+      db,
+      'track',
+      id(2),
+      {
+        name: 'Song B',
+        artist: 'Artist B',
+        album: 'Album B',
+        image: 'https://i.scdn.co/image/songb2',
+      },
+      'spotify-api',
+    );
+    expect(catalog.trackArtworkIndex().hasTrackArtwork).toBe(true);
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song B', 'Artist B', uri(2))
+        ?.id,
+    ).toBe(id(2));
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song B', 'Artist B', 'local:music:songb')?.id,
+    ).toBe(id(2));
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song B', 'Artist B', null)
+        ?.id,
+    ).toBe(id(2));
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song A', 'Artist A', uri(1)),
+    ).toBeNull();
+
+    // Explicit null image override is also indexed.
+    setImageOverride(db, 'track', id(1), null);
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song A', 'Artist A', uri(1))
+        ?.id,
+    ).toBe(id(1));
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song A', 'Artist A', null)
+        ?.id,
+    ).toBe(id(1));
+  } finally {
+    db.close();
+  }
+});
+
+test('track media without saved artwork keeps the latest spelling a full scan would', () => {
+  const row = (ts: string, title: string, artist: string, n: number) => ({
+    ts,
+    ms_played: 180000,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: artist,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: uri(n),
+    skipped: false,
+  });
+  for (const withArtwork of [false, true]) {
+    const db = openDatabase(':memory:');
+    try {
+      importHistory(db, 'spellings.json', [
+        row('2025-01-05T10:00:00Z', 'Song', 'Artist', 10),
+        row('2025-01-06T10:00:00Z', 'SONG', 'ARTIST', 10),
+        row('2025-01-07T10:00:00Z', 'Other', 'Artist', 11),
+      ]);
+      // Another track's cover turns on the candidate index without matching.
+      if (withArtwork)
+        mergeCatalog(
+          db,
+          'track',
+          id(11),
+          {
+            name: 'Other',
+            artist: 'Artist',
+            album: 'Elsewhere',
+            image: 'https://i.scdn.co/image/other',
+          },
+          'spotify-api',
+        );
+      const analytics = createAnalytics(db);
+      const expected = {
+        kind: 'track',
+        name: 'SONG',
+        artist: 'ARTIST',
+        image: null,
+        artwork_kind: null,
+      };
+      const home = createHomeTimeline(db, analytics, false)(filters());
+      expect(home.media['track:' + uri(10)]).toEqual(expected);
+      const favorites = createFavoriteStories(db, analytics)(
+        filters(),
+        'track',
+        'events',
+      );
+      expect(favorites.media['track:' + uri(10)]).toEqual(expected);
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test('genre and origin totals keep row-by-row float summation', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const row = (ts: string) => ({
+      ts,
+      ms_played: 1000,
+      master_metadata_track_name: 'Song',
+      master_metadata_album_artist_name: 'Trio',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: uri(20),
+      skipped: false,
+    });
+    // Two January rows and four February rows: summing month subtotals of
+    // 1/3 weights gives 2, while the row-by-row sum is 1.9999999999999998.
+    importHistory(db, 'trio.json', [
+      row('2025-01-05T10:00:00Z'),
+      row('2025-01-06T10:00:00Z'),
+      row('2025-02-05T10:00:00Z'),
+      row('2025-02-06T10:00:00Z'),
+      row('2025-02-07T10:00:00Z'),
+      row('2025-02-08T10:00:00Z'),
+    ]);
+    mergeCatalog(
+      db,
+      'artist',
+      id(21),
+      { name: 'Trio', artist: 'Trio', genres: ['folk', 'jazz', 'rock'] },
+      'spotify-api',
+    );
+    saveArtistOrigin(db, {
+      artist_key: 'trio',
+      countries: ['AR', 'GB', 'US'],
+      meaning: 'formation',
+      source_url: 'https://example.org/trio',
+      note: 'Three countries.',
+    });
+    let rowByRow = 0;
+    for (let i = 0; i < 6; i++) rowByRow += 1 / 3;
+    expect(rowByRow).not.toBe(2);
+    const stories = createListeningStories(
+      db,
+      createAnalytics(db),
+      Date.now,
+      false,
+    )(filters());
+    expect(
+      stories.genre_categories.find((g) => g.key === 'genre:rock')?.events,
+    ).toBe(rowByRow);
+    expect(stories.origins.countries.map((c) => c.events)).toEqual([
+      rowByRow,
+      rowByRow,
+      rowByRow,
+    ]);
   } finally {
     db.close();
   }

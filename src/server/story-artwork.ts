@@ -12,6 +12,28 @@ export function createStoryArtwork(
   const hidden = new Set<string>();
   const trackCatalog = new Map<string, CatalogItem | null>();
   const albumCatalog = new Map<string, CatalogItem | null>();
+  // One catalog read per build: the candidate scan below runs for most music
+  // rows and must not re-check the catalog revision each time.
+  const artworkIndex = catalog.trackArtworkIndex();
+  const hasTrackArtwork = artworkIndex.hasTrackArtwork;
+  const artworkTracks = new Map<string, CatalogItem | null>();
+  const trackWithArtwork = (row: Observation) => {
+    const key =
+      row.uri && !row.uri.startsWith('local:music:')
+        ? row.uri
+        : `\u0000${row.artist}\u0000${row.title}`;
+    let item = artworkTracks.get(key);
+    if (item === undefined) {
+      item = artworkIndex.trackWithArtwork(row.title, row.artist, row.uri);
+      artworkTracks.set(key, item);
+    }
+    return item;
+  };
+  const artistCandidates = new Map<string, Observation>();
+  const albumCandidates = new Map<string, Observation>();
+  const trackCandidates = new Map<string, Observation[]>();
+  const trackHasImage = new Set<string>();
+  const trackHasNullOverride = new Set<string>();
   const cachedTrack = (row: Observation, uri = row.uri) => {
     const key = uri || `${normalize(row.artist)}:${normalize(row.title)}`;
     if (!trackCatalog.has(key))
@@ -120,6 +142,16 @@ export function createStoryArtwork(
     artist: string,
   ): boolean {
     const trackMediaKey = 'track:' + trackKey;
+    if (!media.has(trackMediaKey)) {
+      media.set(trackMediaKey, {
+        kind: 'track',
+        name: title,
+        artist,
+        image: null,
+        artwork_kind: null,
+      });
+    }
+    if (!hasTrackArtwork) return true;
     if (trackKey.startsWith('spotify:track:')) {
       if (!trackCatalog.has(trackKey))
         trackCatalog.set(
@@ -267,9 +299,106 @@ export function createStoryArtwork(
     }
     return album;
   }
+  function captureCandidate(
+    row: Observation,
+    target: {
+      artistKey?: string;
+      trackKey?: string;
+      albumKey?: string | null;
+    },
+  ) {
+    if (!hasTrackArtwork) return;
+    const needArtist =
+      target.artistKey !== undefined && !artistCandidates.has(target.artistKey);
+    const needTrack =
+      target.trackKey !== undefined && !trackHasImage.has(target.trackKey);
+    const needAlbum =
+      Boolean(target.albumKey && row.album) &&
+      !albumCandidates.has(target.albumKey!);
+    if (!needArtist && !needTrack && !needAlbum) return;
+    const sourceTrack = trackWithArtwork(row);
+    if (!sourceTrack) return;
+    const hasImage = safeImage(sourceTrack.image) !== null;
+    if (needArtist && hasImage) artistCandidates.set(target.artistKey!, row);
+    if (
+      needAlbum &&
+      hasImage &&
+      sourceTrack.album &&
+      normalize(sourceTrack.album) === normalize(row.album!)
+    ) {
+      albumCandidates.set(target.albumKey!, row);
+    }
+    if (needTrack) {
+      const key = target.trackKey!;
+      if (hasImage) {
+        const list = trackCandidates.get(key) ?? [];
+        list.push(row);
+        trackCandidates.set(key, list);
+        trackHasImage.add(key);
+      } else if (!trackHasNullOverride.has(key)) {
+        const list = trackCandidates.get(key) ?? [];
+        list.push(row);
+        trackCandidates.set(key, list);
+        trackHasNullOverride.add(key);
+      }
+    }
+  }
+  function resolveKeys(
+    keys: Iterable<string>,
+    labels: {
+      artists?: Map<string, string>;
+      tracks?: Map<string, { title: string; artist: string }>;
+      /** Latest row label per track; unresolved tracks keep it, as a full scan would. */
+      lastTracks?: Map<string, { title: string; artist: string }>;
+      albums?: Map<string, { name: string; artist: string }>;
+    },
+  ) {
+    for (const k of keys) {
+      if (k.startsWith('artist:')) {
+        const artistKey = k.slice(7);
+        const name = labels.artists?.get(artistKey);
+        if (name !== undefined && resolveArtist(artistKey, name)) {
+          const candidate = artistCandidates.get(artistKey);
+          if (candidate) fallbackArtist(artistKey, cachedTrack(candidate));
+        }
+      } else if (k.startsWith('track:')) {
+        const trackKey = k.slice(6);
+        const label = labels.tracks?.get(trackKey);
+        if (label && resolveTrackDirect(trackKey, label.title, label.artist)) {
+          let resolved = false;
+          for (const candidate of trackCandidates.get(trackKey) ?? []) {
+            if (fallbackTrack(candidate, trackKey, cachedTrack(candidate))) {
+              resolved = true;
+              break;
+            }
+          }
+          const last = labels.lastTracks?.get(trackKey);
+          if (!resolved && last)
+            media.set('track:' + trackKey, {
+              kind: 'track',
+              name: last.title,
+              artist: last.artist,
+              image: null,
+              artwork_kind: null,
+            });
+        }
+      } else if (k.startsWith('album:')) {
+        const aKey = k.slice(6);
+        const label = labels.albums?.get(aKey);
+        if (label && resolveAlbum(aKey, label.name, label.artist)) {
+          const candidate = albumCandidates.get(aKey);
+          if (candidate)
+            fallbackAlbum(aKey, candidate.album!, cachedTrack(candidate));
+        }
+      }
+    }
+  }
   return {
     media,
     hidden,
+    canFallback: hasTrackArtwork,
+    captureCandidate,
+    resolveKeys,
     music,
     album,
     track: (row: Observation) => cachedTrack(row),

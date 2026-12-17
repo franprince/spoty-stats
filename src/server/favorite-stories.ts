@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { Filters } from '../shared/types';
+import type { Filters, Observation } from '../shared/types';
 import type { StoryMedia } from '../shared/listening-stories';
 import {
   compactFavoriteTimeline,
@@ -157,7 +157,29 @@ export function createFavoriteStories(
           unresolved.add(entityKey);
       }
     }
-    if (source.firstEligible !== -1 && unresolved.size) {
+    if (source.firstEligible !== -1 && unresolved.size && !art.canFallback) {
+      // No saved track has a cover or a hidden-cover override, so no row can
+      // supply artwork: skip the catalog probes. Artists keep their media and
+      // tracks keep the latest spelling, exactly what the full scan leaves.
+      if (kind === 'track') {
+        const rows = source.data.rows;
+        const latest = new Map<string, Observation>();
+        for (let i = source.firstEligible; i < rows.length; i++) {
+          const row = rows[i];
+          if (row.content_type !== 'music') continue;
+          const trackKey = source.data.keyForTrack(row);
+          if (unresolved.has(trackKey)) latest.set(trackKey, row);
+        }
+        for (const [trackKey, row] of latest)
+          art.media.set('track:' + trackKey, {
+            kind: 'track',
+            name: row.title,
+            artist: row.artist,
+            image: null,
+            artwork_kind: null,
+          });
+      }
+    } else if (source.firstEligible !== -1 && unresolved.size) {
       const rows = source.data.rows;
       for (let i = source.firstEligible; i < rows.length; i++) {
         const row = rows[i];

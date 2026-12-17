@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Medal } from '../../src/components/motion/Medal';
 import { noteVectors } from '../../src/components/motion/medal-notes';
 import { Plaque } from '../../src/components/motion/Plaque';
@@ -155,4 +155,57 @@ it('Plaque without a tier wears the surface', () => {
     '250 counted listens of Ran',
   );
   expect(container.querySelector('.kit-plaque-lines')).toBeNull();
+});
+
+it('Plaque omits .kit-plaque-lines when all children are null, undefined, or booleans', () => {
+  const { container } = render(
+    <Plaque art={<span />} figure="250" unit="counted listens of" name="Ran">
+      {false}
+      {true}
+      {null}
+      {undefined}
+      {[false, [null, undefined]]}
+    </Plaque>,
+  );
+  expect(container.querySelector('.kit-plaque-lines')).toBeNull();
+});
+
+it('Plaque flattens nested arrays, preserves numeric 0, and mixes strings with elements without key warnings', () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const { container } = render(
+      <Plaque art={<span />} figure="250" unit="counted listens of" name="Ran">
+        {false}
+        {'Plain lead line.'}
+        {[
+          null,
+          <p key="k1">From nested array.</p>,
+          [0, true, <div id="mixed-div">Extra block</div>],
+        ]}
+        <p id="direct-p">Trailing paragraph.</p>
+      </Plaque>,
+    );
+
+    const lines = container.querySelector('.kit-plaque-lines');
+    expect(lines).not.toBeNull();
+    expect(Array.from(lines!.children).map((el) => el.tagName)).toEqual([
+      'P',
+      'P',
+      'P',
+      'DIV',
+      'P',
+    ]);
+    expect(Array.from(lines!.children).map((el) => el.textContent)).toEqual([
+      'Plain lead line.',
+      'From nested array.',
+      '0',
+      'Extra block',
+      'Trailing paragraph.',
+    ]);
+    expect(document.getElementById('mixed-div')?.parentElement).toBe(lines);
+    expect(document.getElementById('direct-p')?.parentElement).toBe(lines);
+    expect(consoleError).not.toHaveBeenCalled();
+  } finally {
+    consoleError.mockRestore();
+  }
 });

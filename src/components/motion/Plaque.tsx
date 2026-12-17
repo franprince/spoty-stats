@@ -1,8 +1,26 @@
-import { Children, useId, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useId, type CSSProperties, type ReactNode } from 'react';
 import type { Tier } from './certification';
 import { Equalizer } from './Equalizer';
 import { Odometer } from './Odometer';
 import './plaque.css';
+
+function flattenChildren(children: ReactNode): ReactNode[] {
+  const result: ReactNode[] = [];
+  const visit = (node: ReactNode): void => {
+    if (node == null || typeof node === 'boolean') {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        visit(child);
+      }
+      return;
+    }
+    result.push(node);
+  };
+  visit(children);
+  return result;
+}
 
 /**
  * A certification plaque: a card framed in its tier's metal, holding the
@@ -54,11 +72,11 @@ export function Plaque({
   const ownId = useId();
   const id = headingId ?? ownId;
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
-  const lines = Children.toArray(children).map((line, i) =>
+  const lines = flattenChildren(children).map((line, i) =>
     typeof line === 'string' || typeof line === 'number' ? (
       <p key={i}>{line}</p>
     ) : (
-      line
+      <Fragment key={i}>{line}</Fragment>
     ),
   );
   return (

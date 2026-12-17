@@ -10,6 +10,7 @@ import {
 } from '../../../shared/explore-context';
 import { QueryFeedback } from '../../QueryFeedback';
 import { sentence } from '../format';
+import { EvidenceTable } from './EvidenceTable';
 
 const dayFormat = new Intl.DateTimeFormat('en', {
   day: 'numeric',
@@ -275,53 +276,21 @@ export function PlacesDevices({ query }: { query: string }) {
                       slots={familySlots}
                       missing="without a platform"
                     />
-                    <details className="context-evidence">
-                      <summary>
-                        How the platform text was grouped (
-                        {data.devices.raw_more.values
+                    <EvidenceTable
+                      summary={`How the platform text was grouped (${
+                        data.devices.raw_more.values
                           ? `${data.devices.raw.length} most common of ${number(data.devices.raw.length + data.devices.raw_more.values)} values`
-                          : sentence(data.devices.raw.length, 'value')}
-                        )
-                      </summary>
-                      <div className="table-scroll">
-                        <table>
-                          <caption>
-                            Raw platform values in this selection and the family
-                            each is counted as
-                          </caption>
-                          <thead>
-                            <tr>
-                              <th scope="col">Export value</th>
-                              <th scope="col">Counted as</th>
-                              <th scope="col">Events</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {data.devices.raw.map((item) => (
-                              <tr key={item.name}>
-                                <th scope="row">
-                                  <code>{item.name}</code>
-                                </th>
-                                <td>{familyNames[item.family]}</td>
-                                <td>{number(item.count)}</td>
-                              </tr>
-                            ))}
-                            {data.devices.raw_more.values > 0 && (
-                              <tr>
-                                <th scope="row">
-                                  {sentence(
-                                    data.devices.raw_more.values,
-                                    'less common value',
-                                  )}
-                                </th>
-                                <td>Grouped by the same rules</td>
-                                <td>{number(data.devices.raw_more.events)}</td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </details>
+                          : sentence(data.devices.raw.length, 'value')
+                      })`}
+                      caption="Raw platform values in this selection and the family each is counted as"
+                      rows={data.devices.raw.map((item) => ({
+                        name: item.name,
+                        label: familyNames[item.family],
+                        count: item.count,
+                      }))}
+                      more={data.devices.raw_more}
+                      moreLabel="Grouped by the same rules"
+                    />
                   </>
                 )}
               </section>

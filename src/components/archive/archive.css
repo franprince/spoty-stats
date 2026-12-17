@@ -45,20 +45,20 @@
     min-width: 0;
     padding: var(--space-20);
     border: 0;
-    border-top: 2px solid var(--poster-lavender);
+    border-top: 2px solid var(--purple);
     border-radius: var(--radius-card);
     background: var(--surface-soft);
     box-shadow: none;
     color: var(--text);
   }
   .coverage-grid > div:nth-child(4n + 2) {
-    border-top-color: var(--poster-lime);
+    border-top-color: var(--identity-8);
   }
   .coverage-grid > div:nth-child(4n + 3) {
-    border-top-color: var(--poster-peach);
+    border-top-color: var(--peach);
   }
   .coverage-grid > div:nth-child(4n + 4) {
-    border-top-color: var(--poster-blue);
+    border-top-color: var(--blue);
   }
   .coverage-grid > div > strong {
     display: block;

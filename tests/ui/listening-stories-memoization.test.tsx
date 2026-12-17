@@ -11,6 +11,7 @@ import {
 } from '../../src/components/listening-stories/Landscape';
 import type {
   ListeningStories as StoryData,
+  ListeningStoriesOrigins,
   StoryMonth,
   StoryValue,
 } from '../../src/shared/listening-stories';
@@ -87,7 +88,6 @@ const makeMonth = (
   events: number,
   artists: StoryValue[],
   genres: StoryValue[],
-  countries: StoryValue[],
 ): StoryMonth => ({
   month: date,
   events,
@@ -99,9 +99,7 @@ const makeMonth = (
   artists,
   genres,
   genre_artists: {},
-  countries,
   genre_coverage: events ? 1 : 0,
-  origin_coverage: events ? 1 : 0,
 });
 
 const fixture: StoryData = {
@@ -118,26 +116,43 @@ const fixture: StoryData = {
       200,
       [value('ArtistA', 0.8, 160, 8), value('ArtistB', 0.2, 40, 2)],
       [value('Rock', 0.7, 140, 7), value('Jazz', 0.3, 60, 3)],
-      [value('AR', 1, 200, 10)],
     ),
     makeMonth(
       '2025-02',
       100,
       [value('ArtistA', 0.4, 40, 2), value('ArtistB', 0.2, 20, 1)],
       [value('Rock', 0.4, 40, 2), value('Jazz', 0.6, 60, 3)],
-      [value('UY', 1, 100, 5)],
     ),
     makeMonth(
       '2025-03',
       100,
       [value('ArtistA', 0.2, 20, 1), value('ArtistB', 0.4, 40, 2)],
       [value('Rock', 0.2, 20, 1), value('Jazz', 0.8, 80, 4)],
-      [value('AR', 1, 100, 5)],
     ),
   ],
   artist_categories: [value('ArtistA', 0.5), value('ArtistB', 0.5)],
   genre_categories: [value('Rock', 0.5), value('Jazz', 0.5)],
   turning_points: [],
+};
+
+const originsFixture: ListeningStoriesOrigins = {
+  months: [
+    {
+      month: '2025-01',
+      countries: [value('AR', 1, 200, 10)],
+      origin_coverage: 1,
+    },
+    {
+      month: '2025-02',
+      countries: [value('UY', 1, 100, 5)],
+      origin_coverage: 1,
+    },
+    {
+      month: '2025-03',
+      countries: [value('AR', 1, 100, 5)],
+      origin_coverage: 1,
+    },
+  ],
   origins: {
     entries: [],
     artists: [
@@ -183,7 +198,9 @@ function mountStories() {
     vi.fn(async (url: string) =>
       url.startsWith('/api/listening-stories/favorites?')
         ? new Response(JSON.stringify(favoritesPart))
-        : new Response(JSON.stringify(fixture)),
+        : url.startsWith('/api/listening-stories/origins?')
+          ? new Response(JSON.stringify(originsFixture))
+          : new Response(JSON.stringify(fixture)),
     ),
   );
   const client = new QueryClient({

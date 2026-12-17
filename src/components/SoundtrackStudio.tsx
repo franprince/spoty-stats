@@ -56,6 +56,10 @@ export function SoundtrackStudio({
   >({});
   const [attempted, setAttempted] = useState(false);
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const fromInputRef = useRef<HTMLInputElement>(null);
+  const toInputRef = useRef<HTMLInputElement>(null);
+  const secondsInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
   const [job, setJob] = useState<SoundtrackJob | null>(null);
   const [pending, setPending] = useState(false);
@@ -135,14 +139,28 @@ export function SoundtrackStudio({
   const titleError = !options.title ? 'Enter a video title.' : '';
   const shown = (field: keyof typeof touched, message: string) =>
     touched[field] || attempted ? message : '';
+  const isInvertedDateRange = Boolean(
+    toError &&
+    options.from &&
+    options.to &&
+    options.to >= boundsFrom &&
+    options.to <= boundsTo &&
+    options.from > options.to,
+  );
   const fromShown = shown('from', fromError);
-  const toShown = shown('to', toError);
+  const toShown =
+    touched.to || attempted || (touched.from && isInvertedDateRange)
+      ? toError
+      : '';
   const secondsShown = shown('seconds', secondsError);
   const titleShown = shown('title', titleError);
   const hasCollapsedError = Boolean(secondsShown || titleShown);
   const valid = Boolean(
     boundsFrom && !fromError && !toError && !secondsError && !titleError,
   );
+  const previewButtonLabel = preview
+    ? 'Update video preview'
+    : 'Create video preview';
   const fromInputId = `${fieldId}-from`;
   const toInputId = `${fieldId}-to`;
   const secondsInputId = `${fieldId}-seconds`;
@@ -179,8 +197,29 @@ export function SoundtrackStudio({
     setTouched((old) => (old[field] ? old : { ...old, [field]: true }));
   }
   function requestPreview() {
-    if (!valid) setAttempted(true);
-    if (pending || !valid) return;
+    if (pending) return;
+    if (!valid) {
+      setAttempted(true);
+      if (
+        (secondsError || titleError) &&
+        detailsRef.current &&
+        !detailsRef.current.open
+      ) {
+        detailsRef.current.open = true;
+        setMoreOpen(true);
+      }
+      if (fromError) {
+        fromInputRef.current?.focus();
+      } else if (toError) {
+        toInputRef.current?.focus();
+      } else if (secondsError) {
+        secondsInputRef.current?.focus();
+      } else if (titleError) {
+        titleInputRef.current?.focus();
+      }
+      return;
+    }
+    setAttempted(false);
     void action(async () => {
       const built = await api<SoundtrackPreview>('/api/soundtrack/previews', {
         method: 'POST',
@@ -229,6 +268,7 @@ export function SoundtrackStudio({
       {bounds.data?.from && (
         <div className="soundtrack-workspace">
           <form
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               requestPreview();
@@ -253,6 +293,7 @@ export function SoundtrackStudio({
               <div className="soundtrack-field">
                 <label htmlFor={fromInputId}>Video starts</label>
                 <input
+                  ref={fromInputRef}
                   id={fromInputId}
                   type="date"
                   aria-label="Video starts"
@@ -279,6 +320,7 @@ export function SoundtrackStudio({
               <div className="soundtrack-field">
                 <label htmlFor={toInputId}>Video ends</label>
                 <input
+                  ref={toInputRef}
                   id={toInputId}
                   type="date"
                   aria-label="Video ends"
@@ -341,12 +383,8 @@ export function SoundtrackStudio({
               Dates include the whole selected day.
             </p>
             <div className="soundtrack-actions">
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={pending || !valid}
-              >
-                Update video preview
+              <Button type="submit" variant="primary" disabled={pending}>
+                {previewButtonLabel}
               </Button>
             </div>
             <details
@@ -404,6 +442,7 @@ export function SoundtrackStudio({
                       Video length (seconds)
                     </label>
                     <input
+                      ref={secondsInputRef}
                       id={secondsInputId}
                       type="number"
                       aria-invalid={secondsShown ? true : undefined}
@@ -479,6 +518,7 @@ export function SoundtrackStudio({
                   <div className="soundtrack-field">
                     <label htmlFor={titleInputId}>Video title</label>
                     <input
+                      ref={titleInputRef}
                       id={titleInputId}
                       aria-invalid={titleShown ? true : undefined}
                       aria-describedby={titleShown ? titleErrorId : undefined}
@@ -574,11 +614,11 @@ export function SoundtrackStudio({
             ) : (
               <div className="soundtrack-placeholder">
                 <p>
-                  Choose your period and update the preview to watch the race.
+                  Choose your period and create a preview to watch the race.
                 </p>
                 <Button
                   type="button"
-                  disabled={pending || !valid}
+                  disabled={pending}
                   onClick={requestPreview}
                 >
                   Create preview

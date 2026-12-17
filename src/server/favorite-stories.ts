@@ -1,6 +1,5 @@
 import type { Database } from 'bun:sqlite';
 import type { Filters } from '../shared/types';
-import type { StoryMedia } from '../shared/listening-stories';
 import {
   compactFavoriteTimeline,
   favoriteKinds,
@@ -11,7 +10,7 @@ import {
 } from '../shared/listening-stories-favorites';
 import type { Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { monthWindow } from './story-values';
 import { createStoryArtwork } from './story-artwork';
 import {
@@ -132,62 +131,21 @@ export function createFavoriteStories(
       for (const rank of window.ranks) keys.add(kind + ':' + rank.key);
     const boundedKeys = [...keys].slice(0, 4096);
     if (!boundedKeys.length) return compactFavoriteTimeline(timeline, {});
-    const art = createStoryArtwork(
-      catalog,
-      new Map(
-        exportArtistSettings(db).artist_profiles.map((p) => [
-          p.artist_key,
-          p.artist_id,
-        ]),
-      ),
-    );
-    const unresolved = new Set<string>();
-    for (const key of boundedKeys) {
-      const entityKey = key.slice(key.indexOf(':') + 1);
-      if (kind === 'artist') {
-        const name = source.musicArtists.get(entityKey);
-        if (name !== undefined && art.resolveArtist(entityKey, name))
-          unresolved.add(entityKey);
-      } else {
-        const label = source.trackLabels.get(entityKey);
-        if (
-          label &&
-          art.resolveTrackDirect(entityKey, label.title, label.artist)
-        )
-          unresolved.add(entityKey);
-      }
-    }
-    if (source.firstEligible !== -1 && unresolved.size) {
-      const rows = source.data.rows;
-      for (let i = source.firstEligible; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.content_type !== 'music') continue;
-        if (kind === 'artist') {
-          const artistKey = source.data.resolveArtist(row).key;
-          if (!unresolved.has(artistKey)) continue;
-          if (art.fallbackArtist(artistKey, art.track(row)))
-            unresolved.delete(artistKey);
-        } else {
-          const trackKey = source.data.keyForTrack(row);
-          if (!unresolved.has(trackKey)) continue;
-          if (art.fallbackTrack(row, trackKey, art.track(row)))
-            unresolved.delete(trackKey);
-        }
-        if (!unresolved.size) break;
-      }
-    }
+    const art = createStoryArtwork(catalog, artistProfileMap(db));
     // Unknown or missing images stay null and cause no provider lookups.
-    const media = Object.fromEntries(
-      boundedKeys.map((key): [string, StoryMedia] => [
-        key,
-        art.media.get(key) ?? {
-          kind,
-          name: key.slice(key.indexOf(':') + 1),
-          image: null,
-          artwork_kind: null,
-        },
-      ]),
-    );
+    const media = art.resolveBatch({
+      keys: boundedKeys,
+      rows: source.data.rows,
+      startIndex: source.firstEligible,
+      artistNames: kind === 'artist' ? source.musicArtists : undefined,
+      trackLabels: kind === 'track' ? source.trackLabels : undefined,
+      resolveArtistKey:
+        kind === 'artist'
+          ? (row) => source.data.resolveArtist(row).key
+          : undefined,
+      resolveTrackKey: kind === 'track' ? source.data.keyForTrack : undefined,
+      includePlaceholders: true,
+    });
     return compactFavoriteTimeline(timeline, media);
   };
 }

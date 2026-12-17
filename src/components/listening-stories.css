@@ -208,7 +208,15 @@
     fill-opacity: 0.5;
     stroke: var(--accent);
     stroke-width: 1.5;
-    transition: r var(--motion-base) ease-out;
+    cursor: pointer;
+    transition:
+      r var(--motion-base) ease-out,
+      fill-opacity var(--motion-quick) ease-out,
+      stroke-width var(--motion-quick) ease-out;
+  }
+  .story-country:hover {
+    fill-opacity: 0.78;
+    stroke-width: 2;
   }
   .story-country.selected {
     fill-opacity: 0.9;
@@ -441,7 +449,7 @@
   .story-premiere {
     padding: var(--space-40);
     overflow: hidden;
-    background: var(--poster-ink);
+    background: var(--bg);
     color: var(--text);
   }
   .story-premiere-heading,
@@ -556,7 +564,7 @@
     border-radius: var(--radius-art);
   }
   .month-cover-layer .story-artwork {
-    border-color: var(--poster-paper);
+    border-color: var(--text);
     border-radius: var(--radius-art);
   }
   .month-cover-layer.layer-0 {
@@ -583,7 +591,7 @@
     transform: rotate(-2deg);
   }
   .month-portrait .story-artwork {
-    border: 5px solid var(--poster-paper);
+    border: 5px solid var(--text);
     border-radius: var(--radius-art);
   }
   .month-portrait:hover {
@@ -788,7 +796,7 @@
     display: block;
     padding: 0;
     border: 1px solid var(--line);
-    border-top: 2px solid var(--poster-lime);
+    border-top: 2px solid var(--identity-8);
     background: var(--surface-soft);
     border-radius: var(--radius-art);
     overflow: hidden;
@@ -796,10 +804,10 @@
     box-shadow: none;
   }
   .genre-art-cards > button:nth-child(3n + 2) {
-    border-top-color: var(--poster-peach);
+    border-top-color: var(--peach);
   }
   .genre-art-cards > button:nth-child(3n + 3) {
-    border-top-color: var(--poster-blue);
+    border-top-color: var(--blue);
   }
   .genre-art-collage {
     height: 142px;
@@ -1102,10 +1110,10 @@
   }
   :root[data-theme='dark'] .story-artwork-empty,
   .story-premiere .story-artwork-empty {
-    color: var(--poster-ink);
+    color: var(--bg);
   }
   .story-premiere .story-artwork {
-    border-color: var(--poster-paper);
+    border-color: var(--text);
     border-radius: var(--radius-art);
   }
   .month-portrait {

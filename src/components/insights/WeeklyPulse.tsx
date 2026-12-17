@@ -4,6 +4,7 @@ import type { EntityName } from './types';
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { percent } from './format';
+import { useRovingGrid } from '../use-roving-grid';
 
 const weekdays = [
   'Monday',
@@ -33,6 +34,11 @@ export function WeeklyPulse({
       cell.count > cells[peak].count ? index : peak,
     0,
   );
+  const { getCellProps, setActiveIndex } = useRovingGrid({
+    count: heatmap.length,
+    columns: 24,
+    initialIndex: selectedCell ?? peakIndex,
+  });
   const cell = heatmap[selectedCell ?? peakIndex];
 
   return (
@@ -67,6 +73,7 @@ export function WeeklyPulse({
                 return (
                   <button
                     key={item.hour}
+                    {...getCellProps(index)}
                     className="heatmap-cell"
                     aria-label={label}
                     title={label}
@@ -78,7 +85,10 @@ export function WeeklyPulse({
                           : 0,
                       } as CSSProperties
                     }
-                    onClick={() => setSelectedCell(index)}
+                    onClick={() => {
+                      setActiveIndex(index);
+                      setSelectedCell(index);
+                    }}
                   />
                 );
               })}

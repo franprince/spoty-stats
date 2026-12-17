@@ -20,4 +20,22 @@ export default defineConfig([
       globals: { ...globals.browser, ...globals.node, Bun: 'readonly' },
     },
   },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/components/EntityDetailsDialog.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(?:^|/)EntityDetails(?:\\.tsx?)?$',
+              message:
+                'Import EntityDetailsDialog instead of EntityDetails to preserve the lazy modal boundary.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

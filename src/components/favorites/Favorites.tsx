@@ -1,5 +1,6 @@
 import { Suspense, useState } from 'react';
-import type { DashboardReport } from '../../shared/types';
+import type { DashboardReport, Filters } from '../../shared/types';
+import type { RecordedSpan } from '../filters/period-years';
 import { navigation, viewQuery, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
@@ -37,19 +38,33 @@ const queryOf = (query: string, id: string) =>
 export function Favorites({
   report,
   query,
+  filters,
+  archive,
   timezone,
   revision,
   section,
   rankingKind,
+  onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onResetFilters,
   onSection,
   onKindChange,
 }: {
   report?: DashboardReport;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
   timezone?: string;
   revision?: number;
   section: string;
   rankingKind: RankingKind;
+  onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onResetFilters?: () => void;
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
 }) {
@@ -80,7 +95,6 @@ export function Favorites({
           {/* Top lists render immediately; only the lazy sections wait. */}
           {section === 'top' && report && (
             <Rankings
-              key={rankingKind}
               report={report}
               query={queryOf(query, 'top')}
               initialKind={rankingKind}
@@ -102,7 +116,16 @@ export function Favorites({
               />
             )}
             {section === 'spoken' && (
-              <SpokenContent query={queryOf(query, 'spoken')} />
+              <SpokenContent
+                query={queryOf(query, 'spoken')}
+                filters={filters}
+                archive={archive}
+                onOpenImport={onOpenImport}
+                onAllHistory={onAllHistory}
+                onAnchorLatest={onAnchorLatest}
+                onClearMinimumMs={onClearMinimumMs}
+                onResetFilters={onResetFilters}
+              />
             )}
           </Suspense>
         </ErrorBoundary>

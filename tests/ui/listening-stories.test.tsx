@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import type {
   ListeningStories as StoryData,
+  ListeningStoriesOrigins,
   StoryValue,
   StoryMonth,
 } from '../../src/shared/listening-stories';
@@ -47,7 +48,6 @@ const month = (
   date: string,
   events: number,
   genres: StoryValue[],
-  countries: StoryValue[],
 ): StoryMonth => ({
   month: date,
   events,
@@ -59,9 +59,7 @@ const month = (
   artists: events ? [value('A', 0.5), value('B', 0.5)] : [],
   genres,
   genre_artists: {},
-  countries,
   genre_coverage: events ? 1 : 0,
-  origin_coverage: events ? 1 : 0,
 });
 const data: StoryData = {
   revision: 'fixture',
@@ -72,13 +70,20 @@ const data: StoryData = {
   truncated: false,
   rules: ['Synthetic fixture: archive completeness unknown.'],
   months: [
-    month('2025-01', 100, [value('Rock', 1)], [value('AR', 1)]),
-    month('2025-02', 0, [], []),
-    month('2025-03', 100, [value('Jazz', 1)], [value('UY', 1)]),
+    month('2025-01', 100, [value('Rock', 1)]),
+    month('2025-02', 0, []),
+    month('2025-03', 100, [value('Jazz', 1)]),
   ],
   artist_categories: [value('A', 0.5), value('B', 0.5)],
   genre_categories: [value('Rock', 0.5), value('Jazz', 0.5)],
   turning_points: [],
+};
+const originsData: ListeningStoriesOrigins = {
+  months: [
+    { month: '2025-01', countries: [value('AR', 1)], origin_coverage: 1 },
+    { month: '2025-02', countries: [], origin_coverage: 0 },
+    { month: '2025-03', countries: [value('UY', 1)], origin_coverage: 1 },
+  ],
   origins: {
     entries: [],
     artists: [
@@ -120,6 +125,8 @@ const favoritesPart = (
   media: {},
 });
 const favoritesUrl = '/api/listening-stories/favorites?';
+const originsUrl = '/api/listening-stories/origins?';
+const genreArtistsUrl = '/api/listening-stories/genre-artists?';
 const favoritesAnswer = (url: string) => {
   const params = new URL(url, 'http://local').searchParams;
   return new Response(
@@ -147,6 +154,10 @@ function mount(
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
       if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return fetcher
+          ? fetcher(url, init)
+          : new Response(JSON.stringify(originsData));
       return fetcher ? fetcher(url, init) : new Response(JSON.stringify(data));
     }),
   );
@@ -259,11 +270,16 @@ it('preserves favorite ties in the table and opens the selected durable identity
   await user.click(
     within(section).getByRole('button', { name: 'B', exact: true }),
   );
-  expect(screen.getByRole('dialog')).toHaveTextContent('artist: B (B)');
+  await waitFor(() =>
+    expect(screen.getByRole('dialog')).toHaveTextContent('artist: B (B)'),
+  );
 });
 it('looks up artist geography only on demand and saves only after explicit submission', async () => {
   const user = userEvent.setup();
   const calls = mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
     if (url.startsWith('/api/artist-origins/artists')) {
       return new Response(
         JSON.stringify({
@@ -337,6 +353,9 @@ it('discards a late origin lookup candidate when the selected artist has changed
     resolveLookup = resolve;
   });
   const calls = mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
     if (url.startsWith('/api/artist-origins/artists')) {
       return new Response(
         JSON.stringify({
@@ -412,10 +431,10 @@ it('discards a late origin lookup candidate when the selected artist has changed
 
 it('opens the origin editor from a country contributor row with saved countries preloaded as chips', async () => {
   const user = userEvent.setup();
-  const sourcedData: StoryData = {
-    ...data,
+  const sourcedOrigins: ListeningStoriesOrigins = {
+    ...originsData,
     origins: {
-      ...data.origins,
+      ...originsData.origins,
       entries: [
         {
           artist_key: 'A',
@@ -429,6 +448,9 @@ it('opens the origin editor from a country contributor row with saved countries 
     },
   };
   mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(sourcedOrigins));
+    }
     if (url.startsWith('/api/artist-origins/artists')) {
       return new Response(
         JSON.stringify({
@@ -441,13 +463,13 @@ it('opens the origin editor from a country contributor row with saved countries 
               count: 100,
               ms: 3600000,
               rank: 1,
-              origin: sourcedData.origins.entries[0],
+              origin: sourcedOrigins.origins.entries[0],
             },
           ],
         }),
       );
     }
-    return new Response(JSON.stringify(sourcedData));
+    return new Response(JSON.stringify(data));
   });
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(screen.getByText('Your music around the world'));
@@ -481,6 +503,9 @@ it('opens the origin editor from a country contributor row with saved countries 
 it('searches artists ranked past 500 and supports keyboard navigation on both comboboxes', async () => {
   const user = userEvent.setup();
   const calls = mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
     if (url.startsWith('/api/artist-origins/artists')) {
       const q = new URL(url, 'http://local').searchParams.get('q') || '';
       const artists = q.toLowerCase().includes('nathaniel')
@@ -604,7 +629,7 @@ it('keeps stories and selections through a failed refresh and extends the defaul
         JSON.stringify({
           ...data,
           revision: 'next',
-          months: [...data.months, month('2025-04', 100, [], [])],
+          months: [...data.months, month('2025-04', 100, [])],
         }),
       ),
     );
@@ -772,19 +797,31 @@ it('keeps the favorites timeline and its position through a failed refresh and a
 it('agrees month counts with one and keeps allocated shares to one decimal', async () => {
   const user = userEvent.setup();
   const single = {
-    ...month('2025-01', 1, [value('Rock', 1)], [value('AR', 1)]),
+    ...month('2025-01', 1, [value('Rock', 1)]),
     active_days: 1,
     genre_artists: {
       Rock: [
-        { ...value('A', 0.5), events: 12.5 },
-        { ...value('B', 0.5), events: 1 },
+        { key: 'A', name: 'A', events: 12.5 },
+        { key: 'B', name: 'B', events: 1 },
       ],
     },
   };
-  mount(
-    async () => new Response(JSON.stringify({ ...data, months: [single] })),
+  const calls = mount(async (url) =>
+    url.startsWith(genreArtistsUrl)
+      ? new Response(
+          JSON.stringify({
+            genre: 'Rock',
+            months: { '2025-01': single.genre_artists.Rock },
+            media: {},
+          }),
+        )
+      : new Response(JSON.stringify({ ...data, months: [single] })),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
+  expect(calls.some((call) => call.url.startsWith(genreArtistsUrl))).toBe(
+    false,
+  );
+  expect(calls.some((call) => call.url.startsWith(originsUrl))).toBe(false);
   expect(screen.getByText('1 recorded event')).toBeInTheDocument();
   expect(screen.getByText(/^1 recorded day · /)).toBeInTheDocument();
   const genre = screen
@@ -792,6 +829,11 @@ it('agrees month counts with one and keeps allocated shares to one decimal', asy
     .closest('section')!;
   await user.click(
     within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  await waitFor(() =>
+    expect(calls.some((call) => call.url.startsWith(genreArtistsUrl))).toBe(
+      true,
+    ),
   );
   const chips = document.querySelector('.genre-contributor-chips')!;
   expect(chips).toHaveTextContent(
@@ -849,4 +891,193 @@ it('keeps Origins state when the world panel is collapsed and reopened', async (
   expect(toggle.closest('details')).not.toHaveAttribute('open');
   await user.click(toggle);
   expect(screen.getByLabelText('Country measure')).toHaveValue('artists');
+});
+
+it('reads every month of a genre from one request and keeps the chips while another genre loads', async () => {
+  const user = userEvent.setup();
+  const both = [value('Rock', 0.5), value('Jazz', 0.5)];
+  const chip = (key: string) => ({ key, name: key, events: 3 });
+  const genreMonths = {
+    Rock: {
+      '2025-01': [chip('Rock one'), chip('Rock two')],
+      '2025-02': [chip('Rock three')],
+    },
+    Jazz: {
+      '2025-01': [chip('Jazz one')],
+      '2025-02': [chip('Jazz two')],
+    },
+  };
+  let releaseJazz!: () => void;
+  const jazzHeld = new Promise<void>((done) => {
+    releaseJazz = done;
+  });
+  const calls = mount(async (url) => {
+    if (!url.startsWith(genreArtistsUrl))
+      return new Response(
+        JSON.stringify({
+          ...data,
+          months: [
+            month('2025-01', 100, both),
+            month('2025-02', 100, both),
+            month('2025-03', 100, both),
+          ],
+        }),
+      );
+    const genre = new URL(url, 'http://local').searchParams.get('genre') as
+      'Rock' | 'Jazz';
+    if (genre === 'Jazz') await jazzHeld;
+    return new Response(
+      JSON.stringify({ genre, months: genreMonths[genre], media: {} }),
+    );
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreCalls = () =>
+    calls.filter((call) => call.url.startsWith(genreArtistsUrl));
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  const chips = await waitFor(() => {
+    const row = document.querySelector('.genre-contributor-chips')!;
+    expect(row).toHaveTextContent('Rock one');
+    return row;
+  });
+  expect(genreCalls()).toHaveLength(1);
+  expect(
+    new URL(genreCalls()[0].url, 'http://local').searchParams.has('month'),
+  ).toBe(false);
+  expect(genreCalls()[0].init?.signal).toBeInstanceOf(AbortSignal);
+
+  // Months come from the same response, at once and without a request each.
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(chips).toHaveTextContent('Rock three');
+  expect(chips).not.toHaveTextContent('Rock one');
+  expect(genreCalls()).toHaveLength(1);
+
+  // The row keeps its chips while the next genre loads.
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Jazz/, pressed: false })[0],
+  );
+  await waitFor(() => expect(genreCalls()).toHaveLength(2));
+  expect(chips.isConnected).toBe(true);
+  expect(chips).toHaveTextContent('Rock three');
+  await act(async () => releaseJazz());
+  await waitFor(() => expect(chips).toHaveTextContent('Jazz two'));
+  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
+  expect(chips).toHaveTextContent('Jazz one');
+  expect(genreCalls()).toHaveLength(2);
+});
+
+it('keeps the world panel free of update lines while saved geography refreshes', async () => {
+  const user = userEvent.setup();
+  let saved = false;
+  let refreshing = false;
+  let releaseRefresh!: () => void;
+  const refreshHeld = new Promise<void>((done) => {
+    releaseRefresh = done;
+  });
+  mount(async (url, init) => {
+    if (url === '/api/artist-origins' && init?.method === 'POST') {
+      saved = true;
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      );
+    }
+    if (url.startsWith(originsUrl)) {
+      if (saved) {
+        refreshing = true;
+        await refreshHeld;
+      }
+      return new Response(JSON.stringify(originsData));
+    }
+    return new Response(JSON.stringify(data));
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+  await user.click(
+    within(origin).getByText('Add or correct sourced artist geography'),
+  );
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.type(countryBox, 'Argentina');
+  await user.click(screen.getByRole('option', { name: 'Argentina (AR)' }));
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://musicbrainz.org/artist/mbid',
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  );
+  // Saving refreshes the geography; the panel keeps its height meanwhile.
+  await waitFor(() => expect(refreshing).toBe(true));
+  expect(
+    within(origin).queryByText('Updating your listening data…'),
+  ).not.toBeInTheDocument();
+  expect(within(origin).queryByRole('status')).not.toBeInTheDocument();
+  await act(async () => releaseRefresh());
+  await screen.findByText('Artist geography updated.');
+});
+
+it('selects countries by clicking Origins map circles without adding duplicate SVG Tab stops', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+
+  const map = within(origin).getByRole('img', {
+    name: /Click a country mark or use the country buttons below for details\./,
+  });
+  expect(map).toBeInTheDocument();
+
+  const circles = [
+    ...origin.querySelectorAll<SVGCircleElement>('.story-country'),
+  ];
+  expect(circles).toHaveLength(1);
+  expect(circles[0]).not.toHaveAttribute('tabindex');
+  expect(circles[0]).not.toHaveClass('selected');
+
+  const argentinaBtn = within(origin).getByRole('button', {
+    name: /Argentina\s*100%/,
+  });
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+
+  await user.click(circles[0]);
+  expect(circles[0]).toHaveClass('selected');
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  const css = readFileSync(
+    'src/components/listening-stories.css',
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  expect(css).toMatch(/\.story-country \{[^}]*cursor: pointer;/);
+  expect(css).toMatch(/\.story-country:hover \{/);
 });

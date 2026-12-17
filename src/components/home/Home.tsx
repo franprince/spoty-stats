@@ -12,8 +12,11 @@ import {
 import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
+import type { Filters } from '../../shared/types';
 import { api } from '../../api';
+import { allFilters } from '../../navigation';
 import { useReadOnly } from '../../read-only';
+import type { RecordedSpan } from '../filters/period-years';
 import {
   isAllHistory,
   selectionLabel,
@@ -24,7 +27,12 @@ import { identityColor } from '../motion/identityColor';
 import { useMotionPreference } from '../motion/motion-preference';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptyArchiveState, ErrorBoundary } from '../ui';
+import {
+  EmptyArchiveState,
+  EmptySelectionState,
+  ErrorBoundary,
+  filtersFromQuery,
+} from '../ui';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
 import { monthName } from './format';
@@ -55,6 +63,8 @@ const HEADING_ROOM = 32;
 
 type Props = {
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
   timezone: string;
   month?: string;
   onMonthChange?: (month: string | null) => void;
@@ -66,6 +76,10 @@ type Props = {
   onOpenWeekly?: () => void;
   /** Sets the period to All history, for a month chosen on the record wall. */
   onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
   /** Makes local days, from and to, the period: a span dragged on the timeline. */
   onSelectPeriod?: (from: string, to: string) => void;
   /** The period held before a span was dragged, and the way back to it. */
@@ -153,6 +167,8 @@ export function Home(props: Props) {
 
 function HomeView({
   query,
+  filters,
+  archive,
   timezone,
   month,
   onMonthChange,
@@ -163,6 +179,10 @@ function HomeView({
   onOpenChapters,
   onOpenWeekly,
   onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
   onSelectPeriod,
   periodBack,
   queryChanged,
@@ -364,14 +384,25 @@ function HomeView({
             layout="cards"
           />
           {data && !listened.length && (
-            <div className="home-empty">
-              <p>No listening in this selection.</p>
-              {onOpenData && !readOnly && (
-                <button type="button" onClick={onOpenData}>
-                  Open your data
-                </button>
-              )}
-            </div>
+            <EmptySelectionState
+              variant="poster"
+              title="No listening in this selection."
+              filters={filters ?? filtersFromQuery(query)}
+              capabilities={allFilters}
+              archive={
+                archive ??
+                (data.from && data.to
+                  ? { first_day: data.from, last_day: data.to }
+                  : undefined)
+              }
+              resolvedPeriod={data.period}
+              onAllHistory={onAllHistory}
+              onAnchorLatest={onAnchorLatest}
+              onClearMinimumMs={onClearMinimumMs}
+              onShowAllMusic={onShowAllMusic}
+              onResetFilters={onResetFilters}
+              onOpenData={readOnly ? undefined : onOpenData}
+            />
           )}
         </>
       )}

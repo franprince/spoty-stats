@@ -2,10 +2,13 @@ import type { Database } from 'bun:sqlite';
 import { rollingRanges } from '../../shared/types';
 import type {
   Coverage,
+  DailyTrend,
   Filters,
+  HabitsReport,
   Observation,
   CatalogKind,
   EntityDetails,
+  Report,
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
@@ -14,7 +17,7 @@ import {
 } from '../../shared/rankings';
 import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
-import { normalize } from '../importer';
+import { createAlbumKeyMemoizer, normalize } from '../importer';
 import { trackKey, buildInsights } from '../insights';
 import { trackGroupAliases } from '../track-groups';
 import { artistResolver, exportArtistSettings } from '../artists';
@@ -26,9 +29,18 @@ import {
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
-import { buildReport } from './report';
+import {
+  buildDailyTrend,
+  buildDashboardReport,
+  buildHabitsSummary,
+  buildReport,
+} from './report';
 import { buildWeeklyFavorites } from './weekly';
-import { buildEntityDetails } from './details';
+import {
+  buildEntityDetails,
+  buildEntityDetailsIndex,
+  type EntityDetailsIndex,
+} from './details';
 import {
   byEvents,
   pageRanking,
@@ -54,6 +66,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
   const rankedCache = new MemoryCache<Ranked>(16 * 1024 * 1024, 4);
+  // Entity row buckets and monthly chart ranks are built lazily on the first
+  // detail lookup for a selection and entity kind, then reused across clicks.
+  const entityDetailsCache = new MemoryCache<EntityDetailsIndex>(
+    16 * 1024 * 1024,
+    9,
+  );
   const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
@@ -81,6 +99,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let artistGroupMembers = new Map<string, string[]>();
   const historySearchByRow = new Map<Observation, string>();
   const normalizedMetadata = new Map<string, string>();
+  let albumKey = createAlbumKeyMemoizer();
   const historySearchText = (row: Observation) => {
     let text = historySearchByRow.get(row);
     if (text === undefined) {
@@ -105,45 +124,123 @@ export function createAnalytics(db: Database, clock = Date.now) {
     trackKey(row);
   function loadSnapshot() {
     const revision = Number(readState(db, 'revision'));
-    if (lastRevision !== revision) {
-      cache.clear();
-      rankedCache.clear();
-      historySearchByRow.clear();
-      normalizedMetadata.clear();
-      aliases = trackGroupAliases(db);
-      resolveArtist = artistResolver(db);
-      artistGroupMembers = new Map(
-        exportArtistSettings(db).artist_groups.map((group) => [
-          group.key,
-          group.members,
-        ]),
-      );
-      // Share one observation snapshot across filter caches, rather than duplicating
-      // the full archive in memory for every date range and timezone.
-      all = db
-        .query<Observation, []>(
-          'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
-        )
-        .all();
-      neighborIntervals = null;
-      const skipped = skippedMusicEventIds(
-        all,
-        all.some(needsNeighborIntervalForSkip)
-          ? getNeighborIntervals()
-          : new Map(),
-      );
-      const excluded = exclusionMatcher(listExclusions(db));
-      excludedIds = new Set(all.filter(excluded).map((row) => row.id));
-      includedAll = all.filter((row) => !excludedIds.has(row.id));
-      insightArchive = all.filter(
-        (row) => !skipped.has(row.id) || excludedIds.has(row.id),
-      );
-      statisticalAll = insightArchive.filter((row) => !excludedIds.has(row.id));
-      archiveCoverage = getCoverage(db);
-      lastRevision = revision;
-    }
-    return revision;
+    return lastRevision === revision ? revision : reloadSnapshot();
   }
+  // One read transaction: the revision, reconciliation counts, events and the
+  // coverage stamp all come from the same database snapshot, so an import that
+  // commits mid-load can't leave old rows cached under its new revision.
+  const reloadSnapshot = db.transaction(() => {
+    const revision = Number(readState(db, 'revision'));
+    cache.clear();
+    rankedCache.clear();
+    entityDetailsCache.clear();
+    historySearchByRow.clear();
+    normalizedMetadata.clear();
+    albumKey = createAlbumKeyMemoizer();
+    aliases = trackGroupAliases(db);
+    resolveArtist = artistResolver(db);
+    artistGroupMembers = new Map(
+      exportArtistSettings(db).artist_groups.map((group) => [
+        group.key,
+        group.members,
+      ]),
+    );
+    // Share one observation snapshot across filter caches, rather than duplicating
+    // the full archive in memory for every date range and timezone.
+    const reconciliationRows = db
+      .query<{ status: string; count: number }, []>(
+        'SELECT status, COUNT(*) AS count FROM reconciliation GROUP BY status',
+      )
+      .all();
+    let reconciled = 0;
+    let review = 0;
+    for (const row of reconciliationRows) {
+      if (row.status === 'review') review += row.count;
+      else reconciled += row.count;
+    }
+    const hasReconciliation = reconciled + review > 0;
+    all = db
+      .query<Observation, []>(
+        hasReconciliation
+          ? 'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id'
+          : 'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM observations ORDER BY occurred_at,id',
+      )
+      .all();
+    neighborIntervals = null;
+    const skipped = skippedMusicEventIds(
+      all,
+      all.some(needsNeighborIntervalForSkip)
+        ? getNeighborIntervals()
+        : new Map(),
+    );
+    const exclusions = listExclusions(db);
+    const hasExclusionRules = exclusions.length > 0;
+    const hasSkipped = skipped.size > 0;
+    if (!hasExclusionRules && !hasSkipped) {
+      excludedIds = new Set();
+      includedAll = all;
+      insightArchive = all;
+      statisticalAll = all;
+    } else if (!hasExclusionRules) {
+      excludedIds = new Set();
+      includedAll = all;
+      const nonSkipped: Observation[] = [];
+      for (let i = 0; i < all.length; i++) {
+        const row = all[i];
+        if (!skipped.has(row.id)) nonSkipped.push(row);
+      }
+      insightArchive = nonSkipped;
+      statisticalAll = nonSkipped;
+    } else if (!hasSkipped) {
+      const excluded = exclusionMatcher(exclusions);
+      const nextExcludedIds = new Set<string>();
+      const included: Observation[] = [];
+      for (let i = 0; i < all.length; i++) {
+        const row = all[i];
+        if (excluded(row)) nextExcludedIds.add(row.id);
+        else included.push(row);
+      }
+      excludedIds = nextExcludedIds;
+      includedAll = nextExcludedIds.size === 0 ? all : included;
+      insightArchive = all;
+      statisticalAll = includedAll;
+    } else {
+      const excluded = exclusionMatcher(exclusions);
+      const nextExcludedIds = new Set<string>();
+      const included: Observation[] = [];
+      const insight: Observation[] = [];
+      const statistical: Observation[] = [];
+      for (let i = 0; i < all.length; i++) {
+        const row = all[i];
+        if (excluded(row)) {
+          nextExcludedIds.add(row.id);
+          insight.push(row);
+        } else {
+          included.push(row);
+          if (!skipped.has(row.id)) {
+            insight.push(row);
+            statistical.push(row);
+          }
+        }
+      }
+      excludedIds = nextExcludedIds;
+      if (nextExcludedIds.size === 0) {
+        includedAll = all;
+        insightArchive = insight;
+        statisticalAll = insight;
+      } else {
+        includedAll = included;
+        insightArchive = insight;
+        statisticalAll = statistical;
+      }
+    }
+    archiveCoverage = getCoverage(db, {
+      effectiveEvents: all,
+      reconciliation: { reconciled, review },
+    });
+    lastRevision = revision;
+    return revision;
+  });
   function select(filters: Filters, now = clock()) {
     const revision = loadSnapshot();
     const local = localCalendar(filters.timezone);
@@ -207,7 +304,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   }
   function dashboard(filters: Filters, now?: number) {
     const { selected, entry } = ranked(filters, now);
-    return buildReport({
+    return buildDashboardReport({
       filters,
       coverage: archiveCoverage,
       rankings: entry.lists,
@@ -217,6 +314,45 @@ export function createAnalytics(db: Database, clock = Date.now) {
       to: selected.to,
       keyForTrack,
       resolveArtist,
+    });
+  }
+  function habits(filters: Filters, now?: number): HabitsReport {
+    const selected = select(filters, now);
+    const cachedRankings = rankedCache.get(selected.key)?.lists;
+    const { summary, hours } = buildHabitsSummary({
+      rows: selected.rows,
+      contentRows: selected.contentRows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
+      keyForTrack,
+      resolveArtist,
+      rankings: cachedRankings,
+    });
+    return {
+      filters,
+      period: { from: selected.from, to: selected.to },
+      coverage: archiveCoverage,
+      summary,
+      hours,
+      insights: buildInsights(
+        insightArchive,
+        selected.rows,
+        selected.local,
+        keyForTrack,
+        resolveArtist,
+        excludedIds,
+      ),
+    };
+  }
+  function dailyTrend(filters: Filters, now?: number): DailyTrend {
+    const selected = select(filters, now);
+    return buildDailyTrend({
+      filters,
+      rows: selected.rows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
     });
   }
   function weeklyFavorites(
@@ -288,11 +424,23 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
+    habits,
+    dailyTrend,
     weeklyFavorites,
     chapterSummary,
-    report: (filters: Filters, now?: number) => {
-      const report = dashboard(filters, now);
-      const selected = select(filters, now);
+    report: (filters: Filters, now?: number): Report => {
+      const { selected, entry } = ranked(filters, now);
+      const report = buildReport({
+        filters,
+        coverage: archiveCoverage,
+        rankings: entry.lists,
+        rows: selected.rows,
+        local: selected.local,
+        from: selected.from,
+        to: selected.to,
+        keyForTrack,
+        resolveArtist,
+      });
       return {
         ...report,
         insights: buildInsights(
@@ -342,15 +490,29 @@ export function createAnalytics(db: Database, clock = Date.now) {
       key: string,
     ): EntityDetails | null => {
       const selected = select(filters);
+      const indexKey = `${kind}:${selected.key}`;
+      let index = entityDetailsCache.get(indexKey);
+      if (!index) {
+        index = buildEntityDetailsIndex(
+          kind,
+          selected.rows,
+          keyForTrack,
+          resolveArtist,
+          selected.local,
+          albumKey,
+        );
+        entityDetailsCache.set(indexKey, index, index.estimatedBytes);
+      }
       return buildEntityDetails(
         filters,
         kind,
         key,
-        selected.rows,
+        index,
         aliases,
         keyForTrack,
         resolveArtist,
         selected.local,
+        albumKey,
       );
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {

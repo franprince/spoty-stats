@@ -43,9 +43,20 @@ const policies = {
     clock: 'ignore-period',
   },
   'explore-context': { paths: ['/api/explore/context'], catalog: false },
+  'explore-habits': { paths: ['/api/explore/habits'], catalog: false },
+  'explore-daily-trend': {
+    paths: ['/api/explore/daily-trend'],
+    catalog: false,
+  },
   'explore-sessions': { paths: ['/api/explore/sessions'], catalog: true },
   'listening-stories': {
-    paths: ['/api/listening-stories', '/api/listening-stories/favorites'],
+    paths: [
+      '/api/listening-stories',
+      '/api/listening-stories/eras',
+      '/api/listening-stories/origins',
+      '/api/listening-stories/genre-artists',
+      '/api/listening-stories/favorites',
+    ],
     catalog: true,
   },
   'home-timeline': { paths: ['/api/home-timeline'], catalog: true },

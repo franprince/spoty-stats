@@ -333,3 +333,160 @@ test('album runs list up to twelve albums and resolve saved covers without depen
     app.close();
   }
 });
+
+test('tied timestamps at a run start use the earliest derived start within the opening group', () => {
+  const db = database();
+  const song = (ts: string, ms: number, title: string) => ({
+    ts,
+    ms_played: ms,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Alpha',
+    master_metadata_album_album_name: 'Midnight LP',
+    spotify_track_uri: `spotify:track:${title}`,
+  });
+  importHistory(db, 'history', [
+    // Opening timestamp group has two tied events; the second has a longer
+    // duration whose derived start crosses back into 2025-12-31.
+    song('2026-01-01T00:02:00Z', 1 * MIN, 'a'),
+    song('2026-01-01T00:02:00Z', 5 * MIN, 'b'),
+    song('2026-01-01T00:05:00Z', 3 * MIN, 'c'),
+    song('2026-01-01T00:08:00Z', 3 * MIN, 'd'),
+    // A later event with a very long duration must not shift the opening start.
+    song('2026-01-01T00:11:00Z', 20 * MIN, 'e'),
+  ]);
+  const result = albumRuns(db);
+  expect(result).toMatchObject({
+    runs: 1,
+    albums: 1,
+    years: [
+      { year: '2025', runs: 1, album_events: 0 },
+      { year: '2026', runs: 0, album_events: 5 },
+    ],
+  });
+  expect(result.top[0]).toMatchObject({
+    name: 'Midnight LP',
+    last_day: '2025-12-31',
+    longest_run_tracks: 5,
+  });
+});
+
+test('repeated tracks across five or more events with fewer than five unique tracks do not form a run or leak into the next stretch', () => {
+  const db = database();
+  importHistory(db, 'history', [
+    // Six events, only four unique tracks: rejected after counting distinct tracks.
+    ...album('2026-01-01T12:00:00Z', 'Repeats', ['a', 'b', 'a', 'c', 'd', 'b']),
+    // Immediately followed in the same session by four unique tracks of another
+    // album: must still be rejected (reusable track set must be cleared).
+    ...album('2026-01-01T12:18:00Z', 'Short', ['s1', 's2', 's3', 's4']),
+    // Immediately followed by five unique tracks: must qualify cleanly.
+    ...album('2026-01-01T12:30:00Z', 'Valid', ['v1', 'v2', 'v3', 'v4', 'v5']),
+  ]);
+  const result = albumRuns(db);
+  expect(result).toMatchObject({
+    music_events: 15,
+    album_events: 15,
+    runs: 1,
+    albums: 1,
+  });
+  expect(result.top).toEqual([
+    {
+      key: 'alpha:valid',
+      name: 'Valid',
+      artist: 'Alpha',
+      artist_name: 'Alpha',
+      runs: 1,
+      longest_run_tracks: 5,
+      last_day: '2026-01-01',
+    },
+  ]);
+});
+
+test('artist group credit spelling tie-breaks and mixed-capitalization credits preserve first-seen spelling', () => {
+  const db = database();
+  importHistory(db, 'history', [
+    // Equal credit counts between Alpha and Alias: localeCompare on key picks alias:lp.
+    ...album('2026-01-01T12:00:00Z', 'LP', ['a', 'b', 'c'], 'Alpha'),
+    ...album('2026-01-01T12:09:00Z', 'Lp', ['d', 'e', 'f'], 'Alias'),
+    // Mixed capitalization of the same normalized credit key across runs keeps
+    // the first credited spelling ('Beta' / 'Mixed Case').
+    ...album('2026-01-02T12:00:00Z', 'Mixed Case', ['m1'], 'Beta'),
+    ...album(
+      '2026-01-02T12:03:00Z',
+      'mixed case',
+      ['m2', 'm3', 'm4', 'm5'],
+      'BETA',
+    ),
+    ...album(
+      '2026-01-03T12:00:00Z',
+      'MIXED CASE',
+      ['m1', 'm2', 'm3', 'm4', 'm5'],
+      'beta',
+    ),
+  ]);
+  const artists = createArtists(db);
+  artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'Combined',
+    members: ['alpha', 'alias'],
+  });
+  const result = albumRuns(db);
+  expect(result.runs).toBe(3);
+  expect(result.albums).toBe(2);
+  expect(result.top).toEqual([
+    {
+      key: 'beta:mixed case',
+      name: 'Mixed Case',
+      artist: 'Beta',
+      artist_name: 'Beta',
+      runs: 2,
+      longest_run_tracks: 5,
+      last_day: '2026-01-03',
+    },
+    {
+      key: 'alias:lp',
+      name: 'Lp',
+      artist: 'Alias',
+      artist_name: 'Combined',
+      runs: 1,
+      longest_run_tracks: 6,
+      last_day: '2026-01-01',
+    },
+  ]);
+});
+
+test('artist and album names containing colons or quotes do not collide', () => {
+  const db = database();
+  importHistory(db, 'history', [
+    // Adjacent stretches whose naive `${artist}:${album}` concatenation would match.
+    ...album('2026-01-01T12:00:00Z', 'C', ['a1', 'a2', 'a3'], 'A:B'),
+    ...album('2026-01-01T12:09:00Z', 'B:C', ['b1', 'b2', 'b3'], 'A'),
+    // Separate qualifying runs for each, plus names containing quotes.
+    ...album(
+      '2026-01-02T12:00:00Z',
+      'C',
+      ['c1', 'c2', 'c3', 'c4', 'c5'],
+      'A:B',
+    ),
+    ...album(
+      '2026-01-03T12:00:00Z',
+      'B:C',
+      ['d1', 'd2', 'd3', 'd4', 'd5'],
+      'A',
+    ),
+    ...album(
+      '2026-01-04T12:00:00Z',
+      'LP: "Vol 1"',
+      ['q1', 'q2', 'q3', 'q4', 'q5'],
+      'Artist "One"',
+    ),
+  ]);
+  const result = albumRuns(db);
+  expect(result.runs).toBe(3);
+  expect(result.albums).toBe(3);
+  expect(result.top.map((item) => [item.artist, item.name, item.key])).toEqual([
+    ['Artist "One"', 'LP: "Vol 1"', 'artist "one":lp: "vol 1"'],
+    ['A', 'B:C', 'a:b:c'],
+    ['A:B', 'C', 'a:b:c'],
+  ]);
+});

@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Headphones } from 'lucide-react';
-import { api, number } from '../../api';
+import { api, formatMeasuredDuration, number } from '../../api';
 import { navigation } from '../../navigation';
 import type { CatalogKind, Filters } from '../../shared/types';
 import type { InsightEntity } from '../../shared/insights';
@@ -30,17 +30,6 @@ export type SessionName = (
 
 const decimal = (value: number) =>
   new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
-/** Measured listening time; never a span on the clock. */
-function duration(ms: number | null) {
-  if (ms === null) return 'Unknown';
-  const minutes = Math.round(ms / 60000);
-  if (minutes < 1) return 'Under 1 min';
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours
-    ? `${number(hours)} h${rest ? ` ${rest} min` : ''}`
-    : `${rest} min`;
-}
 const percent = (count: number, total: number) => {
   const value = total ? (count / total) * 100 : 0;
   return value > 0 && value < 1 ? 'under 1%' : `${Math.round(value)}%`;
@@ -238,12 +227,12 @@ function SessionsBody({
         <article>
           <span className="explore-card-label">MEASURED TIME PER SESSION</span>
           <strong>
-            {duration(data.median_measured_ms)}
+            {formatMeasuredDuration(data.median_measured_ms)}
             {data.median_measured_ms !== null && <small> median</small>}
           </strong>
           <small>
             {data.average_measured_ms !== null &&
-              `Average ${duration(data.average_measured_ms)} · `}
+              `Average ${formatMeasuredDuration(data.average_measured_ms)} · `}
             {number(data.measured_sessions)} of{' '}
             {sentence(data.sessions, 'estimated session')} with measured time
           </small>
@@ -429,7 +418,7 @@ function TapeRack({
               sub={`${sentence(session.events, 'event')}${session.measured_events < session.events ? ` · ${number(session.measured_events)} with measured time` : ''}`}
               side={
                 <strong className="session-value">
-                  {duration(session.measured_ms)}
+                  {formatMeasuredDuration(session.measured_ms)}
                   <small>measured</small>
                 </strong>
               }

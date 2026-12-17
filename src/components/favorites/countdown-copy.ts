@@ -1,5 +1,6 @@
 import type { Ranking } from '../../shared/types';
-import { number } from '../../api';
+import { listens } from '../../api';
+export { listens };
 
 export type ChartKind = 'artists' | 'tracks' | 'albums';
 
@@ -49,9 +50,6 @@ export function chartRows(
       kind === 'artists' ? item.key : (keys.get(item.artist) ?? item.artist),
   }));
 }
-
-export const listens = (count: number) =>
-  `${number(count)} ${count === 1 ? 'listen' : 'listens'}`;
 
 /** How far the entry is from its neighbour: level, ahead, or behind. */
 export function gapText(row: ChartRow): string {

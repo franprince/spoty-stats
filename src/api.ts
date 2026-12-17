@@ -150,3 +150,16 @@ export const hours = (ms: number) =>
   new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
     ms / 3600000,
   );
+export const listens = (count: number) =>
+  `${number(count)} ${count === 1 ? 'listen' : 'listens'}`;
+/** Measured listening time; never a span on the clock. */
+export function formatMeasuredDuration(ms: number | null) {
+  if (ms === null) return 'Unknown';
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1) return 'Under 1 min';
+  const wholeHours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return wholeHours
+    ? `${number(wholeHours)} h${rest ? ` ${rest} min` : ''}`
+    : `${rest} min`;
+}

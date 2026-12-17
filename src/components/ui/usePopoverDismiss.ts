@@ -1,9 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { dialogOpen, insideDialog } from './dialog-layer';
 
 /**
  * Dismisses an open popover on Escape (preventing default and returning focus
  * to `triggerRef`) or on a `pointerdown` outside both `panelRef` and
- * `triggerRef` (without refocusing).
+ * `triggerRef` (without refocusing). Leaves Escape and taps to any open
+ * `<dialog>` above the popover.
  */
 export function usePopoverDismiss(
   open: boolean,
@@ -23,8 +25,11 @@ export function usePopoverDismiss(
 
   useEffect(() => {
     if (!open) return;
+    // A modal dialog above the popover owns its Escape and taps; only an
+    // Escape nothing else handled closes the popover.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (dialogOpen()) return;
       event.preventDefault();
       onDismissRef.current();
       triggerRefLatest.current.current?.focus();
@@ -34,7 +39,8 @@ export function usePopoverDismiss(
       if (!(target instanceof Node)) return;
       if (
         panelRefLatest.current.current?.contains(target) ||
-        triggerRefLatest.current.current?.contains(target)
+        triggerRefLatest.current.current?.contains(target) ||
+        insideDialog(target)
       )
         return;
       onDismissRef.current();

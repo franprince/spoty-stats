@@ -23,6 +23,11 @@ export interface StoryValue {
   share: number;
   time_share: number;
 }
+export interface StoryGenreArtist {
+  key: string;
+  name: string;
+  events: number;
+}
 export interface StoryMonth {
   albums?: StoryAlbum[];
   leaders?: StoryValue[];
@@ -35,13 +40,49 @@ export interface StoryMonth {
   supported: boolean;
   artists: StoryValue[];
   genres: StoryValue[];
-  countries: StoryValue[];
-  genre_artists: Record<
-    string,
-    { key: string; name: string; events: number }[]
-  >;
+  genre_artists: Record<string, StoryGenreArtist[]>;
   genre_coverage: number;
+}
+export interface StoryEraMonth {
+  month: string;
+  events: number;
+  measured_ms: number;
+  leaders: StoryValue[];
+}
+export interface ListeningStoriesEras {
+  from: string | null;
+  to: string | null;
+  era_names: EraName[];
+  months: StoryEraMonth[];
+  turning_points: { month: string }[];
+  media: Record<string, StoryMedia>;
+}
+export interface StoryOriginMonth {
+  month: string;
+  countries: StoryValue[];
   origin_coverage: number;
+}
+export interface StoryOriginsData {
+  entries: ArtistOrigin[];
+  artists: {
+    key: string;
+    name: string;
+    events: number;
+    countries: string[];
+  }[];
+  countries: (StoryValue & { artist_count: number })[];
+  unknown_events: number;
+}
+export interface ListeningStoriesOrigins {
+  origins: StoryOriginsData;
+  months: StoryOriginMonth[];
+}
+export interface ListeningStoriesGenreArtists {
+  genre: string;
+  month?: string;
+  artists?: StoryGenreArtist[];
+  months?: Record<string, StoryGenreArtist[]>;
+  media: Record<string, StoryMedia>;
 }
 export interface ArtistOrigin {
   artist_key: string;
@@ -130,7 +171,10 @@ export interface EraName {
   name: string;
   updated_at: string;
 }
-/** The favorites timelines are requested separately: see listening-stories-favorites.ts. */
+/**
+ * Favorites, origins, eras and full genre contributors are requested separately
+ * so initial Stories, Life chapters and Entity details payloads stay compact.
+ */
 export interface ListeningStories {
   /** Keys are artist:${canonicalKey}, track:${canonicalKey}, album:${albumDetailKey}. */
   media?: Record<string, StoryMedia>;
@@ -145,15 +189,4 @@ export interface ListeningStories {
   artist_categories: StoryValue[];
   genre_categories: StoryValue[];
   turning_points: TurningPoint[];
-  origins: {
-    entries: ArtistOrigin[];
-    artists: {
-      key: string;
-      name: string;
-      events: number;
-      countries: string[];
-    }[];
-    countries: (StoryValue & { artist_count: number })[];
-    unknown_events: number;
-  };
 }

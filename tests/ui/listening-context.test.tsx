@@ -250,3 +250,28 @@ it('explains an archive without extended rows instead of showing zero shares', a
     screen.queryByRole('list', { name: 'How plays started in this selection' }),
   ).not.toBeInTheDocument();
 });
+
+it('shows the overflow row in the start-reason evidence table when less common values exist', async () => {
+  const user = userEvent.setup();
+  mount({
+    details: fields,
+    starts: {
+      ...starts,
+      reasons_more: { values: 1, events: 7 },
+    },
+  });
+  await user.click(
+    await screen.findByRole('button', { name: 'How plays started' }),
+  );
+  expect(
+    await screen.findByText('Every recorded start reason (5 values)'),
+  ).toBeInTheDocument();
+  const evidence = screen.getByRole('table', {
+    name: 'Raw start reasons in this selection and how each is counted',
+  });
+  const overflow = within(evidence)
+    .getByText('1 less common value')
+    .closest('tr')!;
+  expect(within(overflow).getByText('Other')).toBeInTheDocument();
+  expect(within(overflow).getByText('7')).toBeInTheDocument();
+});

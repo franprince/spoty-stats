@@ -22,6 +22,38 @@
   .ui-empty > .ui-button {
     margin-top: var(--space-12);
   }
+  /* What an empty selection adds to the empty look it wears (.ui-empty,
+     .explore-empty or Home's poster): the active filters and the ways back. */
+  .ui-empty-selection-summary {
+    display: grid;
+    gap: var(--space-4);
+    max-width: 60ch;
+    margin: 0;
+    padding: 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
+    list-style: none;
+  }
+  .ui-empty-selection-note {
+    display: grid;
+    gap: var(--space-8);
+    max-width: 60ch;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
+  }
+  .ui-empty-selection-note > p {
+    margin: 0;
+  }
+  .ui-empty-selection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-12);
+    margin-top: var(--space-12);
+  }
   /* A message that needs reading: a warning, or an error. */
   .ui-notice {
     margin: 0;

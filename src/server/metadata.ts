@@ -8,7 +8,7 @@ import {
   safeImage,
   validId,
 } from './catalog';
-import { readState, writeState } from './database';
+import { readRevisionState, readState, writeState } from './database';
 import { createSpotify, SpotifyError } from './spotify';
 
 type Provider = 'spotify-api' | 'spotify-oembed';
@@ -322,26 +322,9 @@ export function createMetadata(
     void task.finally(() => active.delete(key)).catch(() => {});
     return task;
   }
-  function readCoverageStamp(): string {
-    const rows = db
-      .query<{ key: string; value: string }, []>(
-        "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage','catalog_revision','catalog_lineage')",
-      )
-      .all();
-    let revision = '';
-    let revisionLineage = '';
-    let catalogRevision = '';
-    let catalogLineage = '';
-    for (const row of rows) {
-      if (row.key === 'revision') revision = row.value;
-      else if (row.key === 'revision_lineage') revisionLineage = row.value;
-      else if (row.key === 'catalog_revision') catalogRevision = row.value;
-      else if (row.key === 'catalog_lineage') catalogLineage = row.value;
-    }
-    return `${revision}\0${revisionLineage}\0${catalogRevision}\0${catalogLineage}`;
-  }
   function coverage(): MetadataCoverage {
-    const key = readCoverageStamp();
+    const state = readRevisionState(db);
+    const key = `${state.revision ?? ''}\0${state.revision_lineage ?? ''}\0${state.catalog_revision ?? ''}\0${state.catalog_lineage ?? ''}`;
     if (coverageCache && coverageCache.key === key)
       return { ...coverageCache.value };
     const value = db
@@ -395,13 +378,17 @@ export function createMetadata(
         throw new Error('Choose between 1 and 1000 tracks.');
       const rows = db
         .query<{ id: string; n: number }, [number, number]>(
-          `SELECT substr(o.uri,15) id,COUNT(*) n FROM effective_events o
-        LEFT JOIN catalog c ON c.kind='track' AND c.id=substr(o.uri,15)
-        LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||substr(o.uri,15)
-        WHERE o.content_type='music' AND o.uri LIKE 'spotify:track:%' AND
-        (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
+          `WITH h AS (
+          SELECT uri,substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
+          WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
+          GROUP BY uri
+        )
+        SELECT h.id,h.n FROM h
+        LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id
+        LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||h.id
+        WHERE (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
         (c.id IS NULL OR json_extract(c.data_json,'$.image') IS NULL OR json_extract(c.data_json,'$.album_id') IS NULL OR json_extract(c.data_json,'$.release_date') IS NULL)
-        GROUP BY o.uri ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,n DESC,o.uri LIMIT ?`,
+        ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,h.n DESC,h.uri LIMIT ?`,
         )
         .all(now(), limit);
       db.transaction(() => {

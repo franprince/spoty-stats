@@ -182,7 +182,7 @@ function ControlledExplore({ initial }: { initial: string }) {
   const [section, setSection] = useState(initial);
   return (
     <Explore
-      report={report}
+      archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
       query={query}
       section={section}
       month=""

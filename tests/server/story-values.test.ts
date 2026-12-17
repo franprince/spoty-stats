@@ -2,7 +2,10 @@ import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { createHomeTimeline, withTies } from '../../src/server/home-timeline';
-import { createListeningStories } from '../../src/server/listening-stories';
+import {
+  createListeningStories,
+  createListeningStoriesGenreArtists,
+} from '../../src/server/listening-stories';
 import { importHistory } from '../../src/server/importer';
 import { mergeCatalog } from '../../src/server/catalog';
 import {
@@ -330,13 +333,19 @@ test('regression parity: bounded top-K matches full-sort output on a multi-month
     expect(JSON.stringify(stories.artist_categories.slice(0, 8))).toBe(
       JSON.stringify(values(wholeArtists, wholeEvents, wholeMs).slice(0, 8)),
     );
+    const otherGenreArtists =
+      createListeningStoriesGenreArtists(db, analytics)(filters, 'other')
+        .months ?? {};
     for (const month of stories.months) {
       const b = byMonth.get(month.month)!;
       expect(JSON.stringify(month.leaders)).toBe(
         JSON.stringify(values(b.artists, b.events, b.ms).slice(0, 6)),
       );
-      expect(month.genre_artists.other.length).toBeGreaterThan(0);
-      expect(month.genre_artists.other.length).toBeLessThanOrEqual(12);
+      expect(month.genre_artists.other).toBeUndefined();
+      expect((otherGenreArtists[month.month] ?? []).length).toBeGreaterThan(0);
+      expect((otherGenreArtists[month.month] ?? []).length).toBeLessThanOrEqual(
+        12,
+      );
     }
   } finally {
     db.close();

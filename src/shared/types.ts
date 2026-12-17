@@ -198,29 +198,47 @@ export interface ChapterSummary {
   };
   artists: ChapterSummaryArtist[];
 }
+export type DailyPoint = { date: string; count: number; measured_ms: number };
+export type HourlyPoint = { hour: number; count: number };
+export interface ReportSummary {
+  events: number;
+  measured_ms: number;
+  measured_events: number;
+  estimated_ms: number;
+  estimated_events: number;
+  unique_tracks: number;
+  unique_artists: number;
+  active_days: number;
+  longest_observed_streak: number;
+  first_observed_artists: number;
+}
+export interface HabitsReport {
+  filters: Filters;
+  period: { from: string | null; to: string | null };
+  coverage: Coverage;
+  summary: ReportSummary;
+  hours: HourlyPoint[];
+  insights: import('./insights').ListeningInsights;
+}
+export interface DailyTrend {
+  filters: Filters;
+  period: { from: string | null; to: string | null };
+  daily: DailyPoint[];
+}
 export interface Report extends DashboardReport {
+  daily: DailyPoint[];
+  hours: HourlyPoint[];
   insights: import('./insights').ListeningInsights;
 }
 export interface DashboardReport {
   filters: Filters;
   period: { from: string | null; to: string | null };
   coverage: Coverage;
-  summary: {
-    events: number;
-    measured_ms: number;
-    measured_events: number;
-    estimated_ms: number;
-    estimated_events: number;
-    unique_tracks: number;
-    unique_artists: number;
-    active_days: number;
-    longest_observed_streak: number;
-    first_observed_artists: number;
-  };
+  summary: ReportSummary;
   tracks: Ranking[];
   artists: Ranking[];
   albums: Ranking[];
-  daily: { date: string; count: number; measured_ms: number }[];
-  hours: { hour: number; count: number }[];
+  daily?: DailyPoint[];
+  hours?: HourlyPoint[];
   weekly: WeeklyFavorite[];
 }

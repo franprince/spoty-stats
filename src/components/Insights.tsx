@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { Report, CatalogKind } from '../shared/types';
+import type { HabitsReport, CatalogKind } from '../shared/types';
 import type { InsightEntity } from '../shared/insights';
-import { EntityDetails } from './EntityDetails';
+import { EntityDetailsDialog } from './EntityDetailsDialog';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';
 import { WeeklyPulse } from './insights/WeeklyPulse';
@@ -12,7 +12,13 @@ import { TrackReturns } from './insights/TrackReturns';
 import { MonthlySoundtrack } from './insights/MonthlySoundtrack';
 import './insights/insights.css';
 
-export function Insights({ report, query }: { report: Report; query: string }) {
+export function Insights({
+  report,
+  query,
+}: {
+  report: Pick<HabitsReport, 'insights' | 'filters'>;
+  query: string;
+}) {
   const { insights: data } = report;
   const [selected, setSelected] = useState<{
     entity: InsightEntity;
@@ -100,20 +106,24 @@ export function Insights({ report, query }: { report: Report; query: string }) {
           returns show up to eight results; artist depth shows up to twelve.
         </p>
       </details>
-      {selected && (
-        <EntityDetails
-          kind={selected.kind}
-          item={{
-            key: selected.entity.key,
-            name: selected.entity.name,
-            artist: selected.entity.artist,
-            uri: selected.entity.uri,
-          }}
-          query={detailQuery.toString()}
-          timezone={report.filters.timezone}
-          close={() => setSelected(null)}
-        />
-      )}
+      <EntityDetailsDialog
+        detail={
+          selected
+            ? {
+                kind: selected.kind,
+                item: {
+                  key: selected.entity.key,
+                  name: selected.entity.name,
+                  artist: selected.entity.artist,
+                  uri: selected.entity.uri,
+                },
+              }
+            : null
+        }
+        query={detailQuery.toString()}
+        timezone={report.filters.timezone}
+        onClose={() => setSelected(null)}
+      />
     </>
   );
 }

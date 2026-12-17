@@ -15,7 +15,7 @@ import {
 import { identityColor } from '../motion/identityColor';
 import { useStoryPlayback } from '../motion/useStoryPlayback';
 import { StoryControls } from '../motion/StoryControls';
-import { EntityDetails } from '../EntityDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { QueryFeedback } from '../QueryFeedback';
 import { useShown } from '../use-shown';
 import { responsiveImage } from '../spotify-image';
@@ -536,19 +536,23 @@ function FavoriteStory({
           </details>
         </>
       )}
-      {detail && (
-        <EntityDetails
-          kind={timeline.kind}
-          item={{
-            key: detail.key,
-            name: detail.name,
-            artist: timeline.kind === 'artist' ? detail.name : '',
-          }}
-          query={query}
-          timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-          close={() => setDetail(null)}
-        />
-      )}
+      <EntityDetailsDialog
+        detail={
+          detail
+            ? {
+                kind: timeline.kind,
+                item: {
+                  key: detail.key,
+                  name: detail.name,
+                  artist: timeline.kind === 'artist' ? detail.name : '',
+                },
+              }
+            : null
+        }
+        query={query}
+        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+        onClose={() => setDetail(null)}
+      />
     </article>
   );
 }

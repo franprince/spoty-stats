@@ -1,14 +1,15 @@
 import { memo, useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { originsQuery } from './origins-query';
 import { api } from '../../api';
 import type {
   ArtistOrigin,
-  ListeningStories,
-  StoryMonth,
+  StoryOriginsData,
   StoryValue,
 } from '../../shared/listening-stories';
 import { useMotionPreference } from '../motion/motion-preference';
-import { EntityDetails } from '../EntityDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
+import { QueryFeedback } from '../QueryFeedback';
 import { WORLD_LAND_PATH, COUNTRY_POINTS } from '../../shared/world-map';
 
 interface Candidate {
@@ -24,24 +25,30 @@ const countryName = (code: string) =>
   code === 'unknown' ? 'Unknown' : COUNTRY_POINTS[code]?.name || code;
 
 export function Origins({
-  data,
   month,
   query,
 }: {
-  data: ListeningStories;
-  month: StoryMonth | undefined;
+  month: string | undefined;
   query: string;
 }) {
   const { reducedMotion } = useMotionPreference();
   const [metric, setMetric] = useState<'share' | 'artists'>('share');
   const [country, setCountry] = useState('');
   const [artistDetail, setArtistDetail] = useState<
-    ListeningStories['origins']['artists'][number] | null
+    StoryOriginsData['artists'][number] | null
   >(null);
+  const result = useQuery(originsQuery(query));
+  const originsData = result.data;
+  const monthByKey = useMemo(
+    () =>
+      new Map((originsData?.months ?? []).map((item) => [item.month, item])),
+    [originsData?.months],
+  );
+  const monthOrigin = month ? monthByKey.get(month) : undefined;
   const selected =
     metric === 'share'
-      ? month?.countries || EMPTY_COUNTRIES
-      : data.origins.countries;
+      ? monthOrigin?.countries || EMPTY_COUNTRIES
+      : originsData?.origins.countries || EMPTY_COUNTRIES;
   const values = useMemo(
     () =>
       selected.map((item) => ({
@@ -72,21 +79,40 @@ export function Origins({
   );
   const contributors = useMemo(
     () =>
-      country
-        ? data.origins.artists.filter((item) =>
+      country && originsData
+        ? originsData.origins.artists.filter((item) =>
             country === 'unknown'
               ? !item.countries.length
               : item.countries.includes(country),
           )
         : [],
-    [data.origins.artists, country],
+    [originsData, country],
   );
   const originByArtist = useMemo(
-    () => new Map(data.origins.entries.map((item) => [item.artist_key, item])),
-    [data.origins.entries],
+    () =>
+      new Map(
+        (originsData?.origins.entries ?? []).map((item) => [
+          item.artist_key,
+          item,
+        ]),
+      ),
+    [originsData?.origins.entries],
   );
+  const failed = !!result.error && !result.isFetching;
+  if (!originsData) {
+    // Loading reads as the map's own chunk did; only a failure or a lost
+    // connection gets a panel.
+    if (!failed && !result.isPaused)
+      return <p role="status">Loading world map…</p>;
+    return (
+      <section className="panel story-panel">
+        <QueryFeedback query={result} />
+      </section>
+    );
+  }
   return (
     <section className="panel story-panel">
+      {failed && <QueryFeedback query={result} />}
       <h2>Where your soundtrack came from</h2>
       <p>
         Sourced artist geography, using each entry’s stated meaning. Multiple
@@ -105,14 +131,14 @@ export function Origins({
       </label>
       <p>
         {metric === 'share'
-          ? `${month?.month || 'No selected month'} · ${((month?.origin_coverage || 0) * 100).toFixed(1)}% of event contributions classified.`
+          ? `${month || 'No selected month'} · ${((monthOrigin?.origin_coverage || 0) * 100).toFixed(1)}% of event contributions classified.`
           : 'Distinct artists cover the dashboard date range (not the month brush). Multiple origins overlap, so country counts are not additive.'}
       </p>
       <div className="story-world" role="group" aria-label="Artist country map">
         <svg
           viewBox="0 0 720 360"
           role="img"
-          aria-label="World map with country marks proportional to selected values. Use country buttons below for details."
+          aria-label="World map with country marks proportional to selected values. Click a country mark or use the country buttons below for details."
         >
           <path d={WORLD_LAND_PATH} className="story-land" />
           {mapValues.map((item) => {
@@ -129,6 +155,7 @@ export function Origins({
                     ? 'story-country selected'
                     : 'story-country'
                 }
+                onClick={() => setCountry(item.key)}
               >
                 <title>
                   {point.name}: {item.value.toFixed(1)}
@@ -194,20 +221,24 @@ export function Origins({
           )}
         </div>
       )}
-      <OriginEditor data={data} />
-      {artistDetail && (
-        <EntityDetails
-          kind="artist"
-          item={{
-            key: artistDetail.key,
-            name: artistDetail.name,
-            artist: artistDetail.name,
-          }}
-          query={query}
-          timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-          close={() => setArtistDetail(null)}
-        />
-      )}
+      <OriginEditor origins={originsData.origins} />
+      <EntityDetailsDialog
+        detail={
+          artistDetail
+            ? {
+                kind: 'artist',
+                item: {
+                  key: artistDetail.key,
+                  name: artistDetail.name,
+                  artist: artistDetail.name,
+                },
+              }
+            : null
+        }
+        query={query}
+        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+        onClose={() => setArtistDetail(null)}
+      />
       <p className="story-footnote">
         Map geometry:{' '}
         <a
@@ -224,9 +255,9 @@ export function Origins({
 }
 
 const OriginEditor = memo(function OriginEditor({
-  data,
+  origins,
 }: {
-  data: ListeningStories;
+  origins: StoryOriginsData;
 }) {
   const client = useQueryClient();
   const [artistKey, setArtistKey] = useState('');
@@ -272,16 +303,14 @@ const OriginEditor = memo(function OriginEditor({
   });
   function selectArtist(key: string) {
     setArtistKey(key);
-    const entry = data.origins.entries.find((item) => item.artist_key === key);
+    const entry = origins.entries.find((item) => item.artist_key === key);
     setCountries(entry?.countries.join(', ') || '');
     setMeaning(entry?.meaning || 'origin');
     setSource(entry?.source_url || '');
     setNote(entry?.note || '');
     setFound(null);
     lookup.reset();
-    setSearch(
-      data.origins.artists.find((item) => item.key === key)?.name || '',
-    );
+    setSearch(origins.artists.find((item) => item.key === key)?.name || '');
     save.reset();
   }
   return (
@@ -298,7 +327,7 @@ const OriginEditor = memo(function OriginEditor({
         Regrouping can require a new sourced assignment; old assignments are
         retained in full backups.
       </p>
-      {data.origins.artists.length >= 500 && (
+      {origins.artists.length >= 500 && (
         <p>
           The selector shows the 500 most recorded artists in the dashboard date
           range. Narrow the dashboard date filters to find other artists.
@@ -311,7 +340,7 @@ const OriginEditor = memo(function OriginEditor({
           onChange={(event) => selectArtist(event.target.value)}
         >
           <option value="">Choose an artist</option>
-          {data.origins.artists.map((item) => (
+          {origins.artists.map((item) => (
             <option key={item.key} value={item.key}>
               {item.name}
             </option>
@@ -425,7 +454,7 @@ const OriginEditor = memo(function OriginEditor({
               <button
                 disabled={
                   save.isPending ||
-                  !data.origins.entries.some(
+                  !origins.entries.some(
                     (entry) => entry.artist_key === artistKey,
                   )
                 }

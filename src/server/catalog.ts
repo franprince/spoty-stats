@@ -15,4 +15,4 @@ export {
   exportAssociations,
   restoreAssociations,
 } from './catalog/associations';
-export { createCatalog } from './catalog/lookup';
+export { createCatalog, type CatalogSnapshot } from './catalog/lookup';

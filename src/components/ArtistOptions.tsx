@@ -15,6 +15,7 @@ export function ArtistOptions({
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [artistId, setArtistId] = useState('');
   const [groupOpen, setGroupOpen] = useState(false);
@@ -35,6 +36,7 @@ export function ArtistOptions({
     remove = false,
   ) {
     setBusy(true);
+    setError('');
     setMessage('');
     try {
       const result = await api<{ key: string }>(path, {
@@ -48,10 +50,10 @@ export function ArtistOptions({
       changed(result.key, remove && path === '/api/artist-groups');
       setMessage(remove ? 'Artist option removed.' : 'Artist option saved.');
       await client.invalidateQueries();
-    } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
           : 'Could not save artist options.',
       );
     } finally {
@@ -249,6 +251,11 @@ export function ArtistOptions({
         </p>
       </details>
       {busy && <p role="status">Saving artist options…</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       {message && <p role="status">{message}</p>}
     </section>
   );

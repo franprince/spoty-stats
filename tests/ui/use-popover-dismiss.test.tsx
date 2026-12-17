@@ -165,3 +165,50 @@ it('removes document listeners on close and unmount', () => {
   fireEvent.pointerDown(document.body);
   expect(onDismiss).not.toHaveBeenCalled();
 });
+
+it('ignores defaultPrevented Escape and events belonging to an open dialog above the popover', () => {
+  const onDismiss = vi.fn();
+  render(
+    <>
+      <PopoverHarness open onDismiss={onDismiss} />
+      <dialog open>
+        <button type="button">Dialog action</button>
+      </dialog>
+    </>,
+  );
+
+  // Escape while an open <dialog> is present does not dismiss the popover.
+  const escapeWithDialog = new KeyboardEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  });
+  document.dispatchEvent(escapeWithDialog);
+  expect(escapeWithDialog.defaultPrevented).toBe(false);
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  // Pointerdown inside a <dialog> does not count as an outside tap.
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Dialog action' }));
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  // Close the dialog, then verify an already-prevented Escape is still ignored.
+  document.querySelector('dialog')?.removeAttribute('open');
+  const handledEscape = new KeyboardEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  });
+  handledEscape.preventDefault();
+  document.dispatchEvent(handledEscape);
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  // An unhandled Escape with no open dialog dismisses normally.
+  const unhandledEscape = new KeyboardEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  });
+  document.dispatchEvent(unhandledEscape);
+  expect(unhandledEscape.defaultPrevented).toBe(true);
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+});

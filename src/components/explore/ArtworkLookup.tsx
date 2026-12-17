@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
 import { api } from '../../api';
+import { jobFailed } from '../metadata-job';
 
 export function ArtworkLookup({
   kind,
@@ -12,11 +13,13 @@ export function ArtworkLookup({
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   if (!id || !/^[a-zA-Z0-9]{22}$/.test(id)) return null;
 
   async function findArtwork() {
     setBusy(true);
+    setError('');
     setMessage('');
     try {
       const result = await api<{
@@ -25,15 +28,18 @@ export function ArtworkLookup({
         method: 'POST',
         body: JSON.stringify({ kind, id, provider: 'spotify-oembed' }),
       });
-      setMessage(
-        result.job.status === 'done'
-          ? 'Artwork updated.'
-          : result.job.error || `Artwork ${result.job.status}.`,
-      );
+      if (result.job.status === 'done') {
+        setMessage('Artwork updated.');
+      } else if (jobFailed(result.job.status)) {
+        setError(result.job.error || `Artwork ${result.job.status}.`);
+      } else {
+        // Queued for a retry or unavailable at the provider reads as status.
+        setMessage(result.job.error || `Artwork ${result.job.status}.`);
+      }
       await client.invalidateQueries();
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Artwork lookup failed.',
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Artwork lookup failed.',
       );
     } finally {
       setBusy(false);
@@ -50,6 +56,11 @@ export function ArtworkLookup({
             ? 'Find portrait'
             : 'Find cover'}
       </button>
+      {error && (
+        <span className="error" role="alert">
+          {error}
+        </span>
+      )}
       {message && <span role="status">{message}</span>}
     </span>
   );

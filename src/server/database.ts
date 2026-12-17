@@ -3,6 +3,69 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 
+const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
+  INSERT OR IGNORE INTO observation_arrivals(observation_id)
+    SELECT o.id FROM observations o
+    WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
+    ORDER BY o.rowid;
+`;
+
+const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS record_observation_arrival AFTER INSERT ON observations
+    BEGIN
+      INSERT OR IGNORE INTO observation_arrivals(observation_id) VALUES (NEW.id);
+    END;
+`;
+
+function backfillImportCoverageSql(onlyWhenEmpty: boolean) {
+  return `
+    INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
+      SELECT io.import_id, o.content_type, MIN(o.occurred_at), MAX(o.occurred_at)
+      FROM import_observations io
+      JOIN observations o ON o.id=io.observation_id
+      WHERE o.source IN ('extended','standard')${onlyWhenEmpty ? '\n        AND NOT EXISTS (SELECT 1 FROM import_coverage)' : ''}
+      GROUP BY io.import_id, o.content_type
+      ON CONFLICT(import_id, content_type) DO UPDATE SET
+        first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
+        last_occurred_at=MAX(import_coverage.last_occurred_at, excluded.last_occurred_at);
+  `;
+}
+
+const CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS record_import_coverage AFTER INSERT ON import_observations
+    BEGIN
+      INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
+        SELECT NEW.import_id, o.content_type, o.occurred_at, o.occurred_at
+        FROM observations o
+        WHERE o.id=NEW.observation_id AND o.source IN ('extended','standard')
+      ON CONFLICT(import_id, content_type) DO UPDATE SET
+        first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
+        last_occurred_at=MAX(import_coverage.last_occurred_at, excluded.last_occurred_at);
+    END;
+`;
+
+export function dropArchiveTriggers(db: Database) {
+  db.exec(`
+    DROP TRIGGER IF EXISTS record_observation_arrival;
+    DROP TRIGGER IF EXISTS record_import_coverage;
+  `);
+}
+
+export function createArchiveTriggers(db: Database) {
+  db.exec(`
+    ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
+    ${CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL}
+  `);
+}
+
+export function backfillObservationArrivals(db: Database) {
+  db.exec(BACKFILL_OBSERVATION_ARRIVALS_SQL);
+}
+
+export function backfillImportCoverage(db: Database) {
+  db.exec(backfillImportCoverageSql(false));
+}
+
 /** The new archive never opens the old application's database. */
 export function openDatabase(
   path = process.env.DB_PATH || 'data/listening.db',
@@ -93,18 +156,14 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
     CREATE INDEX IF NOT EXISTS observations_uri ON observations(uri) WHERE uri IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS observations_music_artist ON observations(artist) WHERE content_type = 'music';
+    CREATE INDEX IF NOT EXISTS observations_content_uri ON observations(content_type, uri) WHERE uri IS NOT NULL;
     CREATE TABLE IF NOT EXISTS observation_arrivals (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)
     );
-    INSERT OR IGNORE INTO observation_arrivals(observation_id)
-      SELECT o.id FROM observations o
-      WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
-      ORDER BY o.rowid;
-    CREATE TRIGGER IF NOT EXISTS record_observation_arrival AFTER INSERT ON observations
-      BEGIN
-        INSERT OR IGNORE INTO observation_arrivals(observation_id) VALUES (NEW.id);
-      END;
+    ${BACKFILL_OBSERVATION_ARRIVALS_SQL}
+    ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
     CREATE TABLE IF NOT EXISTS import_observations (
       import_id TEXT NOT NULL REFERENCES imports(id), observation_id TEXT NOT NULL REFERENCES observations(id),
       PRIMARY KEY(import_id, observation_id)
@@ -117,26 +176,8 @@ export function openDatabase(
       last_occurred_at INTEGER NOT NULL,
       PRIMARY KEY(import_id, content_type)
     );
-    INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
-      SELECT io.import_id, o.content_type, MIN(o.occurred_at), MAX(o.occurred_at)
-      FROM import_observations io
-      JOIN observations o ON o.id=io.observation_id
-      WHERE o.source IN ('extended','standard')
-        AND NOT EXISTS (SELECT 1 FROM import_coverage)
-      GROUP BY io.import_id, o.content_type
-      ON CONFLICT(import_id, content_type) DO UPDATE SET
-        first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
-        last_occurred_at=MAX(import_coverage.last_occurred_at, excluded.last_occurred_at);
-    CREATE TRIGGER IF NOT EXISTS record_import_coverage AFTER INSERT ON import_observations
-      BEGIN
-        INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
-          SELECT NEW.import_id, o.content_type, o.occurred_at, o.occurred_at
-          FROM observations o
-          WHERE o.id=NEW.observation_id AND o.source IN ('extended','standard')
-        ON CONFLICT(import_id, content_type) DO UPDATE SET
-          first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
-          last_occurred_at=MAX(import_coverage.last_occurred_at, excluded.last_occurred_at);
-      END;
+    ${backfillImportCoverageSql(true)}
+    ${CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL}
     CREATE TABLE IF NOT EXISTS rejected_records (
       import_id TEXT NOT NULL REFERENCES imports(id), row_number INTEGER NOT NULL,
       reason TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(import_id, row_number)
@@ -213,6 +254,24 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
   `);
   return db;
+}
+
+export interface RevisionState {
+  revision?: string;
+  catalog_revision?: string;
+  revision_lineage?: string;
+  catalog_lineage?: string;
+}
+
+export function readRevisionState(db: Database): RevisionState {
+  const rows = db
+    .query<{ key: keyof RevisionState; value: string }, []>(
+      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','revision_lineage','catalog_lineage')",
+    )
+    .all();
+  const state: RevisionState = {};
+  for (const row of rows) state[row.key] = row.value;
+  return state;
 }
 
 export function readState(db: Database, key: string): string | null {

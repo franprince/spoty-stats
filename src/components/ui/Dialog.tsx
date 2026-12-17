@@ -80,34 +80,38 @@ export function Dialog({
   const closing = useRef(false);
   const onCloseRef = useRef(onClose);
   const returnFocusToRef = useRef(returnFocusTo);
+  const restoreFocusRef = useRef(restoreFocus);
   useEffect(() => {
     onCloseRef.current = onClose;
     returnFocusToRef.current = returnFocusTo;
-  }, [onClose, returnFocusTo]);
+    restoreFocusRef.current = restoreFocus;
+  }, [onClose, returnFocusTo, restoreFocus]);
 
   const dismiss = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
     const node = ref.current;
-    if (node) {
+    if (node?.open) {
       if (typeof node.close === 'function') node.close();
       else node.open = false;
     }
     onCloseRef.current();
-    if (restoreFocus) {
+    if (restoreFocusRef.current) {
       const target = returnFocusToRef.current?.current ?? opener.current;
       if (target?.isConnected && document.activeElement !== target) {
         target.focus();
       }
     }
-  }, [restoreFocus]);
+  }, []);
 
   useEffect(() => {
     closing.current = false;
-    opener.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+    if (!opener.current) {
+      opener.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
     const node = ref.current;
     if (node && !node.open) {
       if (typeof node.showModal === 'function') node.showModal();
@@ -123,7 +127,7 @@ export function Dialog({
         else node.open = false;
       }
     };
-  }, [dismiss]);
+  }, []);
 
   const closeControl = hideClose ? null : closeRowClassName ? (
     <button
@@ -157,7 +161,10 @@ export function Dialog({
         event.preventDefault();
         dismiss();
       }}
-      onClose={dismiss}
+      onClose={(event) => {
+        if (event.currentTarget.open) return;
+        dismiss();
+      }}
       onKeyDown={(event) => {
         rest.onKeyDown?.(event);
         // A control inside (a combobox, an inline confirmation) that handled

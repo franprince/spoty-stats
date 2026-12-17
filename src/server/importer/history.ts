@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import type { ImportProgress } from '../../shared/import-jobs';
 import type { ImportResult, Source } from '../../shared/types';
 import { ingestSpotifyCatalog } from '../catalog';
+import { allowedLabelsFromObject } from '../context-fields';
 import { restoreBackup } from './backup';
 import {
   detectSource,
@@ -80,7 +81,11 @@ export function importHistory(
         const row = occurrence
           ? parseObservation(value, source, occurrence)
           : initial;
-        const added = insertObservation(db, row);
+        const context =
+          source === 'extended' && object(value)
+            ? allowedLabelsFromObject(value)
+            : undefined;
+        const added = insertObservation(db, row, context);
         inserted += added;
         if (added && source === 'recent') insertedIds.push(row.id);
         db.query('INSERT OR IGNORE INTO import_observations VALUES (?,?)').run(

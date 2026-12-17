@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   useQuery,
   useQueryClient,
   type Query,
   type QueryClient,
 } from '@tanstack/react-query';
-import { api, listenToApi } from './api';
+import { api, listenToApi, type SessionEndReason } from './api';
 
 import {
   analyticsQueryNames,
@@ -45,6 +45,7 @@ function isRevision(value: unknown): value is AnalyticsRevision {
 export function installAnalyticsFreshness(
   client: QueryClient,
   inactiveBytes = 32 * 1024 * 1024,
+  onSessionLost?: (reason?: SessionEndReason) => void,
 ) {
   for (const name of analyticsQueryNames)
     client.setQueryDefaults([name], {
@@ -92,6 +93,7 @@ export function installAnalyticsFreshness(
     if (event.type === 'session-lost') {
       known = undefined;
       days.clear();
+      onSessionLost?.(event.reason);
       void client
         .cancelQueries({
           predicate: (query) => query.queryKey[0] !== 'session',
@@ -222,9 +224,20 @@ export function installAnalyticsFreshness(
 export function useAnalyticsFreshness(
   authenticated: boolean,
   timezone: string,
+  onSessionLost?: (reason?: SessionEndReason) => void,
 ) {
   const client = useQueryClient();
-  useEffect(() => installAnalyticsFreshness(client), [client]);
+  const sessionLostRef = useRef(onSessionLost);
+  useEffect(() => {
+    sessionLostRef.current = onSessionLost;
+  }, [onSessionLost]);
+  useEffect(
+    () =>
+      installAnalyticsFreshness(client, undefined, (reason) => {
+        sessionLostRef.current?.(reason);
+      }),
+    [client],
+  );
   const revision = useQuery({
     queryKey: ['analytics-revision', timezone],
     queryFn: () =>

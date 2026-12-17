@@ -32,7 +32,6 @@ interface SelectedOriginArtist {
   key: string;
   name: string;
   count?: number;
-  origin?: ArtistOrigin;
 }
 
 const EMPTY_COUNTRIES: StoryValue[] = [];
@@ -137,15 +136,18 @@ export function Origins({
     [originsData?.origins.entries],
   );
   // Stable, so playback ticks re-rendering Origins skip the memoized editor;
-  // the editor prefers the live saved origin over this snapshot anyway.
+  // live saved origins are read from originByArtist rather than snapshotted.
   const handleSelectArtist = useCallback((artist: OriginArtistSearchItem) => {
     setSelectedArtist({
       key: artist.key,
       name: artist.name,
       count: artist.count,
-      origin: artist.origin,
     });
     setArtistInput(artist.name);
+  }, []);
+  const handleArtistInputChange = useCallback((value: string) => {
+    setArtistInput(value);
+    setSelectedArtist((prev) => (prev && prev.name !== value ? null : prev));
   }, []);
 
   const failed = !!result.error && !result.isFetching;
@@ -278,7 +280,7 @@ export function Origins({
         onOpenChange={setEditorOpen}
         selectedArtist={selectedArtist}
         artistInput={artistInput}
-        onArtistInputChange={setArtistInput}
+        onArtistInputChange={handleArtistInputChange}
         onSelectArtist={handleSelectArtist}
         originByArtist={originByArtist}
       />
@@ -426,7 +428,7 @@ const OriginEditor = memo(function OriginEditor({
   }
 
   const currentOrigin = selectedArtist
-    ? (originByArtist.get(selectedArtist.key) ?? selectedArtist.origin)
+    ? originByArtist.get(selectedArtist.key)
     : undefined;
 
   return (
@@ -527,7 +529,7 @@ const OriginEditor = memo(function OriginEditor({
             className="story-combobox-list"
           >
             {options.map((item, index) => {
-              const origin = originByArtist.get(item.key) ?? item.origin;
+              const origin = originByArtist.get(item.key);
               const isActive = index === clampedIndex;
               return (
                 <div
@@ -584,8 +586,7 @@ const OriginEditor = memo(function OriginEditor({
         <OriginEditorForm
           key={selectedArtist.key}
           artist={selectedArtist}
-          initialOrigin={currentOrigin}
-          hasSavedOrigin={Boolean(currentOrigin)}
+          currentOrigin={currentOrigin}
         />
       )}
     </details>
@@ -594,22 +595,21 @@ const OriginEditor = memo(function OriginEditor({
 
 function OriginEditorForm({
   artist,
-  initialOrigin,
-  hasSavedOrigin,
+  currentOrigin,
 }: {
   artist: SelectedOriginArtist;
-  initialOrigin: ArtistOrigin | undefined;
-  hasSavedOrigin: boolean;
+  currentOrigin: ArtistOrigin | undefined;
 }) {
   const client = useQueryClient();
+  const hasSavedOrigin = Boolean(currentOrigin);
   const [countries, setCountries] = useState<string[]>(
-    () => initialOrigin?.countries ?? [],
+    () => currentOrigin?.countries ?? [],
   );
   const [meaning, setMeaning] = useState<ArtistOrigin['meaning']>(
-    () => initialOrigin?.meaning ?? 'origin',
+    () => currentOrigin?.meaning ?? 'origin',
   );
-  const [source, setSource] = useState(() => initialOrigin?.source_url ?? '');
-  const [note, setNote] = useState(() => initialOrigin?.note ?? '');
+  const [source, setSource] = useState(() => currentOrigin?.source_url ?? '');
+  const [note, setNote] = useState(() => currentOrigin?.note ?? '');
   const [search, setSearch] = useState(() => artist.name);
   const [countryError, setCountryError] = useState('');
   const [found, setFound] = useState<{
@@ -647,6 +647,7 @@ function OriginEditorForm({
     onSuccess: (_, remove) => {
       if (remove) {
         setCountries([]);
+        setMeaning('origin');
         setSource('');
         setNote('');
       }
@@ -661,6 +662,24 @@ function OriginEditorForm({
 
   return (
     <>
+      <div className="story-origin-active-artist">
+        <span className="story-origin-active-artist-main">
+          Editing geography for <strong>{artist.name}</strong>
+          {typeof artist.count === 'number' &&
+            ` · ${formatEventCount(artist.count)}`}
+        </span>
+        <span
+          className={
+            currentOrigin
+              ? 'story-combobox-badge is-sourced'
+              : 'story-combobox-badge'
+          }
+        >
+          {currentOrigin
+            ? `Sourced: ${currentOrigin.countries.join(', ')}`
+            : 'Not sourced'}
+        </span>
+      </div>
       <div className="story-fields">
         <label>
           Public artist search{' '}

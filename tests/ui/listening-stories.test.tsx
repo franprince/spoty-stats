@@ -744,7 +744,134 @@ it('picks only an artist matching the typed text while the archive search catche
   await user.clear(artistBox);
   await user.keyboard('zz{Enter}');
   expect(artistBox).toHaveValue('zz');
-  expect(screen.queryByLabelText('Public source URL')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Public source URL')).not.toBeInTheDocument();
+});
+
+it('resets a sourced artist to Unknown using live origin state and disables Reset to Unknown', async () => {
+  const user = userEvent.setup();
+  let savedEntry: ListeningStoriesOrigins['origins']['entries'][number] | null =
+    {
+      artist_key: 'A',
+      countries: ['AR', 'ES'],
+      meaning: 'formation',
+      source_url: 'https://musicbrainz.org/artist/a',
+      note: 'Dual heritage',
+      updated_at: '2025-01-01T00:00:00Z',
+    };
+  const calls = mount(async (url, init) => {
+    if (url === '/api/artist-origins' && init?.method === 'DELETE') {
+      savedEntry = null;
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    if (url.startsWith(originsUrl)) {
+      return new Response(
+        JSON.stringify({
+          ...originsData,
+          origins: {
+            ...originsData.origins,
+            entries: savedEntry ? [savedEntry] : [],
+          },
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 2,
+          artists: [
+            {
+              key: 'A',
+              name: 'A',
+              count: 100,
+              ms: 3600000,
+              rank: 1,
+              // Intentionally include a stale snapshot to verify live originByArtist wins.
+              origin: {
+                artist_key: 'A',
+                countries: ['AR', 'ES'],
+                meaning: 'formation',
+                source_url: 'https://musicbrainz.org/artist/a',
+                note: 'Dual heritage',
+                updated_at: '2025-01-01T00:00:00Z',
+              },
+            },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  const contextBar = document.querySelector('.story-origin-active-artist')!;
+  expect(contextBar).toHaveTextContent('Editing geography for A · 100 events');
+  expect(
+    within(contextBar as HTMLElement).getByText('Sourced: AR, ES'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
+  expect(screen.getByText('Spain (ES)')).toBeInTheDocument();
+  expect(screen.getByLabelText('Country meaning')).toHaveValue('formation');
+  expect(screen.getByLabelText('Public source URL')).toHaveValue(
+    'https://musicbrainz.org/artist/a',
+  );
+  expect(screen.getByLabelText('Source note')).toHaveValue('Dual heritage');
+
+  const resetButton = screen.getByRole('button', { name: 'Reset to Unknown' });
+  expect(resetButton).toBeEnabled();
+  await user.click(resetButton);
+
+  await screen.findByText('Artist geography updated.');
+  const deleteCall = calls.find((call) => call.init?.method === 'DELETE');
+  expect(deleteCall).toBeDefined();
+  expect(JSON.parse(deleteCall!.init!.body as string)).toEqual({
+    artist_key: 'A',
+  });
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(0);
+  expect(screen.getByLabelText('Country meaning')).toHaveValue('origin');
+  expect(screen.getByLabelText('Public source URL')).toHaveValue('');
+  expect(screen.getByLabelText('Source note')).toHaveValue('');
+  await waitFor(() => {
+    expect(
+      within(contextBar as HTMLElement).getByText('Not sourced'),
+    ).toBeInTheDocument();
+    expect(resetButton).toBeDisabled();
+  });
+
+  // Combobox option badge also reflects the live deleted state.
+  await user.click(artistBox);
+  const option = await screen.findByRole('option', { name: /^A · / });
+  expect(within(option).getByText('Not sourced')).toBeInTheDocument();
+});
+
+it('shows the bound artist header and unmounts the form when Archive artist text diverges', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => artistSearchAnswer(url));
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  const contextBar = document.querySelector('.story-origin-active-artist');
+  expect(contextBar).toHaveTextContent('Editing geography for A · 100 events');
+  expect(
+    within(contextBar as HTMLElement).getByText('Not sourced'),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
+
+  // Editing the combobox clears the previous selection and unmounts the form.
+  await user.clear(artistBox);
+  await user.type(artistBox, 'B');
+  expect(document.querySelector('.story-origin-active-artist')).toBeNull();
+  expect(screen.queryByLabelText('Public source URL')).not.toBeInTheDocument();
+
+  // Selecting the new option remounts the form bound to B.
+  await user.keyboard('{Enter}');
+  const reboundBar = document.querySelector('.story-origin-active-artist');
+  expect(reboundBar).toHaveTextContent('Editing geography for B · 100 events');
+  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
 });
 
 it('reports a busy artist search inside the open popup and keeps this view’s artists', async () => {

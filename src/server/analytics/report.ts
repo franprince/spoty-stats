@@ -242,8 +242,10 @@ export function buildReport(
   input: ReportInput,
 ): DashboardReport & { daily: DailyPoint[]; hours: HourlyPoint[] } {
   const { report, hours } = assembleDashboardReport(input, true);
+  // Keep main's key order (daily, hours, then weekly) so the JSON is unchanged.
+  const { weekly, ...head } = report;
   return {
-    ...report,
+    ...head,
     daily: buildDailySeries({
       rows: input.rows,
       local: input.local,
@@ -251,5 +253,6 @@ export function buildReport(
       to: input.to,
     }),
     hours,
+    weekly,
   };
 }

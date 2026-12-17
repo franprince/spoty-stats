@@ -95,6 +95,20 @@ describe('lossless archive', () => {
     const analytics = createAnalytics(db);
     const report = analytics.report(filters());
     expect(report.summary.events).toBe(3);
+    // The report's JSON keeps main's key order.
+    expect(Object.keys(report)).toEqual([
+      'filters',
+      'period',
+      'coverage',
+      'summary',
+      'tracks',
+      'artists',
+      'albums',
+      'daily',
+      'hours',
+      'weekly',
+      'insights',
+    ]);
     expect(report.tracks.map((row) => row.name).sort()).toEqual([
       'First',
       'Kept at 65%',

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import {
   allFilters,
@@ -55,14 +55,26 @@ export function PeriodControl({
   update,
   archive,
   capabilities = allFilters,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   filters: Filters;
   defaultTimezone: string;
   update: Update;
   archive?: RecordedSpan;
   capabilities?: FilterCapabilities;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,7 +104,7 @@ export function PeriodControl({
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, enabled]);
+  }, [open, enabled, setOpen]);
 
   if (!enabled) return null;
 
@@ -113,7 +125,7 @@ export function PeriodControl({
         aria-expanded={open}
         aria-controls={id}
         title={label}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open)}
       >
         {capabilities.period ? (
           <CalendarDays size={16} aria-hidden />

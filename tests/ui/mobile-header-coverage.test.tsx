@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -143,6 +144,150 @@ describe('SectionRail active section picker', () => {
       name: 'Your data sections: Coverage calendar',
     });
     expect(toggle).toHaveTextContent('Coverage calendar');
+  });
+
+  it('dismisses on outside pointerdown without stealing focus and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const explore = navigation.find((item) => item.id === 'explore')!;
+    render(
+      <div>
+        <SectionRail
+          destination={explore}
+          section="chapters"
+          onSelect={onSelect}
+        />
+        <button type="button">Outside control</button>
+      </div>,
+    );
+
+    const toggle = screen.getByRole('button', {
+      name: 'Explore sections: Life chapters',
+    });
+    const nav = screen.getByRole('navigation', { name: 'Explore sections' });
+    const outside = screen.getByRole('button', { name: 'Outside control' });
+
+    // Open and dismiss via Escape: focus returns to the toggle button.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(nav).toHaveAttribute('data-open', 'true');
+
+    outside.focus();
+    await user.keyboard('{Escape}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(nav).toHaveAttribute('data-open', 'false');
+    expect(toggle).toHaveFocus();
+
+    // Open and toggle closed via the toggle button itself (pointerdown must not close-then-reopen).
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(nav).toHaveAttribute('data-open', 'false');
+
+    // Open and dismiss via outside pointer tap: focus stays on the tapped control.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(outside);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(nav).toHaveAttribute('data-open', 'false');
+    expect(outside).toHaveFocus();
+
+    // Desktop section click while collapsed must not focus the hidden toggle button.
+    const habits = within(nav).getByRole('button', { name: 'Habits' });
+    await user.click(habits);
+    expect(onSelect).toHaveBeenCalledWith('habits');
+    expect(toggle).not.toHaveFocus();
+  });
+});
+
+describe('header panel mutual exclusion', () => {
+  it('closes SectionRail and PeriodControl mutually on pointer taps and outside clicks', async () => {
+    const user = userEvent.setup();
+    mountApp('/?tab=explore&section=chapters');
+
+    const sectionsToggle = await screen.findByRole('button', {
+      name: 'Explore sections: Life chapters',
+    });
+    const sectionsNav = screen.getByRole('navigation', {
+      name: 'Explore sections',
+    });
+    const periodToggle = await screen.findByRole('button', {
+      name: /^Period and filters:/,
+    });
+
+    await user.click(sectionsToggle);
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sectionsNav).toHaveAttribute('data-open', 'true');
+    expect(periodToggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Tapping PeriodControl closes SectionRail and opens PeriodControl without stealing focus.
+    await user.click(periodToggle);
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sectionsNav).toHaveAttribute('data-open', 'false');
+    expect(periodToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(periodToggle).toHaveFocus();
+
+    // Tapping SectionRail closes PeriodControl and opens SectionRail.
+    await user.click(sectionsToggle);
+    expect(periodToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sectionsNav).toHaveAttribute('data-open', 'true');
+
+    // Tapping outside dismisses SectionRail.
+    fireEvent.pointerDown(
+      screen.getByRole('heading', { level: 1, name: 'Life chapters' }),
+    );
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sectionsNav).toHaveAttribute('data-open', 'false');
+  });
+
+  it('closes SectionRail and PeriodControl mutually on keyboard activation and resets on destination change', async () => {
+    const user = userEvent.setup();
+    mountApp('/?tab=explore&section=chapters');
+
+    const sectionsToggle = await screen.findByRole('button', {
+      name: 'Explore sections: Life chapters',
+    });
+    const sectionsNav = screen.getByRole('navigation', {
+      name: 'Explore sections',
+    });
+    const periodToggle = await screen.findByRole('button', {
+      name: /^Period and filters:/,
+    });
+
+    sectionsToggle.focus();
+    await user.keyboard('{Enter}');
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sectionsNav).toHaveAttribute('data-open', 'true');
+    expect(periodToggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Keyboard activation of PeriodControl closes SectionRail.
+    periodToggle.focus();
+    await user.keyboard('{Enter}');
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sectionsNav).toHaveAttribute('data-open', 'false');
+    expect(periodToggle).toHaveAttribute('aria-expanded', 'true');
+
+    // Keyboard activation of SectionRail closes PeriodControl.
+    sectionsToggle.focus();
+    await user.keyboard(' ');
+    expect(periodToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sectionsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sectionsNav).toHaveAttribute('data-open', 'true');
+
+    // Destination change via keyboard resets open panel state.
+    const favoritesNav = screen.getByRole('button', { name: 'Favorites' });
+    favoritesNav.focus();
+    await user.keyboard('{Enter}');
+
+    const favoritesSectionsToggle = await screen.findByRole('button', {
+      name: /^Favorites sections:/,
+    });
+    expect(favoritesSectionsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.getByRole('navigation', { name: 'Favorites sections' }),
+    ).toHaveAttribute('data-open', 'false');
   });
 });
 

@@ -149,12 +149,28 @@ function Workspace({
       : readLocation(),
   );
   const { tab, section, rankingKind, month } = location;
+  const [openHeaderPanel, setOpenHeaderPanel] = useState<
+    'sections' | 'period' | null
+  >(null);
+  const handlePeriodOpenChange = useCallback((open: boolean) => {
+    setOpenHeaderPanel((current) =>
+      open ? 'period' : current === 'period' ? null : current,
+    );
+  }, []);
+  const handleSectionsOpenChange = useCallback((open: boolean) => {
+    setOpenHeaderPanel((current) =>
+      open ? 'sections' : current === 'sections' ? null : current,
+    );
+  }, []);
   useEffect(() => {
     // Old links land on their canonical URL without a new history entry.
     const canonical = locationSearch(readLocation());
     if (window.location.search && canonical !== window.location.search)
       history.replaceState(null, '', canonical);
-    const restore = () => setLocation(readLocation());
+    const restore = () => {
+      setLocation(readLocation());
+      setOpenHeaderPanel(null);
+    };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -283,6 +299,7 @@ function Workspace({
     const search = locationSearch(next);
     if (search !== window.location.search) history.pushState(null, '', search);
     setLocation(readLocation());
+    setOpenHeaderPanel(null);
     document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
   }
   const openDestination = (id: Destination) =>
@@ -475,6 +492,8 @@ function Workspace({
               update={update}
               archive={freshness.data}
               capabilities={view.filters}
+              open={openHeaderPanel === 'period'}
+              onOpenChange={handlePeriodOpenChange}
             />
           )}
           <div className="app-bar-actions">
@@ -500,6 +519,8 @@ function Workspace({
               key={tab}
               destination={current}
               section={section}
+              open={openHeaderPanel === 'sections'}
+              onOpenChange={handleSectionsOpenChange}
               onSelect={(id) => navigate({ tab, section: id })}
             />
           )}

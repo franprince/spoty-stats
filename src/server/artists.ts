@@ -424,10 +424,12 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       if (
         new Set(members).size !== members.length ||
         members.some((m) => !validMember(m)) ||
-        config.members.some((m) => !members.includes(m.key))
+        !config.members.some((m) => members.includes(m.key))
       )
         throw new Error(
-          'Choose ungrouped music artists and include all current members. Undo an existing group before splitting it.',
+          config.group
+            ? 'Choose ungrouped music artists and keep at least one current member in the group.'
+            : 'Choose ungrouped music artists and include the current artist.',
         );
       const key = config.group?.key ?? `artist-group:${crypto.randomUUID()}`;
       if (config.group)
@@ -450,6 +452,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       if (!config.group) throw new Error('This artist is not grouped.');
       db.query('DELETE FROM artist_groups WHERE key=?').run(input.key);
       db.query('DELETE FROM artist_profiles WHERE artist_key=?').run(input.key);
+      db.query('DELETE FROM artist_origins WHERE artist_key=?').run(input.key);
       bumpRevision(db);
       return { key: config.members[0].key };
     })();

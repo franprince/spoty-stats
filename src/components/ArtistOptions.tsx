@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
+import { InlineConfirm } from './ui';
 import './catalog-controls.css';
 
 export function ArtistOptions({
@@ -21,6 +22,17 @@ export function ArtistOptions({
   const [search, setSearch] = useState('');
   const [name, setName] = useState(config.name);
   const [members, setMembers] = useState<ArtistEntry[]>(config.members);
+  const isOriginalMember = (key: string) =>
+    config.members.some((m) => m.key === key);
+  const originalMemberCount = members.filter((m) =>
+    isOriginalMember(m.key),
+  ).length;
+  const canRemoveMember = (member: ArtistEntry) => {
+    if (!isOriginalMember(member.key)) return true;
+    return (
+      Boolean(config.group) && members.length > 2 && originalMemberCount > 1
+    );
+  };
   const review = useQuery({
     queryKey: ['artist-entries', search],
     queryFn: () =>
@@ -170,7 +182,7 @@ export function ArtistOptions({
               <span>
                 {member.name} · {sentence(member.count, 'event')}
               </span>
-              {!config.members.some((m) => m.key === member.key) && (
+              {canRemoveMember(member) && (
                 <button
                   disabled={busy}
                   aria-label={`Remove ${member.name}`}
@@ -184,6 +196,12 @@ export function ArtistOptions({
             </li>
           ))}
         </ul>
+        {config.group && members.length <= 2 && (
+          <p className="muted">
+            A group needs at least 2 entries. To separate them completely, use
+            Undo artist group below.
+          </p>
+        )}
         <label>
           Find another artist entry
           <input
@@ -197,20 +215,25 @@ export function ArtistOptions({
         <ul className="artist-members artist-search-results">
           {review.data?.entries
             .filter((entry) => !members.some((m) => m.key === entry.key))
-            .map((entry) => (
-              <li key={entry.key}>
-                <span>
-                  {entry.name} · {sentence(entry.count, 'event')}
-                </span>
-                <button
-                  disabled={busy || !!entry.group_key || members.length >= 100}
-                  aria-label={`Add ${entry.name}`}
-                  onClick={() => setMembers([...members, entry])}
-                >
-                  {entry.group_key ? 'Already grouped' : 'Add'}
-                </button>
-              </li>
-            ))}
+            .map((entry) => {
+              const groupedElsewhere =
+                Boolean(entry.group_key) &&
+                entry.group_key !== config.group?.key;
+              return (
+                <li key={entry.key}>
+                  <span>
+                    {entry.name} · {sentence(entry.count, 'event')}
+                  </span>
+                  <button
+                    disabled={busy || groupedElsewhere || members.length >= 100}
+                    aria-label={`Add ${entry.name}`}
+                    onClick={() => setMembers([...members, entry])}
+                  >
+                    {groupedElsewhere ? 'Already grouped' : 'Add'}
+                  </button>
+                </li>
+              );
+            })}
         </ul>
         {review.data && review.data.total > review.data.entries.length && (
           <p>
@@ -234,12 +257,16 @@ export function ArtistOptions({
             {config.group ? 'Save artist group' : 'Combine selected entries'}
           </button>
           {config.group && (
-            <button
+            <InlineConfirm
+              triggerLabel="Undo artist group"
+              prompt={`Undo the ${config.group.name} group?`}
+              description="Entries will separate back into individual artists. Any saved group metadata profile and artist origin will be deleted."
+              confirmLabel="Confirm undo"
+              pendingLabel="Undoing…"
               disabled={busy}
-              onClick={() => void save('/api/artist-groups', {}, true)}
-            >
-              Undo artist group
-            </button>
+              resetKey={`${config.key}:${config.revision}`}
+              onConfirm={() => save('/api/artist-groups', {}, true)}
+            />
           )}
         </div>
         <p className="muted">

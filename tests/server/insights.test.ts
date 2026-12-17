@@ -5,6 +5,7 @@ import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { calendar } from '../../src/server/analytics/calendar';
 import { buildInsights } from '../../src/server/insights';
+import { createPatternCollector } from '../../src/server/patterns';
 import { createApp } from '../../src/server/http';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
@@ -817,4 +818,221 @@ test('buildInsights performs zero JSON.stringify calls on a populated archive', 
     JSON.stringify = originalStringify;
   }
   expect(calls).toBe(0);
+});
+
+test('buildInsights caches resolveArtist per (content_type, artist) across both passes', () => {
+  const archive: Observation[] = [];
+  let ts = Date.parse('2026-01-01T12:00:00Z');
+  const entries: Array<[Observation['content_type'], string, string]> = [
+    ['music', 'Alpha', 'Track 1'],
+    ['music', 'Alpha Feat', 'Track 2'],
+    ['music', 'Beta', 'Track 3'],
+    ['podcast', 'Alpha', 'Episode 1'],
+    ['music', '', 'Unknown Track'],
+  ];
+  for (let rep = 0; rep < 40; rep++) {
+    for (let j = 0; j < entries.length; j++) {
+      const [contentType, artist, title] = entries[j];
+      archive.push({
+        id: `cache-${rep}-${j}`,
+        source: 'extended',
+        content_type: contentType,
+        occurred_at: ts,
+        timestamp_kind: 'end',
+        precision: 'second',
+        title,
+        artist,
+        album: 'Album',
+        uri: `spotify:track:${j}`,
+        ms_played: 60_000,
+        track_duration_ms: 180_000,
+        skipped: 0,
+        reason_end: null,
+        match_key: '',
+        identity_key: '',
+        occurrence: 0,
+        raw_json: '',
+      });
+      ts += 5 * 60_000;
+    }
+  }
+  const rows = archive.filter((_, i) => i >= 20);
+  let resolverCalls = 0;
+  const resolveArtist = (row: Observation) => {
+    resolverCalls++;
+    if (
+      row.content_type === 'music' &&
+      (row.artist === 'Alpha' || row.artist === 'Alpha Feat')
+    ) {
+      return { key: 'artist-group:alpha', name: 'Alpha Collective' };
+    }
+    return { key: row.artist.toLowerCase(), name: row.artist };
+  };
+  const local = calendar('UTC', 1024);
+  const insights = buildInsights(
+    archive,
+    rows,
+    local,
+    undefined,
+    resolveArtist,
+  );
+  // 5 distinct (content_type, artist) pairs across 200 archive rows + 180 selected rows
+  expect(resolverCalls).toBe(5);
+  const musicAlpha = insights.artist_depth.find(
+    (a) =>
+      a.entity.content_type === 'music' &&
+      a.entity.key === 'artist-group:alpha',
+  );
+  const podcastAlpha = insights.artist_depth.find(
+    (a) => a.entity.content_type === 'podcast' && a.entity.key === 'alpha',
+  );
+  expect(musicAlpha).toMatchObject({
+    entity: { name: 'Alpha Collective' },
+    count: 72,
+    unique_tracks: 2,
+  });
+  expect(podcastAlpha).toMatchObject({
+    entity: { name: 'Alpha' },
+    count: 36,
+    unique_tracks: 1,
+  });
+});
+
+test('taste_shifts breaks rising ties by smallest order and fading ties by largest order, including standalone collector fallback', () => {
+  const collector = createPatternCollector();
+  const makeEntity = (key: string, name: string) => ({
+    key,
+    name,
+    artist: name,
+    uri: null,
+    content_type: 'music' as const,
+  });
+  const gamma = makeEntity('gamma', 'Gamma');
+  const delta = makeEntity('delta', 'Delta');
+  const beta = makeEntity('beta', 'Beta');
+  const alpha = makeEntity('alpha', 'Alpha');
+
+  // Month 1 (2026-01): 10 Gamma + 10 Delta (50% each)
+  // Month 2 (2026-02): 10 Beta + 10 Alpha (50% each, inserted Beta before Alpha)
+  for (let i = 0; i < 10; i++) {
+    collector.observe('music', gamma, '2026-01-01', 12);
+    collector.observe('music', delta, '2026-01-02', 12);
+    collector.observe('music', beta, '2026-02-01', 12);
+    collector.observe('music', alpha, '2026-02-02', 12);
+  }
+  // Standalone edge() without explicit integer IDs should still detect boomerangs
+  collector.edge(alpha, beta, '2026-02-02');
+  collector.edge(beta, alpha, '2026-02-02');
+
+  const patterns = collector.finish();
+  expect(patterns.taste_shifts).toHaveLength(1);
+  expect(patterns.taste_shifts[0]).toMatchObject({
+    from: '2026-01',
+    to: '2026-02',
+    distance: 100,
+    // Tied +50%: smallest order ('Alpha' < 'Beta')
+    rising: { entity: { key: 'alpha', name: 'Alpha' }, change: 50 },
+    // Tied -50%: largest order ('Gamma' > 'Delta')
+    fading: { entity: { key: 'gamma', name: 'Gamma' }, change: -50 },
+  });
+  expect(patterns.boomerangs).toMatchObject([
+    { home: { key: 'alpha' }, away: { key: 'beta' }, count: 1, days: 1 },
+  ]);
+
+  // Verify identical tie-breaking when artist names are equal and keys break the tie
+  const keyTieCollector = createPatternCollector();
+  const sameA = makeEntity('a-key', 'Same');
+  const sameB = makeEntity('b-key', 'Same');
+  const sameC = makeEntity('c-key', 'Same');
+  const sameD = makeEntity('d-key', 'Same');
+  for (let i = 0; i < 10; i++) {
+    keyTieCollector.observe('music', sameA, '2026-01-01', 12, 1);
+    keyTieCollector.observe('music', sameB, '2026-01-02', 12, 2);
+    keyTieCollector.observe('music', sameD, '2026-02-01', 12, 4);
+    keyTieCollector.observe('music', sameC, '2026-02-02', 12, 3);
+  }
+  const keyTieShift = keyTieCollector.finish().taste_shifts[0];
+  expect(keyTieShift.rising).toMatchObject({
+    entity: { key: 'c-key' },
+    change: 50,
+  });
+  expect(keyTieShift.fading).toMatchObject({
+    entity: { key: 'b-key' },
+    change: -50,
+  });
+});
+
+test('subset selection cursor path matches Set fallback path with exclusions and filters', () => {
+  const archive: Observation[] = [];
+  let ts = Date.parse('2025-10-01T12:00:00Z');
+  const artists = ['Alpha', 'Beta', 'Gamma', 'Delta'];
+  for (let i = 0; i < 300; i++) {
+    ts += i % 37 === 0 ? 35 * 60_000 : i % 53 === 0 ? 0 : 4 * 60_000;
+    const artist = artists[i % artists.length];
+    archive.push({
+      id: `sub-${i}`,
+      source: 'extended',
+      content_type: i % 15 === 0 ? 'podcast' : 'music',
+      occurred_at: ts,
+      timestamp_kind: 'end',
+      precision: 'second',
+      title: `Track ${i % 10}`,
+      artist,
+      album: 'Album',
+      uri: i % 4 === 0 ? null : `spotify:track:${i % 10}`,
+      ms_played: i % 7 === 0 ? 5_000 : 90_000,
+      track_duration_ms: 180_000,
+      skipped: 0,
+      reason_end: null,
+      match_key: '',
+      identity_key: '',
+      occurrence: 0,
+      raw_json: '',
+    });
+  }
+  const excludedIds = new Set(
+    archive.filter((_, i) => i % 19 === 0).map((row) => row.id),
+  );
+  // Reference-aligned subsequence (takes cursor path without Set allocation)
+  const subsequence = archive.filter(
+    (row, i) =>
+      !excludedIds.has(row.id) &&
+      i >= 40 &&
+      row.content_type === 'music' &&
+      (row.ms_played ?? 0) >= 30_000,
+  );
+  // Cloned rows with identical content/order (forces Set<string> fallback path)
+  const cloned = subsequence.map((row) => ({ ...row }));
+  const nyLocal = calendar('America/New_York', 2048);
+
+  const cursorInsights = buildInsights(
+    archive,
+    subsequence,
+    nyLocal,
+    undefined,
+    undefined,
+    excludedIds,
+  );
+  const fallbackInsights = buildInsights(
+    archive,
+    cloned,
+    nyLocal,
+    undefined,
+    undefined,
+    excludedIds,
+  );
+  expect(cursorInsights).toEqual(fallbackInsights);
+
+  // Empty selection should also produce valid zeroed totals on cursor path
+  const emptyInsights = buildInsights(
+    archive,
+    [],
+    nyLocal,
+    undefined,
+    undefined,
+    excludedIds,
+  );
+  expect(emptyInsights.totals.events).toBe(0);
+  expect(emptyInsights.connections).toEqual([]);
+  expect(emptyInsights.patterns.boomerangs).toEqual([]);
 });

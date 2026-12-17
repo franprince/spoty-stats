@@ -67,7 +67,7 @@ function topK<T>(
 /** Collect during existing passes: no extra archive scan or event-pair expansion. */
 export function createPatternCollector() {
   const artists = new Map<
-    string,
+    number,
     {
       entity: InsightEntity;
       count: number;
@@ -83,21 +83,33 @@ export function createPatternCollector() {
       lastDay: string;
       hours: number[];
       count: number;
-      months: Map<string, Map<string, number>>;
+      months: Map<string, Map<number, number>>;
       lastMonth: string;
-      lastMonthShares: Map<string, number> | null;
+      lastMonthShares: Map<number, number> | null;
     }
   >();
   const loops = new Map<
-    string,
+    number,
     DayTracker & {
       home: InsightEntity;
       away: InsightEntity;
       count: number;
     }
   >();
+  let fallbackIds: Map<string, number> | null = null;
+  let nextFallbackId = 1;
+  const resolveFallbackId = (entity: InsightEntity): number => {
+    if (!fallbackIds) fallbackIds = new Map();
+    const key = identity(entity);
+    let id = fallbackIds.get(key);
+    if (id === undefined) {
+      id = nextFallbackId++;
+      fallbackIds.set(key, id);
+    }
+    return id;
+  };
   let lastLeft: InsightEntity | null = null;
-  let lastLeftKey = '';
+  let lastLeftId = 0;
 
   return {
     observe(
@@ -105,7 +117,7 @@ export function createPatternCollector() {
       artist: InsightEntity | null,
       day: string,
       hour: number,
-      artistKey?: string,
+      artistId?: number,
     ) {
       let group = types.get(type);
       if (!group) {
@@ -114,7 +126,7 @@ export function createPatternCollector() {
           lastDay: '',
           hours: Array<number>(24).fill(0),
           count: 0,
-          months: new Map<string, Map<string, number>>(),
+          months: new Map<string, Map<number, number>>(),
           lastMonth: '',
           lastMonthShares: null,
         };
@@ -127,20 +139,20 @@ export function createPatternCollector() {
       if (!artist) return;
       group.count++;
       group.hours[hour]++;
-      const key = artistKey || identity(artist);
+      const id = artistId !== undefined ? artistId : resolveFallbackId(artist);
       let shares = group.lastMonthShares;
       if (!shares || !day.startsWith(group.lastMonth)) {
         const month = day.slice(0, 7);
         shares = group.months.get(month) ?? null;
         if (!shares) {
-          shares = new Map<string, number>();
+          shares = new Map<number, number>();
           group.months.set(month, shares);
         }
         group.lastMonth = month;
         group.lastMonthShares = shares;
       }
-      shares.set(key, (shares.get(key) ?? 0) + 1);
-      let item = artists.get(key);
+      shares.set(id, (shares.get(id) ?? 0) + 1);
+      let item = artists.get(id);
       if (!item) {
         item = {
           entity: artist,
@@ -149,7 +161,7 @@ export function createPatternCollector() {
           days: new Set<string>(),
           lastDay: '',
         };
-        artists.set(key, item);
+        artists.set(id, item);
       }
       item.count++;
       item.hours[hour]++;
@@ -163,14 +175,14 @@ export function createPatternCollector() {
       left: InsightEntity | null,
       right: InsightEntity | null,
       day: string,
-      leftKey?: string,
-      rightKey?: string,
+      leftId?: number,
+      rightId?: number,
     ) {
       if (left && right) {
-        const lk = leftKey || identity(left);
-        const rk = rightKey || identity(right);
-        if (lastLeft && lastLeftKey === rk && lk !== rk) {
-          const key = `${rk}\0${lk}`;
+        const lid = leftId !== undefined ? leftId : resolveFallbackId(left);
+        const rid = rightId !== undefined ? rightId : resolveFallbackId(right);
+        if (lastLeft && lastLeftId === rid && lid !== rid) {
+          const key = rid * 0x1000000 + lid;
           const item = loops.get(key);
           if (item) {
             item.count++;
@@ -187,10 +199,10 @@ export function createPatternCollector() {
           }
         }
         lastLeft = left;
-        lastLeftKey = lk;
+        lastLeftId = lid;
       } else {
         lastLeft = null;
-        lastLeftKey = '';
+        lastLeftId = 0;
       }
     },
     finish(): ListeningPatterns {
@@ -250,33 +262,64 @@ export function createPatternCollector() {
           const [from, previous] = months[i - 1];
           const [to, current] = months[i];
           if (monthIndex(to) - monthIndex(from) !== 1) continue;
-          const previousCount = [...previous.values()].reduce(
-            (s, n) => s + n,
-            0,
-          );
-          const currentCount = [...current.values()].reduce((s, n) => s + n, 0);
+          let previousCount = 0;
+          for (const n of previous.values()) previousCount += n;
+          let currentCount = 0;
+          for (const n of current.values()) currentCount += n;
           if (previousCount < 20 || currentCount < 20) continue;
-          const changes = [...new Set([...previous.keys(), ...current.keys()])]
-            .map((key) => ({
-              entity: artists.get(key)!.entity,
-              change:
-                ((current.get(key) ?? 0) / currentCount -
-                  (previous.get(key) ?? 0) / previousCount) *
-                100,
-            }))
-            .sort((a, b) => b.change - a.change || order(a.entity, b.entity));
+          let absChangeSum = 0;
+          let risingEntity: InsightEntity | null = null;
+          let risingChange = 0;
+          let fadingEntity: InsightEntity | null = null;
+          let fadingChange = 0;
+          for (const [id, prevCount] of previous) {
+            const currCount = current.get(id) ?? 0;
+            const change =
+              (currCount / currentCount - prevCount / previousCount) * 100;
+            absChangeSum += Math.abs(change);
+            if (change > 0) {
+              if (change > risingChange) {
+                risingChange = change;
+                risingEntity = artists.get(id)!.entity;
+              } else if (change === risingChange) {
+                const entity = artists.get(id)!.entity;
+                if (order(entity, risingEntity!) < 0) risingEntity = entity;
+              }
+            } else if (change < 0) {
+              if (change < fadingChange) {
+                fadingChange = change;
+                fadingEntity = artists.get(id)!.entity;
+              } else if (change === fadingChange) {
+                const entity = artists.get(id)!.entity;
+                if (order(entity, fadingEntity!) > 0) fadingEntity = entity;
+              }
+            }
+          }
+          for (const [id, currCount] of current) {
+            if (previous.has(id)) continue;
+            const change = (currCount / currentCount) * 100;
+            absChangeSum += change;
+            if (change > risingChange) {
+              risingChange = change;
+              risingEntity = artists.get(id)!.entity;
+            } else if (change === risingChange) {
+              const entity = artists.get(id)!.entity;
+              if (order(entity, risingEntity!) < 0) risingEntity = entity;
+            }
+          }
           shifts.push({
             content_type: type,
             from,
             to,
             previous_events: previousCount,
             current_events: currentCount,
-            distance: Math.min(
-              100,
-              changes.reduce((s, c) => s + Math.abs(c.change), 0) / 2,
-            ),
-            rising: changes[0].change > 0 ? changes[0] : null,
-            fading: changes.at(-1)!.change < 0 ? changes.at(-1)! : null,
+            distance: Math.min(100, absChangeSum / 2),
+            rising: risingEntity
+              ? { entity: risingEntity, change: risingChange }
+              : null,
+            fading: fadingEntity
+              ? { entity: fadingEntity, change: fadingChange }
+              : null,
           });
         }
       }

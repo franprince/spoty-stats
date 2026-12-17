@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isLeapYear } from '../shared/calendar';
 import type { Filters, Observation } from '../shared/types';
 import type { StoryMedia } from '../shared/listening-stories';
 import {
@@ -21,11 +22,9 @@ const threshold = (listed: readonly number[], every: number, index: number) =>
   index < listed.length
     ? listed[index]
     : listed.at(-1)! + every * (index - listed.length + 1);
-const leap = (year: number) =>
-  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 /** A 29 February start is marked on 28 February in years without one. */
 const anniversaryIn = (year: number, first: string) =>
-  `${year}-${first.slice(5) === '02-29' && !leap(year) ? '02-28' : first.slice(5)}`;
+  `${year}-${first.slice(5) === '02-29' && !isLeapYear(year) ? '02-28' : first.slice(5)}`;
 
 type Found = {
   kind: MilestoneKind;

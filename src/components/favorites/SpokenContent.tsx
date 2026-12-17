@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Podcast } from 'lucide-react';
-import { api, number } from '../../api';
+import { api, formatMeasuredDuration, number } from '../../api';
 import { navigation } from '../../navigation';
 import { useRetainedQuery } from '../../retained-query';
 import type { Filters } from '../../shared/types';
@@ -44,16 +44,8 @@ const kinds: SpokenKind[] = ['podcast', 'audiobook'];
 let rememberedKind: SpokenKind = 'podcast';
 
 /** Measured listening time, or Unknown when no event carried a measurement. */
-function time(ms: number, measuredEvents: number) {
-  if (!measuredEvents) return 'Unknown';
-  const minutes = Math.round(ms / 60000);
-  if (minutes < 1) return 'Under 1 min';
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours
-    ? `${number(hours)} h${rest ? ` ${rest} min` : ''}`
-    : `${rest} min`;
-}
+const time = (ms: number, measuredEvents: number) =>
+  formatMeasuredDuration(measuredEvents ? ms : null);
 const dayFormat = new Intl.DateTimeFormat(undefined, {
   timeZone: 'UTC',
   dateStyle: 'medium',

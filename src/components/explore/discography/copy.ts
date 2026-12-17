@@ -1,21 +1,7 @@
 import { number } from '../../../api';
+import { MONTHS } from '../../../shared/calendar';
 import { identityColor } from '../../motion/identityColor';
 import type { PressedMonth, PressedRecord, RecordFormat } from './eras';
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
 
 /** 'May' for '2024-05'. */
 export const monthName = (month: string) =>

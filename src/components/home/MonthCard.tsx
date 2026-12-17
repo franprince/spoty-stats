@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
-import { number } from '../../api';
+import { listens, number } from '../../api';
 import { CARD_PALETTES, type CardPalette } from '../card-export';
 import {
   PosterChromeDefs,
@@ -13,7 +13,7 @@ import {
 } from '../share-poster-chrome';
 import { useCardDownload } from '../useCardDownload';
 import { posterLines } from '../weekly-favorites';
-import { monthName } from './format';
+import { monthName, shareText } from './format';
 import { cardEvidence, cardMeasured } from './month-card';
 import '../on-repeat.css';
 import '../weekly-favorites.css';
@@ -25,8 +25,6 @@ const soft = '#393242';
 const pale = '#f7f4fc';
 const quiet = '#c2becb';
 
-const share = (value: number) => (value * 100).toFixed(1) + '%';
-const listens = (n: number) => `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 const rank = (rows: { events: number }[], events: number) =>
   1 + rows.filter((row) => row.events > events).length;
 const one = (text: string, units: number) => posterLines(text, units, 1)[0];
@@ -80,10 +78,10 @@ export function MonthCard({
   const measuredSize = Math.min(44, 215 / (measured.value.length * 0.6));
   const description = [
     lead
-      ? `${tied ? 'Joint leading artist' : 'Leading artist'}: ${lead.name}, ${share(lead.share)} — ${number(lead.events)} of ${total} counted listens.`
+      ? `${tied ? 'Joint leading artist' : 'Leading artist'}: ${lead.name}, ${shareText(lead.share)} — ${number(lead.events)} of ${total} counted listens.`
       : 'No artist names recorded in this month.',
     next.length
-      ? `Next: ${next.map((item) => `${item.name} ${share(item.share)}`).join(', ')}.`
+      ? `Next: ${next.map((item) => `${item.name} ${shareText(item.share)}`).join(', ')}.`
       : '',
     songs.length
       ? `Top songs: ${songs.map((item) => `${item.name} by ${item.artist || 'Unknown artist'}, ${listens(item.events)}`).join('; ')}.`
@@ -191,7 +189,7 @@ export function MonthCard({
               fontWeight="900"
               letterSpacing="-4"
             >
-              {share(lead.share)}
+              {shareText(lead.share)}
             </text>
             <text x="376" y="414" fill={quiet} fontSize="17">
               {number(lead.events)} of {total} counted listens
@@ -242,7 +240,7 @@ export function MonthCard({
                 fontSize="15"
                 textAnchor="end"
               >
-                {share(item.share)}
+                {shareText(item.share)}
               </text>
             </g>
           ))

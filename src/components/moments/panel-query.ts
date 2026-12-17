@@ -1,5 +1,8 @@
 import type { CatalogKind, EntityDetailItem } from '../../shared/types';
+import { isLeapYear } from '../../shared/calendar';
 import { hours, number } from '../../api';
+export { MONTHS } from '../../shared/calendar';
+export { listens } from '../../api';
 
 export type PanelProps = {
   query: string;
@@ -35,8 +38,6 @@ export const contentLabel = (content: string | null) =>
     all: 'All content',
     unknown: 'Unidentified content',
   })[content ?? 'music'] ?? 'Music';
-export const listens = (n: number) =>
-  `${number(n)} ${n === 1 ? 'listen' : 'listens'}`;
 /** Measured time only. No measured listens means unknown, never zero. */
 export const measuredTime = (ms: number, measuredEvents: number) =>
   measuredEvents === 0
@@ -45,23 +46,7 @@ export const measuredTime = (ms: number, measuredEvents: number) =>
       ? `${number(Math.round(ms / 60000))} measured min`
       : `${hours(ms)} measured hours`;
 
-const leap = (year: number) =>
-  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 const pad = (n: number) => String(n).padStart(2, '0');
-export const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const;
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 /** Maximum valid day for a 1-indexed month (February includes leap day 29). */
 export const daysInMonth = (month: number) =>
@@ -83,7 +68,7 @@ export function shiftMonthDay(monthDay: string, amount: number) {
  * requested in the next leap year, which has the same earlier years.
  */
 export function dayIn(year: number, monthDay: string) {
-  if (monthDay === '02-29') while (!leap(year)) year++;
+  if (monthDay === '02-29') while (!isLeapYear(year)) year++;
   return `${year}-${monthDay}`;
 }
 const monthDayFormat = new Intl.DateTimeFormat('en', {

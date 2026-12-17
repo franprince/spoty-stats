@@ -14,7 +14,7 @@ import {
 } from '../../shared/rankings';
 import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
-import { normalize } from '../importer';
+import { createAlbumKeyMemoizer, normalize } from '../importer';
 import { trackKey, buildInsights } from '../insights';
 import { trackGroupAliases } from '../track-groups';
 import { artistResolver, exportArtistSettings } from '../artists';
@@ -28,7 +28,11 @@ import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import { buildReport } from './report';
 import { buildWeeklyFavorites } from './weekly';
-import { buildEntityDetails } from './details';
+import {
+  buildEntityDetails,
+  buildEntityDetailsIndex,
+  type EntityDetailsIndex,
+} from './details';
 import {
   byEvents,
   pageRanking,
@@ -54,6 +58,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
   const rankedCache = new MemoryCache<Ranked>(16 * 1024 * 1024, 4);
+  // Entity row buckets and monthly chart ranks are built lazily on the first
+  // detail lookup for a selection and entity kind, then reused across clicks.
+  const entityDetailsCache = new MemoryCache<EntityDetailsIndex>(
+    16 * 1024 * 1024,
+    9,
+  );
   const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
@@ -81,6 +91,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let artistGroupMembers = new Map<string, string[]>();
   const historySearchByRow = new Map<Observation, string>();
   const normalizedMetadata = new Map<string, string>();
+  let albumKey = createAlbumKeyMemoizer();
   const historySearchText = (row: Observation) => {
     let text = historySearchByRow.get(row);
     if (text === undefined) {
@@ -108,8 +119,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
     if (lastRevision !== revision) {
       cache.clear();
       rankedCache.clear();
+      entityDetailsCache.clear();
       historySearchByRow.clear();
       normalizedMetadata.clear();
+      albumKey = createAlbumKeyMemoizer();
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
       artistGroupMembers = new Map(
@@ -342,15 +355,29 @@ export function createAnalytics(db: Database, clock = Date.now) {
       key: string,
     ): EntityDetails | null => {
       const selected = select(filters);
+      const indexKey = `${kind}:${selected.key}`;
+      let index = entityDetailsCache.get(indexKey);
+      if (!index) {
+        index = buildEntityDetailsIndex(
+          kind,
+          selected.rows,
+          keyForTrack,
+          resolveArtist,
+          selected.local,
+          albumKey,
+        );
+        entityDetailsCache.set(indexKey, index, index.estimatedBytes);
+      }
       return buildEntityDetails(
         filters,
         kind,
         key,
-        selected.rows,
+        index,
         aliases,
         keyForTrack,
         resolveArtist,
         selected.local,
+        albumKey,
       );
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {

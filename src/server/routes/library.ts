@@ -5,7 +5,11 @@ import {
   type ArtistEntriesSnapshot,
   type ArtistsOptions,
 } from '../artists';
-import { createTrackGroups, type TrackGroupsOptions } from '../track-groups';
+import {
+  createTrackGroups,
+  type TrackGroupReviewSnapshot,
+  type TrackGroupsOptions,
+} from '../track-groups';
 import type { createCatalog } from '../catalog';
 import { json } from './response';
 
@@ -36,10 +40,27 @@ export async function routeLibrary(
   preloadArtistEntries?: (
     signal: AbortSignal,
   ) => Promise<ArtistEntriesSnapshot>,
+  preloadTrackGroupReview?: (
+    signal: AbortSignal,
+  ) => Promise<TrackGroupReviewSnapshot>,
 ) {
   const path = url.pathname;
-  if (path === '/api/track-groups' && req.method === 'POST')
-    return json(trackGroups.join(await req.json()));
+  if (path === '/api/track-groups' && req.method === 'POST') {
+    const body = await req.json();
+    let snapshot: TrackGroupReviewSnapshot | undefined;
+    trackGroups.validateJoin(body);
+    if (preloadTrackGroupReview) {
+      try {
+        snapshot = await preloadTrackGroupReview(req.signal);
+      } catch (error) {
+        // A busy or failed worker must not fail the save: without a snapshot
+        // the write computes on the main thread, as it always did.
+        if (req.signal.aborted) throw error;
+        trackGroups.validateJoin(body);
+      }
+    }
+    return json(trackGroups.join(body, snapshot));
+  }
   if (path === '/api/track-groups' && req.method === 'DELETE')
     return json(trackGroups.undo(await req.json()));
   async function preloadForMutation(body: unknown) {

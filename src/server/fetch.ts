@@ -21,8 +21,13 @@ export function createFetch(parts: {
     if (url.pathname.startsWith('/api/')) {
       // A full export sends nothing until the archive is serialized, which can
       // outlast Bun's 10s idle timeout on a large archive; the export bounds
-      // its own wait for the worker instead.
-      if (url.pathname === '/api/export') server?.timeout?.(req, 0);
+      // its own wait for the worker instead. A public page refresh answers
+      // only when its rebuild finishes, which can take as long under load.
+      if (
+        url.pathname === '/api/export' ||
+        url.pathname === '/api/public-page/refresh'
+      )
+        server?.timeout?.(req, 0);
       return parts.app.handle(req, parts.clientKey?.(req, server));
     }
     if (parts.homePage) {

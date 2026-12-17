@@ -1,5 +1,5 @@
 import type { PublicPageState } from '../../shared/public-page';
-import { PublicPageConflictError } from '../public-page';
+import { PublicPageError } from '../public-page';
 import { json } from './response';
 
 export interface PublicPageControl {
@@ -43,7 +43,7 @@ export async function routePublicPage(
     try {
       return json(await publicPage.rebuild());
     } catch (error) {
-      if (error instanceof PublicPageConflictError)
+      if (error instanceof PublicPageError)
         return json({ error: error.message }, error.status);
       throw error;
     }

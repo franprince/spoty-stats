@@ -38,8 +38,14 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
       api<PublicPageState>('/api/public-page/refresh', { method: 'POST' }),
     onSuccess: (next) => {
       client.setQueryData(queryKey, next);
-      setNotice('Public page refreshed.');
+      setNotice(
+        next.built_at
+          ? `Public page refreshed. Last built ${new Date(next.built_at).toLocaleString()}.`
+          : 'Public page refreshed.',
+      );
     },
+    // A failed or empty rebuild can still change what the server holds.
+    onError: () => void client.invalidateQueries({ queryKey }),
   });
   const busy = change.isPending || refresh.isPending;
   const actionError = refresh.error ?? change.error;
@@ -84,6 +90,11 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   return (
     <section className="panel archive-wide" aria-labelledby="public-page-title">
       <h2 id="public-page-title">Public page</h2>
+      {/* Always mounted so a refresh is announced without a visible status
+          line: success shows as the new Last built time. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {notice}
+      </p>
       {!state && !query.error && <p role="status">Loading public page…</p>}
       {query.error && !query.isFetching && (
         <div className="query-error error" role="alert">
@@ -156,9 +167,13 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
                   <ExternalLink size={15} aria-hidden="true" />
                 </ButtonLink>
                 <Button onClick={() => void copy()}>Copy link</Button>
-                <Button disabled={busy} onClick={refreshNow}>
+                <Button
+                  disabled={busy}
+                  aria-busy={refresh.isPending}
+                  onClick={refreshNow}
+                >
                   <RefreshCw size={15} aria-hidden="true" />
-                  {refresh.isPending ? 'Refreshing…' : 'Refresh now'}
+                  Refresh now
                 </Button>
                 {confirming ? (
                   <>
@@ -173,10 +188,6 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
                   </Button>
                 )}
               </div>
-              {refresh.isPending && (
-                <p role="status">Refreshing public page…</p>
-              )}
-              {!refresh.isPending && notice && <p role="status">{notice}</p>}
               {copied === 'done' && <p role="status">Link copied.</p>}
               {copied === 'manual' && (
                 <label>

@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { importHistory } from '../../src/server/importer';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
-import { createPublicPage } from '../../src/server/public-page';
+import {
+  createPublicPage,
+  PublicPageError,
+} from '../../src/server/public-page';
 import { openDatabase } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createFetch } from '../../src/server/fetch';
@@ -346,4 +349,47 @@ test('switching on through the route builds the copy in the same request', async
     analytics.close?.();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('POST /api/public-page/refresh answers 500 with a message when the build fails', async () => {
+  const page = fakePage();
+  await page.setEnabled(true);
+  page.calls.length = 0;
+  page.rebuild = async () => {
+    page.calls.push('refresh');
+    throw new PublicPageError("Couldn't rebuild the public page.", 500);
+  };
+  const { app, request, cookie } = await fixture({ page });
+  const response = await app.handle(
+    request('/api/public-page/refresh', 'POST', undefined, { cookie }),
+  );
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({
+    error: "Couldn't rebuild the public page.",
+  });
+  expect(page.calls).toEqual(['refresh']);
+});
+
+test('the refresh route turns off the idle timeout; the other public page routes keep it', async () => {
+  const calls: [string, number][] = [];
+  const server = {
+    requestIP: () => null,
+    timeout: (req: Request, seconds: number) => {
+      calls.push([new URL(req.url).pathname, seconds]);
+    },
+  };
+  const fetch = createFetch({
+    app: { handle: async () => new Response('ok') },
+    staticFiles: { handle: async () => new Response('static') },
+  });
+  await fetch(
+    new Request(base + '/api/public-page/refresh', { method: 'POST' }),
+    server,
+  );
+  await fetch(new Request(base + '/api/public-page'), server);
+  await fetch(
+    new Request(base + '/api/public-page/link', { method: 'POST' }),
+    server,
+  );
+  expect(calls).toEqual([['/api/public-page/refresh', 0]]);
 });

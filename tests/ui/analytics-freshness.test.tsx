@@ -109,13 +109,14 @@ test('midnight refreshes today and anniversaries even before a response supplies
   const today = ['on-this-day', 'range=all&timezone=UTC'];
   const fixed = ['on-this-day', 'range=all&timezone=UTC&day=2026-09-20'];
   const upcoming = ['milestones', 'range=all&timezone=UTC'];
+  const entity = ['entity', 'artist', 'beta', 'range=all&timezone=UTC'];
   const compare = ['explore-compare', 'range=28d&timezone=UTC'];
-  for (const key of [today, fixed, upcoming, compare])
+  for (const key of [today, fixed, upcoming, entity, compare])
     client.setQueryData(key, { events: 1 });
   stamp = revision(1, 0, '2026-09-29');
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
-  for (const key of [today, upcoming])
+  for (const key of [today, upcoming, entity])
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   for (const key of [fixed, compare])
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);

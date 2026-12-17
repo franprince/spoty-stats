@@ -39,7 +39,9 @@ import { buildWeeklyFavorites } from './weekly';
 import {
   buildEntityDetails,
   buildEntityDetailsIndex,
+  buildEntityOnThisDayIndex,
   type EntityDetailsIndex,
+  type EntityOnThisDayIndex,
 } from './details';
 import {
   byEvents,
@@ -72,6 +74,9 @@ export function createAnalytics(db: Database, clock = Date.now) {
     16 * 1024 * 1024,
     9,
   );
+  // Artwork-free on-this-day top-three index per selection and local date,
+  // shared across artist and track detail lookups without rescanning rows.
+  const onThisDayCache = new MemoryCache<EntityOnThisDayIndex>(1024 * 1024, 8);
   const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
@@ -134,6 +139,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     cache.clear();
     rankedCache.clear();
     entityDetailsCache.clear();
+    onThisDayCache.clear();
     historySearchByRow.clear();
     normalizedMetadata.clear();
     albumKey = createAlbumKeyMemoizer();
@@ -237,7 +243,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const today = local(now).day;
     const key = JSON.stringify([revision, filters, today]);
     const cached = cache.get(key);
-    if (cached) return { ...cached, local, key };
+    if (cached) return { ...cached, local, key, today };
     const contentRows = statisticalAll.filter(
       (r) => filters.content === 'all' || r.content_type === filters.content,
     );
@@ -274,7 +280,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     });
     const result = { rows, contentRows, from, to };
     cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);
-    return { ...result, local, key };
+    return { ...result, local, key, today };
   }
   function ranked(filters: Filters, now?: number) {
     const selected = select(filters, now);
@@ -493,6 +499,20 @@ export function createAnalytics(db: Database, clock = Date.now) {
         );
         entityDetailsCache.set(indexKey, index, index.estimatedBytes);
       }
+      let onThisDay: EntityOnThisDayIndex | undefined;
+      if (kind !== 'album') {
+        onThisDay = onThisDayCache.get(selected.key);
+        if (!onThisDay) {
+          onThisDay = buildEntityOnThisDayIndex(
+            selected.rows,
+            selected.today,
+            selected.local,
+            resolveArtist,
+            keyForTrack,
+          );
+          onThisDayCache.set(selected.key, onThisDay, onThisDay.estimatedBytes);
+        }
+      }
       return buildEntityDetails(
         filters,
         kind,
@@ -503,6 +523,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         resolveArtist,
         selected.local,
         albumKey,
+        onThisDay,
       );
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {

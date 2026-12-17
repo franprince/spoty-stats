@@ -305,6 +305,7 @@ export function EntityDetails({
                   entityKey={data.key ?? activeItem.key}
                   name={data.name ?? activeItem.name}
                   query={query}
+                  onThisDay={data.on_this_day}
                 />
               )}
               {data && activeKind !== 'track' && (

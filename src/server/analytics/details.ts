@@ -2,13 +2,79 @@ import type {
   CatalogKind,
   EntityDetails,
   EntityMonth,
+  EntityOnThisDayPlace,
   Filters,
   Observation,
   Ranking,
 } from '../../shared/types';
 import { createAlbumKeyMemoizer } from '../importer';
 import type { artistResolver } from '../artists';
+import { computeOnThisDayYears } from '../on-this-day';
 import { monthWindow, nextMonth } from '../story-values';
+
+export type EntityOnThisDayIndex = {
+  day: string;
+  artists: Map<string, EntityOnThisDayPlace[]>;
+  tracks: Map<string, EntityOnThisDayPlace[]>;
+  estimatedBytes: number;
+};
+
+/**
+ * Artwork-free per-selection index of prior-year top-three placements on
+ * `day`, with tie-sharing competition ranks (`1 + entries with more events`).
+ */
+export function buildEntityOnThisDayIndex(
+  selectedRows: readonly Observation[],
+  day: string,
+  local: (timestamp: number) => { day: string },
+  resolveArtist: ReturnType<typeof artistResolver>,
+  keyForTrack: (row: Observation) => string,
+): EntityOnThisDayIndex {
+  const years = computeOnThisDayYears(
+    selectedRows,
+    day,
+    local,
+    resolveArtist,
+    keyForTrack,
+  );
+  const artists = new Map<string, EntityOnThisDayPlace[]>();
+  const tracks = new Map<string, EntityOnThisDayPlace[]>();
+  let totalPlaces = 0;
+  const record = (
+    target: Map<string, EntityOnThisDayPlace[]>,
+    year: number,
+    list: {
+      key: string;
+      events: number;
+      measured_ms: number;
+      measured_events: number;
+    }[],
+  ) => {
+    for (const entry of list) {
+      let higher = 0;
+      for (const other of list) {
+        if (other.events > entry.events) higher++;
+      }
+      let bucket = target.get(entry.key);
+      if (!bucket) target.set(entry.key, (bucket = []));
+      bucket.push({
+        year,
+        place: 1 + higher,
+        events: entry.events,
+        measured_ms: entry.measured_ms,
+        measured_events: entry.measured_events,
+      });
+      totalPlaces++;
+    }
+  };
+  for (const year of years) {
+    record(artists, year.year, year.artists);
+    record(tracks, year.year, year.songs);
+  }
+  const estimatedBytes =
+    256 + (artists.size + tracks.size) * 64 + totalPlaces * 48;
+  return { day, artists, tracks, estimatedBytes };
+}
 
 type MonthlyRankChart = {
   counts: Map<string, number>;
@@ -150,6 +216,7 @@ export function buildEntityDetails(
     artist: string,
     album: string,
   ) => string = createAlbumKeyMemoizer(),
+  onThisDay?: EntityOnThisDayIndex,
 ): EntityDetails | null {
   if (kind === 'track') key = aliases.get(key) ?? key;
   if (kind === 'artist' && filters.content === 'music')
@@ -193,6 +260,10 @@ export function buildEntityDetails(
       )
       .slice(0, 50);
   const first = rows[0];
+  const onThisDayPlaces =
+    onThisDay && kind !== 'album'
+      ? (kind === 'artist' ? onThisDay.artists : onThisDay.tracks).get(key)
+      : undefined;
   return {
     kind,
     key,
@@ -219,6 +290,13 @@ export function buildEntityDetails(
     albums: top(albums),
     selection_events: index.selectionEvents,
     months: entityMonths(rows, index, key, local),
+    ...(onThisDay && kind !== 'album'
+      ? {
+          on_this_day: onThisDayPlaces?.length
+            ? { day: onThisDay.day, places: onThisDayPlaces }
+            : null,
+        }
+      : {}),
   };
 }
 

@@ -125,7 +125,7 @@ it('derives entity-specific Spotify link names from name or catalog item and fal
     <SpotifyLink uri={'spotify:track:' + id} name="  Blue Hour  " />,
   );
   expect(
-    screen.getByRole('link', { name: 'Open Blue Hour on Spotify' }),
+    screen.getByRole('link', { name: 'Open on Spotify: Blue Hour' }),
   ).toHaveAttribute('href', 'https://open.spotify.com/track/' + id);
 
   const catalogItem: CatalogItem = {
@@ -143,7 +143,7 @@ it('derives entity-specific Spotify link names from name or catalog item and fal
   };
   rerender(<SpotifyLink item={catalogItem} />);
   expect(
-    screen.getByRole('link', { name: 'Open Catalog Song on Spotify' }),
+    screen.getByRole('link', { name: 'Open on Spotify: Catalog Song' }),
   ).toHaveAttribute('href', 'https://open.spotify.com/track/' + id);
 
   rerender(<SpotifyLink uri={'spotify:track:' + id} name="   " />);

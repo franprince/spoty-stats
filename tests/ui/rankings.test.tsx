@@ -160,16 +160,18 @@ it('finds merged artist rankings by either original name and keeps the group exp
     'UEDA MARIE · 植田真梨恵',
   );
   expect(within(row).getByText('18,283')).toBeInTheDocument();
-  const spotifyLinks = within(row).getAllByRole('link', {
-    name: 'Open 植田真梨恵 on Spotify',
-  });
-  expect(spotifyLinks).toHaveLength(2);
-  for (const link of spotifyLinks) {
-    expect(link).toHaveAttribute(
-      'href',
-      'https://open.spotify.com/artist/' + 'a'.repeat(22),
-    );
-  }
+  // The artwork and the text link share a destination but not a name, and
+  // the text link's name starts with what it shows.
+  const href = 'https://open.spotify.com/artist/' + 'a'.repeat(22);
+  const links = within(row).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+    'Open 植田真梨恵 on Spotify',
+    'Open on Spotify: 植田真梨恵',
+  ]);
+  for (const link of links) expect(link).toHaveAttribute('href', href);
+  expect(
+    within(row).getByRole('link', { name: 'Open on Spotify: 植田真梨恵' }),
+  ).toHaveTextContent(/^Open on Spotify/);
   await user.click(within(row).getByRole('button', { name: '植田真梨恵' }));
   expect(
     await screen.findByRole('dialog', { name: '植田真梨恵' }),

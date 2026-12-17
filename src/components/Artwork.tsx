@@ -103,7 +103,8 @@ export function SpotifyLink({
       href={`https://open.spotify.com/${path}`}
       target="_blank"
       rel="noreferrer"
-      aria-label={label ? `Open ${label} on Spotify` : undefined}
+      // Starts with the visible text, so speech input can say what it sees.
+      aria-label={label ? `Open on Spotify: ${label}` : undefined}
     >
       Open on Spotify <span aria-hidden="true">↗</span>
     </a>

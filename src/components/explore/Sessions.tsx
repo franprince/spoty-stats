@@ -1,20 +1,22 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Headphones } from 'lucide-react';
 import { api, number } from '../../api';
-import type { CatalogKind } from '../../shared/types';
+import { navigation } from '../../navigation';
+import type { CatalogKind, Filters } from '../../shared/types';
 import type { InsightEntity } from '../../shared/insights';
 import type {
   ExploreSessions,
   SessionOpener,
   SessionSummary,
 } from '../../shared/explore';
+import type { RecordedSpan } from '../filters/period-years';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { TapeSpine } from '../motion/TapeSpine';
 import { useMoment } from '../motion/useMoment';
 import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { QueryFeedback } from '../QueryFeedback';
+import { EmptySelectionState, filtersFromQuery } from '../ui';
 import { AlbumRuns } from './AlbumRuns';
 import { sentence } from './format';
 import './habits.css';
@@ -44,12 +46,30 @@ const percent = (count: number, total: number) => {
 };
 const clock = (hour: number) => String(hour).padStart(2, '0') + ':00';
 
+const sessionsCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'sessions')!.view.filters;
+
 export function Sessions({
   active,
   query,
+  filters,
+  archive,
+  onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onResetFilters,
 }: {
   active: boolean;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onResetFilters?: () => void;
 }) {
   const sessions = useQuery({
     queryKey: ['explore-sessions', query],
@@ -105,6 +125,13 @@ export function Sessions({
             data={sessions.data.sessions}
             timezone={timezone}
             name={name}
+            filters={filters ?? filtersFromQuery(query)}
+            archive={archive}
+            onOpenImport={onOpenImport}
+            onAllHistory={onAllHistory}
+            onAnchorLatest={onAnchorLatest}
+            onClearMinimumMs={onClearMinimumMs}
+            onResetFilters={onResetFilters}
           />
         )}
       </section>
@@ -141,21 +168,40 @@ function SessionsBody({
   data,
   timezone,
   name,
+  filters,
+  archive,
+  onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onResetFilters,
 }: {
   data: SessionSummary;
   timezone: string;
   name: SessionName;
+  filters: Filters;
+  archive?: RecordedSpan;
+  onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onResetFilters?: () => void;
 }) {
   if (!data.sessions)
     return (
-      <div className="explore-empty">
-        <Headphones size={30} aria-hidden="true" />
-        <h3>No counted events in this selection.</h3>
-        <p>
-          Estimated sessions appear once the selected dates and filters include
-          recorded listening.
-        </p>
-      </div>
+      <EmptySelectionState
+        embedded
+        headingLevel={3}
+        title="No counted events in this selection."
+        filters={filters}
+        capabilities={sessionsCapabilities}
+        archive={archive}
+        onAllHistory={onAllHistory}
+        onAnchorLatest={onAnchorLatest}
+        onClearMinimumMs={onClearMinimumMs}
+        onResetFilters={onResetFilters}
+        onOpenData={onOpenImport}
+      />
     );
   const unmeasured = data.sessions - data.measured_sessions;
   const lengths = [

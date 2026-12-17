@@ -236,8 +236,7 @@
     text-align: left;
   }
   .app-sections-toggle > svg,
-  .app-bar .period-toggle > svg,
-  .app-bar .period-toggle > .ui-badge {
+  .app-bar .period-toggle > svg {
     flex: none;
   }
   /* Period and filters open as one row under the bar. */

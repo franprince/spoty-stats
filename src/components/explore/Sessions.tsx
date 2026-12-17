@@ -15,7 +15,7 @@ import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { TapeSpine } from '../motion/TapeSpine';
 import { useMoment } from '../motion/useMoment';
-import { EntityDetailsDialog } from '../EntityDetailsDialog';
+import { useInsightEntityDetails } from '../useInsightEntityDetails';
 import { QueryFeedback } from '../QueryFeedback';
 import { EmptySelectionState, filtersFromQuery } from '../ui';
 import { AlbumRuns } from './AlbumRuns';
@@ -82,23 +82,9 @@ export function Sessions({
       ),
     enabled: active,
   });
-  const [selected, setSelected] = useState<{
-    entity: InsightEntity;
-    kind: CatalogKind;
-  } | null>(null);
-  if (!active) return null;
   const timezone = new URLSearchParams(query).get('timezone') || 'UTC';
-  const detailQuery = new URLSearchParams(query);
-  if (selected) detailQuery.set('content', selected.entity.content_type);
-  const name: SessionName = (entity, kind) => (
-    <button
-      type="button"
-      className="name-button"
-      onClick={() => setSelected({ entity, kind })}
-    >
-      {entity.name}
-    </button>
-  );
+  const { name, dialog } = useInsightEntityDetails(query, timezone);
+  if (!active) return null;
   return (
     <>
       <QueryFeedback
@@ -147,24 +133,7 @@ export function Sessions({
           name={name}
         />
       )}
-      <EntityDetailsDialog
-        detail={
-          selected
-            ? {
-                kind: selected.kind,
-                item: {
-                  key: selected.entity.key,
-                  name: selected.entity.name,
-                  artist: selected.entity.artist,
-                  uri: selected.entity.uri,
-                },
-              }
-            : null
-        }
-        query={detailQuery.toString()}
-        timezone={timezone}
-        onClose={() => setSelected(null)}
-      />
+      {dialog}
     </>
   );
 }

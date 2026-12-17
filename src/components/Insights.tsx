@@ -1,7 +1,5 @@
-import { useState } from 'react';
-import type { HabitsReport, CatalogKind } from '../shared/types';
-import type { InsightEntity } from '../shared/insights';
-import { EntityDetailsDialog } from './EntityDetailsDialog';
+import type { HabitsReport } from '../shared/types';
+import { useInsightEntityDetails } from './useInsightEntityDetails';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';
 import { WeeklyPulse } from './insights/WeeklyPulse';
@@ -20,19 +18,9 @@ export function Insights({
   query: string;
 }) {
   const { insights: data } = report;
-  const [selected, setSelected] = useState<{
-    entity: InsightEntity;
-    kind: CatalogKind;
-  } | null>(null);
-  const detailQuery = new URLSearchParams(query);
-  if (selected) detailQuery.set('content', selected.entity.content_type);
-  const name = (entity: InsightEntity, kind: CatalogKind = 'artist') => (
-    <button
-      className="name-button"
-      onClick={() => setSelected({ entity, kind })}
-    >
-      {entity.name}
-    </button>
+  const { name, dialog } = useInsightEntityDetails(
+    query,
+    report.filters.timezone,
   );
 
   return (
@@ -106,24 +94,7 @@ export function Insights({
           returns show up to eight results; artist depth shows up to twelve.
         </p>
       </details>
-      <EntityDetailsDialog
-        detail={
-          selected
-            ? {
-                kind: selected.kind,
-                item: {
-                  key: selected.entity.key,
-                  name: selected.entity.name,
-                  artist: selected.entity.artist,
-                  uri: selected.entity.uri,
-                },
-              }
-            : null
-        }
-        query={detailQuery.toString()}
-        timezone={report.filters.timezone}
-        onClose={() => setSelected(null)}
-      />
+      {dialog}
     </>
   );
 }

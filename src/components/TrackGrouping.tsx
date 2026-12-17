@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { api, hours, number } from '../api';
+import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
@@ -20,32 +21,38 @@ export function TrackGrouping({ uri }: { uri?: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const query = useQuery({
-    queryKey: ['track-groups', uri ?? 'all'],
-    queryFn: () =>
-      api<TrackGroupReview>(
-        `/api/track-groups${uri ? '?uri=' + encodeURIComponent(uri) : ''}`,
-      ),
+  const debouncedSearch = useDebouncedValue(
+    search.normalize('NFC').trim().toLowerCase(),
+  );
+  const params = new URLSearchParams({
+    mode,
+    page: String(page),
+    limit: String(PAGE_SIZE),
+  });
+  if (uri) params.set('uri', uri);
+  if (debouncedSearch) params.set('search', debouncedSearch);
+  const query = useRetainedQuery<TrackGroupReview>({
+    queryKey: [
+      'track-groups',
+      uri ?? 'all',
+      mode,
+      page,
+      PAGE_SIZE,
+      debouncedSearch,
+    ],
+    path: `/api/track-groups?${params.toString()}`,
     enabled: open,
   });
   const data = query.data;
   const selected =
     selection.revision === data?.revision ? selection.groups : [];
-  const term = search.normalize('NFC').trim().toLowerCase();
-  const filtered = (data?.[mode] ?? []).filter((group) =>
-    `${group.name} ${group.artist} ${group.album ?? ''} ${group.members.map((m) => m.uri).join(' ')}`
-      .normalize('NFC')
-      .toLowerCase()
-      .includes(term),
-  );
-  const currentPage = Math.min(
-    page,
-    Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1),
-  );
-  const shown = filtered.slice(
-    currentPage * PAGE_SIZE,
-    (currentPage + 1) * PAGE_SIZE,
-  );
+  const shown = data?.[mode] ?? [];
+  const suggestionsTotal =
+    data?.suggestions_total ?? data?.suggestions.length ?? 0;
+  const groupsTotal = data?.groups_total ?? data?.groups.length ?? 0;
+  const filteredTotal = data?.filtered_total ?? shown.length;
+  const pageSize = data?.limit ?? PAGE_SIZE;
+  const currentPage = data?.page ?? page;
   function toggle(group: TrackGroupSet) {
     if (!data) return;
     setSelection({
@@ -144,7 +151,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                 setPage(0);
               }}
             >
-              Suggestions{data ? ` (${number(data.suggestions.length)})` : ''}
+              Suggestions{data ? ` (${number(suggestionsTotal)})` : ''}
             </button>
             <button
               aria-pressed={mode === 'groups'}
@@ -153,7 +160,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                 setPage(0);
               }}
             >
-              Joined groups{data ? ` (${number(data.groups.length)})` : ''}
+              Joined groups{data ? ` (${number(groupsTotal)})` : ''}
             </button>
             <button
               disabled={busy || query.isFetching}
@@ -191,7 +198,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
           {data && mode === 'suggestions' && (
             <div className="actions group-actions">
               <button
-                disabled={busy || !shown.length}
+                disabled={busy || query.isPlaceholderData || !shown.length}
                 onClick={() =>
                   setSelection({
                     revision: data.revision,
@@ -225,16 +232,16 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             </div>
           )}
           {busy && <p role="status">Updating track groups…</p>}
-          {data && !filtered.length && (
+          {data && !query.isPlaceholderData && !filteredTotal && (
             <p>
-              {term
+              {debouncedSearch
                 ? 'No groups match your search.'
                 : mode === 'suggestions'
                   ? 'No matching duplicates to review.'
                   : 'No joined groups yet.'}
             </p>
           )}
-          {filtered.length > PAGE_SIZE && (
+          {filteredTotal > pageSize && (
             <div className="actions">
               <button
                 disabled={currentPage === 0 || busy}
@@ -243,13 +250,10 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                 Previous groups
               </button>
               <span>
-                Page {currentPage + 1} of{' '}
-                {Math.ceil(filtered.length / PAGE_SIZE)}
+                Page {currentPage + 1} of {Math.ceil(filteredTotal / pageSize)}
               </span>
               <button
-                disabled={
-                  (currentPage + 1) * PAGE_SIZE >= filtered.length || busy
-                }
+                disabled={(currentPage + 1) * pageSize >= filteredTotal || busy}
                 onClick={() => setPage(currentPage + 1)}
               >
                 Next groups

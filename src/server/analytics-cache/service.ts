@@ -430,9 +430,9 @@ export function createAnalyticsService(
     ): Promise<TrackGroupReviewSnapshot> {
       const request: Calculation = {
         kind: '/api/track-groups',
-        query: '',
+        query: 'all=1',
         timezone: 'UTC',
-        catalog: true,
+        catalog: false,
         clock: false,
       };
       const result = await join(request, signal);

@@ -5,7 +5,13 @@ import type {
   ListeningInsights,
 } from '../shared/insights';
 import { normalize } from './importer';
-import { createPatternCollector } from './patterns';
+import {
+  createPatternCollector,
+  distinctDays,
+  recordDay,
+  topK,
+  type DayTracker,
+} from './patterns';
 
 const DAY = 86400000;
 const NEARBY = 30 * 60000;
@@ -16,58 +22,6 @@ const entityOrder = (a: InsightEntity, b: InsightEntity) =>
   a.name.localeCompare(b.name) ||
   a.content_type.localeCompare(b.content_type) ||
   a.key.localeCompare(b.key);
-interface DayTracker {
-  dayCount: number;
-  lastDay: string;
-  prevDay: string;
-  days?: Set<string>;
-}
-function recordDay(tracker: DayTracker, day: string) {
-  if (tracker.days) {
-    tracker.days.add(day);
-    return;
-  }
-  if (day === tracker.lastDay) return;
-  if (day > tracker.lastDay) {
-    tracker.prevDay = tracker.lastDay;
-    tracker.lastDay = day;
-    tracker.dayCount++;
-    return;
-  }
-  const set = new Set<string>();
-  if (tracker.prevDay) set.add(tracker.prevDay);
-  set.add(tracker.lastDay);
-  tracker.dayCount -= set.size;
-  set.add(day);
-  tracker.days = set;
-}
-const distinctDays = (tracker: DayTracker) =>
-  tracker.days ? tracker.dayCount + tracker.days.size : tracker.dayCount;
-function topK<T>(
-  items: Iterable<T>,
-  limit: number,
-  compare: (a: T, b: T) => number,
-): T[] {
-  const best: T[] = [];
-  for (const item of items) {
-    if (best.length < limit) {
-      let i = best.length;
-      while (i > 0 && compare(item, best[i - 1]) < 0) {
-        best[i] = best[i - 1];
-        i--;
-      }
-      best[i] = item;
-    } else if (compare(item, best[limit - 1]) < 0) {
-      let i = limit - 1;
-      while (i > 0 && compare(item, best[i - 1]) < 0) {
-        best[i] = best[i - 1];
-        i--;
-      }
-      best[i] = item;
-    }
-  }
-  return best;
-}
 function topArtists(map: Map<number, ArtistCount>, limit = 3) {
   return topK(
     map.values(),

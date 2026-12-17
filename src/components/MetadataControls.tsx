@@ -15,6 +15,7 @@ export function MetadataControls({
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [embed, setEmbed] = useState(false);
   const [override, setOverride] = useState('');
@@ -23,6 +24,7 @@ export function MetadataControls({
     force = false,
   ) {
     setBusy(true);
+    setError('');
     setMessage('');
     try {
       const result = await api<{
@@ -39,16 +41,17 @@ export function MetadataControls({
             : 'Artwork lookup saved.',
         );
         if (provider === 'spotify-oembed') setEmbed(true);
-      } else setMessage(result.job.error || `Metadata ${result.job.status}.`);
+      } else setError(result.job.error || `Metadata ${result.job.status}.`);
       await client.invalidateQueries();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Metadata lookup failed.');
+      setError(e instanceof Error ? e.message : 'Metadata lookup failed.');
     } finally {
       setBusy(false);
     }
   }
   async function saveOverride(remove = false) {
     setBusy(true);
+    setError('');
     setMessage('');
     try {
       await api('/api/metadata/artwork', {
@@ -62,7 +65,7 @@ export function MetadataControls({
       );
       await client.invalidateQueries();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Override failed.');
+      setError(e instanceof Error ? e.message : 'Override failed.');
     } finally {
       setBusy(false);
     }
@@ -91,6 +94,11 @@ export function MetadataControls({
         </button>
       </div>
       {busy && <p role="status">Loading metadata…</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       {message && <p role="status">{message}</p>}
       <p className="muted">
         Artwork and the player can load without connecting your account. Full

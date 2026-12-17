@@ -82,9 +82,10 @@ it('shows connection or quota failures without pretending metadata was completed
   await user.click(
     screen.getByRole('button', { name: 'Fetch missing details' }),
   );
-  expect(
-    await screen.findByText('Connect Spotify to fetch catalog details.'),
-  ).toBeInTheDocument();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveClass('error');
+  expect(alert).toHaveTextContent('Connect Spotify to fetch catalog details.');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
 });
 it('keeps a Spotify link available from a known URI without a catalog row', () => {
@@ -215,6 +216,50 @@ it('explains why a name-only entry has no local edition candidates', () => {
   expect(
     screen.queryByRole('button', { name: 'Use this edition' }),
   ).not.toBeInTheDocument();
+});
+
+it('shows pending status while saving an edition and renders save errors as alerts', async () => {
+  const user = userEvent.setup();
+  let resolveRequest!: (response: Response) => void;
+  const fetcher = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveRequest = resolve;
+      }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const candidate: CatalogItem = {
+    kind: 'track',
+    id,
+    name: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    album_id: null,
+    image: null,
+    genres: [],
+    release_date: null,
+    source: 'legacy-cache',
+    recovered_at: '2026-09-09',
+  };
+  mount(
+    <EditionChooser name="Song" artist="Artist" candidates={[candidate]} />,
+  );
+  const chooseButton = screen.getByRole('button', { name: 'Use this edition' });
+  await user.click(chooseButton);
+  expect(chooseButton).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Saving display edition…',
+  );
+  resolveRequest(
+    new Response(JSON.stringify({ error: 'Edition could not be saved.' }), {
+      status: 500,
+    }),
+  );
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveClass('error');
+  expect(alert).toHaveTextContent('Edition could not be saved.');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(chooseButton).toBeEnabled();
 });
 
 it('shows retryable query errors and separates mutation failures into role=alert in MetadataPanel', async () => {

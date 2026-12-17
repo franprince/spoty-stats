@@ -18,9 +18,11 @@ export function EditionChooser({
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   async function choose(id?: string) {
     setBusy(true);
+    setError('');
     setMessage('');
     try {
       await api('/api/metadata/association', {
@@ -33,9 +35,9 @@ export function EditionChooser({
           ? 'Display edition saved. Listening history is unchanged.'
           : 'Display association removed.',
       );
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Could not save edition.',
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Could not save edition.',
       );
     } finally {
       setBusy(false);
@@ -92,6 +94,12 @@ export function EditionChooser({
         <button disabled={busy} onClick={() => void choose()}>
           Remove display association
         </button>
+      )}
+      {busy && <p role="status">Saving display edition…</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
       )}
       {message && <p role="status">{message}</p>}
     </section>

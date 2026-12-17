@@ -1,8 +1,17 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { QueryFeedback } from './QueryFeedback';
-import { EmptyArchiveState } from './ui';
+import { EmptyArchiveState, ErrorBoundary } from './ui';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
+import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
@@ -14,7 +23,6 @@ import { useStoryPlayback } from './motion/useStoryPlayback';
 import { StoryControls, MotionPreference } from './motion/StoryControls';
 import { Landscape } from './listening-stories/Landscape';
 import { Favorites } from './listening-stories/Favorites';
-import { Origins } from './listening-stories/Origins';
 import { MonthStage } from './listening-stories/MonthStage';
 import { StoryArtwork } from './listening-stories/StoryArtwork';
 import './listening-stories.css';
@@ -26,6 +34,14 @@ import {
   percent,
   valueOf,
 } from './listening-stories/story-values';
+
+const Origins = lazyWithRetry(
+  () =>
+    import('./listening-stories/Origins').then((module) => ({
+      default: module.Origins,
+    })),
+  { key: 'listening-stories-origins' },
+);
 
 const oneDecimal = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
@@ -136,6 +152,10 @@ function StoryWorkspace({
   const [turnId, setTurnId] = useState('');
   const [fromMonth, setFromMonth] = useState('');
   const [throughMonth, setThroughMonth] = useState('');
+  const [erasOpen, setErasOpen] = useState(false);
+  // Origins mounts on first open and then stays mounted, so collapsing the
+  // panel keeps its metric, selected country and half-filled correction form.
+  const [worldSeen, setWorldSeen] = useState(false);
   const from = Math.max(
     0,
     data.months.findIndex((month) => month.month === fromMonth),
@@ -183,8 +203,8 @@ function StoryWorkspace({
     [months, metric],
   );
   const artistPoints = useMemo(
-    () => buildLandscapePoints(months, 'artists', metric),
-    [months, metric],
+    () => (erasOpen ? buildLandscapePoints(months, 'artists', metric) : []),
+    [erasOpen, months, metric],
   );
   const seekMonth = useCallback(
     (index: number) => {
@@ -483,33 +503,51 @@ function StoryWorkspace({
           </>
         )}
       </section>
-      <details className="panel story-panel story-secondary">
+      <details
+        className="panel story-panel story-secondary"
+        onToggle={(e) => setErasOpen(e.currentTarget.open)}
+      >
         <summary>
           <span>Musical eras</span>
           <small>Artist-share landscape & monthly values</small>
         </summary>
-        <Landscape
-          series={data.artist_categories}
-          points={artistPoints}
-          index={playback.index}
-          selected={selectedArtist}
-          onSelect={setSelectedArtist}
-          onSeek={seekMonth}
-          unit={unit}
-        />
-        <PeriodRanking
-          values={month?.artists || []}
-          metric={metric}
-          title={`${month?.month || 'Selected month'} · artists`}
-          onSelect={setSelectedArtist}
-        />
+        {erasOpen && (
+          <>
+            <Landscape
+              series={data.artist_categories}
+              points={artistPoints}
+              index={playback.index}
+              selected={selectedArtist}
+              onSelect={setSelectedArtist}
+              onSeek={seekMonth}
+              unit={unit}
+            />
+            <PeriodRanking
+              values={month?.artists || []}
+              metric={metric}
+              title={`${month?.month || 'Selected month'} · artists`}
+              onSelect={setSelectedArtist}
+            />
+          </>
+        )}
       </details>
-      <details className="story-secondary story-world-details">
+      <details
+        className="story-secondary story-world-details"
+        onToggle={(e) => {
+          if (e.currentTarget.open) setWorldSeen(true);
+        }}
+      >
         <summary>
           <span>Your music around the world</span>
           <small>Sourced artist geography, country ranks & corrections</small>
         </summary>
-        <Origins data={data} month={month} query={query} />
+        {worldSeen && (
+          <ErrorBoundary tier="widget" name="Artist geography">
+            <Suspense fallback={<p role="status">Loading world map…</p>}>
+              <Origins data={data} month={month} query={query} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
       </details>
     </div>
   );

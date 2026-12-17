@@ -102,7 +102,6 @@ export function buildInsights(
   interface ResolvedArtistInfo {
     isKnown: boolean;
     artistId: number;
-    artistKey: string;
     artistEntity: InsightEntity | null;
   }
 
@@ -123,12 +122,12 @@ export function buildInsights(
       artistIdByKey.set(artistKey, artistId);
     }
     if (!isKnown) {
-      return { isKnown: false, artistId, artistKey, artistEntity: null };
+      return { isKnown: false, artistId, artistEntity: null };
     }
     const primary = artistEntityById.get(artistId);
     if (primary) {
       if (primary.name === artist.name) {
-        return { isKnown: true, artistId, artistKey, artistEntity: primary };
+        return { isKnown: true, artistId, artistEntity: primary };
       }
       const spellingKey = `${artistKey}\0${artist.name}`;
       let variant = artistEntityBySpelling.get(spellingKey);
@@ -142,7 +141,7 @@ export function buildInsights(
         };
         artistEntityBySpelling.set(spellingKey, variant);
       }
-      return { isKnown: true, artistId, artistKey, artistEntity: variant };
+      return { isKnown: true, artistId, artistEntity: variant };
     }
     const created: InsightEntity = {
       key: artist.key,
@@ -152,13 +151,12 @@ export function buildInsights(
       content_type: contentType,
     };
     artistEntityById.set(artistId, created);
-    return { isKnown: true, artistId, artistKey, artistEntity: created };
+    return { isKnown: true, artistId, artistEntity: created };
   };
 
-  // When resolveArtist is omitted, artist resolution depends solely on
-  // (content_type, row.artist), so we can cache the full ResolvedArtistInfo per
-  // content_type without allocating intermediate strings or objects.
-  const defaultArtistCache: Record<
+  // Artist resolution depends strictly on (content_type, row.artist) both by
+  // default and with artistResolver(db), so cache ResolvedArtistInfo per pair.
+  const artistCache: Record<
     Observation['content_type'],
     Map<string, ResolvedArtistInfo>
   > = {
@@ -168,39 +166,41 @@ export function buildInsights(
     unknown: new Map(),
   };
   const resolveArtistInfo = (row: Observation): ResolvedArtistInfo => {
-    if (!resolveArtist) {
-      const byName = defaultArtistCache[row.content_type];
-      let cached = byName.get(row.artist);
-      if (!cached) {
-        const normalized = norm(row.artist);
-        const isKnown = !!normalized && normalized !== 'unidentified artist';
-        cached = internArtist(
-          row.content_type,
-          { key: normalized, name: row.artist },
-          isKnown,
-        );
-        byName.set(row.artist, cached);
-      }
-      return cached;
+    const byName = artistCache[row.content_type];
+    let cached = byName.get(row.artist);
+    if (!cached) {
+      const normalized = norm(row.artist);
+      const isKnown = !!normalized && normalized !== 'unidentified artist';
+      const resolved = resolveArtist
+        ? resolveArtist(row)
+        : { key: normalized, name: row.artist };
+      cached = internArtist(row.content_type, resolved, isKnown);
+      byName.set(row.artist, cached);
     }
-    const normalized = norm(row.artist);
-    const isKnown = !!normalized && normalized !== 'unidentified artist';
-    return internArtist(row.content_type, resolveArtist(row), isKnown);
+    return cached;
   };
 
-  const trackIdByKey = new Map<string, number>();
+  const trackIdByContentType: Record<
+    Observation['content_type'],
+    Map<string, number>
+  > = {
+    music: new Map(),
+    podcast: new Map(),
+    audiobook: new Map(),
+    unknown: new Map(),
+  };
+  const trackIdByIntId: string[] = [];
   let nextTrackId = 0;
-  const internTrack = (
-    row: Observation,
-  ): { trackId: string; intId: number } => {
+  const internTrackId = (row: Observation): number => {
     const trackId = keyForTrack(row);
-    const key = `${row.content_type}\0${trackId}`;
-    let intId = trackIdByKey.get(key);
+    const byTrackId = trackIdByContentType[row.content_type];
+    let intId = byTrackId.get(trackId);
     if (intId === undefined) {
       intId = nextTrackId++;
-      trackIdByKey.set(key, intId);
+      byTrackId.set(trackId, intId);
+      trackIdByIntId[intId] = trackId;
     }
-    return { trackId, intId };
+    return intId;
   };
 
   const trackEntity = (row: Observation, trackId: string): InsightEntity => ({
@@ -232,9 +232,19 @@ export function buildInsights(
     return weekday;
   };
   const allSelected = archive === rows;
-  const selected = allSelected ? null : new Set<string>();
-  if (selected) {
-    for (const row of rows) selected.add(row.id);
+  let selected: Set<string> | null = null;
+  let useCursor = false;
+  if (!allSelected) {
+    let cursor = 0;
+    for (let i = 0; i < archive.length && cursor < rows.length; i++) {
+      if (archive[i] === rows[cursor]) cursor++;
+    }
+    if (cursor === rows.length) {
+      useCursor = true;
+    } else {
+      selected = new Set<string>();
+      for (let i = 0; i < rows.length; i++) selected.add(rows[i].id);
+    }
   }
   const heatmap = Array.from({ length: 168 }, (_, i) => ({
     weekday: Math.floor(i / 24),
@@ -281,7 +291,9 @@ export function buildInsights(
   let lastDayCounter: { count: number } | null = null;
   let lastMonthKey = '';
   let lastMonth: MonthEntry | null = null;
-  for (const row of rows) {
+  const rowTrackIntIds = new Int32Array(rows.length);
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
     const { day, hour } = local(row.occurred_at);
     const info = resolveArtistInfo(row);
     patterns.observe(
@@ -289,7 +301,7 @@ export function buildInsights(
       info.artistEntity,
       day,
       hour,
-      info.artistKey,
+      info.artistId,
     );
     if (day !== lastDay) {
       lastDay = day;
@@ -321,7 +333,8 @@ export function buildInsights(
     cell.count++;
     const part = dayparts[Math.floor(hour / 6)];
     part.count++;
-    const { trackId, intId } = internTrack(row);
+    const intId = internTrackId(row);
+    rowTrackIntIds[r] = intId;
     trackCounts[intId] = (trackCounts[intId] || 0) + 1;
     lastDayCounter!.count++;
     lastMonth!.count++;
@@ -354,7 +367,7 @@ export function buildInsights(
       }
       let track = item.tracks.get(intId);
       if (!track) {
-        track = { entity: trackEntity(row, trackId), count: 0 };
+        track = { entity: trackEntity(row, trackIdByIntId[intId]), count: 0 };
         item.tracks.set(intId, track);
       }
       track.count++;
@@ -389,29 +402,43 @@ export function buildInsights(
   };
   let prevValid = false;
   let prevSelected = false;
+  let prevWasInRows = false;
   let prevTrackIntId = -1;
   let prevArtistId = 0;
-  let prevArtistKey = '';
   let prevArtistEntity: InsightEntity | null = null;
   let pass2MonthKey = '';
   let pass2Month: MonthEntry | null = null;
+  let rowCursor = 0;
   for (let i = 0; i < archive.length; i++) {
     const row = archive[i];
+    let matchedRowIndex = -1;
+    if (allSelected) {
+      matchedRowIndex = i;
+    } else if (
+      useCursor &&
+      rowCursor < rows.length &&
+      row === rows[rowCursor]
+    ) {
+      matchedRowIndex = rowCursor++;
+    }
     if (excludedIds?.has(row.id)) {
       flushRun();
       patterns.edge(null, null, '');
       prevValid = false;
       prevSelected = false;
+      prevWasInRows = matchedRowIndex !== -1;
       prevTrackIntId = -1;
       prevArtistId = 0;
-      prevArtistKey = '';
       prevArtistEntity = null;
       continue;
     }
-    const { trackId, intId } = internTrack(row);
+    const intId =
+      matchedRowIndex !== -1
+        ? rowTrackIntIds[matchedRowIndex]
+        : internTrackId(row);
     const info = resolveArtistInfo(row);
     const previousTrack = lastTrack[intId];
-    const isSelected = selected ? selected.has(row.id) : true;
+    const isSelected = selected ? selected.has(row.id) : matchedRowIndex !== -1;
     const artistEntity = isSelected ? info.artistEntity : null;
     if (isSelected) {
       const { day } = local(row.occurred_at);
@@ -428,7 +455,7 @@ export function buildInsights(
         );
         if (rediscoveries.length < 8 || gapDays >= rediscoveries[7].gap_days) {
           const candidate = {
-            entity: trackEntity(row, trackId),
+            entity: trackEntity(row, trackIdByIntId[intId]),
             gap_days: gapDays,
             previous: local(previousTrack.occurred_at).day,
             returned: day,
@@ -473,28 +500,26 @@ export function buildInsights(
           ? prevSelected
           : selected
             ? selected.has(previous.id)
-            : true) &&
+            : prevWasInRows) &&
         row.content_type === previous.content_type &&
         row.timestamp_kind === previous.timestamp_kind &&
         row.occurred_at - previous.occurred_at <= NEARBY;
       if (adjacent) {
         let leftEntity = prevArtistEntity;
         let leftArtistId = prevArtistId;
-        let leftArtistKey = prevArtistKey;
         let leftTrackIntId = prevTrackIntId;
         if (!prevValid) {
           const prevInfo = resolveArtistInfo(previous);
           leftEntity = prevInfo.artistEntity;
           leftArtistId = prevInfo.artistId;
-          leftArtistKey = prevInfo.artistKey;
-          leftTrackIntId = internTrack(previous).intId;
+          leftTrackIntId = internTrackId(previous);
         }
         patterns.edge(
           leftEntity,
           artistEntity,
           day,
-          leftArtistKey,
-          info.artistKey,
+          leftArtistId,
+          info.artistId,
         );
         if (artistEntity && leftEntity && leftArtistId !== info.artistId) {
           const leftFirst = leftEntity.key < artistEntity.key;
@@ -522,7 +547,7 @@ export function buildInsights(
         if (leftTrackIntId === intId) {
           if (!run)
             run = {
-              entity: trackEntity(row, trackId),
+              entity: trackEntity(row, trackIdByIntId[intId]),
               count: 1,
               start: new Date(previous.occurred_at).toISOString(),
               end: new Date(previous.occurred_at).toISOString(),
@@ -546,7 +571,6 @@ export function buildInsights(
     prevSelected = isSelected;
     prevTrackIntId = intId;
     prevArtistId = info.artistId;
-    prevArtistKey = info.artistKey;
     prevArtistEntity = artistEntity;
   }
   flushRun();

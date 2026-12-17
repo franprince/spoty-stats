@@ -15,9 +15,11 @@ export const json = (body: unknown, status = 200, cookies: string[] = []) => {
 };
 export class AuthError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  code?: string;
+  constructor(message: string, status = 400, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 

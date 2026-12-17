@@ -52,13 +52,19 @@ const phrases: Partial<Record<Filters['range'], string>> = {
 };
 
 /**
- * The selection as it reads in the middle of a sentence: "your whole history",
- * "the last 12 months", "2023". Sentences that start with it capitalize it.
+ * The selection as it reads in the middle of a sentence: "your whole history"
+ * (or "the whole shared history" when read-only), "the last 12 months", "2023".
+ * Sentences that start with it capitalize it.
  */
-export function selectionPhrase(query: string): string {
+export function selectionPhrase(
+  query: string,
+  options?: { readOnly?: boolean },
+): string {
   const period = periodOf(query);
   const dated = datedPeriod(period);
   if (dated !== null) return dated;
+  if (period.range === 'all' && options?.readOnly)
+    return 'the whole shared history';
   const phrase = phrases[period.range];
   if (phrase) return phrase;
   const label = labels[period.range];

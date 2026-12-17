@@ -21,6 +21,77 @@ export interface StoryEvent {
   ms: number;
   measured: boolean;
 }
+const TOP_RANKS = 12;
+const MAX_LEADERS = 50;
+
+interface PopulationEntry {
+  key: string;
+  name: string;
+  events: number;
+  ms: number;
+  days: Map<string, number>;
+}
+
+function insertLeader(leaders: string[], key: string) {
+  if (
+    leaders.length === MAX_LEADERS &&
+    leaders[MAX_LEADERS - 1].localeCompare(key) <= 0
+  ) {
+    return;
+  }
+  let pos = leaders.length < MAX_LEADERS ? leaders.length : MAX_LEADERS - 1;
+  while (pos > 0 && leaders[pos - 1].localeCompare(key) > 0) pos--;
+  if (leaders.length < MAX_LEADERS) leaders.push(key);
+  for (let j = leaders.length - 1; j > pos; j--) leaders[j] = leaders[j - 1];
+  leaders[pos] = key;
+}
+
+function selectTop(population: Iterable<PopulationEntry>, hours: boolean) {
+  const top: PopulationEntry[] = [];
+  const leaders: string[] = [];
+  let topScore = -1;
+  let minScore = -1;
+  for (const v of population) {
+    if (hours && v.ms <= 0) continue;
+    const score = hours ? v.ms : v.events;
+    if (score < minScore) continue;
+    if (score > topScore) {
+      topScore = score;
+      leaders.length = 0;
+      leaders.push(v.key);
+    } else if (score === topScore) {
+      insertLeader(leaders, v.key);
+    }
+    if (
+      top.length === TOP_RANKS &&
+      score === minScore &&
+      top[TOP_RANKS - 1].key.localeCompare(v.key) <= 0
+    ) {
+      continue;
+    }
+    let pos = top.length < TOP_RANKS ? top.length : TOP_RANKS - 1;
+    while (pos > 0) {
+      const prev = top[pos - 1];
+      const prevScore = hours ? prev.ms : prev.events;
+      if (
+        prevScore > score ||
+        (prevScore === score && prev.key.localeCompare(v.key) <= 0)
+      ) {
+        break;
+      }
+      pos--;
+    }
+    if (top.length < TOP_RANKS) top.push(v);
+    for (let j = top.length - 1; j > pos; j--) top[j] = top[j - 1];
+    top[pos] = v;
+    if (top.length === TOP_RANKS) {
+      const last = top[TOP_RANKS - 1];
+      minScore = hours ? last.ms : last.events;
+    }
+  }
+  return { top, leaders };
+}
+
 const days = (a: string, b: string) =>
   (Date.parse(b) - Date.parse(a)) / 86400000;
 /** Every kind and measure, or only the one timeline named by `only`. */
@@ -49,16 +120,7 @@ export function favoriteTimelines(
       windows: [],
       moments: [],
     }));
-    const population = new Map<
-      string,
-      {
-        key: string;
-        name: string;
-        events: number;
-        ms: number;
-        days: Map<string, number>;
-      }
-    >();
+    const population = new Map<string, PopulationEntry>();
     const active = new Map<string, number>();
     let left = 0,
       right = 0,
@@ -100,35 +162,26 @@ export function favoriteTimelines(
         update(events[left++], -1);
       for (const timeline of timelines) {
         const hours = timeline.metric === 'hours';
-        const sorted = [...population.values()]
-          .filter((v) => !hours || v.ms > 0)
-          .sort(
-            (a, b) =>
-              (hours ? b.ms - a.ms : b.events - a.events) ||
-              a.key.localeCompare(b.key),
-          );
+        const { top, leaders } = selectTop(population.values(), hours);
         let previous = -1,
           rank = 0;
         const ranks: FavoriteRank[] = [];
-        const leaders: string[] = [];
-        for (let i = 0; i < sorted.length; i++) {
-          const v = sorted[i],
+        for (let i = 0; i < top.length; i++) {
+          const v = top[i],
             score = hours ? v.ms : v.events;
           if (score !== previous) rank = i + 1;
           previous = score;
-          if (rank === 1) leaders.push(v.key);
-          if (i < 12)
-            ranks.push({
-              key: v.key,
-              name: v.name,
-              events: v.events,
-              measured_ms: v.ms,
-              share: total ? v.events / total : 0,
-              time_share: ms ? v.ms / ms : 0,
-              rank,
-              first_recorded: firstRecorded.get(kind + ':' + v.key) ?? first,
-              active_days: v.days.size,
-            });
+          ranks.push({
+            key: v.key,
+            name: v.name,
+            events: v.events,
+            measured_ms: v.ms,
+            share: total ? v.events / total : 0,
+            time_share: ms ? v.ms / ms : 0,
+            rank,
+            first_recorded: firstRecorded.get(kind + ':' + v.key) ?? first,
+            active_days: v.days.size,
+          });
         }
         timeline.windows.push({
           from,
@@ -143,7 +196,7 @@ export function favoriteTimelines(
             active.size >= 5 &&
             (!hours || measured / total >= 0.8),
           ranks,
-          leaders: leaders.slice(0, 50),
+          leaders,
         });
       }
     }

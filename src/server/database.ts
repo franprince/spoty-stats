@@ -87,7 +87,8 @@ export function openDatabase(
       match_key TEXT NOT NULL, identity_key TEXT NOT NULL,
       occurrence INTEGER NOT NULL, raw_json TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS observations_date ON observations(occurred_at);
+    DROP INDEX IF EXISTS observations_date;
+    CREATE INDEX IF NOT EXISTS observations_date_id ON observations(occurred_at, id);
     DROP INDEX IF EXISTS observations_match;
     CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
@@ -152,6 +153,7 @@ export function openDatabase(
       status TEXT NOT NULL CHECK(status IN ('matched','review','covered')),
       preferred_id TEXT REFERENCES observations(id), reason TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS reconciliation_status ON reconciliation(status);
     CREATE VIEW IF NOT EXISTS effective_events AS
       SELECT o.* FROM observations o LEFT JOIN reconciliation r ON r.observation_id=o.id
       WHERE r.observation_id IS NULL;

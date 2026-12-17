@@ -637,3 +637,60 @@ test('after a new day the previous card address still answers; with the page off
     f.visit(await f.page.setEnabled(true).then(() => image()))!.status,
   ).toBe(200);
 });
+
+test('rebuild forces a same-day rebuild and updates built_at', async () => {
+  const f = await fixture();
+  const initial = await f.page.setEnabled(true);
+  expect(f.state.calculations).toBe(1);
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  f.state.now = DAY1 + 60_000;
+  const refreshed = await f.page.rebuild();
+  expect(f.state.calculations).toBe(2);
+  expect(refreshed.built_at).not.toBe(initial.built_at);
+  expect(await f.visit(refreshed.path!)!.text()).toContain('<p>2</p>');
+});
+
+test('rebuild rejects disabled and busy states with a 409 conflict error', async () => {
+  const f = await fixture();
+  await expect(f.page.rebuild()).rejects.toMatchObject({
+    status: 409,
+    message: 'Turn on the public page before refreshing it.',
+  });
+  await f.page.setEnabled(true);
+  f.state.busy = true;
+  await expect(f.page.rebuild()).rejects.toMatchObject({
+    status: 409,
+    message:
+      'History import is running. Retry refreshing the public page after it finishes.',
+  });
+});
+
+test('a failed manual rebuild rejects with a 500 and keeps the last copy', async () => {
+  const f = await fixture();
+  const initial = await f.page.setEnabled(true);
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  f.state.now = DAY1 + 60_000;
+  f.state.fail = true;
+  await expect(f.page.rebuild()).rejects.toMatchObject({
+    status: 500,
+    message: expect.stringContaining("Couldn't rebuild the public page."),
+  });
+  expect(f.page.state().built_at).toBe(initial.built_at);
+  expect(await f.visit(initial.path!)!.text()).toContain('<p>1</p>');
+});
+
+test('a manual rebuild of an archive that became empty rejects with a 409', async () => {
+  const f = await fixture();
+  await f.page.setEnabled(true);
+  const answer = await f.analytics.handle(
+    new Request('http://x.test/api/home-timeline?timezone=UTC'),
+    new URL('http://x.test/api/home-timeline?timezone=UTC'),
+  );
+  const leader = (await answer.json()).summary.leaders[0].key as string;
+  addExclusion(f.db, { kind: 'artist', key: leader });
+  await expect(f.page.rebuild()).rejects.toMatchObject({
+    status: 409,
+    message: expect.stringContaining('no listening history to share'),
+  });
+  expect(f.page.state().empty).toBe(true);
+});

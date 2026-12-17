@@ -61,6 +61,15 @@
     background: var(--accent);
     filter: brightness(0.93);
   }
+  .ui-button.is-destructive {
+    border-color: color-mix(in srgb, var(--error-ink) 50%, transparent);
+    background: transparent;
+    color: var(--error-ink);
+  }
+  .ui-button.is-destructive:hover:not(:disabled) {
+    border-color: var(--error-ink);
+    background: var(--danger-soft);
+  }
   .ui-button.is-quiet {
     border-color: transparent;
     background: transparent;

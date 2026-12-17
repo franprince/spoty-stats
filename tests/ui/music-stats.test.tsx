@@ -102,10 +102,11 @@ it('canonicalizes legacy links and restores sections through history', async () 
   expect(window.location.search).toBe('?tab=favorites&section=weekly');
   await act(async () => history.back());
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /Top lists/ })).toHaveAttribute(
-      'aria-current',
-      'page',
-    ),
+    expect(
+      within(
+        screen.getByRole('navigation', { name: 'Favorites sections' }),
+      ).getByRole('button', { name: /Top lists/ }),
+    ).toHaveAttribute('aria-current', 'page'),
   );
   expect(document.title).toBe('Music Stats — Favorites · Top lists');
 });

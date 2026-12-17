@@ -1,0 +1,46 @@
+@layer primitives {
+  /* Inline two-step confirmation for destructive actions. */
+  .ui-confirm {
+    display: grid;
+    gap: var(--space-12);
+    flex: 1 1 100%;
+    box-sizing: border-box;
+    padding: var(--space-16) var(--space-20);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-card);
+    background: var(--danger-soft);
+    color: var(--text);
+  }
+  .ui-confirm-prompt {
+    display: block;
+    color: var(--text);
+    font-size: var(--fs-body);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-body);
+  }
+  .ui-confirm-description {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
+  }
+  .ui-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+  }
+  .ui-button.ui-confirm-commit {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--on-danger);
+  }
+  .ui-button.ui-confirm-commit:hover:not(:disabled) {
+    border-color: var(--danger);
+    background: var(--danger);
+    filter: brightness(0.92);
+  }
+  .ui-button.ui-confirm-cancel {
+    background: var(--surface);
+  }
+}

@@ -15,6 +15,10 @@ export function SectionRail({
   const [open, setOpen] = useState(false);
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
+  const active =
+    destination.sections.find((item) => item.id === section) ??
+    destination.sections[0];
+  const ActiveIcon = active?.icon ?? LayoutGrid;
   function collapse() {
     setOpen(false);
     if (open) toggle.current?.focus();
@@ -34,9 +38,12 @@ export function SectionRail({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <LayoutGrid size={17} aria-hidden />
-        {destination.label} sections <span>{destination.sections.length}</span>
-        <ChevronDown size={16} aria-hidden />
+        <ActiveIcon size={17} aria-hidden="true" />
+        <span className="sr-only">{destination.label} sections:</span>{' '}
+        <span className="app-sections-label">
+          {active ? active.label : `${destination.label} sections`}
+        </span>
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
       <nav
         id={id}

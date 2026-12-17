@@ -8,14 +8,14 @@ const order = (a: InsightEntity, b: InsightEntity) =>
 const monthIndex = (month: string) =>
   Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7));
 
-interface DayTracker {
+export interface DayTracker {
   dayCount: number;
   lastDay: string;
   prevDay: string;
   days?: Set<string>;
 }
 
-function recordDay(tracker: DayTracker, day: string) {
+export function recordDay(tracker: DayTracker, day: string) {
   if (tracker.days) {
     tracker.days.add(day);
     return;
@@ -35,10 +35,10 @@ function recordDay(tracker: DayTracker, day: string) {
   tracker.days = set;
 }
 
-const distinctDays = (tracker: DayTracker) =>
+export const distinctDays = (tracker: DayTracker) =>
   tracker.days ? tracker.dayCount + tracker.days.size : tracker.dayCount;
 
-function topK<T>(
+export function topK<T>(
   items: Iterable<T>,
   limit: number,
   compare: (a: T, b: T) => number,

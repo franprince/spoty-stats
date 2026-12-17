@@ -113,6 +113,23 @@ test('only authorized Home requests receive private HTML with escaped data, save
   expect(analytics.stats.computations).toBe(1);
 });
 
+test('passes a valid ?month= to the server render and drops an invalid one', async () => {
+  const { load } = await fixture();
+  const bootstrap = async (path: string) => {
+    const html = await load(path)!.then((response) => response!.text());
+    return JSON.parse(
+      html.match(/type="application\/json">(.+)<\/script>/)![1],
+    );
+  };
+  expect((await bootstrap('/?tab=home&month=2026-01')).month).toBe('2026-01');
+  // The client reads these as the summary, so the server must too.
+  for (const month of ['2026-1', '2026-01x', 'latest', ''])
+    expect(
+      (await bootstrap('/?tab=home&month=' + month)).month,
+    ).toBeUndefined();
+  expect((await bootstrap('/?tab=home')).month).toBeUndefined();
+});
+
 test('logout or a new revision during rendering prevents delivery', async () => {
   for (const action of ['logout', 'revision']) {
     const gate = Promise.withResolvers<void>();

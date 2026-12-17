@@ -56,6 +56,8 @@ const HEADING_ROOM = 32;
 type Props = {
   query: string;
   timezone: string;
+  month?: string;
+  onMonthChange?: (month: string | null) => void;
   archiveEmpty?: boolean;
   onPlayStory?: (month: string) => void;
   onOpenData?: () => void;
@@ -107,13 +109,23 @@ export function Home(props: Props) {
   // A span picked on the timeline, or the way back from one, redraws the
   // view: the next one drawn takes focus on its heading.
   const [arriving, setArriving] = useState(false);
-  const { onSelectPeriod, periodBack } = props;
+  const { query, month, onMonthChange, onSelectPeriod, periodBack } = props;
+  const [queryState, setQueryState] = useState({ query, changed: false });
+  if (queryState.query !== query) setQueryState({ query, changed: true });
+  const syncedQuery = useRef(query);
+  useEffect(() => {
+    if (syncedQuery.current === query) return;
+    syncedQuery.current = query;
+    const nextMonth = wall.pending?.query === query ? wall.pending.month : null;
+    if ((month || null) !== nextMonth) onMonthChange?.(nextMonth);
+  }, [query, month, onMonthChange, wall.pending]);
   // Keyed on the query: a new selection closes any open month and opens on
   // its summary, or on the month chosen on the wall that asked for it.
   return (
     <HomeView
       key={props.query}
       {...props}
+      queryChanged={queryState.changed}
       onSelectPeriod={
         onSelectPeriod &&
         ((from, to) => {
@@ -142,6 +154,8 @@ export function Home(props: Props) {
 function HomeView({
   query,
   timezone,
+  month,
+  onMonthChange,
   archiveEmpty,
   onPlayStory,
   onOpenData,
@@ -151,12 +165,14 @@ function HomeView({
   onAllHistory,
   onSelectPeriod,
   periodBack,
+  queryChanged,
   arriving,
   onArrived,
   wall,
   setWall,
   RecordWall,
 }: Props & {
+  queryChanged: boolean;
   arriving: boolean;
   onArrived: () => void;
   wall: WallHold;
@@ -167,9 +183,19 @@ function HomeView({
     queryKey: ['home-timeline', query],
     queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
   });
+  const urlMonth = month || null;
   const [picked, setPicked] = useState<string | null>(() =>
-    wall.pending?.query === query ? wall.pending.month : null,
+    wall.pending?.query === query
+      ? wall.pending.month
+      : queryChanged
+        ? null
+        : urlMonth,
   );
+  const [prevUrlMonth, setPrevUrlMonth] = useState(urlMonth);
+  if (prevUrlMonth !== urlMonth) {
+    setPrevUrlMonth(urlMonth);
+    setPicked(urlMonth);
+  }
   // The wall's month waiting as this view opened: its own to reveal, or a
   // leftover from a switch that never came.
   const arrival = useRef(wall.pending);
@@ -205,6 +231,11 @@ function HomeView({
   };
   // Until a month is picked, the view is the summary of the whole selection.
   const selected = listened.find((m) => m.month === picked);
+  // Drop an out-of-range or silent URL month once the timeline has answered.
+  useEffect(() => {
+    if (!data || !picked || selected) return;
+    onMonthChange?.(null);
+  }, [data, picked, selected, onMonthChange]);
   const label = selectionLabel(query);
   // The deck steps through the months with listening; from the summary, its
   // first step back is the latest one.
@@ -228,10 +259,11 @@ function HomeView({
       root.style.removeProperty('--view-accent');
     };
   }, [accent]);
-  const select = (month: string, how: 'pointer' | 'keys') => {
+  const select = (nextMonth: string, how: 'pointer' | 'keys') => {
     // Arrow keys, drags and the deck's steps browse in place.
     if (how !== 'pointer') {
-      setPicked(month);
+      setPicked(nextMonth);
+      onMonthChange?.(nextMonth);
       return;
     }
     // A clicked bar puts its month on the deck. When the deck's words have
@@ -241,7 +273,8 @@ function HomeView({
     // drawn, since a month's deck is taller than the summary's.
     const wave = top.current?.querySelector('.home-wave');
     const was = wave?.getBoundingClientRect().top ?? 0;
-    flushSync(() => setPicked(month));
+    flushSync(() => setPicked(nextMonth));
+    onMonthChange?.(nextMonth);
     const heading = deckHeading.current;
     if (!heading || !wave) return;
     const above = heading.getBoundingClientRect().top;
@@ -263,19 +296,24 @@ function HomeView({
   const back = () => {
     // Back leaves the month on the deck, so focus moves to the deck's heading.
     flushSync(() => setPicked(null));
+    onMonthChange?.(null);
     deckHeading.current?.focus();
   };
   // The wall's whole history: its query differs from the deck's in the
   // range only.
   const allQuery = wallQuery(query);
-  const choose = (month: string, whole: boolean) => {
+  const choose = (nextMonth: string, whole: boolean) => {
     if (whole || isAllHistory(query)) {
-      flushSync(() => setPicked(month));
+      flushSync(() => setPicked(nextMonth));
+      onMonthChange?.(nextMonth);
       reveal(deckHeading.current, reducedMotion);
       return;
     }
     if (!onAllHistory) return;
-    setWall((was) => ({ ...was, pending: { query: allQuery, month } }));
+    setWall((was) => ({
+      ...was,
+      pending: { query: allQuery, month: nextMonth },
+    }));
     onAllHistory();
   };
   // The view the switch opens shows the chosen month once its deck is drawn;

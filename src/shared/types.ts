@@ -156,6 +156,11 @@ export interface TrackGroupReview {
   revision: number;
   suggestions: TrackGroupSet[];
   groups: TrackGroupSet[];
+  suggestions_total?: number;
+  groups_total?: number;
+  filtered_total?: number;
+  page?: number;
+  limit?: number;
 }
 export interface Coverage {
   first: string | null;

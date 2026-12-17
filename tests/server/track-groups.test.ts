@@ -16,6 +16,7 @@ import {
   restoreTrackGroups,
 } from '../../src/server/track-groups';
 import { createApp } from '../../src/server/http';
+import * as catalogModule from '../../src/server/catalog';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
 import { createLibrary, routeLibrary } from '../../src/server/routes/library';
@@ -748,7 +749,7 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
     }) as typeof db.query);
 
     try {
-      // Warm GET /api/track-groups populates the analytics cache off-thread.
+      // Warm GET /api/track-groups and internal trackGroupReview() populate the analytics cache off-thread.
       const reviewRes = await app.handle(
         new Request(`${base}/api/track-groups`),
       );
@@ -757,10 +758,22 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
       expect(mainThreadEffectiveEventQueries).toBe(0);
       const reviewBody = await reviewRes.json();
       expect(reviewBody.suggestions).toHaveLength(2);
-      const computationsAfterGet = analyticsService.stats.computations;
-      const hitsAfterGet = analyticsService.stats.hits;
 
-      // Warm POST /api/track-groups reuses the cached snapshot: 0 new computations, 0 main-thread scans.
+      // Preload internal all=1 snapshot off-thread; catalog updates do not invalidate it.
+      const preloaded = await analyticsService.trackGroupReview();
+      expect(preloaded.suggestions).toHaveLength(2);
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+      mergeCatalog(
+        db,
+        'track',
+        'a'.repeat(22),
+        { name: 'Fatal', image: 'https://i.scdn.co/image/cover' },
+        'spotify-api',
+      );
+      const computationsAfterPreload = analyticsService.stats.computations;
+      const hitsAfterPreload = analyticsService.stats.hits;
+
+      // Warm POST /api/track-groups reuses the cached all=1 snapshot: 0 new computations, 0 main-thread scans.
       const first = reviewBody.suggestions[0];
       const warmPost = await app.handle(
         new Request(`${base}/api/track-groups`, {
@@ -779,8 +792,10 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
       expect(warmPost.status).toBe(200);
       expect(await warmPost.json()).toEqual({ joined: 1 });
       expect(mainThreadEffectiveEventQueries).toBe(0);
-      expect(analyticsService.stats.computations).toBe(computationsAfterGet);
-      expect(analyticsService.stats.hits).toBe(hitsAfterGet + 1);
+      expect(analyticsService.stats.computations).toBe(
+        computationsAfterPreload,
+      );
+      expect(analyticsService.stats.hits).toBe(hitsAfterPreload + 1);
 
       // Cold POST /api/track-groups (after revision bump, without intervening GET)
       // still preloads off-thread in the worker with 0 main-thread effective_events scans.
@@ -1037,10 +1052,8 @@ test('analyticsService.trackGroupReview decodes gzipped cached entries across se
     close() {},
   };
   const first = createAnalyticsService(db, { store: sharedStore });
-  const base = 'http://127.0.0.1:3005';
-  const url = new URL('/api/track-groups', base);
-  const warmRes = await first.handle(new Request(url), url);
-  expect(warmRes!.status).toBe(200);
+  const warmSnapshot = await first.trackGroupReview();
+  expect(warmSnapshot.suggestions).toHaveLength(1);
   first.close();
 
   const restarted = createAnalyticsService(db, { store: sharedStore });
@@ -1056,6 +1069,262 @@ test('analyticsService.trackGroupReview decodes gzipped cached entries across se
   } finally {
     restarted.close();
     backend.close();
+  }
+});
+
+test('GET /api/track-groups paginates, filters with exact NFC semantics, validates/clamps params, and keeps all=1 private', async () => {
+  const db = memory();
+  const trackId = (index: number, suffix: string) =>
+    `${suffix}${String(index).padStart(21, '0')}`;
+  const events: Record<string, unknown>[] = [];
+  for (let i = 0; i < 25; i++) {
+    const title =
+      i === 0 ? 'Café Del Mar' : `Track ${String(i).padStart(2, '0')}`;
+    const artist = i === 1 ? 'Björk' : 'Pearl Jam';
+    const album = i === 2 ? 'Special Album' : 'Lost Dogs';
+    // Give lower indices higher play counts so ordering is deterministic.
+    const repeats = i === 0 ? 5 : i === 1 ? 4 : i === 2 ? 3 : 1;
+    for (let r = 0; r < repeats; r++) {
+      events.push({
+        ts: new Date(Date.UTC(2026, 0, 1, 0, i * 10 + r * 2)).toISOString(),
+        ms_played: 60000,
+        master_metadata_track_name: title,
+        master_metadata_album_artist_name: artist,
+        master_metadata_album_album_name: album,
+        spotify_track_uri: `spotify:track:${trackId(i, 'a')}`,
+      });
+      events.push({
+        ts: new Date(Date.UTC(2026, 0, 1, 0, i * 10 + r * 2 + 1)).toISOString(),
+        ms_played: 60000,
+        master_metadata_track_name: title,
+        master_metadata_album_artist_name: artist,
+        master_metadata_album_album_name: album,
+        spotify_track_uri: `spotify:track:${trackId(i, 'b')}`,
+      });
+    }
+  }
+  importHistory(db, 'tracks.json', events);
+  // Join group 0 so we have 1 joined group and 24 suggestions.
+  const tg = createTrackGroups(db);
+  const initial = tg.review();
+  const firstSuggestion = initial.suggestions[0];
+  tg.join({
+    revision: initial.revision,
+    groups: [
+      {
+        key: firstSuggestion.key,
+        members: firstSuggestion.members.map((m) => m.key),
+      },
+    ],
+  });
+
+  const analyticsService = createAnalyticsService(db);
+  const base = 'http://127.0.0.1:3005';
+  const app = createApp(db, { publicUrl: base, analyticsService });
+  try {
+    // Page 0 of suggestions returns 20 items, empty groups, and accurate totals.
+    const page0Res = await app.handle(
+      new Request(`${base}/api/track-groups?mode=suggestions&page=0&limit=20`),
+    );
+    expect(page0Res.status).toBe(200);
+    const page0 = await page0Res.json();
+    expect(page0.suggestions).toHaveLength(20);
+    expect(page0.groups).toHaveLength(0);
+    expect(page0.suggestions_total).toBe(24);
+    expect(page0.groups_total).toBe(1);
+    expect(page0.filtered_total).toBe(24);
+    expect(page0.page).toBe(0);
+    expect(page0.limit).toBe(20);
+
+    // Page 1 returns remaining 4 items.
+    const page1Res = await app.handle(
+      new Request(`${base}/api/track-groups?mode=suggestions&page=1&limit=20`),
+    );
+    const page1 = await page1Res.json();
+    expect(page1.suggestions).toHaveLength(4);
+    expect(page1.page).toBe(1);
+
+    // Out-of-range page clamps safely to last valid page.
+    const clampedPageRes = await app.handle(
+      new Request(`${base}/api/track-groups?mode=suggestions&page=99&limit=20`),
+    );
+    const clampedPage = await clampedPageRes.json();
+    expect(clampedPage.page).toBe(1);
+    expect(clampedPage.suggestions).toHaveLength(4);
+
+    // Joined groups tab returns only joined groups and accurate totals.
+    const groupsRes = await app.handle(
+      new Request(`${base}/api/track-groups?mode=groups&page=0&limit=20`),
+    );
+    const groupsBody = await groupsRes.json();
+    expect(groupsBody.suggestions).toHaveLength(0);
+    expect(groupsBody.groups).toHaveLength(1);
+    expect(groupsBody.groups[0].name).toBe('Café Del Mar');
+    expect(groupsBody.suggestions_total).toBe(24);
+    expect(groupsBody.groups_total).toBe(1);
+    expect(groupsBody.filtered_total).toBe(1);
+
+    // NFC/NFD search matches title, artist, album, and member URI; canonicalizes cache key.
+    const nfdSearch = encodeURIComponent('  CAFE\u0301  ');
+    const nfdRes = await app.handle(
+      new Request(
+        `${base}/api/track-groups?mode=groups&search=${nfdSearch}&page=0&limit=20`,
+      ),
+    );
+    expect(nfdRes.headers.get('X-Analytics-Cache')).toBe('miss');
+    const nfdBody = await nfdRes.json();
+    expect(nfdBody.groups).toHaveLength(1);
+    expect(nfdBody.filtered_total).toBe(1);
+
+    const nfcRes = await app.handle(
+      new Request(
+        `${base}/api/track-groups?mode=groups&search=${encodeURIComponent('café')}&page=0&limit=20`,
+      ),
+    );
+    expect(nfcRes.headers.get('X-Analytics-Cache')).toBe('hit');
+
+    const uriSearchRes = await app.handle(
+      new Request(
+        `${base}/api/track-groups?mode=suggestions&search=${encodeURIComponent(trackId(2, 'b'))}&page=0&limit=20`,
+      ),
+    );
+    const uriSearch = await uriSearchRes.json();
+    expect(uriSearch.suggestions).toHaveLength(1);
+    expect(uriSearch.suggestions[0].album).toBe('Special Album');
+
+    // Limit clamping: 0 -> 1, 500 -> 100.
+    const minLimitRes = await app.handle(
+      new Request(`${base}/api/track-groups?mode=suggestions&limit=0`),
+    );
+    const minLimit = await minLimitRes.json();
+    expect(minLimit.limit).toBe(1);
+    expect(minLimit.suggestions).toHaveLength(1);
+
+    const maxLimitRes = await app.handle(
+      new Request(`${base}/api/track-groups?mode=suggestions&limit=500`),
+    );
+    const maxLimit = await maxLimitRes.json();
+    expect(maxLimit.limit).toBe(100);
+    expect(maxLimit.suggestions).toHaveLength(24);
+
+    // Invalid mode, page, limit return 400.
+    for (const bad of [
+      '/api/track-groups?mode=invalid',
+      '/api/track-groups?page=-1',
+      '/api/track-groups?page=abc',
+      '/api/track-groups?limit=1.5',
+      '/api/track-groups?limit=abc',
+    ]) {
+      const res = await app.handle(new Request(base + bad));
+      expect(res.status).toBe(400);
+    }
+
+    // External ?all=1 is ignored and hits the same canonical cache entry as unpaginated GET.
+    const unpaginated = await app.handle(
+      new Request(`${base}/api/track-groups`),
+    );
+    expect(unpaginated.headers.get('X-Analytics-Cache')).toBe('miss');
+    const externalAll = await app.handle(
+      new Request(`${base}/api/track-groups?all=1`),
+    );
+    expect(externalAll.headers.get('X-Analytics-Cache')).toBe('hit');
+    const externalAllBody = await externalAll.json();
+    expect(externalAllBody.groups).toHaveLength(1);
+    expect(externalAllBody.suggestions).toHaveLength(24);
+  } finally {
+    analyticsService.close();
+  }
+});
+
+test('GET /api/track-groups slices before decorating so catalog.find and payload size stay bounded to one page', async () => {
+  const db = memory();
+  const trackId = (index: number, suffix: string) =>
+    `${suffix}${String(index).padStart(21, '0')}`;
+  const events: Record<string, unknown>[] = [];
+  for (let i = 0; i < 60; i++) {
+    for (const suffix of ['a', 'b']) {
+      const id = trackId(i, suffix);
+      events.push({
+        ts: new Date(
+          Date.UTC(2026, 0, 1, 0, i * 2 + (suffix === 'b' ? 1 : 0)),
+        ).toISOString(),
+        ms_played: 60000,
+        master_metadata_track_name: `Duplicate Song ${i}`,
+        master_metadata_album_artist_name: `Artist ${i}`,
+        master_metadata_album_album_name: `Album ${i}`,
+        spotify_track_uri: `spotify:track:${id}`,
+      });
+      mergeCatalog(
+        db,
+        'track',
+        id,
+        {
+          name: `Duplicate Song ${i}`,
+          artist: `Artist ${i}`,
+          album: `Album ${i}`,
+          image: `https://i.scdn.co/image/${id}`,
+        },
+        'spotify-api',
+      );
+    }
+  }
+  importHistory(db, 'tracks.json', events);
+
+  let catalogFindCalls = 0;
+  const originalCreateCatalog = catalogModule.createCatalog;
+  const catalogSpy = spyOn(catalogModule, 'createCatalog').mockImplementation(
+    (database) => {
+      const catalog = originalCreateCatalog(database);
+      return {
+        ...catalog,
+        find(...args: Parameters<typeof catalog.find>) {
+          catalogFindCalls++;
+          return catalog.find(...args);
+        },
+      };
+    },
+  );
+  try {
+    const calculate = createCalculator(db);
+    const base = 'http://127.0.0.1:3005';
+
+    // Paginated request: 20 groups * 2 members = 40 catalog.find calls.
+    catalogFindCalls = 0;
+    const paged = await calculate(
+      calculationFor(
+        new URL('/api/track-groups?mode=suggestions&page=0&limit=20', base),
+      )!,
+      Date.now(),
+    );
+    expect(paged.status).toBe(200);
+    expect(catalogFindCalls).toBe(40);
+
+    // Internal all=1 snapshot: 0 catalog.find calls.
+    catalogFindCalls = 0;
+    const snapshot = await calculate(
+      {
+        kind: '/api/track-groups',
+        query: 'all=1',
+        timezone: 'UTC',
+        catalog: false,
+        clock: false,
+      },
+      Date.now(),
+    );
+    expect(snapshot.status).toBe(200);
+    expect(catalogFindCalls).toBe(0);
+
+    // Unpaginated request decorates all 60 groups (120 members) and produces a much larger payload.
+    catalogFindCalls = 0;
+    const full = await calculate(
+      calculationFor(new URL('/api/track-groups', base))!,
+      Date.now(),
+    );
+    expect(full.status).toBe(200);
+    expect(catalogFindCalls).toBe(120);
+    expect(paged.bytes.byteLength).toBeLessThan(full.bytes.byteLength / 2);
+  } finally {
+    catalogSpy.mockRestore();
   }
 });
 

@@ -26,7 +26,12 @@ import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
 import { soundtrackSetup } from '../soundtrack';
-import { readStamp, type Calculation, type Stamp } from './request';
+import {
+  parseTrackGroupsRequest,
+  readStamp,
+  type Calculation,
+  type Stamp,
+} from './request';
 
 export interface CalculatedResult {
   bytes: Uint8Array;
@@ -148,15 +153,60 @@ export function createCalculator(db: Database) {
         break;
       case '/api/track-groups': {
         const review = current.trackGroups.review();
-        const uri = url.searchParams.get('uri');
+        if (url.searchParams.get('all') === '1') {
+          body = {
+            revision: review.revision,
+            suggestions: review.suggestions,
+          };
+          break;
+        }
+        const parsed = parseTrackGroupsRequest(url.searchParams);
         const relevant = (group: TrackGroupSet) =>
-          !uri || group.members.some((member) => member.uri === uri);
+          !parsed.uri ||
+          group.members.some((member) => member.uri === parsed.uri);
+        const uriSuggestions = parsed.uri
+          ? review.suggestions.filter(relevant)
+          : review.suggestions;
+        const uriGroups = parsed.uri
+          ? review.groups.filter(relevant)
+          : review.groups;
+        if (!parsed.paginated) {
+          body = {
+            ...review,
+            suggestions: uriSuggestions.map(current.decorateGroup),
+            groups: uriGroups.map(current.decorateGroup),
+            suggestions_total: uriSuggestions.length,
+            groups_total: uriGroups.length,
+          };
+          break;
+        }
+        const activeList =
+          parsed.mode === 'groups' ? uriGroups : uriSuggestions;
+        const filtered = parsed.search
+          ? activeList.filter((group) =>
+              `${group.name} ${group.artist} ${group.album ?? ''} ${group.members.map((m) => m.uri ?? '').join(' ')}`
+                .normalize('NFC')
+                .toLowerCase()
+                .includes(parsed.search),
+            )
+          : activeList;
+        const effectivePage = Math.min(
+          parsed.page,
+          Math.max(0, Math.ceil(filtered.length / parsed.limit) - 1),
+        );
+        const start = effectivePage * parsed.limit;
+        const pageItems = filtered
+          .slice(start, start + parsed.limit)
+          .map(current.decorateGroup);
         body = {
-          ...review,
-          suggestions: review.suggestions
-            .filter(relevant)
-            .map(current.decorateGroup),
-          groups: review.groups.filter(relevant).map(current.decorateGroup),
+          revision: review.revision,
+          suggestions: parsed.mode === 'suggestions' ? pageItems : [],
+          groups: parsed.mode === 'groups' ? pageItems : [],
+          suggestions_total: uriSuggestions.length,
+          groups_total: uriGroups.length,
+          filtered_total: filtered.length,
+          page: effectivePage,
+          limit: parsed.limit,
         };
         break;
       }

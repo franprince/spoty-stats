@@ -32,14 +32,18 @@ export function DetailsEras({
   const headingId = useId();
   const client = useQueryClient();
   const [all, setAll] = useState(false);
-  const key = ['listening-stories', query];
+  const erasKey = ['listening-stories', query, 'eras'];
+  const storiesKey = ['listening-stories', query];
   const [asked, setAsked] = useState(
-    () => client.getQueryData(key) !== undefined,
+    () =>
+      client.getQueryData(erasKey) !== undefined ||
+      client.getQueryData(storiesKey) !== undefined,
   );
   const stories = useQuery({
-    queryKey: key,
-    queryFn: () => api<unknown>('/api/listening-stories?' + query),
+    queryKey: erasKey,
+    queryFn: () => api<unknown>('/api/listening-stories/eras?' + query),
     enabled: asked,
+    initialData: () => client.getQueryData<unknown>(storiesKey),
     // Cached eras are reused, not downloaded again on every open; a data
     // change invalidates them, which still refetches.
     staleTime: Infinity,

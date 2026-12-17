@@ -45,7 +45,13 @@ const policies = {
   'explore-context': { paths: ['/api/explore/context'], catalog: false },
   'explore-sessions': { paths: ['/api/explore/sessions'], catalog: true },
   'listening-stories': {
-    paths: ['/api/listening-stories', '/api/listening-stories/favorites'],
+    paths: [
+      '/api/listening-stories',
+      '/api/listening-stories/eras',
+      '/api/listening-stories/origins',
+      '/api/listening-stories/genre-artists',
+      '/api/listening-stories/favorites',
+    ],
     catalog: true,
   },
   'home-timeline': { paths: ['/api/home-timeline'], catalog: true },

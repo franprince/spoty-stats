@@ -21,6 +21,7 @@ import { contextView } from '../../shared/explore-context';
 import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
 import { favoriteSelection } from '../favorite-stories';
+import { genreArtistsSelection } from '../listening-stories';
 import { normalize } from '../importer';
 
 export interface Calculation {
@@ -158,6 +159,11 @@ export function calculationFor(url: URL): Calculation | null {
       favoriteSelection(url.searchParams),
     ))
       params.set(name, value);
+  if (kind === '/api/listening-stories/genre-artists') {
+    const selection = genreArtistsSelection(url.searchParams);
+    params.set('genre', selection.genre);
+    if (selection.month) params.set('month', selection.month);
+  }
   if (kind === '/api/on-this-day') {
     const day = parseDay(url.searchParams.get('day'));
     if (day) params.set('day', day);

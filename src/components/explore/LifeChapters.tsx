@@ -63,10 +63,10 @@ export function LifeChapters({
 }) {
   const client = useQueryClient();
   const { reducedMotion } = useMotionPreference();
-  // Stories' own key: one request gives months, eras, era names and media.
+  // Compact eras endpoint under the shared listening-stories prefix.
   const stories = useQuery({
-    queryKey: ['listening-stories', query],
-    queryFn: () => api<unknown>('/api/listening-stories?' + query),
+    queryKey: ['listening-stories', query, 'eras'],
+    queryFn: () => api<unknown>('/api/listening-stories/eras?' + query),
     enabled: active,
   });
   const chapters = useQuery({

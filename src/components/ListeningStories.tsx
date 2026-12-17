@@ -15,6 +15,7 @@ import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
+  ListeningStoriesGenreArtists,
   StoryMonth,
   StoryValue,
   TurningPoint,
@@ -254,7 +255,29 @@ function StoryWorkspace({
     },
     [data.months, from],
   );
-  const selectedGenreArtists = month?.genre_artists[selectedGenre] || [];
+  const genreArtistsQuery = useQuery({
+    queryKey: [
+      'listening-stories',
+      query,
+      'genre-artists',
+      selectedGenre,
+      month?.month ?? '',
+    ],
+    queryFn: () => {
+      const params = new URLSearchParams(query);
+      params.set('genre', selectedGenre);
+      if (month) params.set('month', month.month);
+      return api<ListeningStoriesGenreArtists>(
+        '/api/listening-stories/genre-artists?' + params,
+      );
+    },
+    enabled: Boolean(selectedGenre && month),
+  });
+  const selectedGenreArtists =
+    genreArtistsQuery.data?.artists ??
+    (month ? genreArtistsQuery.data?.months?.[month.month] : undefined) ??
+    month?.genre_artists[selectedGenre] ??
+    [];
   return (
     <div
       ref={attachRef}
@@ -412,7 +435,10 @@ function StoryWorkspace({
             {selectedGenreArtists.map((item) => (
               <span key={item.key}>
                 <StoryArtwork
-                  media={data.media?.[`artist:${item.key}`]}
+                  media={
+                    genreArtistsQuery.data?.media?.[`artist:${item.key}`] ??
+                    data.media?.[`artist:${item.key}`]
+                  }
                   name={item.name}
                   identity={item.key}
                 />
@@ -544,7 +570,7 @@ function StoryWorkspace({
         {worldSeen && (
           <ErrorBoundary tier="widget" name="Artist geography">
             <Suspense fallback={<p role="status">Loading world map…</p>}>
-              <Origins data={data} month={month} query={query} />
+              <Origins month={month?.month} query={query} />
             </Suspense>
           </ErrorBoundary>
         )}

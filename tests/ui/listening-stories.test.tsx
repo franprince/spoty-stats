@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import type {
   ListeningStories as StoryData,
+  ListeningStoriesOrigins,
   StoryValue,
   StoryMonth,
 } from '../../src/shared/listening-stories';
@@ -47,7 +48,6 @@ const month = (
   date: string,
   events: number,
   genres: StoryValue[],
-  countries: StoryValue[],
 ): StoryMonth => ({
   month: date,
   events,
@@ -59,9 +59,7 @@ const month = (
   artists: events ? [value('A', 0.5), value('B', 0.5)] : [],
   genres,
   genre_artists: {},
-  countries,
   genre_coverage: events ? 1 : 0,
-  origin_coverage: events ? 1 : 0,
 });
 const data: StoryData = {
   revision: 'fixture',
@@ -72,13 +70,20 @@ const data: StoryData = {
   truncated: false,
   rules: ['Synthetic fixture: archive completeness unknown.'],
   months: [
-    month('2025-01', 100, [value('Rock', 1)], [value('AR', 1)]),
-    month('2025-02', 0, [], []),
-    month('2025-03', 100, [value('Jazz', 1)], [value('UY', 1)]),
+    month('2025-01', 100, [value('Rock', 1)]),
+    month('2025-02', 0, []),
+    month('2025-03', 100, [value('Jazz', 1)]),
   ],
   artist_categories: [value('A', 0.5), value('B', 0.5)],
   genre_categories: [value('Rock', 0.5), value('Jazz', 0.5)],
   turning_points: [],
+};
+const originsData: ListeningStoriesOrigins = {
+  months: [
+    { month: '2025-01', countries: [value('AR', 1)], origin_coverage: 1 },
+    { month: '2025-02', countries: [], origin_coverage: 0 },
+    { month: '2025-03', countries: [value('UY', 1)], origin_coverage: 1 },
+  ],
   origins: {
     entries: [],
     artists: [
@@ -120,6 +125,8 @@ const favoritesPart = (
   media: {},
 });
 const favoritesUrl = '/api/listening-stories/favorites?';
+const originsUrl = '/api/listening-stories/origins?';
+const genreArtistsUrl = '/api/listening-stories/genre-artists?';
 const favoritesAnswer = (url: string) => {
   const params = new URL(url, 'http://local').searchParams;
   return new Response(
@@ -147,6 +154,10 @@ function mount(
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
       if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return fetcher
+          ? fetcher(url, init)
+          : new Response(JSON.stringify(originsData));
       return fetcher ? fetcher(url, init) : new Response(JSON.stringify(data));
     }),
   );
@@ -267,22 +278,24 @@ it('looks up artist geography only on demand and saves only after explicit submi
     async (url) =>
       new Response(
         JSON.stringify(
-          url.startsWith('/api/artist-origins/search')
-            ? {
-                candidates: [
-                  {
-                    id: 'mbid',
-                    name: 'A verified',
-                    countries: ['AR'],
-                    meaning: 'formation',
-                    source_url: 'https://musicbrainz.org/artist/mbid',
-                    description: 'Sourced formation country',
-                  },
-                ],
-              }
-            : url === '/api/artist-origins'
-              ? { ok: true }
-              : data,
+          url.startsWith(originsUrl)
+            ? originsData
+            : url.startsWith('/api/artist-origins/search')
+              ? {
+                  candidates: [
+                    {
+                      id: 'mbid',
+                      name: 'A verified',
+                      countries: ['AR'],
+                      meaning: 'formation',
+                      source_url: 'https://musicbrainz.org/artist/mbid',
+                      description: 'Sourced formation country',
+                    },
+                  ],
+                }
+              : url === '/api/artist-origins'
+                ? { ok: true }
+                : data,
         ),
       ),
   );
@@ -326,9 +339,11 @@ it('discards a late origin lookup candidate when the selected artist has changed
     resolveLookup = resolve;
   });
   const calls = mount(async (url) =>
-    url.startsWith('/api/artist-origins/search')
-      ? pending
-      : new Response(JSON.stringify(data)),
+    url.startsWith(originsUrl)
+      ? new Response(JSON.stringify(originsData))
+      : url.startsWith('/api/artist-origins/search')
+        ? pending
+        : new Response(JSON.stringify(data)),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(screen.getByText('Your music around the world'));
@@ -445,7 +460,7 @@ it('keeps stories and selections through a failed refresh and extends the defaul
         JSON.stringify({
           ...data,
           revision: 'next',
-          months: [...data.months, month('2025-04', 100, [], [])],
+          months: [...data.months, month('2025-04', 100, [])],
         }),
       ),
     );
@@ -613,19 +628,32 @@ it('keeps the favorites timeline and its position through a failed refresh and a
 it('agrees month counts with one and keeps allocated shares to one decimal', async () => {
   const user = userEvent.setup();
   const single = {
-    ...month('2025-01', 1, [value('Rock', 1)], [value('AR', 1)]),
+    ...month('2025-01', 1, [value('Rock', 1)]),
     active_days: 1,
     genre_artists: {
       Rock: [
-        { ...value('A', 0.5), events: 12.5 },
-        { ...value('B', 0.5), events: 1 },
+        { key: 'A', name: 'A', events: 12.5 },
+        { key: 'B', name: 'B', events: 1 },
       ],
     },
   };
-  mount(
-    async () => new Response(JSON.stringify({ ...data, months: [single] })),
+  const calls = mount(async (url) =>
+    url.startsWith(genreArtistsUrl)
+      ? new Response(
+          JSON.stringify({
+            genre: 'Rock',
+            month: '2025-01',
+            artists: single.genre_artists.Rock,
+            media: {},
+          }),
+        )
+      : new Response(JSON.stringify({ ...data, months: [single] })),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
+  expect(calls.some((call) => call.url.startsWith(genreArtistsUrl))).toBe(
+    false,
+  );
+  expect(calls.some((call) => call.url.startsWith(originsUrl))).toBe(false);
   expect(screen.getByText('1 recorded event')).toBeInTheDocument();
   expect(screen.getByText(/^1 recorded day · /)).toBeInTheDocument();
   const genre = screen
@@ -633,6 +661,11 @@ it('agrees month counts with one and keeps allocated shares to one decimal', asy
     .closest('section')!;
   await user.click(
     within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  await waitFor(() =>
+    expect(calls.some((call) => call.url.startsWith(genreArtistsUrl))).toBe(
+      true,
+    ),
   );
   const chips = document.querySelector('.genre-contributor-chips')!;
   expect(chips).toHaveTextContent(

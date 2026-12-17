@@ -370,7 +370,7 @@ it('asks before loading the shelf, and says so when the artist led none', async 
   const user = userEvent.setup();
   const fetcher = serve({
     '/api/entity': { ...ARTIST, key: 'delta', name: 'Delta' },
-    '/api/listening-stories': STORIES,
+    '/api/listening-stories/eras': STORIES,
     '/api/chapters': { chapters: [] },
   });
   open({ entity: item('artist', 'delta', 'Delta') });
@@ -387,7 +387,7 @@ it('asks before loading the shelf, and says so when the artist led none', async 
     await screen.findByText('Delta led none of the shelf’s 3 records.'),
   ).toBeInTheDocument();
   expect(fetcher).toHaveBeenCalledWith(
-    `/api/listening-stories?${ALL}`,
+    `/api/listening-stories/eras?${ALL}`,
     expect.anything(),
   );
 });
@@ -396,7 +396,7 @@ it('says the eras could not load, never that there are none, and retries', async
   const user = userEvent.setup();
   const routes: Routes = {
     '/api/entity': ARTIST,
-    '/api/listening-stories': new Error('down'),
+    '/api/listening-stories/eras': new Error('down'),
     '/api/chapters': { chapters: [] },
   };
   serve(routes);
@@ -408,7 +408,7 @@ it('says the eras could not load, never that there are none, and retries', async
     'Couldn’t load the eras.',
   );
   expect(screen.queryByText(/led none/)).not.toBeInTheDocument();
-  routes['/api/listening-stories'] = STORIES;
+  routes['/api/listening-stories/eras'] = STORIES;
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(
     await screen.findByText('Beta led 1 record of the shelf’s 3.'),
@@ -736,7 +736,7 @@ it('presses the eras alone when the chapters fail', async () => {
   const user = userEvent.setup();
   serve({
     '/api/entity': ARTIST,
-    '/api/listening-stories': STORIES,
+    '/api/listening-stories/eras': STORIES,
     '/api/chapters': new Error('down'),
   });
   open();
@@ -797,7 +797,7 @@ it('leads a named era with its name, and folds a long run of eras', async () => 
   ];
   serve({
     '/api/entity': { ...ARTIST, key: 'gamma', name: 'Gamma' },
-    '/api/listening-stories': {
+    '/api/listening-stories/eras': {
       ...STORIES,
       months,
       turning_points: [

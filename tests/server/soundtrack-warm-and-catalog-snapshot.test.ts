@@ -228,7 +228,7 @@ test('genreAllocator reads catalog_revision at most once and memoizes artist fal
   }
 });
 
-test('genreAllocator short-circuits empty and genreless catalogs without calling find per track or artist', () => {
+test('genreAllocator short-circuits only an empty catalog; a genreless catalog still walks its credits', () => {
   const db = openDatabase(':memory:');
   try {
     // 1. Completely empty catalog.
@@ -308,7 +308,50 @@ test('genreAllocator short-circuits empty and genreless catalogs without calling
       { key: 'artist 0', name: 'Artist 0' },
     );
     expect([...res.entries()]).toEqual([[unknownGenre, 1]]);
-    expect(genrelessFinds).toBe(0);
+    expect(genrelessFinds).toBeGreaterThan(0);
+  } finally {
+    db.close();
+  }
+});
+
+test('genreAllocator splits a six-credit track on a genreless catalog exactly as main does', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const credits = Array.from({ length: 6 }, (_, i) => ({
+      id: spotifyId(200 + i),
+      name: `Credit ${i}`,
+    }));
+    for (const credit of credits)
+      mergeCatalog(
+        db,
+        'artist',
+        credit.id,
+        { name: credit.name, genres: [] },
+        'spotify-api',
+      );
+    mergeCatalog(
+      db,
+      'track',
+      spotifyId(300),
+      { name: 'Six Credits', artist: 'Credit 0', artists: credits },
+      'spotify-api',
+    );
+    const allocate = genreAllocator(createCatalog(db), new Map());
+    const result = allocate(
+      {
+        content_type: 'music',
+        title: 'Six Credits',
+        artist: 'Credit 0',
+        uri: trackUri(300),
+      },
+      { key: 'credit 0', name: 'Credit 0' },
+    );
+    // Main adds one sixth per credited artist, which in floating point is
+    // 0.9999999999999999 rather than 1. Rankings and stories must not move.
+    let expected = 0;
+    for (let i = 0; i < credits.length; i++) expected += 1 / credits.length;
+    expect(expected).toBe(0.9999999999999999);
+    expect([...result.entries()]).toEqual([[unknownGenre, expected]]);
   } finally {
     db.close();
   }

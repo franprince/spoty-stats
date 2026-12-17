@@ -9,7 +9,7 @@ type GenreCatalog = Pick<
   'find' | 'artistById'
 > & {
   snapshot?: () => Pick<CatalogSnapshot, 'find' | 'artistById'> &
-    Partial<Pick<CatalogSnapshot, 'isEmpty' | 'hasGenres'>>;
+    Partial<Pick<CatalogSnapshot, 'isEmpty'>>;
 };
 
 /**
@@ -28,12 +28,11 @@ export function genreAllocator(
 ) {
   const source = catalog.snapshot ? catalog.snapshot() : catalog;
   const unknownAllocation = new Map<string, number>([[unknownGenre, 1]]);
-  if (
-    ('isEmpty' in source && source.isEmpty) ||
-    ('hasGenres' in source && source.hasGenres === false)
-  ) {
-    return () => unknownAllocation;
-  }
+  // Only an empty catalog may skip the walk: it gives every event a single
+  // Unknown identity, so the exact weight of one is what the walk would add.
+  // A catalog with artists but no genres still splits each event by credit,
+  // and those shares must add up exactly as they always have.
+  if ('isEmpty' in source && source.isEmpty) return () => unknownAllocation;
   const cache = new Map<string, Map<string, number>>();
   const artistFallback = new Map<string, CatalogItem | null>();
   return (

@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { useRovingGrid } from '../../src/components/use-roving-grid';
+import {
+  trackCount,
+  useRovingGrid,
+} from '../../src/components/use-roving-grid';
 
 afterEach(cleanup);
 
@@ -12,12 +15,14 @@ function GridHarness({
   initialIndex = 0,
   resetKey,
   onPageMove,
+  segment,
 }: {
   count: number;
-  columns: number;
+  columns: number | ((cell: HTMLButtonElement) => number);
   initialIndex?: number;
   resetKey?: string | number;
   onPageMove?: (index: number, direction: -1 | 1) => number;
+  segment?: (index: number) => readonly [number, number];
 }) {
   const { getCellProps } = useRovingGrid({
     count,
@@ -25,6 +30,7 @@ function GridHarness({
     initialIndex,
     resetKey,
     onPageMove,
+    segment,
   });
   return (
     <div>
@@ -130,5 +136,55 @@ describe('useRovingGrid', () => {
     for (let i = 1; i < 6; i++) {
       expect(cell(i)).toHaveAttribute('tabindex', '-1');
     }
+  });
+
+  it('reads the column count at keydown time and keeps the arrows inside a segment', async () => {
+    const user = userEvent.setup();
+    let columns = 4;
+    // Two segments of 10 cells, like two months laid out one after another.
+    render(
+      <GridHarness
+        count={20}
+        columns={() => columns}
+        segment={(index) => (index < 10 ? [0, 10] : [10, 20])}
+      />,
+    );
+    const cell = (i: number) =>
+      screen.getByRole('button', { name: `Cell ${i}` });
+
+    await user.tab();
+    await user.tab();
+    expect(cell(0)).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(cell(4)).toHaveFocus();
+    columns = 3;
+    await user.keyboard('{ArrowDown}');
+    expect(cell(7)).toHaveFocus();
+    // 7 + 3 is past the segment: Down stays put.
+    await user.keyboard('{ArrowDown}');
+    expect(cell(7)).toHaveFocus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
+    expect(cell(9)).toHaveFocus();
+
+    act(() => cell(10).focus());
+    await user.keyboard('{ArrowLeft}');
+    expect(cell(10)).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(cell(10)).toHaveFocus();
+    // Home and End still span the whole grid.
+    await user.keyboard('{Home}');
+    expect(cell(0)).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(cell(19)).toHaveFocus();
+  });
+
+  it('counts the tracks of a computed grid-template-columns value', () => {
+    expect(trackCount('24px 24px 24px')).toBe(3);
+    expect(trackCount(Array(31).fill('24.5px').join(' '))).toBe(31);
+    expect(trackCount('[start] 24px [mid] 24px [end]')).toBe(2);
+    expect(trackCount('repeat(7, minmax(0, 1fr))')).toBe(7);
+    expect(trackCount('minmax(0, 1fr) 2fr')).toBe(2);
+    expect(trackCount('none')).toBe(0);
+    expect(trackCount('')).toBe(0);
   });
 });

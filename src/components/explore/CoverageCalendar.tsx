@@ -7,7 +7,11 @@ import {
   useState,
 } from 'react';
 import { useCoverageYears } from './useCoverageYears';
-import { useRovingGrid, type RovingCellProps } from '../use-roving-grid';
+import {
+  liveGridColumns,
+  useRovingGrid,
+  type RovingCellProps,
+} from '../use-roving-grid';
 import { ChevronsLeft, ChevronsRight, Play } from 'lucide-react';
 import { number } from '../../api';
 import type { Coverage, DashboardReport, Source } from '../../shared/types';
@@ -148,14 +152,22 @@ export function CoverageCalendar({
     () => (tape ? tape.months.reduce((sum, month) => sum + month.days, 0) : 0),
     [tape],
   );
-  const moveMonth = useCallback(
-    (index: number, direction: -1 | 1) => {
-      if (!tape || !monthStarts.length) return index;
+  /** The month a day index falls in, by its position in `monthStarts`. */
+  const monthOf = useCallback(
+    (index: number) => {
       let monthIndex = 0;
       for (let i = 0; i < monthStarts.length; i++) {
         if (index >= monthStarts[i]) monthIndex = i;
         else break;
       }
+      return monthIndex;
+    },
+    [monthStarts],
+  );
+  const moveMonth = useCallback(
+    (index: number, direction: -1 | 1) => {
+      if (!tape || !monthStarts.length) return index;
+      const monthIndex = monthOf(index);
       const targetMonth = Math.max(
         0,
         Math.min(tape.months.length - 1, monthIndex + direction),
@@ -164,11 +176,25 @@ export function CoverageCalendar({
       const clampedDay = Math.min(dayOffset, tape.months[targetMonth].days - 1);
       return monthStarts[targetMonth] + clampedDay;
     },
-    [monthStarts, tape],
+    [monthOf, monthStarts, tape],
+  );
+  // The arrows stay inside a month's own grid; PageUp and PageDown change
+  // month. Each month starts on its first column with no weekday offset, and
+  // its column count follows the strip's width (7 to 31), so Up and Down
+  // read the count the grid shows when the key is pressed.
+  const monthSegment = useCallback(
+    (index: number): readonly [number, number] => {
+      if (!tape || !monthStarts.length) return [0, totalDays];
+      const monthIndex = monthOf(index);
+      const start = monthStarts[monthIndex];
+      return [start, start + tape.months[monthIndex].days];
+    },
+    [monthOf, monthStarts, tape, totalDays],
   );
   const { getCellProps, setActiveIndex } = useRovingGrid({
     count: totalDays,
-    columns: 7,
+    columns: liveGridColumns,
+    segment: monthSegment,
     initialIndex: 0,
     resetKey: shown,
     onPageMove: moveMonth,

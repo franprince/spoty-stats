@@ -757,6 +757,61 @@ describe('Coverage for keyboards and screen readers', () => {
     expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
     expect(dayButton('2025-01-01: 0 records')).toHaveAttribute('tabindex', '0');
   });
+
+  it('moves Up and Down by the columns the day strip shows and keeps the arrows inside a month', async () => {
+    const user = userEvent.setup();
+    // jsdom has no layout: say the strip shows 16 columns.
+    const computed = window.getComputedStyle.bind(window);
+    const style = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((element, pseudo) =>
+        element.classList.contains('cov-days-grid')
+          ? ({
+              gridTemplateColumns: Array(16).fill('24px').join(' '),
+            } as CSSStyleDeclaration)
+          : computed(element, pseudo),
+      );
+    try {
+      mount();
+      await tower();
+      act(() => dayButton('2026-01-01: 1 record').focus());
+
+      // Straight down a column: one row is 16 days.
+      await user.keyboard('{ArrowDown}');
+      expect(dayButton('2026-01-17: 0 records')).toHaveFocus();
+      await user.keyboard('{ArrowUp}');
+      expect(dayButton('2026-01-01: 1 record')).toHaveFocus();
+
+      // No row below Jan 20 in January: Down stays rather than enter February.
+      act(() => dayButton('2026-01-20: 0 records').focus());
+      await user.keyboard('{ArrowDown}');
+      expect(dayButton('2026-01-20: 0 records')).toHaveFocus();
+
+      // Right stops at the month's last day, Left at its first.
+      act(() => dayButton('2026-01-31: 0 records').focus());
+      await user.keyboard('{ArrowRight}');
+      expect(dayButton('2026-01-31: 0 records')).toHaveFocus();
+      act(() => dayButton('2026-02-01: 0 records').focus());
+      await user.keyboard('{ArrowLeft}');
+      expect(dayButton('2026-02-01: 0 records')).toHaveFocus();
+      act(() => dayButton('2026-02-03: 0 records').focus());
+      await user.keyboard('{ArrowUp}');
+      expect(dayButton('2026-02-03: 0 records')).toHaveFocus();
+
+      // A narrower strip (8 columns) is read again on the next key.
+      style.mockImplementation((element, pseudo) =>
+        element.classList.contains('cov-days-grid')
+          ? ({
+              gridTemplateColumns: Array(8).fill('24px').join(' '),
+            } as CSSStyleDeclaration)
+          : computed(element, pseudo),
+      );
+      await user.keyboard('{ArrowDown}');
+      expect(dayButton('2026-02-11: 0 records')).toHaveFocus();
+    } finally {
+      style.mockRestore();
+    }
+  });
 });
 
 describe('Coverage of a long archive', () => {

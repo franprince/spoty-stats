@@ -3,7 +3,7 @@
 # tsc, Vite and the Remotion bundler run on Node: under Bun's node shim each
 # step peaks at 1–1.6 GB instead of ~0.6 GB, which starves small VPS hosts.
 FROM node:22-slim AS build
-COPY --from=oven/bun:1.3.5 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app
 
@@ -14,7 +14,7 @@ COPY . .
 RUN sh scripts/build-id.sh > /app/build-id
 RUN bun run build
 
-FROM oven/bun:1.3.5 AS runtime
+FROM oven/bun:1.4.5 AS runtime
 
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0

@@ -97,12 +97,16 @@ const defaults = defaultFilters(
 const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
 type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
 function initialFilters(): Filters {
+  if (typeof window === 'undefined') return defaults;
+  const urlFilters = readLocation().filters;
+  let timezone = defaults.timezone;
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
-    return { ...defaults, timezone: saved.timezone || defaults.timezone };
+    if (saved.timezone) timezone = saved.timezone;
   } catch {
-    return defaults;
+    /* Local storage may be unavailable. */
   }
+  return { ...defaults, ...urlFilters, timezone };
 }
 function useSession() {
   return useQuery({
@@ -149,12 +153,22 @@ function Workspace({
       : readLocation(),
   );
   const { tab, section, rankingKind, month } = location;
+  const [localFilters, setFilters] = useState<Filters>(initialFilters);
+  const localFiltersRef = useRef(localFilters);
   useEffect(() => {
     // Old links land on their canonical URL without a new history entry.
     const canonical = locationSearch(readLocation());
     if (window.location.search && canonical !== window.location.search)
       history.replaceState(null, '', canonical);
-    const restore = () => setLocation(readLocation());
+    const restore = () => {
+      const next = readLocation();
+      setLocation(next);
+      setFilters((old) => {
+        const updated = { ...old, ...next.filters };
+        localFiltersRef.current = updated;
+        return updated;
+      });
+    };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -165,7 +179,6 @@ function Workspace({
       `Music Stats — ${current.label}` +
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
-  const [localFilters, setFilters] = useState<Filters>(initialFilters);
   // The period held before a span was dragged on Home's timeline.
   const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
   const [journeyLaunch, setJourneyLaunch] = useState<{
@@ -279,8 +292,16 @@ function Workspace({
       void refreshDependentAnalytics(client);
     lastRevision.current = revision;
   }, [client, revision]);
+  const syncFiltersToUrl = useCallback((next: Filters) => {
+    const search = locationSearch({ ...readLocation(), filters: next });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+  }, []);
   function navigate(next: Partial<Location> & { tab: Destination }) {
-    const search = locationSearch(next);
+    const search = locationSearch({
+      ...next,
+      filters: localFiltersRef.current,
+    });
     if (search !== window.location.search) history.pushState(null, '', search);
     setLocation(readLocation());
     document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
@@ -289,7 +310,11 @@ function Workspace({
     navigate({ tab: id, section: defaultSection[id] });
   const setHomeMonth = useCallback((nextMonth: string | null) => {
     const normalized = nextMonth ?? '';
-    const search = locationSearch({ tab: 'home', month: normalized });
+    const search = locationSearch({
+      tab: 'home',
+      month: normalized,
+      filters: localFiltersRef.current,
+    });
     if (search !== window.location.search)
       history.replaceState(null, '', search);
     setLocation((was) =>
@@ -299,7 +324,9 @@ function Workspace({
     );
   }, []);
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
-    setFilters((old) => ({ ...old, [key]: value }));
+    const next = { ...localFiltersRef.current, [key]: value };
+    localFiltersRef.current = next;
+    setFilters(next);
     // Any other choice of period forgets the one a dragged span replaced.
     if ((PERIOD_KEYS as readonly string[]).includes(key)) setBeforeSpan(null);
     if (key === 'timezone' && typeof value === 'string') {
@@ -312,6 +339,8 @@ function Workspace({
       } catch {
         /* Local storage may be unavailable. */
       }
+    } else {
+      syncFiltersToUrl(next);
     }
   }
   if (session.isPending)
@@ -641,12 +670,15 @@ function Workspace({
                               },
                           );
                           // One change, so Home redraws and asks once.
-                          setFilters((old) => ({
-                            ...old,
+                          const next: Filters = {
+                            ...localFiltersRef.current,
                             range: 'custom',
                             from,
                             to,
-                          }));
+                          };
+                          localFiltersRef.current = next;
+                          setFilters(next);
+                          syncFiltersToUrl(next);
                         }}
                         periodBack={
                           beforeSpan
@@ -655,11 +687,14 @@ function Workspace({
                                   new URLSearchParams(beforeSpan).toString(),
                                 ),
                                 onBack: () => {
-                                  setFilters((old) => ({
-                                    ...old,
+                                  const next: Filters = {
+                                    ...localFiltersRef.current,
                                     ...beforeSpan,
-                                  }));
+                                  };
+                                  localFiltersRef.current = next;
+                                  setFilters(next);
                                   setBeforeSpan(null);
+                                  syncFiltersToUrl(next);
                                 },
                               }
                             : undefined
@@ -709,17 +744,16 @@ function Workspace({
                           onSection={(id) =>
                             navigate({ tab: 'favorites', section: id })
                           }
-                          onKindChange={(kind) =>
-                            // Replace only: re-rendering would reset the ranking search.
-                            history.replaceState(
-                              null,
-                              '',
-                              locationSearch({
-                                ...location,
-                                rankingKind: kind,
-                              }),
-                            )
-                          }
+                          onKindChange={(kind) => {
+                            const next = { ...location, rankingKind: kind };
+                            const search = locationSearch({
+                              ...next,
+                              filters: localFiltersRef.current,
+                            });
+                            if (search !== window.location.search)
+                              history.replaceState(null, '', search);
+                            setLocation(next);
+                          }}
                         />
                       )}
                     {/* Tools that need the report wait inside Explore; the rest stay usable. */}

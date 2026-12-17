@@ -97,6 +97,12 @@ export function Rankings({
   onOpenWeekly?: () => void;
 }) {
   const [kind, setKind] = useState<RankingKind>(initialKind);
+  const [prevInitialKind, setPrevInitialKind] =
+    useState<RankingKind>(initialKind);
+  if (prevInitialKind !== initialKind) {
+    setPrevInitialKind(initialKind);
+    setKind(initialKind);
+  }
   const heading = (
     <div className="section-heading">
       <div>

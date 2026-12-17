@@ -11,6 +11,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
 });
 
 const observation: Observation = {
@@ -426,4 +427,79 @@ it('shows values this client does not know instead of failing the table', async 
   const cells = screen.getAllByRole('cell');
   expect(cells[0]).toHaveTextContent('started · day');
   expect(cells[3]).toHaveTextContent('future-sourcevideo');
+});
+
+it('syncs debounced search to ?search= via replaceState, preserves other params, and clears ?search= when empty', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=activity&range=12m',
+  );
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  const fetcher = vi.fn(async () =>
+    Response.json({ total: 1, items: [observation] }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=12m" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(replaceSpy).not.toHaveBeenCalled();
+
+  const input = screen.getByLabelText('Search history');
+  await user.type(input, 'radiohead');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(window.location.search).toBe(
+    '?tab=data&section=activity&range=12m&search=radiohead',
+  );
+  expect(pushSpy).not.toHaveBeenCalled();
+
+  await user.clear(input);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(window.location.search).toBe('?tab=data&section=activity&range=12m');
+  expect(pushSpy).not.toHaveBeenCalled();
+});
+
+it('initializes search input and query from ?search= on mount', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=activity&search=radiohead',
+  );
+  const fetcher = vi.fn(async () =>
+    Response.json({ total: 1, items: [observation] }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByLabelText('Search history')).toHaveValue('radiohead');
+  await screen.findByRole('button', { name: 'Fixture song' });
+  expect(fetcher).toHaveBeenCalledWith(
+    '/api/history?range=all&offset=0&limit=50&search=radiohead',
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
 });

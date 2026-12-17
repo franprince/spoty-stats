@@ -321,3 +321,170 @@ it('a span dragged on the timeline becomes the period in one request, with a way
     ).not.toBeInTheDocument(),
   );
 });
+
+it('syncs global filters to URL via replaceState, preserves them across navigation and reload, and removes defaults when reset', async () => {
+  const user = userEvent.setup();
+  mockArchive();
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  const firstMount = mount();
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+
+  // Open Period and filters and select rolling range + anchor + content + minimum_ms.
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  await user.selectOptions(screen.getByLabelText('Window ends'), 'today');
+  await user.selectOptions(screen.getByLabelText('Content'), 'podcast');
+  await user.selectOptions(screen.getByLabelText('Count'), '30000');
+
+  expect(window.location.search).toBe(
+    '?tab=home&range=12m&anchor=today&content=podcast&minimum_ms=30000',
+  );
+  // Filter edits use replaceState, not pushState.
+  expect(pushSpy).not.toHaveBeenCalled();
+
+  // Navigating to Favorites preserves active global filters in the URL.
+  await user.click(
+    within(
+      screen.getByRole('navigation', { name: 'Main navigation' }),
+    ).getByRole('button', { name: 'Favorites' }),
+  );
+  await screen.findByRole('heading', { level: 1, name: 'Top lists' });
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&range=12m&anchor=today&content=podcast&minimum_ms=30000',
+  );
+
+  // Simulated full page reload restores the exact same filter selection.
+  firstMount.unmount();
+  mount();
+  await screen.findByRole('heading', { level: 1, name: 'Top lists' });
+  expect(
+    screen.getByRole('button', { name: /^Period and filters/ }),
+  ).toHaveTextContent('Last 12 months · Podcasts');
+
+  // Resetting filters back to defaults removes those parameters from the URL.
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  await user.selectOptions(screen.getByLabelText('Window ends'), 'latest');
+  await user.selectOptions(screen.getByLabelText('Content'), 'music');
+  await user.selectOptions(screen.getByLabelText('Count'), '0');
+  await user.click(screen.getByRole('button', { name: 'All history' }));
+
+  expect(window.location.search).toBe('?tab=favorites&section=top&kind=tracks');
+});
+
+it('retains ?search= on mount for Activity deep links and populates the search input and query', async () => {
+  history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=activity&search=radiohead',
+  );
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url === '/api/session') return Response.json({ authenticated: true });
+      if (url.includes('/analytics/revision'))
+        return Response.json({ revision: 1 });
+      if (url.startsWith('/api/history')) {
+        return Response.json({
+          total: 1,
+          items: [
+            {
+              id: 'obs-1',
+              source: 'extended',
+              content_type: 'music',
+              occurred_at: Date.parse('2026-09-12T12:00:00Z'),
+              timestamp_kind: 'end',
+              precision: 'millisecond',
+              title: 'Paranoid Android',
+              artist: 'Radiohead',
+              album: 'OK Computer',
+              uri: null,
+              ms_played: 383000,
+              track_duration_ms: 383000,
+              skipped: 0,
+              reason_end: 'trackdone',
+              match_key: 'radiohead',
+              identity_key: 'radiohead',
+              occurrence: 1,
+              raw_json: '{}',
+              catalog: null,
+              activity_listen_ms: 383000,
+              activity_time_source: 'measured',
+            },
+          ],
+        });
+      }
+      return Response.json(report);
+    }),
+  );
+
+  mount();
+  expect(await screen.findByLabelText('Search history')).toHaveValue(
+    'radiohead',
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Paranoid Android' }),
+  ).toBeInTheDocument();
+  expect(window.location.search).toBe(
+    '?tab=data&section=activity&search=radiohead',
+  );
+  expect(
+    calls.some(
+      (url) =>
+        url.startsWith('/api/history?') && url.includes('search=radiohead'),
+    ),
+  ).toBe(true);
+});
+
+it('syncs Favorites ranking tabs with URL and React state without clearing ranking search and restores filters on popstate', async () => {
+  const user = userEvent.setup();
+  history.replaceState(null, '', '/?tab=favorites&section=top&kind=tracks');
+  mockArchive();
+  mount();
+  await screen.findByRole('heading', { name: 'Your most recorded tracks' });
+
+  const searchInput = screen.getByLabelText('Search these rankings');
+  await user.type(searchInput, 'radiohead');
+  expect(searchInput).toHaveValue('radiohead');
+
+  // Switch ranking category to artists: URL updates, search stays intact.
+  await user.click(
+    screen.getByRole('button', { name: 'artists', exact: true }),
+  );
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=artists',
+  );
+  expect(
+    screen.getByRole('heading', { name: 'Your most recorded artists' }),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+    'radiohead',
+  );
+
+  // Navigate to Weekly favorites with a filter change, then press Back to restore both kind and filter.
+  await user.click(
+    await screen.findByRole('button', { name: /Weekly favorites/ }),
+  );
+  expect(window.location.search).toBe('?tab=favorites&section=weekly');
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
+  await user.click(screen.getByRole('button', { name: '28 days' }));
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=weekly&range=28d',
+  );
+
+  await act(async () => history.back());
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&kind=artists',
+    ),
+  );
+  expect(
+    await screen.findByRole('heading', { name: 'Your most recorded artists' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: /^Period and filters/ }),
+  ).toHaveTextContent('All history');
+});

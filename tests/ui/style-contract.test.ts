@@ -133,6 +133,20 @@ const rules = (css: string, selector: string) =>
     .filter((m) => m[1].trim().replace(/\s+/g, ' ') === selector)
     .map((m) => m[2].replace(/\s+/g, ' ').trim());
 
+it('keeps the listening trend tooltip as Recharts drew it', () => {
+  const css = read('src/components/explore/habits.css');
+  // 14px text, a muted date and the value in the chart's purple.
+  expect(rules(css, '.chart-tooltip').join(' ')).toContain(
+    'font-size: var(--fs-body);',
+  );
+  expect(rules(css, '.chart-tooltip-date').join(' ')).toContain(
+    'color: var(--muted);',
+  );
+  expect(rules(css, '.chart-tooltip-value').join(' ')).toContain(
+    'color: var(--chart-purple);',
+  );
+});
+
 it('draws the mirrored wave as proposal 01 does', () => {
   const css = read('src/components/motion/waveform.css');
   // The ripple is the knob's own box, centred on it, and shows only as it

@@ -3,7 +3,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { usePopoverDismiss } from '../../src/components/ui';
+import {
+  useControllableOpen,
+  usePopoverDismiss,
+} from '../../src/components/ui';
 
 afterEach(() => {
   cleanup();
@@ -192,4 +195,72 @@ it('removes document listeners on close and unmount', async () => {
   await user.keyboard('{Escape}');
   await user.click(document.body);
   expect(onDismiss).not.toHaveBeenCalled();
+});
+
+function ControllableHarness({
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useControllableOpen(controlledOpen, onOpenChange);
+  return (
+    <div>
+      <output data-testid="open-state">{String(open)}</output>
+      <button type="button" onClick={() => setOpen(!open)}>
+        Toggle state
+      </button>
+      <button type="button" onClick={() => setOpen(true)}>
+        Force open
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Force close
+      </button>
+    </div>
+  );
+}
+
+it('manages uncontrolled open state and notifies onOpenChange', async () => {
+  const user = userEvent.setup();
+  const onOpenChange = vi.fn();
+  render(<ControllableHarness onOpenChange={onOpenChange} />);
+
+  const state = screen.getByTestId('open-state');
+  const toggle = screen.getByRole('button', { name: 'Toggle state' });
+
+  expect(state).toHaveTextContent('false');
+
+  await user.click(toggle);
+  expect(state).toHaveTextContent('true');
+  expect(onOpenChange).toHaveBeenNthCalledWith(1, true);
+
+  await user.click(toggle);
+  expect(state).toHaveTextContent('false');
+  expect(onOpenChange).toHaveBeenNthCalledWith(2, false);
+});
+
+it('gives controlledOpen precedence over internal state and notifies onOpenChange', async () => {
+  const user = userEvent.setup();
+  const onOpenChange = vi.fn();
+  const { rerender } = render(
+    <ControllableHarness open={false} onOpenChange={onOpenChange} />,
+  );
+
+  const state = screen.getByTestId('open-state');
+  expect(state).toHaveTextContent('false');
+
+  await user.click(screen.getByRole('button', { name: 'Force open' }));
+  expect(state).toHaveTextContent('false');
+  expect(onOpenChange).toHaveBeenNthCalledWith(1, true);
+
+  rerender(<ControllableHarness open onOpenChange={onOpenChange} />);
+  expect(state).toHaveTextContent('true');
+
+  await user.click(screen.getByRole('button', { name: 'Force close' }));
+  expect(state).toHaveTextContent('true');
+  expect(onOpenChange).toHaveBeenNthCalledWith(2, false);
+
+  rerender(<ControllableHarness open={false} onOpenChange={onOpenChange} />);
+  expect(state).toHaveTextContent('false');
 });

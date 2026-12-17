@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef } from 'react';
 import { CalendarDays, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import {
   allFilters,
@@ -10,7 +10,7 @@ import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
-import { Button, usePopoverDismiss } from '../ui';
+import { Button, useControllableOpen, usePopoverDismiss } from '../ui';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -66,15 +66,7 @@ export function PeriodControl({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const open = controlledOpen ?? uncontrolledOpen;
-  const setOpen = useCallback(
-    (next: boolean) => {
-      if (controlledOpen === undefined) setUncontrolledOpen(next);
-      onOpenChange?.(next);
-    },
-    [controlledOpen, onOpenChange],
-  );
+  const [open, setOpen] = useControllableOpen(controlledOpen, onOpenChange);
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);

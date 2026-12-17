@@ -434,7 +434,335 @@ describe('lossless archive', () => {
       n: 0,
     });
     expect(getCoverage(restored).observations).toBe(0);
+    const triggers = restored
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name",
+      )
+      .all()
+      .map((r) => r.name);
+    expect(triggers).toContain('record_observation_arrival');
+    expect(triggers).toContain('record_import_coverage');
+    // Verify rolled-back triggers still fire on subsequent normal imports.
+    importHistory(restored, 'after-rollback', [ext()]);
+    expect(
+      restored.query('SELECT COUNT(*) AS n FROM observation_arrivals').get(),
+    ).toEqual({ n: 1 });
+    expect(
+      restored.query('SELECT COUNT(*) AS n FROM import_coverage').get(),
+    ).toEqual({ n: 1 });
   });
+  test('backup restore eliminates N+1 observation raw_json lookups and falls back on partial backups', () => {
+    const db = database();
+    const startMs = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const rows = Array.from({ length: 65 }, (_, i) =>
+      ext(
+        new Date(startMs + i * 60_000).toISOString(),
+        180000,
+        `Track ${i}`,
+        `Artist ${i % 5}`,
+      ),
+    );
+    importHistory(db, 'multi-chunk.json', rows);
+    importHistory(db, 'variant.json', [
+      { ...rows[0], custom_field: 'variant-copy' },
+    ]);
+    const backup = exportBackup(db);
+    expect(backup.source_records.some((r) => r.raw_json === null)).toBe(true);
+
+    const restored = database();
+    const originalQuery = restored.query.bind(restored);
+    let rawJsonLookups = 0;
+    const querySpy = spyOn(restored, 'query').mockImplementation(((
+      sql: string,
+    ) => {
+      if (/SELECT\s+raw_json\s+FROM\s+observations/i.test(sql)) {
+        rawJsonLookups++;
+      }
+      return originalQuery(sql);
+    }) as typeof restored.query);
+    try {
+      const result = importHistory(restored, 'backup.json', backup);
+      expect(result.inserted).toBe(65);
+      expect(rawJsonLookups).toBe(0);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    expect(exportBackup(restored).source_records).toEqual(
+      backup.source_records,
+    );
+    expect(
+      restored
+        .query('SELECT observation_id FROM observation_arrivals ORDER BY seq')
+        .all(),
+    ).toEqual(
+      backup.observations.map((o) => ({
+        observation_id: (o as { id: string }).id,
+      })),
+    );
+    expect(
+      restored
+        .query(
+          'SELECT import_id, content_type, first_occurred_at, last_occurred_at FROM import_coverage ORDER BY import_id, content_type',
+        )
+        .all(),
+    ).toEqual(
+      db
+        .query(
+          'SELECT import_id, content_type, first_occurred_at, last_occurred_at FROM import_coverage ORDER BY import_id, content_type',
+        )
+        .all(),
+    );
+
+    // Partial backup referencing an observation already in the database must fall back to SQLite lookup.
+    const existingObs = backup.observations[0] as {
+      id: string;
+      raw_json: string;
+    };
+    const partialBackup = {
+      ...backup,
+      imports: [
+        {
+          id: 'partial-import-1',
+          name: 'partial.json',
+          source: 'extended',
+          imported_at: '2026-01-02T00:00:00Z',
+          records: 1,
+          rejected: 0,
+        },
+      ],
+      observations: [],
+      import_observations: [
+        { import_id: 'partial-import-1', observation_id: existingObs.id },
+      ],
+      rejected_records: [],
+      source_records: [
+        {
+          import_id: 'partial-import-1',
+          row_number: 0,
+          observation_id: existingObs.id,
+          raw_json: null,
+        },
+      ],
+    };
+    const partialResult = importHistory(
+      restored,
+      'partial.json',
+      partialBackup,
+    );
+    expect(partialResult.inserted).toBe(0);
+    expect(
+      restored
+        .query<{ raw_json: string }, [string]>(
+          'SELECT raw_json FROM source_records WHERE import_id=?',
+        )
+        .get('partial-import-1')?.raw_json,
+    ).toBe(existingObs.raw_json);
+
+    // Missing reference in a partial backup still fails and rolls back.
+    const brokenPartial = {
+      ...partialBackup,
+      imports: [
+        {
+          id: 'partial-import-missing',
+          name: 'missing.json',
+          source: 'extended',
+          imported_at: '2026-01-02T00:00:00Z',
+          records: 1,
+          rejected: 0,
+        },
+      ],
+      import_observations: [],
+      source_records: [
+        {
+          import_id: 'partial-import-missing',
+          row_number: 0,
+          observation_id: 'nonexistent-observation-id',
+          raw_json: null,
+        },
+      ],
+    };
+    expect(() =>
+      importHistory(restored, 'missing.json', brokenPartial),
+    ).toThrow('Missing raw source record reference.');
+    expect(
+      restored
+        .query('SELECT COUNT(*) AS n FROM imports WHERE id=?')
+        .get('partial-import-missing'),
+    ).toEqual({ n: 0 });
+  });
+  test('backup restore into a non-empty archive merges import_coverage and preserves observation_arrivals', () => {
+    const target = database();
+    importHistory(target, 'existing.json', [
+      ext('2026-01-05T12:00:00Z', 180000, 'Mid'),
+    ]);
+    const existingImportId = (
+      target.query('SELECT id FROM imports').get() as { id: string }
+    ).id;
+    const existingArrivals = target
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+    expect(existingArrivals).toHaveLength(1);
+
+    // Build a backup that extends the existing import's coverage window and adds a second import.
+    const sourceDb = database();
+    importHistory(sourceDb, 'second.json', [
+      ext('2026-01-01T12:00:00Z', 180000, 'Early'),
+      ext('2026-01-10T12:00:00Z', 180000, 'Late'),
+    ]);
+    const backup = exportBackup(sourceDb);
+    const secondObs = backup.observations as { id: string }[];
+    backup.import_observations.push(
+      { import_id: existingImportId, observation_id: secondObs[0].id },
+      { import_id: existingImportId, observation_id: secondObs[1].id },
+    );
+
+    const result = importHistory(target, 'merge.json', backup);
+    expect(result.inserted).toBe(2);
+
+    const mergedCoverage = target
+      .query<
+        {
+          import_id: string;
+          content_type: string;
+          first_occurred_at: number;
+          last_occurred_at: number;
+        },
+        []
+      >(
+        'SELECT import_id, content_type, first_occurred_at, last_occurred_at FROM import_coverage ORDER BY import_id, content_type',
+      )
+      .all();
+    expect(mergedCoverage).toHaveLength(2);
+    const existingCov = mergedCoverage.find(
+      (r) => r.import_id === existingImportId,
+    );
+    expect(existingCov).toEqual({
+      import_id: existingImportId,
+      content_type: 'music',
+      first_occurred_at: Date.parse('2026-01-01T12:00:00Z'),
+      last_occurred_at: Date.parse('2026-01-10T12:00:00Z'),
+    });
+
+    const allArrivals = target
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+    expect(allArrivals).toHaveLength(3);
+    expect(allArrivals[0]).toEqual(existingArrivals[0]);
+    expect(allArrivals[1].seq).toBeGreaterThan(allArrivals[0].seq);
+    expect(allArrivals[2].seq).toBeGreaterThan(allArrivals[1].seq);
+
+    // Confirm triggers are restored and active for subsequent normal imports.
+    importHistory(target, 'post-restore.json', [
+      ext('2026-01-12T12:00:00Z', 180000, 'After'),
+    ]);
+    expect(
+      target.query('SELECT COUNT(*) AS n FROM observation_arrivals').get(),
+    ).toEqual({ n: 4 });
+    expect(
+      target.query('SELECT COUNT(*) AS n FROM import_coverage').get(),
+    ).toEqual({ n: 3 });
+  });
+  test('100k-event backup restore completes with zero N+1 raw_json queries and exact derived tables', () => {
+    const count = 100_000;
+    const startMs = Date.UTC(2020, 0, 1, 0, 0, 0);
+    const importId = 'imp-bench-100k';
+    const observations = new Array(count);
+    const links = new Array(count);
+    const sourceRecords = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const rawObj = {
+        ts: new Date(startMs + i * 60_000).toISOString(),
+        ms_played: 180000,
+        master_metadata_track_name: `Track ${i % 5000}`,
+        master_metadata_album_artist_name: `Artist ${i % 500}`,
+        master_metadata_album_album_name: `Album ${i % 1000}`,
+        spotify_track_uri: `spotify:track:${String(i % 5000).padStart(22, 'a')}`,
+        skipped: false,
+        reason_end: 'trackdone',
+      };
+      const parsed = parseObservation(rawObj, 'extended', 0);
+      observations[i] = parsed;
+      links[i] = { import_id: importId, observation_id: parsed.id };
+      sourceRecords[i] = {
+        import_id: importId,
+        row_number: i,
+        observation_id: parsed.id,
+        raw_json: null,
+      };
+    }
+    const backup = {
+      format: 'spoty-stats-archive',
+      version: 9,
+      exclusions: [],
+      artist_groups: [],
+      artist_profiles: [],
+      chapters: [],
+      artist_origins: [],
+      era_names: [],
+      track_groups: [],
+      exported_at: '2026-01-01T00:00:00Z',
+      catalog: [],
+      associations: [],
+      imports: [
+        {
+          id: importId,
+          name: 'bench.json',
+          source: 'extended',
+          imported_at: '2026-01-01T00:00:00Z',
+          records: count,
+          rejected: 0,
+        },
+      ],
+      observations,
+      import_observations: links,
+      rejected_records: [],
+      source_records: sourceRecords,
+    };
+
+    const restored = database();
+    const originalQuery = restored.query.bind(restored);
+    let rawJsonLookups = 0;
+    const querySpy = spyOn(restored, 'query').mockImplementation(((
+      sql: string,
+    ) => {
+      if (/SELECT\s+raw_json\s+FROM\s+observations/i.test(sql)) {
+        rawJsonLookups++;
+      }
+      return originalQuery(sql);
+    }) as typeof restored.query);
+    try {
+      const result = importHistory(restored, 'bench.json', backup);
+      expect(result.inserted).toBe(count);
+      expect(rawJsonLookups).toBe(0);
+    } finally {
+      querySpy.mockRestore();
+    }
+    expect(
+      restored.query('SELECT COUNT(*) AS n FROM observation_arrivals').get(),
+    ).toEqual({ n: count });
+    expect(
+      restored.query('SELECT COUNT(*) AS n FROM source_records').get(),
+    ).toEqual({ n: count });
+    expect(
+      restored
+        .query(
+          'SELECT import_id, content_type, first_occurred_at, last_occurred_at FROM import_coverage',
+        )
+        .all(),
+    ).toEqual([
+      {
+        import_id: importId,
+        content_type: 'music',
+        first_occurred_at: startMs,
+        last_occurred_at: startMs + (count - 1) * 60_000,
+      },
+    ]);
+  }, 30_000);
   test('full backup stays consistent when another connection commits between its reads', () => {
     const dir = mkdtempSync(join(tmpdir(), 'spotystats-backup-snapshot-'));
     const path = join(dir, 'archive.db');

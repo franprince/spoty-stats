@@ -162,14 +162,54 @@ const columns = [
   'occurrence',
   'raw_json',
 ] as const;
+const columnList = columns.join(',');
+const rowPlaceholders = `(${columns.map(() => '?').join(',')})`;
+export const OBSERVATION_BATCH_SIZE = 50;
+
+function observationInsertSql(rowCount: number) {
+  return `INSERT OR IGNORE INTO observations (${columnList}) VALUES ${Array.from(
+    { length: rowCount },
+    () => rowPlaceholders,
+  ).join(',')} RETURNING id`;
+}
+
 export function insertObservation(db: Database, row: Observation): number {
   const inserted = db
-    .query(
-      `INSERT OR IGNORE INTO observations (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')}) RETURNING id`,
-    )
+    .query(observationInsertSql(1))
     .get(...columns.map((k) => row[k]));
   // Bun's changes count includes trigger writes; only count the observation.
   return inserted ? 1 : 0;
+}
+
+export function insertObservations(
+  db: Database,
+  rows: readonly Observation[],
+): number {
+  if (rows.length === 0) return 0;
+  let inserted = 0;
+  let fullBatchStmt: ReturnType<typeof db.query> | null = null;
+  for (let offset = 0; offset < rows.length; offset += OBSERVATION_BATCH_SIZE) {
+    const end = Math.min(offset + OBSERVATION_BATCH_SIZE, rows.length);
+    const count = end - offset;
+    const stmt =
+      count === OBSERVATION_BATCH_SIZE
+        ? (fullBatchStmt ??= db.query(
+            observationInsertSql(OBSERVATION_BATCH_SIZE),
+          ))
+        : db.query(observationInsertSql(count));
+    const params: (string | number | null)[] = new Array(
+      count * columns.length,
+    );
+    let p = 0;
+    for (let i = offset; i < end; i++) {
+      const row = rows[i];
+      for (let c = 0; c < columns.length; c++) {
+        params[p++] = row[columns[c]];
+      }
+    }
+    inserted += stmt.all(...params).length;
+  }
+  return inserted;
 }
 export function detectSource(rows: unknown[]): Source {
   const first = rows.find(

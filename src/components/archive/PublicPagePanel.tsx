@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '../../api';
 import type { PublicPageState } from '../../shared/public-page';
-import { Button, Checkbox, Input } from '../ui';
+import { Button, ButtonLink, Checkbox, Input } from '../ui';
 import '../query-feedback.css';
 
 const queryKey = ['public-page'];
@@ -16,6 +17,7 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   const client = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const query = useQuery({
     queryKey,
     queryFn: () => api<PublicPageState>('/api/public-page'),
@@ -31,11 +33,23 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
     mutationFn: (request: () => Promise<PublicPageState>) => request(),
     onSuccess: (next) => client.setQueryData(queryKey, next),
   });
+  const refresh = useMutation({
+    mutationFn: () =>
+      api<PublicPageState>('/api/public-page/refresh', { method: 'POST' }),
+    onSuccess: (next) => {
+      client.setQueryData(queryKey, next);
+      setNotice('Public page refreshed.');
+    },
+  });
+  const busy = change.isPending || refresh.isPending;
+  const actionError = refresh.error ?? change.error;
   const link = state?.path ? location.origin + state.path : null;
 
   function setEnabled(enabled: boolean) {
     setCopied(null);
     setConfirming(false);
+    setNotice(null);
+    refresh.reset();
     change.mutate(() =>
       api<PublicPageState>('/api/public-page', json({ enabled })),
     );
@@ -43,11 +57,22 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   function replace() {
     setCopied(null);
     setConfirming(false);
+    setNotice(null);
+    refresh.reset();
     change.mutate(() =>
       api<PublicPageState>('/api/public-page/link', { method: 'POST' }),
     );
   }
+  function refreshNow() {
+    if (busy) return;
+    setCopied(null);
+    setConfirming(false);
+    setNotice(null);
+    change.reset();
+    refresh.mutate();
+  }
   async function copy() {
+    setNotice(null);
     try {
       await navigator.clipboard.writeText(link!);
       setCopied('done');
@@ -83,14 +108,14 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
         <>
           <p>
             Anyone with the link can see a read-only copy of your Home, with all
-            of your history. It is rebuilt once a day and never shows anything
-            else from your archive.
+            of your history. It rebuilds once a day or when you refresh it, and
+            never shows anything else from your archive.
           </p>
           <Checkbox
             role="switch"
             aria-checked={state.enabled}
             checked={state.enabled}
-            disabled={change.isPending}
+            disabled={busy}
             onChange={(event) => setEnabled(event.target.checked)}
             label="Public page"
           />
@@ -102,37 +127,56 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
           )}
           {state.enabled && link && (
             <>
-              <p>
-                Link: <code>{link}</code>
+              <p className="archive-public-link-row">
+                <span className="muted">Link</span>{' '}
+                <a
+                  className="archive-public-link"
+                  href={link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <code>{link}</code>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
               </p>
-              <p>
+              <p className="archive-public-built muted">
                 Last built:{' '}
                 {state.built_at
                   ? new Date(state.built_at).toLocaleString()
                   : 'The page is being built.'}
               </p>
               <div className="actions">
+                <ButtonLink
+                  variant="primary"
+                  href={link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open public page
+                  <ExternalLink size={15} aria-hidden="true" />
+                </ButtonLink>
                 <Button onClick={() => void copy()}>Copy link</Button>
+                <Button disabled={busy} onClick={refreshNow}>
+                  <RefreshCw size={15} aria-hidden="true" />
+                  {refresh.isPending ? 'Refreshing…' : 'Refresh now'}
+                </Button>
                 {confirming ? (
                   <>
-                    <Button
-                      variant="primary"
-                      disabled={change.isPending}
-                      onClick={replace}
-                    >
+                    <Button variant="primary" disabled={busy} onClick={replace}>
                       Replace and cut off the old link
                     </Button>
                     <Button onClick={() => setConfirming(false)}>Cancel</Button>
                   </>
                 ) : (
-                  <Button
-                    disabled={change.isPending}
-                    onClick={() => setConfirming(true)}
-                  >
+                  <Button disabled={busy} onClick={() => setConfirming(true)}>
                     Replace link
                   </Button>
                 )}
               </div>
+              {refresh.isPending && (
+                <p role="status">Refreshing public page…</p>
+              )}
+              {!refresh.isPending && notice && <p role="status">{notice}</p>}
               {copied === 'done' && <p role="status">Link copied.</p>}
               {copied === 'manual' && (
                 <label>
@@ -153,9 +197,9 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
           </p>
         </>
       )}
-      {change.error && (
+      {actionError && (
         <p className="error" role="alert">
-          {change.error.message}
+          {actionError.message}
         </p>
       )}
     </section>

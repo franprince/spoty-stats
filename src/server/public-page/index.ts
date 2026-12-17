@@ -13,6 +13,10 @@ import { createPublicStore, type Copy, type Setting } from './store';
 
 const RETRY_AFTER_FAILURE_MS = 60000;
 
+export class PublicPageConflictError extends Error {
+  readonly status = 409;
+}
+
 export async function createPublicPage(
   db: Database,
   options: {
@@ -138,6 +142,19 @@ export async function createPublicPage(
     async replaceLink(): Promise<PublicPageState> {
       if (!rendering) throw new Error('The public page is unavailable.');
       await change((current) => ({ ...current, token: newToken() }));
+      return state();
+    },
+    async rebuild(): Promise<PublicPageState> {
+      if (!rendering) throw new Error('The public page is unavailable.');
+      if (!setting.enabled)
+        throw new PublicPageConflictError(
+          'Turn on the public page before refreshing it.',
+        );
+      if (options.busy())
+        throw new PublicPageConflictError(
+          'History import is running. Retry refreshing the public page after it finishes.',
+        );
+      await attempt(true);
       return state();
     },
     refresh,

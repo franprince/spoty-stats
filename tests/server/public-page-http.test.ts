@@ -41,6 +41,11 @@ function fakePage(available = true) {
       calls.push('link');
       return state;
     },
+    async rebuild() {
+      calls.push('refresh');
+      state = { ...state, built_at: '2026-01-01T12:05:00.000Z' };
+      return state;
+    },
   };
 }
 
@@ -74,12 +79,13 @@ async function fixture(
   return { app, page, request, cookie };
 }
 
-test('the three owner routes answer 401 without a session', async () => {
+test('the owner routes answer 401 without a session', async () => {
   const { app, request, page } = await fixture();
   for (const [path, method, body] of [
     ['/api/public-page', 'GET'],
     ['/api/public-page', 'PUT', { enabled: true }],
     ['/api/public-page/link', 'POST'],
+    ['/api/public-page/refresh', 'POST'],
   ] as const)
     expect((await app.handle(request(path, method, body))).status).toBe(401);
   expect(page.calls).toEqual([]);
@@ -115,6 +121,11 @@ test('signed-in owner reads, enables and replaces the link', async () => {
     request('/api/public-page/link', 'POST', undefined, { cookie }),
   );
   expect(link.status).toBe(200);
+  const refresh = await app.handle(
+    request('/api/public-page/refresh', 'POST', undefined, { cookie }),
+  );
+  expect(refresh.status).toBe(200);
+  expect((await refresh.json()).built_at).toBe('2026-01-01T12:05:00.000Z');
 });
 
 test('owner mutations answer 503 when the page is unavailable', async () => {
@@ -129,6 +140,9 @@ test('owner mutations answer 503 when the page is unavailable', async () => {
     ),
     await app.handle(
       request('/api/public-page/link', 'POST', undefined, { cookie }),
+    ),
+    await app.handle(
+      request('/api/public-page/refresh', 'POST', undefined, { cookie }),
     ),
   ]) {
     expect(response.status).toBe(503);
@@ -196,6 +210,32 @@ test('owner changes answer 409 while an import is running', async () => {
       )
     ).status,
   ).toBe(409);
+  expect(
+    (
+      await app.handle(
+        request('/api/public-page/refresh', 'POST', undefined, { cookie }),
+      )
+    ).status,
+  ).toBe(409);
+  expect(page.calls).toEqual([]);
+});
+
+test('POST /api/public-page/refresh answers 409 when disabled and 403 cross-site', async () => {
+  const { app, request, cookie, page } = await fixture();
+  const crossSite = await app.handle(
+    request('/api/public-page/refresh', 'POST', undefined, {
+      cookie,
+      Origin: 'https://other.example',
+    }),
+  );
+  expect(crossSite.status).toBe(403);
+  const disabled = await app.handle(
+    request('/api/public-page/refresh', 'POST', undefined, { cookie }),
+  );
+  expect(disabled.status).toBe(409);
+  expect(await disabled.json()).toEqual({
+    error: 'Turn on the public page before refreshing it.',
+  });
   expect(page.calls).toEqual([]);
 });
 
@@ -284,6 +324,24 @@ test('switching on through the route builds the copy in the same request', async
     const url = new URL(state.path, base);
     const visit = await publicPage.handle(new Request(url), url);
     expect(visit?.status).toBe(200);
+    importHistory(db, 'two.json', [
+      {
+        ts: '2026-01-01T01:30:00Z',
+        ms_played: 60000,
+        master_metadata_track_name: 'Song 2',
+        master_metadata_album_artist_name: 'Test Artist',
+        master_metadata_album_album_name: 'Album',
+      },
+    ]);
+    const refreshed = await app.handle(
+      new Request(base + '/api/public-page/refresh', {
+        method: 'POST',
+        headers: { cookie },
+      }),
+    );
+    expect(refreshed.status).toBe(200);
+    const nextState = await refreshed.json();
+    expect(nextState.built_at).not.toBeNull();
   } finally {
     analytics.close?.();
     rmSync(directory, { recursive: true, force: true });

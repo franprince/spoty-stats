@@ -209,3 +209,89 @@ it('a switch change is not announced as an archive mutation', async () => {
   stop();
   expect(events).not.toContain('mutation');
 });
+
+it('renders the shared URL and Open public page as new-tab links with noopener noreferrer', async () => {
+  mount(() => json(on));
+  const fullUrl = location.origin + on.path!;
+  const urlLink = await screen.findByRole('link', { name: fullUrl });
+  expect(urlLink).toHaveAttribute('href', fullUrl);
+  expect(urlLink).toHaveAttribute('target', '_blank');
+  expect(urlLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+  const openButton = screen.getByRole('link', { name: 'Open public page' });
+  expect(openButton).toHaveAttribute('href', fullUrl);
+  expect(openButton).toHaveAttribute('target', '_blank');
+  expect(openButton).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+it('Refresh now posts to /api/public-page/refresh, disables duplicate clicks, and updates Last built', async () => {
+  const user = userEvent.setup();
+  const rebuiltAt = '2026-12-16T10:15:00.000Z';
+  let resolveRefresh: ((res: Response) => void) | undefined;
+  const fetcher = vi.fn((url: string, init?: RequestInit) => {
+    if (url === '/api/public-page/refresh' && init?.method === 'POST') {
+      return new Promise<Response>((resolve) => {
+        resolveRefresh = resolve;
+      });
+    }
+    return Promise.resolve(json(on));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const events: string[] = [];
+  const stop = listenToApi((event) => events.push(event.type));
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <PublicPagePanel />
+    </QueryClientProvider>,
+  );
+
+  const button = await screen.findByRole('button', { name: 'Refresh now' });
+  await user.click(button);
+
+  expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Refreshing public page…',
+  );
+  await user.click(screen.getByRole('button', { name: 'Refreshing…' }));
+  expect(
+    fetcher.mock.calls.filter(([u]) => u === '/api/public-page/refresh'),
+  ).toHaveLength(1);
+
+  resolveRefresh!(json({ ...on, built_at: rebuiltAt }));
+  await waitFor(() =>
+    expect(screen.getByText(/^Last built:/)).toHaveTextContent(
+      new Date(rebuiltAt).toLocaleString(),
+    ),
+  );
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Public page refreshed.',
+  );
+  stop();
+  expect(events).not.toContain('mutation');
+});
+
+it('shows an actionable error and keeps the link when Refresh now fails with 409', async () => {
+  const user = userEvent.setup();
+  mount((url, init) =>
+    url === '/api/public-page/refresh' && init?.method === 'POST'
+      ? json(
+          {
+            error:
+              'History import is running. Retry refreshing the public page after it finishes.',
+          },
+          409,
+        )
+      : json(on),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Refresh now' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'History import is running. Retry refreshing the public page after it finishes.',
+  );
+  expect(
+    screen.getByRole('link', { name: location.origin + on.path! }),
+  ).toBeInTheDocument();
+});

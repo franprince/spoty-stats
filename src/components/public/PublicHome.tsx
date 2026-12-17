@@ -21,20 +21,31 @@ function Shell({ initial }: { initial: PublicHomeBootstrap }) {
   const { timezone, built_at } = initial;
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
       <header className="app-bar public-bar">
         <Brand />
         <ThemeToggle {...appearance} />
       </header>
       <div className="app-workspace">
-        <main className="main" id="main-content" data-section="home">
+        <main
+          className="main"
+          id="main-content"
+          data-section="home"
+          tabIndex={-1}
+        >
+          <header className="public-header">
+            <h1>Shared listening history</h1>
+            <p className="public-updated">
+              Updated{' '}
+              <time dateTime={built_at}>{updated(built_at, timezone)}</time>
+            </p>
+          </header>
           <Home
             query={filterQuery(defaultFilters(timezone))}
             timezone={timezone}
           />
-          <p className="public-updated">
-            Updated{' '}
-            <time dateTime={built_at}>{updated(built_at, timezone)}</time>
-          </p>
         </main>
       </div>
     </div>

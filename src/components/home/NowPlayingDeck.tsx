@@ -116,7 +116,7 @@ export function NowPlayingDeck({
   const fit = lead ? nameFit(lead.name) : null;
   const sentence =
     index === 0
-      ? deckSentence(counts, month)
+      ? deckSentence(counts, month, { readOnly })
       : [
           'Ranked ',
           {
@@ -208,7 +208,7 @@ export function NowPlayingDeck({
                   <dt>
                     {month
                       ? 'of the month’s counted listens'
-                      : `of your ${number(counts.events)} counted ${counts.events === 1 ? 'listen' : 'listens'}`}
+                      : `of ${readOnly ? '' : 'your '}${number(counts.events)} counted ${counts.events === 1 ? 'listen' : 'listens'}`}
                   </dt>
                   <dd>
                     <Odometer value={shareText(lead.share)} />

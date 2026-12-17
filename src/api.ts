@@ -85,6 +85,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       path !== '/api/preferences' &&
       path !== '/api/public-page' &&
       path !== '/api/public-page/link' &&
+      path !== '/api/public-page/refresh' &&
       init?.method &&
       !['GET', 'HEAD'].includes(init.method.toUpperCase())
     ) {

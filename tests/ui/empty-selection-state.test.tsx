@@ -62,7 +62,8 @@ describe('diagnoseEmptySelection', () => {
       'Your active filters fall outside your recorded listening history.',
     );
     expect(result.summaryRows).toEqual([
-      'Selected period: 2020-01-01 to 2020-01-02 (Archive spans 2023-01-01 to 2026-12-16)',
+      'Selected period: Jan 1 – 2, 2020',
+      'Recorded history: Jan 1, 2023 – Dec 16, 2026',
       'Content: Music · Count: Every event',
     ]);
     expect(result.recommendedActions).toEqual(['all-history', 'reset-filters']);
@@ -195,6 +196,18 @@ describe('EmptySelectionState component', () => {
     expect(onOpenData).toHaveBeenCalledOnce();
   });
 
+  it('never lets Show all music fall back to resetting every filter', () => {
+    const onResetFilters = vi.fn();
+    render(
+      <EmptySelectionState
+        filters={baseFilters({ content: 'podcast' })}
+        archive={archiveSpan}
+        onResetFilters={onResetFilters}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Show all music' })).toBeNull();
+  });
+
   it('hides Open your data in read-only mode', () => {
     render(
       <ReadOnlyContext value={{}}>
@@ -228,7 +241,12 @@ describe('EmptySelectionState integration across App views', () => {
     revision: 2,
   };
 
-  function setupAppMock() {
+  function setupAppMock(
+    options: {
+      lastDay?: string;
+      period?: { from: string | null; to: string | null };
+    } = {},
+  ) {
     const requestedUrls: string[] = [];
     const fetcher = vi.fn(async (input: string) => {
       requestedUrls.push(input);
@@ -246,7 +264,7 @@ describe('EmptySelectionState integration across App views', () => {
           instance: 'test',
           day: '2026-12-16',
           first_day: '2023-01-01',
-          last_day: '2026-12-16',
+          last_day: options.lastDay ?? '2026-12-16',
         };
       } else if (url.pathname === '/api/archive') {
         body = {
@@ -384,6 +402,7 @@ describe('EmptySelectionState integration across App views', () => {
         };
       } else if (url.pathname === '/api/explore/sessions') {
         body = {
+          period: options.period ?? { from: null, to: null },
           sessions: {
             gap_minutes: 30,
             sessions: 0,
@@ -416,7 +435,10 @@ describe('EmptySelectionState integration across App views', () => {
           },
         };
       } else if (url.pathname === '/api/home-timeline') {
-        body = emptyTimeline;
+        body = {
+          ...emptyTimeline,
+          period: options.period ?? emptyTimeline.period,
+        };
       } else {
         body = {};
       }
@@ -468,9 +490,10 @@ describe('EmptySelectionState integration across App views', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /Selected period: 2020-01-01 to 2020-01-02 \(Archive spans 2023-01-01 to 2026-12-16\)/,
-      ),
+      screen.getByText('Selected period: Jan 1 – 2, 2020'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Recorded history: Jan 1, 2023 – Dec 16, 2026'),
     ).toBeInTheDocument();
 
     // Recover in place without leaving Favorites -> Top lists.
@@ -593,5 +616,86 @@ describe('EmptySelectionState integration across App views', () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it('resets through the URL, so the next filter change starts from the defaults', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=favorites&section=top&range=28d');
+
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    });
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(
+      (await screen.findAllByText('Recovered Song')).length,
+    ).toBeGreaterThan(0);
+    expect(window.location.search).not.toContain('range=');
+    // Focus lands on the view's heading, not the page body.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+
+    await user.click(
+      screen.getByRole('button', { name: /Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: /More filters/ }));
+    await user.selectOptions(screen.getByLabelText('Content'), 'podcast');
+
+    await waitFor(() =>
+      expect(
+        requestedUrls.some(
+          (u) =>
+            u.startsWith('/api/report?') &&
+            u.includes('content=podcast') &&
+            u.includes('range=all'),
+        ),
+      ).toBe(true),
+    );
+    expect(window.location.search).toContain('content=podcast');
+    expect(window.location.search).not.toContain('range=');
+  });
+
+  it('Show all music changes only the Content filter', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      'archive-filters',
+      JSON.stringify({ timezone: 'Asia/Tokyo' }),
+    );
+    setupAppMock();
+    mountApp('/?tab=favorites&section=top&content=podcast');
+
+    const showAll = await screen.findByRole('button', {
+      name: 'Show all music',
+    });
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+    await user.click(showAll);
+    expect(
+      (await screen.findAllByText('Recovered Song')).length,
+    ).toBeGreaterThan(0);
+    expect(window.location.search).not.toContain('content=');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('gives Sessions and Home the same diagnosis for the same filters', async () => {
+    const period = { from: '2026-11-20', to: '2026-12-17' };
+    setupAppMock({ lastDay: '2026-10-01', period });
+    const outside =
+      'Your active filters fall outside your recorded listening history.';
+    const selected =
+      'Selected period: Last 28 days ending today · Nov 20 – Dec 17, 2026';
+
+    mountApp('/?tab=explore&section=sessions&range=28d&anchor=today');
+    await screen.findByRole('heading', {
+      name: 'No counted events in this selection.',
+    });
+    expect(await screen.findByText(outside)).toBeInTheDocument();
+    expect(screen.getByText(selected)).toBeInTheDocument();
+    cleanup();
+
+    mountApp('/?tab=home&range=28d&anchor=today');
+    await screen.findByRole('heading', {
+      name: 'No listening in this selection.',
+    });
+    expect(await screen.findByText(outside)).toBeInTheDocument();
+    expect(screen.getByText(selected)).toBeInTheDocument();
   });
 });

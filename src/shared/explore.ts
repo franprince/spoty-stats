@@ -162,6 +162,8 @@ export interface AlbumRunSummary {
   years: { year: string; runs: number; album_events: number }[];
 }
 export interface ExploreSessions {
+  /** The local days the filters resolved to; null ends for All history. */
+  period?: { from: string | null; to: string | null };
   sessions: SessionSummary;
   album_runs: AlbumRunSummary;
 }

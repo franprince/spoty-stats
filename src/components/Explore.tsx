@@ -84,6 +84,7 @@ export function Explore({
   onAllHistory,
   onAnchorLatest,
   onClearMinimumMs,
+  onShowAllMusic,
   onResetFilters,
   onSection,
 }: {
@@ -107,6 +108,7 @@ export function Explore({
   onAllHistory?: () => void;
   onAnchorLatest?: () => void;
   onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
   onResetFilters?: () => void;
   onSection: (id: string) => void;
 }) {
@@ -374,6 +376,7 @@ export function Explore({
                 onAllHistory={onAllHistory}
                 onAnchorLatest={onAnchorLatest}
                 onClearMinimumMs={onClearMinimumMs}
+                onShowAllMusic={onShowAllMusic}
                 onResetFilters={onResetFilters}
               />
             </Suspense>

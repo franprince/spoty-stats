@@ -89,29 +89,43 @@ function formatCountLabel(minimumMs: number): string {
   return `Measured listens ≥${seconds}s`;
 }
 
+const dayFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** Two local days as one readable span: "Nov 20 – Dec 17, 2026". */
+export function formatDaySpan(from: string, to: string): string {
+  const start = new Date(from + 'T00:00:00Z');
+  const end = new Date(to + 'T00:00:00Z');
+  // ICU pads the dash with thin spaces in some versions; keep one spelling.
+  return from <= to
+    ? dayFormat.formatRange(start, end).replace(/\s+–\s+/u, ' – ')
+    : `${dayFormat.format(start)} – ${dayFormat.format(end)}`;
+}
+
 function formatSelectedPeriod(
   filters: Filters,
   resolvedPeriod?: { from: string | null; to: string | null } | null,
 ): string {
+  const resolved =
+    validDay(resolvedPeriod?.from) && validDay(resolvedPeriod?.to)
+      ? formatDaySpan(resolvedPeriod.from, resolvedPeriod.to)
+      : null;
   if (filters.range === 'custom') {
-    if (validDay(filters.from) && validDay(filters.to)) {
-      return `${filters.from} to ${filters.to}`;
-    }
-    if (validDay(resolvedPeriod?.from) && validDay(resolvedPeriod?.to)) {
-      return `${resolvedPeriod.from} to ${resolvedPeriod.to}`;
-    }
-    return 'Custom dates';
+    if (validDay(filters.from) && validDay(filters.to))
+      return formatDaySpan(filters.from, filters.to);
+    return resolved ?? 'Custom dates';
   }
   if (isRollingRange(filters.range)) {
     const label = ROLLING_LABELS[filters.range];
     const anchor =
       filters.anchor === 'today'
         ? 'ending today'
-        : 'ending on latest recorded day';
-    if (validDay(resolvedPeriod?.from) && validDay(resolvedPeriod?.to)) {
-      return `${label}, ${anchor} (${resolvedPeriod.from} to ${resolvedPeriod.to})`;
-    }
-    return `${label} (${anchor})`;
+        : 'ending on your latest recorded day';
+    return resolved ? `${label} ${anchor} · ${resolved}` : `${label} ${anchor}`;
   }
   return 'All history';
 }
@@ -156,11 +170,13 @@ export function diagnoseEmptySelection({
 
   const summaryRows: string[] = [];
   if (capabilities.period) {
-    const periodText = formatSelectedPeriod(filters, resolvedPeriod);
-    const spanSuffix = archiveSpan
-      ? ` (Archive spans ${archiveSpan.first} to ${archiveSpan.last})`
-      : '';
-    summaryRows.push(`Selected period: ${periodText}${spanSuffix}`);
+    summaryRows.push(
+      `Selected period: ${formatSelectedPeriod(filters, resolvedPeriod)}`,
+    );
+    if (archiveSpan)
+      summaryRows.push(
+        `Recorded history: ${formatDaySpan(archiveSpan.first, archiveSpan.last)}`,
+      );
   }
 
   const secondaryParts: string[] = [];

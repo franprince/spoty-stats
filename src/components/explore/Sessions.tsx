@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Headphones } from 'lucide-react';
 import { api, number } from '../../api';
 import { navigation } from '../../navigation';
 import type { CatalogKind, Filters } from '../../shared/types';
@@ -59,6 +60,7 @@ export function Sessions({
   onAllHistory,
   onAnchorLatest,
   onClearMinimumMs,
+  onShowAllMusic,
   onResetFilters,
 }: {
   active: boolean;
@@ -69,6 +71,7 @@ export function Sessions({
   onAllHistory?: () => void;
   onAnchorLatest?: () => void;
   onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
   onResetFilters?: () => void;
 }) {
   const sessions = useQuery({
@@ -126,11 +129,13 @@ export function Sessions({
             timezone={timezone}
             name={name}
             filters={filters ?? filtersFromQuery(query)}
+            period={sessions.data.period ?? null}
             archive={archive}
             onOpenImport={onOpenImport}
             onAllHistory={onAllHistory}
             onAnchorLatest={onAnchorLatest}
             onClearMinimumMs={onClearMinimumMs}
+            onShowAllMusic={onShowAllMusic}
             onResetFilters={onResetFilters}
           />
         )}
@@ -169,36 +174,43 @@ function SessionsBody({
   timezone,
   name,
   filters,
+  period,
   archive,
   onOpenImport,
   onAllHistory,
   onAnchorLatest,
   onClearMinimumMs,
+  onShowAllMusic,
   onResetFilters,
 }: {
   data: SessionSummary;
   timezone: string;
   name: SessionName;
   filters: Filters;
+  period: { from: string | null; to: string | null } | null;
   archive?: RecordedSpan;
   onOpenImport?: () => void;
   onAllHistory?: () => void;
   onAnchorLatest?: () => void;
   onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
   onResetFilters?: () => void;
 }) {
   if (!data.sessions)
     return (
       <EmptySelectionState
-        embedded
+        variant="inset"
+        icon={<Headphones size={30} aria-hidden="true" />}
         headingLevel={3}
         title="No counted events in this selection."
         filters={filters}
         capabilities={sessionsCapabilities}
         archive={archive}
+        resolvedPeriod={period}
         onAllHistory={onAllHistory}
         onAnchorLatest={onAnchorLatest}
         onClearMinimumMs={onClearMinimumMs}
+        onShowAllMusic={onShowAllMusic}
         onResetFilters={onResetFilters}
         onOpenData={onOpenImport}
       />

@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { allFilters, type FilterCapabilities } from '../../navigation';
 import { useReadOnly } from '../../read-only';
 import type { Filters } from '../../shared/types';
@@ -18,7 +18,14 @@ export interface EmptySelectionStateProps {
   title?: ReactNode;
   headingLevel?: 2 | 3;
   note?: ReactNode;
-  embedded?: boolean;
+  /**
+   * The look of the view it replaces: `panel` is the shared centred empty
+   * panel, `inset` the dashed box inside a tool (with `icon`), and `poster`
+   * Home's dark record poster.
+   */
+  variant?: 'panel' | 'inset' | 'poster';
+  /** Shown above the title of an `inset` panel. */
+  icon?: ReactNode;
   className?: string;
   onAllHistory?: () => void;
   onAnchorLatest?: () => void;
@@ -49,7 +56,8 @@ export function EmptySelectionState({
   title = 'No listening events in this selection',
   headingLevel = 2,
   note,
-  embedded = false,
+  variant = 'panel',
+  icon,
   className,
   onAllHistory,
   onAnchorLatest,
@@ -59,6 +67,7 @@ export function EmptySelectionState({
   onOpenData,
 }: EmptySelectionStateProps) {
   const titleId = useId();
+  const root = useRef<HTMLElement>(null);
   const readOnly = !!useReadOnly();
   const diagnostics = diagnoseEmptySelection({
     filters,
@@ -74,7 +83,7 @@ export function EmptySelectionState({
     'all-history': onAllHistory,
     'anchor-latest': onAnchorLatest,
     'clear-minimum-ms': onClearMinimumMs,
-    'show-all-music': onShowAllMusic ?? onResetFilters,
+    'show-all-music': onShowAllMusic,
     'reset-filters': onResetFilters,
   };
 
@@ -94,20 +103,44 @@ export function EmptySelectionState({
       } => Boolean(item.onClick),
     );
 
+  // The panel goes away once a recovery works, so hand focus to the view's
+  // heading before the button that held it unmounts.
+  const recover = (action: () => void) => () => {
+    const view = root.current?.closest('main') ?? null;
+    const heading = view?.querySelector<HTMLElement>('h1');
+    action();
+    if (heading) {
+      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  };
+
   const showOpenData = !readOnly && !!onOpenData;
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
 
   return (
     <section
+      ref={root}
       aria-labelledby={titleId}
-      className={cx('ui-empty-selection', embedded && 'is-embedded', className)}
+      className={cx(
+        'ui-empty-selection',
+        variant === 'panel' && 'ui-empty',
+        variant === 'inset' && 'explore-empty',
+        variant === 'poster' && 'home-empty',
+        className,
+      )}
     >
-      <div className="ui-empty-selection-header">
-        <Heading id={titleId} className="ui-empty-selection-title">
-          {title}
-        </Heading>
-        <p className="ui-empty-selection-lead">{diagnostics.description}</p>
-      </div>
+      {icon}
+      <Heading
+        id={titleId}
+        className={cx(
+          variant === 'panel' && 'ui-title',
+          variant === 'poster' && 'home-empty-title',
+        )}
+      >
+        {title}
+      </Heading>
+      <p className="ui-empty-selection-lead">{diagnostics.description}</p>
 
       {diagnostics.summaryRows.length > 0 && (
         <ul
@@ -115,9 +148,7 @@ export function EmptySelectionState({
           aria-label="Active filter summary"
         >
           {diagnostics.summaryRows.map((row) => (
-            <li key={row} className="ui-empty-selection-row">
-              {row}
-            </li>
+            <li key={row}>{row}</li>
           ))}
         </ul>
       )}
@@ -126,19 +157,15 @@ export function EmptySelectionState({
 
       {(actions.length > 0 || showOpenData) && (
         <div className="ui-empty-selection-actions">
-          {actions.length > 0 && (
-            <div className="ui-empty-selection-recovery">
-              {actions.map((action, index) => (
-                <Button
-                  key={action.id}
-                  variant={index === 0 ? 'primary' : 'secondary'}
-                  onClick={action.onClick}
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </div>
-          )}
+          {actions.map((action, index) => (
+            <Button
+              key={action.id}
+              variant={index === 0 ? 'primary' : 'secondary'}
+              onClick={recover(action.onClick)}
+            >
+              {action.label}
+            </Button>
+          ))}
           {showOpenData && (
             <Button variant="link" onClick={onOpenData}>
               Open your data

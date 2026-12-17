@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Podcast } from 'lucide-react';
 import { api, number } from '../../api';
 import { navigation } from '../../navigation';
 import { useRetainedQuery } from '../../retained-query';
@@ -155,7 +155,9 @@ export function SpokenContent({
         )}
         {data && !kind && (
           <EmptySelectionState
-            embedded
+            variant="inset"
+            icon={<Podcast size={26} aria-hidden="true" />}
+            className="spoken-empty"
             headingLevel={3}
             title="No podcast or audiobook records in this selection"
             filters={filters ?? filtersFromQuery(spokenQuery)}

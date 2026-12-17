@@ -78,6 +78,7 @@ type Props = {
   onAllHistory?: () => void;
   onAnchorLatest?: () => void;
   onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
   onResetFilters?: () => void;
   /** Makes local days, from and to, the period: a span dragged on the timeline. */
   onSelectPeriod?: (from: string, to: string) => void;
@@ -180,6 +181,7 @@ function HomeView({
   onAllHistory,
   onAnchorLatest,
   onClearMinimumMs,
+  onShowAllMusic,
   onResetFilters,
   onSelectPeriod,
   periodBack,
@@ -383,6 +385,7 @@ function HomeView({
           />
           {data && !listened.length && (
             <EmptySelectionState
+              variant="poster"
               title="No listening in this selection."
               filters={filters ?? filtersFromQuery(query)}
               capabilities={allFilters}
@@ -396,6 +399,7 @@ function HomeView({
               onAllHistory={onAllHistory}
               onAnchorLatest={onAnchorLatest}
               onClearMinimumMs={onClearMinimumMs}
+              onShowAllMusic={onShowAllMusic}
               onResetFilters={onResetFilters}
               onOpenData={readOnly ? undefined : onOpenData}
             />

@@ -438,6 +438,7 @@ function Workspace({
   const onAllHistory = () => update('range', 'all');
   const onAnchorLatest = () => update('anchor', 'latest');
   const onClearMinimumMs = () => update('minimum_ms', 0);
+  const onShowAllMusic = () => update('content', 'music');
   const onResetFilters = () => {
     applyFilters(defaultFilters(localFiltersRef.current.timezone));
     setBeforeSpan(null);
@@ -635,6 +636,7 @@ function Workspace({
                   onAllHistory={onAllHistory}
                   onAnchorLatest={onAnchorLatest}
                   onClearMinimumMs={onClearMinimumMs}
+                  onShowAllMusic={onShowAllMusic}
                   onResetFilters={onResetFilters}
                   onOpenData={openImport}
                 />
@@ -680,6 +682,7 @@ function Workspace({
                         onAllHistory={onAllHistory}
                         onAnchorLatest={onAnchorLatest}
                         onClearMinimumMs={onClearMinimumMs}
+                        onShowAllMusic={onShowAllMusic}
                         onResetFilters={onResetFilters}
                         onSelectPeriod={(from, to) => {
                           setBeforeSpan(
@@ -793,6 +796,7 @@ function Workspace({
                         onAllHistory={onAllHistory}
                         onAnchorLatest={onAnchorLatest}
                         onClearMinimumMs={onClearMinimumMs}
+                        onShowAllMusic={onShowAllMusic}
                         onResetFilters={onResetFilters}
                         onSection={(id) =>
                           navigate({ tab: 'explore', section: id })

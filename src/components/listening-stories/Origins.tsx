@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { originsQuery } from './origins-query';
 import { api } from '../../api';
@@ -145,9 +154,11 @@ export function Origins({
     });
     setArtistInput(artist.name);
   }, []);
+  // Editing the text keeps the chosen artist (and any unsaved draft in its
+  // form) until another artist is picked or the field is emptied.
   const handleArtistInputChange = useCallback((value: string) => {
     setArtistInput(value);
-    setSelectedArtist((prev) => (prev && prev.name !== value ? null : prev));
+    if (!value.trim()) setSelectedArtist(null);
   }, []);
 
   const failed = !!result.error && !result.isFetching;
@@ -593,6 +604,18 @@ const OriginEditor = memo(function OriginEditor({
   );
 });
 
+function originSignature(origin: ArtistOrigin | undefined): string {
+  return origin
+    ? JSON.stringify([
+        origin.updated_at,
+        origin.countries,
+        origin.meaning,
+        origin.source_url,
+        origin.note,
+      ])
+    : '';
+}
+
 function OriginEditorForm({
   artist,
   currentOrigin,
@@ -610,6 +633,25 @@ function OriginEditorForm({
   );
   const [source, setSource] = useState(() => currentOrigin?.source_url ?? '');
   const [note, setNote] = useState(() => currentOrigin?.note ?? '');
+  // The saved origin the fields were last seeded from. When the live origin
+  // changes (a save elsewhere, a refetch), a clean form follows it; a form
+  // with unsaved edits keeps them.
+  const [seededFrom, setSeededFrom] = useState(currentOrigin);
+  if (originSignature(currentOrigin) !== originSignature(seededFrom)) {
+    const clean =
+      countries.join() === (seededFrom?.countries ?? []).join() &&
+      meaning === (seededFrom?.meaning ?? 'origin') &&
+      source === (seededFrom?.source_url ?? '') &&
+      note === (seededFrom?.note ?? '');
+    setSeededFrom(currentOrigin);
+    if (clean) {
+      setCountries(currentOrigin?.countries ?? []);
+      setMeaning(currentOrigin?.meaning ?? 'origin');
+      setSource(currentOrigin?.source_url ?? '');
+      setNote(currentOrigin?.note ?? '');
+    }
+  }
+  const countryInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState(() => artist.name);
   const [countryError, setCountryError] = useState('');
   const [found, setFound] = useState<{
@@ -650,6 +692,8 @@ function OriginEditorForm({
         setMeaning('origin');
         setSource('');
         setNote('');
+        // Reset disables itself; keep keyboard focus in the form.
+        countryInputRef.current?.focus();
       }
       return client.invalidateQueries({ queryKey: ['listening-stories'] });
     },
@@ -662,24 +706,6 @@ function OriginEditorForm({
 
   return (
     <>
-      <div className="story-origin-active-artist">
-        <span className="story-origin-active-artist-main">
-          Editing geography for <strong>{artist.name}</strong>
-          {typeof artist.count === 'number' &&
-            ` · ${formatEventCount(artist.count)}`}
-        </span>
-        <span
-          className={
-            currentOrigin
-              ? 'story-combobox-badge is-sourced'
-              : 'story-combobox-badge'
-          }
-        >
-          {currentOrigin
-            ? `Sourced: ${currentOrigin.countries.join(', ')}`
-            : 'Not sourced'}
-        </span>
-      </div>
       <div className="story-fields">
         <label>
           Public artist search{' '}
@@ -750,6 +776,7 @@ function OriginEditorForm({
           selected={countries}
           onChange={updateCountries}
           max={MAX_COUNTRIES}
+          inputRef={countryInputRef}
         />
         {countryError && <p role="alert">{countryError}</p>}
         <div className="story-fields">
@@ -808,10 +835,12 @@ function CountryChipPicker({
   selected,
   onChange,
   max = MAX_COUNTRIES,
+  inputRef,
 }: {
   selected: string[];
   onChange: (next: string[]) => void;
   max?: number;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   const inputId = useId();
   const listboxId = useId();
@@ -874,6 +903,7 @@ function CountryChipPicker({
         {/* At the limit the input stays focusable (a disabled field would drop
             keyboard focus to the page); it refuses text and explains why. */}
         <input
+          ref={inputRef}
           id={inputId}
           type="text"
           role="combobox"

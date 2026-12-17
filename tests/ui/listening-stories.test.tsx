@@ -144,6 +144,7 @@ const timeline = () =>
       .getByRole('slider', { name: 'Shared era timeline' })
       .closest('.story-controls')! as HTMLElement,
   );
+let lastClient: QueryClient | undefined;
 function mount(
   fetcher?: (url: string, init?: RequestInit) => Promise<Response>,
   initialMonth?: string,
@@ -167,6 +168,7 @@ function mount(
       mutations: { retry: false },
     },
   });
+  lastClient = client;
   render(
     <QueryClientProvider client={client}>
       <ListeningStories
@@ -807,11 +809,6 @@ it('resets a sourced artist to Unknown using live origin state and disables Rese
   await user.click(artistBox);
   await user.click(await screen.findByRole('option', { name: /^A · / }));
 
-  const contextBar = document.querySelector('.story-origin-active-artist')!;
-  expect(contextBar).toHaveTextContent('Editing geography for A · 100 events');
-  expect(
-    within(contextBar as HTMLElement).getByText('Sourced: AR, ES'),
-  ).toBeInTheDocument();
   expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
   expect(screen.getByText('Spain (ES)')).toBeInTheDocument();
   expect(screen.getByLabelText('Country meaning')).toHaveValue('formation');
@@ -834,12 +831,9 @@ it('resets a sourced artist to Unknown using live origin state and disables Rese
   expect(screen.getByLabelText('Country meaning')).toHaveValue('origin');
   expect(screen.getByLabelText('Public source URL')).toHaveValue('');
   expect(screen.getByLabelText('Source note')).toHaveValue('');
-  await waitFor(() => {
-    expect(
-      within(contextBar as HTMLElement).getByText('Not sourced'),
-    ).toBeInTheDocument();
-    expect(resetButton).toBeDisabled();
-  });
+  // Reset disables itself, so focus moves on to the country field.
+  expect(screen.getByRole('combobox', { name: /Countries/ })).toHaveFocus();
+  await waitFor(() => expect(resetButton).toBeDisabled());
 
   // Combobox option badge also reflects the live deleted state.
   await user.click(artistBox);
@@ -847,31 +841,95 @@ it('resets a sourced artist to Unknown using live origin state and disables Rese
   expect(within(option).getByText('Not sourced')).toBeInTheDocument();
 });
 
-it('shows the bound artist header and unmounts the form when Archive artist text diverges', async () => {
+it('closes the chosen artist’s form once the Archive artist field is emptied', async () => {
   const user = userEvent.setup();
   mount(async (url) => artistSearchAnswer(url));
   const artistBox = await openOriginEditor(user);
   await user.click(artistBox);
   await user.click(await screen.findByRole('option', { name: /^A · / }));
+  expect(screen.getByLabelText('Source note')).toBeInTheDocument();
 
-  const contextBar = document.querySelector('.story-origin-active-artist');
-  expect(contextBar).toHaveTextContent('Editing geography for A · 100 events');
-  expect(
-    within(contextBar as HTMLElement).getByText('Not sourced'),
-  ).toBeInTheDocument();
-  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
+  await user.type(artistBox, '{Backspace}');
+  expect(artistBox).toHaveValue('');
+  expect(screen.queryByLabelText('Source note')).not.toBeInTheDocument();
+});
 
-  // Editing the combobox clears the previous selection and unmounts the form.
+it('keeps the draft through partial edits of the Archive artist text and rebinds only on a new pick', async () => {
+  const user = userEvent.setup();
+  mount(async (url) =>
+    url.startsWith('/api/artist-origins/artists')
+      ? new Response(
+          JSON.stringify({
+            total: 2,
+            archive_total: 2,
+            artists: [
+              { key: 'AB', name: 'AB', count: 100, ms: 3600000, rank: 1 },
+              { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+            ],
+          }),
+        )
+      : artistSearchAnswer(url),
+  );
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^AB · / }));
+  await user.type(screen.getByLabelText('Source note'), 'Draft note');
+
+  await user.type(artistBox, '{Backspace}');
+  expect(artistBox).toHaveValue('A');
+  expect(screen.getByLabelText('Source note')).toHaveValue('Draft note');
+  await user.type(artistBox, 'B');
+  expect(artistBox).toHaveValue('AB');
+  expect(screen.getByLabelText('Source note')).toHaveValue('Draft note');
+
+  // Choosing a different artist starts that artist's own form.
   await user.clear(artistBox);
   await user.type(artistBox, 'B');
-  expect(document.querySelector('.story-origin-active-artist')).toBeNull();
-  expect(screen.queryByLabelText('Public source URL')).not.toBeInTheDocument();
+  await user.click(await screen.findByRole('option', { name: /^B · / }));
+  expect(screen.getByLabelText('Source note')).toHaveValue('');
+});
 
-  // Selecting the new option remounts the form bound to B.
-  await user.keyboard('{Enter}');
-  const reboundBar = document.querySelector('.story-origin-active-artist');
-  expect(reboundBar).toHaveTextContent('Editing geography for B · 100 events');
-  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
+it('follows a live origin refresh while the form is clean and keeps unsaved edits otherwise', async () => {
+  const user = userEvent.setup();
+  const entry = (note: string, updated_at: string) => ({
+    artist_key: 'A',
+    countries: ['AR'],
+    meaning: 'origin' as const,
+    source_url: 'https://musicbrainz.org/artist/a',
+    note,
+    updated_at,
+  });
+  let savedEntry = entry('First', '2025-01-01T00:00:00Z');
+  mount(async (url) =>
+    url.startsWith(originsUrl)
+      ? new Response(
+          JSON.stringify({
+            ...originsData,
+            origins: { ...originsData.origins, entries: [savedEntry] },
+          }),
+        )
+      : artistSearchAnswer(url),
+  );
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+  const note = screen.getByLabelText('Source note');
+  expect(note).toHaveValue('First');
+
+  // Saved from another tab: a clean form shows the new origin.
+  savedEntry = entry('Second', '2025-01-02T00:00:00Z');
+  await act(() =>
+    lastClient!.invalidateQueries({ queryKey: ['listening-stories'] }),
+  );
+  await waitFor(() => expect(note).toHaveValue('Second'));
+
+  // With unsaved edits, a refresh leaves the draft alone.
+  await user.type(note, ' (mine)');
+  savedEntry = entry('Third', '2025-01-03T00:00:00Z');
+  await act(() =>
+    lastClient!.invalidateQueries({ queryKey: ['listening-stories'] }),
+  );
+  expect(note).toHaveValue('Second (mine)');
 });
 
 it('reports a busy artist search inside the open popup and keeps this view’s artists', async () => {

@@ -239,30 +239,6 @@
     padding-top: var(--space-12);
     border-top: 1px solid var(--line);
   }
-  .story-origin-active-artist {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-12);
-    max-width: 44rem;
-    margin: var(--space-16) 0;
-    padding: var(--space-8) var(--space-12);
-    background: var(--surface-soft);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-  }
-  .story-origin-active-artist-main {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-size: var(--fs-meta);
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .story-origin-active-artist-main strong {
-    color: var(--text);
-    font-weight: var(--weight-strong);
-  }
   .story-combobox,
   .story-country-picker {
     position: relative;

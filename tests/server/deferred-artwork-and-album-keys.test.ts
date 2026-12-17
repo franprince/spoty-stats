@@ -15,7 +15,10 @@ import {
   importHistory,
   normalize,
 } from '../../src/server/importer';
-import { createListeningStories } from '../../src/server/listening-stories';
+import {
+  createListeningStories,
+  createListeningStoriesOrigins,
+} from '../../src/server/listening-stories';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { createStoryArtwork } from '../../src/server/story-artwork';
 import { restoreTrackGroups } from '../../src/server/track-groups';
@@ -885,7 +888,11 @@ test('genre and origin totals keep row-by-row float summation', () => {
     expect(
       stories.genre_categories.find((g) => g.key === 'genre:rock')?.events,
     ).toBe(rowByRow);
-    expect(stories.origins.countries.map((c) => c.events)).toEqual([
+    const origins = createListeningStoriesOrigins(
+      db,
+      createAnalytics(db),
+    )(filters()).origins;
+    expect(origins.countries.map((c) => c.events)).toEqual([
       rowByRow,
       rowByRow,
       rowByRow,

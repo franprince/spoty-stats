@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import type { DashboardReport } from '../shared/types';
+import type { DailyPoint } from '../shared/types';
 
 const FALLBACK_SIZE = { width: 600, height: 300 };
 const MARGIN = { top: 15, right: 12, bottom: 30, left: 42 };
@@ -43,11 +43,7 @@ function formatNumber(value: number) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
-export default function ListeningTrend({
-  daily,
-}: {
-  daily: DashboardReport['daily'];
-}) {
+export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
   const monthly = daily.length > 180;
   const buckets = new Map<string, { date: string; hours: number }>();
   for (const day of daily) {

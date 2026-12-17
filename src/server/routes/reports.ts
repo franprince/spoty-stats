@@ -108,6 +108,12 @@ export function routeReports(
       })),
     });
   }
+  if (path === '/api/explore/habits' && req.method === 'GET') {
+    return json(analytics.habits(parseFilters(url.searchParams)));
+  }
+  if (path === '/api/explore/daily-trend' && req.method === 'GET') {
+    return json(analytics.dailyTrend(parseFilters(url.searchParams)));
+  }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const report = includeReportInsights(url.searchParams)

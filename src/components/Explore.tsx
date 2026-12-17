@@ -1,6 +1,5 @@
 import { Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import type { DashboardReport, Report } from '../shared/types';
 import type { RecordedSpan } from './filters/period-years';
 import { navigation, viewQuery, type Destination } from '../navigation';
 import { SectionTabs } from './SectionTabs';
@@ -69,7 +68,6 @@ import './explore.css';
 const sections = navigation.find((n) => n.id === 'explore')!.sections;
 
 export function Explore({
-  report,
   archive,
   archiveSettled = false,
   query,
@@ -82,8 +80,6 @@ export function Explore({
   onOpenImport,
   onSection,
 }: {
-  // Sent only on Habits, once loaded; absent on the report-free tools.
-  report?: DashboardReport | Report;
   archive?: RecordedSpan;
   archiveSettled?: boolean;
   query: string;
@@ -156,7 +152,7 @@ export function Explore({
     onSection('journeys');
   }
 
-  const activeTimezone = timezone ?? report?.filters.timezone ?? 'UTC';
+  const activeTimezone = timezone ?? 'UTC';
   const currentSectionLabel =
     sections.find((item) => item.id === section)?.label ?? 'Explore';
 
@@ -188,8 +184,7 @@ export function Explore({
           }}
         />
 
-        {/* The app's report feedback is Habits' only loading and error state. */}
-        {section === 'habits' && report && 'insights' in report && (
+        {visited.has('habits') && (
           <ErrorBoundary
             tier="section"
             name="Habits"
@@ -198,22 +193,22 @@ export function Explore({
             resetKey={queryOf('habits')}
           >
             <Suspense fallback={<AnalyticsSkeleton label="Loading habits…" />}>
-              <Habits report={report} query={queryOf('habits')} />
+              <Habits
+                active={section === 'habits'}
+                query={queryOf('habits')}
+                onOpenImport={onOpenImport}
+              />
             </Suspense>
           </ErrorBoundary>
         )}
         {section === 'compare' &&
           archive === undefined &&
-          !report &&
           !compareSeed &&
           !archiveSettled && (
             <AnalyticsSkeleton label="Loading compare eras…" />
           )}
         {visited.has('compare') &&
-          (archive !== undefined ||
-            !!report ||
-            !!compareSeed ||
-            archiveSettled) && (
+          (archive !== undefined || !!compareSeed || archiveSettled) && (
             <ErrorBoundary
               tier="section"
               name="Compare eras"
@@ -228,7 +223,6 @@ export function Explore({
                   key={compareSeed?.count ?? 0}
                   seed={compareSeed?.periods}
                   active={section === 'compare'}
-                  report={report}
                   archive={archive}
                   query={queryOf('compare')}
                   onArtistJourney={(key) =>

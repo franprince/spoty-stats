@@ -115,6 +115,8 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/explore/coverage?year=2026',
     '/api/explore/journeys?search=artist',
     '/api/explore/context',
+    '/api/explore/habits',
+    '/api/explore/daily-trend',
     '/api/explore/sessions',
     '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31',
   ];
@@ -761,10 +763,14 @@ test('dashboard results omit insights, match the full report and cache each view
   const cache = service(db);
   const dashboard = await (await get(cache, '/api/report?insights=0')).json();
   expect(dashboard.insights).toBeUndefined();
+  expect(dashboard.daily).toBeUndefined();
+  expect(dashboard.hours).toBeUndefined();
   const full = await (await get(cache)).json();
   expect(full.insights.totals.events).toBe(30);
   const expected = { ...full };
   delete expected.insights;
+  delete expected.daily;
+  delete expected.hours;
   expect(dashboard).toEqual(expected);
   expect(
     (await get(cache, '/api/report?insights=1')).headers.get(
@@ -804,7 +810,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
     '/api/home-timeline',
     '/api/report?insights=0',
     '/api/listening-stories',
-    '/api/report',
+    '/api/explore/habits',
   ]) {
     const url = new URL(path, base);
     url.searchParams.set('timezone', 'America/Argentina/Buenos_Aires');
@@ -875,7 +881,7 @@ test('a visitor joins an active warm calculation and foreground work precedes th
     '/api/history',
     '/api/report',
     '/api/listening-stories',
-    '/api/report',
+    '/api/explore/habits',
     '/api/listening-stories/favorites',
   ]);
   expect(cache.stats.joined).toBe(1);
@@ -994,7 +1000,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
     for (const endpoint of [
       '/api/report?insights=0',
       '/api/listening-stories',
-      '/api/report',
+      '/api/explore/habits',
       '/api/listening-stories/favorites',
     ]) {
       const url = new URL(endpoint, address);

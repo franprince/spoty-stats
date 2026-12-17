@@ -7,8 +7,14 @@ import { ArchivePoster } from './components/ArchivePoster';
 import { Brand } from './components/Brand';
 import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
-import { api, ApiError, type SessionEndReason } from './api';
-import type { DashboardReport, Filters, Report } from './shared/types';
+import { api, type SessionEndReason } from './api';
+import {
+  GATEWAY_RETRY_DELAY,
+  recoveringFromGateway,
+  retryGateway,
+} from './lib/gateway-retry';
+import { habitsQuery } from './components/explore/habits-query';
+import type { DashboardReport, Filters } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
@@ -46,6 +52,7 @@ import {
   parseLocation,
   type Destination,
   type Location,
+  viewQuery,
 } from './navigation';
 
 const LazyHome = lazyWithRetry(
@@ -218,21 +225,20 @@ function Workspace({
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const needsReport = view.report !== 'none';
   const showFilters = hasAnyFilter(view.filters);
-  const reportQuery =
-    view.report === 'insights' ? query : query + '&insights=0';
+  const reportQuery = query + '&insights=0';
   const report = useQuery({
     queryKey: ['report', reportQuery],
     queryFn: ({ signal }) =>
-      api<DashboardReport | Report>('/api/report?' + reportQuery, { signal }),
+      api<DashboardReport>('/api/report?' + reportQuery, { signal }),
     enabled: !!session.data?.authenticated && customValid && needsReport,
-    retry: (failures, error) => {
-      if (error instanceof ApiError) {
-        if ([502, 503, 504].includes(error.status)) return failures < 5;
-        if (error.status >= 400 && error.status < 500) return false;
-      }
-      return failures < 1;
-    },
-    retryDelay: 5000,
+    retry: retryGateway,
+    retryDelay: GATEWAY_RETRY_DELAY,
+  });
+  // Habits reads its own endpoint; the banner shows that response's period.
+  const onHabits = tab === 'explore' && currentSection?.id === 'habits';
+  const habits = useQuery({
+    ...habitsQuery(viewQuery(query, view.filters)),
+    enabled: !!session.data?.authenticated && customValid && onHabits,
   });
   const authenticated = !!session.data?.authenticated;
   // Views without the report read the banner's coverage from the archive,
@@ -267,10 +273,7 @@ function Workspace({
         queryFn: () => api<ListeningStories>('/api/listening-stories?' + query),
       });
   }, [authenticated, client, customValid, query, view]);
-  const recoveringReport =
-    report.isFetching &&
-    report.failureReason instanceof ApiError &&
-    [502, 503, 504].includes(report.failureReason.status);
+  const recoveringReport = recoveringFromGateway(report);
   const lastRevision = useRef<number | undefined>(undefined);
   const revision = report.data?.coverage.revision;
   useEffect(() => {
@@ -367,8 +370,13 @@ function Workspace({
     : needsReport
       ? report.data?.coverage
       : archiveCoverage.data?.coverage;
-  // Without the report the window shows only if it is already cached.
-  const selectedWindow = view.filters.period ? report.data?.period : undefined;
+  // Habits shows its own response's window; other report-free views show the
+  // report's only if it is already cached.
+  const selectedWindow = !view.filters.period
+    ? undefined
+    : onHabits
+      ? habits.data?.period
+      : report.data?.period;
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null
       ? true
@@ -693,10 +701,8 @@ function Workspace({
                           }
                         />
                       )}
-                    {/* Tools that need the report wait inside Explore; the rest stay usable. */}
                     {tab === 'explore' && customValid && (
                       <Explore
-                        report={reportReady}
                         archive={freshness.data}
                         archiveSettled={!freshness.isPending}
                         query={query}

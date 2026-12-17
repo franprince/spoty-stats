@@ -40,15 +40,22 @@ function mockArchive() {
               ? { revision: 1 }
               : url.startsWith('/api/home-timeline')
                 ? emptyTimeline
-                : url.startsWith('/api/rankings')
+                : url.startsWith('/api/explore/habits')
                   ? {
-                      kind: 'artists',
-                      total: 0,
-                      offset: 0,
-                      limit: 50,
-                      items: [],
+                      ...report,
+                      summary: { ...report.summary, events: 0 },
+                      hours: [],
+                      insights: {},
                     }
-                  : report,
+                  : url.startsWith('/api/rankings')
+                    ? {
+                        kind: 'artists',
+                        total: 0,
+                        offset: 0,
+                        limit: 50,
+                        items: [],
+                      }
+                    : report,
         ),
       );
     }),
@@ -111,19 +118,16 @@ it('canonicalizes legacy links and restores sections through history', async () 
   expect(document.title).toBe('Music Stats — Favorites · Top lists');
 });
 
-it('requests insights only on Explore Habits', async () => {
+it('requests /api/explore/habits on Explore Habits without /api/report', async () => {
   history.replaceState(null, '', '/?tab=insights');
   const calls = mockArchive();
   mount();
   // The old Insights link lands on Explore's Habits section.
   await screen.findByRole('heading', { level: 1, name: 'Habits' });
   await waitFor(() =>
-    expect(
-      calls.some(
-        (u) => u.startsWith('/api/report?') && !u.includes('insights=0'),
-      ),
-    ).toBe(true),
+    expect(calls.some((u) => u.startsWith('/api/explore/habits?'))).toBe(true),
   );
+  expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
 });
 
 it('loads Explore tools only when selected and preserves a chapter draft across switches', async () => {
@@ -146,7 +150,7 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
     const [section, setSection] = useState('compare');
     return (
       <Explore
-        report={report}
+        archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
         query="timezone=UTC"
         section={section}
         month=""

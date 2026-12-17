@@ -106,6 +106,44 @@ function respond(url: string): unknown {
     return { choices: [], journey: null };
   if (url.startsWith('/api/explore/context'))
     return { eligible: 0, fields: {} };
+  if (url.startsWith('/api/explore/habits'))
+    return {
+      filters: report.filters,
+      period: report.period,
+      coverage,
+      summary: { ...report.summary, events: 0 },
+      hours: [],
+      insights: {
+        patterns: {
+          clocks: [],
+          shared_days: [],
+          taste_shifts: [],
+          boomerangs: [],
+        },
+        totals: {
+          events: 0,
+          unique_tracks: 0,
+          repeat_events: 0,
+          single_play_tracks: 0,
+          known_artist_events: 0,
+          top_five_artist_events: 0,
+          measured_events: 0,
+          average_measured_ms: null,
+          events_per_active_day: 0,
+          night_events: 0,
+          first_observed_tracks: 0,
+          busiest_day: null,
+        },
+        heatmap: [],
+        dayparts: [],
+        connections: [],
+        connected_transitions: 0,
+        repeat_runs: [],
+        rediscoveries: [],
+        artist_depth: [],
+        months: [],
+      },
+    };
   if (url.startsWith('/api/explore/sessions'))
     return {
       sessions: {
@@ -185,6 +223,7 @@ describe('report-free navigation views', () => {
       '/?tab=explore&section=journeys',
       '/api/explore/journeys',
     ],
+    ['explore/habits', '/?tab=explore&section=habits', '/api/explore/habits'],
     [
       'explore/context',
       '/?tab=explore&section=context',
@@ -213,7 +252,6 @@ describe('report-free navigation views', () => {
     ['favorites/top', '/?tab=favorites&section=top', true],
     ['favorites/on-repeat', '/?tab=favorites&section=on-repeat', true],
     ['favorites/weekly', '/?tab=favorites&section=weekly', true],
-    ['explore/habits', '/?tab=explore&section=habits', false],
   ])(
     '%s still fetches /api/report with expected insights flag',
     async (_name, path, withoutInsights) => {

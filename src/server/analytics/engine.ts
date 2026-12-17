@@ -2,10 +2,13 @@ import type { Database } from 'bun:sqlite';
 import { rollingRanges } from '../../shared/types';
 import type {
   Coverage,
+  DailyTrend,
   Filters,
+  HabitsReport,
   Observation,
   CatalogKind,
   EntityDetails,
+  Report,
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
@@ -26,7 +29,12 @@ import {
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
-import { buildReport } from './report';
+import {
+  buildDailyTrend,
+  buildDashboardReport,
+  buildHabitsSummary,
+  buildReport,
+} from './report';
 import { buildWeeklyFavorites } from './weekly';
 import {
   buildEntityDetails,
@@ -296,7 +304,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   }
   function dashboard(filters: Filters, now?: number) {
     const { selected, entry } = ranked(filters, now);
-    return buildReport({
+    return buildDashboardReport({
       filters,
       coverage: archiveCoverage,
       rankings: entry.lists,
@@ -306,6 +314,45 @@ export function createAnalytics(db: Database, clock = Date.now) {
       to: selected.to,
       keyForTrack,
       resolveArtist,
+    });
+  }
+  function habits(filters: Filters, now?: number): HabitsReport {
+    const selected = select(filters, now);
+    const cachedRankings = rankedCache.get(selected.key)?.lists;
+    const { summary, hours } = buildHabitsSummary({
+      rows: selected.rows,
+      contentRows: selected.contentRows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
+      keyForTrack,
+      resolveArtist,
+      rankings: cachedRankings,
+    });
+    return {
+      filters,
+      period: { from: selected.from, to: selected.to },
+      coverage: archiveCoverage,
+      summary,
+      hours,
+      insights: buildInsights(
+        insightArchive,
+        selected.rows,
+        selected.local,
+        keyForTrack,
+        resolveArtist,
+        excludedIds,
+      ),
+    };
+  }
+  function dailyTrend(filters: Filters, now?: number): DailyTrend {
+    const selected = select(filters, now);
+    return buildDailyTrend({
+      filters,
+      rows: selected.rows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
     });
   }
   function weeklyFavorites(
@@ -377,11 +424,23 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
+    habits,
+    dailyTrend,
     weeklyFavorites,
     chapterSummary,
-    report: (filters: Filters, now?: number) => {
-      const report = dashboard(filters, now);
-      const selected = select(filters, now);
+    report: (filters: Filters, now?: number): Report => {
+      const { selected, entry } = ranked(filters, now);
+      const report = buildReport({
+        filters,
+        coverage: archiveCoverage,
+        rankings: entry.lists,
+        rows: selected.rows,
+        local: selected.local,
+        from: selected.from,
+        to: selected.to,
+        keyForTrack,
+        resolveArtist,
+      });
       return {
         ...report,
         insights: buildInsights(

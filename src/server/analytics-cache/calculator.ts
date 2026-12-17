@@ -130,7 +130,10 @@ export function createCalculator(db: Database) {
         body = current.home(filters);
         break;
       case '/api/soundtrack':
-        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC');
+        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC', {
+          statisticalEvents: current.analytics.statisticalEvents,
+          catalog: current.catalog,
+        });
         break;
       case '/api/track-groups': {
         const review = current.trackGroups.review();

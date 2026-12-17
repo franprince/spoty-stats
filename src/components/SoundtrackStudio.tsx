@@ -1,5 +1,6 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import type {
   SoundtrackJob,
@@ -14,7 +15,7 @@ import {
   soundtrackThemes,
 } from '../shared/soundtrack';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
-import { ErrorBoundary, InlineError } from './ui';
+import { Button, ErrorBoundary, InlineError } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import './favorites/soundtrack.css';
 
@@ -30,6 +31,7 @@ export function SoundtrackStudio({
   revision?: number;
   active?: boolean;
 }) {
+  const fieldId = useId();
   const [settings, setSettings] = useState<Omit<SoundtrackOptions, 'timezone'>>(
     {
       period: 'full',
@@ -46,6 +48,8 @@ export function SoundtrackStudio({
       exclude_artists: [],
     },
   );
+  const [moreOpen, setMoreOpen] = useState(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
   const [job, setJob] = useState<SoundtrackJob | null>(null);
   const [pending, setPending] = useState(false);
@@ -96,15 +100,51 @@ export function SoundtrackStudio({
   const stale =
     preview && bounds.data && preview.data.revision !== bounds.data.revision;
   const expired = preview && Date.parse(preview.expires_at) <= Date.now();
+  const boundsFrom = bounds.data?.from ?? '';
+  const boundsTo = bounds.data?.to ?? '';
+  const fromError =
+    settings.period === 'custom' && boundsFrom && boundsTo
+      ? !options.from
+        ? 'Choose a start date.'
+        : options.from < boundsFrom || options.from > boundsTo
+          ? `Choose a start date between ${boundsFrom} and ${boundsTo}.`
+          : ''
+      : '';
+  const toError =
+    settings.period === 'custom' && boundsFrom && boundsTo
+      ? !options.to
+        ? 'Choose an end date.'
+        : options.to < boundsFrom || options.to > boundsTo
+          ? `Choose an end date between ${boundsFrom} and ${boundsTo}.`
+          : options.from && options.from > options.to
+            ? 'End date must be on or after the start date.'
+            : ''
+      : '';
+  const secondsError =
+    !Number.isFinite(settings.seconds) ||
+    settings.seconds < 15 ||
+    settings.seconds > 90
+      ? 'Choose a duration between 15 and 90 seconds.'
+      : '';
+  const titleError = !options.title ? 'Enter a video title.' : '';
+  const hasCollapsedError = Boolean(secondsError || titleError);
   const valid = Boolean(
-    bounds.data?.from &&
-    options.from >= bounds.data.from &&
-    options.to <= bounds.data.to! &&
-    options.from <= options.to &&
-    options.title.trim() &&
-    options.seconds >= 15 &&
-    options.seconds <= 90,
+    boundsFrom && !fromError && !toError && !secondsError && !titleError,
   );
+  const fromInputId = `${fieldId}-from`;
+  const toInputId = `${fieldId}-to`;
+  const secondsInputId = `${fieldId}-seconds`;
+  const titleInputId = `${fieldId}-title`;
+  const fromErrorId = `${fieldId}-from-error`;
+  const toErrorId = `${fieldId}-to-error`;
+  const secondsErrorId = `${fieldId}-seconds-error`;
+  const titleErrorId = `${fieldId}-title-error`;
+  useEffect(() => {
+    if (hasCollapsedError && detailsRef.current && !detailsRef.current.open) {
+      detailsRef.current.open = true;
+      setMoreOpen(true);
+    }
+  }, [hasCollapsedError]);
   const rendering = currentJob?.status === 'rendering' && !status.error;
   function update<K extends keyof typeof settings>(
     key: K,
@@ -122,6 +162,26 @@ export function SoundtrackStudio({
     } finally {
       setPending(false);
     }
+  }
+  function requestPreview() {
+    if (pending || !valid) return;
+    void action(async () => {
+      const built = await api<SoundtrackPreview>('/api/soundtrack/previews', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...options,
+          title: options.title.trim(),
+        }),
+      });
+      // New listens may have arrived since the period was read. The
+      // preview carries the period it was built from, so adopt it;
+      // otherwise the export waits for the next poll.
+      client.setQueryData<SoundtrackSetup>(
+        ['soundtrack-bounds', timezone, revision],
+        (old) => old && { ...old, ...built.data.bounds },
+      );
+      setPreview(built);
+    });
   }
   return (
     <section className="soundtrack-studio" aria-labelledby="soundtrack-heading">
@@ -155,26 +215,7 @@ export function SoundtrackStudio({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void action(async () => {
-                const built = await api<SoundtrackPreview>(
-                  '/api/soundtrack/previews',
-                  {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      ...options,
-                      title: options.title.trim(),
-                    }),
-                  },
-                );
-                // New listens may have arrived since the period was read. The
-                // preview carries the period it was built from, so adopt it;
-                // otherwise the export waits for the next poll.
-                client.setQueryData<SoundtrackSetup>(
-                  ['soundtrack-bounds', timezone, revision],
-                  (old) => old && { ...old, ...built.data.bounds },
-                );
-                setPreview(built);
-              });
+              requestPreview();
             }}
           >
             <label className="soundtrack-full">
@@ -193,11 +234,14 @@ export function SoundtrackStudio({
               Full history — first to latest recorded song
             </label>
             <div className="soundtrack-fields">
-              <label>
-                Video starts
+              <div className="soundtrack-field">
+                <label htmlFor={fromInputId}>Video starts</label>
                 <input
+                  id={fromInputId}
                   type="date"
                   aria-label="Video starts"
+                  aria-invalid={fromError ? true : undefined}
+                  aria-describedby={fromError ? fromErrorId : undefined}
                   min={bounds.data.from}
                   max={bounds.data.to!}
                   value={options.from}
@@ -205,12 +249,24 @@ export function SoundtrackStudio({
                   required
                   onChange={(event) => update('from', event.target.value)}
                 />
-              </label>
-              <label>
-                Video ends
+                {fromError && (
+                  <span
+                    id={fromErrorId}
+                    className="ui-field-error"
+                    role="alert"
+                  >
+                    {fromError}
+                  </span>
+                )}
+              </div>
+              <div className="soundtrack-field">
+                <label htmlFor={toInputId}>Video ends</label>
                 <input
+                  id={toInputId}
                   type="date"
                   aria-label="Video ends"
+                  aria-invalid={toError ? true : undefined}
+                  aria-describedby={toError ? toErrorId : undefined}
                   min={options.from || bounds.data.from}
                   max={bounds.data.to!}
                   value={options.to}
@@ -218,7 +274,12 @@ export function SoundtrackStudio({
                   required
                   onChange={(event) => update('to', event.target.value)}
                 />
-              </label>
+                {toError && (
+                  <span id={toErrorId} className="ui-field-error" role="alert">
+                    {toError}
+                  </span>
+                )}
+              </div>
               <label>
                 Ranking window
                 <select
@@ -252,129 +313,196 @@ export function SoundtrackStudio({
                   <option value="events">Listening events</option>
                 </select>
               </label>
-              <label>
-                Artists shown
-                <select
-                  value={settings.top}
-                  onChange={(event) =>
-                    update(
-                      'top',
-                      Number(event.target.value) as SoundtrackOptions['top'],
-                    )
-                  }
-                >
-                  {[5, 7, 10].map((n) => (
-                    <option key={n} value={n}>
-                      Top {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Video length (seconds)
-                <input
-                  type="number"
-                  min="15"
-                  max="90"
-                  step="1"
-                  value={settings.seconds}
-                  onChange={(event) =>
-                    update('seconds', Number(event.target.value))
-                  }
-                  required
-                />
-              </label>
-              <label>
-                Video theme
-                <select
-                  value={settings.theme}
-                  onChange={(event) =>
-                    update(
-                      'theme',
-                      event.target.value as SoundtrackOptions['theme'],
-                    )
-                  }
-                >
-                  {Object.entries(soundtrackThemes).map(([theme, label]) => (
-                    <option key={theme} value={theme}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Video language
-                <select
-                  value={settings.language}
-                  onChange={(event) => {
-                    const language = event.target
-                      .value as SoundtrackOptions['language'];
-                    setSettings((old) => ({
-                      ...old,
-                      language,
-                      title:
-                        old.title === soundtrackDefaultTitles[old.language]
-                          ? soundtrackDefaultTitles[language]
-                          : old.title,
-                    }));
-                  }}
-                >
-                  {Object.entries(soundtrackLanguages).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Video title
-                <input
-                  maxLength={70}
-                  value={settings.title}
-                  onChange={(event) => update('title', event.target.value)}
-                  required
-                />
-              </label>
-              <SoundtrackExclusions
-                label="Exclude genres"
-                noun="genre"
-                choices={bounds.data.genres.map((genre) => ({
-                  key: genre,
-                  name: genre,
-                }))}
-                selected={settings.exclude_genres}
-                onChange={(genres) => update('exclude_genres', genres)}
-              />
-              <SoundtrackExclusions
-                label="Exclude artists"
-                noun="artist"
-                choices={bounds.data.artists}
-                selected={settings.exclude_artists}
-                onChange={(artists) => update('exclude_artists', artists)}
-              />
             </div>
             <p className="muted">
               Available: {bounds.data.from} to {bounds.data.to} · {timezone}.
               Dates include the whole selected day.
             </p>
-            <p>
-              {settings.mode === 'rolling'
-                ? 'Ranks the previous 12 calendar months as time moves forward.'
-                : settings.mode === 'year'
-                  ? 'Starts counting again each calendar year.'
-                  : 'Builds up totals from the start of your selected period.'}{' '}
-              All windows stay within your selected dates. Merged artist names
-              count together.
-            </p>
-            <button type="submit" disabled={pending || !valid}>
-              Update video preview
-            </button>
-            {!valid && (
-              <p role="status">
-                Choose a title, a 15–90 second duration, and dates within your
-                recorded history.
-              </p>
-            )}
+            <div className="soundtrack-actions">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={pending || !valid}
+              >
+                Update video preview
+              </Button>
+            </div>
+            <details
+              ref={detailsRef}
+              className="soundtrack-more"
+              open={moreOpen || hasCollapsedError}
+              onToggle={(event) => {
+                if (hasCollapsedError && !event.currentTarget.open) {
+                  event.currentTarget.open = true;
+                  setMoreOpen(true);
+                  return;
+                }
+                setMoreOpen(event.currentTarget.open);
+              }}
+            >
+              <summary className="soundtrack-more-summary">
+                <span className="soundtrack-more-heading">
+                  <span className="soundtrack-more-title">
+                    More video options
+                  </span>
+                  <span className="soundtrack-more-subtitle">
+                    Artists, length, theme, language, title, exclusions
+                  </span>
+                </span>
+                <ChevronDown
+                  className="soundtrack-more-chevron"
+                  size={18}
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="soundtrack-more-body">
+                <div className="soundtrack-fields">
+                  <label>
+                    Artists shown
+                    <select
+                      value={settings.top}
+                      onChange={(event) =>
+                        update(
+                          'top',
+                          Number(
+                            event.target.value,
+                          ) as SoundtrackOptions['top'],
+                        )
+                      }
+                    >
+                      {[5, 7, 10].map((n) => (
+                        <option key={n} value={n}>
+                          Top {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="soundtrack-field">
+                    <label htmlFor={secondsInputId}>
+                      Video length (seconds)
+                    </label>
+                    <input
+                      id={secondsInputId}
+                      type="number"
+                      aria-invalid={secondsError ? true : undefined}
+                      aria-describedby={
+                        secondsError ? secondsErrorId : undefined
+                      }
+                      min="15"
+                      max="90"
+                      step="1"
+                      value={settings.seconds}
+                      onChange={(event) =>
+                        update('seconds', Number(event.target.value))
+                      }
+                      required
+                    />
+                    {secondsError && (
+                      <span
+                        id={secondsErrorId}
+                        className="ui-field-error"
+                        role="alert"
+                      >
+                        {secondsError}
+                      </span>
+                    )}
+                  </div>
+                  <label>
+                    Video theme
+                    <select
+                      value={settings.theme}
+                      onChange={(event) =>
+                        update(
+                          'theme',
+                          event.target.value as SoundtrackOptions['theme'],
+                        )
+                      }
+                    >
+                      {Object.entries(soundtrackThemes).map(
+                        ([theme, label]) => (
+                          <option key={theme} value={theme}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
+                  <label>
+                    Video language
+                    <select
+                      value={settings.language}
+                      onChange={(event) => {
+                        const language = event.target
+                          .value as SoundtrackOptions['language'];
+                        setSettings((old) => ({
+                          ...old,
+                          language,
+                          title:
+                            old.title === soundtrackDefaultTitles[old.language]
+                              ? soundtrackDefaultTitles[language]
+                              : old.title,
+                        }));
+                      }}
+                    >
+                      {Object.entries(soundtrackLanguages).map(
+                        ([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
+                  <div className="soundtrack-field">
+                    <label htmlFor={titleInputId}>Video title</label>
+                    <input
+                      id={titleInputId}
+                      aria-invalid={titleError ? true : undefined}
+                      aria-describedby={titleError ? titleErrorId : undefined}
+                      maxLength={70}
+                      value={settings.title}
+                      onChange={(event) => update('title', event.target.value)}
+                      required
+                    />
+                    {titleError && (
+                      <span
+                        id={titleErrorId}
+                        className="ui-field-error"
+                        role="alert"
+                      >
+                        {titleError}
+                      </span>
+                    )}
+                  </div>
+                  <SoundtrackExclusions
+                    label="Exclude genres"
+                    noun="genre"
+                    choices={bounds.data.genres.map((genre) => ({
+                      key: genre,
+                      name: genre,
+                    }))}
+                    selected={settings.exclude_genres}
+                    onChange={(genres) => update('exclude_genres', genres)}
+                  />
+                  <SoundtrackExclusions
+                    label="Exclude artists"
+                    noun="artist"
+                    choices={bounds.data.artists}
+                    selected={settings.exclude_artists}
+                    onChange={(artists) => update('exclude_artists', artists)}
+                  />
+                </div>
+                <p className="muted">
+                  {settings.mode === 'rolling'
+                    ? 'Ranks the previous 12 calendar months as time moves forward.'
+                    : settings.mode === 'year'
+                      ? 'Starts counting again each calendar year.'
+                      : 'Builds up totals from the start of your selected period.'}{' '}
+                  All windows stay within your selected dates. Merged artist
+                  names count together.
+                </p>
+              </div>
+            </details>
           </form>
           <div>
             {preview ? (
@@ -420,9 +548,18 @@ export function SoundtrackStudio({
                 </button>
               </>
             ) : (
-              <p className="soundtrack-placeholder">
-                Choose your period and update the preview to watch the race.
-              </p>
+              <div className="soundtrack-placeholder">
+                <p>
+                  Choose your period and update the preview to watch the race.
+                </p>
+                <Button
+                  type="button"
+                  disabled={pending || !valid}
+                  onClick={requestPreview}
+                >
+                  Create preview
+                </Button>
+              </div>
             )}
             {currentJob?.status === 'rendering' && (
               <div role="status">

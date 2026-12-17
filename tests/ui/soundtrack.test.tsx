@@ -84,6 +84,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   await user.type(end, '2022-12-31');
   await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
   await user.selectOptions(screen.getByLabelText('Rank artists by'), 'events');
+  await user.click(screen.getByText('More video options'));
   await user.selectOptions(screen.getByLabelText('Artists shown'), '10');
   await user.clear(screen.getByLabelText('Video length (seconds)'));
   await user.type(screen.getByLabelText('Video length (seconds)'), '30');
@@ -137,7 +138,8 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
     }),
   );
   await mount();
-  const title = await screen.findByLabelText('Video title');
+  await user.click(await screen.findByText('More video options'));
+  const title = screen.getByLabelText('Video title');
   await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
   expect(title).toHaveValue('Mi banda sonora');
   const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
@@ -556,4 +558,223 @@ it('keeps Refresh video status available alongside a job error or an action erro
         .length,
     ).toBe(before + 1),
   );
+});
+
+it('collapses secondary options behind More video options and starts previews from the placeholder Create preview button', async () => {
+  const user = userEvent.setup();
+  let resolvePreview: (() => void) | null = null;
+  let payload: SoundtrackOptions | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      payload = JSON.parse(init!.body as string);
+      await new Promise<void>((resolve) => {
+        resolvePreview = resolve;
+      });
+      return json({
+        id: 'preview-placeholder',
+        expires_at: '2099-01-01',
+        data: { options: payload, revision: 2 },
+      });
+    }),
+  );
+  const { container } = await mount();
+  const createButton = await screen.findByRole('button', {
+    name: 'Create preview',
+  });
+  const updateButton = screen.getByRole('button', {
+    name: 'Update video preview',
+  });
+  const details = container.querySelector('details.soundtrack-more');
+  expect(details).not.toBeNull();
+  expect(details).not.toHaveAttribute('open');
+  expect(
+    screen.getAllByRole('button', { name: 'Update video preview' }),
+  ).toHaveLength(1);
+
+  const clickPromise = user.click(createButton);
+  await waitFor(() => expect(resolvePreview).not.toBeNull());
+  expect(createButton).toBeDisabled();
+  expect(updateButton).toBeDisabled();
+  resolvePreview!();
+  await clickPromise;
+
+  expect(
+    await screen.findByText(`Preview: ${bounds.from} to ${bounds.to}`),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Create preview' }),
+  ).not.toBeInTheDocument();
+  expect(payload).toMatchObject({
+    period: 'full',
+    from: bounds.from,
+    to: bounds.to,
+  });
+});
+
+it('shows per-field inline validation errors, clears date errors on Full history, and keeps More video options open for collapsed errors', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  const { container } = await mount();
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  const fullHistory = screen.getByLabelText(/Full history/);
+  const updateButton = screen.getByRole('button', {
+    name: 'Update video preview',
+  });
+  const createButton = screen.getByRole('button', { name: 'Create preview' });
+
+  await user.click(fullHistory);
+  await user.clear(start);
+  await user.type(start, '2010-01-01');
+  expect(start).toHaveAttribute('aria-invalid', 'true');
+  expect(start).toHaveAccessibleDescription(
+    `Choose a start date between ${bounds.from} and ${bounds.to}.`,
+  );
+  expect(updateButton).toBeDisabled();
+  expect(createButton).toBeDisabled();
+  expect(
+    screen.queryByText(/Choose a title, a 15–90 second duration/),
+  ).not.toBeInTheDocument();
+
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2022-01-01');
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(end).toHaveAccessibleDescription(
+    'End date must be on or after the start date.',
+  );
+
+  // Re-checking Full history disables date fields and clears stale errors.
+  await user.click(fullHistory);
+  expect(start).toBeDisabled();
+  expect(end).toBeDisabled();
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(end).not.toHaveAttribute('aria-invalid');
+  expect(updateButton).toBeEnabled();
+  expect(createButton).toBeEnabled();
+
+  // Collapsed fields validate inline and keep More video options open.
+  const summary = screen.getByText('More video options');
+  const details = container.querySelector(
+    'details.soundtrack-more',
+  ) as HTMLDetailsElement;
+  await user.click(summary);
+  expect(details.open).toBe(true);
+
+  const lengthInput = screen.getByLabelText('Video length (seconds)');
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '10');
+  expect(lengthInput).toHaveAttribute('aria-invalid', 'true');
+  expect(lengthInput).toHaveAccessibleDescription(
+    'Choose a duration between 15 and 90 seconds.',
+  );
+  expect(updateButton).toBeDisabled();
+
+  // Attempting to collapse while a secondary field is invalid keeps it open.
+  await user.click(summary);
+  expect(details.open).toBe(true);
+
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '30');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+
+  const titleInput = screen.getByLabelText('Video title');
+  await user.clear(titleInput);
+  expect(titleInput).toHaveAttribute('aria-invalid', 'true');
+  expect(titleInput).toHaveAccessibleDescription('Enter a video title.');
+  expect(updateButton).toBeDisabled();
+
+  await user.type(titleInput, 'My race');
+  expect(titleInput).not.toHaveAttribute('aria-invalid');
+  expect(updateButton).toBeEnabled();
+});
+
+it('supports arrow, Home, End, Enter, Escape, blur, and outside-click dismissal in exclusion comboboxes', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+  await user.click(await screen.findByText('More video options'));
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+
+  await user.type(genres, 'ro');
+  expect(genres).toHaveAttribute('aria-expanded', 'true');
+  const listbox = screen.getByRole('listbox', { name: 'Matching genres' });
+  const options = within(listbox).getAllByRole('option');
+  expect(options.map((option) => option.textContent)).toEqual([
+    'rock',
+    'rock argentino',
+    'indie rock',
+  ]);
+
+  await user.keyboard('{ArrowDown}');
+  expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  expect(options[1]).toHaveAttribute('aria-selected', 'false');
+  expect(genres).toHaveAttribute('aria-activedescendant', options[0].id);
+
+  await user.keyboard('{ArrowDown}');
+  expect(options[1]).toHaveAttribute('aria-selected', 'true');
+  expect(genres).toHaveAttribute('aria-activedescendant', options[1].id);
+
+  await user.keyboard('{End}');
+  expect(options[2]).toHaveAttribute('aria-selected', 'true');
+  expect(genres).toHaveAttribute('aria-activedescendant', options[2].id);
+
+  await user.keyboard('{Home}');
+  expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  expect(genres).toHaveAttribute('aria-activedescendant', options[0].id);
+
+  await user.keyboard('{ArrowUp}');
+  expect(options[2]).toHaveAttribute('aria-selected', 'true');
+  expect(genres).toHaveAttribute('aria-activedescendant', options[2].id);
+
+  await user.keyboard('{Enter}');
+  expect(
+    screen.getByRole('button', { name: 'Stop excluding indie rock' }),
+  ).toBeInTheDocument();
+  expect(genres).toHaveValue('');
+  expect(genres).toHaveAttribute('aria-expanded', 'false');
+  expect(genres).not.toHaveAttribute('aria-activedescendant');
+
+  // Escape closes the listbox while keeping the typed query; ArrowDown reopens.
+  await user.type(genres, 'ro');
+  expect(genres).toHaveAttribute('aria-expanded', 'true');
+  await user.keyboard('{Escape}');
+  expect(genres).toHaveAttribute('aria-expanded', 'false');
+  expect(genres).toHaveValue('ro');
+
+  await user.keyboard('{ArrowDown}');
+  expect(genres).toHaveAttribute('aria-expanded', 'true');
+
+  // Outside click dismisses the listbox.
+  await user.click(screen.getByLabelText(/Full history/));
+  expect(genres).toHaveAttribute('aria-expanded', 'false');
+
+  // Typing a query with no matches keeps the listbox closed and status visible.
+  await user.clear(genres);
+  await user.type(genres, 'polka');
+  expect(genres).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    screen.queryByRole('listbox', { name: 'Matching genres' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText('No matching genre in your archive.'),
+  ).toBeInTheDocument();
 });

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 export interface ExclusionChoice {
   key: string;
@@ -21,7 +21,10 @@ export function SoundtrackExclusions({
   onChange: (keys: string[]) => void;
 }) {
   const id = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const typed = query.trim().toLocaleLowerCase();
   const matches = typed
     ? choices
@@ -37,20 +40,60 @@ export function SoundtrackExclusions({
         )
         .slice(0, 8)
     : [];
+  const isOpen = open && matches.length > 0;
+  const safeActiveIndex =
+    isOpen && activeIndex >= 0 && activeIndex < matches.length
+      ? activeIndex
+      : -1;
+  const activeOptionId =
+    safeActiveIndex >= 0 ? `${id}-option-${safeActiveIndex}` : undefined;
   const names = new Map(choices.map((choice) => [choice.key, choice.name]));
+  useEffect(() => {
+    if (!open) return;
+    function handleOutsidePointer(event: PointerEvent | MouseEvent) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+        setActiveIndex(-1);
+      }
+    }
+    document.addEventListener('pointerdown', handleOutsidePointer);
+    document.addEventListener('mousedown', handleOutsidePointer);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointer);
+      document.removeEventListener('mousedown', handleOutsidePointer);
+    };
+  }, [open]);
   function add(key: string) {
     onChange([...selected, key].sort());
     setQuery('');
+    setOpen(false);
+    setActiveIndex(-1);
   }
   return (
-    <div className="soundtrack-exclusions">
+    <div
+      ref={containerRef}
+      className="soundtrack-exclusions"
+      onBlur={(event) => {
+        if (
+          !event.relatedTarget ||
+          !containerRef.current?.contains(event.relatedTarget as Node)
+        ) {
+          setOpen(false);
+          setActiveIndex(-1);
+        }
+      }}
+    >
       <label>
         {label}
         <input
           type="search"
           role="combobox"
-          aria-expanded={matches.length > 0}
+          aria-expanded={isOpen}
           aria-controls={id}
+          aria-activedescendant={activeOptionId}
           aria-autocomplete="list"
           autoComplete="off"
           placeholder={
@@ -60,11 +103,68 @@ export function SoundtrackExclusions({
           }
           disabled={!choices.length}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onFocus={() => {
+            if (matches.length > 0) setOpen(true);
+          }}
+          onChange={(event) => {
+            const next = event.target.value;
+            setQuery(next);
+            setOpen(next.trim().length > 0);
+            setActiveIndex(-1);
+          }}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            if (matches.length) add(matches[0].key);
+            if (event.key === 'ArrowDown') {
+              if (!matches.length) return;
+              event.preventDefault();
+              if (!isOpen) {
+                setOpen(true);
+                setActiveIndex(0);
+              } else {
+                setActiveIndex((prev) =>
+                  prev < 0 || prev >= matches.length - 1 ? 0 : prev + 1,
+                );
+              }
+              return;
+            }
+            if (event.key === 'ArrowUp') {
+              if (!matches.length) return;
+              event.preventDefault();
+              if (!isOpen) {
+                setOpen(true);
+                setActiveIndex(matches.length - 1);
+              } else {
+                setActiveIndex((prev) =>
+                  prev <= 0 ? matches.length - 1 : prev - 1,
+                );
+              }
+              return;
+            }
+            if (event.key === 'Home') {
+              if (!isOpen) return;
+              event.preventDefault();
+              setActiveIndex(0);
+              return;
+            }
+            if (event.key === 'End') {
+              if (!isOpen) return;
+              event.preventDefault();
+              setActiveIndex(matches.length - 1);
+              return;
+            }
+            if (event.key === 'Escape') {
+              if (!isOpen) return;
+              event.preventDefault();
+              setOpen(false);
+              setActiveIndex(-1);
+              return;
+            }
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (!isOpen) return;
+              const target =
+                matches[safeActiveIndex >= 0 ? safeActiveIndex : 0];
+              if (target) add(target.key);
+            }
           }}
         />
       </label>
@@ -72,11 +172,20 @@ export function SoundtrackExclusions({
         id={id}
         role="listbox"
         aria-label={`Matching ${noun}s`}
-        hidden={!matches.length}
+        hidden={!isOpen}
       >
-        {matches.map((choice) => (
-          <li key={choice.key} role="option" aria-selected={false}>
-            <button type="button" onClick={() => add(choice.key)}>
+        {matches.map((choice, index) => (
+          <li
+            key={choice.key}
+            id={`${id}-option-${index}`}
+            role="option"
+            aria-selected={index === safeActiveIndex}
+          >
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => add(choice.key)}
+            >
               {choice.name}
             </button>
           </li>

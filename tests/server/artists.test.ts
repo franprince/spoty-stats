@@ -19,6 +19,10 @@ import {
 } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { addExclusion } from '../../src/server/exclusions';
+import {
+  listArtistOrigins,
+  saveArtistOrigin,
+} from '../../src/server/listening-stories-origins';
 import { createLibrary, routeLibrary } from '../../src/server/routes/library';
 import { AnalyticsError } from '../../src/server/analytics-cache/worker';
 import { routeReports } from '../../src/server/routes/reports';
@@ -286,13 +290,20 @@ test('music grouping consistently resolves totals, first observations, Insights 
   expect(analytics.report(filters).insights).toEqual(before.insights);
 });
 
-test('group names do not collide with existing artists; edits require current explicit membership and undo preserves member profile choices', () => {
+test('group names do not collide with existing artists; edits support in-place member removal while preserving metadata and undo cleans up group origins', () => {
   const { db, artists, analytics } = fixture();
-  importHistory(db, 'third.json', [event('Other', 5)]);
+  importHistory(db, 'third.json', [event('Other', 5), event('Fourth', 6)]);
   artists.profile({
     key: 'alpha',
     revision: artists.configuration('alpha').revision,
     id: id('a'),
+  });
+  saveArtistOrigin(db, {
+    artist_key: 'alpha',
+    countries: ['JP'],
+    meaning: 'origin',
+    source_url: 'https://example.com/alpha',
+    note: 'Member origin',
   });
   const input = {
     key: 'alpha',
@@ -302,10 +313,10 @@ test('group names do not collide with existing artists; edits require current ex
   };
   const group = artists.group(input);
   expect(artists.configuration(group.key).profile).toBeNull();
-  expect(analytics.report(filters).artists).toHaveLength(2);
+  expect(analytics.report(filters).artists).toHaveLength(3);
   expect(
     new Set(analytics.report(filters).artists.map((a) => a.key)).size,
-  ).toBe(2);
+  ).toBe(3);
   expect(() => artists.group(input)).toThrow('archive changed');
   const config = artists.configuration(group.key);
   expect(() =>
@@ -318,12 +329,33 @@ test('group names do not collide with existing artists; edits require current ex
   ).toThrow('ungrouped');
   expect(() =>
     artists.group({
+      key: 'other',
+      revision: config.revision,
+      name: 'Missing self',
+      members: ['fourth', 'fourth'],
+    }),
+  ).toThrow('current artist');
+  expect(() =>
+    artists.group({
       key: group.key,
       revision: config.revision,
-      name: 'Bad',
-      members: ['alpha', 'other'],
+      name: 'Too few',
+      members: ['alpha'],
     }),
-  ).toThrow('all current');
+  ).toThrow('2–100');
+  expect(() =>
+    artists.group({
+      key: group.key,
+      revision: config.revision,
+      name: 'No original members',
+      members: ['other', 'fourth'],
+    }),
+  ).toThrow('at least one current member');
+  expect(artists.configuration(group.key).revision).toBe(config.revision);
+  expect(artists.configuration(group.key).group?.members).toEqual([
+    'alpha',
+    'アルファ',
+  ]);
   artists.group({
     key: group.key,
     revision: config.revision,
@@ -339,6 +371,30 @@ test('group names do not collide with existing artists; edits require current ex
     revision: artists.configuration(group.key).revision,
     id: id('m'),
   });
+  saveArtistOrigin(db, {
+    artist_key: group.key,
+    countries: ['GB'],
+    meaning: 'formation',
+    source_url: 'https://example.com/group',
+    note: 'Group origin',
+  });
+  // In-place removal of a saved member preserves the group key, profile, and origin.
+  const updated = artists.group({
+    key: group.key,
+    revision: artists.configuration(group.key).revision,
+    name: 'Renamed',
+    members: ['alpha', 'other'],
+  });
+  expect(updated.key).toBe(group.key);
+  expect(artists.configuration(group.key).group?.members).toEqual([
+    'alpha',
+    'other',
+  ]);
+  expect(artists.configuration(group.key).profile?.artist_id).toBe(id('m'));
+  expect(listArtistOrigins(db).map((o) => o.artist_key)).toEqual([
+    'alpha',
+    group.key,
+  ]);
   artists.undo({
     key: group.key,
     revision: artists.configuration(group.key).revision,
@@ -347,6 +403,7 @@ test('group names do not collide with existing artists; edits require current ex
   expect(
     exportArtistSettings(db).artist_profiles.map((p) => p.artist_key),
   ).toEqual(['alpha']);
+  expect(listArtistOrigins(db).map((o) => o.artist_key)).toEqual(['alpha']);
 });
 
 test('v6 backups restore artist decisions and overrides idempotently; older versions work and conflicts roll back every table', () => {

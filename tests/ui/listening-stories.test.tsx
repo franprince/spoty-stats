@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -211,6 +212,38 @@ it('opens on the month passed as initialMonth', async () => {
   expect(
     within(genre).getByRole('heading', { name: '2025-02 · genres' }),
   ).toBeInTheDocument();
+  const scene = document.querySelector('.month-cover-scene')!;
+  expect(scene.querySelector('.month-empty-record')).toBeInTheDocument();
+  expect(document.querySelector('.month-spotlight')).not.toBeInTheDocument();
+});
+it('places .month-spotlight as a sibling outside .month-cover-scene', async () => {
+  mount(undefined, '2025-01');
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const column = document.querySelector('.month-cover-column')!;
+  const scene = column.querySelector('.month-cover-scene')!;
+  const spotlight = column.querySelector('.month-spotlight')!;
+  expect(scene).toBeInTheDocument();
+  expect(spotlight).toBeInTheDocument();
+  expect(scene.contains(spotlight)).toBe(false);
+  expect(spotlight.parentElement).toBe(column);
+  expect(scene.parentElement).toBe(column);
+});
+it('keeps the full-size scene and sets the caption in flow below it', () => {
+  const css = readFileSync(
+    'src/components/listening-stories.css',
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  const spotlight = css.match(/ \.month-spotlight \{([^}]*)\}/)![1];
+  expect(spotlight).not.toMatch(/position: absolute/);
+  const scenes = [...css.matchAll(/ \.month-cover-scene \{([^}]*)\}/g)].map(
+    (match) => match[1],
+  );
+  expect(scenes.map((rule) => rule.match(/height: (\d+)px/)?.[1])).toEqual([
+    '375',
+    '365',
+    '335',
+  ]);
+  expect(scenes[0]).not.toContain('width');
 });
 it('preserves favorite ties in the table and opens the selected durable identity', async () => {
   const user = userEvent.setup();

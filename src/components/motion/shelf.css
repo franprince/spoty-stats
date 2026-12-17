@@ -108,11 +108,11 @@
   }
   .kit-shelf-spine[data-pressing]::after {
     content: '';
-    position: absolute;
-    bottom: 52px;
-    left: 15%;
+    order: 1;
+    flex: none;
     width: 70%;
     height: 3px;
+    margin: 0 0 var(--space-8);
     background: var(--accent);
   }
   .kit-shelf-cat,
@@ -124,6 +124,7 @@
     line-height: 1;
   }
   .kit-shelf-years {
+    order: 2;
     font-weight: 600;
     writing-mode: vertical-rl;
   }
@@ -263,12 +264,9 @@
       translate: 22px 0;
     }
     .kit-shelf-spine[data-pressing]::after {
-      top: 20%;
-      right: 86px;
-      bottom: auto;
-      left: auto;
       width: 3px;
       height: 60%;
+      margin: 0 var(--space-8) 0 0;
     }
     .kit-shelf-name {
       flex: 1 1 auto;

@@ -70,47 +70,49 @@ export function MonthStage({
   return (
     <div className={`month-stage${reducedMotion ? ' motion-off' : ''}`}>
       <div className="month-stage-main">
-        <div className="month-cover-scene">
-          {albums.slice(0, 3).map((album, index) => (
-            <button
-              key={`stack:${index}`}
-              className={`month-cover-layer layer-${index}`}
-              onClick={() =>
-                setDetail({
-                  kind: 'album',
-                  key: album.key,
-                  name: album.name,
-                  artist: album.artist,
-                })
-              }
-              aria-label={`View ${album.name}`}
-            >
-              <StoryArtwork image={album.image} name={album.name} />
-            </button>
-          ))}
-          {lead && (
-            <button
-              className="month-portrait"
-              onClick={() => openArtist(lead)}
-              aria-label={`View ${lead.name}`}
-            >
-              <StoryArtwork
-                media={media[`artist:${lead.key}`]}
-                name={lead.name}
-                identity={lead.key}
-              />
-            </button>
-          )}
-          {!lead && (
-            <div className="month-empty-record">
-              <StoryArtwork name="No recorded listening" />
-              <span>
-                No recorded events this month.
-                <br />
-                Completeness unknown.
-              </span>
-            </div>
-          )}
+        <div className="month-cover-column">
+          <div className="month-cover-scene">
+            {albums.slice(0, 3).map((album, index) => (
+              <button
+                key={`stack:${index}`}
+                className={`month-cover-layer layer-${index}`}
+                onClick={() =>
+                  setDetail({
+                    kind: 'album',
+                    key: album.key,
+                    name: album.name,
+                    artist: album.artist,
+                  })
+                }
+                aria-label={`View ${album.name}`}
+              >
+                <StoryArtwork image={album.image} name={album.name} />
+              </button>
+            ))}
+            {lead && (
+              <button
+                className="month-portrait"
+                onClick={() => openArtist(lead)}
+                aria-label={`View ${lead.name}`}
+              >
+                <StoryArtwork
+                  media={media[`artist:${lead.key}`]}
+                  name={lead.name}
+                  identity={lead.key}
+                />
+              </button>
+            )}
+            {!lead && (
+              <div className="month-empty-record">
+                <StoryArtwork name="No recorded listening" />
+                <span>
+                  No recorded events this month.
+                  <br />
+                  Completeness unknown.
+                </span>
+              </div>
+            )}
+          </div>
           {lead && (
             <div className="month-spotlight">
               <span>

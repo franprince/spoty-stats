@@ -174,3 +174,20 @@ it('styles the shelf from tokens and guards its motion', () => {
     "[data-moment='play'] .kit-shelf-spine { animation: kit-shelf-in",
   );
 });
+
+it('wraps a long single-word name down the spine instead of clipping it', () => {
+  const css = readFileSync('src/components/motion/shelf.css', 'utf8').replace(
+    /\s+/g,
+    ' ',
+  );
+  const name = css.match(/ \.kit-shelf-name \{([^}]*)\}/)![1];
+  expect(name).toContain('overflow-wrap: anywhere;');
+  expect(name).toContain('--room: 132px;');
+  expect(css).not.toMatch(/--room-(years|pressing)/);
+  // The pressing bar sits in flow between the name and the years.
+  const bar = css.match(
+    / \.kit-shelf-spine\[data-pressing\]::after \{([^}]*)\}/,
+  )![1];
+  expect(bar).not.toContain('position: absolute');
+  expect(bar).toContain('order: 1;');
+});

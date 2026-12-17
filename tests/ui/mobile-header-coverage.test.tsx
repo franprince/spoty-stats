@@ -146,26 +146,33 @@ describe('SectionRail active section picker', () => {
   });
 });
 
-describe('scoped coverage banner', () => {
+describe('coverage line', () => {
   it.each([
     ['Favorites -> On repeat', '/?tab=favorites&section=on-repeat'],
     ['Explore -> Life chapters', '/?tab=explore&section=chapters'],
-    ['Your data -> Coverage calendar', '/?tab=data&section=coverage'],
   ])(
-    'hides the top coverage banner on %s when archive is populated with zero review items and moves span to footer',
+    'keeps the archive span and Manage data at the top of %s, not in the footer',
     async (_label, path) => {
       const { container } = mountApp(path, { review: 0 });
-      const footer = await screen.findByRole('contentinfo');
       await waitFor(() =>
-        expect(footer).toHaveTextContent(
+        expect(container.querySelector('.coverage-banner')).not.toBeNull(),
+      );
+      const banner = container.querySelector('.coverage-banner') as HTMLElement;
+      await waitFor(() =>
+        expect(banner).toHaveTextContent(
           'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
         ),
       );
-      expect(container.querySelector('.coverage-banner')).toBeNull();
+      expect(
+        within(banner).getByRole('button', { name: 'Manage data' }),
+      ).toBeVisible();
+      expect(screen.getByRole('contentinfo')).not.toHaveTextContent(
+        'Archive records span',
+      );
     },
   );
 
-  it('shows the top coverage banner with Manage data outside Your data when records need review', async () => {
+  it('shows pending review records in the top coverage line', async () => {
     const { container } = mountApp('/?tab=explore&section=chapters', {
       review: 3,
     });
@@ -181,23 +188,5 @@ describe('scoped coverage banner', () => {
         name: 'Manage data',
       }),
     ).toBeVisible();
-  });
-
-  it('omits the redundant Manage data button when the coverage banner appears inside Your data', async () => {
-    const { container } = mountApp('/?tab=data&section=coverage', {
-      review: 3,
-    });
-    expect(
-      await screen.findByText(
-        /3 ambiguous records are excluded pending reconciliation/,
-      ),
-    ).toBeInTheDocument();
-    const banner = container.querySelector('.coverage-banner');
-    expect(banner).not.toBeNull();
-    expect(
-      within(banner as HTMLElement).queryByRole('button', {
-        name: 'Manage data',
-      }),
-    ).toBeNull();
   });
 });

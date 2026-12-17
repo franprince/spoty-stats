@@ -357,8 +357,7 @@ function Workspace({
     !!reportReady &&
     !emptySelection;
   const hideCoverageBanner = archiveEmpty && emptySelection;
-  const hasActionableCoverage = !!c && (!c.last || c.review > 0);
-  const coverageBanner = hasActionableCoverage && (
+  const coverageBanner = c && (
     <div className="coverage-banner">
       <span className="status-dot" />
       <div>
@@ -384,11 +383,9 @@ function Workspace({
           </>
         )}
       </div>
-      {tab !== 'data' && (
-        <Button variant="link" onClick={openImport}>
-          {c.last ? 'Manage data' : 'Import history'}
-        </Button>
-      )}
+      <Button variant="link" onClick={openImport}>
+        {c.last ? 'Manage data' : 'Import history'}
+      </Button>
     </div>
   );
   return (
@@ -678,26 +675,8 @@ function Workspace({
             </Notice>
           )}
           <footer>
-            <div className="app-footer-notes">
-              {c?.last && !hasActionableCoverage && (
-                <p className="app-footer-coverage">
-                  Archive records span <strong>{c.first?.slice(0, 10)}</strong>{' '}
-                  to <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
-                  {selectedWindow?.from && (
-                    <>
-                      Selected window: {selectedWindow.from} through{' '}
-                      {selectedWindow.to}.{' '}
-                    </>
-                  )}
-                  Coverage may contain gaps.
-                </p>
-              )}
-              <p>
-                Listening time uses measured source durations. Unknown values
-                stay unknown.
-              </p>
-            </div>
-            <span>Music Stats · Your personal listening library</span>
+            Listening time uses measured source durations. Unknown values stay
+            unknown. <span>Music Stats · Your personal listening library</span>
           </footer>
         </main>
       </div>

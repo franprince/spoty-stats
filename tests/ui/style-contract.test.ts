@@ -1341,3 +1341,28 @@ it('keeps no legacy vinyl styles in the base sheet', () => {
     /\.(record-sleeve|vinyl|vinyl-label|record-spark)\b/,
   );
 });
+
+// Inline confirmation turns destructive triggers red, never smaller: Exclude
+// keeps a plain button's full 44px control and surface fill, and Delete
+// chapter matches the .disco-button pills beside it.
+it('keeps destructive triggers at the size of the buttons they replaced', () => {
+  const decl = (path: string, selector: string) =>
+    Object.fromEntries(
+      sheet(path)
+        .declarations.filter((d) => d.selector === selector)
+        .map((d) => [d.name, d.value]),
+    );
+  const exclude = decl(
+    'src/components/details/details.css',
+    '.catalog-note .catalog-note-exclude',
+  );
+  expect(exclude['min-height']).toBe('var(--control-l)');
+  expect(read('src/styles/tokens.css')).toMatch(/--control-l:\s*44px/);
+  expect(exclude.background).toBe('var(--surface)');
+
+  const disco = 'src/components/explore/discography/discography.css';
+  const sibling = decl(disco, '.disco-button');
+  const danger = decl(disco, '.disco-liner-actions .disco-danger');
+  for (const name of ['min-height', 'padding', 'font-size'])
+    expect(danger[name], name).toBe(sibling[name]);
+});

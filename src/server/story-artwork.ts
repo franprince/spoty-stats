@@ -3,6 +3,19 @@ import type { StoryAlbum, StoryMedia } from '../shared/listening-stories';
 import { safeImage, type createCatalog } from './catalog';
 import { normalize } from './importer';
 
+export type StoryArtworkBatchOptions = {
+  keys: Iterable<string>;
+  rows: readonly Observation[];
+  startIndex?: number;
+  artistNames?: ReadonlyMap<string, string>;
+  trackLabels?: ReadonlyMap<string, { title: string; artist: string }>;
+  albumLabels?: ReadonlyMap<string, { name: string; artist: string }>;
+  resolveArtistKey?: (row: Observation) => string;
+  resolveTrackKey?: (row: Observation) => string;
+  resolveAlbumKey?: (row: Observation) => string;
+  includePlaceholders?: boolean;
+};
+
 /** Saved artwork only; never triggers provider lookups. */
 export function createStoryArtwork(
   catalog: ReturnType<typeof createCatalog>,
@@ -267,6 +280,110 @@ export function createStoryArtwork(
     }
     return album;
   }
+  function resolveBatch({
+    keys,
+    rows,
+    startIndex = 0,
+    artistNames,
+    trackLabels,
+    albumLabels,
+    resolveArtistKey,
+    resolveTrackKey,
+    resolveAlbumKey,
+    includePlaceholders = false,
+  }: StoryArtworkBatchOptions): Record<string, StoryMedia> {
+    const orderedKeys =
+      Array.isArray(keys) || keys instanceof Set ? keys : [...keys];
+    const unresolvedArtists = new Set<string>();
+    const unresolvedTracks = new Set<string>();
+    const unresolvedAlbums = new Set<string>();
+    for (const key of orderedKeys) {
+      if (key.startsWith('artist:')) {
+        const artistKey = key.slice(7);
+        const name = artistNames?.get(artistKey);
+        if (name !== undefined && resolveArtist(artistKey, name))
+          unresolvedArtists.add(artistKey);
+      } else if (key.startsWith('track:')) {
+        const trackKey = key.slice(6);
+        const label = trackLabels?.get(trackKey);
+        if (label && resolveTrackDirect(trackKey, label.title, label.artist))
+          unresolvedTracks.add(trackKey);
+      } else if (key.startsWith('album:')) {
+        const albumKey = key.slice(6);
+        const label = albumLabels?.get(albumKey);
+        if (label && resolveAlbum(albumKey, label.name, label.artist))
+          unresolvedAlbums.add(albumKey);
+      }
+    }
+    if (
+      startIndex >= 0 &&
+      (unresolvedArtists.size || unresolvedTracks.size || unresolvedAlbums.size)
+    ) {
+      const artistKeyOf =
+        resolveArtistKey ?? ((row: Observation) => normalize(row.artist));
+      const trackKeyOf =
+        resolveTrackKey ??
+        ((row: Observation) =>
+          row.uri || `${normalize(row.artist)}:${normalize(row.title)}`);
+      const albumKeyOf =
+        resolveAlbumKey ??
+        ((row: Observation) =>
+          `${normalize(row.artist)}:${normalize(row.album!)}`);
+      for (let i = startIndex; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.content_type !== 'music') continue;
+        const artistKey = unresolvedArtists.size ? artistKeyOf(row) : '';
+        const needArtist =
+          unresolvedArtists.size > 0 && unresolvedArtists.has(artistKey);
+        const trackKey = unresolvedTracks.size ? trackKeyOf(row) : '';
+        const needTrack =
+          unresolvedTracks.size > 0 && unresolvedTracks.has(trackKey);
+        const rowAlbumKey =
+          unresolvedAlbums.size > 0 && row.album ? albumKeyOf(row) : '';
+        const needAlbum =
+          rowAlbumKey !== '' && unresolvedAlbums.has(rowAlbumKey);
+        if (!needArtist && !needTrack && !needAlbum) continue;
+        const sourceTrack = cachedTrack(row);
+        if (needTrack && fallbackTrack(row, trackKey, sourceTrack))
+          unresolvedTracks.delete(trackKey);
+        if (needArtist && fallbackArtist(artistKey, sourceTrack))
+          unresolvedArtists.delete(artistKey);
+        if (needAlbum && fallbackAlbum(rowAlbumKey, row.album!, sourceTrack))
+          unresolvedAlbums.delete(rowAlbumKey);
+        if (
+          !unresolvedArtists.size &&
+          !unresolvedTracks.size &&
+          !unresolvedAlbums.size
+        )
+          break;
+      }
+    }
+    const result: Record<string, StoryMedia> = {};
+    for (const key of orderedKeys) {
+      const item = media.get(key);
+      if (item) result[key] = item;
+      else if (includePlaceholders)
+        result[key] = {
+          kind: key.startsWith('artist:')
+            ? 'artist'
+            : key.startsWith('album:')
+              ? 'album'
+              : 'track',
+          name: key.slice(key.indexOf(':') + 1),
+          image: null,
+          artwork_kind: null,
+        };
+    }
+    return result;
+  }
+  function hydrateAlbums(albums: readonly StoryAlbum[]): StoryAlbum[] {
+    return albums.map((item) => ({
+      ...item,
+      image: hidden.has('album:' + item.key)
+        ? null
+        : (media.get('album:' + item.key)?.image ?? item.image),
+    }));
+  }
   return {
     media,
     hidden,
@@ -279,5 +396,7 @@ export function createStoryArtwork(
     fallbackAlbum,
     resolveTrackDirect,
     fallbackTrack,
+    resolveBatch,
+    hydrateAlbums,
   };
 }

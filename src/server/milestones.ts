@@ -10,7 +10,7 @@ import {
 } from '../shared/milestones';
 import { daysBetween, type Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { createStoryArtwork } from './story-artwork';
 import { identifiedArtist } from './on-this-day';
 
@@ -91,15 +91,7 @@ export function createMilestones(
       if ((RULES.artist as readonly number[]).includes(entry.events))
         reach('artist', entry.events);
     }
-    const art = createStoryArtwork(
-      catalog,
-      new Map(
-        exportArtistSettings(db).artist_profiles.map((p) => [
-          p.artist_key,
-          p.artist_id,
-        ]),
-      ),
-    );
+    const art = createStoryArtwork(catalog, artistProfileMap(db));
     const media: Record<string, StoryMedia> = {};
     const keep = (
       row: Observation,

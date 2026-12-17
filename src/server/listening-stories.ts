@@ -3,7 +3,6 @@ import type { Filters } from '../shared/types';
 import type {
   ListeningStories,
   StoryAlbum,
-  StoryMedia,
   StoryMonth,
   StoryValue,
   TurningPoint,
@@ -24,7 +23,7 @@ import {
 import { createStoryArtwork } from './story-artwork';
 import { createAlbumKeyMemoizer } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { readState } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
@@ -235,12 +234,7 @@ export function createListeningStories(
     const start = monthWindow(first, last);
     const entries = listArtistOrigins(db),
       origins = new Map(entries.map((o) => [o.artist_key, o]));
-    const profiles = new Map(
-      exportArtistSettings(db).artist_profiles.map((p) => [
-        p.artist_key,
-        p.artist_id,
-      ]),
-    );
+    const profiles = artistProfileMap(db);
     const monthData = new Map<
       string,
       {
@@ -492,76 +486,20 @@ export function createListeningStories(
     for (const artist of values(totalArtists, total, totalMs).slice(0, 500))
       includeArtist(artist.key);
     const boundedKeys = [...mediaKeys].slice(0, 4096);
-    const unresolvedArtists = new Set<string>();
-    const unresolvedAlbums = new Set<string>();
-    for (const key of boundedKeys) {
-      if (key.startsWith('artist:')) {
-        const artistKey = key.slice(7);
-        const name = musicArtists.get(artistKey);
-        if (name !== undefined && art.resolveArtist(artistKey, name))
-          unresolvedArtists.add(artistKey);
-      } else if (key.startsWith('album:')) {
-        const aKey = key.slice(6);
-        const label = albumLabels.get(aKey);
-        if (label && art.resolveAlbum(aKey, label.name, label.artist))
-          unresolvedAlbums.add(aKey);
-      }
-    }
-    if (
-      firstEligible !== -1 &&
-      (unresolvedArtists.size || unresolvedAlbums.size)
-    ) {
-      for (let i = firstEligible; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.content_type !== 'music') continue;
-        const artistKey = unresolvedArtists.size
-          ? data.resolveArtist(row).key
-          : '';
-        const needArtist =
-          unresolvedArtists.size > 0 && unresolvedArtists.has(artistKey);
-        const rowAlbumKey =
-          unresolvedAlbums.size > 0 && row.album
-            ? albumKey(row.artist, row.album)
-            : '';
-        const needAlbum =
-          rowAlbumKey !== '' && unresolvedAlbums.has(rowAlbumKey);
-        if (!needArtist && !needAlbum) continue;
-        const sourceTrack = art.track(row);
-        if (needArtist && art.fallbackArtist(artistKey, sourceTrack))
-          unresolvedArtists.delete(artistKey);
-        if (
-          needAlbum &&
-          art.fallbackAlbum(rowAlbumKey, row.album!, sourceTrack)
-        )
-          unresolvedAlbums.delete(rowAlbumKey);
-        if (!unresolvedArtists.size && !unresolvedAlbums.size) break;
-      }
-    }
-    for (const month of displayedMonths) {
-      month.albums = (month.albums ?? []).map((album) => ({
-        ...album,
-        image: art.hidden.has('album:' + album.key)
-          ? null
-          : (art.media.get('album:' + album.key)?.image ?? album.image),
-      }));
-    }
     // The aggregate references a bounded gallery rather than shipping the saved
     // catalog. Unknown/missing images remain null and cause no provider lookups.
-    const media = Object.fromEntries(
-      boundedKeys.map((key) => [
-        key,
-        art.media.get(key) ?? {
-          kind: key.startsWith('artist:')
-            ? 'artist'
-            : key.startsWith('album:')
-              ? 'album'
-              : 'track',
-          name: key.slice(key.indexOf(':') + 1),
-          image: null,
-          artwork_kind: null,
-        },
-      ]),
-    ) as Record<string, StoryMedia>;
+    const media = art.resolveBatch({
+      keys: boundedKeys,
+      rows,
+      startIndex: firstEligible,
+      artistNames: musicArtists,
+      albumLabels,
+      resolveArtistKey: (row) => data.resolveArtist(row).key,
+      resolveAlbumKey: (row) => albumKey(row.artist, row.album!),
+      includePlaceholders: true,
+    });
+    for (const month of displayedMonths)
+      month.albums = art.hydrateAlbums(month.albums ?? []);
     cached = {
       media,
       era_names: listEraNames(db),

@@ -84,7 +84,11 @@ type ViewPolicy = {
   allowEmpty: boolean;
   layout: 'dashboard' | 'table' | 'story';
   prefetch?: 'timeline' | 'stories';
-  /** Shows the archive coverage banner above the view. */
+  /**
+   * Tracks archive coverage for the view: renders the top banner only for
+   * actionable states (empty archive or pending review) and places the routine
+   * date span summary in the footer.
+   */
   coverageBanner: boolean;
   /**
    * Without the report there is no empty selection to detect, so a view that

@@ -357,7 +357,8 @@ function Workspace({
     !!reportReady &&
     !emptySelection;
   const hideCoverageBanner = archiveEmpty && emptySelection;
-  const coverageBanner = c && (
+  const hasActionableCoverage = !!c && (!c.last || c.review > 0);
+  const coverageBanner = hasActionableCoverage && (
     <div className="coverage-banner">
       <span className="status-dot" />
       <div>
@@ -383,9 +384,11 @@ function Workspace({
           </>
         )}
       </div>
-      <Button variant="link" onClick={openImport}>
-        {c.last ? 'Manage data' : 'Import history'}
-      </Button>
+      {tab !== 'data' && (
+        <Button variant="link" onClick={openImport}>
+          {c.last ? 'Manage data' : 'Import history'}
+        </Button>
+      )}
     </div>
   );
   return (
@@ -418,20 +421,22 @@ function Workspace({
             capabilities={view.filters}
           />
         )}
-        <ThemeToggle {...appearance} />
-        {session.data.password_required && (
-          <Button
-            variant="quiet"
-            size="large"
-            className="sign-out-button"
-            aria-label="Sign out"
-            onClick={() => {
-              void handleSignOut();
-            }}
-          >
-            <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
-          </Button>
-        )}
+        <div className="app-bar-actions">
+          <ThemeToggle {...appearance} />
+          {session.data.password_required && (
+            <Button
+              variant="quiet"
+              size="large"
+              className="sign-out-button"
+              aria-label="Sign out"
+              onClick={() => {
+                void handleSignOut();
+              }}
+            >
+              <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+            </Button>
+          )}
+        </div>
       </header>
       <div className="app-workspace">
         {current.sections.length > 0 && (
@@ -673,8 +678,26 @@ function Workspace({
             </Notice>
           )}
           <footer>
-            Listening time uses measured source durations. Unknown values stay
-            unknown. <span>Music Stats · Your personal listening library</span>
+            <div className="app-footer-notes">
+              {c?.last && !hasActionableCoverage && (
+                <p className="app-footer-coverage">
+                  Archive records span <strong>{c.first?.slice(0, 10)}</strong>{' '}
+                  to <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+                  {selectedWindow?.from && (
+                    <>
+                      Selected window: {selectedWindow.from} through{' '}
+                      {selectedWindow.to}.{' '}
+                    </>
+                  )}
+                  Coverage may contain gaps.
+                </p>
+              )}
+              <p>
+                Listening time uses measured source durations. Unknown values
+                stay unknown.
+              </p>
+            </div>
+            <span>Music Stats · Your personal listening library</span>
           </footer>
         </main>
       </div>

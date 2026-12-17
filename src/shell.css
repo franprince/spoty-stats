@@ -221,6 +221,25 @@
     background: var(--surface-soft);
     border-color: var(--muted);
   }
+  .app-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .app-sections-label,
+  .period-toggle-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+  .app-sections-toggle > svg,
+  .app-bar .period-toggle > svg,
+  .app-bar .period-toggle > .ui-badge {
+    flex: none;
+  }
   /* Period and filters open as one row under the bar. */
   .app-bar .period-panel {
     flex: 1 1 100%;
@@ -268,6 +287,7 @@
   .app-shell footer {
     display: flex;
     justify-content: space-between;
+    align-items: flex-start;
     gap: var(--space-16);
     margin-top: var(--space-32);
     padding: var(--space-24) 0;
@@ -275,6 +295,13 @@
     color: var(--muted);
     font-size: var(--fs-meta);
     line-height: var(--leading-body);
+  }
+  .app-footer-notes {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .app-footer-notes > p {
+    margin: 0;
   }
 
   @media (max-width: 1280px) {
@@ -317,13 +344,10 @@
     .app-sections-toggle {
       width: 100%;
       display: flex;
+      align-items: center;
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--line);
-    }
-    .app-sections-toggle > span {
-      margin-left: auto;
-      font-family: var(--font-mono);
     }
     .app-rail > nav {
       position: static;
@@ -337,27 +361,79 @@
     }
   }
   @media (max-width: 750px) {
-    .app-bar {
-      padding-block: var(--space-12);
+    .app-shell {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto auto auto auto 1fr;
+      column-gap: var(--space-8);
+      padding-inline: var(--orbit-gutter);
     }
-    .app-nav-item {
-      padding-inline: var(--space-2);
+    .app-bar,
+    .app-workspace,
+    .app-rail {
+      display: contents;
     }
-    .app-bar {
+    .app-brand {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      justify-self: start;
+      margin: var(--space-6) 0 var(--space-4);
+    }
+    .app-bar-actions {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      justify-self: end;
+      margin: var(--space-6) 0 var(--space-4);
+    }
+    .app-sections-toggle {
+      grid-column: 1;
+      grid-row: 2;
+      min-width: 0;
+      width: 100%;
+      min-height: var(--control-l);
+      gap: var(--space-6);
+      padding: 0 var(--space-8);
+      border-radius: var(--radius-pill);
+      font-size: var(--fs-meta);
+      font-weight: 500;
+    }
+    .app-bar .period-toggle {
+      grid-column: 2;
+      grid-row: 2;
+      min-width: 0;
+      width: 100%;
+      min-height: var(--control-l);
+      justify-content: space-between;
+      gap: var(--space-4);
+      padding: 0 var(--space-8);
+      background: var(--surface);
+      font-size: var(--fs-meta);
+      font-weight: 500;
+    }
+    .app-shell:not(:has(.period-toggle)) .app-sections-toggle,
+    .app-shell:not(:has(.app-sections-toggle)) .period-toggle {
+      grid-column: 1 / -1;
+    }
+    .app-rail > nav {
+      grid-column: 1 / -1;
+      grid-row: 3;
       padding-top: var(--space-8);
     }
+    .app-bar .period-panel {
+      grid-column: 1 / -1;
+      grid-row: 4;
+      margin: var(--space-8) 0 0;
+    }
     .app-shell .main {
-      padding-top: var(--space-16);
+      grid-column: 1 / -1;
+      grid-row: 5;
+      padding-top: var(--space-12);
       padding-bottom: calc(
         var(--tabbar-height) + var(--space-32) + env(safe-area-inset-bottom)
       );
     }
     .app-shell .main[data-section='home'] {
       padding-top: 0;
-    }
-    .app-brand {
-      flex: 1 1 auto;
-      margin-right: 0;
     }
     /* The five destinations move to the thumb: a fixed bar along the bottom. */
     .app-nav {
@@ -385,12 +461,6 @@
     }
     .app-nav-item > svg {
       display: block;
-    }
-    .app-bar .period-toggle {
-      order: 1;
-      flex: 1 1 100%;
-      justify-content: space-between;
-      margin-top: var(--space-4);
     }
 
     .coverage-banner {

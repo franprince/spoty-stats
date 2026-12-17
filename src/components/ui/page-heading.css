@@ -130,10 +130,32 @@
     }
   }
   @media (max-width: 750px) {
-    .ui-orbit-heading {
-      padding: var(--space-20);
-      margin-bottom: var(--space-16);
-      border-radius: var(--radius-card);
+    .ui-page-heading {
+      margin: 0 0 var(--space-12);
+      padding-top: 0;
+    }
+    .ui-orbit-heading,
+    .ui-orbit-compact {
+      overflow: visible;
+      background: transparent;
+      border-radius: 0;
+      padding: 0;
+      margin-bottom: var(--space-12);
+    }
+    .ui-orbit-heading > div {
+      width: 100%;
+    }
+    .ui-orbit-heading .ui-orbit-vinyl,
+    .ui-orbit-heading .ui-kicker {
+      display: none;
+    }
+    .ui-orbit-heading .ui-page-title,
+    .ui-orbit-compact .ui-page-title {
+      color: var(--text);
+      font-size: var(--fs-h2);
+      line-height: var(--leading-heading);
+      letter-spacing: var(--tracking-heading);
+      margin: 0;
     }
   }
 }

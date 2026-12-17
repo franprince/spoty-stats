@@ -14,6 +14,7 @@ import type {
   TurningPoint,
 } from '../shared/listening-stories';
 import type { Analytics } from './explore/shared';
+import { formatLocalDay } from './analytics/calendar';
 import { createCatalog } from './catalog';
 import {
   add,
@@ -290,12 +291,7 @@ export function createListeningStories(
     const ck = JSON.stringify([
       revision,
       filters,
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: filters.timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(now()),
+      formatLocalDay(filters.timezone, now()),
     ]);
     if (cached && cacheKey === ck) return cached;
     const data = analytics.exploreData(filters),
@@ -515,29 +511,18 @@ export function createListeningStories(
     for (const point of points)
       for (const artist of point.contributors) includeArtist(artist.key);
     const boundedKeys = [...mediaKeys].slice(0, 4096);
-    art.resolveKeys(boundedKeys, {
-      artists: musicArtists,
-      albums: albumLabels,
-    });
-    for (const month of displayedMonths)
-      month.albums = art.hydrateAlbums(month.albums ?? []);
     // The aggregate references a bounded gallery rather than shipping the saved
     // catalog. Unknown/missing images remain null and cause no provider lookups.
-    const media = Object.fromEntries(
-      boundedKeys.map((key) => [
-        key,
-        art.media.get(key) ?? {
-          kind: key.startsWith('artist:')
-            ? 'artist'
-            : key.startsWith('album:')
-              ? 'album'
-              : 'track',
-          name: key.slice(key.indexOf(':') + 1),
-          image: null,
-          artwork_kind: null,
-        },
-      ]),
-    ) as Record<string, StoryMedia>;
+    const media = art.resolveKeys(
+      boundedKeys,
+      {
+        artists: musicArtists,
+        albums: albumLabels,
+      },
+      true,
+    );
+    for (const month of displayedMonths)
+      month.albums = art.hydrateAlbums(month.albums ?? []);
     cached = {
       media,
       era_names: listEraNames(db),

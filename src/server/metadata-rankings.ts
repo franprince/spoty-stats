@@ -10,6 +10,7 @@ import {
   type MetadataRankingPage,
 } from '../shared/metadata-rankings';
 import type { Analytics } from './explore/shared';
+import { formatLocalDay } from './analytics/calendar';
 import { pageRanking, type RankingRequest } from './analytics/rankings';
 import { createCatalog } from './catalog';
 import { exportArtistSettings } from './artists';
@@ -316,12 +317,7 @@ export function createMetadataRankings(
     const key = JSON.stringify([
       request.kind,
       selection,
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: filters.timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(now()),
+      formatLocalDay(filters.timezone, now()),
     ]);
     let list = built.get(key);
     if (!list) {

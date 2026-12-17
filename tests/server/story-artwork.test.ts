@@ -347,6 +347,139 @@ test('resolveBatch toggles missing-key placeholders cleanly', () => {
   }
 });
 
+test('resolveKeys returns resolved media, toggles placeholders, handles single-pass iterables, and preserves hydrateAlbums state', () => {
+  const db = openDatabase(':memory:');
+  try {
+    mergeCatalog(
+      db,
+      'artist',
+      id(10),
+      { name: 'Known Artist', image: 'https://i.scdn.co/image/artist10' },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'album',
+      id(20),
+      {
+        name: 'Known Album',
+        artist: 'Known Artist',
+        image: 'https://i.scdn.co/image/album20',
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      id(1),
+      {
+        name: 'Known Song',
+        artist: 'Known Artist',
+        album: 'Known Album',
+        album_id: id(20),
+        image: 'https://i.scdn.co/image/track1',
+      },
+      'spotify-api',
+    );
+
+    function* keyStream() {
+      yield 'artist:known artist';
+      yield 'artist:missing host';
+      yield 'album:known artist:known album';
+      yield 'album:unknown:missing';
+      yield 'track:spotify:episode:123';
+    }
+
+    const labels = {
+      artists: new Map([['known artist', 'Known Artist']]),
+      albums: new Map([
+        [
+          'known artist:known album',
+          { name: 'Known Album', artist: 'Known Artist' },
+        ],
+      ]),
+    };
+
+    const art = createStoryArtwork(createCatalog(db), new Map());
+    const omitted = art.resolveKeys(keyStream(), labels);
+    expect(omitted).toEqual({
+      'artist:known artist': {
+        kind: 'artist',
+        name: 'Known Artist',
+        image: 'https://i.scdn.co/image/artist10',
+        artwork_kind: 'artist',
+      },
+      'album:known artist:known album': {
+        kind: 'album',
+        name: 'Known Album',
+        artist: 'Known Artist',
+        image: 'https://i.scdn.co/image/album20',
+        artwork_kind: 'album',
+      },
+    });
+    expect(Object.keys(omitted)).toEqual([
+      'artist:known artist',
+      'album:known artist:known album',
+    ]);
+
+    const hydrated = art.hydrateAlbums([
+      {
+        key: 'known artist:known album',
+        name: 'Known Album',
+        artist: 'Known Artist',
+        image: null,
+        events: 3,
+        measured_ms: 540000,
+      },
+    ]);
+    expect(hydrated[0]?.image).toBe('https://i.scdn.co/image/album20');
+
+    const withPlaceholders = art.resolveKeys(keyStream(), labels, true);
+    expect(Object.keys(withPlaceholders)).toEqual([
+      'artist:known artist',
+      'artist:missing host',
+      'album:known artist:known album',
+      'album:unknown:missing',
+      'track:spotify:episode:123',
+    ]);
+    expect(withPlaceholders).toEqual({
+      'artist:known artist': {
+        kind: 'artist',
+        name: 'Known Artist',
+        image: 'https://i.scdn.co/image/artist10',
+        artwork_kind: 'artist',
+      },
+      'artist:missing host': {
+        kind: 'artist',
+        name: 'missing host',
+        image: null,
+        artwork_kind: null,
+      },
+      'album:known artist:known album': {
+        kind: 'album',
+        name: 'Known Album',
+        artist: 'Known Artist',
+        image: 'https://i.scdn.co/image/album20',
+        artwork_kind: 'album',
+      },
+      'album:unknown:missing': {
+        kind: 'album',
+        name: 'unknown:missing',
+        image: null,
+        artwork_kind: null,
+      },
+      'track:spotify:episode:123': {
+        kind: 'track',
+        name: 'spotify:episode:123',
+        image: null,
+        artwork_kind: null,
+      },
+    });
+  } finally {
+    db.close();
+  }
+});
+
 test('hydrateAlbums applies resolved covers, enforces hidden overrides, and keeps fallback images', () => {
   const db = openDatabase(':memory:');
   try {

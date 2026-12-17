@@ -107,16 +107,6 @@
       ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas,
       'Liberation Mono', monospace;
 
-    /* Names from the poster pass. Deprecated: each goes when its last use is
-       migrated. The hues equal --purple, --identity-8, --peach and --blue,
-       and the radii are the --radius-* steps below. */
-    --poster-ink: #0c0b0d;
-    --poster-paper: #f5f3ee;
-    --poster-lavender: #6b4fc4;
-    --poster-lime: #687312;
-    --poster-peach: #a34f00;
-    --poster-blue: #2a62b8;
-
     /* Motion. Loop durations stay with the kit part that owns the loop. */
     --motion-quick: 160ms;
     --motion-base: 320ms;
@@ -234,10 +224,6 @@
   :root[data-theme='dark'],
   .story-premiere,
   .explore-journey-hero {
-    --poster-lavender: #b79bff;
-    --poster-lime: #d9e04a;
-    --poster-peach: #ff9838;
-    --poster-blue: #6aa9ff;
     --identity-1: #f6c82e;
     --identity-2: #b79bff;
     --identity-3: #ff6a4d;
@@ -258,7 +244,7 @@
     --bg: #0c0b0d;
     --surface: #1b181d;
     --surface-soft: #252128;
-    --text: var(--poster-paper);
+    --text: #f5f3ee;
     --muted: #a8a4ab;
     --line: #36323a;
     --hover: #2f2a33;

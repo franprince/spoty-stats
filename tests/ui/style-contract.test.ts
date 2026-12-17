@@ -224,8 +224,11 @@ it('defines the shape tokens in the token source', () => {
     '--radius-art: var(--radius-control);',
   ])
     expect(css).toContain(token);
-  // The poster pass's alias names are gone with their last use.
-  expect(css).not.toMatch(/--poster-radius-/);
+  // The poster pass's deprecated tokens are gone from every stylesheet.
+  expect(css).not.toMatch(/--poster-/);
+  for (const path of cssFiles) {
+    expect(read(path), path).not.toMatch(/--poster-/);
+  }
 });
 
 it('defines object colours once and tiers for both themes in the token source', () => {

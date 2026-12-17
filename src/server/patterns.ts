@@ -267,7 +267,9 @@ export function createPatternCollector() {
           let currentCount = 0;
           for (const n of current.values()) currentCount += n;
           if (previousCount < 20 || currentCount < 20) continue;
-          let absChangeSum = 0;
+          // Summed in main's order (largest change first): float addition
+          // depends on order, and the result picks the biggest shift.
+          const changes: number[] = [];
           let risingEntity: InsightEntity | null = null;
           let risingChange = 0;
           let fadingEntity: InsightEntity | null = null;
@@ -276,7 +278,7 @@ export function createPatternCollector() {
             const currCount = current.get(id) ?? 0;
             const change =
               (currCount / currentCount - prevCount / previousCount) * 100;
-            absChangeSum += Math.abs(change);
+            changes.push(change);
             if (change > 0) {
               if (change > risingChange) {
                 risingChange = change;
@@ -298,7 +300,7 @@ export function createPatternCollector() {
           for (const [id, currCount] of current) {
             if (previous.has(id)) continue;
             const change = (currCount / currentCount) * 100;
-            absChangeSum += change;
+            changes.push(change);
             if (change > risingChange) {
               risingChange = change;
               risingEntity = artists.get(id)!.entity;
@@ -313,7 +315,12 @@ export function createPatternCollector() {
             to,
             previous_events: previousCount,
             current_events: currentCount,
-            distance: Math.min(100, absChangeSum / 2),
+            distance: Math.min(
+              100,
+              changes
+                .sort((a, b) => b - a)
+                .reduce((sum, change) => sum + Math.abs(change), 0) / 2,
+            ),
             rising: risingEntity
               ? { entity: risingEntity, change: risingChange }
               : null,

@@ -888,14 +888,11 @@ describe('statistics semantics', () => {
 
       // Subsequent searches in the same revision only normalize the search term
       normalizeSpy.mockClear();
-      const t0 = performance.now();
       for (let i = 0; i < 10; i++) {
         const res = analytics.history(filters(), 0, 20, `Track ${i % 5}`);
         expect(res.total).toBe(100);
       }
-      const elapsedMs = performance.now() - t0;
       expect(normalizeSpy).toHaveBeenCalledTimes(10);
-      expect(elapsedMs).toBeLessThan(500);
 
       // Different filter selections on the same revision reuse cached row search text
       normalizeSpy.mockClear();

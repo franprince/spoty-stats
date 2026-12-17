@@ -638,6 +638,7 @@ function Workspace({
                       timezone={filters.timezone}
                       archiveEmpty={archiveEmpty}
                       onOpenImport={openImport}
+                      onAllHistory={() => update('range', 'all')}
                       onSection={(id) =>
                         navigate({ tab: 'moments', section: id })
                       }

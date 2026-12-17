@@ -8,13 +8,7 @@ import { reportRankingLimit } from '../../shared/rankings';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
 import type { RankedSelection } from './rankings';
-import {
-  WEEKLY_FAVORITES_DEFAULT_LIMIT,
-  addWeeklyRow,
-  finalizeWeeklyBucket,
-  weekStart,
-  type WeeklyBuckets,
-} from './weekly';
+import { buildWeeklyFavorites } from './weekly';
 
 export function buildReport({
   filters,
@@ -42,7 +36,6 @@ export function buildReport({
     string,
     { date: string; count: number; measured_ms: number }
   >();
-  const weeks: WeeklyBuckets = new Map();
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   const summary: DashboardReport['summary'] = {
     events: rows.length,
@@ -56,15 +49,6 @@ export function buildReport({
     longest_observed_streak: 0,
     first_observed_artists: 0,
   };
-  const weekByDay = new Map<string, string>();
-  const weekFor = (day: string) => {
-    let week = weekByDay.get(day);
-    if (week === undefined) {
-      week = weekStart(day);
-      weekByDay.set(day, week);
-    }
-    return week;
-  };
   for (const row of rows) {
     const { day, hour } = local(row.occurred_at);
     if (row.ms_played !== null) {
@@ -74,14 +58,11 @@ export function buildReport({
       summary.estimated_ms += row.track_duration_ms;
       summary.estimated_events++;
     }
-    const artist = resolveArtist(row);
     const daily = days.get(day) || { date: day, count: 0, measured_ms: 0 };
     daily.count++;
     daily.measured_ms += row.ms_played ?? 0;
     days.set(day, daily);
     hours[hour].count++;
-    const week = weekFor(day);
-    addWeeklyRow(weeks, week, day, row, keyForTrack(row), artist.key);
   }
   const observedDays = [...days.keys()].sort();
   let streak = 0;
@@ -120,17 +101,14 @@ export function buildReport({
     albums: rankings.albums.slice(0, reportRankingLimit),
     daily,
     hours,
-    weekly: [...weeks.entries()]
-      .sort(([a], [b]) => b.localeCompare(a))
-      .slice(0, WEEKLY_FAVORITES_DEFAULT_LIMIT)
-      .map(([week, items]) =>
-        finalizeWeeklyBucket(
-          week,
-          items,
-          from || observedDays[0],
-          to || observedDays.at(-1)!,
-        ),
-      ),
+    weekly: buildWeeklyFavorites({
+      rows,
+      local,
+      from,
+      to,
+      keyForTrack,
+      resolveArtist,
+    }),
   };
   return report;
 }

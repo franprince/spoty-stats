@@ -36,7 +36,6 @@ export function favoriteStoryEvents(
   analytics: Analytics,
   filters: Filters,
   kind?: FavoriteKind,
-  art?: ReturnType<typeof createStoryArtwork>,
 ) {
   void db;
   const data = analytics.exploreData(filters),
@@ -68,7 +67,6 @@ export function favoriteStoryEvents(
   const events: StoryEvent[] = [];
   const musicArtists = new Map<string, string>();
   const trackLabels = new Map<string, { title: string; artist: string }>();
-  const lastTrackRows = new Map<string, Observation>();
   let firstEligible = -1;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -90,17 +88,8 @@ export function favoriteStoryEvents(
     if (wantTrack) {
       trackKey = data.keyForTrack(row);
       trackName = row.title + ' — ' + row.artist;
-      if (row.content_type === 'music') {
-        if (!trackLabels.has(trackKey))
-          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
-        lastTrackRows.set(trackKey, row);
-      }
-    }
-    if (art?.canFallback && row.content_type === 'music') {
-      art.captureCandidate(row, {
-        artistKey: wantArtist ? artistKey : undefined,
-        trackKey: wantTrack ? trackKey : undefined,
-      });
+      if (row.content_type === 'music' && !trackLabels.has(trackKey))
+        trackLabels.set(trackKey, { title: row.title, artist: row.artist });
     }
     events.push({
       day,
@@ -119,7 +108,6 @@ export function favoriteStoryEvents(
     firstEligible,
     musicArtists,
     trackLabels,
-    lastTrackRows,
   };
 }
 
@@ -134,16 +122,7 @@ export function createFavoriteStories(
     kind: FavoriteKind,
     metric: FavoriteMetric,
   ): FavoriteTimelinePart => {
-    const art = createStoryArtwork(
-      catalog,
-      new Map(
-        exportArtistSettings(db).artist_profiles.map((p) => [
-          p.artist_key,
-          p.artist_id,
-        ]),
-      ),
-    );
-    const source = favoriteStoryEvents(db, analytics, filters, kind, art);
+    const source = favoriteStoryEvents(db, analytics, filters, kind);
     const [timeline] = favoriteTimelines(source.events, source.firstRecorded, {
       kind,
       metric,
@@ -153,11 +132,72 @@ export function createFavoriteStories(
       for (const rank of window.ranks) keys.add(kind + ':' + rank.key);
     const boundedKeys = [...keys].slice(0, 4096);
     if (!boundedKeys.length) return compactFavoriteTimeline(timeline, {});
-    art.resolveKeys(boundedKeys, {
-      artists: kind === 'artist' ? source.musicArtists : undefined,
-      tracks: kind === 'track' ? source.trackLabels : undefined,
-      lastTracks: kind === 'track' ? source.lastTrackRows : undefined,
-    });
+    const art = createStoryArtwork(
+      catalog,
+      new Map(
+        exportArtistSettings(db).artist_profiles.map((p) => [
+          p.artist_key,
+          p.artist_id,
+        ]),
+      ),
+    );
+    const unresolved = new Set<string>();
+    for (const key of boundedKeys) {
+      const entityKey = key.slice(key.indexOf(':') + 1);
+      if (kind === 'artist') {
+        const name = source.musicArtists.get(entityKey);
+        if (name !== undefined && art.resolveArtist(entityKey, name))
+          unresolved.add(entityKey);
+      } else {
+        const label = source.trackLabels.get(entityKey);
+        if (
+          label &&
+          art.resolveTrackDirect(entityKey, label.title, label.artist)
+        )
+          unresolved.add(entityKey);
+      }
+    }
+    if (source.firstEligible !== -1 && unresolved.size && !art.canFallback) {
+      // No saved track has a cover or a hidden-cover override, so no row can
+      // supply artwork: skip the catalog probes. Artists keep their media and
+      // tracks keep the latest spelling, exactly what the full scan leaves.
+      if (kind === 'track') {
+        const rows = source.data.rows;
+        const latest = new Map<string, Observation>();
+        for (let i = source.firstEligible; i < rows.length; i++) {
+          const row = rows[i];
+          if (row.content_type !== 'music') continue;
+          const trackKey = source.data.keyForTrack(row);
+          if (unresolved.has(trackKey)) latest.set(trackKey, row);
+        }
+        for (const [trackKey, row] of latest)
+          art.media.set('track:' + trackKey, {
+            kind: 'track',
+            name: row.title,
+            artist: row.artist,
+            image: null,
+            artwork_kind: null,
+          });
+      }
+    } else if (source.firstEligible !== -1 && unresolved.size) {
+      const rows = source.data.rows;
+      for (let i = source.firstEligible; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.content_type !== 'music') continue;
+        if (kind === 'artist') {
+          const artistKey = source.data.resolveArtist(row).key;
+          if (!unresolved.has(artistKey)) continue;
+          if (art.fallbackArtist(artistKey, art.track(row)))
+            unresolved.delete(artistKey);
+        } else {
+          const trackKey = source.data.keyForTrack(row);
+          if (!unresolved.has(trackKey)) continue;
+          if (art.fallbackTrack(row, trackKey, art.track(row)))
+            unresolved.delete(trackKey);
+        }
+        if (!unresolved.size) break;
+      }
+    }
     // Unknown or missing images stay null and cause no provider lookups.
     const media = Object.fromEntries(
       boundedKeys.map((key): [string, StoryMedia] => [

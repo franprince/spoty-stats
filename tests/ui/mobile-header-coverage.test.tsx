@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { SectionRail } from '../../src/components/SectionRail';
+import { Dialog } from '../../src/components/ui';
 import { navigation } from '../../src/navigation';
 import { report } from './fixtures/report';
 
@@ -201,6 +202,66 @@ describe('SectionRail active section picker', () => {
   });
 });
 
+describe('SectionRail under a dialog', () => {
+  it('leaves the sections menu open when Escape or a tap belongs to a dialog above it', async () => {
+    const user = userEvent.setup();
+    const explore = navigation.find((item) => item.id === 'explore')!;
+    function WithDialog() {
+      const [details, setDetails] = useState(false);
+      return (
+        <>
+          <SectionRail
+            destination={explore}
+            section="chapters"
+            onSelect={vi.fn()}
+          />
+          <button type="button" onClick={() => setDetails(true)}>
+            Artist details
+          </button>
+          {details && (
+            <Dialog label="Artist details" onClose={() => setDetails(false)}>
+              <p>Artist</p>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<WithDialog />);
+    const toggle = screen.getByRole('button', {
+      name: 'Explore sections: Life chapters',
+    });
+    const nav = screen.getByRole('navigation', { name: 'Explore sections' });
+    await user.click(toggle);
+    expect(nav).toHaveAttribute('data-open', 'true');
+
+    // Open the dialog from the keyboard, as a tap outside would close the menu.
+    screen.getByRole('button', { name: 'Artist details' }).focus();
+    await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog', { name: 'Artist details' });
+    // A tap inside the dialog drops focus to the body; neither it nor an
+    // Escape from there (the native dialog cancel) touches the menu.
+    await user.click(within(dialog).getByText('Artist'));
+    expect(nav).toHaveAttribute('data-open', 'true');
+    await user.keyboard('{Escape}');
+    expect(nav).toHaveAttribute('data-open', 'true');
+
+    // Escape inside the dialog closes only the dialog.
+    within(dialog).getByRole('button', { name: 'Close' }).focus();
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByRole('dialog', { name: 'Artist details' }),
+    ).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(nav).toHaveAttribute('data-open', 'true');
+    expect(toggle).not.toHaveFocus();
+
+    // With the dialog gone, Escape closes the menu as before.
+    await user.keyboard('{Escape}');
+    expect(nav).toHaveAttribute('data-open', 'false');
+    expect(toggle).toHaveFocus();
+  });
+});
+
 describe('header panel mutual exclusion', () => {
   it('closes SectionRail and PeriodControl mutually on pointer taps and outside clicks', async () => {
     const user = userEvent.setup();
@@ -235,9 +296,10 @@ describe('header panel mutual exclusion', () => {
     expect(sectionsNav).toHaveAttribute('data-open', 'true');
 
     // Tapping outside dismisses SectionRail.
-    fireEvent.pointerDown(
-      screen.getByRole('heading', { level: 1, name: 'Life chapters' }),
-    );
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: screen.getByRole('heading', { level: 1, name: 'Life chapters' }),
+    });
     expect(sectionsToggle).toHaveAttribute('aria-expanded', 'false');
     expect(sectionsNav).toHaveAttribute('data-open', 'false');
   });

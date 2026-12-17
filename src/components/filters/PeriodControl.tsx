@@ -10,7 +10,7 @@ import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
-import { Button } from '../ui';
+import { Button, dialogOpen, insideDialog } from '../ui';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -82,8 +82,11 @@ export function PeriodControl({
 
   useEffect(() => {
     if (!open || !enabled) return;
+    // A modal dialog above the panel owns its Escape and taps; only an
+    // Escape nothing else handled closes the panel.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (dialogOpen()) return;
       event.preventDefault();
       setOpen(false);
       toggleRef.current?.focus();
@@ -93,7 +96,8 @@ export function PeriodControl({
       if (!(target instanceof Node)) return;
       if (
         panelRef.current?.contains(target) ||
-        toggleRef.current?.contains(target)
+        toggleRef.current?.contains(target) ||
+        insideDialog(target)
       )
         return;
       setOpen(false);

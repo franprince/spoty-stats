@@ -17,6 +17,7 @@ import {
   periodSummary,
 } from '../../src/components/filters/PeriodControl';
 import { SectionTabs } from '../../src/components/SectionTabs';
+import { Dialog } from '../../src/components/ui';
 import { SectionTabsSlot } from '../../src/components/section-tabs-slot';
 import { Frame } from '../../src/components/home/Frame';
 import { Home } from '../../src/components/home/Home';
@@ -238,6 +239,54 @@ it('adapts PeriodControl summary and controls to capabilities and dismisses on E
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('leaves the period panel open when Escape or a tap belongs to a dialog above it', async () => {
+  const user = userEvent.setup();
+  function WithDialog() {
+    const [details, setDetails] = useState(false);
+    return (
+      <>
+        <Control />
+        <button type="button" onClick={() => setDetails(true)}>
+          Artist details
+        </button>
+        {details && (
+          <Dialog label="Artist details" onClose={() => setDetails(false)}>
+            <p>Artist</p>
+          </Dialog>
+        )}
+      </>
+    );
+  }
+  render(<WithDialog />);
+  const toggle = screen.getByRole('button', { name: /^Period and filters:/ });
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Open the dialog from the keyboard, as a tap outside would close the panel.
+  screen.getByRole('button', { name: 'Artist details' }).focus();
+  await user.keyboard('{Enter}');
+  const dialog = screen.getByRole('dialog', { name: 'Artist details' });
+  // A tap inside the dialog drops focus to the body; neither it nor an
+  // Escape from there (the native dialog cancel) touches the menu.
+  await user.click(within(dialog).getByText('Artist'));
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await user.keyboard('{Escape}');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Escape inside the dialog closes only the dialog.
+  within(dialog).getByRole('button', { name: 'Close' }).focus();
+  await user.keyboard('{Escape}');
+  expect(
+    screen.queryByRole('dialog', { name: 'Artist details' }),
+  ).not.toBeInTheDocument();
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  // With the dialog gone, Escape closes the panel as before.
+  await user.keyboard('{Escape}');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveFocus();
 });
 
 it('draws section tabs as a slim row, in the shell slot when there is one', async () => {

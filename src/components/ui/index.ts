@@ -1,6 +1,7 @@
 export { Button, ButtonLink, IconButton } from './Button';
 export { Chip, Chips } from './Chip';
 export { Dialog } from './Dialog';
+export { dialogOpen, insideDialog } from './dialog-layer';
 export { InlineConfirm, type InlineConfirmProps } from './InlineConfirm';
 export { Checkbox, Field, Input, Select, Textarea } from './Field';
 export { Kicker } from './Kicker';

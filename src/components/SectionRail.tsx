@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import type { navigation } from '../navigation';
+import { dialogOpen, insideDialog } from './ui';
 
 /** Section links stay available through loading, empty and failed queries. */
 export function SectionRail({
@@ -35,8 +36,11 @@ export function SectionRail({
 
   useEffect(() => {
     if (!open) return;
+    // A modal dialog (artist details opened from the page) sits above the
+    // menu: its Escape and taps belong to it, so the menu stays as it was.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (dialogOpen()) return;
       event.preventDefault();
       setOpen(false);
       toggle.current?.focus();
@@ -44,7 +48,7 @@ export function SectionRail({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
-      if (railRef.current?.contains(target)) return;
+      if (railRef.current?.contains(target) || insideDialog(target)) return;
       setOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);

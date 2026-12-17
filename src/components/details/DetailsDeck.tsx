@@ -294,6 +294,7 @@ export function DetailsDeck({
           <SpotifyLink
             item={catalog}
             uri={kind === 'track' ? (item.uri ?? null) : null}
+            name={name}
           />
         </div>
       </div>

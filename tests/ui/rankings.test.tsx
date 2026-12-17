@@ -160,12 +160,16 @@ it('finds merged artist rankings by either original name and keeps the group exp
     'UEDA MARIE · 植田真梨恵',
   );
   expect(within(row).getByText('18,283')).toBeInTheDocument();
-  expect(
-    within(row).getByRole('link', { name: /Open Spotify/ }),
-  ).toHaveAttribute(
-    'href',
-    'https://open.spotify.com/artist/' + 'a'.repeat(22),
-  );
+  const spotifyLinks = within(row).getAllByRole('link', {
+    name: 'Open 植田真梨恵 on Spotify',
+  });
+  expect(spotifyLinks).toHaveLength(2);
+  for (const link of spotifyLinks) {
+    expect(link).toHaveAttribute(
+      'href',
+      'https://open.spotify.com/artist/' + 'a'.repeat(22),
+    );
+  }
   await user.click(within(row).getByRole('button', { name: '植田真梨恵' }));
   expect(
     await screen.findByRole('dialog', { name: '植田真梨恵' }),

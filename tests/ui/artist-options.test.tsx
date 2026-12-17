@@ -68,7 +68,9 @@ it('shows ambiguous candidates without selecting or fetching, and saves the chos
     screen.getAllByRole('button', { name: 'Use this profile' }),
   ).toHaveLength(2);
   expect(screen.queryByText('a'.repeat(22))).not.toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: 'Open Spotify' })).toHaveLength(2);
+  expect(
+    screen.getAllByRole('link', { name: 'Open Alpha on Spotify' }),
+  ).toHaveLength(2);
   await user.click(
     screen.getAllByRole('button', { name: 'Use this profile' })[1],
   );

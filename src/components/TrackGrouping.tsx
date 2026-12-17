@@ -314,7 +314,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                             : 'Unknown listening time'}
                         </p>
                         <code>{member.uri?.replace('spotify:track:', '')}</code>
-                        <SpotifyLink uri={member.uri} />
+                        <SpotifyLink uri={member.uri} name={member.name} />
                         {mode === 'groups' && group.members.length > 2 && (
                           <button
                             disabled={busy}

@@ -116,10 +116,39 @@ it.each([
 );
 it('keeps a Spotify link available from a known URI without a catalog row', () => {
   render(<SpotifyLink uri={'spotify:track:' + id} />);
-  expect(screen.getByRole('link', { name: 'Open Spotify' })).toHaveAttribute(
-    'href',
-    'https://open.spotify.com/track/' + id,
+  const link = screen.getByRole('link', { name: 'Open on Spotify' });
+  expect(link).toHaveAttribute('href', 'https://open.spotify.com/track/' + id);
+  expect(link).not.toHaveAttribute('aria-label');
+});
+it('derives entity-specific Spotify link names from name or catalog item and falls back for blank names', () => {
+  const { rerender } = render(
+    <SpotifyLink uri={'spotify:track:' + id} name="  Blue Hour  " />,
   );
+  expect(
+    screen.getByRole('link', { name: 'Open Blue Hour on Spotify' }),
+  ).toHaveAttribute('href', 'https://open.spotify.com/track/' + id);
+
+  const catalogItem: CatalogItem = {
+    kind: 'track',
+    id,
+    name: 'Catalog Song',
+    artist: 'Artist A',
+    album: null,
+    album_id: null,
+    image: null,
+    genres: [],
+    release_date: null,
+    source: 'spotify-api',
+    recovered_at: '2026-01-01T00:00:00Z',
+  };
+  rerender(<SpotifyLink item={catalogItem} />);
+  expect(
+    screen.getByRole('link', { name: 'Open Catalog Song on Spotify' }),
+  ).toHaveAttribute('href', 'https://open.spotify.com/track/' + id);
+
+  rerender(<SpotifyLink uri={'spotify:track:' + id} name="   " />);
+  const fallback = screen.getByRole('link', { name: 'Open on Spotify' });
+  expect(fallback).not.toHaveAttribute('aria-label');
 });
 it('shows background limits and sends no completion request until explicitly started', async () => {
   const user = userEvent.setup();

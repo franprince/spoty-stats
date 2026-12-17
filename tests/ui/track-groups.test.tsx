@@ -90,7 +90,7 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
   ).toBeDisabled();
   expect(screen.getAllByText('215 combined events')).toHaveLength(2);
   expect(
-    screen.getAllByRole('link', { name: /Open Spotify/ })[0],
+    screen.getAllByRole('link', { name: 'Open Fatal on Spotify' })[0],
   ).toHaveAttribute('href', `https://open.spotify.com/track/${'a'.repeat(22)}`);
   await user.click(
     screen.getByRole('checkbox', { name: 'Fatal · Pearl Jam · Lost Dogs' }),

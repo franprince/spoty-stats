@@ -203,7 +203,11 @@ export function Activity({
                                     {(trackDurationMs / 60000).toFixed(2)} min
                                   </span>
                                 )}
-                              <SpotifyLink item={row.catalog} uri={row.uri} />
+                              <SpotifyLink
+                                item={row.catalog}
+                                uri={row.uri}
+                                name={row.title}
+                              />
                             </div>
                           </div>
                         </td>

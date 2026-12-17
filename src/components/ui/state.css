@@ -22,6 +22,95 @@
   .ui-empty > .ui-button {
     margin-top: var(--space-12);
   }
+  /* Shared populated-archive empty selection panel with filter diagnostics. */
+  .ui-empty-selection {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-32) var(--space-40);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+  }
+  .ui-empty-selection.is-embedded {
+    margin-top: var(--space-16);
+    padding: var(--space-24) var(--space-32);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+  }
+  .ui-empty-selection-header {
+    margin: 0;
+  }
+  .ui-empty-selection-title {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--fs-h2);
+    font-weight: var(--weight-display);
+    line-height: var(--leading-heading);
+    letter-spacing: var(--tracking-heading);
+  }
+  .ui-empty-selection.is-embedded .ui-empty-selection-title {
+    font-size: var(--fs-h3);
+  }
+  .ui-empty-selection-lead {
+    margin: var(--space-8) 0 0;
+    color: var(--muted);
+    font-size: var(--fs-body);
+    line-height: var(--leading-body);
+  }
+  .ui-empty-selection-summary {
+    margin: var(--space-24) 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    list-style: none;
+  }
+  .ui-empty-selection-row {
+    padding: var(--space-12) 0;
+    color: var(--text);
+    font-size: var(--fs-body);
+    line-height: var(--leading-body);
+  }
+  .ui-empty-selection-row + .ui-empty-selection-row {
+    border-top: 1px solid var(--line);
+  }
+  .ui-empty-selection-note {
+    display: grid;
+    gap: var(--space-8);
+    margin: 0 0 var(--space-24);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
+  }
+  .ui-empty-selection-note > p {
+    margin: 0;
+  }
+  .ui-empty-selection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-16);
+  }
+  .ui-empty-selection-recovery {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+  }
+  @media (max-width: 750px) {
+    .ui-empty-selection,
+    .ui-empty-selection.is-embedded {
+      padding: var(--space-24);
+    }
+    .ui-empty-selection-actions {
+      align-items: flex-start;
+    }
+  }
   /* A message that needs reading: a warning, or an error. */
   .ui-notice {
     margin: 0;

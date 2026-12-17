@@ -13,8 +13,8 @@ import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
   Button,
-  Empty,
   EmptyArchiveState,
+  EmptySelectionState,
   ErrorBoundary,
   Notice,
   PageHeading,
@@ -384,6 +384,19 @@ function Workspace({
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });
+  const onAllHistory = () => update('range', 'all');
+  const onAnchorLatest = () => update('anchor', 'latest');
+  const onClearMinimumMs = () => update('minimum_ms', 0);
+  const onResetFilters = () => {
+    setFilters((old) => defaultFilters(old.timezone));
+    setBeforeSpan(null);
+  };
+  const archiveSpan =
+    freshness.data?.first_day || freshness.data?.last_day
+      ? freshness.data
+      : c?.first && c?.last
+        ? { first_day: c.first.slice(0, 10), last_day: c.last.slice(0, 10) }
+        : freshness.data;
   const openArtistJourney = (artistKey: string) => {
     const fromLabel = currentSection ? currentSection.label : current.label;
     setJourneyLaunch((prev) => ({
@@ -563,13 +576,17 @@ function Workspace({
                   onImport={openImport}
                 />
               ) : (
-                <Empty
-                  title="No listening events in this selection"
-                  action={<Button onClick={openImport}>Open your data</Button>}
-                >
-                  Choose all recorded history, end the window on your latest
-                  recorded day, or import a newer export.
-                </Empty>
+                <EmptySelectionState
+                  filters={filters}
+                  capabilities={view.filters}
+                  archive={archiveSpan}
+                  resolvedPeriod={selectedWindow}
+                  onAllHistory={onAllHistory}
+                  onAnchorLatest={onAnchorLatest}
+                  onClearMinimumMs={onClearMinimumMs}
+                  onResetFilters={onResetFilters}
+                  onOpenData={openImport}
+                />
               )
             ) : (
               <SectionTabsSlot value={false}>
@@ -595,6 +612,8 @@ function Workspace({
                     {tab === 'home' && customValid && (
                       <Home
                         query={query}
+                        filters={filters}
+                        archive={archiveSpan}
                         timezone={filters.timezone}
                         month={month}
                         onMonthChange={setHomeMonth}
@@ -607,7 +626,10 @@ function Workspace({
                         onOpenWeekly={() =>
                           navigate({ tab: 'favorites', section: 'weekly' })
                         }
-                        onAllHistory={() => update('range', 'all')}
+                        onAllHistory={onAllHistory}
+                        onAnchorLatest={onAnchorLatest}
+                        onClearMinimumMs={onClearMinimumMs}
+                        onResetFilters={onResetFilters}
                         onSelectPeriod={(from, to) => {
                           setBeforeSpan(
                             (was) =>
@@ -670,6 +692,8 @@ function Workspace({
                         <Favorites
                           report={reportReady}
                           query={query}
+                          filters={filters}
+                          archive={archiveSpan}
                           timezone={filters.timezone}
                           revision={
                             freshness.data?.revision ??
@@ -677,6 +701,11 @@ function Workspace({
                           }
                           section={section}
                           rankingKind={rankingKind}
+                          onOpenImport={openImport}
+                          onAllHistory={onAllHistory}
+                          onAnchorLatest={onAnchorLatest}
+                          onClearMinimumMs={onClearMinimumMs}
+                          onResetFilters={onResetFilters}
                           onSection={(id) =>
                             navigate({ tab: 'favorites', section: id })
                           }
@@ -697,9 +726,10 @@ function Workspace({
                     {tab === 'explore' && customValid && (
                       <Explore
                         report={reportReady}
-                        archive={freshness.data}
+                        archive={archiveSpan}
                         archiveSettled={!freshness.isPending}
                         query={query}
+                        filters={filters}
                         timezone={filters.timezone}
                         section={section}
                         month={month}
@@ -710,6 +740,10 @@ function Workspace({
                           navigate({ tab: from.tab, section: from.section });
                         }}
                         onOpenImport={openImport}
+                        onAllHistory={onAllHistory}
+                        onAnchorLatest={onAnchorLatest}
+                        onClearMinimumMs={onClearMinimumMs}
+                        onResetFilters={onResetFilters}
                         onSection={(id) =>
                           navigate({ tab: 'explore', section: id })
                         }

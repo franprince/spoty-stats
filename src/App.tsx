@@ -169,6 +169,19 @@ function Workspace({
   );
   const localFiltersRef = useRef(localFilters);
   const hydratedFromServer = useRef(!!initialHome);
+  const [openHeaderPanel, setOpenHeaderPanel] = useState<
+    'sections' | 'period' | null
+  >(null);
+  const handlePeriodOpenChange = useCallback((open: boolean) => {
+    setOpenHeaderPanel((current) =>
+      open ? 'period' : current === 'period' ? null : current,
+    );
+  }, []);
+  const handleSectionsOpenChange = useCallback((open: boolean) => {
+    setOpenHeaderPanel((current) =>
+      open ? 'sections' : current === 'sections' ? null : current,
+    );
+  }, []);
   useEffect(() => {
     if (hydratedFromServer.current) {
       const was = localFiltersRef.current;
@@ -190,6 +203,7 @@ function Workspace({
         localFiltersRef.current = updated;
         return updated;
       });
+      setOpenHeaderPanel(null);
     };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
@@ -322,6 +336,7 @@ function Workspace({
     });
     if (search !== window.location.search) history.pushState(null, '', search);
     setLocation(readLocation());
+    setOpenHeaderPanel(null);
     document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
   }
   const openDestination = (id: Destination) =>
@@ -548,6 +563,8 @@ function Workspace({
               update={update}
               archive={freshness.data}
               capabilities={view.filters}
+              open={openHeaderPanel === 'period'}
+              onOpenChange={handlePeriodOpenChange}
             />
           )}
           <div className="app-bar-actions">
@@ -573,6 +590,8 @@ function Workspace({
               key={tab}
               destination={current}
               section={section}
+              open={openHeaderPanel === 'sections'}
+              onOpenChange={handleSectionsOpenChange}
               onSelect={(id) => navigate({ tab, section: id })}
             />
           )}

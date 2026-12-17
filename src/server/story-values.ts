@@ -16,10 +16,13 @@ export function add(
   events: number,
   ms: number,
 ) {
-  const v = map.get(key) ?? blank(key, name);
+  let v = map.get(key);
+  if (!v) {
+    v = blank(key, name);
+    map.set(key, v);
+  }
   v.events += events;
   v.measured_ms += ms;
-  map.set(key, v);
 }
 function compareByEvents(
   a: { key: string; events: number },

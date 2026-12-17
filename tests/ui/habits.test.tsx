@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,6 +7,12 @@ import type { ListeningInsights } from '../../src/shared/insights';
 import type { DailyTrend, HabitsReport } from '../../src/shared/types';
 import { Habits } from '../../src/components/explore/Habits';
 import { report } from './fixtures/report';
+
+// Gateway retries keep their policy but not the five-second wait.
+vi.mock('../../src/lib/gateway-retry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/gateway-retry')>()),
+  GATEWAY_RETRY_DELAY: 10,
+}));
 
 const insights: ListeningInsights = {
   patterns: { clocks: [], shared_days: [], taste_shifts: [], boomerangs: [] },
@@ -177,4 +183,45 @@ it('shows the empty-selection state when habits has zero events', async () => {
   expect(
     await screen.findByText('No listening events in this selection'),
   ).toBeInTheDocument();
+});
+
+it('retries a gateway timeout and says the report is taking longer, as the report did', async () => {
+  let resolveRetry!: (response: Response) => void;
+  const fetch = vi.fn((input: string) =>
+    fetch.mock.calls.length === 1
+      ? Promise.resolve(
+          Response.json({ error: 'Gateway timeout' }, { status: 504 }),
+        )
+      : input.startsWith('/api/explore/habits')
+        ? new Promise<Response>((done) => {
+            resolveRetry = done;
+          })
+        : Promise.resolve(Response.json(baseDailyTrend)),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Habits query="timezone=UTC" />
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByText(
+      'The report is taking longer than expected. Retrying the same selection…',
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await act(async () => resolveRetry(Response.json(baseHabits)));
+  expect(
+    await screen.findByRole('button', { name: '21:00 · 9 recorded events' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(/taking longer than expected/),
+  ).not.toBeInTheDocument();
+  expect(
+    fetch.mock.calls.filter(([url]) => url.startsWith('/api/explore/habits')),
+  ).toHaveLength(2);
+  client.clear();
 });

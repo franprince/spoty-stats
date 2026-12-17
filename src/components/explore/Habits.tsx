@@ -2,6 +2,8 @@ import { Suspense, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { DailyTrend, HabitsReport } from '../../shared/types';
 import { api, hours, number } from '../../api';
+import { recoveringFromGateway } from '../../lib/gateway-retry';
+import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
 import { Insights } from '../Insights';
 import { QueryFeedback } from '../QueryFeedback';
@@ -23,12 +25,7 @@ export function Habits({
   onOpenImport?: () => void;
 }) {
   const [trendOpen, setTrendOpen] = useState(false);
-  const habits = useQuery({
-    queryKey: ['explore-habits', query],
-    queryFn: ({ signal }) =>
-      api<HabitsReport>('/api/explore/habits?' + query, { signal }),
-    enabled: active,
-  });
+  const habits = useQuery({ ...habitsQuery(query), enabled: active });
   const hasEvents = (habits.data?.summary.events ?? 0) > 0;
   const dailyTrend = useQuery({
     queryKey: ['explore-daily-trend', query],
@@ -37,15 +34,24 @@ export function Habits({
     enabled: active && trendOpen && hasEvents,
   });
   if (!active) return null;
-  if (!habits.data) {
-    return <QueryFeedback query={habits} layout="dashboard" />;
-  }
+  const feedback = (
+    <QueryFeedback
+      query={habits}
+      recoveryLabel={
+        recoveringFromGateway(habits)
+          ? 'The report is taking longer than expected. Retrying the same selection…'
+          : undefined
+      }
+      layout="dashboard"
+    />
+  );
+  if (!habits.data) return feedback;
   const report = habits.data;
   const { summary: s } = report;
   if (s.events === 0) {
     return (
       <>
-        <QueryFeedback query={habits} layout="dashboard" />
+        {feedback}
         <Empty
           title="No listening events in this selection"
           action={
@@ -62,7 +68,7 @@ export function Habits({
   }
   return (
     <>
-      <QueryFeedback query={habits} layout="dashboard" />
+      {feedback}
       <DailyRhythm key={query} report={report} />
       <details
         className="overview-details panel"

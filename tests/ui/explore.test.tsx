@@ -42,7 +42,7 @@ function ControlledExplore() {
   const [section, setSection] = useState('compare');
   return (
     <Explore
-      report={report}
+      archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
       query="timezone=UTC&range=all&content=music&minimum_ms=0"
       section={section}
       month=""
@@ -354,7 +354,7 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   client.clear();
 });
 
-it('holds Compare eras in its own loading state until the report arrives', async () => {
+it('holds Compare eras in its own loading state until the archive span arrives', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => new Response(JSON.stringify({ error: 'unused' }))),
@@ -382,13 +382,16 @@ it('holds Compare eras in its own loading state until the report arrives', async
   );
   view.rerender(
     <QueryClientProvider client={client}>
-      <Explore {...props} report={report} />
+      <Explore
+        {...props}
+        archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
+      />
     </QueryClientProvider>,
   );
   await waitFor(() =>
     expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument(),
   );
-  // Other tools never show it, with or without the report.
+  // Other tools never show it, with or without the archive span.
   view.rerender(
     <QueryClientProvider client={client}>
       <Explore {...props} section="chapters" />

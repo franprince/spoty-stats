@@ -388,6 +388,35 @@ it.each([
   },
 );
 
+it('shows the Habits window in the coverage banner without the report', async () => {
+  history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=habits&range=custom&from=2026-01-01&to=2026-03-31',
+  );
+  const calls: string[] = [];
+  mount(async (url) => {
+    calls.push(url);
+    if (url === '/api/archive')
+      return json({ coverage: report().coverage, spotify_attempts: [] });
+    if (url.startsWith('/api/explore/habits'))
+      return json({
+        ...report(),
+        period: { from: '2026-01-01', to: '2026-03-31' },
+        insights: {},
+      });
+    return json({});
+  });
+  await screen.findByRole('heading', { name: 'Insights loaded' });
+  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
+    'Archive records span 2025-01-01 to 2026-06-01 (UTC). Selected window: 2026-01-01 through 2026-03-31. Coverage may contain gaps.',
+  );
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+  expect(
+    calls.filter((url) => url.startsWith('/api/explore/habits')),
+  ).toHaveLength(1);
+});
+
 it.each([['Habits', '/?tab=explore&section=habits', '/api/explore/habits']])(
   'renders one error banner and zero AnalyticsSkeleton elements when %s fails',
   async (_label, path, endpoint) => {

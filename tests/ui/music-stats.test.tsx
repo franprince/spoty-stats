@@ -150,7 +150,7 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
     const [section, setSection] = useState('compare');
     return (
       <Explore
-        report={report}
+        archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
         query="timezone=UTC"
         section={section}
         month=""

@@ -506,3 +506,140 @@ test('favorites requests validate the kind and measure and default to the openin
     db.close();
   }
 });
+
+test('artist-origins/artists searches beyond top 500, preserves canonical artist groups, joins saved origins, and clamps limit', async () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    // Create 520 distinct artists: Artist 001..518 with 2 plays each, plus two
+    // lower-ranked artists (1 play each) and two grouped variants.
+    for (let i = 1; i <= 518; i++) {
+      const name = `Archive Artist ${String(i).padStart(3, '0')}`;
+      const day = `2025-01-${String((i % 28) + 1).padStart(2, '0')}`;
+      rows.push(event(day, name, i % 59));
+      rows.push(event(day, name, (i + 1) % 59));
+    }
+    rows.push(event('2025-01-15', 'Deep Cut Rarities', 1));
+    rows.push(event('2025-01-16', 'Alias One', 2));
+    rows.push(event('2025-01-17', 'Alias Two', 3));
+    importHistory(db, 'many.json', rows);
+
+    const app = createApp(db, { publicUrl: 'http://localhost:3001' });
+    const artistsRes = await (
+      await app.handle(
+        new Request('http://localhost:3001/api/artists?search=alias'),
+      )
+    ).json();
+    const groupRes = await app.handle(
+      new Request('http://localhost:3001/api/artist-groups', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost:3001',
+        },
+        body: JSON.stringify({
+          key: 'alias one',
+          revision: artistsRes.revision,
+          name: 'Canonical Alias',
+          members: ['alias one', 'alias two'],
+        }),
+      }),
+    );
+    expect(groupRes.status).toBe(200);
+    const { key: groupKey } = (await groupRes.json()) as { key: string };
+    expect(groupKey).toMatch(/^artist-group:/);
+
+    saveArtistOrigin(db, {
+      artist_key: groupKey,
+      countries: ['AR', 'ES'],
+      meaning: 'origin',
+      source_url: 'https://example.org/canonical-alias',
+      note: 'Grouped canonical artist',
+    });
+
+    // Main listening-stories payload remains capped at 500 artists.
+    const stories = createListeningStories(db, createAnalytics(db))(filter());
+    expect(stories.origins.artists).toHaveLength(500);
+    expect(
+      stories.origins.artists.some((a) => a.key === 'deep cut rarities'),
+    ).toBe(false);
+
+    // Search finds artist ranked beyond 500.
+    const deepRes = await app.handle(
+      new Request(
+        'http://localhost:3001/api/artist-origins/artists?q=deep%20cut',
+      ),
+    );
+    expect(deepRes.status).toBe(200);
+    const deepBody = (await deepRes.json()) as {
+      total: number;
+      archive_total: number;
+      artists: {
+        key: string;
+        name: string;
+        count: number;
+        ms: number;
+        rank: number;
+        origin?: { countries: string[] };
+      }[];
+    };
+    expect(deepBody.archive_total).toBe(520);
+    expect(deepBody.total).toBe(1);
+    expect(deepBody.artists[0]).toMatchObject({
+      key: 'deep cut rarities',
+      name: 'Deep Cut Rarities',
+      count: 1,
+      ms: 120000,
+    });
+    expect(deepBody.artists[0].rank).toBeGreaterThan(500);
+
+    // Search resolves canonical group key, aggregates member plays, and joins saved origin.
+    const groupSearch = await (
+      await app.handle(
+        new Request(
+          'http://localhost:3001/api/artist-origins/artists?q=canonical',
+        ),
+      )
+    ).json();
+    expect(groupSearch.total).toBe(1);
+    expect(groupSearch.artists[0]).toMatchObject({
+      key: groupKey,
+      name: 'Canonical Alias',
+      count: 2,
+      ms: 240000,
+      origin: {
+        artist_key: groupKey,
+        countries: ['AR', 'ES'],
+      },
+    });
+
+    // Default limit is 50; limit > 100 is clamped to 100; limit < 1 is clamped to 1.
+    const defaultPage = await (
+      await app.handle(
+        new Request('http://localhost:3001/api/artist-origins/artists'),
+      )
+    ).json();
+    expect(defaultPage.total).toBe(520);
+    expect(defaultPage.artists).toHaveLength(50);
+
+    const cappedPage = await (
+      await app.handle(
+        new Request(
+          'http://localhost:3001/api/artist-origins/artists?limit=500',
+        ),
+      )
+    ).json();
+    expect(cappedPage.artists).toHaveLength(100);
+
+    const minPage = await (
+      await app.handle(
+        new Request('http://localhost:3001/api/artist-origins/artists?limit=0'),
+      )
+    ).json();
+    expect(minPage.artists).toHaveLength(1);
+
+    app.close();
+  } finally {
+    db.close();
+  }
+});

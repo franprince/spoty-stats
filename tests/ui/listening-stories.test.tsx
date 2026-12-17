@@ -263,35 +263,48 @@ it('preserves favorite ties in the table and opens the selected durable identity
 });
 it('looks up artist geography only on demand and saves only after explicit submission', async () => {
   const user = userEvent.setup();
-  const calls = mount(
-    async (url) =>
-      new Response(
-        JSON.stringify(
-          url.startsWith('/api/artist-origins/search')
-            ? {
-                candidates: [
-                  {
-                    id: 'mbid',
-                    name: 'A verified',
-                    countries: ['AR'],
-                    meaning: 'formation',
-                    source_url: 'https://musicbrainz.org/artist/mbid',
-                    description: 'Sourced formation country',
-                  },
-                ],
-              }
-            : url === '/api/artist-origins'
-              ? { ok: true }
-              : data,
-        ),
-      ),
-  );
+  const calls = mount(async (url) => {
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/search')) {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              id: 'mbid',
+              name: 'A verified',
+              countries: ['AR'],
+              meaning: 'formation',
+              source_url: 'https://musicbrainz.org/artist/mbid',
+              description: 'Sourced formation country',
+            },
+          ],
+        }),
+      );
+    }
+    if (url === '/api/artist-origins') {
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify(data));
+  });
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(screen.getByText('Your music around the world'));
   await user.click(
     await screen.findByText('Add or correct sourced artist geography'),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
   expect(calls.some((call) => call.url.includes('/search'))).toBe(false);
   await user.clear(screen.getByLabelText('Public artist search'));
   await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
@@ -299,9 +312,7 @@ it('looks up artist geography only on demand and saves only after explicit submi
   await user.click(
     await screen.findByRole('button', { name: 'Use this candidate' }),
   );
-  expect(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-  ).toHaveValue('AR');
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
   await user.click(
     screen.getByRole('button', { name: 'Save sourced geography' }),
@@ -325,31 +336,42 @@ it('discards a late origin lookup candidate when the selected artist has changed
   const pending = new Promise<Response>((resolve) => {
     resolveLookup = resolve;
   });
-  const calls = mount(async (url) =>
-    url.startsWith('/api/artist-origins/search')
-      ? pending
-      : new Response(JSON.stringify(data)),
-  );
+  const calls = mount(async (url) => {
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/search')) return pending;
+    return new Response(JSON.stringify(data));
+  });
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(screen.getByText('Your music around the world'));
   await user.click(
     await screen.findByText('Add or correct sourced artist geography'),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
   await user.clear(screen.getByLabelText('Public artist search'));
   await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
   await user.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
   await waitFor(() =>
     expect(calls.some((call) => call.url.includes('q=Artist%20A'))).toBe(true),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'B');
-  await user.clear(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-  );
-  await user.type(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-    'UY',
-  );
+  await user.clear(artistBox);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^B · / }));
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.type(countryBox, 'Uruguay');
+  await user.click(screen.getByRole('option', { name: 'Uruguay (UY)' }));
   await user.clear(screen.getByLabelText('Public source URL'));
   await user.type(
     screen.getByLabelText('Public source URL'),
@@ -376,18 +398,155 @@ it('discards a late origin lookup candidate when the selected artist has changed
     // React Query batches its completed mutation notification on the next task.
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(screen.getByLabelText('Recorded artist')).toHaveValue('B');
+  expect(artistBox).toHaveValue('B');
   expect(screen.queryByText('Late A candidate')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Use this candidate' }),
   ).not.toBeInTheDocument();
-  expect(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-  ).toHaveValue('UY');
+  expect(screen.getByText('Uruguay (UY)')).toBeInTheDocument();
   expect(screen.getByLabelText('Public source URL')).toHaveValue(
     'https://example.org/artist-b',
   );
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
+});
+
+it('opens the origin editor from a country contributor row with saved countries preloaded as chips', async () => {
+  const user = userEvent.setup();
+  const sourcedData: StoryData = {
+    ...data,
+    origins: {
+      ...data.origins,
+      entries: [
+        {
+          artist_key: 'A',
+          countries: ['AR', 'ES'],
+          meaning: 'origin',
+          source_url: 'https://musicbrainz.org/artist/a',
+          note: 'Dual heritage',
+          updated_at: '2025-01-01T00:00:00Z',
+        },
+      ],
+    },
+  };
+  mount(async (url) => {
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 2,
+          artists: [
+            {
+              key: 'A',
+              name: 'A',
+              count: 100,
+              ms: 3600000,
+              rank: 1,
+              origin: sourcedData.origins.entries[0],
+            },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(sourcedData));
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const originSection = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+  await user.click(
+    within(originSection).getByRole('button', { name: /Argentina\s*100%/ }),
+  );
+  await user.click(
+    within(originSection).getByRole('button', { name: 'Edit origin' }),
+  );
+  expect(
+    originSection.querySelector('details.story-origin-editor'),
+  ).toHaveAttribute('open');
+  expect(
+    within(originSection).getByRole('button', { name: 'Editing' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
+  expect(screen.getByText('Spain (ES)')).toBeInTheDocument();
+  expect(screen.getByLabelText('Public source URL')).toHaveValue(
+    'https://musicbrainz.org/artist/a',
+  );
+  await user.click(screen.getByRole('button', { name: 'Remove Spain' }));
+  expect(screen.queryByText('Spain (ES)')).not.toBeInTheDocument();
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
+});
+
+it('searches artists ranked past 500 and supports keyboard navigation on both comboboxes', async () => {
+  const user = userEvent.setup();
+  const calls = mount(async (url) => {
+    if (url.startsWith('/api/artist-origins/artists')) {
+      const q = new URL(url, 'http://local').searchParams.get('q') || '';
+      const artists = q.toLowerCase().includes('nathaniel')
+        ? [
+            {
+              key: 'nathaniel rateliff',
+              name: 'Nathaniel Rateliff',
+              count: 6,
+              ms: 720000,
+              rank: 1124,
+            },
+          ]
+        : [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ];
+      return new Response(
+        JSON.stringify({
+          total: artists.length,
+          archive_total: 1840,
+          artists,
+        }),
+      );
+    }
+    if (url === '/api/artist-origins') {
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify(data));
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.type(artistBox, 'Nathaniel');
+  const deepOption = await screen.findByRole('option', {
+    name: /Nathaniel Rateliff · 6 events · Rank #1,124/,
+  });
+  expect(deepOption).toBeInTheDocument();
+  await user.keyboard('{Enter}');
+  expect(artistBox).toHaveValue('Nathaniel Rateliff');
+  expect(screen.queryByRole('listbox', { name: 'Archive artists' })).toBeNull();
+
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.type(countryBox, 'United');
+  await user.keyboard('{ArrowDown}{ArrowUp}{Enter}');
+  const chips = document.querySelectorAll('.story-country-chip');
+  expect(chips).toHaveLength(1);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('listbox', { name: 'Countries' })).toBeNull();
+
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://example.org/nathaniel',
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  );
+  await screen.findByText('Artist geography updated.');
+  const post = JSON.parse(
+    calls.find((call) => call.init?.method === 'POST')!.init!.body as string,
+  );
+  expect(post.artist_key).toBe('nathaniel rateliff');
+  expect(post.countries).toHaveLength(1);
+  expect(post.countries[0]).toMatch(/^[A-Z]{2}$/);
 });
 
 it('keeps stories and selections through a failed refresh and extends the default range when new months arrive', async () => {

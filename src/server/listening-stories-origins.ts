@@ -1,7 +1,132 @@
 import type { Database } from 'bun:sqlite';
-import type { ArtistOrigin } from '../shared/listening-stories';
-import { bumpRevision } from './database';
+import type {
+  ArtistOrigin,
+  OriginArtistSearchResponse,
+} from '../shared/listening-stories';
+import { bumpRevision, readState } from './database';
 import { ISO_COUNTRIES as countries } from '../shared/countries';
+import { createAnalytics, parseFilters } from './analytics';
+import { exportArtistSettings } from './artists';
+import { normalize } from './importer';
+
+type IndexedOriginArtist = {
+  key: string;
+  name: string;
+  count: number;
+  ms: number;
+  rank: number;
+  searchText: string;
+};
+
+type OriginArtistCache = {
+  analytics: ReturnType<typeof createAnalytics>;
+  revision: number;
+  byFilter: Map<string, IndexedOriginArtist[]>;
+};
+
+const originArtistCaches = new WeakMap<Database, OriginArtistCache>();
+const MAX_CACHED_FILTERS = 8;
+
+function getOriginArtistCache(db: Database): OriginArtistCache {
+  let entry = originArtistCaches.get(db);
+  if (!entry) {
+    entry = {
+      analytics: createAnalytics(db),
+      revision: -1,
+      byFilter: new Map(),
+    };
+    originArtistCaches.set(db, entry);
+  }
+  return entry;
+}
+
+function clampLimit(raw: string | null): number {
+  if (raw === null || raw.trim() === '') return 50;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 50;
+  return Math.min(100, Math.max(1, Math.floor(parsed)));
+}
+
+export function searchOriginArtists(
+  db: Database,
+  params: URLSearchParams,
+): OriginArtistSearchResponse {
+  const filters = { ...parseFilters(params), content: 'music' as const };
+  const query = normalize(params.get('q') || '');
+  const limit = clampLimit(params.get('limit'));
+  const cache = getOriginArtistCache(db);
+  const revision = Number(readState(db, 'revision'));
+  if (cache.revision !== revision) {
+    cache.byFilter.clear();
+    cache.revision = revision;
+  }
+  const filterKey = JSON.stringify(filters);
+  let indexed = cache.byFilter.get(filterKey);
+  if (!indexed) {
+    const data = cache.analytics.exploreData(filters);
+    const groupMembers = new Map(
+      exportArtistSettings(db).artist_groups.map((group) => [
+        group.key,
+        group.members,
+      ]),
+    );
+    const aggregated = new Map<
+      string,
+      { key: string; name: string; count: number; ms: number }
+    >();
+    for (const row of data.rows) {
+      if (row.content_type !== 'music') continue;
+      const artist = data.resolveArtist(row);
+      let entry = aggregated.get(artist.key);
+      if (!entry) {
+        entry = { key: artist.key, name: artist.name, count: 0, ms: 0 };
+        aggregated.set(artist.key, entry);
+      }
+      entry.count++;
+      if (row.ms_played !== null) entry.ms += row.ms_played;
+    }
+    const sorted = [...aggregated.values()].sort(
+      (a, b) => b.count - a.count || b.ms - a.ms || a.key.localeCompare(b.key),
+    );
+    indexed = sorted.map((item, index) => {
+      const members = groupMembers.get(item.key);
+      const searchText = members?.length
+        ? `${normalize(item.name)} ${members.join(' ')}`
+        : normalize(item.name);
+      return {
+        ...item,
+        rank: index + 1,
+        searchText,
+      };
+    });
+    if (cache.byFilter.size >= MAX_CACHED_FILTERS) {
+      const oldest = cache.byFilter.keys().next().value;
+      if (oldest !== undefined) cache.byFilter.delete(oldest);
+    }
+    cache.byFilter.set(filterKey, indexed);
+  }
+  const originsByKey = new Map(
+    listArtistOrigins(db).map((origin) => [origin.artist_key, origin]),
+  );
+  const matches = query
+    ? indexed.filter((item) => item.searchText.includes(query))
+    : indexed;
+  return {
+    total: matches.length,
+    archive_total: indexed.length,
+    artists: matches.slice(0, limit).map((item) => {
+      const origin = originsByKey.get(item.key);
+      return {
+        key: item.key,
+        name: item.name,
+        count: item.count,
+        ms: item.ms,
+        rank: item.rank,
+        ...(origin ? { origin } : {}),
+      };
+    }),
+  };
+}
 
 export function listArtistOrigins(db: Database): ArtistOrigin[] {
   return db

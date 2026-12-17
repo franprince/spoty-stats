@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { Filters } from '../shared/types';
+import type { Filters, Observation } from '../shared/types';
 import type { StoryMedia } from '../shared/listening-stories';
 import {
   compactFavoriteTimeline,
@@ -68,6 +68,7 @@ export function favoriteStoryEvents(
   const events: StoryEvent[] = [];
   const musicArtists = new Map<string, string>();
   const trackLabels = new Map<string, { title: string; artist: string }>();
+  const lastTrackRows = new Map<string, Observation>();
   let firstEligible = -1;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -89,8 +90,11 @@ export function favoriteStoryEvents(
     if (wantTrack) {
       trackKey = data.keyForTrack(row);
       trackName = row.title + ' — ' + row.artist;
-      if (row.content_type === 'music' && !trackLabels.has(trackKey))
-        trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+      if (row.content_type === 'music') {
+        if (!trackLabels.has(trackKey))
+          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+        lastTrackRows.set(trackKey, row);
+      }
     }
     if (art?.canFallback && row.content_type === 'music') {
       art.captureCandidate(row, {
@@ -115,6 +119,7 @@ export function favoriteStoryEvents(
     firstEligible,
     musicArtists,
     trackLabels,
+    lastTrackRows,
   };
 }
 
@@ -151,6 +156,7 @@ export function createFavoriteStories(
     art.resolveKeys(boundedKeys, {
       artists: kind === 'artist' ? source.musicArtists : undefined,
       tracks: kind === 'track' ? source.trackLabels : undefined,
+      lastTracks: kind === 'track' ? source.lastTrackRows : undefined,
     });
     // Unknown or missing images stay null and cause no provider lookups.
     const media = Object.fromEntries(

@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { Filters } from '../shared/types';
+import type { Filters, Observation } from '../shared/types';
 import type { StoryAlbum, StoryMedia } from '../shared/listening-stories';
 import type {
   HomeMonth,
@@ -81,6 +81,7 @@ export function createHomeTimeline(
     const albumKey = createAlbumKeyMemoizer();
     const musicArtists = new Map<string, string>();
     const trackLabels = new Map<string, { title: string; artist: string }>();
+    const lastTrackRows = new Map<string, Observation>();
     const albumLabels = new Map<string, { name: string; artist: string }>();
     type Bucket = {
       artists: Values;
@@ -160,6 +161,7 @@ export function createHomeTimeline(
           musicArtists.set(artist.key, artist.name);
         if (!trackLabels.has(trackKey))
           trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+        lastTrackRows.set(trackKey, row);
         if (art.canFallback)
           art.captureCandidate(row, {
             artistKey: artist.key,
@@ -268,6 +270,7 @@ export function createHomeTimeline(
     art.resolveKeys(mediaKeys, {
       artists: musicArtists,
       tracks: trackLabels,
+      lastTracks: lastTrackRows,
       albums: albumLabels,
     });
     const hydrateAlbums = (albums: StoryAlbum[]) =>

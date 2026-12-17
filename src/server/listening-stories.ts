@@ -340,6 +340,7 @@ export function createListeningStories(
         add(contributions, artist.key, artist.name, weight, ms * weight);
         monthlyGenreArtists.set(key, contributions);
         add(bucket.genres, key, tag, weight, ms * weight);
+        add(totalGenres, key, tag, weight, ms * weight);
       }
       const countries =
         row.content_type === 'music'
@@ -350,6 +351,7 @@ export function createListeningStories(
         const key = country === 'Unknown' ? 'unknown' : country;
         const weight = 1 / (countries.length || 1);
         add(bucket.countries, key, country, weight, ms * weight);
+        add(totalCountries, key, country, weight, ms * weight);
         const ids = countryArtists.get(key) ?? new Set();
         ids.add(artist.key);
         countryArtists.set(key, ids);
@@ -357,14 +359,12 @@ export function createListeningStories(
       total++;
       totalMs += ms;
     }
-    for (const bucket of monthData.values()) {
+    // Artist totals are whole numbers, so a monthly roll-up is exact. Genre and
+    // country weights are fractions: they keep per-row summation so the float
+    // totals (and their tie order) match the row-by-row result.
+    for (const bucket of monthData.values())
       for (const v of bucket.artists.values())
         add(totalArtists, v.key, v.name, v.events, v.measured_ms);
-      for (const v of bucket.genres.values())
-        add(totalGenres, v.key, v.name, v.events, v.measured_ms);
-      for (const v of bucket.countries.values())
-        add(totalCountries, v.key, v.name, v.events, v.measured_ms);
-    }
     const months: StoryMonth[] = [];
     if (start && last)
       for (

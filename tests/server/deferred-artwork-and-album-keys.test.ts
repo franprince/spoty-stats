@@ -16,6 +16,7 @@ import {
   normalize,
 } from '../../src/server/importer';
 import { createListeningStories } from '../../src/server/listening-stories';
+import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { createStoryArtwork } from '../../src/server/story-artwork';
 import { restoreTrackGroups } from '../../src/server/track-groups';
 
@@ -712,8 +713,12 @@ test('createCatalog indexes saved track artwork and explicit null overrides per 
   const db = openDatabase(':memory:');
   try {
     const catalog = createCatalog(db);
-    expect(catalog.hasTrackArtwork()).toBe(false);
-    expect(catalog.trackWithArtwork('Song A', 'Artist A', uri(1))).toBeNull();
+    expect(catalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song A', 'Artist A', uri(1)),
+    ).toBeNull();
 
     // Track without image or null override does not activate the index.
     mergeCatalog(
@@ -723,8 +728,12 @@ test('createCatalog indexes saved track artwork and explicit null overrides per 
       { name: 'Song A', artist: 'Artist A', album: 'Album A' },
       'spotify-api',
     );
-    expect(catalog.hasTrackArtwork()).toBe(false);
-    expect(catalog.trackWithArtwork('Song A', 'Artist A', uri(1))).toBeNull();
+    expect(catalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song A', 'Artist A', uri(1)),
+    ).toBeNull();
 
     // Adding a valid saved image activates the index for both URI and local/alias lookup.
     mergeCatalog(
@@ -739,26 +748,148 @@ test('createCatalog indexes saved track artwork and explicit null overrides per 
       },
       'spotify-api',
     );
-    expect(catalog.hasTrackArtwork()).toBe(true);
-    expect(catalog.trackWithArtwork('Song B', 'Artist B', uri(2))?.id).toBe(
-      id(2),
-    );
+    expect(catalog.trackArtworkIndex().hasTrackArtwork).toBe(true);
     expect(
-      catalog.trackWithArtwork('Song B', 'Artist B', 'local:music:songb')?.id,
+      catalog.trackArtworkIndex().trackWithArtwork('Song B', 'Artist B', uri(2))
+        ?.id,
     ).toBe(id(2));
-    expect(catalog.trackWithArtwork('Song B', 'Artist B', null)?.id).toBe(
-      id(2),
-    );
-    expect(catalog.trackWithArtwork('Song A', 'Artist A', uri(1))).toBeNull();
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song B', 'Artist B', 'local:music:songb')?.id,
+    ).toBe(id(2));
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song B', 'Artist B', null)
+        ?.id,
+    ).toBe(id(2));
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork('Song A', 'Artist A', uri(1)),
+    ).toBeNull();
 
     // Explicit null image override is also indexed.
     setImageOverride(db, 'track', id(1), null);
-    expect(catalog.trackWithArtwork('Song A', 'Artist A', uri(1))?.id).toBe(
-      id(1),
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song A', 'Artist A', uri(1))
+        ?.id,
+    ).toBe(id(1));
+    expect(
+      catalog.trackArtworkIndex().trackWithArtwork('Song A', 'Artist A', null)
+        ?.id,
+    ).toBe(id(1));
+  } finally {
+    db.close();
+  }
+});
+
+test('track media without saved artwork keeps the latest spelling a full scan would', () => {
+  const row = (ts: string, title: string, artist: string, n: number) => ({
+    ts,
+    ms_played: 180000,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: artist,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: uri(n),
+    skipped: false,
+  });
+  for (const withArtwork of [false, true]) {
+    const db = openDatabase(':memory:');
+    try {
+      importHistory(db, 'spellings.json', [
+        row('2025-01-05T10:00:00Z', 'Song', 'Artist', 10),
+        row('2025-01-06T10:00:00Z', 'SONG', 'ARTIST', 10),
+        row('2025-01-07T10:00:00Z', 'Other', 'Artist', 11),
+      ]);
+      // Another track's cover turns on the candidate index without matching.
+      if (withArtwork)
+        mergeCatalog(
+          db,
+          'track',
+          id(11),
+          {
+            name: 'Other',
+            artist: 'Artist',
+            album: 'Elsewhere',
+            image: 'https://i.scdn.co/image/other',
+          },
+          'spotify-api',
+        );
+      const analytics = createAnalytics(db);
+      const expected = {
+        kind: 'track',
+        name: 'SONG',
+        artist: 'ARTIST',
+        image: null,
+        artwork_kind: null,
+      };
+      const home = createHomeTimeline(db, analytics, false)(filters());
+      expect(home.media['track:' + uri(10)]).toEqual(expected);
+      const favorites = createFavoriteStories(db, analytics)(
+        filters(),
+        'track',
+        'events',
+      );
+      expect(favorites.media['track:' + uri(10)]).toEqual(expected);
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test('genre and origin totals keep row-by-row float summation', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const row = (ts: string) => ({
+      ts,
+      ms_played: 1000,
+      master_metadata_track_name: 'Song',
+      master_metadata_album_artist_name: 'Trio',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: uri(20),
+      skipped: false,
+    });
+    // Two January rows and four February rows: summing month subtotals of
+    // 1/3 weights gives 2, while the row-by-row sum is 1.9999999999999998.
+    importHistory(db, 'trio.json', [
+      row('2025-01-05T10:00:00Z'),
+      row('2025-01-06T10:00:00Z'),
+      row('2025-02-05T10:00:00Z'),
+      row('2025-02-06T10:00:00Z'),
+      row('2025-02-07T10:00:00Z'),
+      row('2025-02-08T10:00:00Z'),
+    ]);
+    mergeCatalog(
+      db,
+      'artist',
+      id(21),
+      { name: 'Trio', artist: 'Trio', genres: ['folk', 'jazz', 'rock'] },
+      'spotify-api',
     );
-    expect(catalog.trackWithArtwork('Song A', 'Artist A', null)?.id).toBe(
-      id(1),
-    );
+    saveArtistOrigin(db, {
+      artist_key: 'trio',
+      countries: ['AR', 'GB', 'US'],
+      meaning: 'formation',
+      source_url: 'https://example.org/trio',
+      note: 'Three countries.',
+    });
+    let rowByRow = 0;
+    for (let i = 0; i < 6; i++) rowByRow += 1 / 3;
+    expect(rowByRow).not.toBe(2);
+    const stories = createListeningStories(
+      db,
+      createAnalytics(db),
+      Date.now,
+      false,
+    )(filters());
+    expect(
+      stories.genre_categories.find((g) => g.key === 'genre:rock')?.events,
+    ).toBe(rowByRow);
+    expect(stories.origins.countries.map((c) => c.events)).toEqual([
+      rowByRow,
+      rowByRow,
+      rowByRow,
+    ]);
   } finally {
     db.close();
   }

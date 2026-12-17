@@ -204,23 +204,29 @@ export function createCatalog(db: Database) {
       );
     })();
   }
-  function hasTrackArtwork() {
+  /**
+   * Saved tracks that carry artwork (or a hidden-artwork override), from one
+   * catalog read. Callers scanning many rows use the returned lookup, which
+   * never re-reads the catalog revision, so a build pays for one load.
+   */
+  function trackArtworkIndex() {
     load();
-    return artworkTrackByUri.size > 0;
-  }
-  function trackWithArtwork(
-    name: string,
-    artist: string,
-    uri: string | null = null,
-  ): CatalogItem | null {
-    load();
-    if (!artworkTrackByUri.size) return null;
-    if (uri && !uri.startsWith('local:music:'))
-      return artworkTrackByUri.get(uri) ?? null;
-    if (!artworkTrackByKey.size) return null;
-    return (
-      artworkTrackByKey.get(`${normalize(artist)}:${normalize(name)}`) ?? null
-    );
+    const byUri = artworkTrackByUri,
+      byKey = artworkTrackByKey;
+    return {
+      hasTrackArtwork: byUri.size > 0,
+      trackWithArtwork(
+        name: string,
+        artist: string,
+        uri: string | null = null,
+      ): CatalogItem | null {
+        if (!byUri.size) return null;
+        if (uri && !uri.startsWith('local:music:'))
+          return byUri.get(uri) ?? null;
+        if (!byKey.size) return null;
+        return byKey.get(`${normalize(artist)}:${normalize(name)}`) ?? null;
+      },
+    };
   }
   function find(
     kind: CatalogKind,
@@ -295,8 +301,7 @@ export function createCatalog(db: Database) {
     }));
   return {
     find,
-    hasTrackArtwork,
-    trackWithArtwork,
+    trackArtworkIndex,
     albumArtwork,
     decorate,
     candidates,

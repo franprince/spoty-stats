@@ -3,7 +3,6 @@ import {
   listArtistOrigins,
   saveArtistOrigin,
   deleteArtistOrigin,
-  searchOriginArtists,
 } from '../listening-stories-origins';
 import { lookupArtistOrigins } from '../artist-origin-lookup';
 import {
@@ -17,8 +16,6 @@ export async function routeListeningStories(
   url: URL,
   db: Database,
 ): Promise<Response | null> {
-  if (url.pathname === '/api/artist-origins/artists' && req.method === 'GET')
-    return json(searchOriginArtists(db, url.searchParams));
   if (url.pathname === '/api/artist-origins/search' && req.method === 'GET')
     return json({
       candidates: await lookupArtistOrigins(url.searchParams.get('q') || ''),

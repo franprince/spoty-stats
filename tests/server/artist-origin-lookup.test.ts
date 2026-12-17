@@ -2,9 +2,11 @@ import { expect, test } from 'bun:test';
 import { createArtistOriginLookup } from '../../src/server/artist-origin-lookup';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
+import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
+  createOriginArtistSearch,
+  originArtistSelection,
   saveArtistOrigin,
-  searchOriginArtists,
 } from '../../src/server/listening-stories-origins';
 import {
   COUNTRY_OPTIONS,
@@ -193,7 +195,7 @@ test('country catalog covers all 249 ISO_COUNTRIES with readable names, excludes
   }
 });
 
-test('searchOriginArtists respects dashboard date filters and ignores non-music events', () => {
+test('origin artist search respects dashboard date filters and ignores non-music events', () => {
   const db = openDatabase(':memory:');
   try {
     importHistory(db, 'mixed.json', [
@@ -221,11 +223,12 @@ test('searchOriginArtists respects dashboard date filters and ignores non-music 
         spotify_episode_uri: 'spotify:episode:ep1',
       },
     ]);
-    const filtered = searchOriginArtists(
-      db,
-      new URLSearchParams(
-        'range=custom&from=2025-01-01&to=2025-12-31&timezone=UTC&q=new',
-      ),
+    const params = new URLSearchParams(
+      'range=custom&from=2025-01-01&to=2025-12-31&timezone=UTC&q=new&content=all',
+    );
+    const filtered = createOriginArtistSearch(db, createAnalytics(db))(
+      parseFilters(params),
+      originArtistSelection(params),
     );
     expect(filtered.total).toBe(1);
     expect(filtered.artists).toEqual([

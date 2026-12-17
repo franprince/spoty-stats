@@ -11,6 +11,10 @@ import {
   createListeningStoriesOrigins,
   genreArtistsSelection,
 } from '../listening-stories';
+import {
+  createOriginArtistSearch,
+  originArtistSelection,
+} from '../listening-stories-origins';
 import { createFavoriteStories, favoriteSelection } from '../favorite-stories';
 import { createMetadataRankings } from '../metadata-rankings';
 import { createHomeTimeline } from '../home-timeline';
@@ -58,6 +62,7 @@ export function createCalculator(db: Database) {
       ),
       storiesEras: createListeningStoriesEras(db, analytics, catalog),
       storiesOrigins: createListeningStoriesOrigins(db, analytics),
+      originArtists: createOriginArtistSearch(db, analytics),
       storiesGenreArtists: createListeningStoriesGenreArtists(
         db,
         analytics,
@@ -115,6 +120,12 @@ export function createCalculator(db: Database) {
         break;
       case '/api/listening-stories/origins':
         body = current.storiesOrigins(filters);
+        break;
+      case '/api/artist-origins/artists':
+        body = current.originArtists(
+          filters,
+          originArtistSelection(url.searchParams),
+        );
         break;
       case '/api/listening-stories/genre-artists': {
         const { genre, month } = genreArtistsSelection(url.searchParams);

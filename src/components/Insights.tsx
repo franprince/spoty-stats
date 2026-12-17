@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Report, CatalogKind } from '../shared/types';
+import type { HabitsReport, CatalogKind } from '../shared/types';
 import type { InsightEntity } from '../shared/insights';
 import { EntityDetails } from './EntityDetails';
 import { PatternLab } from './PatternLab';
@@ -12,7 +12,13 @@ import { TrackReturns } from './insights/TrackReturns';
 import { MonthlySoundtrack } from './insights/MonthlySoundtrack';
 import './insights/insights.css';
 
-export function Insights({ report, query }: { report: Report; query: string }) {
+export function Insights({
+  report,
+  query,
+}: {
+  report: Pick<HabitsReport, 'insights' | 'filters'>;
+  query: string;
+}) {
   const { insights: data } = report;
   const [selected, setSelected] = useState<{
     entity: InsightEntity;

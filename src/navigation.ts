@@ -81,7 +81,7 @@ export function viewQuery(query: string, filters: FilterCapabilities) {
 
 type ViewPolicy = {
   filters: FilterCapabilities;
-  report: 'none' | 'dashboard' | 'insights';
+  report: 'none' | 'dashboard';
   allowEmpty: boolean;
   layout: 'dashboard' | 'table' | 'story';
   prefetch?: 'timeline' | 'stories';
@@ -119,7 +119,6 @@ const views = {
   timeline: { ...independent, prefetch: 'timeline' },
   stories: { ...independent, prefetch: 'stories', layout: 'story' },
   topLists: { ...dashboard, layout: 'table' },
-  insights: { ...dashboard, report: 'insights' },
   // Soundtrack video manages its own period and always uses music.
   video: { ...reportFree, filters: noFilters },
   // Spoken content ignores the dashboard's Content filter.
@@ -256,7 +255,7 @@ export const navigation: {
       },
       {
         id: 'habits',
-        view: views.insights,
+        view: views.exploreTool,
         label: 'Habits',
         hint: 'Rhythms and patterns',
         icon: Sparkles,

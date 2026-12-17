@@ -188,8 +188,7 @@ export function Explore({
           }}
         />
 
-        {/* The app's report feedback is Habits' only loading and error state. */}
-        {section === 'habits' && report && 'insights' in report && (
+        {visited.has('habits') && (
           <ErrorBoundary
             tier="section"
             name="Habits"
@@ -198,7 +197,11 @@ export function Explore({
             resetKey={queryOf('habits')}
           >
             <Suspense fallback={<AnalyticsSkeleton label="Loading habits…" />}>
-              <Habits report={report} query={queryOf('habits')} />
+              <Habits
+                active={section === 'habits'}
+                query={queryOf('habits')}
+                onOpenImport={onOpenImport}
+              />
             </Suspense>
           </ErrorBoundary>
         )}

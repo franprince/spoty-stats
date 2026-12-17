@@ -53,11 +53,30 @@ const { Habits } = await import('../../src/components/explore/Habits');
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 it('loads the listening trend again on Try again after its chunk failed', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async (input: string) =>
+        new Response(
+          JSON.stringify(
+            input.startsWith('/api/explore/daily-trend')
+              ? {
+                  filters: report.filters,
+                  period: report.period,
+                  daily: report.daily,
+                }
+              : { ...report, insights },
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    ),
+  );
   // This session's one automatic reload is already spent.
   sessionStorage.setItem('spotystats-chunk-reload:habits-trend', '1');
   const user = userEvent.setup();
@@ -66,11 +85,11 @@ it('loads the listening trend again on Try again after its chunk failed', async 
   });
   render(
     <QueryClientProvider client={client}>
-      <Habits report={{ ...report, insights }} query="timezone=UTC" />
+      <Habits query="timezone=UTC" />
     </QueryClientProvider>,
   );
 
-  await user.click(screen.getByText('Listening over time & data notes'));
+  await user.click(await screen.findByText('Listening over time & data notes'));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Listening trend couldn’t load.');
   // The rest of Habits stays on screen.

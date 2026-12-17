@@ -8,7 +8,7 @@ import { Brand } from './components/Brand';
 import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
 import { api, ApiError, type SessionEndReason } from './api';
-import type { DashboardReport, Filters, Report } from './shared/types';
+import type { DashboardReport, Filters } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
@@ -218,12 +218,11 @@ function Workspace({
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const needsReport = view.report !== 'none';
   const showFilters = hasAnyFilter(view.filters);
-  const reportQuery =
-    view.report === 'insights' ? query : query + '&insights=0';
+  const reportQuery = query + '&insights=0';
   const report = useQuery({
     queryKey: ['report', reportQuery],
     queryFn: ({ signal }) =>
-      api<DashboardReport | Report>('/api/report?' + reportQuery, { signal }),
+      api<DashboardReport>('/api/report?' + reportQuery, { signal }),
     enabled: !!session.data?.authenticated && customValid && needsReport,
     retry: (failures, error) => {
       if (error instanceof ApiError) {

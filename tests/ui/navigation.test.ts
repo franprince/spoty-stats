@@ -14,8 +14,8 @@ it('registers loading, filtering and report requirements for every view', () => 
   for (const dest of navigation)
     expect(defaultSection[dest.id]).toBe(dest.sections[0]?.id ?? '');
   expect(
-    sections.filter((s) => s.view.report === 'insights').map((s) => s.id),
-  ).toEqual(['habits']);
+    sections.filter((s) => s.view.report === 'dashboard').map((s) => s.id),
+  ).toEqual(['top', 'on-repeat', 'weekly']);
   expect(
     sections.filter((s) => !hasAnyFilter(s.view.filters)).map((s) => s.id),
   ).toEqual(['video', 'import', 'library', 'connections', 'access']);
@@ -87,23 +87,24 @@ it('registers loading, filtering and report requirements for every view', () => 
     layout: 'story',
     prefetch: 'stories',
   });
-  // Every Explore tool but Habits reads its own endpoint, not the report,
+  // Every Explore tool reads its own endpoint, not the report,
   // and still opens on the import onboarding while the archive is empty.
   const exploreSections = navigation.find((n) => n.id === 'explore')!.sections;
   expect(
     exploreSections.filter((s) => s.view.report !== 'none').map((s) => s.id),
-  ).toEqual(['habits']);
+  ).toEqual([]);
   expect(
     sections.filter((s) => s.view.emptyArchiveOnboarding).map((s) => s.id),
   ).toEqual([
     'compare',
+    'habits',
     'chapters',
     'rediscovery',
     'journeys',
     'context',
     'sessions',
   ]);
-  for (const id of ['chapters', 'context', 'sessions'])
+  for (const id of ['habits', 'chapters', 'context', 'sessions'])
     expect(byId(id)).toMatchObject({
       report: 'none',
       filters: allFilters,

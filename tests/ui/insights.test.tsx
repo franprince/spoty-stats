@@ -165,18 +165,18 @@ it('shows clear denominators, unknown measured duration and sparse relationship 
   expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
 });
 
-it('shows Habits in Explore only once the insights report is available', async () => {
-  const props = { query: 'content=music', section: 'habits', month: '' };
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { insights, ...dashboard } = report;
-  const { rerender } = render(
-    <Explore {...props} report={dashboard} onSection={() => {}} />,
+it('loads Habits in Explore from /api/explore/habits', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(report), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    ),
   );
-  expect(
-    screen.queryByRole('heading', { name: 'Your daily rhythm' }),
-  ).not.toBeInTheDocument();
-  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
-  rerender(<Explore {...props} report={report} onSection={() => {}} />);
+  const props = { query: 'content=music', section: 'habits', month: '' };
+  render(<Explore {...props} onSection={() => {}} />);
   expect(
     await screen.findByRole('heading', { name: 'Your daily rhythm' }),
   ).toBeInTheDocument();
@@ -250,7 +250,8 @@ it('opens Habits through app navigation and refreshes when the main filters chan
   history.replaceState(null, '', '/?tab=favorites');
   const fetcher = vi.fn(async (input: string) =>
     // Explore's default section may load before Habits is chosen; it has no fixture.
-    input.startsWith('/api/explore/')
+    input.startsWith('/api/explore/') &&
+    !input.startsWith('/api/explore/habits')
       ? new Response('{}', { status: 404 })
       : new Response(
           JSON.stringify(
@@ -289,7 +290,8 @@ it('opens Habits through app navigation and refreshes when the main filters chan
   });
   expect(
     fetcher.mock.calls.some(
-      ([url]) => url.startsWith('/api/report?') && url.includes('range=28d'),
+      ([url]) =>
+        url.startsWith('/api/explore/habits?') && url.includes('range=28d'),
     ),
   ).toBe(true);
 });

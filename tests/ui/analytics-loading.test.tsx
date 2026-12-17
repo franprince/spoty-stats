@@ -30,8 +30,8 @@ vi.mock('../../src/components/favorites/Favorites', () => ({
   },
 }));
 
-vi.mock('../../src/components/explore/Habits', () => ({
-  Habits: () => <h2>Insights loaded</h2>,
+vi.mock('../../src/components/Insights', () => ({
+  Insights: () => <h2>Insights loaded</h2>,
 }));
 vi.mock('../../src/components/explore/CompareEras', () => ({
   CompareEras: () => null,
@@ -61,6 +61,7 @@ const report = (events = 10, revision = 1) =>
     period: { from: null, to: null },
     summary: { events },
     filters: { timezone: 'UTC' },
+    hours: [],
   }) as Report;
 function client() {
   const result = new QueryClient({
@@ -334,7 +335,7 @@ it('does not calculate a dashboard while managing data', async () => {
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });
 
-it('calculates insights only on Habits and reuses Favorites on return', async () => {
+it('loads Explore Habits from /api/explore/habits without a second /api/report and reuses Favorites on return', async () => {
   const user = userEvent.setup();
   const calls: string[] = [];
   mount(async (url) => {
@@ -351,19 +352,19 @@ it('calculates insights only on Habits and reuses Favorites on return', async ()
   await user.click(await screen.findByRole('button', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
   const reports = calls.filter((url) => url.startsWith('/api/report'));
-  // Explore's default section shares the Favorites report; only Habits adds one.
-  expect(reports).toHaveLength(2);
-  expect(
-    new URL(reports[1], 'http://local').searchParams.get('insights'),
-  ).toBeNull();
+  const habits = calls.filter((url) => url.startsWith('/api/explore/habits'));
+  // Favorites fetched /api/report?insights=0 once; Habits uses /api/explore/habits.
+  expect(reports).toHaveLength(1);
+  expect(habits).toHaveLength(1);
   await user.click(
     screen.getByRole('button', { name: 'Favorites', exact: true }),
   );
   await screen.findByRole('heading', { name: '10 recorded events' });
-  expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(2);
+  expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(1);
 });
 
 it.each([
+  ['habits', '/api/explore/habits'],
   ['chapters', '/api/chapters'],
   ['rediscovery', '/api/explore/rediscovery'],
   ['journeys', '/api/explore/journeys'],
@@ -387,15 +388,12 @@ it.each([
   },
 );
 
-it.each([
-  // Compare eras and the coverage calendar no longer read the report.
-  ['Habits', '/?tab=explore&section=habits'],
-])(
-  'renders one error banner and zero AnalyticsSkeleton elements when /api/report fails on %s',
-  async (_label, path) => {
+it.each([['Habits', '/?tab=explore&section=habits', '/api/explore/habits']])(
+  'renders one error banner and zero AnalyticsSkeleton elements when %s fails',
+  async (_label, path, endpoint) => {
     history.replaceState(null, '', path);
     mount(async (url) => {
-      if (url.startsWith('/api/report'))
+      if (url.startsWith(endpoint))
         return json({ error: 'Report unavailable' }, 400);
       return json({});
     });

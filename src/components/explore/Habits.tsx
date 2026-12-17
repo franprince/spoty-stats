@@ -1,9 +1,11 @@
 import { Suspense, useState, type CSSProperties } from 'react';
-import type { DashboardReport, Report } from '../../shared/types';
-import { hours, number } from '../../api';
+import { useQuery } from '@tanstack/react-query';
+import type { DailyTrend, HabitsReport } from '../../shared/types';
+import { api, hours, number } from '../../api';
 import { counted } from '../../shared/labels';
 import { Insights } from '../Insights';
-import { ErrorBoundary } from '../ui';
+import { QueryFeedback } from '../QueryFeedback';
+import { Button, Empty, ErrorBoundary } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './habits.css';
 
@@ -11,14 +13,60 @@ const ListeningTrend = lazyWithRetry(() => import('../ListeningTrend'), {
   key: 'habits-trend',
 });
 
-export function Habits({ report, query }: { report: Report; query: string }) {
+export function Habits({
+  active = true,
+  query,
+  onOpenImport,
+}: {
+  active?: boolean;
+  query: string;
+  onOpenImport?: () => void;
+}) {
   const [trendOpen, setTrendOpen] = useState(false);
+  const habits = useQuery({
+    queryKey: ['explore-habits', query],
+    queryFn: ({ signal }) =>
+      api<HabitsReport>('/api/explore/habits?' + query, { signal }),
+    enabled: active,
+  });
+  const hasEvents = (habits.data?.summary.events ?? 0) > 0;
+  const dailyTrend = useQuery({
+    queryKey: ['explore-daily-trend', query],
+    queryFn: ({ signal }) =>
+      api<DailyTrend>('/api/explore/daily-trend?' + query, { signal }),
+    enabled: active && trendOpen && hasEvents,
+  });
+  if (!active) return null;
+  if (!habits.data) {
+    return <QueryFeedback query={habits} layout="dashboard" />;
+  }
+  const report = habits.data;
   const { summary: s } = report;
+  if (s.events === 0) {
+    return (
+      <>
+        <QueryFeedback query={habits} layout="dashboard" />
+        <Empty
+          title="No listening events in this selection"
+          action={
+            onOpenImport ? (
+              <Button onClick={onOpenImport}>Open your data</Button>
+            ) : undefined
+          }
+        >
+          Choose all recorded history, end the window on your latest recorded
+          day, or import a newer export.
+        </Empty>
+      </>
+    );
+  }
   return (
     <>
-      <DailyRhythm report={report} />
+      <QueryFeedback query={habits} layout="dashboard" />
+      <DailyRhythm key={query} report={report} />
       <details
         className="overview-details panel"
+        open={trendOpen}
         onToggle={(e) => setTrendOpen(e.currentTarget.open)}
       >
         <summary>
@@ -53,13 +101,19 @@ export function Habits({ report, query }: { report: Report; query: string }) {
                 duration is unknown and excluded from measured time.
               </p>
             )}
-            <ErrorBoundary tier="widget" name="Listening trend">
-              <Suspense
-                fallback={<p role="status">Loading listening trend…</p>}
-              >
-                <ListeningTrend daily={report.daily} />
-              </Suspense>
-            </ErrorBoundary>
+            {dailyTrend.error && !dailyTrend.isFetching ? (
+              <QueryFeedback query={dailyTrend} />
+            ) : !dailyTrend.data ? (
+              <p role="status">Loading listening trend…</p>
+            ) : (
+              <ErrorBoundary tier="widget" name="Listening trend">
+                <Suspense
+                  fallback={<p role="status">Loading listening trend…</p>}
+                >
+                  <ListeningTrend daily={dailyTrend.data.daily} />
+                </Suspense>
+              </ErrorBoundary>
+            )}
           </>
         )}
       </details>
@@ -68,7 +122,11 @@ export function Habits({ report, query }: { report: Report; query: string }) {
   );
 }
 
-function DailyRhythm({ report }: { report: DashboardReport }) {
+function DailyRhythm({
+  report,
+}: {
+  report: Pick<HabitsReport, 'hours' | 'filters'>;
+}) {
   const rows = Array.from({ length: 24 }, (_, hour) => ({
     hour,
     count: report.hours.find((row) => row.hour === hour)?.count || 0,

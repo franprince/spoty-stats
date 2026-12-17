@@ -38,12 +38,12 @@ export function SectionRail({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <ActiveIcon size={16} aria-hidden="true" />
+        <ActiveIcon size={17} aria-hidden="true" />
         <span className="sr-only">{destination.label} sections:</span>{' '}
         <span className="app-sections-label">
           {active ? active.label : `${destination.label} sections`}
         </span>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
       <nav
         id={id}

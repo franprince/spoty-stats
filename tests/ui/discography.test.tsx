@@ -10,6 +10,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import { DROP_MS } from '../../src/components/explore/discography/useNeedle';
 import type { LifeChapter } from '../../src/shared/explore';
@@ -636,4 +637,64 @@ it('draws the shelf only once both requests are in', async () => {
   expect(screen.queryByRole('region', { name: 'Turntable' })).toBeNull();
   await user.click(add);
   expect(screen.getByLabelText('Chapter name')).toBeInTheDocument();
+});
+
+it('opens artist details when clicking a leading artist in a life chapter', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/listening-stories'))
+        return new Response(JSON.stringify(STORIES));
+      if (input === '/api/chapters')
+        return new Response(JSON.stringify({ chapters: [TRIP] }));
+      if (input.startsWith('/api/chapter-summary'))
+        return new Response(
+          JSON.stringify({
+            summary: { events: 321, measured_ms: 7200000 },
+            artists: [{ key: 'alpha', name: 'Alpha' }],
+          }),
+        );
+      if (input.startsWith('/api/entity'))
+        return new Response(
+          JSON.stringify({
+            kind: 'artist',
+            key: 'alpha',
+            name: 'Alpha',
+            artist: 'Alpha',
+            music_artist: true,
+            catalog: null,
+            events: 321,
+            measured_ms: 7200000,
+            measured_events: 321,
+            first: '2025-02-01T00:00:00Z',
+            last: '2025-03-31T00:00:00Z',
+            tracks: [],
+            albums: [],
+          }),
+        );
+      return new Response('{}', { status: 404 });
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <EntityDetailsProvider query={ALL} timezone="UTC">
+        <LifeChapters active query={ALL} onCompare={vi.fn()} />
+      </EntityDetailsProvider>
+    </QueryClientProvider>,
+  );
+  await spines();
+  const chapterButton = await screen.findByRole('button', { name: /Trip/ });
+  await user.click(chapterButton);
+  const artistButton = await within(liner()).findByRole('button', {
+    name: 'Alpha',
+  });
+  await user.click(artistButton);
+  const dialog = await screen.findByRole('dialog', { name: 'Alpha' });
+  expect(
+    within(dialog).getByRole('heading', { level: 2, name: 'Alpha' }),
+  ).toBeInTheDocument();
 });

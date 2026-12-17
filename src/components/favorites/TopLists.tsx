@@ -7,8 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
-import { RotateCcw, X } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { CatalogKind, DashboardReport } from '../../shared/types';
 import { hours, number } from '../../api';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
@@ -17,6 +16,7 @@ import { Countdown, type CountdownEntry } from '../motion/Countdown';
 import { drum } from '../motion/countdown-sound';
 import { useMotionPreference } from '../motion/motion-preference';
 import { useCountdown, type CountdownState } from '../motion/useCountdown';
+import { Dialog } from '../ui';
 import {
   chartRows,
   cover,
@@ -101,62 +101,13 @@ export function CountdownModal({
   kind: ChartKind;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const closing = useRef(false);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
   const [sound, setSound] = useState(false);
   const { reducedMotion } = useMotionPreference();
 
   const dismiss = useCallback(() => {
-    if (closing.current) return;
-    closing.current = true;
     drum.cancel();
-    const node = dialog.current;
-    if (node) {
-      if (typeof node.close === 'function') node.close();
-      else node.open = false;
-    }
-    onCloseRef.current();
-    if (
-      opener.current?.isConnected &&
-      document.activeElement !== opener.current
-    ) {
-      opener.current.focus();
-    }
-  }, []);
-
-  useEffect(() => {
-    opener.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const node = dialog.current;
-    if (node && !node.open) {
-      if (typeof node.showModal === 'function') node.showModal();
-      else node.open = true;
-    }
-    if (node && !node.contains(document.activeElement)) {
-      node.querySelector<HTMLElement>('button')?.focus();
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        dismiss();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      if (node?.open) {
-        if (typeof node.close === 'function') node.close();
-        else node.open = false;
-      }
-    };
-  }, [dismiss]);
+    onClose();
+  }, [onClose]);
 
   const music = report.filters?.content === 'music';
   const nouns: Record<ChartKind, { label: string; noun: string }> = {
@@ -212,35 +163,14 @@ export function CountdownModal({
       ? `${length - countdown.at} of ${length}`
       : `${length} of ${length}`;
 
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className="ui-dialog countdown-dialog"
-      aria-labelledby={headingId}
-      onCancel={(event) => {
-        event.preventDefault();
-        dismiss();
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) dismiss();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          dismiss();
-        }
-      }}
+  return (
+    <Dialog
+      labelledBy={headingId}
+      className="countdown-dialog"
+      closeLabel="Close countdown"
+      closeClassName="countdown-dialog-close"
+      onClose={dismiss}
     >
-      <div className="countdown-dialog-close-row">
-        <button
-          type="button"
-          className="dialog-close countdown-dialog-close"
-          onClick={dismiss}
-          aria-label="Close countdown"
-        >
-          <X size={20} aria-hidden="true" />
-        </button>
-      </div>
       <section
         className="top-countdown"
         data-moment={reducedMotion ? 'still' : 'play'}
@@ -322,8 +252,7 @@ export function CountdownModal({
           {status}
         </p>
       </section>
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }
 

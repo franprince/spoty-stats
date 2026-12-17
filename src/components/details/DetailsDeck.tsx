@@ -1,4 +1,5 @@
 import { useId, type CSSProperties } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { hours, number } from '../../api';
 import type {
   AlbumArtwork,
@@ -75,6 +76,7 @@ export function DetailsDeck({
   query,
   timezone,
   allHistory,
+  onOpenJourney,
 }: {
   kind: CatalogKind;
   item: EntityDetailItem;
@@ -84,6 +86,7 @@ export function DetailsDeck({
   query: string;
   timezone: string;
   allHistory: boolean;
+  onOpenJourney?: () => void;
 }) {
   const keyId = useId();
   const name = data?.name ?? item.name;
@@ -148,7 +151,21 @@ export function DetailsDeck({
           >
             {name}
           </h2>
-          {kind === 'artist' && <FrameToggle control={framing} />}
+          {kind === 'artist' && (
+            <div className="details-actions">
+              <FrameToggle control={framing} />
+              {onOpenJourney && (
+                <button
+                  type="button"
+                  className="details-journey-pill"
+                  onClick={onOpenJourney}
+                >
+                  <span>Discovery journey</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
           {kind !== 'artist' && (
             <p className="details-by">
               {artist}

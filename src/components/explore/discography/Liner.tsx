@@ -2,6 +2,8 @@ import { useId, useState, type CSSProperties } from 'react';
 import { number } from '../../../api';
 import type { ChapterSummary } from '../../../shared/types';
 import { Artwork } from '../../Artwork';
+import { useEntityDetails } from '../../entity-details-context';
+import type { EntityDetailTarget } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
 import { Equalizer } from '../../motion/Equalizer';
 import { measured, sentence } from '../format';
@@ -78,6 +80,7 @@ export function Liner({
   onSave,
   onDelete,
   onCompare,
+  onOpenEntity,
 }: {
   record: PressedRecord;
   color: string;
@@ -103,7 +106,10 @@ export function Liner({
   onSave: (draft: ChapterDraft) => void;
   onDelete: (id: string) => void;
   onCompare: (periods: ComparePeriods) => void;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
+  const details = useEntityDetails();
+  const openEntity = onOpenEntity ?? details?.openEntityDetails;
   const titleId = useId();
   const [chosen, setChosen] = useState(0);
   // A side picked by hand stays, even while the needle plays another.
@@ -261,17 +267,46 @@ export function Liner({
                   className="disco-artists"
                   aria-label="Leading artists in this chapter"
                 >
-                  {report.data.artists.slice(0, 5).map((artist) => (
-                    <div key={artist.key ?? artist.name}>
-                      <Artwork
-                        item={artist.catalog}
-                        name={artist.name}
-                        artist
-                        artistKey={artist.key ?? undefined}
-                      />
-                      <span>{artist.name}</span>
-                    </div>
-                  ))}
+                  {report.data.artists.slice(0, 5).map((artist) =>
+                    artist.key && openEntity ? (
+                      <button
+                        type="button"
+                        key={artist.key}
+                        className="disco-artist-button"
+                        onClick={() =>
+                          openEntity({
+                            kind: 'artist',
+                            item: {
+                              key: artist.key,
+                              name: artist.name,
+                              catalog: artist.catalog,
+                            },
+                          })
+                        }
+                      >
+                        <span aria-hidden="true">
+                          <Artwork
+                            item={artist.catalog}
+                            name={artist.name}
+                            artist
+                            artistKey={artist.key}
+                            linked={false}
+                          />
+                        </span>
+                        <span>{artist.name}</span>
+                      </button>
+                    ) : (
+                      <div key={artist.key ?? artist.name}>
+                        <Artwork
+                          item={artist.catalog}
+                          name={artist.name}
+                          artist
+                          artistKey={artist.key ?? undefined}
+                        />
+                        <span>{artist.name}</span>
+                      </div>
+                    ),
+                  )}
                 </div>
               )}
             </>

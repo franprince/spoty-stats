@@ -8,20 +8,105 @@
     container: details / inline-size;
   }
 
-  /* The close button stays at hand while the dialog scrolls, over the deck's
-   corner. */
-  .details-close-row {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    display: flex;
-    justify-content: flex-end;
-    height: 0;
+  /* Header bar with Back pill, concise breadcrumb trail, and circular close control. */
+  .details-dialog .ui-dialog-header {
+    padding: var(--space-4) var(--space-4) 0;
   }
-  .details-dialog .dialog-close {
-    margin: var(--space-12) var(--space-12) 0 0;
+  .details-dialog .details-dialog-close {
     background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
     backdrop-filter: blur(6px);
+  }
+  .details-nav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .details-back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: var(--space-4) var(--space-12);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
+    color: var(--text);
+    font-size: var(--fs-meta);
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+  }
+  .details-back:hover {
+    background: var(--surface-soft);
+    border-color: var(--muted);
+  }
+  .details-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--fs-meta);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .details-breadcrumb-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .details-breadcrumb-link:hover {
+    background: transparent;
+    text-decoration: underline;
+  }
+  .details-breadcrumb-sep {
+    color: var(--muted);
+    opacity: 0.7;
+    flex: 0 0 auto;
+  }
+  .details-breadcrumb-current {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+  }
+  .details-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .details-journey-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-height: 32px;
+    padding: var(--space-4) var(--space-12);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--fs-meta);
+    font-weight: 600;
+  }
+  .details-journey-pill:hover {
+    background: var(--surface-soft);
+    border-color: var(--muted);
+  }
+  .details-loading-dialog {
+    min-height: 160px;
+  }
+  .details-loading-status {
+    margin: var(--space-24) var(--space-16);
+    color: var(--muted);
+    font-size: var(--fs-lead);
   }
 
   .details-deck {
@@ -497,18 +582,50 @@
   }
   .entity-list li {
     display: flex;
-    gap: var(--space-12);
+    gap: var(--space-8);
     align-items: center;
-    padding: var(--space-12) 0;
     border-bottom: 1px solid var(--line);
   }
+  .entity-list-button {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    gap: var(--space-12);
+    align-items: center;
+    padding: var(--space-8) var(--space-8);
+    margin: 2px calc(-1 * var(--space-8));
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    transition: background-color var(--motion-quick) ease;
+  }
+  .entity-list-button:hover {
+    background: var(--surface-soft);
+  }
+  .entity-list-chevron {
+    flex: 0 0 auto;
+    color: var(--muted);
+    transition:
+      transform var(--motion-quick) ease,
+      color var(--motion-quick) ease;
+  }
+  .entity-list-button:hover .entity-list-chevron {
+    color: var(--text);
+    transform: translateX(2px);
+  }
   .entity-list-name {
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
     font-size: var(--fs-meta);
   }
   .entity-list-count {
+    display: flex;
+    flex-direction: column;
     text-align: right;
     font-size: var(--fs-meta);
   }

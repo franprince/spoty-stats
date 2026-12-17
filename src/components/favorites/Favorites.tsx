@@ -4,6 +4,7 @@ import { navigation, viewQuery, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
 import { ErrorBoundary } from '../ui';
+import { EntityDetailsProvider } from '../entity-details-context';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { Rankings } from '../Rankings';
 import './favorites.css';
@@ -61,70 +62,72 @@ export function Favorites({
   const activeTimezone = timezone ?? report?.filters.timezone ?? 'UTC';
   const activeRevision = revision ?? report?.coverage.revision;
   return (
-    // `explore-layout` reuses the Explore tab styles scoped to that wrapper.
-    <div className="explore-layout favorites-layout">
-      <SectionTabs
-        label="Favorites sections"
-        sections={sections}
-        current={section}
-        onSelect={onSection}
-      />
-      <ErrorBoundary
-        tier="section"
-        name={currentLabel}
-        subject="this section"
-        resetKey={`${section}:${rankingKind}:${query}`}
-      >
-        {/* Top lists render immediately; only the lazy sections wait. */}
-        {section === 'top' && report && (
-          <Rankings
-            key={rankingKind}
-            report={report}
-            query={queryOf(query, 'top')}
-            initialKind={rankingKind}
-            onKindChange={onKindChange}
-            onOpenWeekly={() => {
-              // Arriving from Top lists' spotlight link, focus lands on the heading.
-              setArrived('weekly');
-              onSection('weekly');
-            }}
-          />
-        )}
-        <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
-          {section === 'on-repeat' && report && <OnRepeat report={report} />}
-          {section === 'weekly' && report && (
-            <WeeklyFavorites
-              weeks={report.weekly}
-              timezone={activeTimezone}
-              focusHeading={arrived === 'weekly'}
+    <EntityDetailsProvider query={query} timezone={activeTimezone}>
+      {/* `explore-layout` reuses the Explore tab styles scoped to that wrapper. */}
+      <div className="explore-layout favorites-layout">
+        <SectionTabs
+          label="Favorites sections"
+          sections={sections}
+          current={section}
+          onSelect={onSection}
+        />
+        <ErrorBoundary
+          tier="section"
+          name={currentLabel}
+          subject="this section"
+          resetKey={`${section}:${rankingKind}:${query}`}
+        >
+          {/* Top lists render immediately; only the lazy sections wait. */}
+          {section === 'top' && report && (
+            <Rankings
+              key={rankingKind}
+              report={report}
+              query={queryOf(query, 'top')}
+              initialKind={rankingKind}
+              onKindChange={onKindChange}
+              onOpenWeekly={() => {
+                // Arriving from Top lists' spotlight link, focus lands on the heading.
+                setArrived('weekly');
+                onSection('weekly');
+              }}
             />
           )}
-          {section === 'spoken' && (
-            <SpokenContent query={queryOf(query, 'spoken')} />
-          )}
-        </Suspense>
-      </ErrorBoundary>
-      {/* Its own boundary, so a fault elsewhere keeps the studio's unsaved settings. */}
-      {videoVisited && (
-        <div hidden={section !== 'video'}>
-          <ErrorBoundary
-            tier="section"
-            name="Soundtrack video"
-            subject="this section"
-            active={section === 'video'}
-          >
-            <Suspense
-              fallback={<AnalyticsSkeleton label="Loading favorites…" />}
-            >
-              <SoundtrackStudio
+          <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
+            {section === 'on-repeat' && report && <OnRepeat report={report} />}
+            {section === 'weekly' && report && (
+              <WeeklyFavorites
+                weeks={report.weekly}
                 timezone={activeTimezone}
-                revision={activeRevision}
-                active={section === 'video'}
+                focusHeading={arrived === 'weekly'}
               />
-            </Suspense>
-          </ErrorBoundary>
-        </div>
-      )}
-    </div>
+            )}
+            {section === 'spoken' && (
+              <SpokenContent query={queryOf(query, 'spoken')} />
+            )}
+          </Suspense>
+        </ErrorBoundary>
+        {/* Its own boundary, so a fault elsewhere keeps the studio's unsaved settings. */}
+        {videoVisited && (
+          <div hidden={section !== 'video'}>
+            <ErrorBoundary
+              tier="section"
+              name="Soundtrack video"
+              subject="this section"
+              active={section === 'video'}
+            >
+              <Suspense
+                fallback={<AnalyticsSkeleton label="Loading favorites…" />}
+              >
+                <SoundtrackStudio
+                  timezone={activeTimezone}
+                  revision={activeRevision}
+                  active={section === 'video'}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+      </div>
+    </EntityDetailsProvider>
   );
 }

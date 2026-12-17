@@ -141,6 +141,13 @@ it('dismisses on Escape and close button and restores focus to the trigger', asy
   await user.click(screen.getByRole('button', { name: 'Close countdown' }));
   expect(second.onClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
+  second.unmount();
+
+  trigger.focus();
+  const third = mount(make(7));
+  await user.click(screen.getByRole('dialog'));
+  expect(third.onClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
   trigger.remove();
 });
 

@@ -1,7 +1,8 @@
-import { Suspense } from 'react';
+import { Suspense, useLayoutEffect, useRef } from 'react';
 import type { CatalogKind, EntityDetailItem } from '../shared/types';
 import { lazyWithRetry } from '../lib/lazy-recovery';
-import { ErrorBoundary } from './ui';
+import { Dialog, ErrorBoundary } from './ui';
+import { useEntityDetails } from './entity-details-context';
 
 const EntityDetails = lazyWithRetry(
   () =>
@@ -20,20 +21,49 @@ export type EntityDetailTarget = {
 /**
  * Shared lazy boundary for the listening-details dialog. Loads `EntityDetails`
  * on demand, renders nothing when `detail` is `null`, and announces loading
- * consistently across every view.
+ * inside a portalled modal shell so the host layout never shifts.
  */
 export function EntityDetailsDialog({
   detail,
   query,
   timezone,
   onClose,
+  onOpenJourney,
 }: {
   detail: EntityDetailTarget | null;
   query: string;
   timezone: string;
   onClose: () => void;
+  onOpenJourney?: (artistKey: string) => void;
 }) {
+  const controller = useEntityDetails();
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+
+  useLayoutEffect(() => {
+    if (detail && !wasOpen.current) {
+      openerRef.current =
+        typeof document !== 'undefined' &&
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    } else if (!detail) {
+      openerRef.current = null;
+    }
+    wasOpen.current = !!detail;
+  }, [detail]);
+
   if (!detail) return null;
+
+  const handleOpenJourney =
+    onOpenJourney ??
+    (controller?.openArtistJourney
+      ? (artistKey: string) => {
+          onClose();
+          controller.openArtistJourney?.(artistKey);
+        }
+      : undefined);
+
   return (
     <ErrorBoundary
       tier="widget"
@@ -41,13 +71,29 @@ export function EntityDetailsDialog({
       resetKey={`${detail.kind}:${detail.item.key}`}
       onDismiss={onClose}
     >
-      <Suspense fallback={<p role="status">Loading listening details…</p>}>
+      <Suspense
+        fallback={
+          <Dialog
+            label="Listening details"
+            className="entity-dialog details-dialog details-loading-dialog"
+            closeLabel="Close details"
+            returnFocusTo={openerRef}
+            onClose={onClose}
+          >
+            <p role="status" className="details-loading-status">
+              Loading listening details…
+            </p>
+          </Dialog>
+        }
+      >
         <EntityDetails
           kind={detail.kind}
           item={detail.item}
           query={query}
           timezone={timezone}
           close={onClose}
+          returnFocusTo={openerRef}
+          onOpenJourney={handleOpenJourney}
         />
       </Suspense>
     </ErrorBoundary>

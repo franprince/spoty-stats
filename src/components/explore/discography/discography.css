@@ -380,12 +380,21 @@
     gap: var(--space-16);
     padding-top: var(--space-6);
   }
-  .disco-artists > div {
+  .disco-artists > div,
+  .disco-artists > .disco-artist-button {
     display: grid;
     justify-items: center;
     gap: var(--space-6);
     width: 74px;
+    padding: var(--space-4);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: inherit;
     text-align: center;
+  }
+  .disco-artists > .disco-artist-button:hover {
+    background: var(--surface-soft);
   }
   .disco-artists .artwork {
     width: 54px;
@@ -394,7 +403,8 @@
   .disco-artists .artwork img {
     object-fit: cover;
   }
-  .disco-artists > div > span {
+  .disco-artists > div > span,
+  .disco-artists > .disco-artist-button > span {
     width: 100%;
     overflow: hidden;
     font-size: var(--fs-meta);

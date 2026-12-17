@@ -1,47 +1,178 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type ComponentPropsWithoutRef,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { IconButton } from './Button';
 import { cx } from './classes';
 
+function isBackdropClick(
+  dialog: HTMLDialogElement,
+  event: MouseEvent<HTMLDialogElement>,
+) {
+  if (event.target !== dialog) return false;
+  const rect = dialog.getBoundingClientRect();
+  // jsdom reports an all-zero bounding box; treat direct clicks on <dialog> as backdrop clicks.
+  if (rect.width === 0 && rect.height === 0) return true;
+  return (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  );
+}
+
 /**
- * A modal dialog. The browser's own dialog traps focus, closes on Escape and
- * gives focus back to what opened it; `onClose` runs for every way out.
+ * A portalled modal dialog. Traps focus in the top layer, dismisses on Escape,
+ * backdrop click, or the close button, and restores focus to its opener.
  */
 export function Dialog({
   labelledBy,
+  label,
+  describedBy,
   onClose,
   closeLabel = 'Close',
+  closeClassName,
+  hideClose = false,
+  header,
+  returnFocusTo,
+  restoreFocus = true,
   className,
   children,
-}: {
-  labelledBy: string;
+  onClick,
+  ...rest
+}: Omit<
+  ComponentPropsWithoutRef<'dialog'>,
+  'onClose' | 'aria-labelledby' | 'aria-label' | 'aria-describedby'
+> & {
+  labelledBy?: string;
+  label?: string;
+  describedBy?: string;
   onClose: () => void;
   closeLabel?: string;
+  closeClassName?: string;
+  hideClose?: boolean;
+  header?: ReactNode;
+  returnFocusTo?: RefObject<HTMLElement | null>;
+  restoreFocus?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const closing = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const returnFocusToRef = useRef(returnFocusTo);
   useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal?.();
-    return () => dialog?.close?.();
-  }, []);
-  return (
+    onCloseRef.current = onClose;
+    returnFocusToRef.current = returnFocusTo;
+  }, [onClose, returnFocusTo]);
+
+  const dismiss = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    const node = ref.current;
+    if (node) {
+      if (typeof node.close === 'function') node.close();
+      else node.open = false;
+    }
+    onCloseRef.current();
+    if (restoreFocus) {
+      const target = returnFocusToRef.current?.current ?? opener.current;
+      if (target?.isConnected && document.activeElement !== target) {
+        target.focus();
+      }
+    }
+  }, [restoreFocus]);
+
+  useEffect(() => {
+    closing.current = false;
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const node = ref.current;
+    if (node && !node.open) {
+      if (typeof node.showModal === 'function') node.showModal();
+      else node.open = true;
+    }
+    if (node && !node.contains(document.activeElement)) {
+      node.querySelector<HTMLElement>('button')?.focus();
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dismiss();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      closing.current = true;
+      if (node?.open) {
+        if (typeof node.close === 'function') node.close();
+        else node.open = false;
+      }
+    };
+  }, [dismiss]);
+
+  const content = (
     <dialog
+      {...rest}
       ref={ref}
       className={cx('ui-dialog', className)}
       aria-labelledby={labelledBy}
-      onClose={onClose}
+      aria-label={labelledBy ? undefined : label}
+      aria-describedby={describedBy}
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+      onClose={dismiss}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented && ref.current) {
+          if (isBackdropClick(ref.current, event)) dismiss();
+        }
+      }}
     >
-      <IconButton
-        label={closeLabel}
-        variant="quiet"
-        className="ui-dialog-close"
-        onClick={() => ref.current?.close()}
-      >
-        <X size={16} aria-hidden="true" />
-      </IconButton>
+      {header !== undefined ? (
+        <div className="ui-dialog-header">
+          <div className="ui-dialog-header-lead">{header}</div>
+          {!hideClose && (
+            <IconButton
+              label={closeLabel}
+              variant="quiet"
+              className={cx('ui-dialog-close', closeClassName)}
+              onClick={dismiss}
+            >
+              <X size={16} aria-hidden="true" />
+            </IconButton>
+          )}
+        </div>
+      ) : (
+        !hideClose && (
+          <IconButton
+            label={closeLabel}
+            variant="quiet"
+            className={cx('ui-dialog-close', closeClassName)}
+            onClick={dismiss}
+          >
+            <X size={16} aria-hidden="true" />
+          </IconButton>
+        )
+      )}
       {children}
     </dialog>
   );
+
+  return typeof document === 'undefined'
+    ? content
+    : createPortal(content, document.body);
 }

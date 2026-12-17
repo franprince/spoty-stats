@@ -21,7 +21,11 @@ const item = (n: number, extra: Partial<RediscoveryItem> = {}) =>
   }) satisfies RediscoveryItem;
 const ITEMS = [1, 2, 3, 4].map((n) => item(n));
 
-function mount(items: RediscoveryItem[] = ITEMS, onJourney = vi.fn()) {
+function mount(
+  items: RediscoveryItem[] = ITEMS,
+  onJourney = vi.fn(),
+  onOpenEntity?: ReturnType<typeof vi.fn>,
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(
@@ -37,6 +41,7 @@ function mount(items: RediscoveryItem[] = ITEMS, onJourney = vi.fn()) {
         active
         query="timezone=UTC"
         onArtistJourney={onJourney}
+        onOpenEntity={onOpenEntity}
       />
     </QueryClientProvider>,
   );
@@ -97,19 +102,24 @@ it('picking from the crate list brings a record to the front', async () => {
   expect(picks[0]).not.toHaveAttribute('aria-current');
 });
 
-it('keeps the Spotify link, artist journey, counts, lookup and URI download', async () => {
+it('keeps the Spotify link, artist details, journey, counts, lookup and URI download', async () => {
   const user = userEvent.setup();
-  const onJourney = mount([
-    item(1),
-    item(2, {
-      uri: null,
-      catalog: {
-        kind: 'track',
-        id: 'B'.repeat(22),
-        image: 'https://i.scdn.co/image/cover',
-      },
-    }),
-  ]);
+  const onOpenEntity = vi.fn();
+  const onJourney = mount(
+    [
+      item(1),
+      item(2, {
+        uri: null,
+        catalog: {
+          kind: 'track',
+          id: 'B'.repeat(22),
+          image: 'https://i.scdn.co/image/cover',
+        },
+      }),
+    ],
+    vi.fn(),
+    onOpenEntity,
+  );
   await screen.findByRole('group', { name: 'The crate' });
   expect(within(front()).getByRole('link', { name: /Song 1/ })).toHaveAttribute(
     'href',
@@ -122,6 +132,17 @@ it('keeps the Spotify link, artist journey, counts, lookup and URI download', as
     within(front()).getByRole('button', { name: 'Find cover' }),
   ).toBeInTheDocument();
   await user.click(within(front()).getByRole('button', { name: 'Artist 1' }));
+  expect(onOpenEntity).toHaveBeenCalledWith({
+    kind: 'artist',
+    item: {
+      key: 'artist-1',
+      name: 'Artist 1',
+    },
+  });
+  expect(onJourney).not.toHaveBeenCalled();
+  await user.click(
+    within(front()).getByRole('button', { name: 'Discovery journey' }),
+  );
   expect(onJourney).toHaveBeenCalledWith('artist-1');
   await user.click(screen.getByRole('button', { name: 'Next' }));
   expect(within(front()).queryByRole('link')).toBeNull();

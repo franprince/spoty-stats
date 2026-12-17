@@ -359,14 +359,64 @@ it('Dialog opens as a modal and reports every way out', async () => {
     configurable: true,
     value: close,
   });
+  const trigger = document.createElement('button');
+  trigger.textContent = 'Open song';
+  document.body.append(trigger);
+  trigger.focus();
+
   const onClose = vi.fn();
-  render(
+  const { container, rerender } = render(
     <Dialog labelledBy="song" onClose={onClose} closeLabel="Close details">
       <h2 id="song">Second Summer</h2>
     </Dialog>,
   );
   expect(showModal).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('dialog', { name: 'Second Summer' })).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  const dialog = screen.getByRole('dialog', { name: 'Second Summer' });
+  expect(dialog).toBeVisible();
+  expect(dialog.parentElement).toBe(document.body);
+  expect(container).not.toContainElement(dialog);
+  const closeButton = screen.getByRole('button', { name: 'Close details' });
+  expect(closeButton).toHaveAttribute('type', 'button');
+  expect(closeButton.querySelector('svg')).toHaveAttribute(
+    'aria-hidden',
+    'true',
+  );
+  await user.click(closeButton);
   expect(onClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+
+  // Backdrop click dismisses consistently and restores focus.
+  const onBackdropClose = vi.fn();
+  trigger.focus();
+  rerender(
+    <Dialog
+      key="backdrop"
+      labelledBy="song"
+      onClose={onBackdropClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  await user.click(screen.getByRole('dialog', { name: 'Second Summer' }));
+  expect(onBackdropClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+
+  // Escape dismisses consistently and restores focus.
+  const onEscapeClose = vi.fn();
+  trigger.focus();
+  rerender(
+    <Dialog
+      key="escape"
+      labelledBy="song"
+      onClose={onEscapeClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  await user.keyboard('{Escape}');
+  expect(onEscapeClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+  trigger.remove();
 });

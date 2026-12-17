@@ -27,6 +27,15 @@
   .repeat-deck figcaption strong {
     color: var(--text);
   }
+  .repeat-deck-song {
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .repeat-deck-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
   .repeat-rack {
     display: grid;
     gap: var(--space-8);

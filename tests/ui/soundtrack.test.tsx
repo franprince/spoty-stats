@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -94,7 +95,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   expect(theme).toHaveValue('phase-shift');
   await user.selectOptions(theme, 'Night Drive');
   await user.click(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   );
   expect(
     await screen.findByText('Preview: 2020-01-01 to 2022-12-31'),
@@ -118,7 +119,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   await user.type(start, '2010-01-01');
   expect(
     screen.getByRole('button', { name: 'Update video preview' }),
-  ).toBeDisabled();
+  ).toBeEnabled();
 });
 it('switches the video to Spanish and excludes genres suggested while typing', async () => {
   const user = userEvent.setup();
@@ -171,7 +172,7 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
     screen.getByRole('button', { name: 'Stop excluding Los Verdes' }),
   ).toBeInTheDocument();
   await user.click(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   );
   const exportButton = await screen.findByRole('button', {
     name: 'Export MP4',
@@ -220,7 +221,7 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
   vi.stubGlobal('fetch', fetcher);
   const { client } = await mount();
   await user.click(
-    await screen.findByRole('button', { name: 'Update video preview' }),
+    (await screen.findAllByRole('button', { name: 'Create video preview' }))[0],
   );
   await user.click(await screen.findByRole('button', { name: 'Export MP4' }));
   expect(await screen.findByText('Rendering video: 42%')).toBeInTheDocument();
@@ -265,7 +266,7 @@ it('keeps Export available when new listens arrived just before the preview was 
   );
   await mount();
   await user.click(
-    await screen.findByRole('button', { name: 'Update video preview' }),
+    (await screen.findAllByRole('button', { name: 'Create video preview' }))[0],
   );
   expect(
     await screen.findByRole('button', { name: 'Export MP4' }),
@@ -291,7 +292,7 @@ it('refreshes full-history dates when the archive changes and surfaces empty arc
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-01'),
   );
   await user.click(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'No music records',
@@ -348,7 +349,7 @@ it('recovers a rendering job after remount and permits a fresh export after the 
     await screen.findByRole('button', { name: 'Refresh video status' }),
   ).toBeInTheDocument();
   await user.click(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   );
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Export MP4' })).toBeEnabled(),
@@ -429,11 +430,11 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
 
   // While a preview builds, the button keeps its label and no line is added.
   const previewClick = user.click(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   );
   await waitFor(() => expect(resolvePreview).not.toBeNull());
   expect(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   ).toBeDisabled();
   expect(screen.queryByText(/Building/)).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -481,7 +482,7 @@ it('keeps the studio without a banner when a background refresh of the listening
   );
   const { client } = await mount();
   expect(
-    await screen.findByRole('button', { name: 'Update video preview' }),
+    (await screen.findAllByRole('button', { name: 'Create video preview' }))[0],
   ).toBeInTheDocument();
   failBounds = true;
   await client.refetchQueries({ queryKey: ['soundtrack-bounds'] });
@@ -496,7 +497,7 @@ it('keeps the studio without a banner when a background refresh of the listening
     screen.queryByText(/Couldn't (load|refresh) your listening period/),
   ).not.toBeInTheDocument();
   expect(
-    screen.getByRole('button', { name: 'Update video preview' }),
+    screen.getAllByRole('button', { name: 'Create video preview' })[0],
   ).toBeInTheDocument();
 });
 
@@ -560,7 +561,7 @@ it('keeps Refresh video status available alongside a job error or an action erro
   );
 });
 
-it('collapses secondary options behind More video options and starts previews from the placeholder Create preview button', async () => {
+it('collapses secondary options behind More video options, aligns initial preview labels, and starts previews from the placeholder button', async () => {
   const user = userEvent.setup();
   let resolvePreview: (() => void) | null = null;
   let payload: SoundtrackOptions | undefined;
@@ -582,23 +583,23 @@ it('collapses secondary options behind More video options and starts previews fr
     }),
   );
   const { container } = await mount();
-  const createButton = await screen.findByRole('button', {
-    name: 'Create preview',
-  });
-  const updateButton = screen.getByRole('button', {
-    name: 'Update video preview',
+  const [formButton, placeholderButton] = await screen.findAllByRole('button', {
+    name: 'Create video preview',
   });
   const details = container.querySelector('details.soundtrack-more');
   expect(details).not.toBeNull();
   expect(details).not.toHaveAttribute('open');
   expect(
-    screen.getAllByRole('button', { name: 'Update video preview' }),
-  ).toHaveLength(1);
+    screen.getAllByRole('button', { name: 'Create video preview' }),
+  ).toHaveLength(2);
+  expect(
+    screen.queryByRole('button', { name: 'Update video preview' }),
+  ).not.toBeInTheDocument();
 
-  const clickPromise = user.click(createButton);
+  const clickPromise = user.click(placeholderButton);
   await waitFor(() => expect(resolvePreview).not.toBeNull());
-  expect(createButton).toBeDisabled();
-  expect(updateButton).toBeDisabled();
+  expect(placeholderButton).toBeDisabled();
+  expect(formButton).toBeDisabled();
   resolvePreview!();
   await clickPromise;
 
@@ -606,8 +607,11 @@ it('collapses secondary options behind More video options and starts previews fr
     await screen.findByText(`Preview: ${bounds.from} to ${bounds.to}`),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: 'Create preview' }),
+    screen.queryByRole('button', { name: 'Create video preview' }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  ).toBeEnabled();
   expect(payload).toMatchObject({
     period: 'full',
     from: bounds.from,
@@ -615,7 +619,7 @@ it('collapses secondary options behind More video options and starts previews fr
   });
 });
 
-it('shows per-field inline validation errors, clears date errors on Full history, and keeps More video options open for collapsed errors', async () => {
+it('shows per-field inline validation errors, keeps preview buttons clickable, clears date errors on Full history, and keeps More video options open for collapsed errors', async () => {
   const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
@@ -628,10 +632,9 @@ it('shows per-field inline validation errors, clears date errors on Full history
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
   const fullHistory = screen.getByLabelText(/Full history/);
-  const updateButton = screen.getByRole('button', {
-    name: 'Update video preview',
+  const [formButton, placeholderButton] = screen.getAllByRole('button', {
+    name: 'Create video preview',
   });
-  const createButton = screen.getByRole('button', { name: 'Create preview' });
 
   await user.click(fullHistory);
   await user.clear(start);
@@ -641,8 +644,8 @@ it('shows per-field inline validation errors, clears date errors on Full history
   expect(start).toHaveAccessibleDescription(
     `Choose a start date between ${bounds.from} and ${bounds.to}.`,
   );
-  expect(updateButton).toBeDisabled();
-  expect(createButton).toBeDisabled();
+  expect(formButton).toBeEnabled();
+  expect(placeholderButton).toBeEnabled();
   expect(
     screen.queryByText(/Choose a title, a 15–90 second duration/),
   ).not.toBeInTheDocument();
@@ -664,8 +667,8 @@ it('shows per-field inline validation errors, clears date errors on Full history
   expect(end).toBeDisabled();
   expect(start).not.toHaveAttribute('aria-invalid');
   expect(end).not.toHaveAttribute('aria-invalid');
-  expect(updateButton).toBeEnabled();
-  expect(createButton).toBeEnabled();
+  expect(formButton).toBeEnabled();
+  expect(placeholderButton).toBeEnabled();
 
   // Collapsed fields validate inline and keep More video options open.
   const summary = screen.getByText('More video options');
@@ -683,7 +686,7 @@ it('shows per-field inline validation errors, clears date errors on Full history
   expect(lengthInput).toHaveAccessibleDescription(
     'Choose a duration between 15 and 90 seconds.',
   );
-  expect(updateButton).toBeDisabled();
+  expect(formButton).toBeEnabled();
 
   // Attempting to collapse while a secondary field is invalid keeps it open.
   await user.click(summary);
@@ -698,11 +701,11 @@ it('shows per-field inline validation errors, clears date errors on Full history
   await user.tab();
   expect(titleInput).toHaveAttribute('aria-invalid', 'true');
   expect(titleInput).toHaveAccessibleDescription('Enter a video title.');
-  expect(updateButton).toBeDisabled();
+  expect(formButton).toBeEnabled();
 
   await user.type(titleInput, 'My race');
   expect(titleInput).not.toHaveAttribute('aria-invalid');
-  expect(updateButton).toBeEnabled();
+  expect(formButton).toBeEnabled();
 });
 
 it('supports arrow, Home, End, Enter, Escape, blur, and outside-click dismissal in exclusion comboboxes', async () => {
@@ -793,10 +796,9 @@ it('keeps field errors quiet while typing and shows them politely once the field
     }),
   );
   const { container } = await mount();
-  const updateButton = await screen.findByRole('button', {
-    name: 'Update video preview',
+  const [formButton, placeholderButton] = await screen.findAllByRole('button', {
+    name: 'Create video preview',
   });
-  const createButton = screen.getByRole('button', { name: 'Create preview' });
   await user.click(screen.getByText('More video options'));
   const lengthInput = screen.getByLabelText('Video length (seconds)');
 
@@ -808,9 +810,9 @@ it('keeps field errors quiet while typing and shows them politely once the field
   ).not.toBeInTheDocument();
   expect(lengthInput).not.toHaveAttribute('aria-invalid');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  // The preview stays unavailable while the value is invalid.
-  expect(updateButton).toBeDisabled();
-  expect(createButton).toBeDisabled();
+  // Preview buttons stay clickable so submit can surface validation errors.
+  expect(formButton).toBeEnabled();
+  expect(placeholderButton).toBeEnabled();
 
   // Leaving the field reveals the error through a polite live region.
   await user.tab();
@@ -829,7 +831,7 @@ it('keeps field errors quiet while typing and shows them politely once the field
 
   await user.type(lengthInput, '0');
   expect(message).not.toBeInTheDocument();
-  expect(updateButton).toBeEnabled();
+  expect(formButton).toBeEnabled();
 
   // The same holds for the custom dates.
   await user.click(screen.getByLabelText(/Full history/));
@@ -837,7 +839,7 @@ it('keeps field errors quiet while typing and shows them politely once the field
   await user.clear(start);
   expect(screen.queryByText('Choose a start date.')).not.toBeInTheDocument();
   expect(start).not.toHaveAttribute('aria-invalid');
-  expect(updateButton).toBeDisabled();
+  expect(formButton).toBeEnabled();
   await user.tab();
   expect(screen.getByText('Choose a start date.')).toHaveAttribute(
     'aria-live',
@@ -884,4 +886,145 @@ it('keeps exclusion options out of the tab order so Tab leaves the combobox and 
   for (const option of within(listbox).getAllByRole('button')) {
     expect(option).toHaveAttribute('tabindex', '-1');
   }
+});
+
+it('surfaces inline errors, focuses the first invalid field, and resets attempted on valid submit', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    if (url === '/api/soundtrack/jobs' && !init?.method)
+      return json({ jobs: [] });
+    return json({
+      id: 'preview-valid',
+      expires_at: '2099-01-01',
+      data: { options: JSON.parse(init!.body as string), revision: 2 },
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await mount();
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  const [formButton, placeholderButton] = screen.getAllByRole('button', {
+    name: 'Create video preview',
+  });
+
+  await user.click(screen.getByLabelText(/Full history/));
+  await user.clear(start);
+  await user.type(start, '2010-01-01');
+
+  // Clicking the form button before blurring surfaces the error and focuses Video starts.
+  await user.click(formButton);
+  expect(start).toHaveAttribute('aria-invalid', 'true');
+  expect(start).toHaveAccessibleDescription(
+    `Choose a start date between ${bounds.from} and ${bounds.to}.`,
+  );
+  expect(start).toHaveFocus();
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
+  ).toHaveLength(0);
+
+  // Fixing Video starts while inverting the range focuses Video ends via the placeholder button.
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2022-01-01');
+  await user.click(placeholderButton);
+  expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(end).toHaveAccessibleDescription(
+    'End date must be on or after the start date.',
+  );
+  expect(end).toHaveFocus();
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
+  ).toHaveLength(0);
+
+  // Starting a valid preview request resets attempted so untouched fields stay quiet while typing.
+  await user.clear(end);
+  await user.type(end, '2025-01-01');
+  await user.click(formButton);
+  expect(
+    await screen.findByText('Preview: 2024-01-01 to 2025-01-01'),
+  ).toBeInTheDocument();
+  await user.click(screen.getByText('More video options'));
+  const titleInput = screen.getByLabelText('Video title');
+  await user.clear(titleInput);
+  expect(titleInput).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByText('Enter a video title.')).not.toBeInTheDocument();
+});
+
+it('auto-expands More video options and focuses the first invalid collapsed field on submit', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    return json({ jobs: [] });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const { container } = await mount();
+  const [formButton, placeholderButton] = await screen.findAllByRole('button', {
+    name: 'Create video preview',
+  });
+  const details = container.querySelector(
+    'details.soundtrack-more',
+  ) as HTMLDetailsElement;
+
+  // Open options, enter an invalid duration, then collapse before blurring.
+  await user.click(screen.getByText('More video options'));
+  const lengthInput = screen.getByLabelText('Video length (seconds)');
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '10');
+  details.open = false;
+
+  await user.click(formButton);
+  expect(details.open).toBe(true);
+  expect(lengthInput).toHaveAttribute('aria-invalid', 'true');
+  expect(lengthInput).toHaveAccessibleDescription(
+    'Choose a duration between 15 and 90 seconds.',
+  );
+  expect(lengthInput).toHaveFocus();
+
+  // Fix duration, clear title, collapse, and click placeholder button to focus Video title.
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '45');
+  const titleInput = screen.getByLabelText('Video title');
+  await user.clear(titleInput);
+  details.open = false;
+
+  await user.click(placeholderButton);
+  expect(details.open).toBe(true);
+  expect(titleInput).toHaveAttribute('aria-invalid', 'true');
+  expect(titleInput).toHaveAccessibleDescription('Enter a video title.');
+  expect(titleInput).toHaveFocus();
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
+  ).toHaveLength(0);
+});
+
+it('surfaces the inverted date range error on Video ends when Video starts blurs', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  await user.click(screen.getByLabelText(/Full history/));
+  // Set an earlier end date without blurring Video ends so touched.to stays false,
+  // then move start date past it and blur only Video starts.
+  fireEvent.change(end, { target: { value: '2022-01-01' } });
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  expect(end).not.toHaveAttribute('aria-invalid');
+
+  // Blur Video starts without ever blurring Video ends.
+  await user.tab();
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(end).toHaveAccessibleDescription(
+    'End date must be on or after the start date.',
+  );
 });

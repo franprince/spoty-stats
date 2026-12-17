@@ -133,15 +133,17 @@ export function createTrackGroups(
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
   let cached: TrackGroupReview | undefined;
-  type Row = {
-    uri: string;
+  type MetadataTuple = {
     title: string;
     artist: string;
     album: string | null;
+  };
+  type UriAggregate = MetadataTuple & {
     count: number;
     measured_ms: number;
     measured_events: number;
     first: number;
+    extraTuples?: MetadataTuple[];
   };
   const set = (key: string, list: TrackGroupMember[]): TrackGroupSet => ({
     key,
@@ -170,76 +172,113 @@ export function createTrackGroups(
   };
   function collectMembers(filter?: Set<string>) {
     const members = new Map<string, TrackGroupMember>();
-    const identities = new Map<string, Set<string>>();
-    const aggregates = new Map<string, Row>();
+    const identities = new Map<string, string>();
+    const aggregates = new Map<string, UriAggregate>();
     for (const event of loadStatisticalEvents()) {
       if (event.content_type !== 'music' || !event.uri) continue;
       if (filter && !filter.has(event.uri)) continue;
-      const key = JSON.stringify([
-        event.uri,
-        event.title,
-        event.artist,
-        event.album,
-      ]);
-      const row = aggregates.get(key) ?? {
-        uri: event.uri,
-        title: event.title,
-        artist: event.artist,
-        album: event.album,
-        count: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        first: event.occurred_at,
-      };
-      row.count++;
-      row.measured_ms += event.ms_played ?? 0;
-      row.measured_events += Number(event.ms_played !== null);
-      row.first = Math.min(row.first, event.occurred_at);
-      aggregates.set(key, row);
+      let acc = aggregates.get(event.uri);
+      if (!acc) {
+        if (!validUri(event.uri)) continue;
+        acc = {
+          title: event.title,
+          artist: event.artist,
+          album: event.album,
+          count: 0,
+          measured_ms: 0,
+          measured_events: 0,
+          first: event.occurred_at,
+        };
+        aggregates.set(event.uri, acc);
+      } else if (
+        event.title !== acc.title ||
+        event.artist !== acc.artist ||
+        event.album !== acc.album
+      ) {
+        const extras = acc.extraTuples ?? (acc.extraTuples = []);
+        let seen = false;
+        for (const tuple of extras) {
+          if (
+            tuple.title === event.title &&
+            tuple.artist === event.artist &&
+            tuple.album === event.album
+          ) {
+            seen = true;
+            break;
+          }
+        }
+        if (!seen) {
+          extras.push({
+            title: event.title,
+            artist: event.artist,
+            album: event.album,
+          });
+        }
+      }
+      acc.count++;
+      acc.measured_ms += event.ms_played ?? 0;
+      acc.measured_events += Number(event.ms_played !== null);
+      if (event.occurred_at < acc.first) acc.first = event.occurred_at;
     }
-    const rows = [...aggregates.values()].sort(
-      (a, b) =>
-        a.uri.localeCompare(b.uri) ||
-        a.title.localeCompare(b.title) ||
-        a.artist.localeCompare(b.artist),
-    );
-    for (const row of rows) {
-      if (!validUri(row.uri)) continue;
+    const normalized = filter ? undefined : new Map<string, string>();
+    const norm = (value: string) => {
+      let cachedValue = normalized!.get(value);
+      if (cachedValue === undefined) {
+        cachedValue = normalize(value);
+        normalized!.set(value, cachedValue);
+      }
+      return cachedValue;
+    };
+    const tupleSignature = (
+      artist: string,
+      title: string,
+      album: string | null,
+    ) => {
+      const identity = [norm(artist), norm(title), norm(album ?? '')];
+      return identity.every(Boolean) &&
+        identity[0] !== 'unidentified artist' &&
+        identity[1] !== 'unidentified item'
+        ? JSON.stringify(identity)
+        : '';
+    };
+    for (const [uri, acc] of aggregates) {
+      let best: MetadataTuple = acc;
+      if (acc.extraTuples) {
+        for (const tuple of acc.extraTuples) {
+          const cmp =
+            tuple.title.localeCompare(best.title) ||
+            tuple.artist.localeCompare(best.artist);
+          if (cmp < 0) best = tuple;
+        }
+      }
       if (!filter) {
-        const identity = [row.artist, row.title, row.album ?? ''].map(
-          normalize,
-        );
         // Missing values and conflicting tuples disqualify the whole URI, avoiding
         // transitive joins between different albums through a shared Spotify ID.
-        const signatures = identities.get(row.uri) ?? new Set<string>();
-        signatures.add(
-          identity.every(Boolean) &&
-            identity[0] !== 'unidentified artist' &&
-            identity[1] !== 'unidentified item'
-            ? JSON.stringify(identity)
-            : '',
-        );
-        identities.set(row.uri, signatures);
+        let signature = tupleSignature(acc.artist, acc.title, acc.album);
+        if (signature && acc.extraTuples) {
+          for (const tuple of acc.extraTuples) {
+            if (
+              tupleSignature(tuple.artist, tuple.title, tuple.album) !==
+              signature
+            ) {
+              signature = '';
+              break;
+            }
+          }
+        }
+        if (signature) identities.set(uri, signature);
       }
-      const member = members.get(row.uri) ?? {
-        key: row.uri,
-        uri: row.uri,
-        name: row.title,
-        artist: row.artist,
-        album: row.album,
-        count: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        first_observed: new Date(row.first).toISOString(),
-      };
-      member.count += row.count;
-      member.measured_ms += row.measured_ms;
-      member.measured_events += row.measured_events;
-      member.first_observed = [
-        member.first_observed,
-        new Date(row.first).toISOString(),
-      ].sort()[0];
-      members.set(row.uri, member);
+      members.set(uri, {
+        key: uri,
+        uri,
+        name: best.title,
+        artist: best.artist,
+        album: best.album,
+        count: acc.count,
+        measured_ms: acc.measured_ms,
+        measured_events: acc.measured_events,
+        first_observed: new Date(acc.first).toISOString(),
+      });
     }
     return { members, identities };
   }
@@ -265,9 +304,7 @@ export function createTrackGroups(
     const aliases = trackGroupAliases(db);
     const savedByKey = new Map(saved.map((group) => [group.key, group]));
     const buckets = new Map<string, TrackGroupMember[]>();
-    for (const [uri, signatures] of identities) {
-      const signature = [...signatures][0];
-      if (signatures.size !== 1 || !signature) continue;
+    for (const [uri, signature] of identities) {
       const bucket = buckets.get(signature) ?? [];
       bucket.push(members.get(uri)!);
       buckets.set(signature, bucket);
@@ -291,6 +328,7 @@ export function createTrackGroups(
           .size < 2
       )
         continue;
+      list.sort((a, b) => a.key.localeCompare(b.key));
       suggestions.push(
         set(createHash('sha256').update(signature).digest('hex'), list),
       );

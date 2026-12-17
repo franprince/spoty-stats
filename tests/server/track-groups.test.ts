@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1056,4 +1057,217 @@ test('analyticsService.trackGroupReview decodes gzipped cached entries across se
     restarted.close();
     backend.close();
   }
+});
+
+test('multi-tuple URIs break ties by title then artist with first-seen fallback and match between review() and findGroup()', () => {
+  const db = memory();
+  const baseTs = Date.UTC(2026, 0, 1, 12, 0, 0);
+  const titleTie = ['Fatal', 'fatal'].sort((a, b) => a.localeCompare(b))[0];
+  const artistTie = ['Pearl Jam', 'pearl jam'].sort((a, b) =>
+    a.localeCompare(b),
+  )[0];
+  const events = [
+    // URI a: title differs only in case; earliest timestamp is on the second event.
+    {
+      content_type: 'music' as const,
+      uri: uri('a'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 30000,
+      occurred_at: baseTs + 120_000,
+    },
+    {
+      content_type: 'music' as const,
+      uri: uri('a'),
+      title: 'fatal',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: null,
+      occurred_at: baseTs + 60_000,
+    },
+    // URI b: same title, artist differs only in case.
+    {
+      content_type: 'music' as const,
+      uri: uri('b'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 40000,
+      occurred_at: baseTs + 180_000,
+    },
+    {
+      content_type: 'music' as const,
+      uri: uri('b'),
+      title: 'Fatal',
+      artist: 'pearl jam',
+      album: 'Lost Dogs',
+      ms_played: 50000,
+      occurred_at: baseTs + 240_000,
+    },
+    // URI c: same title and artist, album differs only in case -> first-seen album wins.
+    {
+      content_type: 'music' as const,
+      uri: uri('c'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: 'LOST DOGS',
+      ms_played: 10000,
+      occurred_at: baseTs + 300_000,
+    },
+    {
+      content_type: 'music' as const,
+      uri: uri('c'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 20000,
+      occurred_at: baseTs + 360_000,
+    },
+    // URI d: conflicting album (valid + null) must disqualify the entire URI.
+    {
+      content_type: 'music' as const,
+      uri: uri('d'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 60000,
+      occurred_at: baseTs + 420_000,
+    },
+    {
+      content_type: 'music' as const,
+      uri: uri('d'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: null,
+      ms_played: 60000,
+      occurred_at: baseTs + 480_000,
+    },
+    // URI e: conflicting album (valid + empty string) must disqualify the entire URI.
+    {
+      content_type: 'music' as const,
+      uri: uri('e'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 60000,
+      occurred_at: baseTs + 540_000,
+    },
+    {
+      content_type: 'music' as const,
+      uri: uri('e'),
+      title: 'Fatal',
+      artist: 'Pearl Jam',
+      album: '',
+      ms_played: 60000,
+      occurred_at: baseTs + 600_000,
+    },
+  ];
+  const groups = createTrackGroups(db, { statisticalEvents: () => events });
+  const review = groups.review();
+  expect(review.suggestions).toHaveLength(1);
+  const suggestion = review.suggestions[0];
+  expect(suggestion.members.map((m) => m.uri)).toEqual([
+    uri('a'),
+    uri('b'),
+    uri('c'),
+  ]);
+  expect(suggestion.members[0]).toEqual({
+    key: uri('a'),
+    uri: uri('a'),
+    name: titleTie,
+    artist: 'Pearl Jam',
+    album: 'Lost Dogs',
+    count: 2,
+    measured_ms: 30000,
+    measured_events: 1,
+    first_observed: new Date(baseTs + 60_000).toISOString(),
+  });
+  expect(suggestion.members[1]).toMatchObject({
+    uri: uri('b'),
+    name: 'Fatal',
+    artist: artistTie,
+    album: 'Lost Dogs',
+    count: 2,
+    measured_ms: 90000,
+    measured_events: 2,
+  });
+  expect(suggestion.members[2]).toMatchObject({
+    uri: uri('c'),
+    name: 'Fatal',
+    artist: 'Pearl Jam',
+    album: 'LOST DOGS',
+    count: 2,
+    measured_ms: 30000,
+    measured_events: 2,
+  });
+
+  // Join the suggestion and verify findGroup() matches review().groups identically
+  // even when a saved member has conflicting tuples.
+  groups.join({
+    revision: review.revision,
+    groups: [
+      {
+        key: suggestion.key,
+        members: suggestion.members.map((m) => m.key),
+      },
+    ],
+  });
+  const afterJoin = groups.review();
+  expect(groups.findGroup(uri('a'))).toEqual(afterJoin.groups[0]);
+});
+
+test('suggestion buckets sort mixed-case URIs with localeCompare, filter invalid URIs, and produce exact SHA-256 keys', () => {
+  const db = memory();
+  const baseTs = Date.UTC(2026, 0, 1, 12, 0, 0);
+  const mixedUris = [uri('B'), uri('a'), uri('A'), uri('b')];
+  const expectedOrder = [...mixedUris].sort((a, b) => a.localeCompare(b));
+  // Ensure the test actually exercises a case where localeCompare differs from ASCII sort.
+  expect(expectedOrder).not.toEqual([...mixedUris].sort());
+
+  const titleByUri = new Map<string, string>([
+    [uri('B'), 'Cafe\u0301'],
+    [uri('a'), 'caf\u00e9'],
+    [uri('A'), 'CAF\u00c9'],
+    [uri('b'), 'Caf\u00e9'],
+  ]);
+  const events = [
+    ...mixedUris.map((trackUri, i) => ({
+      content_type: 'music' as const,
+      uri: trackUri,
+      title: titleByUri.get(trackUri)!,
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 60000,
+      occurred_at: baseTs + i * 60_000,
+    })),
+    // Invalid URIs (including repeated ones) must be ignored completely.
+    ...[
+      'spotify:track:short',
+      'spotify:track:short',
+      'spotify:track:' + 'a'.repeat(23),
+      'spotify:track:' + 'a'.repeat(21) + '!',
+      'spotify:episode:' + 'a'.repeat(22),
+    ].map((badUri, i) => ({
+      content_type: 'music' as const,
+      uri: badUri,
+      title: 'Caf\u00e9',
+      artist: 'Pearl Jam',
+      album: 'Lost Dogs',
+      ms_played: 60000,
+      occurred_at: baseTs + (i + 10) * 60_000,
+    })),
+  ];
+
+  const review = createTrackGroups(db, {
+    statisticalEvents: () => events,
+  }).review();
+  expect(review.suggestions).toHaveLength(1);
+  const suggestion = review.suggestions[0];
+  expect(suggestion.members.map((m) => m.uri)).toEqual(expectedOrder);
+  expect(suggestion.name).toBe(titleByUri.get(expectedOrder[0])!);
+  const expectedKey = createHash('sha256')
+    .update(JSON.stringify(['pearl jam', 'caf\u00e9', 'lost dogs']))
+    .digest('hex');
+  expect(suggestion.key).toBe(expectedKey);
 });

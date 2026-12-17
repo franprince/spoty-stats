@@ -370,7 +370,7 @@ test('POST /api/public-page/refresh answers 500 with a message when the build fa
   expect(page.calls).toEqual(['refresh']);
 });
 
-test('the refresh route turns off the idle timeout; the other public page routes keep it', async () => {
+test('refreshing or switching on the public page turns off the idle timeout; other public page routes keep it', async () => {
   const calls: [string, number][] = [];
   const server = {
     requestIP: () => null,
@@ -388,8 +388,15 @@ test('the refresh route turns off the idle timeout; the other public page routes
   );
   await fetch(new Request(base + '/api/public-page'), server);
   await fetch(
+    new Request(base + '/api/public-page', { method: 'PUT' }),
+    server,
+  );
+  await fetch(
     new Request(base + '/api/public-page/link', { method: 'POST' }),
     server,
   );
-  expect(calls).toEqual([['/api/public-page/refresh', 0]]);
+  expect(calls).toEqual([
+    ['/api/public-page/refresh', 0],
+    ['/api/public-page', 0],
+  ]);
 });

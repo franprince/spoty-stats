@@ -270,7 +270,9 @@ it('preserves favorite ties in the table and opens the selected durable identity
   await user.click(
     within(section).getByRole('button', { name: 'B', exact: true }),
   );
-  expect(screen.getByRole('dialog')).toHaveTextContent('artist: B (B)');
+  await waitFor(() =>
+    expect(screen.getByRole('dialog')).toHaveTextContent('artist: B (B)'),
+  );
 });
 it('looks up artist geography only on demand and saves only after explicit submission', async () => {
   const user = userEvent.setup();

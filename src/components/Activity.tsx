@@ -12,7 +12,7 @@ import {
   formatTimestampKind,
 } from '../shared/labels';
 import { Artwork, SpotifyLink } from './Artwork';
-import { EntityDetails } from './EntityDetails';
+import { EntityDetailsDialog } from './EntityDetailsDialog';
 import { Search } from 'lucide-react';
 
 export function Activity({
@@ -228,15 +228,12 @@ export function Activity({
           </div>
         </>
       )}
-      {selected && (
-        <EntityDetails
-          kind="track"
-          item={selected}
-          query={query}
-          timezone={timezone}
-          close={() => setSelected(null)}
-        />
-      )}
+      <EntityDetailsDialog
+        detail={selected ? { kind: 'track', item: selected } : null}
+        query={query}
+        timezone={timezone}
+        onClose={() => setSelected(null)}
+      />
     </section>
   );
 }

@@ -1,23 +1,10 @@
 import { useState, useEffect, useRef, type ChangeEvent } from 'react';
-import { Check, Frame as FrameIcon, ImagePlus } from 'lucide-react';
+import { Check, ImagePlus } from 'lucide-react';
 import { ArtistArt } from './ArtistArt';
 import { Button, Checkbox, Notice } from '../ui';
 import { center, mats, styles, type FrameControl } from './frames';
-import './art.css';
+import './frame-editor.css';
 
-export function FrameToggle({ control }: { control: FrameControl }) {
-  return (
-    <Button
-      className="artist-toggle"
-      disabled={!control.ready}
-      aria-expanded={control.editing}
-      onClick={control.editing ? control.cancel : control.open}
-    >
-      <FrameIcon size={16} aria-hidden />
-      {control.editing ? 'Cancel' : 'Frame art'}
-    </Button>
-  );
-}
 export function FrameEditor({
   control,
   name,

@@ -260,6 +260,7 @@ export function createApp(db: Database, options: Options) {
         url,
         library,
         analyticsService.artistEntries,
+        analyticsService.trackGroupReview,
       );
       if (libraryResponse) return libraryResponse;
       const archiveResponse = await routeArchive(

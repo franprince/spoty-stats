@@ -107,6 +107,12 @@ export function restoreTrackGroups(db: Database, input: unknown): number {
   })();
 }
 
+export type TrackGroupReviewSnapshot = {
+  revision: number;
+  revision_lineage?: string;
+  suggestions: TrackGroupSet[];
+};
+
 export type TrackGroupsOptions = {
   statisticalEvents?: () => readonly Pick<
     Observation,
@@ -312,7 +318,17 @@ export function createTrackGroups(
         'The archive changed. Refresh the suggestions and review your selection again.',
       );
   }
-  function join(input: unknown) {
+  function validateJoin(input: unknown) {
+    if (
+      !object(input) ||
+      !Array.isArray(input.groups) ||
+      !input.groups.length ||
+      input.groups.length > 1000
+    )
+      throw new Error('Select between 1 and 1000 suggested groups.');
+    checkRevision(input);
+  }
+  function join(input: unknown, preloaded?: TrackGroupReviewSnapshot) {
     if (
       !object(input) ||
       !Array.isArray(input.groups) ||
@@ -323,9 +339,15 @@ export function createTrackGroups(
     const selected = input.groups;
     return db.transaction(() => {
       checkRevision(input);
-      const available = new Map(
-        review().suggestions.map((group) => [group.key, group]),
-      );
+      const revision = Number(readState(db, 'revision'));
+      const lineage = readState(db, 'revision_lineage') ?? undefined;
+      const suggestions =
+        preloaded &&
+        preloaded.revision === revision &&
+        preloaded.revision_lineage === lineage
+          ? preloaded.suggestions
+          : review().suggestions;
+      const available = new Map(suggestions.map((group) => [group.key, group]));
       const seen = new Set<string>();
       const groups = selected.map((value) => {
         if (
@@ -394,5 +416,5 @@ export function createTrackGroups(
       return { updated: true };
     })();
   }
-  return { review, findGroup, join, undo };
+  return { validateJoin, review, findGroup, join, undo };
 }

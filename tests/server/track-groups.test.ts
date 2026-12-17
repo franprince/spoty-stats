@@ -1,8 +1,8 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase, readState } from '../../src/server/database';
+import { openDatabase, readState, writeState } from '../../src/server/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import {
   createAnalytics,
@@ -17,12 +17,14 @@ import {
 import { createApp } from '../../src/server/http';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
-import { createLibrary } from '../../src/server/routes/library';
+import { createLibrary, routeLibrary } from '../../src/server/routes/library';
 import { routeReports } from '../../src/server/routes/reports';
 import { createMetadataRankings } from '../../src/server/metadata-rankings';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createResultStore } from '../../src/server/analytics-cache/store';
+import { AnalyticsError } from '../../src/server/analytics-cache/worker';
 
 const dbs: ReturnType<typeof openDatabase>[] = [];
 const memory = () => {
@@ -713,5 +715,345 @@ test('GET /api/track-groups routes through analytics cache, canonicalizes uri, i
     analyticsService.close();
     db.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/track-groups reuses cached snapshot off-thread without scanning effective_events on the main thread', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'track-groups-preload-'));
+  const path = join(dir, 'archive.db');
+  const db = openDatabase(path);
+  const analyticsService = createAnalyticsService(db, { databasePath: path });
+  try {
+    importHistory(db, 'tracks.json', [
+      event('a', 0),
+      event('b', 1),
+      event('c', 2, { master_metadata_track_name: 'Other' }),
+      event('d', 3, { master_metadata_track_name: 'Other' }),
+    ]);
+    const base = 'http://127.0.0.1:3005';
+    const app = createApp(db, { publicUrl: base, analyticsService });
+
+    let mainThreadEffectiveEventQueries = 0;
+    const originalQuery = db.query.bind(db);
+    const querySpy = spyOn(db, 'query').mockImplementation(((
+      sql: string,
+      ...args: unknown[]
+    ) => {
+      if (sql.includes('FROM effective_events'))
+        mainThreadEffectiveEventQueries++;
+      return (
+        originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>
+      )(sql, ...args);
+    }) as typeof db.query);
+
+    try {
+      // Warm GET /api/track-groups populates the analytics cache off-thread.
+      const reviewRes = await app.handle(
+        new Request(`${base}/api/track-groups`),
+      );
+      expect(reviewRes.status).toBe(200);
+      expect(reviewRes.headers.get('X-Analytics-Cache')).toBe('miss');
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+      const reviewBody = await reviewRes.json();
+      expect(reviewBody.suggestions).toHaveLength(2);
+      const computationsAfterGet = analyticsService.stats.computations;
+      const hitsAfterGet = analyticsService.stats.hits;
+
+      // Warm POST /api/track-groups reuses the cached snapshot: 0 new computations, 0 main-thread scans.
+      const first = reviewBody.suggestions[0];
+      const warmPost = await app.handle(
+        new Request(`${base}/api/track-groups`, {
+          method: 'POST',
+          body: JSON.stringify({
+            revision: reviewBody.revision,
+            groups: [
+              {
+                key: first.key,
+                members: first.members.map((m: { key: string }) => m.key),
+              },
+            ],
+          }),
+        }),
+      );
+      expect(warmPost.status).toBe(200);
+      expect(await warmPost.json()).toEqual({ joined: 1 });
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+      expect(analyticsService.stats.computations).toBe(computationsAfterGet);
+      expect(analyticsService.stats.hits).toBe(hitsAfterGet + 1);
+
+      // Cold POST /api/track-groups (after revision bump, without intervening GET)
+      // still preloads off-thread in the worker with 0 main-thread effective_events scans.
+      const second = reviewBody.suggestions[1];
+      const coldPost = await app.handle(
+        new Request(`${base}/api/track-groups`, {
+          method: 'POST',
+          body: JSON.stringify({
+            revision: Number(readState(db, 'revision')),
+            groups: [
+              {
+                key: second.key,
+                members: second.members.map((m: { key: string }) => m.key),
+              },
+            ],
+          }),
+        }),
+      );
+      expect(coldPost.status).toBe(200);
+      expect(await coldPost.json()).toEqual({ joined: 1 });
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+      expect(exportTrackGroups(db)).toHaveLength(2);
+    } finally {
+      querySpy.mockRestore();
+    }
+  } finally {
+    analyticsService.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('trackGroups.join() uses matching preloaded snapshot without statisticalEvents and ignores stale revision or lineage', () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [
+    event('a', 0),
+    event('b', 1),
+    event('c', 2, { master_metadata_track_name: 'Other' }),
+    event('d', 3, { master_metadata_track_name: 'Other' }),
+  ]);
+  const initialReview = createTrackGroups(db).review();
+  const currentLineage = readState(db, 'revision_lineage') ?? undefined;
+
+  let providerCalls = 0;
+  const analytics = createAnalytics(db);
+  const groups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      providerCalls++;
+      return analytics.statisticalEvents();
+    },
+  });
+
+  // 1. Mismatched revision_lineage is ignored inside db.transaction() and cannot commit outdated suggestions.
+  const bogusSuggestion = {
+    key: 'bogus-suggestion-key',
+    name: 'Bogus',
+    artist: 'Pearl Jam',
+    album: 'Lost Dogs',
+    members: [
+      {
+        key: uri('a'),
+        uri: uri('a'),
+        name: 'Fatal',
+        artist: 'Pearl Jam',
+        album: 'Lost Dogs',
+        count: 1,
+        measured_ms: 60000,
+        measured_events: 1,
+        first_observed: '2026-01-01T12:00:00.000Z',
+      },
+      {
+        key: uri('c'),
+        uri: uri('c'),
+        name: 'Other',
+        artist: 'Pearl Jam',
+        album: 'Lost Dogs',
+        count: 1,
+        measured_ms: 60000,
+        measured_events: 1,
+        first_observed: '2026-01-01T12:02:00.000Z',
+      },
+    ],
+  };
+  expect(() =>
+    groups.join(
+      {
+        revision: initialReview.revision,
+        groups: [{ key: bogusSuggestion.key, members: [uri('a'), uri('c')] }],
+      },
+      {
+        revision: initialReview.revision,
+        revision_lineage: 'wrong-lineage',
+        suggestions: [bogusSuggestion],
+      },
+    ),
+  ).toThrow('This suggestion changed');
+  expect(providerCalls).toBe(1);
+  expect(exportTrackGroups(db)).toHaveLength(0);
+
+  // 2. Mismatched revision on preloaded snapshot is also ignored and cannot commit outdated suggestions.
+  expect(() =>
+    groups.join(
+      {
+        revision: initialReview.revision,
+        groups: [{ key: bogusSuggestion.key, members: [uri('a'), uri('c')] }],
+      },
+      {
+        revision: initialReview.revision - 1,
+        revision_lineage: currentLineage,
+        suggestions: [bogusSuggestion],
+      },
+    ),
+  ).toThrow('This suggestion changed');
+  expect(exportTrackGroups(db)).toHaveLength(0);
+
+  // 3. Matching revision and revision_lineage commits without calling statisticalEvents.
+  const freshGroups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      providerCalls++;
+      return analytics.statisticalEvents();
+    },
+  });
+  providerCalls = 0;
+  const first = initialReview.suggestions[0];
+  const result = freshGroups.join(
+    {
+      revision: initialReview.revision,
+      groups: [{ key: first.key, members: first.members.map((m) => m.key) }],
+    },
+    {
+      revision: initialReview.revision,
+      revision_lineage: currentLineage,
+      suggestions: initialReview.suggestions,
+    },
+  );
+  expect(result).toEqual({ joined: 1 });
+  expect(providerCalls).toBe(0);
+  expect(exportTrackGroups(db)).toHaveLength(1);
+
+  // 4. Rotating revision_lineage without bumping revision rejects a snapshot from the old lineage.
+  const secondReview = createTrackGroups(db).review();
+  const beforeRotateLineage = readState(db, 'revision_lineage') ?? undefined;
+  writeState(db, 'revision_lineage', 'rotated-lineage-token');
+  let afterRotateCalls = 0;
+  const rotatedGroups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      afterRotateCalls++;
+      return createAnalytics(db).statisticalEvents();
+    },
+  });
+  expect(() =>
+    rotatedGroups.join(
+      {
+        revision: secondReview.revision,
+        groups: [{ key: bogusSuggestion.key, members: [uri('a'), uri('c')] }],
+      },
+      {
+        revision: secondReview.revision,
+        revision_lineage: beforeRotateLineage,
+        suggestions: [bogusSuggestion],
+      },
+    ),
+  ).toThrow('This suggestion changed');
+  expect(afterRotateCalls).toBe(1);
+});
+
+test('POST /api/track-groups falls back to main-thread review on worker failure, stops on abort, and validates before preloading', async () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [event('a', 0), event('b', 1)]);
+  const library = createLibrary(db, createCatalog(db));
+  const input = selection(library.trackGroups);
+  const base = 'http://127.0.0.1:3005';
+
+  // 1. Invalid payload and stale revision fail before invoking the preloader.
+  let preloadCalls = 0;
+  const countingPreload = async () => {
+    preloadCalls++;
+    throw new Error('should not be called');
+  };
+  await expect(
+    routeLibrary(
+      new Request(base + '/api/track-groups', {
+        method: 'POST',
+        body: JSON.stringify({ revision: input.revision, groups: [] }),
+      }),
+      new URL(base + '/api/track-groups'),
+      library,
+      undefined,
+      countingPreload,
+    ),
+  ).rejects.toThrow('Select between 1 and 1000 suggested groups.');
+  await expect(
+    routeLibrary(
+      new Request(base + '/api/track-groups', {
+        method: 'POST',
+        body: JSON.stringify({ ...input, revision: input.revision + 99 }),
+      }),
+      new URL(base + '/api/track-groups'),
+      library,
+      undefined,
+      countingPreload,
+    ),
+  ).rejects.toThrow('The archive changed');
+  expect(preloadCalls).toBe(0);
+
+  // 2. Aborted request stops without writing to the database.
+  const controller = new AbortController();
+  const abortedPreload = async (signal: AbortSignal) => {
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+    throw new AnalyticsError('Analytics request cancelled.');
+  };
+  await expect(
+    routeLibrary(
+      new Request(base + '/api/track-groups', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        signal: controller.signal,
+      }),
+      new URL(base + '/api/track-groups'),
+      library,
+      undefined,
+      abortedPreload,
+    ),
+  ).rejects.toThrow('cancelled');
+  expect(exportTrackGroups(db)).toHaveLength(0);
+
+  // 3. Busy/failed worker falls back cleanly to main-thread review() and succeeds.
+  const busy = async () => {
+    throw new AnalyticsError('Analytics is busy. Retry shortly.');
+  };
+  const response = await routeLibrary(
+    new Request(base + '/api/track-groups', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+    new URL(base + '/api/track-groups'),
+    library,
+    undefined,
+    busy,
+  );
+  expect(response!.status).toBe(200);
+  expect(await response!.json()).toEqual({ joined: 1 });
+  expect(exportTrackGroups(db)).toHaveLength(1);
+});
+
+test('analyticsService.trackGroupReview decodes gzipped cached entries across service restarts', async () => {
+  const db = memory();
+  importHistory(db, 'tracks.json', [event('a', 0), event('b', 1)]);
+  const backend = createResultStore();
+  const sharedStore = {
+    get: backend.get,
+    set: backend.set,
+    close() {},
+  };
+  const first = createAnalyticsService(db, { store: sharedStore });
+  const base = 'http://127.0.0.1:3005';
+  const url = new URL('/api/track-groups', base);
+  const warmRes = await first.handle(new Request(url), url);
+  expect(warmRes!.status).toBe(200);
+  first.close();
+
+  const restarted = createAnalyticsService(db, { store: sharedStore });
+  try {
+    const snapshot = await restarted.trackGroupReview();
+    expect(snapshot.revision).toBe(Number(readState(db, 'revision')));
+    expect(snapshot.revision_lineage).toBe(
+      readState(db, 'revision_lineage') ?? undefined,
+    );
+    expect(snapshot.suggestions).toHaveLength(1);
+    expect(restarted.stats.hits).toBe(1);
+    expect(restarted.stats.computations).toBe(0);
+  } finally {
+    restarted.close();
+    backend.close();
   }
 });

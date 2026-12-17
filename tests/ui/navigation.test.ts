@@ -211,3 +211,150 @@ it('lists Compare eras first in Explore, where Explore opens', () => {
   // The first tab is the one a bare Explore link opens.
   expect(parseLocation('?tab=explore').section).toBe(explore.sections[0].id);
 });
+
+it('parses and validates global filters and Activity search with safe fallbacks', () => {
+  expect(
+    parseLocation(
+      '?tab=favorites&section=top&range=custom&from=2024-01-01&to=2024-06-30&anchor=today&content=podcast&minimum_ms=30000',
+    ),
+  ).toMatchObject({
+    tab: 'favorites',
+    section: 'top',
+    search: '',
+    filters: {
+      range: 'custom',
+      from: '2024-01-01',
+      to: '2024-06-30',
+      // Only a rolling window has an end to anchor, so a stray anchor drops.
+      anchor: 'latest',
+      content: 'podcast',
+      minimum_ms: 30000,
+    },
+  });
+
+  // A rolling window keeps its anchor.
+  expect(parseLocation('?tab=home&range=28d&anchor=today').filters).toEqual({
+    range: '28d',
+    from: '',
+    to: '',
+    anchor: 'today',
+    content: 'music',
+    minimum_ms: 0,
+  });
+
+  // A partial or reversed custom span opens All history instead of a failed
+  // request.
+  for (const query of [
+    'range=custom&to=2024-06-30',
+    'range=custom&from=2024-01-01',
+    'range=custom&from=2024-06-30&to=2024-01-01',
+    'range=custom&from=2024-01-01&to=2024-02-30',
+  ])
+    expect(parseLocation('?tab=home&' + query).filters).toMatchObject({
+      range: 'all',
+      from: '',
+      to: '',
+    });
+
+  // Invalid or out-of-range values fall back to defaults.
+  expect(
+    parseLocation(
+      '?tab=home&range=bogus&from=2025-02-29&to=not-a-date&anchor=yesterday&content=video&minimum_ms=12345&search=ignored',
+    ),
+  ).toMatchObject({
+    tab: 'home',
+    section: '',
+    search: '',
+    filters: {
+      range: 'all',
+      from: '',
+      to: '',
+      anchor: 'latest',
+      content: 'music',
+      minimum_ms: 0,
+    },
+  });
+
+  // Custom dates are ignored when range is not custom.
+  expect(
+    parseLocation('?tab=home&range=12m&from=2024-01-01&to=2024-12-31').filters,
+  ).toEqual({
+    range: '12m',
+    from: '',
+    to: '',
+    anchor: 'latest',
+    content: 'music',
+    minimum_ms: 0,
+  });
+
+  // Activity search is preserved for both canonical and legacy activity links.
+  expect(
+    parseLocation('?tab=data&section=activity&search=radiohead').search,
+  ).toBe('radiohead');
+  expect(parseLocation('?tab=activity&search=%20radiohead%20')).toMatchObject({
+    tab: 'data',
+    section: 'activity',
+    search: 'radiohead',
+  });
+});
+
+it('serializes non-default filters and Activity search while omitting default filter values', () => {
+  // Default filters are omitted to keep canonical URLs clean.
+  expect(
+    locationSearch({
+      tab: 'home',
+      filters: {
+        range: 'all',
+        from: '',
+        to: '',
+        anchor: 'latest',
+        content: 'music',
+        minimum_ms: 0,
+      },
+    }),
+  ).toBe('?tab=home');
+
+  // Non-default filter values are emitted.
+  expect(
+    locationSearch({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: 'artists',
+      filters: {
+        range: 'custom',
+        from: '2024-01-01',
+        to: '2024-06-30',
+        anchor: 'today',
+        content: 'podcast',
+        minimum_ms: 30000,
+      },
+    }),
+  ).toBe(
+    '?tab=favorites&section=top&kind=artists&range=custom&from=2024-01-01&to=2024-06-30&content=podcast&minimum_ms=30000',
+  );
+  // The anchor is written only for a rolling window.
+  expect(
+    locationSearch({
+      tab: 'home',
+      filters: { range: '28d', anchor: 'today' },
+    }),
+  ).toBe('?tab=home&range=28d&anchor=today');
+
+  // Activity search is serialized only on Activity routes.
+  expect(
+    locationSearch({
+      tab: 'data',
+      section: 'activity',
+      search: 'radiohead',
+      filters: { range: '12m', minimum_ms: 30000 },
+    }),
+  ).toBe(
+    '?tab=data&section=activity&search=radiohead&range=12m&minimum_ms=30000',
+  );
+  expect(
+    locationSearch({
+      tab: 'home',
+      search: 'radiohead',
+    }),
+  ).toBe('?tab=home');
+});

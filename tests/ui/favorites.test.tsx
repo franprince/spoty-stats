@@ -160,3 +160,52 @@ it('opens and focuses the weekly board without the video studio from Top lists',
     screen.queryByRole('heading', { name: 'Soundtrack video' }),
   ).not.toBeInTheDocument();
 });
+
+it('keeps Rankings mounted and preserves the search input when rankingKind changes', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://local');
+      return Response.json({
+        kind: url.searchParams.get('kind') ?? 'tracks',
+        total: 0,
+        offset: 0,
+        limit: 50,
+        items: [],
+      });
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const onKindChange = vi.fn();
+  const renderFavorites = (rankingKind: 'tracks' | 'artists') => (
+    <QueryClientProvider client={client}>
+      <Favorites
+        report={withWeek}
+        query="timezone=UTC"
+        section="top"
+        rankingKind={rankingKind}
+        onSection={vi.fn()}
+        onKindChange={onKindChange}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(renderFavorites('tracks'));
+  const searchInput = screen.getByLabelText('Search these rankings');
+  await user.type(searchInput, 'radiohead');
+  expect(searchInput).toHaveValue('radiohead');
+
+  await user.click(
+    screen.getByRole('button', { name: 'artists', exact: true }),
+  );
+  expect(onKindChange).toHaveBeenCalledWith('artists');
+  rerender(renderFavorites('artists'));
+
+  expect(
+    screen.getByRole('heading', { name: 'Your most recorded artists' }),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBe(searchInput);
+  expect(searchInput).toHaveValue('radiohead');
+});

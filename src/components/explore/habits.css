@@ -12,8 +12,6 @@
   }
   .chart-tooltip {
     position: absolute;
-    top: var(--space-12);
-    transform: translateX(-50%);
     pointer-events: none;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -25,6 +23,12 @@
     box-shadow: var(--shadow-raised);
     white-space: nowrap;
     z-index: 1;
+  }
+  .chart-tooltip--above {
+    transform: translate(-50%, -100%);
+  }
+  .chart-tooltip--below {
+    transform: translate(-50%, 0);
   }
   .chart-tooltip-date {
     display: block;

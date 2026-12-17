@@ -19,8 +19,8 @@ import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
   Button,
-  Empty,
   EmptyArchiveState,
+  EmptySelectionState,
   ErrorBoundary,
   Notice,
   PageHeading,
@@ -103,13 +103,19 @@ const defaults = defaultFilters(
 );
 const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
 type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
-function initialFilters(): Filters {
+// A hydrating page keeps the server's default filters for its first render
+// and reads the link's filters after hydration.
+function initialFilters(hydrating: boolean): Filters {
+  if (typeof window === 'undefined') return defaults;
+  const urlFilters = hydrating ? {} : readLocation().filters;
+  let timezone = defaults.timezone;
   try {
     const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
-    return { ...defaults, timezone: saved.timezone || defaults.timezone };
+    if (saved.timezone) timezone = saved.timezone;
   } catch {
-    return defaults;
+    /* Local storage may be unavailable. */
   }
+  return { ...defaults, ...urlFilters, timezone };
 }
 function useSession() {
   return useQuery({
@@ -136,10 +142,12 @@ export default function App(props: InitialView) {
 }
 function Workspace({
   session,
-  initialHome: Home = LazyHome,
+  initialHome,
   initialTimezone,
   initialMonth,
 }: InitialView & { session: ReturnType<typeof useSession> }) {
+  // Only a server-rendered page passes its Home in, to hydrate.
+  const Home = initialHome ?? LazyHome;
   const hydrating = useHydrating();
   const appearance = useTheme();
   useReduceMotionAttribute();
@@ -156,12 +164,33 @@ function Workspace({
       : readLocation(),
   );
   const { tab, section, rankingKind, month } = location;
+  const [localFilters, setFilters] = useState<Filters>(() =>
+    initialFilters(!!initialHome),
+  );
+  const localFiltersRef = useRef(localFilters);
+  const hydratedFromServer = useRef(!!initialHome);
   useEffect(() => {
+    if (hydratedFromServer.current) {
+      const was = localFiltersRef.current;
+      const linked = { ...was, ...readLocation().filters };
+      if (filterQuery(linked) !== filterQuery(was)) {
+        localFiltersRef.current = linked;
+        setFilters(linked);
+      }
+    }
     // Old links land on their canonical URL without a new history entry.
     const canonical = locationSearch(readLocation());
     if (window.location.search && canonical !== window.location.search)
       history.replaceState(null, '', canonical);
-    const restore = () => setLocation(readLocation());
+    const restore = () => {
+      const next = readLocation();
+      setLocation(next);
+      setFilters((old) => {
+        const updated = { ...old, ...next.filters };
+        localFiltersRef.current = updated;
+        return updated;
+      });
+    };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -172,7 +201,6 @@ function Workspace({
       `Music Stats — ${current.label}` +
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
-  const [localFilters, setFilters] = useState<Filters>(initialFilters);
   // The period held before a span was dragged on Home's timeline.
   const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
   const [journeyLaunch, setJourneyLaunch] = useState<{
@@ -282,8 +310,16 @@ function Workspace({
       void refreshDependentAnalytics(client);
     lastRevision.current = revision;
   }, [client, revision]);
+  const syncFiltersToUrl = useCallback((next: Filters) => {
+    const search = locationSearch({ ...readLocation(), filters: next });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+  }, []);
   function navigate(next: Partial<Location> & { tab: Destination }) {
-    const search = locationSearch(next);
+    const search = locationSearch({
+      ...next,
+      filters: localFiltersRef.current,
+    });
     if (search !== window.location.search) history.pushState(null, '', search);
     setLocation(readLocation());
     document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
@@ -292,7 +328,11 @@ function Workspace({
     navigate({ tab: id, section: defaultSection[id] });
   const setHomeMonth = useCallback((nextMonth: string | null) => {
     const normalized = nextMonth ?? '';
-    const search = locationSearch({ tab: 'home', month: normalized });
+    const search = locationSearch({
+      tab: 'home',
+      month: normalized,
+      filters: localFiltersRef.current,
+    });
     if (search !== window.location.search)
       history.replaceState(null, '', search);
     setLocation((was) =>
@@ -301,8 +341,19 @@ function Workspace({
         : { ...was, tab: 'home', section: '', month: normalized },
     );
   }, []);
+  // Every filter change goes through here, so the URL and the ref that
+  // navigation reads never fall behind the filters on screen.
+  function applyFilters(next: Filters) {
+    localFiltersRef.current = next;
+    setFilters(next);
+    syncFiltersToUrl(next);
+  }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
-    setFilters((old) => ({ ...old, [key]: value }));
+    const next = { ...localFiltersRef.current, [key]: value };
+    if (key === 'timezone') {
+      localFiltersRef.current = next;
+      setFilters(next);
+    } else applyFilters(next);
     // Any other choice of period forgets the one a dragged span replaced.
     if ((PERIOD_KEYS as readonly string[]).includes(key)) setBeforeSpan(null);
     if (key === 'timezone' && typeof value === 'string') {
@@ -392,6 +443,20 @@ function Workspace({
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });
+  const onAllHistory = () => update('range', 'all');
+  const onAnchorLatest = () => update('anchor', 'latest');
+  const onClearMinimumMs = () => update('minimum_ms', 0);
+  const onShowAllMusic = () => update('content', 'music');
+  const onResetFilters = () => {
+    applyFilters(defaultFilters(localFiltersRef.current.timezone));
+    setBeforeSpan(null);
+  };
+  const archiveSpan =
+    freshness.data?.first_day || freshness.data?.last_day
+      ? freshness.data
+      : c?.first && c?.last
+        ? { first_day: c.first.slice(0, 10), last_day: c.last.slice(0, 10) }
+        : freshness.data;
   const openArtistJourney = (artistKey: string) => {
     const fromLabel = currentSection ? currentSection.label : current.label;
     setJourneyLaunch((prev) => ({
@@ -571,13 +636,18 @@ function Workspace({
                   onImport={openImport}
                 />
               ) : (
-                <Empty
-                  title="No listening events in this selection"
-                  action={<Button onClick={openImport}>Open your data</Button>}
-                >
-                  Choose all recorded history, end the window on your latest
-                  recorded day, or import a newer export.
-                </Empty>
+                <EmptySelectionState
+                  filters={filters}
+                  capabilities={view.filters}
+                  archive={archiveSpan}
+                  resolvedPeriod={selectedWindow}
+                  onAllHistory={onAllHistory}
+                  onAnchorLatest={onAnchorLatest}
+                  onClearMinimumMs={onClearMinimumMs}
+                  onShowAllMusic={onShowAllMusic}
+                  onResetFilters={onResetFilters}
+                  onOpenData={openImport}
+                />
               )
             ) : (
               <SectionTabsSlot value={false}>
@@ -603,6 +673,8 @@ function Workspace({
                     {tab === 'home' && customValid && (
                       <Home
                         query={query}
+                        filters={filters}
+                        archive={archiveSpan}
                         timezone={filters.timezone}
                         month={month}
                         onMonthChange={setHomeMonth}
@@ -615,7 +687,11 @@ function Workspace({
                         onOpenWeekly={() =>
                           navigate({ tab: 'favorites', section: 'weekly' })
                         }
-                        onAllHistory={() => update('range', 'all')}
+                        onAllHistory={onAllHistory}
+                        onAnchorLatest={onAnchorLatest}
+                        onClearMinimumMs={onClearMinimumMs}
+                        onShowAllMusic={onShowAllMusic}
+                        onResetFilters={onResetFilters}
                         onSelectPeriod={(from, to) => {
                           setBeforeSpan(
                             (was) =>
@@ -627,12 +703,12 @@ function Workspace({
                               },
                           );
                           // One change, so Home redraws and asks once.
-                          setFilters((old) => ({
-                            ...old,
+                          applyFilters({
+                            ...localFiltersRef.current,
                             range: 'custom',
                             from,
                             to,
-                          }));
+                          });
                         }}
                         periodBack={
                           beforeSpan
@@ -641,10 +717,10 @@ function Workspace({
                                   new URLSearchParams(beforeSpan).toString(),
                                 ),
                                 onBack: () => {
-                                  setFilters((old) => ({
-                                    ...old,
+                                  applyFilters({
+                                    ...localFiltersRef.current,
                                     ...beforeSpan,
-                                  }));
+                                  });
                                   setBeforeSpan(null);
                                 },
                               }
@@ -678,6 +754,8 @@ function Workspace({
                         <Favorites
                           report={reportReady}
                           query={query}
+                          filters={filters}
+                          archive={archiveSpan}
                           timezone={filters.timezone}
                           revision={
                             freshness.data?.revision ??
@@ -685,27 +763,32 @@ function Workspace({
                           }
                           section={section}
                           rankingKind={rankingKind}
+                          onOpenImport={openImport}
+                          onAllHistory={onAllHistory}
+                          onAnchorLatest={onAnchorLatest}
+                          onClearMinimumMs={onClearMinimumMs}
+                          onResetFilters={onResetFilters}
                           onSection={(id) =>
                             navigate({ tab: 'favorites', section: id })
                           }
-                          onKindChange={(kind) =>
-                            // Replace only: re-rendering would reset the ranking search.
-                            history.replaceState(
-                              null,
-                              '',
-                              locationSearch({
-                                ...location,
-                                rankingKind: kind,
-                              }),
-                            )
-                          }
+                          onKindChange={(kind) => {
+                            const next = { ...location, rankingKind: kind };
+                            const search = locationSearch({
+                              ...next,
+                              filters: localFiltersRef.current,
+                            });
+                            if (search !== window.location.search)
+                              history.replaceState(null, '', search);
+                            setLocation(next);
+                          }}
                         />
                       )}
                     {tab === 'explore' && customValid && (
                       <Explore
-                        archive={freshness.data}
+                        archive={archiveSpan}
                         archiveSettled={!freshness.isPending}
                         query={query}
+                        filters={filters}
                         timezone={filters.timezone}
                         section={section}
                         month={month}
@@ -716,6 +799,11 @@ function Workspace({
                           navigate({ tab: from.tab, section: from.section });
                         }}
                         onOpenImport={openImport}
+                        onAllHistory={onAllHistory}
+                        onAnchorLatest={onAnchorLatest}
+                        onClearMinimumMs={onClearMinimumMs}
+                        onShowAllMusic={onShowAllMusic}
+                        onResetFilters={onResetFilters}
                         onSection={(id) =>
                           navigate({ tab: 'explore', section: id })
                         }

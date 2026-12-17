@@ -1,5 +1,6 @@
 import { Suspense, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
+import type { Filters } from '../shared/types';
 import type { RecordedSpan } from './filters/period-years';
 import { navigation, viewQuery, type Destination } from '../navigation';
 import { SectionTabs } from './SectionTabs';
@@ -71,6 +72,7 @@ export function Explore({
   archive,
   archiveSettled = false,
   query,
+  filters,
   timezone,
   section,
   month,
@@ -78,11 +80,17 @@ export function Explore({
   journeyLaunch,
   onReturnFromJourney,
   onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
   onSection,
 }: {
   archive?: RecordedSpan;
   archiveSettled?: boolean;
   query: string;
+  filters?: Filters;
   timezone?: string;
   section: string;
   month: string;
@@ -94,6 +102,11 @@ export function Explore({
   } | null;
   onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
   onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
   onSection: (id: string) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.
@@ -352,6 +365,14 @@ export function Explore({
               <Sessions
                 active={section === 'sessions'}
                 query={queryOf('sessions')}
+                filters={filters}
+                archive={archive}
+                onOpenImport={onOpenImport}
+                onAllHistory={onAllHistory}
+                onAnchorLatest={onAnchorLatest}
+                onClearMinimumMs={onClearMinimumMs}
+                onShowAllMusic={onShowAllMusic}
+                onResetFilters={onResetFilters}
               />
             </Suspense>
           </ErrorBoundary>

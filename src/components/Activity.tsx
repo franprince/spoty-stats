@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import { EmptyArchiveState } from './ui';
 import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
@@ -27,9 +27,28 @@ export function Activity({
   onOpenImport?: () => void;
 }) {
   const [search, setSearch] = useState(
-    new URLSearchParams(window.location.search).get('search') || '',
+    () => new URLSearchParams(window.location.search).get('search') || '',
   );
   const debouncedSearch = useDebouncedValue(search.trim());
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const current = (params.get('search') ?? '').trim();
+    if (debouncedSearch === current) return;
+    if (debouncedSearch) params.set('search', debouncedSearch);
+    else params.delete('search');
+    const nextSearch = params.toString();
+    const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
+    window.history.replaceState(null, '', nextUrl);
+  }, [debouncedSearch]);
+  useEffect(() => {
+    const syncFromUrl = () => {
+      setSearch(
+        new URLSearchParams(window.location.search).get('search') || '',
+      );
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
   const [offset, setOffset] = useState(0);
   // Every new search term, clearing included, starts again on the first page.
   const [pagedSearch, setPagedSearch] = useState(debouncedSearch);

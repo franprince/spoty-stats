@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
 } from 'react';
 import type { DailyPoint } from '../shared/types';
 
@@ -14,6 +15,7 @@ const MIN_TICK_GAP = 45;
 const CHAR_WIDTH = 7.8;
 const TOOLTIP_HALF_WIDTH = 84;
 const TOOLTIP_EDGE_PAD = 8;
+const TOOLTIP_POINT_GAP = 14;
 
 function niceYScale(rawMax: number, tickCount = 4) {
   const target = Math.max(1, rawMax);
@@ -55,6 +57,7 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
   const data = [...buckets.values()];
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastPointerTypeRef = useRef<string>('');
   const [size, setSize] = useState(FALLBACK_SIZE);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const tooltipId = useId();
@@ -133,7 +136,7 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
       ? data[activeIndex]
       : null;
 
-  const handleMove = (event: MouseEvent<SVGSVGElement>) => {
+  const selectAtPointer = (event: MouseEvent<SVGSVGElement>) => {
     if (data.length === 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const scaleX = rect.width > 0 ? size.width / rect.width : 1;
@@ -146,7 +149,22 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
     setActiveIndex(Math.round(ratio * (data.length - 1)));
   };
 
+  const handlePointerSelect = (event: PointerEvent<SVGSVGElement>) => {
+    lastPointerTypeRef.current = event.pointerType;
+    selectAtPointer(event);
+  };
+
   const handleLeave = () => {
+    setActiveIndex(null);
+  };
+
+  const handlePointerLeave = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'touch') return;
+    setActiveIndex(null);
+  };
+
+  const handleMouseLeave = () => {
+    if (lastPointerTypeRef.current === 'touch') return;
     setActiveIndex(null);
   };
 
@@ -177,18 +195,27 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
     setActiveIndex(next);
   };
 
-  const minTooltipX = Math.min(
-    size.width / 2,
-    TOOLTIP_HALF_WIDTH + TOOLTIP_EDGE_PAD,
-  );
-  const maxTooltipX = Math.max(
-    size.width / 2,
-    size.width - TOOLTIP_HALF_WIDTH - TOOLTIP_EDGE_PAD,
-  );
+  const minTooltipX = MARGIN.left + TOOLTIP_HALF_WIDTH + TOOLTIP_EDGE_PAD;
+  const maxTooltipX =
+    size.width - MARGIN.right - TOOLTIP_HALF_WIDTH - TOOLTIP_EDGE_PAD;
+  const plotCenterX = MARGIN.left + plotWidth / 2;
   const tooltipX =
     activeIndex !== null && active
-      ? Math.max(minTooltipX, Math.min(maxTooltipX, xFor(activeIndex)))
+      ? minTooltipX <= maxTooltipX
+        ? Math.max(minTooltipX, Math.min(maxTooltipX, xFor(activeIndex)))
+        : plotCenterX
       : 0;
+  const activePointY = active ? yFor(active.hours) : 0;
+  const tooltipPlacement: 'above' | 'below' =
+    activePointY <= MARGIN.top + plotHeight / 2 ? 'below' : 'above';
+  const tooltipY = active
+    ? tooltipPlacement === 'below'
+      ? Math.min(baselineY - TOOLTIP_EDGE_PAD, activePointY + TOOLTIP_POINT_GAP)
+      : Math.max(
+          MARGIN.top + TOOLTIP_EDGE_PAD,
+          activePointY - TOOLTIP_POINT_GAP,
+        )
+    : 0;
 
   return (
     <>
@@ -216,10 +243,12 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
           width={size.width}
           height={size.height}
           viewBox={`0 0 ${size.width} ${size.height}`}
-          onPointerMove={handleMove}
-          onMouseMove={handleMove}
-          onPointerLeave={handleLeave}
-          onMouseLeave={handleLeave}
+          onPointerDown={handlePointerSelect}
+          onPointerMove={handlePointerSelect}
+          onMouseMove={selectAtPointer}
+          onClick={selectAtPointer}
+          onPointerLeave={handlePointerLeave}
+          onMouseLeave={handleMouseLeave}
         >
           {yScale.ticks.map((tick) => {
             const y = yFor(tick);
@@ -321,13 +350,13 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
         {active && (
           <div
             id={tooltipId}
-            className="chart-tooltip"
+            className={`chart-tooltip chart-tooltip--${tooltipPlacement}`}
             role="tooltip"
-            style={{ left: `${tooltipX}px` }}
+            style={{ left: `${tooltipX}px`, top: `${tooltipY}px` }}
           >
             <span className="chart-tooltip-date">{active.date}</span>
             <span className="chart-tooltip-value">
-              Measured hours : {formatNumber(active.hours)}
+              Measured hours: {formatNumber(active.hours)}
             </span>
           </div>
         )}

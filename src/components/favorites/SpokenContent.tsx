@@ -2,7 +2,9 @@ import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Podcast } from 'lucide-react';
 import { api, number } from '../../api';
+import { navigation } from '../../navigation';
 import { useRetainedQuery } from '../../retained-query';
+import type { Filters } from '../../shared/types';
 import type {
   SpokenEpisodes,
   SpokenKind,
@@ -10,7 +12,9 @@ import type {
   SpokenShow,
   SpokenSide,
 } from '../../shared/spoken';
+import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
+import { EmptySelectionState, filtersFromQuery } from '../ui';
 import { sentence } from '../explore/format';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -71,7 +75,29 @@ const partly = (measured: number, events: number) =>
     ? ` · time measured for ${number(measured)} of ${sentence(events, 'event')}`
     : '';
 
-export function SpokenContent({ query }: { query: string }) {
+const spokenCapabilities = navigation
+  .find((item) => item.id === 'favorites')!
+  .sections.find((item) => item.id === 'spoken')!.view.filters;
+
+export function SpokenContent({
+  query,
+  filters,
+  archive,
+  onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onResetFilters,
+}: {
+  query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onResetFilters?: () => void;
+}) {
   // The endpoint ignores the Content filter, so it stays out of the query key.
   const params = new URLSearchParams(query);
   params.delete('content');
@@ -128,22 +154,38 @@ export function SpokenContent({ query }: { query: string }) {
           </p>
         )}
         {data && !kind && (
-          <div className="explore-empty spoken-empty">
-            <Podcast size={26} aria-hidden="true" />
-            <h3>No podcast or audiobook records in this selection</h3>
-            <p>
-              Extended streaming-history exports carry podcasts and audiobooks.
-              Standard exports carry podcast episodes but no audiobooks. Recent
-              plays fetched from Spotify carry music only. Choose a longer
-              period, or import an extended export.
-            </p>
-            {data.minimum_ms > 0 && (
-              <p>
-                The Count filter is set to “Measured listens ≥30s”, which also
-                leaves out spoken events shorter than 30 seconds.
-              </p>
-            )}
-          </div>
+          <EmptySelectionState
+            variant="inset"
+            icon={<Podcast size={26} aria-hidden="true" />}
+            className="spoken-empty"
+            headingLevel={3}
+            title="No podcast or audiobook records in this selection"
+            filters={filters ?? filtersFromQuery(spokenQuery)}
+            capabilities={spokenCapabilities}
+            archive={archive}
+            resolvedPeriod={data.period}
+            note={
+              <>
+                <p>
+                  Extended streaming-history exports carry podcasts and
+                  audiobooks. Standard exports carry podcast episodes but no
+                  audiobooks. Recent plays fetched from Spotify carry music
+                  only.
+                </p>
+                {data.minimum_ms > 0 && (
+                  <p>
+                    The Count filter is set to “Measured listens ≥30s”, which
+                    also leaves out spoken events shorter than 30 seconds.
+                  </p>
+                )}
+              </>
+            }
+            onAllHistory={onAllHistory}
+            onAnchorLatest={onAnchorLatest}
+            onClearMinimumMs={onClearMinimumMs}
+            onResetFilters={onResetFilters}
+            onOpenData={onOpenImport}
+          />
         )}
         {data && kind && (
           <>

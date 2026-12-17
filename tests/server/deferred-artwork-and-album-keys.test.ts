@@ -672,8 +672,8 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
       artwork_kind: null,
     });
 
-    // On a completely empty catalog, genreAllocator probes each unique track once (4)
-    // and fallback artwork resolution adds zero extra track probes.
+    // On a completely empty catalog, genreAllocator short-circuits (every play
+    // is Unknown) and fallback artwork resolution adds zero track probes.
     const emptyStoryCat = makeCountingCatalog();
     const emptyStories = createListeningStories(
       db,
@@ -682,7 +682,7 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
       false,
       emptyStoryCat.wrapped,
     )(f);
-    expect(emptyStoryCat.counts.track).toBe(4);
+    expect(emptyStoryCat.counts.track).toBe(0);
     expect(emptyStories.months).toHaveLength(1);
     expect(emptyStories.months[0].events).toBe(56);
 

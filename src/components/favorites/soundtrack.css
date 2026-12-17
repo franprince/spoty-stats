@@ -18,16 +18,70 @@
     gap: var(--space-16);
     margin: var(--space-20) 0;
   }
-  .soundtrack-fields > label {
+  .soundtrack-fields > label,
+  .soundtrack-field {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
     font-size: var(--fs-meta);
   }
   .soundtrack-fields > label > input,
-  .soundtrack-fields > label > select {
+  .soundtrack-fields > label > select,
+  .soundtrack-field > input,
+  .soundtrack-field > select {
     width: 100%;
     min-width: 0;
+  }
+  .soundtrack-field > input[aria-invalid='true'] {
+    border-color: var(--error-ink);
+  }
+  .soundtrack-actions {
+    margin-top: var(--space-16);
+  }
+  .soundtrack-more {
+    margin-top: var(--space-20);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .soundtrack-more-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16);
+    color: var(--text);
+    list-style: none;
+  }
+  .soundtrack-more-summary::-webkit-details-marker {
+    display: none;
+  }
+  .soundtrack-more-heading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .soundtrack-more-title {
+    color: var(--text);
+    font-size: var(--fs-body);
+    font-weight: var(--weight-strong);
+  }
+  .soundtrack-more-subtitle {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .soundtrack-more-chevron {
+    flex: none;
+    color: var(--muted);
+    transition: transform var(--motion-quick) var(--ease-out);
+  }
+  .soundtrack-more[open] > .soundtrack-more-summary .soundtrack-more-chevron {
+    transform: rotate(180deg);
+  }
+  .soundtrack-more-body {
+    padding: 0 var(--space-16) var(--space-16);
+    border-top: 1px solid var(--line);
   }
   .soundtrack-exclusions {
     display: flex;
@@ -64,7 +118,8 @@
     cursor: pointer;
   }
   .soundtrack-exclusions [role='option'] > button:hover,
-  .soundtrack-exclusions [role='option'] > button:focus-visible {
+  .soundtrack-exclusions [role='option'] > button:focus-visible,
+  .soundtrack-exclusions [role='option'][aria-selected='true'] > button {
     background: var(--hover);
   }
   .soundtrack-exclusions p {
@@ -89,9 +144,20 @@
     line-height: 1.65;
   }
   .soundtrack-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-16);
     padding: var(--space-40) var(--space-24);
     border: 1px dashed var(--line);
     border-radius: var(--radius-card);
+    text-align: center;
+    box-shadow: none;
+  }
+  .soundtrack-placeholder > p {
+    max-width: 28ch;
+    margin: 0;
   }
   .soundtrack-workspace progress {
     display: block;
@@ -112,8 +178,5 @@
     .soundtrack-fields {
       grid-template-columns: 1fr;
     }
-  }
-  .soundtrack-placeholder {
-    box-shadow: none;
   }
 }

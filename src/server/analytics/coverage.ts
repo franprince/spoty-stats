@@ -1,46 +1,86 @@
 import type { Database } from 'bun:sqlite';
 import type { Coverage, Source } from '../../shared/types';
-import { readState } from '../database';
+
+const coverageCache = new WeakMap<Database, { key: string; value: Coverage }>();
+
+function readRevisionStamp(db: Database): { key: string; revision: number } {
+  const rows = db
+    .query<{ key: string; value: string }, []>(
+      "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage')",
+    )
+    .all();
+  let revision = '';
+  let lineage = '';
+  for (const row of rows) {
+    if (row.key === 'revision') revision = row.value;
+    else if (row.key === 'revision_lineage') lineage = row.value;
+  }
+  return { key: `${revision}\0${lineage}`, revision: Number(revision) };
+}
+
+function cloneCoverage(coverage: Coverage): Coverage {
+  return {
+    ...coverage,
+    sources: coverage.sources.map((s) => ({ ...s })),
+  };
+}
 
 export function getCoverage(db: Database): Coverage {
-  const counts = db
-    .query<
-      {
-        observations: number;
-        effective: number;
-        first: number | null;
-        last: number | null;
-        reconciled: number;
-        review: number;
-        rejected: number;
-      },
-      []
-    >(
+  const { key, revision } = readRevisionStamp(db);
+  const cached = coverageCache.get(db);
+  if (cached && cached.key === key) return cloneCoverage(cached.value);
+
+  const totals = db
+    .query<{ observations: number; rejected: number }, []>(
       `
     SELECT (SELECT COUNT(*) FROM observations) AS observations,
-      COUNT(*) AS effective,MIN(occurred_at) AS first,MAX(occurred_at) AS last,
-      (SELECT COUNT(*) FROM reconciliation WHERE status!='review') AS reconciled,
-      (SELECT COUNT(*) FROM reconciliation WHERE status='review') AS review,
-      (SELECT COUNT(*) FROM rejected_records) AS rejected FROM effective_events
+      (SELECT COUNT(*) FROM rejected_records) AS rejected
   `,
     )
     .get()!;
-  const sources = db
+  const reconciliationRows = db
+    .query<{ status: string; count: number }, []>(
+      'SELECT status, COUNT(*) AS count FROM reconciliation GROUP BY status',
+    )
+    .all();
+  let reconciled = 0;
+  let review = 0;
+  for (const row of reconciliationRows) {
+    if (row.status === 'review') review += row.count;
+    else reconciled += row.count;
+  }
+
+  const sourceRows = db
     .query<{ source: Source; count: number; first: number; last: number }, []>(
       `
     SELECT source,COUNT(*) AS count,MIN(occurred_at) AS first,MAX(occurred_at) AS last FROM effective_events GROUP BY source
   `,
     )
     .all();
-  return {
-    ...counts,
-    first: counts.first === null ? null : new Date(counts.first).toISOString(),
-    last: counts.last === null ? null : new Date(counts.last).toISOString(),
-    sources: sources.map((s) => ({
+  let effective = 0;
+  let firstMs: number | null = null;
+  let lastMs: number | null = null;
+  for (const s of sourceRows) {
+    effective += s.count;
+    if (firstMs === null || s.first < firstMs) firstMs = s.first;
+    if (lastMs === null || s.last > lastMs) lastMs = s.last;
+  }
+
+  const value: Coverage = {
+    observations: totals.observations,
+    effective,
+    first: firstMs === null ? null : new Date(firstMs).toISOString(),
+    last: lastMs === null ? null : new Date(lastMs).toISOString(),
+    reconciled,
+    review,
+    rejected: totals.rejected,
+    sources: sourceRows.map((s) => ({
       ...s,
       first: new Date(s.first).toISOString(),
       last: new Date(s.last).toISOString(),
     })),
-    revision: Number(readState(db, 'revision')),
+    revision,
   };
+  coverageCache.set(db, { key, value });
+  return cloneCoverage(value);
 }

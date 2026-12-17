@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { HomeMonth, HomeTimeline } from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { api } from '../../api';
+import { useReadOnly } from '../../read-only';
 import { QueryFeedback } from '../QueryFeedback';
 import { useShown } from '../use-shown';
 import { identityColor } from '../motion/identityColor';
@@ -72,6 +73,7 @@ export function RecordWall({
 }) {
   const headingId = useId();
   const hintId = useId();
+  const readOnly = !!useReadOnly();
   const { ref, shown } = useShown<HTMLElement>();
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
@@ -149,7 +151,8 @@ export function RecordWall({
         <p>
           The artist who led each month. The record stands out of its sleeve by
           their share of that month's listens, so a taller record is a bigger
-          lead. This wall always shows your whole history.
+          lead. This wall always shows{' '}
+          {readOnly ? 'the whole shared history' : 'your whole history'}.
         </p>
       </div>
       <p id={hintId} className="sr-only">

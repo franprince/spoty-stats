@@ -213,13 +213,13 @@
   td strong {
     font-size: var(--fs-meta);
     font-weight: 550;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   @media (max-width: 750px) {
-    td {
+    table:not(.is-stacked) td {
       min-width: 80px;
     }
-    td:nth-child(2) {
+    table:not(.is-stacked) td:nth-child(2) {
       min-width: 180px;
     }
   }

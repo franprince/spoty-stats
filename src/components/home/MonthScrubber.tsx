@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { HomeMonth } from '../../shared/home-timeline';
+import { useReadOnly } from '../../read-only';
 import { Odometer } from '../motion/Odometer';
 import { Waveform, type WaveTag } from '../motion/Waveform';
 import { gapFigure, goalWords, type HomeGoal } from './deck-goal';
@@ -45,6 +46,7 @@ export function MonthScrubber({
 }) {
   const headingId = useId();
   const keyId = useId();
+  const readOnly = !!useReadOnly();
   const ordered = months.map((m) => m.month).sort();
   const events = (first: string, last: string) =>
     months
@@ -102,7 +104,7 @@ export function MonthScrubber({
         {goal && (
           <p className="home-clock-goal">
             <span className="home-clock-gap">{gapFigure(goal)}</span>{' '}
-            <span>{goalWords(goal)}</span>
+            <span>{goalWords(goal, { readOnly })}</span>
           </p>
         )}
       </div>

@@ -292,11 +292,11 @@ function EntityRankings({
       />
       {shown && (
         <div
-          className="table-scroll ranking-table"
+          className="table-scroll ranking-table is-stacked"
           ref={tableRef}
           aria-busy={stale}
         >
-          <table>
+          <table className="ui-table-stacked ui-table-stacked-ranking is-stacked">
             <thead>
               <tr>
                 <th>Rank</th>
@@ -309,7 +309,7 @@ function EntityRankings({
               {shown.items.map((item) => (
                 <tr key={item.key}>
                   <td className="rank">{String(item.rank).padStart(2, '0')}</td>
-                  <td>
+                  <td className="ui-table-stacked-item">
                     <div className="catalog-cell">
                       <Artwork
                         item={item.catalog}
@@ -350,8 +350,10 @@ function EntityRankings({
                       </div>
                     </div>
                   </td>
-                  <td>{number(item.count)}</td>
-                  <td>
+                  <td className="ui-table-stacked-events" data-label="Events">
+                    {number(item.count)}
+                  </td>
+                  <td className="ui-table-stacked-time">
                     <TimeListened item={item} />
                   </td>
                 </tr>

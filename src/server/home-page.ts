@@ -9,6 +9,7 @@ import type { createApp } from './http';
 import type { createAnalyticsService } from './analytics-cache/service';
 import { readStamp, sameStamp } from './analytics-cache/request';
 import { acceptsGzip } from './compression';
+import { homeMonthParam } from '../shared/home-timeline';
 
 const compress = promisify(gzip);
 type Manifest = Record<
@@ -142,7 +143,14 @@ export function createHomePage(
     if (!answer?.ok) return null;
     const timeline = await answer.json();
     const revision = analytics.revision(timezone);
-    const html = template({ session, timezone, timeline, revision });
+    const month = homeMonthParam(url.searchParams.get('month'));
+    const html = template({
+      session,
+      timezone,
+      timeline,
+      revision,
+      ...(month && { month }),
+    });
     const gzip = acceptsGzip(req.headers.get('Accept-Encoding'));
     const body = gzip ? await compress(html, { level: 4 }) : html;
     // A logout or archive change can race the worker or compression.

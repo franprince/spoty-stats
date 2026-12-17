@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, Trash2 } from 'lucide-react';
-import { api } from '../api';
+import { api, notifySessionLost } from '../api';
 import { addPasskey, passkeyBrowserIssue, passkeyError } from '../passkeys';
 import type { PasskeyList, SavedPasskey, SessionStatus } from '../shared/auth';
 
@@ -25,15 +25,15 @@ export function PasskeyPanel() {
     setError('');
     setMessage('');
     const confirmation = password;
+    const removed = removing;
     setPassword('');
     try {
-      if (removing) {
+      if (removed) {
         await api('/api/passkeys', {
           method: 'DELETE',
-          body: JSON.stringify({ id: removing.id, password: confirmation }),
+          body: JSON.stringify({ id: removed.id, password: confirmation }),
         });
         setRemoving(null);
-        setMessage('Passkey removed. It can no longer open this archive.');
       } else {
         await addPasskey(name.trim(), confirmation);
         setName('');
@@ -41,12 +41,19 @@ export function PasskeyPanel() {
       }
       const session = await api<SessionStatus>('/api/session');
       if (!session.authenticated) {
+        if (removed)
+          notifySessionLost(
+            { kind: 'passkey-removed', passkeyName: removed.name },
+            session,
+          );
         // Keep the observed session query so App receives the signed-out state.
         client.removeQueries({
           predicate: (query) => query.queryKey[0] !== 'session',
         });
         client.setQueryData(['session'], session);
       } else {
+        if (removed)
+          setMessage('Passkey removed. It can no longer open this archive.');
         client.setQueryData(['session'], session);
         await query.refetch();
       }

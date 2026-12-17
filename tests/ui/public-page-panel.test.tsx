@@ -111,7 +111,10 @@ it('Copy link writes the link to the clipboard', async () => {
   mount(() => json(on));
   await user.click(await screen.findByRole('button', { name: 'Copy link' }));
   expect(await navigator.clipboard.readText()).toBe(location.origin + on.path!);
-  expect(await screen.findByRole('status')).toHaveTextContent('Link copied');
+  expect(await screen.findByText('Link copied.')).toHaveAttribute(
+    'role',
+    'status',
+  );
 });
 
 it('offers the link in a text field when the clipboard is refused', async () => {
@@ -208,4 +211,130 @@ it('a switch change is not announced as an archive mutation', async () => {
   await screen.findByText(location.origin + on.path!);
   stop();
   expect(events).not.toContain('mutation');
+});
+
+it('renders the shared URL and Open public page as new-tab links with noopener noreferrer', async () => {
+  mount(() => json(on));
+  const fullUrl = location.origin + on.path!;
+  const urlLink = await screen.findByRole('link', { name: fullUrl });
+  expect(urlLink).toHaveAttribute('href', fullUrl);
+  expect(urlLink).toHaveAttribute('target', '_blank');
+  expect(urlLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+  const openButton = screen.getByRole('link', { name: 'Open public page' });
+  expect(openButton).toHaveAttribute('href', fullUrl);
+  expect(openButton).toHaveAttribute('target', '_blank');
+  expect(openButton).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+const liveRegion = () =>
+  screen
+    .getAllByRole('status')
+    .find((element) => element.classList.contains('sr-only'))!;
+const cdnNote = () => screen.getByText(/a CDN may keep showing the old page/);
+
+it('Refresh now keeps its label and layout while pending, then shows the new Last built and announces it', async () => {
+  const user = userEvent.setup();
+  const rebuiltAt = '2026-12-16T10:15:00.000Z';
+  let resolveRefresh: ((res: Response) => void) | undefined;
+  const fetcher = vi.fn((url: string, init?: RequestInit) => {
+    if (url === '/api/public-page/refresh' && init?.method === 'POST') {
+      return new Promise<Response>((resolve) => {
+        resolveRefresh = resolve;
+      });
+    }
+    return Promise.resolve(json(on));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const events: string[] = [];
+  const stop = listenToApi((event) => events.push(event.type));
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <PublicPagePanel />
+    </QueryClientProvider>,
+  );
+
+  const button = await screen.findByRole('button', { name: 'Refresh now' });
+  const region = liveRegion();
+  expect(region).toBeEmptyDOMElement();
+  const before = cdnNote().previousElementSibling;
+  expect(before).toHaveClass('actions');
+  await user.click(button);
+
+  expect(screen.getByRole('button', { name: 'Refresh now' })).toBeDisabled();
+  expect(button).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByText(/Refreshing/)).not.toBeInTheDocument();
+  expect(screen.getAllByRole('status')).toEqual([region]);
+  expect(cdnNote().previousElementSibling).toBe(before);
+  await user.click(button);
+  expect(
+    fetcher.mock.calls.filter(([u]) => u === '/api/public-page/refresh'),
+  ).toHaveLength(1);
+
+  resolveRefresh!(json({ ...on, built_at: rebuiltAt }));
+  await waitFor(() =>
+    expect(screen.getByText(/^Last built:/)).toHaveTextContent(
+      new Date(rebuiltAt).toLocaleString(),
+    ),
+  );
+  expect(liveRegion()).toBe(region);
+  expect(region).toHaveTextContent(
+    `Public page refreshed. Last built ${new Date(rebuiltAt).toLocaleString()}.`,
+  );
+  expect(screen.getAllByRole('status')).toEqual([region]);
+  expect(cdnNote().previousElementSibling).toBe(before);
+  expect(button).toHaveAttribute('aria-busy', 'false');
+  expect(button).toBeEnabled();
+  stop();
+  expect(events).not.toContain('mutation');
+});
+
+it('a failed rebuild shows the error, not success, and keeps the last build time', async () => {
+  const user = userEvent.setup();
+  mount((url, init) =>
+    url === '/api/public-page/refresh' && init?.method === 'POST'
+      ? json(
+          {
+            error:
+              "Couldn't rebuild the public page. Visitors still see the last build. Try again in a minute.",
+          },
+          500,
+        )
+      : json(on),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Refresh now' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't rebuild the public page.",
+  );
+  expect(liveRegion()).toBeEmptyDOMElement();
+  expect(screen.queryByText(/refreshed/)).not.toBeInTheDocument();
+  expect(screen.getByText(/^Last built:/)).toHaveTextContent(
+    new Date(on.built_at!).toLocaleString(),
+  );
+});
+
+it('shows an actionable error and keeps the link when Refresh now fails with 409', async () => {
+  const user = userEvent.setup();
+  mount((url, init) =>
+    url === '/api/public-page/refresh' && init?.method === 'POST'
+      ? json(
+          {
+            error:
+              'History import is running. Retry refreshing the public page after it finishes.',
+          },
+          409,
+        )
+      : json(on),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Refresh now' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'History import is running. Retry refreshing the public page after it finishes.',
+  );
+  expect(
+    screen.getByRole('link', { name: location.origin + on.path! }),
+  ).toBeInTheDocument();
 });

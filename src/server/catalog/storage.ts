@@ -136,12 +136,47 @@ export function restoreCatalog(db: Database, values: unknown): number {
   })();
 }
 
-export function catalogStats(db: Database) {
+type CatalogStats = {
+  entities: Array<{ kind: string; count: number; images: number }>;
+};
+
+const catalogStatsCache = new WeakMap<
+  Database,
+  { key: string; value: CatalogStats }
+>();
+
+function readCatalogStamp(db: Database): string {
+  const rows = db
+    .query<{ key: string; value: string }, []>(
+      "SELECT key,value FROM state WHERE key IN ('catalog_revision','catalog_lineage')",
+    )
+    .all();
+  let revision = '';
+  let lineage = '';
+  for (const row of rows) {
+    if (row.key === 'catalog_revision') revision = row.value;
+    else if (row.key === 'catalog_lineage') lineage = row.value;
+  }
+  return `${revision}\0${lineage}`;
+}
+
+function cloneCatalogStats(stats: CatalogStats): CatalogStats {
   return {
+    entities: stats.entities.map((entity) => ({ ...entity })),
+  };
+}
+
+export function catalogStats(db: Database): CatalogStats {
+  const key = readCatalogStamp(db);
+  const cached = catalogStatsCache.get(db);
+  if (cached && cached.key === key) return cloneCatalogStats(cached.value);
+  const value: CatalogStats = {
     entities: db
       .query<{ kind: string; count: number; images: number }, []>(
         `SELECT kind,COUNT(*) AS count,SUM(json_extract(data_json,'$.image') IS NOT NULL) AS images FROM catalog GROUP BY kind ORDER BY kind`,
       )
       .all(),
   };
+  catalogStatsCache.set(db, { key, value });
+  return cloneCatalogStats(value);
 }

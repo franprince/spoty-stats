@@ -6,6 +6,7 @@ export type PanelProps = {
   timezone: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
+  onAllHistory?: () => void;
 };
 export type PanelDetail = {
   kind: CatalogKind;
@@ -47,6 +48,30 @@ export const measuredTime = (ms: number, measuredEvents: number) =>
 const leap = (year: number) =>
   (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 const pad = (n: number) => String(n).padStart(2, '0');
+export const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+/** Maximum valid day for a 1-indexed month (February includes leap day 29). */
+export const daysInMonth = (month: number) =>
+  MONTH_DAYS[Math.min(12, Math.max(1, month)) - 1];
+/** Format a 1-indexed month and day as `MM-DD`, clamping day to the month. */
+export const formatMonthDay = (month: number, day: number) => {
+  const m = Math.min(12, Math.max(1, month));
+  const d = Math.min(daysInMonth(m), Math.max(1, day));
+  return `${pad(m)}-${pad(d)}`;
+};
 /** Step through the 366 month-and-day labels of a leap year, wrapping at the ends. */
 export function shiftMonthDay(monthDay: string, amount: number) {
   const [month, day] = monthDay.split('-').map(Number);
@@ -66,6 +91,11 @@ const monthDayFormat = new Intl.DateTimeFormat('en', {
   day: 'numeric',
   timeZone: 'UTC',
 });
+const shortMonthDayFormat = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 const weekdayFormat = new Intl.DateTimeFormat('en', {
   weekday: 'long',
   timeZone: 'UTC',
@@ -78,5 +108,7 @@ const utc = (day: string) => new Date(day + 'T00:00:00Z');
 /** Days are local calendar labels already, so format them in UTC. */
 export const monthDayName = (monthDay: string) =>
   monthDayFormat.format(utc('2024-' + monthDay));
+export const shortMonthDayName = (monthDay: string) =>
+  shortMonthDayFormat.format(utc('2024-' + monthDay));
 export const weekday = (day: string) => weekdayFormat.format(utc(day));
 export const dayName = (day: string) => dayFormat.format(utc(day));

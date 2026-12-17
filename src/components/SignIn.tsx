@@ -1,12 +1,15 @@
 import { useState, type SubmitEvent } from 'react';
 import {
   ArrowRight,
+  Clock,
   Eye,
   EyeOff,
   Fingerprint,
+  KeyRound,
   LockKeyhole,
+  LogOut,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, type SessionEndReason } from '../api';
 import type { SessionStatus } from '../shared/auth';
 import {
   passkeyBrowserIssue,
@@ -20,14 +23,43 @@ import { Button, Input, Notice } from './ui';
 type SignInProps = {
   session?: SessionStatus;
   appearance: Parameters<typeof ThemeToggle>[0];
+  sessionEndReason?: SessionEndReason | null;
   onAuthenticated: () => Promise<unknown>;
 };
 
-export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
+function sessionEndNotice(reason: SessionEndReason) {
+  switch (reason.kind) {
+    case 'expired':
+      return {
+        Icon: Clock,
+        text: 'Your session expired. Sign in again to return to your archive.',
+      };
+    case 'passkey-removed':
+      return {
+        Icon: KeyRound,
+        text: reason.passkeyName
+          ? `Passkey “${reason.passkeyName}” was removed and this session ended. Your archive password still works.`
+          : 'Your passkey was removed and this session ended. Your archive password still works.',
+      };
+    case 'signed-out':
+      return {
+        Icon: LogOut,
+        text: 'You signed out. Sign in again to return to your archive.',
+      };
+  }
+}
+
+export function SignIn({
+  session,
+  appearance,
+  sessionEndReason,
+  onAuthenticated,
+}: SignInProps) {
   const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
+  const notice = sessionEndReason ? sessionEndNotice(sessionEndReason) : null;
   async function login(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoggingIn(true);
@@ -65,8 +97,18 @@ export function SignIn({ session, appearance, onAuthenticated }: SignInProps) {
         <br />
         <em>remembered.</em>
       </h1>
-      <p className="login-line">Sign in to your personal listening archive.</p>
+      {!notice && (
+        <p className="login-line">
+          Sign in to your personal listening archive.
+        </p>
+      )}
       <form className="login-form" onSubmit={(e) => void login(e)}>
+        {notice && (
+          <Notice className="login-notice">
+            <notice.Icon size={16} aria-hidden="true" />
+            <span>{notice.text}</span>
+          </Notice>
+        )}
         {session?.passkeys?.available && (
           <>
             <Button

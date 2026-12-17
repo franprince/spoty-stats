@@ -120,8 +120,10 @@ export function PeriodControl({
         ) : (
           <SlidersHorizontal size={16} aria-hidden />
         )}
-        <span className="sr-only">{label}: </span>
-        {periodSummary(filters, capabilities)}
+        <span className="sr-only">{label}:</span>{' '}
+        <span className="period-toggle-label">
+          {periodSummary(filters, capabilities)}
+        </span>
         {others > 0 && (
           <span className="filter-badge">
             <span aria-hidden="true">+{others}</span>

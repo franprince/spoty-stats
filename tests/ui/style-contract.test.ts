@@ -133,6 +133,20 @@ const rules = (css: string, selector: string) =>
     .filter((m) => m[1].trim().replace(/\s+/g, ' ') === selector)
     .map((m) => m[2].replace(/\s+/g, ' ').trim());
 
+it('keeps the listening trend tooltip as Recharts drew it', () => {
+  const css = read('src/components/explore/habits.css');
+  // 14px text, a muted date and the value in the chart's purple.
+  expect(rules(css, '.chart-tooltip').join(' ')).toContain(
+    'font-size: var(--fs-body);',
+  );
+  expect(rules(css, '.chart-tooltip-date').join(' ')).toContain(
+    'color: var(--muted);',
+  );
+  expect(rules(css, '.chart-tooltip-value').join(' ')).toContain(
+    'color: var(--chart-purple);',
+  );
+});
+
 it('draws the mirrored wave as proposal 01 does', () => {
   const css = read('src/components/motion/waveform.css');
   // The ripple is the knob's own box, centred on it, and shows only as it
@@ -1326,4 +1340,29 @@ it('keeps no legacy vinyl styles in the base sheet', () => {
   expect(read('src/styles/base.css')).not.toMatch(
     /\.(record-sleeve|vinyl|vinyl-label|record-spark)\b/,
   );
+});
+
+// Inline confirmation turns destructive triggers red, never smaller: Exclude
+// keeps a plain button's full 44px control and surface fill, and Delete
+// chapter matches the .disco-button pills beside it.
+it('keeps destructive triggers at the size of the buttons they replaced', () => {
+  const decl = (path: string, selector: string) =>
+    Object.fromEntries(
+      sheet(path)
+        .declarations.filter((d) => d.selector === selector)
+        .map((d) => [d.name, d.value]),
+    );
+  const exclude = decl(
+    'src/components/details/details.css',
+    '.catalog-note .catalog-note-exclude',
+  );
+  expect(exclude['min-height']).toBe('var(--control-l)');
+  expect(read('src/styles/tokens.css')).toMatch(/--control-l:\s*44px/);
+  expect(exclude.background).toBe('var(--surface)');
+
+  const disco = 'src/components/explore/discography/discography.css';
+  const sibling = decl(disco, '.disco-button');
+  const danger = decl(disco, '.disco-liner-actions .disco-danger');
+  for (const name of ['min-height', 'padding', 'font-size'])
+    expect(danger[name], name).toBe(sibling[name]);
 });

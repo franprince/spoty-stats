@@ -93,6 +93,10 @@
     --warning-ink: #6f4a08;
     --error-bg: #f8ddd8;
     --error-ink: #94281f;
+    --danger: #c81e1e;
+    --on-danger: #fffdf9;
+    --danger-soft: #fdf3f2;
+    --danger-border: #f0c6c3;
     /* The display face has Latin only; Japanese names fall to system fonts that
     have a real bold before any generic family. */
     --font-display:
@@ -218,6 +222,10 @@
     --warning-ink: #f0c46a;
     --error-bg: #3b1b18;
     --error-ink: #ffab9f;
+    --danger: #c9332b;
+    --on-danger: #fffdf9;
+    --danger-soft: #331918;
+    --danger-border: #6b2d2a;
 
     --line-strong: #706c74;
   }

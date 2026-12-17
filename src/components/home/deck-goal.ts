@@ -105,12 +105,18 @@ export function etaWords(eta: number): string {
 }
 
 /** The goal as a sentence tail: the mark, the time at the pace, the hours. */
-export function goalWords(goal: HomeGoal): string {
+export function goalWords(
+  goal: HomeGoal,
+  options?: { readOnly?: boolean },
+): string {
   const { pace, eta, hours } = goal;
+  const scope = options?.readOnly ? 'the' : 'your';
   let words = `to ${number(goal.threshold)} listens`;
   if (pace && eta !== null)
     words += `: ${etaWords(eta)} at the pace of ${
-      pace.months === 1 ? 'your last month' : `your last ${pace.months} months`
+      pace.months === 1
+        ? `${scope} last month`
+        : `${scope} last ${pace.months} months`
     }`;
   words += '.';
   if (hours)
@@ -124,11 +130,15 @@ export function goalWords(goal: HomeGoal): string {
 export const gapFigure = (goal: HomeGoal) => `−${number(goal.remaining)}`;
 
 /** How the pace was worked out, or null without one. */
-export function paceNote(goal: HomeGoal): string | null {
+export function paceNote(
+  goal: HomeGoal,
+  options?: { readOnly?: boolean },
+): string | null {
   const { pace } = goal;
   if (!pace) return null;
+  const scope = options?.readOnly ? 'the' : 'your';
   const perMonth = Math.round(pace.perMonth);
   if (pace.months === 1)
-    return `The pace is your last complete month with listening, ${monthName(pace.first)}: ${number(perMonth)} ${perMonth === 1 ? 'listen' : 'listens'}.`;
-  return `The pace is the average of your last ${pace.months} complete months with listening, ${monthName(pace.first)} to ${monthName(pace.last)}: ${number(perMonth)} listens a month.`;
+    return `The pace is ${scope} last complete month with listening, ${monthName(pace.first)}: ${number(perMonth)} ${perMonth === 1 ? 'listen' : 'listens'}.`;
+  return `The pace is the average of ${scope} last ${pace.months} complete months with listening, ${monthName(pace.first)} to ${monthName(pace.last)}: ${number(perMonth)} listens a month.`;
 }

@@ -191,7 +191,11 @@ export function createApp(db: Database, options: Options) {
             },
             409,
           );
-        if (path !== '/api/public-page' && path !== '/api/public-page/link') {
+        if (
+          path !== '/api/public-page' &&
+          path !== '/api/public-page/link' &&
+          path !== '/api/public-page/refresh'
+        ) {
           writing = true;
           mutations++;
         }
@@ -286,7 +290,9 @@ export function createApp(db: Database, options: Options) {
       const message =
         error instanceof Error ? error.message : 'Request failed.';
       return json(
-        { error: message },
+        error instanceof AuthError && error.code
+          ? { error: message, code: error.code }
+          : { error: message },
         error instanceof AnalyticsError ||
           error instanceof ArchiveExportError ||
           error instanceof SpotifyError ||

@@ -207,6 +207,13 @@ it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and 
     .closest('section')!;
   await within(favSection).findAllByRole('row');
 
+  // Open both secondary panels so memoization of their mounted subtrees is exercised.
+  await user.click(screen.getByText('Musical eras'));
+  await user.click(screen.getByText('Your music around the world'));
+  await screen.findByRole('heading', {
+    name: 'Where your soundtrack came from',
+  });
+
   expect(useShownSpy).toHaveBeenCalled();
   expect(useQueryClientSpy).toHaveBeenCalled();
 
@@ -239,6 +246,67 @@ it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and 
   expect(useShownSpy).not.toHaveBeenCalled();
   expect(useQueryClientSpy).not.toHaveBeenCalled();
   expect(fromEntriesSpy).not.toHaveBeenCalled();
+
+  view.unmount();
+  client.clear();
+});
+
+it('keeps collapsed secondary panels unmounted and skips their work on playback ticks', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const favSection = screen
+    .getByRole('heading', { name: 'New favorites & changing loyalties' })
+    .closest('section')!;
+  await within(favSection).findAllByRole('row');
+
+  const erasDetails = screen.getByText('Musical eras').closest('details')!;
+  expect(erasDetails.querySelector('.story-cursor')).toBeNull();
+  expect(
+    within(erasDetails).queryByRole('heading', { name: '2025-01 · artists' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', {
+      name: 'Where your soundtrack came from',
+    }),
+  ).not.toBeInTheDocument();
+  expect(useQueryClientSpy).not.toHaveBeenCalled();
+
+  const fromEntriesSpy = vi.spyOn(Object, 'fromEntries');
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+
+  expect(fromEntriesSpy).not.toHaveBeenCalled();
+  expect(useQueryClientSpy).not.toHaveBeenCalled();
+  expect(erasDetails.querySelector('.story-cursor')).toBeNull();
+  expect(
+    screen.queryByRole('heading', {
+      name: 'Where your soundtrack came from',
+    }),
+  ).not.toBeInTheDocument();
+
+  // Opening each panel later mounts it synced to the current playback month (2025-02).
+  await user.click(screen.getByText('Musical eras'));
+  expect(erasDetails.querySelector('.story-cursor')?.getAttribute('x1')).toBe(
+    '360',
+  );
+  expect(
+    within(erasDetails).getByRole('heading', { name: '2025-02 · artists' }),
+  ).toBeInTheDocument();
+
+  await user.click(screen.getByText('Your music around the world'));
+  const originSection = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+  expect(
+    within(originSection).getByRole('button', { name: /Uruguay\s*100%/ }),
+  ).toBeInTheDocument();
 
   view.unmount();
   client.clear();
@@ -354,6 +422,7 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
   expect(within(genreSection).getAllByRole('row')).toHaveLength(3); // header + 2 months
 
   // Change measure to events and verify both Landscape tables update.
+  await user.click(screen.getByText('Musical eras'));
   await user.selectOptions(
     screen.getByLabelText('Landscape measure'),
     'events',

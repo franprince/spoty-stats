@@ -1,4 +1,12 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { originsQuery } from './origins-query';
 import { api } from '../../api';
@@ -36,6 +44,22 @@ interface SelectedOriginArtist {
 }
 
 const EMPTY_COUNTRIES: StoryValue[] = [];
+
+/** Brings a just-opened popup on screen (above the phone tab bar via its scroll margin). */
+function revealPopup(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' });
+}
+
+/** Scrolls only the listbox (never the page) to keep the active option visible. */
+function keepActiveOptionVisible(node: HTMLElement | null) {
+  const list = node?.parentElement;
+  if (!node || !list) return;
+  const top = node.offsetTop;
+  const bottom = top + node.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight)
+    list.scrollTop = bottom - list.clientHeight;
+}
 const MAX_COUNTRIES = 10;
 
 function formatEventCount(count: number): string {
@@ -150,15 +174,17 @@ export function Origins({
     scrollEditorIntoView();
   }
 
-  function handleSelectArtist(artist: OriginArtistSearchItem) {
+  // Stable, so playback ticks re-rendering Origins skip the memoized editor;
+  // the editor prefers the live saved origin over this snapshot anyway.
+  const handleSelectArtist = useCallback((artist: OriginArtistSearchItem) => {
     setSelectedArtist({
       key: artist.key,
       name: artist.name,
       count: artist.count,
-      origin: artist.origin ?? originByArtist.get(artist.key),
+      origin: artist.origin,
     });
     setArtistInput(artist.name);
-  }
+  }, []);
 
   const failed = !!result.error && !result.isFetching;
   if (!originsData) {
@@ -393,14 +419,17 @@ const OriginEditor = memo(function OriginEditor({
     return () => clearTimeout(timer);
   }, [artistInput]);
 
+  // Shares the stories' key family, so archive revisions and saved origins
+  // refresh it like the other analytics reads.
   const artistSearch = useQuery({
-    queryKey: ['artist-origins-artists', query, debouncedQuery],
-    queryFn: () => {
+    queryKey: ['listening-stories', query, 'origin-artists', debouncedQuery],
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       if (debouncedQuery) params.set('q', debouncedQuery);
       params.set('limit', '50');
       return api<OriginArtistSearchResponse>(
         `/api/artist-origins/artists?${params.toString()}`,
+        { signal },
       );
     },
     enabled: open,
@@ -425,10 +454,31 @@ const OriginEditor = memo(function OriginEditor({
       .slice(0, 50);
   }, [origins.artists, originByArtist, artistInput]);
 
-  const hasSearchPayload = Array.isArray(artistSearch.data?.artists);
-  const options = hasSearchPayload
-    ? artistSearch.data!.artists
-    : fallbackOptions;
+  const searchFailed = artistSearch.isError && !artistSearch.isFetching;
+  const hasSearchPayload =
+    !searchFailed && Array.isArray(artistSearch.data?.artists);
+  // Until the archive answers for the text as typed, narrow the previous
+  // answer locally, so Enter never picks an artist that no longer matches.
+  const typedTerm = artistInput.trim().toLowerCase();
+  const searchStale =
+    artistSearch.isPlaceholderData || debouncedQuery !== artistInput.trim();
+  const options = useMemo(
+    () =>
+      !hasSearchPayload
+        ? fallbackOptions
+        : searchStale && typedTerm
+          ? artistSearch.data!.artists.filter((item) =>
+              item.name.toLowerCase().includes(typedTerm),
+            )
+          : artistSearch.data!.artists,
+    [
+      hasSearchPayload,
+      fallbackOptions,
+      searchStale,
+      typedTerm,
+      artistSearch.data,
+    ],
+  );
   const totalMatches = hasSearchPayload
     ? artistSearch.data!.total
     : fallbackOptions.length;
@@ -477,12 +527,6 @@ const OriginEditor = memo(function OriginEditor({
       >
         <label htmlFor={artistInputId} className="story-combobox-label">
           Archive artist
-          {archiveTotal > 0 && (
-            <span className="story-combobox-hint">
-              {' '}
-              (all {archiveTotal.toLocaleString()} artists searchable)
-            </span>
-          )}
         </label>
         <input
           id={artistInputId}
@@ -497,11 +541,18 @@ const OriginEditor = memo(function OriginEditor({
               ? `${artistListboxId}-option-${clampedIndex}`
               : undefined
           }
+          autoComplete="off"
           placeholder="Search any artist in your music archive…"
           value={artistInput}
           onFocus={() => {
             setListOpen(true);
             setActiveIndex(0);
+          }}
+          onClick={() => {
+            if (!listOpen) {
+              setListOpen(true);
+              setActiveIndex(0);
+            }
           }}
           onChange={(event) => {
             onArtistInputChange(event.target.value);
@@ -533,28 +584,31 @@ const OriginEditor = memo(function OriginEditor({
             } else if (event.key === 'Escape' && listOpen) {
               event.preventDefault();
               setListOpen(false);
+            } else if (event.key === 'Tab') {
+              setListOpen(false);
             }
           }}
         />
         {listOpen && (
           <div
             id={artistListboxId}
+            ref={revealPopup}
             role="listbox"
             aria-label="Archive artists"
             className="story-combobox-list"
           >
             {options.map((item, index) => {
               const origin = originByArtist.get(item.key) ?? item.origin;
-              const isHighlighted = index === clampedIndex;
-              const isSelected = selectedArtist?.key === item.key;
+              const isActive = index === clampedIndex;
               return (
                 <div
                   key={item.key}
                   id={`${artistListboxId}-option-${index}`}
+                  ref={isActive ? keepActiveOptionVisible : undefined}
                   role="option"
-                  aria-selected={isSelected}
+                  aria-selected={isActive}
                   className={
-                    isHighlighted
+                    isActive
                       ? 'story-combobox-option is-active'
                       : 'story-combobox-option'
                   }
@@ -584,12 +638,15 @@ const OriginEditor = memo(function OriginEditor({
                 </div>
               );
             })}
-            <div className="story-combobox-footer">
-              {artistSearch.isFetching && !hasSearchPayload
-                ? 'Searching music archive…'
-                : totalMatches === 0
-                  ? 'No matching artists in your music archive.'
-                  : `Searching entire music archive · ${totalMatches.toLocaleString()} ${totalMatches === 1 ? 'match' : 'matches'}`}
+            <div className="story-combobox-footer" aria-live="polite">
+              {searchFailed
+                ? `Couldn’t search the whole archive: ${artistSearch.error.message.replace(/\.$/, '')}. Showing the most played artists in this view.`
+                : (artistSearch.isFetching && !hasSearchPayload) ||
+                    (hasSearchPayload && searchStale)
+                  ? 'Searching music archive…'
+                  : totalMatches === 0
+                    ? 'No matching artists in your music archive.'
+                    : `Searching entire music archive · ${totalMatches.toLocaleString()} ${totalMatches === 1 ? 'match' : 'matches'}${archiveTotal > 0 ? ` of ${archiveTotal.toLocaleString()} artists` : ''}`}
             </div>
           </div>
         )}
@@ -664,10 +721,7 @@ function OriginEditorForm({
         setSource('');
         setNote('');
       }
-      return Promise.all([
-        client.invalidateQueries({ queryKey: ['listening-stories'] }),
-        client.invalidateQueries({ queryKey: ['artist-origins-artists'] }),
-      ]);
+      return client.invalidateQueries({ queryKey: ['listening-stories'] });
     },
   });
 
@@ -823,7 +877,9 @@ function CountryChipPicker({
   );
   const atLimit = selected.length >= max;
   const clampedIndex =
-    matches.length > 0 ? Math.min(activeIndex, matches.length - 1) : -1;
+    !atLimit && matches.length > 0
+      ? Math.min(activeIndex, matches.length - 1)
+      : -1;
 
   function addCountry(code: string) {
     if (selected.length >= max || selected.includes(code)) return;
@@ -867,35 +923,45 @@ function CountryChipPicker({
             </span>
           );
         })}
+        {/* At the limit the input stays focusable (a disabled field would drop
+            keyboard focus to the page); it refuses text and explains why. */}
         <input
           id={inputId}
           type="text"
           role="combobox"
           className="story-country-input"
-          aria-expanded={open && !atLimit}
+          aria-expanded={open}
           aria-controls={listboxId}
           aria-autocomplete="list"
+          aria-disabled={atLimit || undefined}
           aria-activedescendant={
-            open && !atLimit && clampedIndex >= 0
+            open && clampedIndex >= 0
               ? `${listboxId}-option-${clampedIndex}`
               : undefined
           }
-          disabled={atLimit}
+          autoComplete="off"
           placeholder={
             atLimit
               ? `Maximum of ${max} countries selected`
               : 'Add country by name or code…'
           }
-          value={input}
+          value={atLimit ? '' : input}
           onFocus={() => {
             if (!atLimit) {
               setOpen(true);
               setActiveIndex(0);
             }
           }}
+          onClick={() => {
+            if (!open) {
+              setOpen(true);
+              setActiveIndex(0);
+            }
+          }}
           onChange={(event) => {
-            setInput(event.target.value);
             setOpen(true);
+            if (atLimit) return;
+            setInput(event.target.value);
             setActiveIndex(0);
           }}
           onKeyDown={(event) => {
@@ -923,6 +989,8 @@ function CountryChipPicker({
             } else if (event.key === 'Escape' && open) {
               event.preventDefault();
               setOpen(false);
+            } else if (event.key === 'Tab') {
+              setOpen(false);
             } else if (
               event.key === 'Backspace' &&
               !input &&
@@ -933,37 +1001,47 @@ function CountryChipPicker({
           }}
         />
       </div>
-      {open && !atLimit && (
+      {open && (
         <div
           id={listboxId}
+          ref={revealPopup}
           role="listbox"
           aria-label="Countries"
           className="story-combobox-list story-country-options"
         >
-          {matches.map((option, index) => (
-            <div
-              key={option.code}
-              id={`${listboxId}-option-${index}`}
-              role="option"
-              aria-selected={false}
-              className={
-                index === clampedIndex
-                  ? 'story-combobox-option is-active'
-                  : 'story-combobox-option'
-              }
-              onMouseEnter={() => setActiveIndex(index)}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                addCountry(option.code);
-              }}
-            >
-              <span>
-                {option.name} ({option.code})
-              </span>
+          {!atLimit &&
+            matches.map((option, index) => {
+              const isActive = index === clampedIndex;
+              return (
+                <div
+                  key={option.code}
+                  id={`${listboxId}-option-${index}`}
+                  ref={isActive ? keepActiveOptionVisible : undefined}
+                  role="option"
+                  aria-selected={isActive}
+                  className={
+                    isActive
+                      ? 'story-combobox-option is-active'
+                      : 'story-combobox-option'
+                  }
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    addCountry(option.code);
+                  }}
+                >
+                  <span>
+                    {option.name} ({option.code})
+                  </span>
+                </div>
+              );
+            })}
+          {(atLimit || matches.length === 0) && (
+            <div className="story-combobox-footer" aria-live="polite">
+              {atLimit
+                ? `Maximum of ${max} countries selected. Remove one to add another.`
+                : 'No matching countries.'}
             </div>
-          ))}
-          {matches.length === 0 && (
-            <div className="story-combobox-footer">No matching countries.</div>
           )}
         </div>
       )}

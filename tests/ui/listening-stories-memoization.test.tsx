@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -200,7 +206,23 @@ function mountStories() {
         ? new Response(JSON.stringify(favoritesPart))
         : url.startsWith('/api/listening-stories/origins?')
           ? new Response(JSON.stringify(originsFixture))
-          : new Response(JSON.stringify(fixture)),
+          : url.startsWith('/api/artist-origins/artists?')
+            ? new Response(
+                JSON.stringify({
+                  total: 1,
+                  archive_total: 2,
+                  artists: [
+                    {
+                      key: 'ArtistA',
+                      name: 'ArtistA',
+                      count: 220,
+                      ms: 0,
+                      rank: 1,
+                    },
+                  ],
+                }),
+              )
+            : new Response(JSON.stringify(fixture)),
     ),
   );
   const client = new QueryClient({
@@ -263,6 +285,51 @@ it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and 
   expect(useShownSpy).not.toHaveBeenCalled();
   expect(useQueryClientSpy).not.toHaveBeenCalled();
   expect(fromEntriesSpy).not.toHaveBeenCalled();
+
+  view.unmount();
+  client.clear();
+});
+
+it('does not re-render the origin editor with an artist selected when playback.index advances', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  await user.click(screen.getByRole('combobox', { name: /Archive artist/ }));
+  await user.click(await screen.findByRole('option', { name: /^ArtistA · / }));
+  // The selected artist's form (the editor's only useQueryClient caller) is open.
+  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
+  expect(useQueryClientSpy).toHaveBeenCalled();
+  // Let the editor's own follow-up work (debounced search for the chosen name)
+  // settle, so only playback ticks remain.
+  await waitFor(() =>
+    expect(
+      client.getQueryState([
+        'listening-stories',
+        'timezone=UTC&content=music',
+        'origin-artists',
+        'ArtistA',
+      ])?.status,
+    ).toBe('success'),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  useQueryClientSpy.mockClear();
+
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+
+  expect(useQueryClientSpy).not.toHaveBeenCalled();
+  expect(screen.getByRole('combobox', { name: /Archive artist/ })).toHaveValue(
+    'ArtistA',
+  );
 
   view.unmount();
   client.clear();

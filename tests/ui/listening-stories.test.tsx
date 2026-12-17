@@ -574,6 +574,198 @@ it('searches artists ranked past 500 and supports keyboard navigation on both co
   expect(post.countries[0]).toMatch(/^[A-Z]{2}$/);
 });
 
+const artistSearchAnswer = (url: string) =>
+  url.startsWith('/api/artist-origins/artists')
+    ? new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      )
+    : url.startsWith(originsUrl)
+      ? new Response(JSON.stringify(originsData))
+      : new Response(JSON.stringify(data));
+async function openOriginEditor(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  return screen.getByRole('combobox', { name: /Archive artist/ });
+}
+
+it('floats both origin pickers as keyboard comboboxes that close on Escape and Tab', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => artistSearchAnswer(url));
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  const list = await screen.findByRole('listbox', { name: 'Archive artists' });
+  await screen.findByRole('option', { name: /^A · / });
+  // The popup lives inside the positioned field wrapper and floats over the form.
+  expect(list.parentElement).toHaveClass('story-combobox');
+  const css = readFileSync(
+    'src/components/listening-stories.css',
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  const popup = css.match(/ \.story-combobox-list \{([^}]*)\}/)![1];
+  expect(popup).toMatch(/position: absolute/);
+  expect(popup).toMatch(/top: calc\(100% \+ var\(--space-4\)\)/);
+  expect(popup).toMatch(/z-index: \d+/);
+  expect(popup).toMatch(/max-height: 18rem/);
+  expect(popup).toMatch(/overflow-y: auto/);
+  expect(
+    css.match(/ \.story-combobox, \.story-country-picker \{([^}]*)\}/)![1],
+  ).toMatch(/position: relative/);
+
+  // Options stay out of the Tab order; the active one is the selected one.
+  const options = within(list).getAllByRole('option');
+  for (const option of options) expect(option).not.toHaveAttribute('tabindex');
+  expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  expect(options[1]).toHaveAttribute('aria-selected', 'false');
+  await user.keyboard('{ArrowDown}');
+  expect(options[0]).toHaveAttribute('aria-selected', 'false');
+  expect(options[1]).toHaveAttribute('aria-selected', 'true');
+  expect(artistBox).toHaveAttribute('aria-activedescendant', options[1].id);
+
+  // Escape closes the popup and is consumed there.
+  let escapeDefaultPrevented = false;
+  const watchEscape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') escapeDefaultPrevented = event.defaultPrevented;
+  };
+  document.addEventListener('keydown', watchEscape);
+  await user.keyboard('{Escape}');
+  document.removeEventListener('keydown', watchEscape);
+  expect(escapeDefaultPrevented).toBe(true);
+  expect(screen.queryByRole('listbox', { name: 'Archive artists' })).toBeNull();
+  expect(artistBox).toHaveFocus();
+  expect(artistBox).toHaveAttribute('aria-expanded', 'false');
+
+  // Tab leaves the field and closes the popup.
+  await user.keyboard('{ArrowDown}');
+  expect(
+    screen.getByRole('listbox', { name: 'Archive artists' }),
+  ).toBeInTheDocument();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(artistBox).toHaveValue('B');
+  await user.click(artistBox);
+  expect(
+    screen.getByRole('listbox', { name: 'Archive artists' }),
+  ).toBeInTheDocument();
+  await user.tab();
+  expect(artistBox).not.toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Archive artists' })).toBeNull();
+
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.click(countryBox);
+  const countries = screen.getByRole('listbox', { name: 'Countries' });
+  expect(countries.parentElement).toHaveClass('story-country-picker');
+  const countryOptions = within(countries).getAllByRole('option');
+  expect(countryOptions[0]).toHaveAttribute('aria-selected', 'true');
+  for (const option of countryOptions)
+    expect(option).not.toHaveAttribute('tabindex');
+  await user.keyboard('{ArrowDown}');
+  expect(countryOptions[1]).toHaveAttribute('aria-selected', 'true');
+  expect(countryOptions[0]).toHaveAttribute('aria-selected', 'false');
+  // Shift+Tab moves inside the picker (to the chips) and still closes it.
+  await user.keyboard('{Enter}');
+  await user.tab({ shift: true });
+  expect(screen.getByRole('button', { name: /^Remove / })).toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Countries' })).toBeNull();
+});
+
+it('keeps keyboard focus on the country field when the tenth country fills the picker', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => artistSearchAnswer(url));
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.click(countryBox);
+  for (let added = 0; added < 10; added++) await user.keyboard('{Enter}');
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(10);
+  // Still focused and reachable, but it refuses an eleventh country.
+  expect(countryBox).toHaveFocus();
+  expect(countryBox).not.toBeDisabled();
+  expect(countryBox).toHaveAttribute('aria-disabled', 'true');
+  expect(countryBox).toHaveAttribute(
+    'placeholder',
+    'Maximum of 10 countries selected',
+  );
+  await user.keyboard('x');
+  expect(countryBox).toHaveValue('');
+  const list = screen.getByRole('listbox', { name: 'Countries' });
+  expect(within(list).queryAllByRole('option')).toHaveLength(0);
+  expect(list).toHaveTextContent(
+    'Maximum of 10 countries selected. Remove one to add another.',
+  );
+  // Backspace still removes the last chip and re-enables adding.
+  await user.keyboard('{Backspace}');
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(9);
+  expect(countryBox).toHaveFocus();
+  expect(countryBox).not.toHaveAttribute('aria-disabled');
+  await user.keyboard('Uru');
+  expect(countryBox).toHaveValue('Uru');
+  await user.keyboard('{Enter}');
+  expect(screen.getByText('Uruguay (UY)')).toBeInTheDocument();
+  expect(countryBox).toHaveFocus();
+});
+
+it('picks only an artist matching the typed text while the archive search catches up', async () => {
+  const user = userEvent.setup();
+  mount(async (url) =>
+    url.startsWith('/api/artist-origins/artists') &&
+    new URL(url, 'http://local').searchParams.has('q')
+      ? new Promise<Response>(() => {})
+      : artistSearchAnswer(url),
+  );
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await screen.findByRole('option', { name: /^A · / });
+  await user.keyboard('B');
+  const list = screen.getByRole('listbox', { name: 'Archive artists' });
+  expect(within(list).getAllByRole('option')).toHaveLength(1);
+  expect(list).toHaveTextContent('Searching music archive…');
+  await user.keyboard('{Enter}');
+  expect(artistBox).toHaveValue('B');
+  await user.clear(artistBox);
+  await user.keyboard('zz{Enter}');
+  expect(artistBox).toHaveValue('zz');
+  expect(screen.queryByLabelText('Public source URL')).toBeInTheDocument();
+});
+
+it('reports a busy artist search inside the open popup and keeps this view’s artists', async () => {
+  const user = userEvent.setup();
+  mount(async (url) =>
+    url.startsWith('/api/artist-origins/artists')
+      ? new Response(
+          JSON.stringify({ error: 'Analytics are busy. Retry shortly.' }),
+          { status: 503 },
+        )
+      : artistSearchAnswer(url),
+  );
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  const list = screen.getByRole('listbox', { name: 'Archive artists' });
+  await waitFor(() =>
+    expect(list).toHaveTextContent(
+      'Couldn’t search the whole archive: Analytics are busy. Retry shortly. Showing the most played artists in this view.',
+    ),
+  );
+  // The message sits in the floating popup, not in the editor's flow.
+  expect(list.querySelector('.story-combobox-footer')).toHaveAttribute(
+    'aria-live',
+    'polite',
+  );
+  expect(within(list).getAllByRole('option')).toHaveLength(2);
+  await user.click(within(list).getByRole('option', { name: /^B · / }));
+  expect(artistBox).toHaveValue('B');
+  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
+});
+
 it('keeps stories and selections through a failed refresh and extends the default range when new months arrive', async () => {
   const user = userEvent.setup();
   const query = 'timezone=UTC&content=music';

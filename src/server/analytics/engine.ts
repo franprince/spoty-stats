@@ -27,7 +27,7 @@ import {
   skippedMusicEventIds,
 } from '../activity-estimates';
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
-import { getCoverage } from './coverage';
+import { getCoverage, readReconciliationCounts } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import {
   buildDailyTrend,
@@ -147,17 +147,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     );
     // Share one observation snapshot across filter caches, rather than duplicating
     // the full archive in memory for every date range and timezone.
-    const reconciliationRows = db
-      .query<{ status: string; count: number }, []>(
-        'SELECT status, COUNT(*) AS count FROM reconciliation GROUP BY status',
-      )
-      .all();
-    let reconciled = 0;
-    let review = 0;
-    for (const row of reconciliationRows) {
-      if (row.status === 'review') review += row.count;
-      else reconciled += row.count;
-    }
+    const { reconciled, review } = readReconciliationCounts(db);
     const hasReconciliation = reconciled + review > 0;
     all = db
       .query<Observation, []>(

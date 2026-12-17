@@ -1342,6 +1342,20 @@ it('keeps no legacy vinyl styles in the base sheet', () => {
   );
 });
 
+it('uses standard woff2 format instead of deprecated woff2-variations in @font-face', () => {
+  const offenders = cssFiles.flatMap((path) =>
+    sheet(path)
+      .declarations.filter(
+        ({ at, name, value }) =>
+          at.includes('@font-face') &&
+          name === 'src' &&
+          /woff2-variations/i.test(value),
+      )
+      .map(({ value }) => `${path} :: ${value}`),
+  );
+  expect(offenders).toEqual([]);
+});
+
 // Inline confirmation turns destructive triggers red, never smaller: Exclude
 // keeps a plain button's full 44px control and surface fill, and Delete
 // chapter matches the .disco-button pills beside it.

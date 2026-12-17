@@ -679,10 +679,15 @@ it('floats both origin pickers as keyboard comboboxes that close on Escape and T
 
 it('keeps keyboard focus on the country field when the tenth country fills the picker', async () => {
   const user = userEvent.setup();
-  mount(async (url) => artistSearchAnswer(url));
+  const calls = mount(async (url) => artistSearchAnswer(url));
   const artistBox = await openOriginEditor(user);
   await user.click(artistBox);
   await user.click(await screen.findByRole('option', { name: /^A · / }));
+  // A complete form, so a stray Enter could really submit it.
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://example.org/a',
+  );
   const countryBox = screen.getByRole('combobox', { name: /Countries/ });
   await user.click(countryBox);
   for (let added = 0; added < 10; added++) await user.keyboard('{Enter}');
@@ -695,6 +700,11 @@ it('keeps keyboard focus on the country field when the tenth country fills the p
     'placeholder',
     'Maximum of 10 countries selected',
   );
+  // An eleventh Enter neither adds a country nor submits the form.
+  await user.keyboard('{Enter}');
+  expect(countryBox).toHaveFocus();
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(10);
+  expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
   await user.keyboard('x');
   expect(countryBox).toHaveValue('');
   const list = screen.getByRole('listbox', { name: 'Countries' });

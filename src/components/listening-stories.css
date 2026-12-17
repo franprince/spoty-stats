@@ -268,8 +268,6 @@
     min-width: 0;
   }
   .story-contributor-meta {
-    font-size: var(--fs-meta);
-    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
   .story-contributor-edit {
@@ -318,7 +316,6 @@
     box-shadow: var(--shadow-raised);
     max-height: 18rem;
     overflow-y: auto;
-    scroll-margin-bottom: calc(var(--tabbar-height) + var(--space-16));
   }
   .story-combobox-option {
     display: flex;
@@ -1036,6 +1033,10 @@
     }
   }
   @media (max-width: 750px) {
+    /* Opening a popup scrolls it clear of the phone's fixed tab bar. */
+    .story-combobox-list {
+      scroll-margin-bottom: calc(var(--tabbar-height) + var(--space-16));
+    }
     .story-panel {
       padding: var(--space-16);
     }

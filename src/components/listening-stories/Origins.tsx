@@ -983,9 +983,10 @@ function CountryChipPicker({
                   (prev) => (prev - 1 + matches.length) % matches.length,
                 );
               }
-            } else if (event.key === 'Enter' && open && clampedIndex >= 0) {
+            } else if (event.key === 'Enter' && (open || atLimit)) {
+              // Enter adds a country; it never submits the form from here.
               event.preventDefault();
-              addCountry(matches[clampedIndex].code);
+              if (clampedIndex >= 0) addCountry(matches[clampedIndex].code);
             } else if (event.key === 'Escape' && open) {
               event.preventDefault();
               setOpen(false);

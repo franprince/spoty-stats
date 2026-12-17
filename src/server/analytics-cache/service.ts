@@ -7,7 +7,9 @@ import { gunzip } from 'node:zlib';
 import { join, relative } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import type { ArtistEntry } from '../../shared/artists';
+import type { TrackGroupSet } from '../../shared/types';
 import type { ArtistEntriesSnapshot } from '../artists';
+import type { TrackGroupReviewSnapshot } from '../track-groups';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
 import { sharedCalendar } from '../analytics';
 import { recordedSpan } from '../analytics/span';
@@ -421,6 +423,29 @@ export function createAnalyticsService(
         revision: result.stamp.revision,
         revision_lineage: result.stamp.revision_lineage,
         entries: payload.entries,
+      };
+    },
+    async trackGroupReview(
+      signal: AbortSignal = new AbortController().signal,
+    ): Promise<TrackGroupReviewSnapshot> {
+      const request: Calculation = {
+        kind: '/api/track-groups',
+        query: '',
+        timezone: 'UTC',
+        catalog: true,
+        clock: false,
+      };
+      const result = await join(request, signal);
+      const bytes =
+        result.bytes ?? new Uint8Array(await decompress(result.gzip!));
+      const payload = JSON.parse(new TextDecoder().decode(bytes)) as {
+        revision: number;
+        suggestions: TrackGroupSet[];
+      };
+      return {
+        revision: result.stamp.revision,
+        revision_lineage: result.stamp.revision_lineage,
+        suggestions: payload.suggestions,
       };
     },
     async handle(req: Request, url: URL): Promise<Response | null> {

@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import ListeningTrend from '../../src/components/ListeningTrend';
 
-afterEach(cleanup);
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+});
 
 const HOUR_MS = 3600000;
 
@@ -62,7 +65,7 @@ describe('ListeningTrend', () => {
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('2025-01');
     // 31 days in Jan: (1+2+3+4)*7 + 1+2+3 = 76 hours
-    expect(tooltip).toHaveTextContent('Measured hours : 76');
+    expect(tooltip).toHaveTextContent('Measured hours: 76');
   });
 
   it('handles empty data without NaN coordinates', async () => {
@@ -93,7 +96,9 @@ describe('ListeningTrend', () => {
     await user.pointer({ target: svg, coords: { clientX: 300 } });
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('2026-02-14');
-    expect(tooltip).toHaveTextContent('Measured hours : 2.5');
+    expect(tooltip).toHaveTextContent('Measured hours: 2.5');
+    expect(tooltip).toHaveClass('chart-tooltip--below');
+    expect(parseFloat(tooltip.style.top)).not.toBeNaN();
   });
 
   it('clamps Y-axis maximum to at least 1 for all-zero series', () => {
@@ -118,24 +123,30 @@ describe('ListeningTrend', () => {
     const { container } = render(<ListeningTrend daily={daily} />);
     const svg = container.querySelector('svg')!;
 
-    // Hover near left edge
+    // Hover near left edge (low point: 1h -> above, clamped clear of MARGIN.left)
     await user.pointer({ target: svg, coords: { clientX: 42 } });
     const leftTooltip = screen.getByRole('tooltip');
     expect(leftTooltip).toHaveTextContent('2026-04-01');
-    expect(leftTooltip).toHaveTextContent('Measured hours : 1');
-    expect(parseFloat(leftTooltip.style.left)).toBeGreaterThanOrEqual(92);
+    expect(leftTooltip).toHaveTextContent('Measured hours: 1');
+    expect(parseFloat(leftTooltip.style.left)).toBeGreaterThanOrEqual(134);
+    expect(leftTooltip).toHaveClass('chart-tooltip--above');
+    expect(parseFloat(leftTooltip.style.top)).toBeGreaterThan(0);
 
-    // Hover near middle
+    // Hover near middle (peak point: 4h -> below)
     await user.pointer({ target: svg, coords: { clientX: 315 } });
-    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-02');
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Measured hours : 4');
+    const peakTooltip = screen.getByRole('tooltip');
+    expect(peakTooltip).toHaveTextContent('2026-04-02');
+    expect(peakTooltip).toHaveTextContent('Measured hours: 4');
+    expect(peakTooltip).toHaveClass('chart-tooltip--below');
+    expect(parseFloat(peakTooltip.style.top)).toBeGreaterThan(15);
 
-    // Hover near right edge
+    // Hover near right edge (upper-half point: 2.25h -> below, clamped clear of MARGIN.right)
     await user.pointer({ target: svg, coords: { clientX: 588 } });
     const rightTooltip = screen.getByRole('tooltip');
     expect(rightTooltip).toHaveTextContent('2026-04-03');
-    expect(rightTooltip).toHaveTextContent('Measured hours : 2.25');
-    expect(parseFloat(rightTooltip.style.left)).toBeLessThanOrEqual(508);
+    expect(rightTooltip).toHaveTextContent('Measured hours: 2.25');
+    expect(parseFloat(rightTooltip.style.left)).toBeLessThanOrEqual(496);
+    expect(rightTooltip).toHaveClass('chart-tooltip--below');
 
     // Clear on leave
     await user.unhover(svg);
@@ -162,7 +173,7 @@ describe('ListeningTrend', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-01');
     expect(chart).toHaveAccessibleDescription(/2026-04-01/);
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Measured hours : 4');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Measured hours: 4');
     await user.keyboard('{End}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-03');
     await user.keyboard('{ArrowRight}');
@@ -183,5 +194,90 @@ describe('ListeningTrend', () => {
     render(<ListeningTrend daily={makeDays(243, 2025)} />);
     expect(screen.getByText('2025-08')).toBeInTheDocument();
     expect(screen.queryByText('2025-07')).not.toBeInTheDocument();
+  });
+
+  it('centers the tooltip in the plot when the plot is narrower than the tooltip', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 200,
+      bottom: 250,
+      width: 200,
+      height: 250,
+      toJSON: () => ({}),
+    });
+    const daily = [
+      { date: '2026-05-01', count: 1, measured_ms: 0 },
+      { date: '2026-05-02', count: 2, measured_ms: 0 },
+    ];
+    const user = userEvent.setup();
+    const { container } = render(<ListeningTrend daily={daily} />);
+    const svg = container.querySelector('svg')!;
+
+    await user.pointer({
+      keys: '[TouchA]',
+      target: svg,
+      coords: { clientX: 42 },
+    });
+    const tooltip = screen.getByRole('tooltip');
+    // plotWidth = 200 - 42 - 12 = 146; center = 42 + 73 = 115
+    expect(parseFloat(tooltip.style.left)).toBe(115);
+    expect(tooltip).toHaveClass('chart-tooltip--above');
+    expect(tooltip).toHaveTextContent('Measured hours: 0');
+  });
+
+  it('selects buckets on touch tap and click and keeps touch tooltips visible across pointerLeave', async () => {
+    const user = userEvent.setup();
+    const daily = [
+      { date: '2026-06-01', count: 1, measured_ms: 1 * HOUR_MS },
+      { date: '2026-06-02', count: 2, measured_ms: 5 * HOUR_MS },
+      { date: '2026-06-03', count: 3, measured_ms: 2 * HOUR_MS },
+    ];
+    const { container } = render(<ListeningTrend daily={daily} />);
+    const chart = screen.getByRole('img', {
+      name: 'Measured listening hours over the selected period',
+    });
+    const svg = container.querySelector('svg')!;
+
+    // A touch tap selects a bucket. Lifting the finger sends a touch
+    // pointerleave, then compatibility mouse events; the tooltip stays.
+    await user.pointer({
+      keys: '[TouchA]',
+      target: svg,
+      coords: { clientX: 315 },
+    });
+    const tappedTooltip = screen.getByRole('tooltip');
+    expect(tappedTooltip).toHaveTextContent('2026-06-02');
+    expect(tappedTooltip).toHaveTextContent('Measured hours: 5');
+    expect(tappedTooltip).toHaveClass('chart-tooltip--below');
+
+    // Escape clears the tapped tooltip
+    expect(chart).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Click selects the nearest bucket
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: svg,
+      coords: { clientX: 42 },
+    });
+    const clickedTooltip = screen.getByRole('tooltip');
+    expect(clickedTooltip).toHaveTextContent('2026-06-01');
+    expect(clickedTooltip).toHaveTextContent('Measured hours: 1');
+    expect(clickedTooltip).toHaveClass('chart-tooltip--above');
+
+    // A mouse leaving the chart clears it, unlike a lifted finger
+    await user.unhover(svg);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Moving focus away clears the tooltip
+    await user.hover(svg);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    await user.tab();
+    expect(chart).not.toHaveFocus();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 });

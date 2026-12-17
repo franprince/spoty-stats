@@ -14,6 +14,7 @@ import {
 } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
 import { sentence } from '../format';
+import { EvidenceTable } from './EvidenceTable';
 import { share } from './format';
 
 const kinds: { id: StartKind; label: string; meaning: string }[] = [
@@ -252,54 +253,20 @@ export function PlayStarts({ query }: { query: string }) {
                 lists={data.artists}
                 open={open}
               />
-              <details className="context-evidence">
-                <summary>
-                  Every recorded start reason (
-                  {sentence(
-                    data.reasons.length + data.reasons_more.values,
-                    'value',
-                  )}
-                  )
-                </summary>
-                <div className="table-scroll">
-                  <table>
-                    <caption>
-                      Raw start reasons in this selection and how each is
-                      counted
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Export value</th>
-                        <th scope="col">Counted as</th>
-                        <th scope="col">Events</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.reasons.map((reason) => (
-                        <tr key={reason.name}>
-                          <th scope="row">
-                            <code>{reason.name}</code>
-                          </th>
-                          <td>{kindLabel[reason.kind]}</td>
-                          <td>{number(reason.count)}</td>
-                        </tr>
-                      ))}
-                      {data.reasons_more.values > 0 && (
-                        <tr>
-                          <th scope="row">
-                            {sentence(
-                              data.reasons_more.values,
-                              'less common value',
-                            )}
-                          </th>
-                          <td>{kindLabel.other}</td>
-                          <td>{number(data.reasons_more.events)}</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
+              <EvidenceTable
+                summary={`Every recorded start reason (${sentence(
+                  data.reasons.length + data.reasons_more.values,
+                  'value',
+                )})`}
+                caption="Raw start reasons in this selection and how each is counted"
+                rows={data.reasons.map((reason) => ({
+                  name: reason.name,
+                  label: kindLabel[reason.kind],
+                  count: reason.count,
+                }))}
+                more={data.reasons_more}
+                moreLabel={kindLabel.other}
+              />
             </>
           )}
         </>

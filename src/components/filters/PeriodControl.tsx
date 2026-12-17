@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import {
   allFilters,
@@ -10,7 +10,7 @@ import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
-import { Button } from '../ui';
+import { Button, dialogOpen, insideDialog } from '../ui';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -55,14 +55,26 @@ export function PeriodControl({
   update,
   archive,
   capabilities = allFilters,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   filters: Filters;
   defaultTimezone: string;
   update: Update;
   archive?: RecordedSpan;
   capabilities?: FilterCapabilities;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -70,8 +82,11 @@ export function PeriodControl({
 
   useEffect(() => {
     if (!open || !enabled) return;
+    // A modal dialog above the panel owns its Escape and taps; only an
+    // Escape nothing else handled closes the panel.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (dialogOpen()) return;
       event.preventDefault();
       setOpen(false);
       toggleRef.current?.focus();
@@ -81,7 +96,8 @@ export function PeriodControl({
       if (!(target instanceof Node)) return;
       if (
         panelRef.current?.contains(target) ||
-        toggleRef.current?.contains(target)
+        toggleRef.current?.contains(target) ||
+        insideDialog(target)
       )
         return;
       setOpen(false);
@@ -92,7 +108,7 @@ export function PeriodControl({
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, enabled]);
+  }, [open, enabled, setOpen]);
 
   if (!enabled) return null;
 
@@ -113,7 +129,7 @@ export function PeriodControl({
         aria-expanded={open}
         aria-controls={id}
         title={label}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open)}
       >
         {capabilities.period ? (
           <CalendarDays size={16} aria-hidden />

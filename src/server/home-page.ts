@@ -12,6 +12,14 @@ import { acceptsGzip } from './compression';
 import { homeMonthParam } from '../shared/home-timeline';
 
 const compress = promisify(gzip);
+const FILTER_PARAMS = [
+  'range',
+  'anchor',
+  'from',
+  'to',
+  'content',
+  'minimum_ms',
+];
 type Manifest = Record<
   string,
   { file: string; imports?: string[]; css?: string[] }
@@ -123,7 +131,10 @@ export function createHomePage(
     if (
       req.method !== 'GET' ||
       !['/', '/index.html'].includes(url.pathname) ||
-      !['', 'home', 'overview'].includes(url.searchParams.get('tab') ?? '')
+      !['', 'home', 'overview'].includes(url.searchParams.get('tab') ?? '') ||
+      // The server draws Home with the default filters only; a link that
+      // carries its own opens in the browser rather than hydrating a mismatch.
+      FILTER_PARAMS.some((key) => url.searchParams.has(key))
     )
       return null;
     const session = app.pageSession(req);

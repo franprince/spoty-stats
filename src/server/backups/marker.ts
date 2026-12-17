@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { readRevisionState } from '../database';
 
 /**
  * What "unchanged since the last backup" means. The archive revision covers
@@ -7,14 +8,7 @@ import type { Database } from 'bun:sqlite';
  * chapters move neither, so all three take part in the comparison.
  */
 export function readBackupMarker(db: Database) {
-  const state = Object.fromEntries(
-    db
-      .query<{ key: string; value: string }, []>(
-        "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','revision_lineage','catalog_lineage')",
-      )
-      .all()
-      .map(({ key, value }) => [key, value]),
-  );
+  const state = readRevisionState(db);
   const chapters = db
     .query<{ n: number; latest: string }, []>(
       "SELECT COUNT(*) AS n, COALESCE(MAX(updated_at),'') AS latest FROM life_chapters",

@@ -6,7 +6,7 @@ import type {
 } from '../../shared/listening-stories';
 import { StoryArtwork } from './StoryArtwork';
 import { identityColor } from '../motion/identityColor';
-import { EntityDetails } from '../EntityDetails';
+import { EntityDetailsDialog } from '../EntityDetailsDialog';
 
 export function MonthStage({
   month,
@@ -226,19 +226,23 @@ export function MonthStage({
           </div>
         </div>
       )}
-      {detail && (
-        <EntityDetails
-          kind={detail.kind}
-          item={{
-            key: detail.key,
-            name: detail.name,
-            artist: detail.artist,
-          }}
-          query={query}
-          timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-          close={() => setDetail(null)}
-        />
-      )}
+      <EntityDetailsDialog
+        detail={
+          detail
+            ? {
+                kind: detail.kind,
+                item: {
+                  key: detail.key,
+                  name: detail.name,
+                  artist: detail.artist,
+                },
+              }
+            : null
+        }
+        query={query}
+        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+        onClose={() => setDetail(null)}
+      />
     </div>
   );
 }

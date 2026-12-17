@@ -314,3 +314,92 @@ it('explains insecure origins without invoking WebAuthn', async () => {
   ).not.toBeInTheDocument();
   expect(startRegistration).not.toHaveBeenCalled();
 });
+
+it('shows removal copy without a device prompt while removing a passkey, including during cleanup', async () => {
+  const user = userEvent.setup();
+  const f = setup({ existing: true });
+  const original = f.calls.getMockImplementation()!;
+  let resolveDelete!: () => void;
+  let resolveSession!: () => void;
+  f.calls.mockImplementation(async (url, init) => {
+    if (url === '/api/passkeys' && init?.method === 'DELETE') {
+      await new Promise<void>((resolve) => {
+        resolveDelete = resolve;
+      });
+    } else if (url === '/api/session') {
+      await new Promise<void>((resolve) => {
+        resolveSession = resolve;
+      });
+    }
+    return original(url, init);
+  });
+  f.mount();
+  await user.click(
+    await screen.findByRole('button', { name: 'Remove My phone' }),
+  );
+  await user.type(
+    screen.getByLabelText('Confirm archive password'),
+    'recovery-password',
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Remove passkey', exact: true }),
+  );
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Removing passkey…',
+  );
+  expect(
+    screen.queryByText('Complete the request on your device…'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Removing passkey…' }),
+  ).toBeDisabled();
+
+  // After DELETE finishes and setRemoving(null) runs, session refresh is still in flight.
+  resolveDelete();
+  await waitFor(() => expect(resolveSession).toBeTypeOf('function'));
+  expect(screen.getByRole('status')).toHaveTextContent('Removing passkey…');
+  expect(
+    screen.queryByText('Complete the request on your device…'),
+  ).not.toBeInTheDocument();
+
+  resolveSession();
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Passkey removed. It can no longer open this archive.',
+    ),
+  );
+});
+
+it('shows the device prompt while adding a passkey', async () => {
+  const user = userEvent.setup();
+  const f = setup();
+  let resolveRegistration!: (
+    value: Awaited<ReturnType<typeof startRegistration>>,
+  ) => void;
+  vi.mocked(startRegistration).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveRegistration = resolve;
+      }),
+  );
+  f.mount();
+  await user.type(await screen.findByLabelText('Passkey name'), 'My phone');
+  await user.type(
+    screen.getByLabelText('Confirm archive password'),
+    'recovery-password',
+  );
+  await user.click(screen.getByRole('button', { name: 'Add passkey' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Complete the request on your device…',
+  );
+  expect(screen.getByRole('button', { name: 'Waiting…' })).toBeDisabled();
+
+  resolveRegistration({ id: saved.id } as Awaited<
+    ReturnType<typeof startRegistration>
+  >);
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(/Passkey added/),
+  );
+});

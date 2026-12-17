@@ -307,8 +307,14 @@ it('routes Brand clicks from Favorites back to Home without reloading, keeping f
   const brand = screen.getByRole('link', { name: 'Music Stats' });
   await user.click(brand);
 
-  expect(pushSpy).toHaveBeenCalledWith(null, '', '?tab=home');
-  expect(window.location.search).toBe('?tab=home');
+  expect(pushSpy).toHaveBeenCalledWith(
+    null,
+    '',
+    '?tab=home&range=custom&from=2024-01-01&to=2024-12-31&content=all&minimum_ms=30000',
+  );
+  expect(window.location.search).toBe(
+    '?tab=home&range=custom&from=2024-01-01&to=2024-12-31&content=all&minimum_ms=30000',
+  );
 
   // Active period, content, and count filters stay intact on Home.
   await screen.findByRole('heading', { name: 'Now playing · 2024' });
@@ -417,7 +423,11 @@ it('clears stale ?month on period filter change unless a record-wall switch is p
   await waitFor(() => expect(yearSelect).toBeEnabled());
   await user.selectOptions(yearSelect, '2024');
 
-  await waitFor(() => expect(window.location.search).toBe('?tab=home'));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=home&range=custom&from=2024-01-01&to=2024-12-31',
+    ),
+  );
   expect(
     await screen.findByRole('heading', { name: 'Now playing · 2024' }),
   ).toBeInTheDocument();

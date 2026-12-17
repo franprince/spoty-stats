@@ -1,35 +1,71 @@
-import { useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import type { navigation } from '../navigation';
+import { dialogOpen, insideDialog } from './ui';
 
 /** Section links stay available through loading, empty and failed queries. */
 export function SectionRail({
   destination,
   section,
   onSelect,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   destination: (typeof navigation)[number];
   section: string;
   onSelect: (id: string) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
   const id = useId();
+  const railRef = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const active =
     destination.sections.find((item) => item.id === section) ??
     destination.sections[0];
   const ActiveIcon = active?.icon ?? LayoutGrid;
+
+  useEffect(() => {
+    if (!open) return;
+    // A modal dialog (artist details opened from the page) sits above the
+    // menu: its Escape and taps belong to it, so the menu stays as it was.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (dialogOpen()) return;
+      event.preventDefault();
+      setOpen(false);
+      toggle.current?.focus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (railRef.current?.contains(target) || insideDialog(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open, setOpen]);
+
   function collapse() {
+    if (!open) return;
     setOpen(false);
-    if (open) toggle.current?.focus();
+    toggle.current?.focus();
   }
   return (
-    <aside
-      className="app-rail"
-      onKeyDown={(event) => {
-        if (open && event.key === 'Escape') collapse();
-      }}
-    >
+    <aside ref={railRef} className="app-rail">
       <button
         ref={toggle}
         className="app-sections-toggle"

@@ -23,7 +23,7 @@ export function createWarmup(options: {
         '/api/home-timeline',
         '/api/report?insights=0',
         '/api/listening-stories',
-        '/api/report',
+        '/api/explore/habits',
         // The timeline Stories requests as soon as its favorites stage is shown.
         '/api/listening-stories/favorites',
       ]

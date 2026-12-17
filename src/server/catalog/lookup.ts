@@ -7,19 +7,36 @@ import type {
 } from '../../shared/types';
 import { readState } from '../database';
 import { displayCatalog, exportCatalog } from './storage';
-import { candidateName, normalize, validId } from './validation';
+import { candidateName, normalize, safeImage, validId } from './validation';
+
+export type CatalogSnapshot = {
+  find: (
+    kind: CatalogKind,
+    name: string,
+    artist: string,
+    uri?: string | null,
+  ) => CatalogItem | null;
+  artistById: (id: string) => CatalogItem | null;
+  isEmpty: boolean;
+  hasGenres: boolean;
+};
 
 export function createCatalog(db: Database) {
   let revision: string | null = null;
+  let hasGenres = false;
   let byId = new Map<string, CatalogItem>();
   let aliases = new Map<string, CatalogItem | null>();
   let artistNames = new Map<string, Set<string>>();
   let albumTracks = new Map<string, CatalogItem[]>();
   let albumArtworkCache = new Map<string, AlbumArtwork | null>();
+  let artworkTrackByUri = new Map<string, CatalogItem>();
+  let artworkTrackByKey = new Map<string, CatalogItem>();
   let associations = new Map<
     string,
     { track_id: string; selected_at: string }
   >();
+  const hasTrackArtworkOrOverride = (item: CatalogItem) =>
+    safeImage(item.image) !== null || item.overrides?.image === null;
   const albumKey = (name: string, artist: string) =>
     JSON.stringify([normalize(artist), normalize(name)]);
   const associationKey = (name: string, artist: string) =>
@@ -28,12 +45,15 @@ export function createCatalog(db: Database) {
     const current = readState(db, 'catalog_revision');
     if (revision === current) return;
     revision = current;
+    hasGenres = false;
     const items = exportCatalog(db).map(displayCatalog);
     byId = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
     aliases = new Map();
     artistNames = new Map();
     albumTracks = new Map();
     albumArtworkCache = new Map();
+    artworkTrackByUri = new Map();
+    artworkTrackByKey = new Map();
     associations = new Map();
     const savedAssociations = db
       .query(
@@ -62,11 +82,15 @@ export function createCatalog(db: Database) {
     };
     for (const item of items) {
       if (item.kind === 'artist') {
+        if (!hasGenres && item.genres.some((g) => g.trim().length > 0))
+          hasGenres = true;
         artistName(item.name, item.id);
         if (item.source !== 'owner-selection')
           alias(`artist:${normalize(item.name)}`, item);
       }
       if (item.kind === 'track') {
+        if (hasTrackArtworkOrOverride(item))
+          artworkTrackByUri.set(`spotify:track:${item.id}`, item);
         if (item.album?.trim() && item.artist.trim()) {
           const key = albumKey(item.album, item.artist);
           const tracks = albumTracks.get(key) ?? [];
@@ -81,6 +105,17 @@ export function createCatalog(db: Database) {
             album,
           );
       }
+    }
+    for (const [key, item] of aliases) {
+      if (key.startsWith('track:') && item && hasTrackArtworkOrOverride(item))
+        artworkTrackByKey.set(key.slice(6), item);
+    }
+    for (const row of savedAssociations) {
+      const key = `${normalize(row.artist)}:${normalize(row.name)}`;
+      const selected = byId.get(`track:${row.track_id}`);
+      if (selected && hasTrackArtworkOrOverride(selected))
+        artworkTrackByKey.set(key, selected);
+      else artworkTrackByKey.delete(key);
     }
     // Track/album responses often include an exact artist ID without a full
     // artist object. Keep that identity usable for explicit artwork lookups,
@@ -185,6 +220,58 @@ export function createCatalog(db: Database) {
       );
     })();
   }
+  /**
+   * Saved tracks that carry artwork (or a hidden-artwork override), from one
+   * catalog read. Callers scanning many rows use the returned lookup, which
+   * never re-reads the catalog revision, so a build pays for one load.
+   */
+  function trackArtworkIndex() {
+    load();
+    const byUri = artworkTrackByUri,
+      byKey = artworkTrackByKey;
+    return {
+      hasTrackArtwork: byUri.size > 0,
+      trackWithArtwork(
+        name: string,
+        artist: string,
+        uri: string | null = null,
+      ): CatalogItem | null {
+        if (!byUri.size) return null;
+        if (uri && !uri.startsWith('local:music:'))
+          return byUri.get(uri) ?? null;
+        if (!byKey.size) return null;
+        return byKey.get(`${normalize(artist)}:${normalize(name)}`) ?? null;
+      },
+    };
+  }
+  function findInLoaded(
+    loadedById: Map<string, CatalogItem>,
+    loadedAliases: Map<string, CatalogItem | null>,
+    loadedAssociations: Map<string, { track_id: string; selected_at: string }>,
+    kind: CatalogKind,
+    name: string,
+    artist: string,
+    uri: string | null = null,
+  ) {
+    if (kind === 'track' && uri && !uri.startsWith('local:music:')) {
+      const match = uri.match(/^spotify:track:([a-zA-Z0-9]{22})$/);
+      // A known URI must never fall back to an unrelated namesake.
+      return match ? (loadedById.get(`track:${match[1]}`) ?? null) : null;
+    }
+    const normalizedName = normalize(name);
+    if (kind === 'artist')
+      return loadedAliases.get(`artist:${normalizedName}`) ?? null;
+    const normalizedArtist = normalize(artist);
+    if (kind === 'track' && loadedAssociations.size) {
+      const selected = loadedAssociations.get(
+        JSON.stringify([normalizedName, normalizedArtist]),
+      );
+      if (selected) return loadedById.get('track:' + selected.track_id) ?? null;
+    }
+    return (
+      loadedAliases.get(`${kind}:${normalizedArtist}:${normalizedName}`) ?? null
+    );
+  }
   function find(
     kind: CatalogKind,
     name: string,
@@ -192,22 +279,34 @@ export function createCatalog(db: Database) {
     uri: string | null = null,
   ) {
     load();
-    if (kind === 'track' && uri && !uri.startsWith('local:music:')) {
-      const match = uri.match(/^spotify:track:([a-zA-Z0-9]{22})$/);
-      // A known URI must never fall back to an unrelated namesake.
-      return match ? (byId.get(`track:${match[1]}`) ?? null) : null;
-    }
-    const normalizedName = normalize(name);
-    if (kind === 'artist')
-      return aliases.get(`artist:${normalizedName}`) ?? null;
-    const normalizedArtist = normalize(artist);
-    if (kind === 'track' && associations.size) {
-      const selected = associations.get(
-        JSON.stringify([normalizedName, normalizedArtist]),
-      );
-      if (selected) return byId.get('track:' + selected.track_id) ?? null;
-    }
-    return aliases.get(`${kind}:${normalizedArtist}:${normalizedName}`) ?? null;
+    return findInLoaded(byId, aliases, associations, kind, name, artist, uri);
+  }
+  function snapshot(): CatalogSnapshot {
+    load();
+    const loadedById = byId;
+    const loadedAliases = aliases;
+    const loadedAssociations = associations;
+    const loadedHasGenres = hasGenres;
+    return {
+      find: (
+        kind: CatalogKind,
+        name: string,
+        artist: string,
+        uri: string | null = null,
+      ) =>
+        findInLoaded(
+          loadedById,
+          loadedAliases,
+          loadedAssociations,
+          kind,
+          name,
+          artist,
+          uri,
+        ),
+      artistById: (id: string) => loadedById.get(`artist:${id}`) ?? null,
+      isEmpty: loadedById.size === 0,
+      hasGenres: loadedHasGenres,
+    };
   }
   // Artwork is presentation evidence, not an edition selection. Keep ambiguous
   // catalog identities unresolved while reusing covers from exact album credits.
@@ -258,6 +357,7 @@ export function createCatalog(db: Database) {
     }));
   return {
     find,
+    trackArtworkIndex,
     albumArtwork,
     decorate,
     candidates,
@@ -265,5 +365,6 @@ export function createCatalog(db: Database) {
     select,
     artistCandidates,
     artistById,
+    snapshot,
   };
 }

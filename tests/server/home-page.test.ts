@@ -130,6 +130,22 @@ test('passes a valid ?month= to the server render and drops an invalid one', asy
   expect((await bootstrap('/?tab=home')).month).toBeUndefined();
 });
 
+test('leaves a Home link that carries filters to the browser', async () => {
+  const { load } = await fixture();
+  // The server renders only the default filters, so hydrating any other
+  // selection would mismatch; the shell opens instead.
+  for (const query of [
+    'range=28d',
+    'range=28d&anchor=today',
+    'range=custom&from=2026-01-01&to=2026-01-31',
+    'content=podcast',
+    'minimum_ms=30000',
+  ])
+    expect(await load('/?tab=home&' + query)).toBeNull();
+  expect((await load('/?tab=home&month=2026-01'))?.status).toBe(200);
+  expect((await load('/?tab=home'))?.status).toBe(200);
+});
+
 test('logout or a new revision during rendering prevents delivery', async () => {
   for (const action of ['logout', 'revision']) {
     const gate = Promise.withResolvers<void>();

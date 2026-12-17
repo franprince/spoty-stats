@@ -760,7 +760,13 @@ test('cold /api/report decoration performs zero direct effective_events scans wh
   ) => {
     if (sql.includes('effective_events')) {
       anyEffectiveEventQueries++;
-      if (sql.includes('ORDER BY occurred_at,id')) fullEventScans++;
+    }
+    if (
+      (sql.includes('FROM effective_events') ||
+        sql.includes('FROM observations')) &&
+      sql.includes('ORDER BY occurred_at,id')
+    ) {
+      fullEventScans++;
     }
     return (
       Object.getPrototypeOf(db).query as (

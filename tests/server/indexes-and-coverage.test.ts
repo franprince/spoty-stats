@@ -520,6 +520,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     ).toEqual([{ version: 2 }]);
     first.exec(`
       DROP INDEX observations_uri;
+      DROP INDEX observations_content_uri;
       DROP INDEX metadata_jobs_recent;
       DROP INDEX metadata_jobs_tick;
     `);
@@ -529,16 +530,22 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     dbs.push(reopened);
     const indexes = reopened
       .query<{ name: string; sql: string | null }, []>(
-        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','metadata_jobs_recent','metadata_jobs_tick')",
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','observations_content_uri','metadata_jobs_recent','metadata_jobs_tick')",
       )
       .all();
     expect(indexes.map((row) => row.name).sort()).toEqual([
       'metadata_jobs_recent',
       'metadata_jobs_tick',
+      'observations_content_uri',
       'observations_uri',
     ]);
     const uriIndex = indexes.find((row) => row.name === 'observations_uri');
     expect(uriIndex?.sql).toContain('WHERE uri IS NOT NULL');
+    const contentUriIndex = indexes.find(
+      (row) => row.name === 'observations_content_uri',
+    );
+    expect(contentUriIndex?.sql).toContain('observations(content_type, uri)');
+    expect(contentUriIndex?.sql).toContain('WHERE uri IS NOT NULL');
     expect(
       reopened
         .query<{ version: number }, []>('SELECT version FROM schema_info')
@@ -577,9 +584,43 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     expect(hasFullTableScan(trackGroupsPlan, 'observations')).toBe(false);
     expect(
       trackGroupsPlan.some((detail) =>
-        detail.includes('SEARCH observations USING INDEX observations_uri'),
+        detail.includes(
+          'SEARCH observations USING INDEX observations_content_uri',
+        ),
       ),
     ).toBe(true);
+
+    const backlogPlan = planDetails(
+      db,
+      `WITH h AS (
+        SELECT uri,substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
+        WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
+        GROUP BY uri
+      )
+      SELECT h.id,h.n FROM h
+      LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id
+      LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||h.id
+      WHERE (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
+      (c.id IS NULL OR json_extract(c.data_json,'$.image') IS NULL OR json_extract(c.data_json,'$.album_id') IS NULL OR json_extract(c.data_json,'$.release_date') IS NULL)
+      ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,h.n DESC,h.uri LIMIT ?`,
+      [1000, 100],
+    );
+    expect(hasFullTableScan(backlogPlan, 'observations')).toBe(false);
+    expect(hasFullTableScan(backlogPlan, 'o')).toBe(false);
+    expect(backlogPlan.some((detail) => detail.includes('CO-ROUTINE h'))).toBe(
+      true,
+    );
+    expect(
+      backlogPlan.some(
+        (detail) =>
+          detail.includes('SEARCH o USING INDEX observations_content_uri') &&
+          detail.includes('content_type=? AND uri>? AND uri<?'),
+      ),
+    ).toBe(true);
+    expect(
+      backlogPlan.some((detail) => detail.includes('TEMP B-TREE FOR GROUP BY')),
+    ).toBe(false);
+    expect(backlogPlan.some((detail) => detail.includes('SCAN h'))).toBe(true);
 
     const recentPlan = planDetails(
       db,
@@ -834,6 +875,229 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
         .get(),
     ).toEqual({ n: 0 });
     expect(readState(atomicDb, 'metadata_enabled')).toBeNull();
+  });
+
+  test('startBacklog CTE query preserves exact priority ordering, completeness filters, reconciled exclusion, and job retry rules', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const nowMs = Date.UTC(2026, 0, 2, 0, 0, 0);
+
+    // Track 1: 3 plays, no catalog row (missing image -> highest priority group, n=3)
+    // Track 2: 5 plays, has image & album_id, missing release_date (has image -> second group, n=5)
+    // Track 3: 4 plays, complete catalog row (image, album_id, release_date) -> skipped
+    // Track 4: 2 plays, no catalog row, due failed job -> included (missing image, n=2)
+    // Track 5: 2 plays, no catalog row, no job -> included (missing image, n=2, tie-break by URI after Track 4)
+    // Track 6: 3 plays, has image & release_date, missing album_id -> included (has image, n=3)
+    // Track 7: 3 plays, 2 reconciled -> effective n=1, due unavailable job -> included (missing image, n=1)
+    // Track 8: 2 plays, running job -> skipped
+    // Track 9: 2 plays, review job -> skipped
+    // Track 10: 2 plays, future failed job -> skipped
+    importHistory(db, 'equiv.json', [
+      makePlay(1, 0),
+      makePlay(1, 10),
+      makePlay(1, 20),
+      makePlay(2, 30),
+      makePlay(2, 40),
+      makePlay(2, 50),
+      makePlay(2, 60),
+      makePlay(2, 70),
+      makePlay(3, 80),
+      makePlay(3, 90),
+      makePlay(3, 100),
+      makePlay(3, 110),
+      makePlay(4, 120),
+      makePlay(4, 130),
+      makePlay(5, 140),
+      makePlay(5, 150),
+      makePlay(6, 160),
+      makePlay(6, 170),
+      makePlay(6, 180),
+      makePlay(7, 190),
+      makePlay(7, 200),
+      makePlay(7, 210),
+      makePlay(8, 220),
+      makePlay(8, 230),
+      makePlay(9, 240),
+      makePlay(9, 250),
+      makePlay(10, 260),
+      makePlay(10, 270),
+    ]);
+
+    // Non-music and non-track URI observations must be ignored
+    db.query(
+      `INSERT INTO observations (id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped,reason_end,match_key,identity_key,occurrence,raw_json)
+       VALUES
+       ('pod-1','extended','podcast',1767269900000,'played_at','second','Ep','Show',NULL,'spotify:episode:1234567890123456789012',1000,1000,0,NULL,'mp','ip',1,'{}'),
+       ('pod-2','extended','podcast',1767269901000,'played_at','second','Ep2','Show',NULL,'spotify:track:${trackId(99)}',1000,1000,0,NULL,'mp2','ip2',1,'{}'),
+       ('null-uri','extended','music',1767269902000,'played_at','second','Local','Artist','Album',NULL,1000,1000,0,NULL,'ml','il',1,'{}'),
+       ('other-uri','extended','music',1767269903000,'played_at','second','Other','Artist','Album','spotify:local:Artist:Album:Song:180',1000,1000,0,NULL,'mo','io',1,'{}')`,
+    ).run();
+
+    // Mark 2 of Track 7's 3 observations as reconciled so effective count is 1
+    const track7Obs = db
+      .query<{ id: string }, [string]>(
+        'SELECT id FROM observations WHERE uri=? ORDER BY occurred_at LIMIT 2',
+      )
+      .all(`spotify:track:${trackId(7)}`);
+    for (const obs of track7Obs) {
+      db.query(
+        "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES (?, 'covered', NULL, 'test')",
+      ).run(obs.id);
+    }
+
+    // Catalog entries
+    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+      'track',
+      trackId(2),
+      JSON.stringify({
+        id: trackId(2),
+        name: 'Song 2',
+        image,
+        album_id: 'alb2',
+      }),
+    );
+    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+      'track',
+      trackId(3),
+      JSON.stringify({
+        id: trackId(3),
+        name: 'Song 3',
+        image,
+        album_id: 'alb3',
+        release_date: '2020-01-01',
+      }),
+    );
+    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+      'track',
+      trackId(6),
+      JSON.stringify({
+        id: trackId(6),
+        name: 'Song 6',
+        image,
+        release_date: '2020-01-01',
+      }),
+    );
+
+    const insertJob = db.query(
+      `INSERT INTO metadata_jobs (job_key,kind,entity_id,provider,status,priority,attempts,next_attempt,lease_until,error,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    );
+    insertJob.run(
+      `spotify-api:track:${trackId(4)}`,
+      'track',
+      trackId(4),
+      'spotify-api',
+      'failed',
+      1,
+      3,
+      nowMs - 1000,
+      0,
+      'err',
+      '2026-01-01T00:00:00.000Z',
+    );
+    insertJob.run(
+      `spotify-api:track:${trackId(7)}`,
+      'track',
+      trackId(7),
+      'spotify-api',
+      'unavailable',
+      1,
+      1,
+      nowMs,
+      0,
+      '404',
+      '2026-01-01T00:00:00.000Z',
+    );
+    insertJob.run(
+      `spotify-api:track:${trackId(8)}`,
+      'track',
+      trackId(8),
+      'spotify-api',
+      'running',
+      1,
+      1,
+      0,
+      nowMs + 60000,
+      null,
+      '2026-01-01T00:00:00.000Z',
+    );
+    insertJob.run(
+      `spotify-api:track:${trackId(9)}`,
+      'track',
+      trackId(9),
+      'spotify-api',
+      'review',
+      1,
+      1,
+      0,
+      0,
+      'mismatch',
+      '2026-01-01T00:00:00.000Z',
+    );
+    insertJob.run(
+      `spotify-api:track:${trackId(10)}`,
+      'track',
+      trackId(10),
+      'spotify-api',
+      'failed',
+      1,
+      3,
+      nowMs + 60000,
+      0,
+      'err',
+      '2026-01-01T00:00:00.000Z',
+    );
+
+    // Compare against the legacy pre-GROUP BY query for exact equivalence
+    const legacyRows = db
+      .query<{ id: string; n: number }, [number, number]>(
+        `SELECT substr(o.uri,15) id,COUNT(*) n FROM effective_events o
+        LEFT JOIN catalog c ON c.kind='track' AND c.id=substr(o.uri,15)
+        LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||substr(o.uri,15)
+        WHERE o.content_type='music' AND o.uri LIKE 'spotify:track:%' AND
+        (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
+        (c.id IS NULL OR json_extract(c.data_json,'$.image') IS NULL OR json_extract(c.data_json,'$.album_id') IS NULL OR json_extract(c.data_json,'$.release_date') IS NULL)
+        GROUP BY o.uri ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,n DESC,o.uri LIMIT ?`,
+      )
+      .all(nowMs, 10);
+
+    expect(legacyRows).toEqual([
+      { id: trackId(1), n: 3 },
+      { id: trackId(4), n: 2 },
+      { id: trackId(5), n: 2 },
+      { id: trackId(7), n: 1 },
+      { id: trackId(2), n: 5 },
+      { id: trackId(6), n: 3 },
+    ]);
+
+    const metadata = createMetadata(db, connectedSpotify(db), {
+      now: () => nowMs,
+    });
+    // Limit=5 should pick the first 5 in exact priority order (excluding Track 6)
+    expect(metadata.startBacklog(5)).toEqual({ selected: 5 });
+
+    const queued = db
+      .query<{ entity_id: string; priority: number }, []>(
+        "SELECT entity_id, priority FROM metadata_jobs WHERE status='queued' ORDER BY entity_id",
+      )
+      .all();
+    expect(queued).toEqual([
+      { entity_id: trackId(1), priority: 3 },
+      { entity_id: trackId(2), priority: 5 },
+      { entity_id: trackId(4), priority: 2 },
+      { entity_id: trackId(5), priority: 2 },
+      { entity_id: trackId(7), priority: 1 },
+    ]);
+
+    // A second call picks up the remaining Track 6
+    expect(metadata.startBacklog(5)).toEqual({ selected: 1 });
+    expect(
+      db
+        .query<{ entity_id: string; priority: number }, [string]>(
+          "SELECT entity_id, priority FROM metadata_jobs WHERE status='queued' AND entity_id=?",
+        )
+        .get(trackId(6)),
+    ).toEqual({ entity_id: trackId(6), priority: 3 });
   });
 });
 
@@ -1273,5 +1537,101 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
     expect(catalogStats(d1).entities).toEqual([
       { kind: 'track', count: 1, images: 1 },
     ]);
+  });
+});
+
+describe('exclusion lookup indexes and query plans', () => {
+  test('openDatabase preserves schema version 2 and ensures observations_music_artist exists on new and existing archives', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spoty-exclusion-index-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'archive.db');
+
+    const first = openDatabase(dbPath);
+    expect(
+      first
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+    first.exec('DROP INDEX observations_music_artist');
+    first.close();
+
+    const reopened = openDatabase(dbPath);
+    dbs.push(reopened);
+    const index = reopened
+      .query<{ name: string; sql: string | null }, []>(
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name='observations_music_artist'",
+      )
+      .get();
+    expect(index?.name).toBe('observations_music_artist');
+    expect(index?.sql).toContain("WHERE content_type = 'music'");
+    expect(
+      reopened
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+  });
+
+  test('EXPLAIN QUERY PLAN uses indexed lookups for addExclusion track, artist, and duplicate rule queries', () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const hasFullTableScan = (details: string[], table: string) =>
+      details.some(
+        (detail) =>
+          new RegExp(`\\bSCAN ${table}\\b`).test(detail) &&
+          !detail.includes('USING INDEX') &&
+          !detail.includes('USING COVERING INDEX'),
+      );
+
+    // Either URI index serves the lookup (observations_content_uri may sit
+    // next to observations_uri); what matters is an index search, not a scan.
+    const uriIndexSearch =
+      /\bSEARCH observations USING (COVERING )?INDEX observations_(content_)?uri\b/;
+    const trackUriPlan = planDetails(
+      db,
+      "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NOT NULL AND uri IN (?) ORDER BY artist,title,uri LIMIT 1",
+      ['spotify:track:' + 'a'.repeat(22)],
+    );
+    expect(hasFullTableScan(trackUriPlan, 'observations')).toBe(false);
+    expect(trackUriPlan.some((d) => uriIndexSearch.test(d))).toBe(true);
+
+    const groupedTrackPlan = planDetails(
+      db,
+      "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NOT NULL AND uri IN (?,?) ORDER BY artist,title,uri LIMIT 1",
+      ['spotify:track:' + 'a'.repeat(22), 'spotify:track:' + 'b'.repeat(22)],
+    );
+    expect(hasFullTableScan(groupedTrackPlan, 'observations')).toBe(false);
+    expect(groupedTrackPlan.some((d) => uriIndexSearch.test(d))).toBe(true);
+
+    const artistFallbackPlan = planDetails(
+      db,
+      "SELECT DISTINCT artist FROM observations WHERE content_type='music' ORDER BY artist",
+    );
+    expect(hasFullTableScan(artistFallbackPlan, 'observations')).toBe(false);
+    expect(
+      artistFallbackPlan.some((d) =>
+        d.includes(
+          'SCAN observations USING COVERING INDEX observations_music_artist',
+        ),
+      ),
+    ).toBe(true);
+    expect(artistFallbackPlan.some((d) => d.includes('TEMP B-TREE'))).toBe(
+      false,
+    );
+
+    const duplicateRulePlan = planDetails(
+      db,
+      'SELECT data_json FROM listening_exclusions WHERE id=?',
+      ['a'.repeat(64)],
+    );
+    expect(hasFullTableScan(duplicateRulePlan, 'listening_exclusions')).toBe(
+      false,
+    );
+    expect(
+      duplicateRulePlan.some((d) =>
+        d.includes(
+          'SEARCH listening_exclusions USING INDEX sqlite_autoindex_listening_exclusions_1',
+        ),
+      ),
+    ).toBe(true);
   });
 });

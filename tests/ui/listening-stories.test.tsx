@@ -173,9 +173,12 @@ it('shares one selected calendar month across genres and countries and keeps gap
   const genre = screen
     .getByRole('heading', { name: 'Genre landscape' })
     .closest('section')!;
-  const origin = screen
-    .getByRole('heading', { name: 'Where your soundtrack came from' })
-    .closest('section')!;
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
   expect(
     within(genre).getByRole('heading', { name: '2025-01 · genres' }),
   ).toBeInTheDocument();
@@ -251,7 +254,10 @@ it('looks up artist geography only on demand and saves only after explicit submi
       ),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  await user.click(screen.getByText('Add or correct sourced artist geography'));
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
   await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
   expect(calls.some((call) => call.url.includes('/search'))).toBe(false);
   await user.clear(screen.getByLabelText('Public artist search'));
@@ -292,7 +298,10 @@ it('discards a late origin lookup candidate when the selected artist has changed
       : new Response(JSON.stringify(data)),
   );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  await user.click(screen.getByText('Add or correct sourced artist geography'));
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
   await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
   await user.clear(screen.getByLabelText('Public artist search'));
   await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
@@ -597,4 +606,55 @@ it('agrees month counts with one and keeps allocated shares to one decimal', asy
     `${(12.5).toLocaleString()} allocated events`,
   );
   expect(chips).toHaveTextContent(/B1 allocated event$/);
+});
+
+it('keeps Musical eras and Origins unmounted until their details panels are opened', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const erasDetails = screen.getByText('Musical eras').closest('details')!;
+  const worldDetails = screen
+    .getByText('Your music around the world')
+    .closest('details')!;
+
+  expect(erasDetails.querySelector('.story-cursor')).toBeNull();
+  expect(
+    within(erasDetails).queryByRole('heading', { name: '2025-01 · artists' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(worldDetails).queryByRole('heading', {
+      name: 'Where your soundtrack came from',
+    }),
+  ).not.toBeInTheDocument();
+
+  await user.click(screen.getByText('Musical eras'));
+  expect(erasDetails.querySelector('.story-cursor')).not.toBeNull();
+  expect(
+    within(erasDetails).getByRole('heading', { name: '2025-01 · artists' }),
+  ).toBeInTheDocument();
+
+  await user.click(screen.getByText('Your music around the world'));
+  expect(
+    await within(worldDetails).findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    }),
+  ).toBeInTheDocument();
+});
+
+it('keeps Origins state when the world panel is collapsed and reopened', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const toggle = screen.getByText('Your music around the world');
+
+  await user.click(toggle);
+  const measure = await screen.findByLabelText('Country measure');
+  await user.selectOptions(measure, 'artists');
+  expect(measure).toHaveValue('artists');
+
+  await user.click(toggle);
+  expect(toggle.closest('details')).not.toHaveAttribute('open');
+  await user.click(toggle);
+  expect(screen.getByLabelText('Country measure')).toHaveValue('artists');
 });

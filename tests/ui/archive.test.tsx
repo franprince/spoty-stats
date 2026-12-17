@@ -524,6 +524,136 @@ describe('offline app', () => {
     );
   });
 
+  it('requires inline confirmation before disconnecting Spotify and surfaces disconnect errors', async () => {
+    const user = userEvent.setup();
+    let failDisconnect = true;
+    let resolveDisconnect: (() => void) | null = null;
+    const connectedArchive = {
+      ...archive,
+      spotify: {
+        ...archive.spotify,
+        configured: true,
+        connected: true,
+        enabled: true,
+      },
+    };
+    const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/spotify/disconnect') {
+        if (!failDisconnect && resolveDisconnect === null) {
+          await new Promise<void>((resolve) => {
+            resolveDisconnect = resolve;
+          });
+        }
+        if (failDisconnect) {
+          return new Response(
+            JSON.stringify({ error: 'Could not disconnect Spotify.' }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input === '/api/metadata/status') {
+        return new Response(
+          JSON.stringify({
+            enabled: false,
+            running: false,
+            pause_reason: null,
+            cooldown_until: 0,
+            budget: { used: 0, limit: 50 },
+            jobs: [],
+            recent: [],
+            coverage: {
+              tracks: 0,
+              events: 0,
+              tracks_with_artwork: 0,
+              events_with_artwork: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(connectedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<Archive section="connections" />);
+    const trigger = await screen.findByRole('button', {
+      name: 'Disconnect Spotify',
+    });
+    expect(trigger).toHaveClass('is-destructive');
+
+    // First click opens inline confirmation without sending disconnect.
+    await user.click(trigger);
+    expect(
+      fetcher.mock.calls.some(([url]) => url === '/api/spotify/disconnect'),
+    ).toBe(false);
+    expect(
+      screen.getByText(/Automatic recent-activity polling will stop/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+    // Cancel returns focus to the trigger.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.queryByText(/Automatic recent-activity polling will stop/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    ).toHaveFocus();
+
+    // Escape dismisses confirmation and returns focus.
+    await user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByText(/Automatic recent-activity polling will stop/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    ).toHaveFocus();
+
+    // Confirming sends disconnect, surfaces errors via role="alert", and resets confirmation.
+    await user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not disconnect Spotify.',
+    );
+    expect(
+      screen.queryByText(/Automatic recent-activity polling will stop/i),
+    ).not.toBeInTheDocument();
+
+    // Pending state disables confirm and cancel while request is in-flight.
+    failDisconnect = false;
+    await user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    const confirmClick = user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Disconnecting…' }),
+      ).toBeDisabled(),
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    resolveDisconnect!();
+    await confirmClick;
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/spotify/disconnect')
+        .length,
+    ).toBe(2);
+  });
+
   it('keeps the import history table while loading and empty, and retries a failed load', async () => {
     const user = userEvent.setup();
     let failImports = true;

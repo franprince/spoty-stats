@@ -5,6 +5,7 @@ import './page-heading.css';
 import './tabs.css';
 import './panel.css';
 import './button.css';
+import './inline-confirm.css';
 import './field.css';
 import './chip.css';
 import './table.css';

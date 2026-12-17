@@ -193,6 +193,11 @@
     margin-top: var(--space-4);
     font-size: var(--fs-meta);
   }
+  .archive-connection-danger {
+    margin-top: var(--space-16);
+    padding-top: var(--space-16);
+    border-top: 1px solid var(--line);
+  }
 
   @media (min-width: 1281px) {
     .coverage-grid > div > strong {

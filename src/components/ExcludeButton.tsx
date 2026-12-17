@@ -4,6 +4,7 @@ import { EyeOff } from 'lucide-react';
 import { refreshAfterExclusion } from '../analytics-queries';
 import { api } from '../api';
 import type { ExclusionKind } from '../shared/exclusions';
+import { InlineConfirm } from './ui';
 
 export function ExcludeButton({
   kind,
@@ -42,19 +43,25 @@ export function ExcludeButton({
   }
   return (
     <section className="catalog-note" aria-label="Calculation preferences">
-      <button
-        disabled={busy}
-        onClick={() => void exclude()}
-        aria-label={`Exclude ${kind === 'track' ? 'song' : 'artist'} ${name}`}
-      >
-        <EyeOff size={16} aria-hidden="true" />{' '}
-        {busy ? 'Excluding…' : 'Exclude'}
-      </button>
+      <InlineConfirm
+        triggerLabel={
+          <>
+            <EyeOff size={16} aria-hidden="true" /> Exclude
+          </>
+        }
+        triggerAriaLabel={`Exclude ${kind === 'track' ? 'song' : 'artist'} ${name}`}
+        prompt={`Exclude ${name} from all listening calculations?`}
+        confirmLabel="Confirm exclude"
+        pendingLabel="Excluding…"
+        pending={busy}
+        resetKey={`${kind}:${identity}`}
+        onConfirm={exclude}
+      />
       <p className="muted">
         Ignore this {kind === 'track' ? 'song' : 'artist'} in all listening
         calculations, including future listens and{' '}
         {kind === 'track' ? 'versions' : 'artist names'} already grouped with
-        this entry. Restore it in Your data → Exclusions.
+        this entry. Restore it in Your data → Library.
       </p>
       {error && (
         <p className="error" role="alert">

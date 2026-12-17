@@ -395,6 +395,8 @@ it('edits and deletes a chapter from its record', async () => {
     ).toHaveFocus(),
   );
   await user.click(screen.getByRole('button', { name: 'Delete chapter' }));
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Delete permanently' }));
   await waitFor(() => expect(spines()).resolves.toHaveLength(3));
   await waitFor(() =>
     expect(within(liner()).getByRole('heading')).toHaveFocus(),
@@ -511,6 +513,10 @@ it('edits and deletes a chapter that is not on the shelf', async () => {
   await user.click(
     within(gone).getByRole('button', { name: 'Delete chapter' }),
   );
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  await user.click(
+    within(gone).getByRole('button', { name: 'Delete permanently' }),
+  );
   await waitFor(() =>
     expect(screen.queryByText(/Not on this shelf/)).not.toBeInTheDocument(),
   );
@@ -546,6 +552,93 @@ it('asks for no report when a chapter’s days miss the counted days', async () 
   expect(calls.some((c) => c.url.startsWith('/api/chapter-summary'))).toBe(
     false,
   );
+});
+
+it('requires inline confirmation to delete a chapter and resets on cancel, Escape, record switch, or panel close', async () => {
+  const user = userEvent.setup();
+  const offShelf: LifeChapter = {
+    ...TRIP,
+    id: 'gone',
+    title: 'Gone',
+    from_day: '2001-01-01',
+    to_day: '2001-01-02',
+  };
+  const calls = stub({ chapters: [TRIP, offShelf] });
+  mount();
+  const buttons = await spines();
+  await user.click(buttons[1]);
+
+  // First click on Liner Delete chapter opens confirmation without deleting.
+  const trigger = within(liner()).getByRole('button', {
+    name: 'Delete chapter',
+  });
+  expect(trigger).toHaveClass('is-destructive');
+  await user.click(trigger);
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  expect(liner()).toHaveTextContent(/private notes and date span/i);
+  expect(within(liner()).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+  // Cancel returns focus to Delete chapter.
+  await user.click(within(liner()).getByRole('button', { name: 'Cancel' }));
+  expect(
+    within(liner()).queryByRole('button', { name: 'Delete permanently' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  ).toHaveFocus();
+
+  // Escape also dismisses confirmation and returns focus.
+  await user.click(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  );
+  await user.keyboard('{Escape}');
+  expect(
+    within(liner()).queryByRole('button', { name: 'Delete permanently' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  ).toHaveFocus();
+
+  // Selecting a different record on the shelf resets confirmation state.
+  await user.click(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  );
+  expect(
+    within(liner()).getByRole('button', { name: 'Delete permanently' }),
+  ).toBeInTheDocument();
+  await user.click(buttons[0]);
+  await user.click(buttons[1]);
+  expect(
+    within(liner()).queryByRole('button', { name: 'Delete permanently' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  ).toBeInTheDocument();
+
+  // Closing the off-shelf chapter edit panel resets its Delete chapter confirmation.
+  await user.click(screen.getByRole('button', { name: 'Gone' }));
+  const panel = screen
+    .getByRole('heading', { name: 'Edit chapter' })
+    .closest('article')!;
+  await user.click(
+    within(panel).getByRole('button', { name: 'Delete chapter' }),
+  );
+  expect(
+    within(panel).getByRole('button', { name: 'Delete permanently' }),
+  ).toBeInTheDocument();
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  // Close the edit form via its Cancel button.
+  await user.click(within(panel).getAllByRole('button', { name: 'Cancel' })[0]);
+  await user.click(screen.getByRole('button', { name: 'Gone' }));
+  const reopened = screen
+    .getByRole('heading', { name: 'Edit chapter' })
+    .closest('article')!;
+  expect(
+    within(reopened).queryByRole('button', { name: 'Delete permanently' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(reopened).getByRole('button', { name: 'Delete chapter' }),
+  ).toBeInTheDocument();
 });
 
 it('never presses a closed chapter as the open record', async () => {

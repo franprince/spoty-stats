@@ -388,6 +388,118 @@ it('returns to the first page whenever the search term changes, clearing include
   expect(fetcher.mock.calls.at(-1)?.[0]).toContain('offset=0');
 });
 
+it('resets to the first page without a stale-offset fetch when global query changes', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (input: string) => {
+    const params = new URLSearchParams(input.split('?')[1]);
+    const range = params.get('range');
+    const offset = Number(params.get('offset'));
+    const total = range === '30d' ? 12 : 200;
+    const items =
+      offset < total
+        ? [
+            {
+              ...observation,
+              id: `row-${range}-${offset}`,
+              title: `Row ${range} at ${offset}`,
+            },
+          ]
+        : [];
+    return Response.json({ total, offset, limit: 50, items });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByText('Row all at 0');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Row all at 50');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByText('Row all at 100')).toBeInTheDocument();
+  expect(screen.getByText('101–150 of 200')).toBeInTheDocument();
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <Activity query="range=30d" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText('Row 30d at 0')).toBeInTheDocument();
+  expect(screen.getByText('1–12 of 12')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  const narrowedCalls = fetcher.mock.calls
+    .map(([url]) => url)
+    .filter((url) => url.includes('range=30d'));
+  expect(narrowedCalls).toEqual([
+    '/api/history?range=30d&offset=0&limit=50&search=',
+  ]);
+});
+
+it('clamps offset to the last valid page when total shrinks under a later page', async () => {
+  const user = userEvent.setup();
+  let total = 200;
+  let omitOffset = false;
+  const fetcher = vi.fn(async (input: string) => {
+    const params = new URLSearchParams(input.split('?')[1]);
+    const offset = Number(params.get('offset'));
+    const items =
+      offset < total
+        ? [
+            {
+              ...observation,
+              id: `row-${total}-${offset}`,
+              title: `Row total ${total} at ${offset}`,
+            },
+          ]
+        : [];
+    return Response.json(
+      omitOffset ? { total, items } : { total, offset, limit: 50, items },
+    );
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByText('Row total 200 at 0');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Row total 200 at 50');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByText('Row total 200 at 100')).toBeInTheDocument();
+  expect(screen.getByText('101–150 of 200')).toBeInTheDocument();
+
+  // Shrink total to 75: offset 100 should clamp to the last valid page (offset 50).
+  total = 75;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['activity'] });
+  });
+  expect(await screen.findByText('Row total 75 at 50')).toBeInTheDocument();
+  expect(screen.getByText('51–75 of 75')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+  // Shrink total to 10 with a mock omitting offset: offset 50 should clamp to 0.
+  total = 10;
+  omitOffset = true;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['activity'] });
+  });
+  expect(await screen.findByText('Row total 10 at 0')).toBeInTheDocument();
+  expect(screen.getByText('1–10 of 10')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+});
+
 const renderHistory = (items: unknown[], total = items.length) => {
   vi.stubGlobal(
     'fetch',

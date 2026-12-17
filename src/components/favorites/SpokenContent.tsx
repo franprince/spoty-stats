@@ -464,11 +464,28 @@ function Episodes({
 }) {
   const noun = words[kind];
   const [offset, setOffset] = useState(0);
+  const [lastQuery, setLastQuery] = useState(query);
+  if (query !== lastQuery) {
+    setLastQuery(query);
+    setOffset(0);
+  }
   const episodes = useRetainedQuery<SpokenEpisodes>({
     queryKey: ['spoken-episodes', query, kind, show.key, offset],
     path: `/api/spoken/episodes?${query}&kind=${kind}&show=${encodeURIComponent(show.key)}&offset=${offset}&limit=${EPISODE_PAGE}`,
   });
   const data = episodes.data;
+  const loaded = episodes.isPlaceholderData ? undefined : data;
+  // The list can shrink under a later page; step back to its last page.
+  if (
+    loaded &&
+    loaded.offset === offset &&
+    offset > 0 &&
+    offset >= loaded.total
+  ) {
+    setOffset(
+      Math.floor(Math.max(0, loaded.total - 1) / EPISODE_PAGE) * EPISODE_PAGE,
+    );
+  }
   return (
     <div
       id={id}
@@ -485,7 +502,9 @@ function Episodes({
         <>
           <p className="muted">
             {data.total
-              ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
+              ? data.items.length
+                ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
+                : `${sentence(data.total, noun.episode)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
               : `No ${noun.episode} records in this selection.`}
           </p>
           <ul className="query-results" aria-busy={episodes.isPlaceholderData}>
@@ -507,7 +526,7 @@ function Episodes({
               </li>
             ))}
           </ul>
-          {data.total > EPISODE_PAGE && (
+          {(data.total > EPISODE_PAGE || offset > 0) && (
             <div className="spoken-pager">
               <button
                 type="button"

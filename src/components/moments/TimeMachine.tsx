@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ChevronsLeft, ChevronsRight, Play, RotateCcw } from 'lucide-react';
+import { Play, RotateCcw } from 'lucide-react';
 import type {
   OnThisDay as OnThisDayResult,
   OnThisDayEntry,
@@ -17,6 +17,11 @@ import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
 import { useMotionPreference } from '../motion/motion-preference';
 import { TapeDeck } from '../motion/TapeDeck';
+import {
+  scrollDeckIntoView,
+  TapeDeckTransport,
+  TapeYearScrub,
+} from '../motion/TapeDeckTransport';
 import { TapeSpine } from '../motion/TapeSpine';
 import {
   dayName,
@@ -95,14 +100,6 @@ export function TimeMachine({
   // The year a visitor asked for, announced once the tape rests there.
   const [asked, setAsked] = useState<number | null>(null);
   const deck = useRef<HTMLDivElement>(null);
-  const earlier = useRef<HTMLButtonElement>(null);
-  const later = useRef<HTMLButtonElement>(null);
-  // A key that disables itself hands focus to the other one, after render.
-  const refocus = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    refocus.current?.focus();
-    refocus.current = null;
-  });
 
   const startRewind = useEffectEvent(() =>
     wind.goTo(landing, {
@@ -125,21 +122,11 @@ export function TimeMachine({
     wind.goTo(year);
   };
   // Newest first: Earlier steps down the list, Later up it.
-  const step = (by: -1 | 1) => {
-    const next = index + by;
-    load(tapes[next].year);
-    if (next >= tapes.length - 1) refocus.current = later.current;
-    if (next <= 0) refocus.current = earlier.current;
-  };
+  const step = (by: -1 | 1) => load(tapes[index + by].year);
   const pick = (year: number) => {
     load(year);
     // On a phone the deck sits above the tower: bring it into view.
-    const box = deck.current?.getBoundingClientRect();
-    if (box && (box.top < 0 || box.top > window.innerHeight * 0.5))
-      deck.current?.scrollIntoView?.({
-        behavior: reducedMotion ? 'auto' : 'smooth',
-        block: 'start',
-      });
+    scrollDeckIntoView(deck.current, reducedMotion);
   };
 
   const shown = tapeOf(wind.shown);
@@ -173,8 +160,8 @@ export function TimeMachine({
           <TapeDeck
             plate={
               <>
-                <span className="otd-plate-name">Time machine</span>
-                <span className="otd-plate-model">{date}, every year</span>
+                <span className="kit-deck-plate-name">Time machine</span>
+                <span className="kit-deck-plate-model">{date}, every year</span>
               </>
             }
             title={String(wind.shown)}
@@ -201,34 +188,19 @@ export function TimeMachine({
             level={(shown?.record?.events ?? 0) / busiest}
           >
             {/* The meter's reading; the tower and the card say it in words. */}
-            <span className="otd-meter-read" aria-hidden="true">
+            <span className="kit-deck-meter-read" aria-hidden="true">
               <b>{number(shown?.record?.events ?? 0)}</b>
               {shown?.record ? 'listens that day' : 'no records'}
             </span>
-            <span className="otd-keys" role="group" aria-label="Transport">
-              <button
-                ref={earlier}
-                type="button"
-                className="otd-key"
-                disabled={index >= tapes.length - 1}
-                onClick={() => step(1)}
-              >
-                <ChevronsLeft size={18} aria-hidden="true" />
-                Earlier
-              </button>
-              <button
-                ref={later}
-                type="button"
-                className="otd-key"
-                disabled={index <= 0}
-                onClick={() => step(-1)}
-              >
-                Later
-                <ChevronsRight size={18} aria-hidden="true" />
-              </button>
+            <TapeDeckTransport
+              disableEarlier={index >= tapes.length - 1}
+              disableLater={index <= 0}
+              onEarlier={() => step(1)}
+              onLater={() => step(-1)}
+            >
               <button
                 type="button"
-                className="otd-key otd-key-rewind"
+                className="kit-deck-key otd-key-rewind"
                 onClick={() => {
                   setAsked(null);
                   if (rewind) rewind();
@@ -238,12 +210,15 @@ export function TimeMachine({
                 <RotateCcw size={18} aria-hidden="true" />
                 Rewind from today
               </button>
-            </span>
-            <Scrub
-              tapes={tapes}
-              index={index}
-              valueText={valueText}
-              onPick={(i) => load(tapes[i].year)}
+            </TapeDeckTransport>
+            <TapeYearScrub
+              items={tapes.map((tape) => ({
+                year: tape.year,
+                state: tape.record ? 'recorded' : 'blank',
+              }))}
+              year={tapes[index].year}
+              valueText={valueText(tapes[index])}
+              onPick={load}
             />
           </TapeDeck>
         </div>
@@ -358,52 +333,6 @@ export function TimeMachine({
           )}: ${told.record ? `${listens(told.record.events)}.` : 'no records on this date.'}`}
       </p>
     </div>
-  );
-}
-
-/** Wind straight to a year; dots mark the years with records, rings the blank ones. */
-function Scrub({
-  tapes,
-  index,
-  valueText,
-  onPick,
-}: {
-  tapes: Tape[];
-  index: number;
-  valueText: (tape: Tape) => string;
-  onPick: (index: number) => void;
-}) {
-  const id = useId();
-  // Oldest on the left, as the counter runs.
-  const last = tapes.length - 1;
-  const oldestFirst = [...tapes].reverse();
-  return (
-    <span className="otd-scrub">
-      <label className="otd-scrub-label" htmlFor={id}>
-        Wind to a year
-      </label>
-      <input
-        id={id}
-        className="otd-scrub-range"
-        type="range"
-        min={0}
-        max={last}
-        step={1}
-        value={last - index}
-        aria-valuetext={valueText(tapes[index])}
-        disabled={last === 0}
-        onChange={(event) => onPick(last - Number(event.target.value))}
-      />
-      <span className="otd-scrub-dots" aria-hidden="true">
-        {oldestFirst.map((tape) => (
-          <span key={tape.year} data-blank={tape.record ? undefined : ''} />
-        ))}
-      </span>
-      <span className="otd-scrub-ends" aria-hidden="true">
-        <span>{oldestFirst[0].year}</span>
-        <span>{tapes[0].year}</span>
-      </span>
-    </span>
   );
 }
 

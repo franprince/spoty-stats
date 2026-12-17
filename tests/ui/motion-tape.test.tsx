@@ -1,9 +1,16 @@
 import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
 import { readFileSync } from 'node:fs';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TapeDeck } from '../../src/components/motion/TapeDeck';
+import {
+  scrollDeckIntoView,
+  TapeDeckTransport,
+  TapeYearScrub,
+  type TapeYearMarker,
+} from '../../src/components/motion/TapeDeckTransport';
 import { TapeSpine } from '../../src/components/motion/TapeSpine';
 import { renderKitStyles } from './fixtures/kit-styles';
 import { leaveView, stubObserver } from './fixtures/observer';
@@ -451,4 +458,136 @@ it("TapeDeck draws a blank tape's rules in the label's ink, in both themes", () 
   expect(rule('.kit-deck[data-blank] .kit-deck-photo')).toContain(
     'border: 1.5px dashed var(--deck-rule);',
   );
+});
+
+it('TapeDeckTransport hands focus to the opposite key at boundaries and renders extra keys', async () => {
+  const user = userEvent.setup();
+  const extraClick = vi.fn();
+  function Harness() {
+    const [index, setIndex] = useState(1);
+    return (
+      <TapeDeckTransport
+        disableEarlier={index <= 0}
+        disableLater={index >= 2}
+        onEarlier={() => setIndex((i) => Math.max(0, i - 1))}
+        onLater={() => setIndex((i) => Math.min(2, i + 1))}
+      >
+        <button type="button" className="kit-deck-key" onClick={extraClick}>
+          Rewind from today
+        </button>
+      </TapeDeckTransport>
+    );
+  }
+  render(<Harness />);
+  const group = screen.getByRole('group', { name: 'Transport' });
+  const earlier = screen.getByRole('button', { name: 'Earlier' });
+  const later = screen.getByRole('button', { name: 'Later' });
+  const extra = screen.getByRole('button', { name: 'Rewind from today' });
+  expect(group).toContainElement(earlier);
+  expect(group).toContainElement(later);
+  expect(group).toContainElement(extra);
+
+  await user.click(extra);
+  expect(extraClick).toHaveBeenCalledTimes(1);
+
+  // Stepping onto the earliest boundary disables Earlier and moves focus to Later.
+  await user.click(earlier);
+  expect(earlier).toBeDisabled();
+  expect(later).toHaveFocus();
+
+  // Stepping to the middle leaves focus on Later.
+  await user.click(later);
+  expect(earlier).toBeEnabled();
+  expect(later).toBeEnabled();
+  expect(later).toHaveFocus();
+
+  // Stepping onto the latest boundary disables Later and moves focus to Earlier.
+  await user.click(later);
+  expect(later).toBeDisabled();
+  expect(earlier).toHaveFocus();
+});
+
+it('TapeYearScrub renders all four dot states oldest-first and picks years', () => {
+  const items: TapeYearMarker[] = [
+    { year: 2025, state: 'recorded' },
+    { year: 2024, state: 'blank' },
+    { year: 2023, state: 'unread' },
+    { year: 2022, state: 'off' },
+  ];
+  const onPick = vi.fn();
+  const { container, rerender } = render(
+    <TapeYearScrub
+      items={items}
+      year={2024}
+      valueText="2024: no records"
+      onPick={onPick}
+    />,
+  );
+  const slider = screen.getByRole('slider', { name: 'Wind to a year' });
+  expect(slider).toHaveAttribute('min', '0');
+  expect(slider).toHaveAttribute('max', '3');
+  expect(slider).toHaveValue('2');
+  expect(slider).toHaveAttribute('aria-valuetext', '2024: no records');
+  expect(slider).toBeEnabled();
+
+  expect(
+    [...container.querySelectorAll('.kit-deck-scrub-dots > span')].map((dot) =>
+      dot.getAttribute('data-state'),
+    ),
+  ).toEqual(['off', 'unread', 'blank', 'recorded']);
+  expect(
+    [...container.querySelectorAll('.kit-deck-scrub-ends > span')].map(
+      (el) => el.textContent,
+    ),
+  ).toEqual(['2022', '2025']);
+
+  fireEvent.change(slider, { target: { value: '0' } });
+  expect(onPick).toHaveBeenCalledWith(2022);
+  fireEvent.change(slider, { target: { value: '3' } });
+  expect(onPick).toHaveBeenCalledWith(2025);
+
+  rerender(
+    <TapeYearScrub
+      items={[{ year: 2025, state: 'recorded' }]}
+      year={2025}
+      valueText="2025: 1 recorded day"
+      onPick={onPick}
+    />,
+  );
+  expect(screen.getByRole('slider', { name: 'Wind to a year' })).toBeDisabled();
+});
+
+it('scrollDeckIntoView scrolls only when outside the top half and respects reducedMotion', () => {
+  const scrollIntoView = vi.fn();
+  const el = document.createElement('div');
+  el.scrollIntoView = scrollIntoView;
+  let top = 100;
+  vi.spyOn(el, 'getBoundingClientRect').mockImplementation(
+    () => ({ top }) as DOMRect,
+  );
+  vi.stubGlobal('innerHeight', 800);
+
+  // Inside the top half (0 <= 100 <= 400): does not scroll.
+  scrollDeckIntoView(el, false);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+
+  // Above the viewport (top < 0): smooth scroll when motion is allowed.
+  top = -200;
+  scrollDeckIntoView(el, false);
+  expect(scrollIntoView).toHaveBeenLastCalledWith({
+    behavior: 'smooth',
+    block: 'start',
+  });
+
+  // Below the top half (top > 400): auto scroll when reduced motion is enabled.
+  top = 500;
+  scrollDeckIntoView(el, true);
+  expect(scrollIntoView).toHaveBeenLastCalledWith({
+    behavior: 'auto',
+    block: 'start',
+  });
+
+  // Null element is a safe no-op.
+  scrollDeckIntoView(null, false);
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
 });

@@ -15,6 +15,8 @@ import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
 import { Search } from 'lucide-react';
 
+const PAGE_SIZE = 50;
+
 export function Activity({
   query,
   timezone,
@@ -50,23 +52,37 @@ export function Activity({
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, []);
   const [offset, setOffset] = useState(0);
-  // Every new search term, clearing included, starts again on the first page.
+  // Every new search term or global filter starts again on the first page.
   const [pagedSearch, setPagedSearch] = useState(debouncedSearch);
-  if (pagedSearch !== debouncedSearch) {
+  const [pagedQuery, setPagedQuery] = useState(query);
+  if (pagedSearch !== debouncedSearch || pagedQuery !== query) {
     setPagedSearch(debouncedSearch);
+    setPagedQuery(query);
     setOffset(0);
   }
   const [selected, setSelected] = useState<EntityDetailItem | null>(null);
   const history = useRetainedQuery<{
     total: number;
     items: ActivityHistoryItem[];
+    offset?: number;
   }>({
     queryKey: ['activity', query, offset, debouncedSearch],
-    path: `/api/history?${query}&offset=${offset}&limit=50&search=${encodeURIComponent(debouncedSearch)}`,
+    path: `/api/history?${query}&offset=${offset}&limit=${PAGE_SIZE}&search=${encodeURIComponent(debouncedSearch)}`,
   });
   const { data, isPlaceholderData } = history;
+  const loaded = isPlaceholderData ? undefined : data;
   const [settledOffset, setSettledOffset] = useState(0);
-  if (data && !isPlaceholderData && settledOffset !== offset) {
+  // The list can shrink under a later page; step back to its last page.
+  if (
+    loaded &&
+    (loaded.offset === undefined || loaded.offset === offset) &&
+    offset > 0 &&
+    offset >= loaded.total
+  ) {
+    setOffset(
+      Math.floor(Math.max(0, loaded.total - 1) / PAGE_SIZE) * PAGE_SIZE,
+    );
+  } else if (loaded && settledOffset !== offset) {
     setSettledOffset(offset);
   }
   const displayOffset = isPlaceholderData ? settledOffset : offset;
@@ -225,7 +241,7 @@ export function Activity({
           <div className="pagination">
             <button
               disabled={offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - 50))}
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             >
               Previous
             </button>
@@ -235,12 +251,12 @@ export function Activity({
                   ? 'Loading results…'
                   : '—'
                 : data.total
-                  ? `${Math.min(displayOffset + 1, data.total)}–${Math.min(displayOffset + 50, data.total)} of ${number(data.total)}`
+                  ? `${Math.min(displayOffset + 1, data.total)}–${Math.min(displayOffset + PAGE_SIZE, data.total)} of ${number(data.total)}`
                   : '0 results'}
             </span>
             <button
-              disabled={!data || offset + 50 >= data.total}
-              onClick={() => setOffset(offset + 50)}
+              disabled={!data || offset + PAGE_SIZE >= data.total}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
             >
               Next
             </button>

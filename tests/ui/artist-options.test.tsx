@@ -184,7 +184,7 @@ it('previews exact members and all-time counts, accepts a display name, and does
   ]);
 });
 
-it('keeps failed decisions reviewable and supports undo of the configured group', async () => {
+it('keeps failed decisions reviewable and requires two-step confirmation before undoing a group', async () => {
   const user = userEvent.setup();
   const fetcher = vi.fn(
     async (path: string, init?: RequestInit) =>
@@ -223,13 +223,37 @@ it('keeps failed decisions reviewable and supports undo of the configured group'
     ],
   });
   await openGroup(user);
+  expect(screen.getByText(/A group needs at least 2 entries/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Save artist group' }));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveClass('error');
   expect(alert).toHaveTextContent(/The archive changed/);
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(changed).not.toHaveBeenCalled();
+
+  const callsBeforeUndo = fetcher.mock.calls.length;
   await user.click(screen.getByRole('button', { name: 'Undo artist group' }));
+  expect(screen.getByText('Undo the Combined group?')).toBeInTheDocument();
+  expect(
+    screen.getByText(/saved group metadata profile and artist origin/),
+  ).toBeInTheDocument();
+  expect(fetcher.mock.calls).toHaveLength(callsBeforeUndo);
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    screen.queryByText('Undo the Combined group?'),
+  ).not.toBeInTheDocument();
+  expect(fetcher.mock.calls).toHaveLength(callsBeforeUndo);
+
+  await user.click(screen.getByRole('button', { name: 'Undo artist group' }));
+  await user.keyboard('{Escape}');
+  expect(
+    screen.queryByText('Undo the Combined group?'),
+  ).not.toBeInTheDocument();
+  expect(fetcher.mock.calls).toHaveLength(callsBeforeUndo);
+
+  await user.click(screen.getByRole('button', { name: 'Undo artist group' }));
+  await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
   await waitFor(() => expect(changed).toHaveBeenCalledWith('alpha', true));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(await screen.findByRole('status')).toHaveTextContent(
@@ -242,6 +266,113 @@ it('keeps failed decisions reviewable and supports undo of the configured group'
     expect.objectContaining({
       method: 'DELETE',
       body: JSON.stringify({ key: 'combined', revision: 7 }),
+    }),
+  ]);
+});
+
+it('supports removing a saved member from a 3-member group and re-adding a staged removal before saving', async () => {
+  const user = userEvent.setup();
+  const groupKey = 'artist-group:11111111-1111-1111-1111-111111111111';
+  const savedMembers = [
+    { key: 'alpha', name: 'Alpha', count: 100, group_key: groupKey },
+    { key: 'alpha jp', name: 'Alpha (JP)', count: 60, group_key: groupKey },
+    { key: 'alpha live', name: 'Alpha Live', count: 50, group_key: groupKey },
+  ];
+  const otherGrouped = {
+    key: 'other',
+    name: 'Other',
+    count: 25,
+    group_key: 'artist-group:22222222-2222-2222-2222-222222222222',
+  };
+  const fetcher = vi.fn(
+    async (path: string) =>
+      new Response(
+        JSON.stringify(
+          path.startsWith('/api/artists?')
+            ? {
+                total: 4,
+                entries: [...savedMembers, otherGrouped],
+              }
+            : { key: groupKey },
+        ),
+      ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const changed = mount({
+    ...config,
+    key: groupKey,
+    name: 'Combined Artist',
+    group: {
+      key: groupKey,
+      name: 'Combined Artist',
+      members: savedMembers.map((m) => m.key),
+      updated_at: '2026-01-01',
+    },
+    members: savedMembers,
+  });
+
+  await openGroup(user);
+  expect(
+    screen.getByRole('heading', { name: 'Selected entries · 210 events' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Remove Alpha' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Remove Alpha (JP)' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Remove Alpha Live' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(/A group needs at least 2 entries/),
+  ).not.toBeInTheDocument();
+
+  // Remove one saved member -> count updates, 2-member hint appears, Remove buttons hide
+  await user.click(screen.getByRole('button', { name: 'Remove Alpha Live' }));
+  expect(
+    screen.getByRole('heading', { name: 'Selected entries · 160 events' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /^Remove / }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText(/A group needs at least 2 entries/),
+  ).toBeInTheDocument();
+
+  // Removed member is selectable in search results, while another group's member stays disabled
+  const reAdd = await screen.findByRole('button', { name: 'Add Alpha Live' });
+  expect(reAdd).toBeEnabled();
+  expect(reAdd).toHaveTextContent('Add');
+  const otherAdd = screen.getByRole('button', { name: 'Add Other' });
+  expect(otherAdd).toBeDisabled();
+  expect(otherAdd).toHaveTextContent('Already grouped');
+
+  // Re-adding restores it to the staged list
+  await user.click(reAdd);
+  expect(
+    screen.getByRole('heading', { name: 'Selected entries · 210 events' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Remove Alpha Live' }),
+  ).toBeInTheDocument();
+
+  // Remove again and save the updated 2-member group
+  await user.click(screen.getByRole('button', { name: 'Remove Alpha Live' }));
+  await user.click(screen.getByRole('button', { name: 'Save artist group' }));
+  await waitFor(() => expect(changed).toHaveBeenCalledWith(groupKey, false));
+  expect(
+    fetcher.mock.calls.filter(([path]) => path === '/api/artist-groups').at(-1),
+  ).toEqual([
+    '/api/artist-groups',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Combined Artist',
+        members: ['alpha', 'alpha jp'],
+        key: groupKey,
+        revision: 7,
+      }),
     }),
   ]);
 });

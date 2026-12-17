@@ -29,3 +29,4 @@ export {
 } from './ErrorBoundary';
 export { Table } from './Table';
 export { Tabs, type TabItem } from './Tabs';
+export { usePopoverDismiss } from './usePopoverDismiss';

@@ -9,7 +9,13 @@ import {
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { QueryFeedback } from '../QueryFeedback';
-import { Button, EmptyArchiveState, Field, Select } from '../ui';
+import {
+  Button,
+  EmptyArchiveState,
+  Field,
+  Select,
+  usePopoverDismiss,
+} from '../ui';
 import { useMoment } from '../motion/useMoment';
 import {
   isAllHistory,
@@ -143,28 +149,10 @@ export function OnThisDay({
   useEffect(() => {
     if (!pickerOpen) return;
     monthSelectRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      closePicker(true);
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (
-        popoverRef.current?.contains(target) ||
-        triggerRef.current?.contains(target)
-      )
-        return;
-      closePicker(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
   }, [pickerOpen]);
+  usePopoverDismiss(pickerOpen, popoverRef, triggerRef, () =>
+    setPickerOpen(false),
+  );
   const jumpToDate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = formatMonthDay(draftMonth, draftDay);

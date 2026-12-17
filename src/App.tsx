@@ -436,20 +436,22 @@ function Workspace({
             capabilities={view.filters}
           />
         )}
-        <ThemeToggle {...appearance} />
-        {session.data.password_required && (
-          <Button
-            variant="quiet"
-            size="large"
-            className="sign-out-button"
-            aria-label="Sign out"
-            onClick={() => {
-              void handleSignOut();
-            }}
-          >
-            <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
-          </Button>
-        )}
+        <div className="app-bar-actions">
+          <ThemeToggle {...appearance} />
+          {session.data.password_required && (
+            <Button
+              variant="quiet"
+              size="large"
+              className="sign-out-button"
+              aria-label="Sign out"
+              onClick={() => {
+                void handleSignOut();
+              }}
+            >
+              <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+            </Button>
+          )}
+        </div>
       </header>
       <div className="app-workspace">
         {current.sections.length > 0 && (

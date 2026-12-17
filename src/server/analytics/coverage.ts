@@ -1,5 +1,10 @@
 import type { Database } from 'bun:sqlite';
-import type { Coverage, Source } from '../../shared/types';
+import type { Coverage, Observation, Source } from '../../shared/types';
+
+export type CoverageOptions = {
+  effectiveEvents?: readonly Pick<Observation, 'source' | 'occurred_at'>[];
+  reconciliation?: { reconciled: number; review: number };
+};
 
 const coverageCache = new WeakMap<Database, { key: string; value: Coverage }>();
 
@@ -25,19 +30,10 @@ function cloneCoverage(coverage: Coverage): Coverage {
   };
 }
 
-export function getCoverage(db: Database): Coverage {
-  const { key, revision } = readRevisionStamp(db);
-  const cached = coverageCache.get(db);
-  if (cached && cached.key === key) return cloneCoverage(cached.value);
-
-  const totals = db
-    .query<{ observations: number; rejected: number }, []>(
-      `
-    SELECT (SELECT COUNT(*) FROM observations) AS observations,
-      (SELECT COUNT(*) FROM rejected_records) AS rejected
-  `,
-    )
-    .get()!;
+function readReconciliationCounts(db: Database): {
+  reconciled: number;
+  review: number;
+} {
   const reconciliationRows = db
     .query<{ status: string; count: number }, []>(
       'SELECT status, COUNT(*) AS count FROM reconciliation GROUP BY status',
@@ -49,14 +45,82 @@ export function getCoverage(db: Database): Coverage {
     if (row.status === 'review') review += row.count;
     else reconciled += row.count;
   }
+  return { reconciled, review };
+}
 
-  const sourceRows = db
-    .query<{ source: Source; count: number; first: number; last: number }, []>(
-      `
+function summarizeEffectiveEvents(
+  events: readonly Pick<Observation, 'source' | 'occurred_at'>[],
+) {
+  const bySource = new Map<
+    Source,
+    { source: Source; count: number; first: number; last: number }
+  >();
+  for (let i = 0; i < events.length; i++) {
+    const row = events[i];
+    const ts = row.occurred_at;
+    let entry = bySource.get(row.source);
+    if (!entry) {
+      entry = { source: row.source, count: 1, first: ts, last: ts };
+      bySource.set(row.source, entry);
+    } else {
+      entry.count++;
+      if (ts < entry.first) entry.first = ts;
+      if (ts > entry.last) entry.last = ts;
+    }
+  }
+  return [...bySource.values()].sort((a, b) =>
+    a.source < b.source ? -1 : a.source > b.source ? 1 : 0,
+  );
+}
+
+export function getCoverage(db: Database, options?: CoverageOptions): Coverage {
+  const { key, revision } = readRevisionStamp(db);
+  const cached = coverageCache.get(db);
+  if (cached && cached.key === key) return cloneCoverage(cached.value);
+
+  const { reconciled, review } =
+    options?.reconciliation ?? readReconciliationCounts(db);
+
+  let observations: number;
+  let rejected: number;
+  let sourceRows: {
+    source: Source;
+    count: number;
+    first: number;
+    last: number;
+  }[];
+
+  if (options?.effectiveEvents) {
+    rejected = db
+      .query<{ rejected: number }, []>(
+        'SELECT COUNT(*) AS rejected FROM rejected_records',
+      )
+      .get()!.rejected;
+    sourceRows = summarizeEffectiveEvents(options.effectiveEvents);
+    observations = options.effectiveEvents.length + reconciled + review;
+  } else {
+    const totals = db
+      .query<{ observations: number; rejected: number }, []>(
+        `
+    SELECT (SELECT COUNT(*) FROM observations) AS observations,
+      (SELECT COUNT(*) FROM rejected_records) AS rejected
+  `,
+      )
+      .get()!;
+    observations = totals.observations;
+    rejected = totals.rejected;
+    sourceRows = db
+      .query<
+        { source: Source; count: number; first: number; last: number },
+        []
+      >(
+        `
     SELECT source,COUNT(*) AS count,MIN(occurred_at) AS first,MAX(occurred_at) AS last FROM effective_events GROUP BY source
   `,
-    )
-    .all();
+      )
+      .all();
+  }
+
   let effective = 0;
   let firstMs: number | null = null;
   let lastMs: number | null = null;
@@ -67,13 +131,13 @@ export function getCoverage(db: Database): Coverage {
   }
 
   const value: Coverage = {
-    observations: totals.observations,
+    observations,
     effective,
     first: firstMs === null ? null : new Date(firstMs).toISOString(),
     last: lastMs === null ? null : new Date(lastMs).toISOString(),
     reconciled,
     review,
-    rejected: totals.rejected,
+    rejected,
     sources: sourceRows.map((s) => ({
       ...s,
       first: new Date(s.first).toISOString(),

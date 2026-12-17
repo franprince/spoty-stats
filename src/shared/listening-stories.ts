@@ -92,6 +92,19 @@ export interface ArtistOrigin {
   note: string;
   updated_at: string;
 }
+export interface OriginArtistSearchItem {
+  key: string;
+  name: string;
+  count: number;
+  ms: number;
+  rank: number;
+  origin?: ArtistOrigin;
+}
+export interface OriginArtistSearchResponse {
+  total: number;
+  archive_total: number;
+  artists: OriginArtistSearchItem[];
+}
 export interface StoryCheckpoint {
   months_after: number;
   month: string;

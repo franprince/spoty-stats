@@ -239,6 +239,130 @@
     padding-top: var(--space-12);
     border-top: 1px solid var(--line);
   }
+  .story-combobox,
+  .story-country-picker {
+    position: relative;
+    display: grid;
+    gap: var(--space-8);
+    margin: var(--space-16) 0;
+    max-width: 44rem;
+  }
+  .story-combobox-label {
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    color: var(--text);
+  }
+  .story-combobox-hint {
+    font-weight: var(--weight-regular);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .story-combobox-input {
+    width: 100%;
+    min-width: 0;
+  }
+  /* Popups float under their field so opening one never moves the editor. */
+  .story-combobox-list {
+    position: absolute;
+    top: calc(100% + var(--space-4));
+    left: 0;
+    right: 0;
+    z-index: 10;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    box-shadow: var(--shadow-raised);
+    max-height: 18rem;
+    overflow-y: auto;
+  }
+  .story-combobox-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding: var(--space-8) var(--space-12);
+    font-size: var(--fs-body);
+    color: var(--text);
+    cursor: pointer;
+    border-bottom: 1px solid var(--line);
+    transition: background var(--motion-quick) ease;
+  }
+  .story-combobox-option:last-child {
+    border-bottom: 0;
+  }
+  .story-combobox-option.is-active,
+  .story-combobox-option:hover {
+    background: var(--hover);
+  }
+  .story-combobox-option-main {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .story-combobox-badge {
+    flex: 0 0 auto;
+    font-size: var(--fs-meta);
+    padding: var(--space-2) var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--surface-soft);
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }
+  .story-combobox-badge.is-sourced {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .story-combobox-footer {
+    padding: var(--space-8) var(--space-12);
+    font-size: var(--fs-meta);
+    color: var(--muted);
+    background: var(--surface-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .story-country-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-8);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+  }
+  .story-country-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-8);
+    border-radius: var(--radius-control);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+  }
+  .story-country-chip-remove {
+    padding: 0 var(--space-4);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+    line-height: 1;
+    cursor: pointer;
+  }
+  .story-country-input {
+    flex: 1 1 12rem;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: var(--space-4);
+  }
+  .story-country-options {
+    right: auto;
+    width: min(100%, 24rem);
+  }
   .story-candidates {
     list-style: none;
     padding: 0;
@@ -867,6 +991,10 @@
     }
   }
   @media (max-width: 750px) {
+    /* Opening a popup scrolls it clear of the phone's fixed tab bar. */
+    .story-combobox-list {
+      scroll-margin-bottom: calc(var(--tabbar-height) + var(--space-16));
+    }
     .story-panel {
       padding: var(--space-16);
     }

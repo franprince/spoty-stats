@@ -276,37 +276,51 @@ it('preserves favorite ties in the table and opens the selected durable identity
 });
 it('looks up artist geography only on demand and saves only after explicit submission', async () => {
   const user = userEvent.setup();
-  const calls = mount(
-    async (url) =>
-      new Response(
-        JSON.stringify(
-          url.startsWith(originsUrl)
-            ? originsData
-            : url.startsWith('/api/artist-origins/search')
-              ? {
-                  candidates: [
-                    {
-                      id: 'mbid',
-                      name: 'A verified',
-                      countries: ['AR'],
-                      meaning: 'formation',
-                      source_url: 'https://musicbrainz.org/artist/mbid',
-                      description: 'Sourced formation country',
-                    },
-                  ],
-                }
-              : url === '/api/artist-origins'
-                ? { ok: true }
-                : data,
-        ),
-      ),
-  );
+  const calls = mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/search')) {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              id: 'mbid',
+              name: 'A verified',
+              countries: ['AR'],
+              meaning: 'formation',
+              source_url: 'https://musicbrainz.org/artist/mbid',
+              description: 'Sourced formation country',
+            },
+          ],
+        }),
+      );
+    }
+    if (url === '/api/artist-origins') {
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify(data));
+  });
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(screen.getByText('Your music around the world'));
   await user.click(
     await screen.findByText('Add or correct sourced artist geography'),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
   expect(calls.some((call) => call.url.includes('/search'))).toBe(false);
   await user.clear(screen.getByLabelText('Public artist search'));
   await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
@@ -314,9 +328,7 @@ it('looks up artist geography only on demand and saves only after explicit submi
   await user.click(
     await screen.findByRole('button', { name: 'Use this candidate' }),
   );
-  expect(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-  ).toHaveValue('AR');
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
   await user.click(
     screen.getByRole('button', { name: 'Save sourced geography' }),
@@ -340,33 +352,45 @@ it('discards a late origin lookup candidate when the selected artist has changed
   const pending = new Promise<Response>((resolve) => {
     resolveLookup = resolve;
   });
-  const calls = mount(async (url) =>
-    url.startsWith(originsUrl)
-      ? new Response(JSON.stringify(originsData))
-      : url.startsWith('/api/artist-origins/search')
-        ? pending
-        : new Response(JSON.stringify(data)),
-  );
+  const calls = mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/search')) return pending;
+    return new Response(JSON.stringify(data));
+  });
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(screen.getByText('Your music around the world'));
   await user.click(
     await screen.findByText('Add or correct sourced artist geography'),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
   await user.clear(screen.getByLabelText('Public artist search'));
   await user.type(screen.getByLabelText('Public artist search'), 'Artist A');
   await user.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
   await waitFor(() =>
     expect(calls.some((call) => call.url.includes('q=Artist%20A'))).toBe(true),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'B');
-  await user.clear(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-  );
-  await user.type(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-    'UY',
-  );
+  await user.clear(artistBox);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^B · / }));
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.type(countryBox, 'Uruguay');
+  await user.click(screen.getByRole('option', { name: 'Uruguay (UY)' }));
   await user.clear(screen.getByLabelText('Public source URL'));
   await user.type(
     screen.getByLabelText('Public source URL'),
@@ -393,18 +417,363 @@ it('discards a late origin lookup candidate when the selected artist has changed
     // React Query batches its completed mutation notification on the next task.
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(screen.getByLabelText('Recorded artist')).toHaveValue('B');
+  expect(artistBox).toHaveValue('B');
   expect(screen.queryByText('Late A candidate')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Use this candidate' }),
   ).not.toBeInTheDocument();
-  expect(
-    screen.getByLabelText('Country codes (ISO 2, comma separated)'),
-  ).toHaveValue('UY');
+  expect(screen.getByText('Uruguay (UY)')).toBeInTheDocument();
   expect(screen.getByLabelText('Public source URL')).toHaveValue(
     'https://example.org/artist-b',
   );
   expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
+});
+
+it('preloads a searched artist’s saved countries as chips in the origin editor', async () => {
+  const user = userEvent.setup();
+  const sourcedOrigins: ListeningStoriesOrigins = {
+    ...originsData,
+    origins: {
+      ...originsData.origins,
+      entries: [
+        {
+          artist_key: 'A',
+          countries: ['AR', 'ES'],
+          meaning: 'origin',
+          source_url: 'https://musicbrainz.org/artist/a',
+          note: 'Dual heritage',
+          updated_at: '2025-01-01T00:00:00Z',
+        },
+      ],
+    },
+  };
+  mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(sourcedOrigins));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 2,
+          artists: [
+            {
+              key: 'A',
+              name: 'A',
+              count: 100,
+              ms: 3600000,
+              rank: 1,
+              origin: sourcedOrigins.origins.entries[0],
+            },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const originSection = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+  // Contributor rows stay as on main: no per-row edit control.
+  await user.click(
+    within(originSection).getByRole('button', { name: /Argentina\s*100%/ }),
+  );
+  expect(
+    within(originSection).queryByRole('button', { name: /Edit origin/ }),
+  ).toBeNull();
+  await user.click(
+    within(originSection).getByText('Add or correct sourced artist geography'),
+  );
+  await user.click(screen.getByRole('combobox', { name: /Archive artist/ }));
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
+  expect(screen.getByText('Spain (ES)')).toBeInTheDocument();
+  expect(screen.getByLabelText('Public source URL')).toHaveValue(
+    'https://musicbrainz.org/artist/a',
+  );
+  await user.click(screen.getByRole('button', { name: 'Remove Spain' }));
+  expect(screen.queryByText('Spain (ES)')).not.toBeInTheDocument();
+  expect(screen.getByText('Argentina (AR)')).toBeInTheDocument();
+});
+
+it('searches artists ranked past 500 and supports keyboard navigation on both comboboxes', async () => {
+  const user = userEvent.setup();
+  const calls = mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      const q = new URL(url, 'http://local').searchParams.get('q') || '';
+      const artists = q.toLowerCase().includes('nathaniel')
+        ? [
+            {
+              key: 'nathaniel rateliff',
+              name: 'Nathaniel Rateliff',
+              count: 6,
+              ms: 720000,
+              rank: 1124,
+            },
+          ]
+        : [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ];
+      return new Response(
+        JSON.stringify({
+          total: artists.length,
+          archive_total: 1840,
+          artists,
+        }),
+      );
+    }
+    if (url === '/api/artist-origins') {
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify(data));
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.type(artistBox, 'Nathaniel');
+  const deepOption = await screen.findByRole('option', {
+    name: /Nathaniel Rateliff · 6 events · Rank #1,124/,
+  });
+  expect(deepOption).toBeInTheDocument();
+  await user.keyboard('{Enter}');
+  expect(artistBox).toHaveValue('Nathaniel Rateliff');
+  expect(screen.queryByRole('listbox', { name: 'Archive artists' })).toBeNull();
+
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.type(countryBox, 'United');
+  await user.keyboard('{ArrowDown}{ArrowUp}{Enter}');
+  const chips = document.querySelectorAll('.story-country-chip');
+  expect(chips).toHaveLength(1);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('listbox', { name: 'Countries' })).toBeNull();
+
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://example.org/nathaniel',
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  );
+  await screen.findByText('Artist geography updated.');
+  const post = JSON.parse(
+    calls.find((call) => call.init?.method === 'POST')!.init!.body as string,
+  );
+  expect(post.artist_key).toBe('nathaniel rateliff');
+  expect(post.countries).toHaveLength(1);
+  expect(post.countries[0]).toMatch(/^[A-Z]{2}$/);
+});
+
+const artistSearchAnswer = (url: string) =>
+  url.startsWith('/api/artist-origins/artists')
+    ? new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      )
+    : url.startsWith(originsUrl)
+      ? new Response(JSON.stringify(originsData))
+      : new Response(JSON.stringify(data));
+async function openOriginEditor(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  return screen.getByRole('combobox', { name: /Archive artist/ });
+}
+
+it('floats both origin pickers as keyboard comboboxes that close on Escape and Tab', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => artistSearchAnswer(url));
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  const list = await screen.findByRole('listbox', { name: 'Archive artists' });
+  await screen.findByRole('option', { name: /^A · / });
+  // The popup lives inside the positioned field wrapper and floats over the form.
+  expect(list.parentElement).toHaveClass('story-combobox');
+  const css = readFileSync(
+    'src/components/listening-stories.css',
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  const popup = css.match(/ \.story-combobox-list \{([^}]*)\}/)![1];
+  expect(popup).toMatch(/position: absolute/);
+  expect(popup).toMatch(/top: calc\(100% \+ var\(--space-4\)\)/);
+  expect(popup).toMatch(/z-index: \d+/);
+  expect(popup).toMatch(/max-height: 18rem/);
+  expect(popup).toMatch(/overflow-y: auto/);
+  expect(
+    css.match(/ \.story-combobox, \.story-country-picker \{([^}]*)\}/)![1],
+  ).toMatch(/position: relative/);
+
+  // Options stay out of the Tab order; the active one is the selected one.
+  const options = within(list).getAllByRole('option');
+  for (const option of options) expect(option).not.toHaveAttribute('tabindex');
+  expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  expect(options[1]).toHaveAttribute('aria-selected', 'false');
+  await user.keyboard('{ArrowDown}');
+  expect(options[0]).toHaveAttribute('aria-selected', 'false');
+  expect(options[1]).toHaveAttribute('aria-selected', 'true');
+  expect(artistBox).toHaveAttribute('aria-activedescendant', options[1].id);
+
+  // Escape closes the popup and is consumed there.
+  let escapeDefaultPrevented = false;
+  const watchEscape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') escapeDefaultPrevented = event.defaultPrevented;
+  };
+  document.addEventListener('keydown', watchEscape);
+  await user.keyboard('{Escape}');
+  document.removeEventListener('keydown', watchEscape);
+  expect(escapeDefaultPrevented).toBe(true);
+  expect(screen.queryByRole('listbox', { name: 'Archive artists' })).toBeNull();
+  expect(artistBox).toHaveFocus();
+  expect(artistBox).toHaveAttribute('aria-expanded', 'false');
+
+  // Tab leaves the field and closes the popup.
+  await user.keyboard('{ArrowDown}');
+  expect(
+    screen.getByRole('listbox', { name: 'Archive artists' }),
+  ).toBeInTheDocument();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(artistBox).toHaveValue('B');
+  await user.click(artistBox);
+  expect(
+    screen.getByRole('listbox', { name: 'Archive artists' }),
+  ).toBeInTheDocument();
+  await user.tab();
+  expect(artistBox).not.toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Archive artists' })).toBeNull();
+
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.click(countryBox);
+  const countries = screen.getByRole('listbox', { name: 'Countries' });
+  expect(countries.parentElement).toHaveClass('story-country-picker');
+  const countryOptions = within(countries).getAllByRole('option');
+  expect(countryOptions[0]).toHaveAttribute('aria-selected', 'true');
+  for (const option of countryOptions)
+    expect(option).not.toHaveAttribute('tabindex');
+  await user.keyboard('{ArrowDown}');
+  expect(countryOptions[1]).toHaveAttribute('aria-selected', 'true');
+  expect(countryOptions[0]).toHaveAttribute('aria-selected', 'false');
+  // Shift+Tab moves inside the picker (to the chips) and still closes it.
+  await user.keyboard('{Enter}');
+  await user.tab({ shift: true });
+  expect(screen.getByRole('button', { name: /^Remove / })).toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Countries' })).toBeNull();
+});
+
+it('keeps keyboard focus on the country field when the tenth country fills the picker', async () => {
+  const user = userEvent.setup();
+  const calls = mount(async (url) => artistSearchAnswer(url));
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+  // A complete form, so a stray Enter could really submit it.
+  await user.type(
+    screen.getByLabelText('Public source URL'),
+    'https://example.org/a',
+  );
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.click(countryBox);
+  for (let added = 0; added < 10; added++) await user.keyboard('{Enter}');
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(10);
+  // Still focused and reachable, but it refuses an eleventh country.
+  expect(countryBox).toHaveFocus();
+  expect(countryBox).not.toBeDisabled();
+  expect(countryBox).toHaveAttribute('aria-disabled', 'true');
+  expect(countryBox).toHaveAttribute(
+    'placeholder',
+    'Maximum of 10 countries selected',
+  );
+  // An eleventh Enter neither adds a country nor submits the form.
+  await user.keyboard('{Enter}');
+  expect(countryBox).toHaveFocus();
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(10);
+  expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
+  await user.keyboard('x');
+  expect(countryBox).toHaveValue('');
+  const list = screen.getByRole('listbox', { name: 'Countries' });
+  expect(within(list).queryAllByRole('option')).toHaveLength(0);
+  expect(list).toHaveTextContent(
+    'Maximum of 10 countries selected. Remove one to add another.',
+  );
+  // Backspace still removes the last chip and re-enables adding.
+  await user.keyboard('{Backspace}');
+  expect(document.querySelectorAll('.story-country-chip')).toHaveLength(9);
+  expect(countryBox).toHaveFocus();
+  expect(countryBox).not.toHaveAttribute('aria-disabled');
+  await user.keyboard('Uru');
+  expect(countryBox).toHaveValue('Uru');
+  await user.keyboard('{Enter}');
+  expect(screen.getByText('Uruguay (UY)')).toBeInTheDocument();
+  expect(countryBox).toHaveFocus();
+});
+
+it('picks only an artist matching the typed text while the archive search catches up', async () => {
+  const user = userEvent.setup();
+  mount(async (url) =>
+    url.startsWith('/api/artist-origins/artists') &&
+    new URL(url, 'http://local').searchParams.has('q')
+      ? new Promise<Response>(() => {})
+      : artistSearchAnswer(url),
+  );
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await screen.findByRole('option', { name: /^A · / });
+  await user.keyboard('B');
+  const list = screen.getByRole('listbox', { name: 'Archive artists' });
+  expect(within(list).getAllByRole('option')).toHaveLength(1);
+  expect(list).toHaveTextContent('Searching music archive…');
+  await user.keyboard('{Enter}');
+  expect(artistBox).toHaveValue('B');
+  await user.clear(artistBox);
+  await user.keyboard('zz{Enter}');
+  expect(artistBox).toHaveValue('zz');
+  expect(screen.queryByLabelText('Public source URL')).toBeInTheDocument();
+});
+
+it('reports a busy artist search inside the open popup and keeps this view’s artists', async () => {
+  const user = userEvent.setup();
+  mount(async (url) =>
+    url.startsWith('/api/artist-origins/artists')
+      ? new Response(
+          JSON.stringify({ error: 'Analytics are busy. Retry shortly.' }),
+          { status: 503 },
+        )
+      : artistSearchAnswer(url),
+  );
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  const list = screen.getByRole('listbox', { name: 'Archive artists' });
+  await waitFor(() =>
+    expect(list).toHaveTextContent(
+      'Couldn’t search the whole archive: Analytics are busy. Retry shortly. Showing the most played artists in this view.',
+    ),
+  );
+  // The message sits in the floating popup, not in the editor's flow.
+  expect(list.querySelector('.story-combobox-footer')).toHaveAttribute(
+    'aria-live',
+    'polite',
+  );
+  expect(within(list).getAllByRole('option')).toHaveLength(2);
+  await user.click(within(list).getByRole('option', { name: /^B · / }));
+  expect(artistBox).toHaveValue('B');
+  expect(screen.getByLabelText('Public source URL')).toBeInTheDocument();
 });
 
 it('keeps stories and selections through a failed refresh and extends the default range when new months arrive', async () => {
@@ -816,6 +1185,18 @@ it('keeps the world panel free of update lines while saved geography refreshes',
       saved = true;
       return new Response(JSON.stringify({ ok: true }));
     }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 2,
+          archive_total: 2,
+          artists: [
+            { key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 },
+            { key: 'B', name: 'B', count: 100, ms: 3600000, rank: 2 },
+          ],
+        }),
+      );
+    }
     if (url.startsWith(originsUrl)) {
       if (saved) {
         refreshing = true;
@@ -835,10 +1216,12 @@ it('keeps the world panel free of update lines while saved geography refreshes',
   await user.click(
     within(origin).getByText('Add or correct sourced artist geography'),
   );
-  await user.selectOptions(screen.getByLabelText('Recorded artist'), 'A');
-  const codes = screen.getByLabelText('Country codes (ISO 2, comma separated)');
-  await user.clear(codes);
-  await user.type(codes, 'AR');
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+  const countryBox = screen.getByRole('combobox', { name: /Countries/ });
+  await user.type(countryBox, 'Argentina');
+  await user.click(screen.getByRole('option', { name: 'Argentina (AR)' }));
   await user.type(
     screen.getByLabelText('Public source URL'),
     'https://musicbrainz.org/artist/mbid',

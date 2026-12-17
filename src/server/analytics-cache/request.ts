@@ -22,6 +22,7 @@ import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
 import { favoriteSelection } from '../favorite-stories';
 import { genreArtistsSelection } from '../listening-stories';
+import { originArtistSelection } from '../listening-stories-origins';
 import { normalize } from '../importer';
 import { readRevisionState } from '../database';
 
@@ -159,6 +160,13 @@ export function calculationFor(url: URL): Calculation | null {
     const selection = genreArtistsSelection(url.searchParams);
     params.set('genre', selection.genre);
     if (selection.month) params.set('month', selection.month);
+  }
+  if (kind === '/api/artist-origins/artists') {
+    // Artist search always reads music; other Content values share one entry.
+    params.set('content', 'music');
+    const { q, limit } = originArtistSelection(url.searchParams);
+    if (q) params.set('q', q);
+    params.set('limit', String(limit));
   }
   if (kind === '/api/on-this-day') {
     const day = parseDay(url.searchParams.get('day'));

@@ -1,9 +1,16 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { originsQuery } from './origins-query';
 import { api } from '../../api';
+import {
+  ISO_COUNTRIES,
+  countryLabel,
+  searchCountries,
+} from '../../shared/countries';
 import type {
   ArtistOrigin,
+  OriginArtistSearchItem,
+  OriginArtistSearchResponse,
   StoryOriginsData,
   StoryValue,
 } from '../../shared/listening-stories';
@@ -20,9 +27,36 @@ interface Candidate {
   source_url: string;
   description: string;
 }
+
+interface SelectedOriginArtist {
+  key: string;
+  name: string;
+  count?: number;
+  origin?: ArtistOrigin;
+}
+
 const EMPTY_COUNTRIES: StoryValue[] = [];
-const countryName = (code: string) =>
-  code === 'unknown' ? 'Unknown' : COUNTRY_POINTS[code]?.name || code;
+
+/** Brings a just-opened popup on screen (above the phone tab bar via its scroll margin). */
+function revealPopup(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' });
+}
+
+/** Scrolls only the listbox (never the page) to keep the active option visible. */
+function keepActiveOptionVisible(node: HTMLElement | null) {
+  const list = node?.parentElement;
+  if (!node || !list) return;
+  const top = node.offsetTop;
+  const bottom = top + node.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight)
+    list.scrollTop = bottom - list.clientHeight;
+}
+const MAX_COUNTRIES = 10;
+
+function formatEventCount(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? 'event' : 'events'}`;
+}
 
 export function Origins({
   month,
@@ -37,6 +71,10 @@ export function Origins({
   const [artistDetail, setArtistDetail] = useState<
     StoryOriginsData['artists'][number] | null
   >(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [selectedArtist, setSelectedArtist] =
+    useState<SelectedOriginArtist | null>(null);
+  const [artistInput, setArtistInput] = useState('');
   const result = useQuery(originsQuery(query));
   const originsData = result.data;
   const monthByKey = useMemo(
@@ -98,6 +136,18 @@ export function Origins({
       ),
     [originsData?.origins.entries],
   );
+  // Stable, so playback ticks re-rendering Origins skip the memoized editor;
+  // the editor prefers the live saved origin over this snapshot anyway.
+  const handleSelectArtist = useCallback((artist: OriginArtistSearchItem) => {
+    setSelectedArtist({
+      key: artist.key,
+      name: artist.name,
+      count: artist.count,
+      origin: artist.origin,
+    });
+    setArtistInput(artist.name);
+  }, []);
+
   const failed = !!result.error && !result.isFetching;
   if (!originsData) {
     // Loading reads as the map's own chunk did; only a failure or a lost
@@ -173,7 +223,7 @@ export function Origins({
             aria-pressed={country === item.key}
             onClick={() => setCountry(item.key)}
           >
-            <span>{countryName(item.key)}</span>
+            <span>{countryLabel(item.key)}</span>
             <strong>
               {item.value.toLocaleString(undefined, {
                 maximumFractionDigits: 1,
@@ -185,7 +235,7 @@ export function Origins({
       </div>
       {country && (
         <div className="story-callout">
-          <h3>{countryName(country)} · contributing artists</h3>
+          <h3>{countryLabel(country)} · contributing artists</h3>
           <p>
             Event totals below cover the dashboard date range (not the month
             brush).
@@ -221,7 +271,17 @@ export function Origins({
           )}
         </div>
       )}
-      <OriginEditor origins={originsData.origins} />
+      <OriginEditor
+        origins={originsData.origins}
+        query={query}
+        open={editorOpen}
+        onOpenChange={setEditorOpen}
+        selectedArtist={selectedArtist}
+        artistInput={artistInput}
+        onArtistInputChange={setArtistInput}
+        onSelectArtist={handleSelectArtist}
+        originByArtist={originByArtist}
+      />
       <EntityDetailsDialog
         detail={
           artistDetail
@@ -256,21 +316,309 @@ export function Origins({
 
 const OriginEditor = memo(function OriginEditor({
   origins,
+  query,
+  open,
+  onOpenChange,
+  selectedArtist,
+  artistInput,
+  onArtistInputChange,
+  onSelectArtist,
+  originByArtist,
 }: {
   origins: StoryOriginsData;
+  query: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  selectedArtist: SelectedOriginArtist | null;
+  artistInput: string;
+  onArtistInputChange: (value: string) => void;
+  onSelectArtist: (artist: OriginArtistSearchItem) => void;
+  originByArtist: Map<string, ArtistOrigin>;
+}) {
+  const artistInputId = useId();
+  const artistListboxId = useId();
+  const [debouncedQuery, setDebouncedQuery] = useState(artistInput.trim());
+  const [listOpen, setListOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    const trimmed = artistInput.trim();
+    const timer = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [artistInput]);
+
+  // Shares the stories' key family, so archive revisions and saved origins
+  // refresh it like the other analytics reads.
+  const artistSearch = useQuery({
+    queryKey: ['listening-stories', query, 'origin-artists', debouncedQuery],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams(query);
+      if (debouncedQuery) params.set('q', debouncedQuery);
+      params.set('limit', '50');
+      return api<OriginArtistSearchResponse>(
+        `/api/artist-origins/artists?${params.toString()}`,
+        { signal },
+      );
+    },
+    enabled: open,
+    placeholderData: (previous) => previous,
+  });
+
+  const fallbackOptions = useMemo<OriginArtistSearchItem[]>(() => {
+    const term = artistInput.trim().toLowerCase();
+    return origins.artists
+      .map((item, index) => {
+        const origin = originByArtist.get(item.key);
+        return {
+          key: item.key,
+          name: item.name,
+          count: item.events,
+          ms: 0,
+          rank: index + 1,
+          ...(origin ? { origin } : {}),
+        };
+      })
+      .filter((item) => !term || item.name.toLowerCase().includes(term))
+      .slice(0, 50);
+  }, [origins.artists, originByArtist, artistInput]);
+
+  const searchFailed = artistSearch.isError && !artistSearch.isFetching;
+  const hasSearchPayload =
+    !searchFailed && Array.isArray(artistSearch.data?.artists);
+  // Until the archive answers for the text as typed, narrow the previous
+  // answer locally, so Enter never picks an artist that no longer matches.
+  const typedTerm = artistInput.trim().toLowerCase();
+  const searchStale =
+    artistSearch.isPlaceholderData || debouncedQuery !== artistInput.trim();
+  const options = useMemo(
+    () =>
+      !hasSearchPayload
+        ? fallbackOptions
+        : searchStale && typedTerm
+          ? artistSearch.data!.artists.filter((item) =>
+              item.name.toLowerCase().includes(typedTerm),
+            )
+          : artistSearch.data!.artists,
+    [
+      hasSearchPayload,
+      fallbackOptions,
+      searchStale,
+      typedTerm,
+      artistSearch.data,
+    ],
+  );
+  const totalMatches = hasSearchPayload
+    ? artistSearch.data!.total
+    : fallbackOptions.length;
+  const archiveTotal = hasSearchPayload
+    ? (artistSearch.data!.archive_total ?? artistSearch.data!.total)
+    : origins.artists.length;
+
+  const clampedIndex =
+    options.length > 0 ? Math.min(activeIndex, options.length - 1) : -1;
+
+  function chooseArtist(item: OriginArtistSearchItem) {
+    onSelectArtist(item);
+    setListOpen(false);
+    setActiveIndex(0);
+  }
+
+  const currentOrigin = selectedArtist
+    ? (originByArtist.get(selectedArtist.key) ?? selectedArtist.origin)
+    : undefined;
+
+  return (
+    <details
+      open={open}
+      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+      className="story-origin-editor"
+    >
+      <summary>Add or correct sourced artist geography</summary>
+      <p>
+        Search any artist in your music archive, look up public metadata on
+        demand or pick countries yourself, then save the verified assignment.
+        Searches send only the entered artist name to MusicBrainz. Corrections
+        travel with archive backups.
+      </p>
+      <p>
+        Assignments stay attached to the exact recorded artist or artist group.
+        Regrouping can require a new sourced assignment; old assignments are
+        retained in full backups.
+      </p>
+      <div
+        className="story-combobox"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            setListOpen(false);
+        }}
+      >
+        <label htmlFor={artistInputId} className="story-combobox-label">
+          Archive artist
+        </label>
+        <input
+          id={artistInputId}
+          type="text"
+          role="combobox"
+          className="story-combobox-input"
+          aria-expanded={listOpen}
+          aria-controls={artistListboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            listOpen && clampedIndex >= 0
+              ? `${artistListboxId}-option-${clampedIndex}`
+              : undefined
+          }
+          autoComplete="off"
+          placeholder="Search any artist in your music archive…"
+          value={artistInput}
+          onFocus={() => {
+            setListOpen(true);
+            setActiveIndex(0);
+          }}
+          onClick={() => {
+            if (!listOpen) {
+              setListOpen(true);
+              setActiveIndex(0);
+            }
+          }}
+          onChange={(event) => {
+            onArtistInputChange(event.target.value);
+            setListOpen(true);
+            setActiveIndex(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              if (!listOpen) {
+                setListOpen(true);
+                setActiveIndex(0);
+              } else if (options.length > 0) {
+                setActiveIndex((prev) => (prev + 1) % options.length);
+              }
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              if (!listOpen) {
+                setListOpen(true);
+                setActiveIndex(Math.max(0, options.length - 1));
+              } else if (options.length > 0) {
+                setActiveIndex(
+                  (prev) => (prev - 1 + options.length) % options.length,
+                );
+              }
+            } else if (event.key === 'Enter' && listOpen && clampedIndex >= 0) {
+              event.preventDefault();
+              chooseArtist(options[clampedIndex]);
+            } else if (event.key === 'Escape' && listOpen) {
+              event.preventDefault();
+              setListOpen(false);
+            } else if (event.key === 'Tab') {
+              setListOpen(false);
+            }
+          }}
+        />
+        {listOpen && (
+          <div
+            id={artistListboxId}
+            ref={revealPopup}
+            role="listbox"
+            aria-label="Archive artists"
+            className="story-combobox-list"
+          >
+            {options.map((item, index) => {
+              const origin = originByArtist.get(item.key) ?? item.origin;
+              const isActive = index === clampedIndex;
+              return (
+                <div
+                  key={item.key}
+                  id={`${artistListboxId}-option-${index}`}
+                  ref={isActive ? keepActiveOptionVisible : undefined}
+                  role="option"
+                  aria-selected={isActive}
+                  className={
+                    isActive
+                      ? 'story-combobox-option is-active'
+                      : 'story-combobox-option'
+                  }
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    chooseArtist(item);
+                  }}
+                >
+                  <span className="story-combobox-option-main">
+                    <strong>{item.name}</strong> ·{' '}
+                    {formatEventCount(item.count)}
+                    {item.rank > 500 &&
+                      ` · Rank #${item.rank.toLocaleString()}`}
+                  </span>
+                  <span
+                    className={
+                      origin
+                        ? 'story-combobox-badge is-sourced'
+                        : 'story-combobox-badge'
+                    }
+                  >
+                    {origin
+                      ? `Sourced: ${origin.countries.join(', ')}`
+                      : 'Not sourced'}
+                  </span>
+                </div>
+              );
+            })}
+            <div className="story-combobox-footer" aria-live="polite">
+              {searchFailed
+                ? `Couldn’t search the whole archive: ${artistSearch.error.message.replace(/\.$/, '')}. Showing the most played artists in this view.`
+                : (artistSearch.isFetching && !hasSearchPayload) ||
+                    (hasSearchPayload && searchStale)
+                  ? 'Searching music archive…'
+                  : totalMatches === 0
+                    ? 'No matching artists in your music archive.'
+                    : `Searching entire music archive · ${totalMatches.toLocaleString()} ${totalMatches === 1 ? 'match' : 'matches'}${archiveTotal > 0 ? ` of ${archiveTotal.toLocaleString()} artists` : ''}`}
+            </div>
+          </div>
+        )}
+      </div>
+      {selectedArtist && (
+        <OriginEditorForm
+          key={selectedArtist.key}
+          artist={selectedArtist}
+          initialOrigin={currentOrigin}
+          hasSavedOrigin={Boolean(currentOrigin)}
+        />
+      )}
+    </details>
+  );
+});
+
+function OriginEditorForm({
+  artist,
+  initialOrigin,
+  hasSavedOrigin,
+}: {
+  artist: SelectedOriginArtist;
+  initialOrigin: ArtistOrigin | undefined;
+  hasSavedOrigin: boolean;
 }) {
   const client = useQueryClient();
-  const [artistKey, setArtistKey] = useState('');
-  const [countries, setCountries] = useState('');
-  const [meaning, setMeaning] = useState<ArtistOrigin['meaning']>('origin');
-  const [source, setSource] = useState('');
-  const [note, setNote] = useState('');
-  const [search, setSearch] = useState('');
+  const [countries, setCountries] = useState<string[]>(
+    () => initialOrigin?.countries ?? [],
+  );
+  const [meaning, setMeaning] = useState<ArtistOrigin['meaning']>(
+    () => initialOrigin?.meaning ?? 'origin',
+  );
+  const [source, setSource] = useState(() => initialOrigin?.source_url ?? '');
+  const [note, setNote] = useState(() => initialOrigin?.note ?? '');
+  const [search, setSearch] = useState(() => artist.name);
+  const [countryError, setCountryError] = useState('');
   const [found, setFound] = useState<{
     artistKey: string;
     candidates: Candidate[];
   } | null>(null);
-  const results = found?.artistKey === artistKey ? found.candidates : [];
+
+  const results = found?.artistKey === artist.key ? found.candidates : [];
+
   const lookup = useMutation({
     mutationFn: ({ search }: { artistKey: string; search: string }) =>
       api<{ candidates: Candidate[] }>(
@@ -279,196 +627,354 @@ const OriginEditor = memo(function OriginEditor({
     onSuccess: (result, request) =>
       setFound({ artistKey: request.artistKey, candidates: result.candidates }),
   });
+
   const save = useMutation({
     mutationFn: (remove: boolean) =>
       api('/api/artist-origins', {
         method: remove ? 'DELETE' : 'POST',
         body: JSON.stringify(
           remove
-            ? { artist_key: artistKey }
+            ? { artist_key: artist.key }
             : {
-                artist_key: artistKey,
-                countries: countries
-                  .split(',')
-                  .map((item) => item.trim().toUpperCase())
-                  .filter(Boolean),
+                artist_key: artist.key,
+                countries,
                 meaning,
                 source_url: source,
                 note,
               },
         ),
       }),
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: ['listening-stories'] }),
+    onSuccess: (_, remove) => {
+      if (remove) {
+        setCountries([]);
+        setSource('');
+        setNote('');
+      }
+      return client.invalidateQueries({ queryKey: ['listening-stories'] });
+    },
   });
-  function selectArtist(key: string) {
-    setArtistKey(key);
-    const entry = origins.entries.find((item) => item.artist_key === key);
-    setCountries(entry?.countries.join(', ') || '');
-    setMeaning(entry?.meaning || 'origin');
-    setSource(entry?.source_url || '');
-    setNote(entry?.note || '');
-    setFound(null);
-    lookup.reset();
-    setSearch(origins.artists.find((item) => item.key === key)?.name || '');
-    save.reset();
+
+  function updateCountries(next: string[]) {
+    setCountries(next);
+    if (next.length > 0 && countryError) setCountryError('');
   }
+
   return (
-    <details className="story-origin-editor">
-      <summary>Add or correct sourced artist geography</summary>
-      <p>
-        Choose the artist, look up public metadata on demand or enter a source
-        yourself, then save the verified assignment. Searches send only the
-        entered artist name to MusicBrainz. Corrections travel with archive
-        backups.
-      </p>
-      <p>
-        Assignments stay attached to the exact recorded artist or artist group.
-        Regrouping can require a new sourced assignment; old assignments are
-        retained in full backups.
-      </p>
-      {origins.artists.length >= 500 && (
+    <>
+      <div className="story-fields">
+        <label>
+          Public artist search{' '}
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          disabled={lookup.isPending || search.trim().length < 2}
+          onClick={() => lookup.mutate({ artistKey: artist.key, search })}
+        >
+          {lookup.isPending ? 'Searching…' : 'Search MusicBrainz'}
+        </button>
+      </div>
+      {lookup.error && <p role="alert">{lookup.error.message}</p>}
+      {lookup.isSuccess && !results.length && (
         <p>
-          The selector shows the 500 most recorded artists in the dashboard date
-          range. Narrow the dashboard date filters to find other artists.
+          No candidates with sourced country metadata. You can enter another
+          public source below.
         </p>
       )}
-      <label>
-        Recorded artist{' '}
-        <select
-          value={artistKey}
-          onChange={(event) => selectArtist(event.target.value)}
-        >
-          <option value="">Choose an artist</option>
-          {origins.artists.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {artistKey && (
-        <>
-          <div className="story-fields">
-            <label>
-              Public artist search{' '}
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
-            <button
-              disabled={lookup.isPending || search.trim().length < 2}
-              onClick={() => lookup.mutate({ artistKey, search })}
-            >
-              {lookup.isPending ? 'Searching…' : 'Search MusicBrainz'}
-            </button>
-          </div>
-          {lookup.error && <p role="alert">{lookup.error.message}</p>}
-          {lookup.isSuccess && !results.length && (
-            <p>
-              No candidates with sourced country metadata. You can enter another
-              public source below.
-            </p>
-          )}
-          {!!results.length && (
-            <ul className="story-candidates">
-              {results.map((candidate) => (
-                <li key={candidate.id}>
-                  <strong>{candidate.name}</strong> ·{' '}
-                  {candidate.countries.map(countryName).join(', ')}
-                  <p>{candidate.description}</p>
-                  <a
-                    href={candidate.source_url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Inspect source
-                  </a>{' '}
-                  <button
-                    onClick={() => {
-                      setCountries(candidate.countries.join(', '));
-                      setMeaning(candidate.meaning);
-                      setSource(candidate.source_url);
-                      setNote(candidate.description);
-                    }}
-                  >
-                    Use this candidate
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              save.mutate(false);
-            }}
-          >
-            <div className="story-fields">
-              <label>
-                Country codes (ISO 2, comma separated)
-                <input
-                  required
-                  value={countries}
-                  placeholder="AR, UY"
-                  onChange={(event) => setCountries(event.target.value)}
-                />
-              </label>
-              <label>
-                Country meaning
-                <select
-                  value={meaning}
-                  onChange={(event) =>
-                    setMeaning(event.target.value as ArtistOrigin['meaning'])
-                  }
-                >
-                  <option value="origin">Sourced origin</option>
-                  <option value="birthplace">Birthplace</option>
-                  <option value="formation">Group formation</option>
-                  <option value="associated country">Associated country</option>
-                </select>
-              </label>
-              <label>
-                Public source URL
-                <input
-                  required
-                  type="url"
-                  value={source}
-                  onChange={(event) => setSource(event.target.value)}
-                />
-              </label>
-              <label>
-                Source note
-                <input
-                  maxLength={1000}
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="story-fields">
-              <button disabled={save.isPending} type="submit">
-                Save sourced geography
-              </button>
+      {!!results.length && (
+        <ul className="story-candidates">
+          {results.map((candidate) => (
+            <li key={candidate.id}>
+              <strong>{candidate.name}</strong> ·{' '}
+              {candidate.countries.map(countryLabel).join(', ')}
+              <p>{candidate.description}</p>
+              <a href={candidate.source_url} target="_blank" rel="noreferrer">
+                Inspect source
+              </a>{' '}
               <button
-                disabled={
-                  save.isPending ||
-                  !origins.entries.some(
-                    (entry) => entry.artist_key === artistKey,
-                  )
-                }
                 type="button"
-                onClick={() => save.mutate(true)}
+                onClick={() => {
+                  const validCodes = [
+                    ...new Set(
+                      candidate.countries
+                        .map((code) => code.trim().toUpperCase())
+                        .filter((code) => ISO_COUNTRIES.has(code)),
+                    ),
+                  ].slice(0, MAX_COUNTRIES);
+                  updateCountries(validCodes);
+                  setMeaning(candidate.meaning);
+                  setSource(candidate.source_url);
+                  setNote(candidate.description);
+                }}
               >
-                Reset to Unknown
+                Use this candidate
               </button>
-            </div>
-          </form>
-          {save.error && <p role="alert">{save.error.message}</p>}
-          {save.isSuccess && <p role="status">Artist geography updated.</p>}
-        </>
+            </li>
+          ))}
+        </ul>
       )}
-    </details>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (countries.length === 0) {
+            setCountryError('Choose at least one country.');
+            return;
+          }
+          setCountryError('');
+          save.mutate(false);
+        }}
+      >
+        <CountryChipPicker
+          selected={countries}
+          onChange={updateCountries}
+          max={MAX_COUNTRIES}
+        />
+        {countryError && <p role="alert">{countryError}</p>}
+        <div className="story-fields">
+          <label>
+            Country meaning
+            <select
+              value={meaning}
+              onChange={(event) =>
+                setMeaning(event.target.value as ArtistOrigin['meaning'])
+              }
+            >
+              <option value="origin">Sourced origin</option>
+              <option value="birthplace">Birthplace</option>
+              <option value="formation">Group formation</option>
+              <option value="associated country">Associated country</option>
+            </select>
+          </label>
+          <label>
+            Public source URL
+            <input
+              required
+              type="url"
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+            />
+          </label>
+          <label>
+            Source note
+            <input
+              maxLength={1000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="story-fields">
+          <button disabled={save.isPending} type="submit">
+            Save sourced geography
+          </button>
+          <button
+            disabled={save.isPending || !hasSavedOrigin}
+            type="button"
+            onClick={() => save.mutate(true)}
+          >
+            Reset to Unknown
+          </button>
+        </div>
+      </form>
+      {save.error && <p role="alert">{save.error.message}</p>}
+      {save.isSuccess && <p role="status">Artist geography updated.</p>}
+    </>
   );
-});
+}
+
+function CountryChipPicker({
+  selected,
+  onChange,
+  max = MAX_COUNTRIES,
+}: {
+  selected: string[];
+  onChange: (next: string[]) => void;
+  max?: number;
+}) {
+  const inputId = useId();
+  const listboxId = useId();
+  const [input, setInput] = useState('');
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const matches = useMemo(
+    () => searchCountries(input, selected).slice(0, 12),
+    [input, selected],
+  );
+  const atLimit = selected.length >= max;
+  const clampedIndex =
+    !atLimit && matches.length > 0
+      ? Math.min(activeIndex, matches.length - 1)
+      : -1;
+
+  function addCountry(code: string) {
+    if (selected.length >= max || selected.includes(code)) return;
+    onChange([...selected, code]);
+    setInput('');
+    setActiveIndex(0);
+    if (selected.length + 1 >= max) setOpen(false);
+  }
+
+  function removeCountry(code: string) {
+    onChange(selected.filter((item) => item !== code));
+  }
+
+  return (
+    <div
+      className="story-country-picker"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setOpen(false);
+      }}
+    >
+      <label htmlFor={inputId} className="story-combobox-label">
+        Countries (1 to {max})
+      </label>
+      <div className="story-country-chips">
+        {selected.map((code) => {
+          const name = countryLabel(code);
+          return (
+            <span key={code} className="story-country-chip">
+              <span>
+                {name} ({code})
+              </span>
+              <button
+                type="button"
+                className="story-country-chip-remove"
+                aria-label={`Remove ${name}`}
+                onClick={() => removeCountry(code)}
+              >
+                ×
+              </button>
+            </span>
+          );
+        })}
+        {/* At the limit the input stays focusable (a disabled field would drop
+            keyboard focus to the page); it refuses text and explains why. */}
+        <input
+          id={inputId}
+          type="text"
+          role="combobox"
+          className="story-country-input"
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-disabled={atLimit || undefined}
+          aria-activedescendant={
+            open && clampedIndex >= 0
+              ? `${listboxId}-option-${clampedIndex}`
+              : undefined
+          }
+          autoComplete="off"
+          placeholder={
+            atLimit
+              ? `Maximum of ${max} countries selected`
+              : 'Add country by name or code…'
+          }
+          value={atLimit ? '' : input}
+          onFocus={() => {
+            if (!atLimit) {
+              setOpen(true);
+              setActiveIndex(0);
+            }
+          }}
+          onClick={() => {
+            if (!open) {
+              setOpen(true);
+              setActiveIndex(0);
+            }
+          }}
+          onChange={(event) => {
+            setOpen(true);
+            if (atLimit) return;
+            setInput(event.target.value);
+            setActiveIndex(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              if (!open) {
+                setOpen(true);
+                setActiveIndex(0);
+              } else if (matches.length > 0) {
+                setActiveIndex((prev) => (prev + 1) % matches.length);
+              }
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              if (!open) {
+                setOpen(true);
+                setActiveIndex(Math.max(0, matches.length - 1));
+              } else if (matches.length > 0) {
+                setActiveIndex(
+                  (prev) => (prev - 1 + matches.length) % matches.length,
+                );
+              }
+            } else if (event.key === 'Enter' && (open || atLimit)) {
+              // Enter adds a country; it never submits the form from here.
+              event.preventDefault();
+              if (clampedIndex >= 0) addCountry(matches[clampedIndex].code);
+            } else if (event.key === 'Escape' && open) {
+              event.preventDefault();
+              setOpen(false);
+            } else if (event.key === 'Tab') {
+              setOpen(false);
+            } else if (
+              event.key === 'Backspace' &&
+              !input &&
+              selected.length > 0
+            ) {
+              removeCountry(selected[selected.length - 1]);
+            }
+          }}
+        />
+      </div>
+      {open && (
+        <div
+          id={listboxId}
+          ref={revealPopup}
+          role="listbox"
+          aria-label="Countries"
+          className="story-combobox-list story-country-options"
+        >
+          {!atLimit &&
+            matches.map((option, index) => {
+              const isActive = index === clampedIndex;
+              return (
+                <div
+                  key={option.code}
+                  id={`${listboxId}-option-${index}`}
+                  ref={isActive ? keepActiveOptionVisible : undefined}
+                  role="option"
+                  aria-selected={isActive}
+                  className={
+                    isActive
+                      ? 'story-combobox-option is-active'
+                      : 'story-combobox-option'
+                  }
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    addCountry(option.code);
+                  }}
+                >
+                  <span>
+                    {option.name} ({option.code})
+                  </span>
+                </div>
+              );
+            })}
+          {(atLimit || matches.length === 0) && (
+            <div className="story-combobox-footer" aria-live="polite">
+              {atLimit
+                ? `Maximum of ${max} countries selected. Remove one to add another.`
+                : 'No matching countries.'}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

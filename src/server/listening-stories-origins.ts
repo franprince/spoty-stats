@@ -1,7 +1,120 @@
 import type { Database } from 'bun:sqlite';
-import type { ArtistOrigin } from '../shared/listening-stories';
+import type { Filters } from '../shared/types';
+import type {
+  ArtistOrigin,
+  OriginArtistSearchResponse,
+} from '../shared/listening-stories';
 import { bumpRevision } from './database';
 import { ISO_COUNTRIES as countries } from '../shared/countries';
+import type { Analytics } from './explore/shared';
+import { exportArtistSettings } from './artists';
+import { normalize } from './importer';
+
+type IndexedOriginArtist = {
+  key: string;
+  name: string;
+  count: number;
+  ms: number;
+  rank: number;
+  searchText: string;
+};
+
+const DEFAULT_SEARCH_LIMIT = 50;
+const MAX_SEARCH_LIMIT = 100;
+const MAX_INDEXED_FILTERS = 8;
+
+/** Canonical search selection; shared by the cache key and the calculation. */
+export function originArtistSelection(params: URLSearchParams) {
+  const raw = params.get('limit');
+  const parsed = raw === null || raw.trim() === '' ? NaN : Number(raw);
+  const limit = Number.isFinite(parsed)
+    ? Math.min(MAX_SEARCH_LIMIT, Math.max(1, Math.floor(parsed)))
+    : DEFAULT_SEARCH_LIMIT;
+  return { q: normalize(params.get('q') || ''), limit };
+}
+
+/**
+ * Archive-wide artist search for the origin editor. Runs inside the analytics
+ * calculator (worker for file-backed archives), which is rebuilt on every
+ * revision, so the per-filter index never outlives the data it was built from.
+ */
+export function createOriginArtistSearch(db: Database, analytics: Analytics) {
+  const indexes = new Map<string, IndexedOriginArtist[]>();
+  function index(filters: Filters) {
+    const filterKey = JSON.stringify(filters);
+    const cached = indexes.get(filterKey);
+    if (cached) return cached;
+    const data = analytics.exploreData(filters);
+    const groupMembers = new Map(
+      exportArtistSettings(db).artist_groups.map((group) => [
+        group.key,
+        group.members,
+      ]),
+    );
+    const aggregated = new Map<
+      string,
+      { key: string; name: string; count: number; ms: number }
+    >();
+    for (const row of data.rows) {
+      if (row.content_type !== 'music') continue;
+      const artist = data.resolveArtist(row);
+      let entry = aggregated.get(artist.key);
+      if (!entry) {
+        entry = { key: artist.key, name: artist.name, count: 0, ms: 0 };
+        aggregated.set(artist.key, entry);
+      }
+      entry.count++;
+      if (row.ms_played !== null) entry.ms += row.ms_played;
+    }
+    const indexed = [...aggregated.values()]
+      .sort(
+        (a, b) =>
+          b.count - a.count || b.ms - a.ms || a.key.localeCompare(b.key),
+      )
+      .map((item, position) => {
+        const members = groupMembers.get(item.key);
+        return {
+          ...item,
+          rank: position + 1,
+          searchText: members?.length
+            ? `${normalize(item.name)} ${members.join(' ')}`
+            : normalize(item.name),
+        };
+      });
+    if (indexes.size >= MAX_INDEXED_FILTERS)
+      indexes.delete(indexes.keys().next().value!);
+    indexes.set(filterKey, indexed);
+    return indexed;
+  }
+  return (
+    filters: Filters,
+    { q, limit }: ReturnType<typeof originArtistSelection>,
+  ): OriginArtistSearchResponse => {
+    const indexed = index({ ...filters, content: 'music' });
+    const matches = q
+      ? indexed.filter((item) => item.searchText.includes(q))
+      : indexed;
+    const page = matches.slice(0, limit);
+    const originsByKey = new Map(
+      listArtistOrigins(db).map((origin) => [origin.artist_key, origin]),
+    );
+    return {
+      total: matches.length,
+      archive_total: indexed.length,
+      artists: page.map((item) => {
+        const origin = originsByKey.get(item.key);
+        return {
+          key: item.key,
+          name: item.name,
+          count: item.count,
+          ms: item.ms,
+          rank: item.rank,
+          ...(origin ? { origin } : {}),
+        };
+      }),
+    };
+  };
+}
 
 export function listArtistOrigins(db: Database): ArtistOrigin[] {
   return db

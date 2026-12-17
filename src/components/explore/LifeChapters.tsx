@@ -426,6 +426,7 @@ export function LifeChapters({
               <div className="disco-liner-actions">
                 <InlineConfirm
                   triggerLabel="Delete chapter"
+                  triggerClassName="disco-danger"
                   prompt={
                     addDraft.title
                       ? `Delete “${addDraft.title}”?`
@@ -435,7 +436,6 @@ export function LifeChapters({
                   confirmLabel="Delete permanently"
                   pendingLabel="Deleting…"
                   disabled={saving}
-                  pending={saving}
                   resetKey={addDraft.id}
                   onConfirm={() => remove(addDraft.id, 'add')}
                 />

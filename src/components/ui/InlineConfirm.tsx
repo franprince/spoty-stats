@@ -19,7 +19,10 @@ export interface InlineConfirmProps {
   pendingLabel?: string;
   /** Label for the cancel button. Defaults to `Cancel`. */
   cancelLabel?: string;
-  /** Disables the trigger button (for example while another action is running). */
+  /**
+   * Disables the trigger and both confirmation controls (for example while
+   * another action is running) without showing the pending label.
+   */
   disabled?: boolean;
   /** Marks the confirmation action as in-flight and disables both confirmation controls. */
   pending?: boolean;
@@ -55,6 +58,7 @@ export function InlineConfirm({
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
   const headingId = useId();
   const descriptionId = useId();
@@ -89,6 +93,15 @@ export function InlineConfirm({
     try {
       await onConfirm();
     } finally {
+      // The block is about to close. If focus was still inside it (or was
+      // dropped to the page because its buttons were disabled), hand it back
+      // to the trigger so it does not fall to <body> and escape a dialog's
+      // focus trap. If the trigger is gone by then, there is nothing to do.
+      const active = document.activeElement;
+      restoreFocus.current =
+        !active ||
+        active === document.body ||
+        !!groupRef.current?.contains(active);
       setSubmitting(false);
       setOpen(false);
     }
@@ -111,6 +124,7 @@ export function InlineConfirm({
 
   return (
     <div
+      ref={groupRef}
       role="group"
       aria-labelledby={headingId}
       aria-describedby={description ? descriptionId : undefined}
@@ -135,7 +149,7 @@ export function InlineConfirm({
         <Button
           variant="destructive"
           className="ui-confirm-commit"
-          disabled={isPending}
+          disabled={isPending || disabled}
           onClick={() => void commit()}
         >
           {isPending && pendingLabel ? pendingLabel : confirmLabel}
@@ -144,7 +158,7 @@ export function InlineConfirm({
           ref={cancelRef}
           variant="secondary"
           className="ui-confirm-cancel"
-          disabled={isPending}
+          disabled={isPending || disabled}
           onClick={cancel}
         >
           {cancelLabel}

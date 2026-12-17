@@ -108,7 +108,8 @@ it('excludes a song from details with two-step confirmation, keeps failed action
   const trigger = await screen.findByRole('button', {
     name: 'Exclude song Accidental song',
   });
-  expect(trigger).toHaveClass('is-destructive');
+  // Red, but still the full-height surface button (see the style contract).
+  expect(trigger).toHaveClass('is-destructive', 'catalog-note-exclude');
   expect(
     screen.getByText(/Restore it in Your data → Library\./),
   ).toBeInTheDocument();
@@ -161,6 +162,10 @@ it('excludes a song from details with two-step confirmation, keeps failed action
   expect(
     screen.getByRole('button', { name: 'Exclude song Accidental song' }),
   ).toBeEnabled();
+  // Focus goes back to the trigger instead of dropping out of the dialog.
+  expect(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  ).toHaveFocus();
   expect(close).not.toHaveBeenCalled();
   expect(invalidate).not.toHaveBeenCalled();
 

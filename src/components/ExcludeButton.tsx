@@ -49,6 +49,7 @@ export function ExcludeButton({
             <EyeOff size={16} aria-hidden="true" /> Exclude
           </>
         }
+        triggerClassName="catalog-note-exclude"
         triggerAriaLabel={`Exclude ${kind === 'track' ? 'song' : 'artist'} ${name}`}
         prompt={`Exclude ${name} from all listening calculations?`}
         confirmLabel="Confirm exclude"

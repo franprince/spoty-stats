@@ -397,6 +397,7 @@ export function Liner({
         {chapter && (
           <InlineConfirm
             triggerLabel="Delete chapter"
+            triggerClassName="disco-danger"
             prompt={
               chapter.title
                 ? `Delete “${chapter.title}”?`
@@ -406,7 +407,6 @@ export function Liner({
             confirmLabel="Delete permanently"
             pendingLabel="Deleting…"
             disabled={saving}
-            pending={saving}
             resetKey={`${chapter.id}:${Boolean(draft)}`}
             onConfirm={() => onDelete(chapter.id)}
           />

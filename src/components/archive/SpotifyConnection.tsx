@@ -129,7 +129,6 @@ export function SpotifyConnection({
             confirmLabel="Disconnect Spotify"
             pendingLabel="Disconnecting…"
             disabled={!!busy}
-            pending={!!busy}
             onConfirm={() => spotifyAction('disconnect')}
           />
         </div>

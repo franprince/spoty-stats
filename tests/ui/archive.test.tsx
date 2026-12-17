@@ -528,6 +528,7 @@ describe('offline app', () => {
     const user = userEvent.setup();
     let failDisconnect = true;
     let resolveDisconnect: (() => void) | null = null;
+    let resolveSync: (() => void) | null = null;
     const connectedArchive = {
       ...archive,
       spotify: {
@@ -538,6 +539,10 @@ describe('offline app', () => {
       },
     };
     const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/spotify/sync')
+        await new Promise<void>((resolve) => {
+          resolveSync = resolve;
+        });
       if (input === '/api/spotify/disconnect') {
         if (!failDisconnect && resolveDisconnect === null) {
           await new Promise<void>((resolve) => {
@@ -631,6 +636,34 @@ describe('offline app', () => {
     expect(
       screen.queryByText(/Automatic recent-activity polling will stop/i),
     ).not.toBeInTheDocument();
+    // Focus returns to the trigger rather than dropping to <body>.
+    expect(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    ).toHaveFocus();
+
+    // A sync in flight disables the open confirmation, but it does not claim
+    // to be disconnecting.
+    await user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    const syncing = user.click(
+      screen.getByRole('button', { name: 'Sync recent activity' }),
+    );
+    await waitFor(() => expect(resolveSync).not.toBeNull());
+    expect(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Disconnecting…' }),
+    ).not.toBeInTheDocument();
+    resolveSync!();
+    await syncing;
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Disconnect Spotify' }),
+      ).toBeEnabled(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     // Pending state disables confirm and cancel while request is in-flight.
     failDisconnect = false;

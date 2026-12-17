@@ -730,3 +730,69 @@ it('draws the shelf only once both requests are in', async () => {
   await user.click(add);
   expect(screen.getByLabelText('Chapter name')).toBeInTheDocument();
 });
+
+it('keeps Delete chapter at its siblings’ size, says Deleting only for its own work and returns focus after a failed delete', async () => {
+  const user = userEvent.setup();
+  stub({ chapters: [TRIP] });
+  const base = globalThis.fetch;
+  let releasePost: (() => void) | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE')
+        return new Response(JSON.stringify({ error: 'Archive is busy.' }), {
+          status: 500,
+        });
+      if (init?.method === 'POST')
+        await new Promise<void>((resolve) => {
+          releasePost = resolve;
+        });
+      return base(input, init);
+    }),
+  );
+  mount();
+  const buttons = await spines();
+  await user.click(buttons[1]);
+
+  // Same pill size as Edit chapter beside it (see the style contract).
+  const trigger = within(liner()).getByRole('button', {
+    name: 'Delete chapter',
+  });
+  expect(trigger).toHaveClass('is-destructive', 'disco-danger');
+  expect(
+    within(liner()).getByRole('button', { name: 'Edit chapter' }),
+  ).toHaveClass('disco-button');
+
+  // A failed delete keeps focus on the trigger, not on <body>.
+  await user.click(trigger);
+  await user.click(
+    within(liner()).getByRole('button', { name: 'Delete permanently' }),
+  );
+  expect(await within(liner()).findByRole('alert')).toHaveTextContent(
+    'Archive is busy.',
+  );
+  expect(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  ).toHaveFocus();
+
+  // A save in flight disables the open confirmation without claiming it is
+  // deleting.
+  await user.click(
+    within(liner()).getByRole('button', { name: 'Edit chapter' }),
+  );
+  await user.click(
+    within(liner()).getByRole('button', { name: 'Delete chapter' }),
+  );
+  const saving = user.click(
+    within(liner()).getByRole('button', { name: 'Save changes' }),
+  );
+  await waitFor(() => expect(releasePost).not.toBeNull());
+  expect(
+    within(liner()).getByRole('button', { name: 'Delete permanently' }),
+  ).toBeDisabled();
+  expect(
+    within(liner()).queryByRole('button', { name: 'Deleting…' }),
+  ).not.toBeInTheDocument();
+  releasePost!();
+  await saving;
+});

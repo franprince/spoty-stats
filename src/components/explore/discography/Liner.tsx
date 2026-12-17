@@ -6,6 +6,7 @@ import { useEntityDetails } from '../../entity-details-context';
 import type { EntityDetailTarget } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
 import { Equalizer } from '../../motion/Equalizer';
+import { InlineConfirm } from '../../ui';
 import { measured, sentence } from '../format';
 import { ChapterForm } from './ChapterForm';
 import type { ChapterDraft } from './draft';
@@ -104,7 +105,7 @@ export function Liner({
   onDraft: (draft: ChapterDraft) => void;
   onCancel: () => void;
   onSave: (draft: ChapterDraft) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<void>;
   onCompare: (periods: ComparePeriods) => void;
   onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
@@ -429,14 +430,21 @@ export function Liner({
           {chapter ? 'Edit chapter' : 'Name this record'}
         </button>
         {chapter && (
-          <button
-            type="button"
-            className="disco-button"
+          <InlineConfirm
+            triggerLabel="Delete chapter"
+            triggerClassName="disco-danger"
+            prompt={
+              chapter.title
+                ? `Delete “${chapter.title}”?`
+                : 'Delete this chapter?'
+            }
+            description="Its private notes and date span will be permanently removed. Your listening history stays intact."
+            confirmLabel="Delete permanently"
+            pendingLabel="Deleting…"
             disabled={saving}
-            onClick={() => onDelete(chapter.id)}
-          >
-            Delete chapter
-          </button>
+            resetKey={`${chapter.id}:${Boolean(draft)}`}
+            onConfirm={() => onDelete(chapter.id)}
+          />
         )}
       </div>
       {draft && (

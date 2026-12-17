@@ -73,16 +73,23 @@ function dialogs() {
 const response = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status });
 
-it('excludes a song from details, keeps failed actions retryable and closes before refreshing', async () => {
+it('excludes a song from details with two-step confirmation, keeps failed actions retryable and closes before refreshing', async () => {
   const user = userEvent.setup();
   dialogs();
   const close = vi.fn();
   let fail = true;
+  let resolvePost: (() => void) | null = null;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST')
+    if (init?.method === 'POST') {
+      if (!fail && resolvePost === null) {
+        await new Promise<void>((resolve) => {
+          resolvePost = resolve;
+        });
+      }
       return fail
         ? response({ error: 'Import is running. Try again.' }, 409)
         : response(rule);
+    }
     if (url.startsWith('/api/entity')) return response(detail);
     throw new Error('Unexpected request');
   });
@@ -98,18 +105,84 @@ it('excludes a song from details, keeps failed actions retryable and closes befo
   );
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
-  await user.click(
-    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  const trigger = await screen.findByRole('button', {
+    name: 'Exclude song Accidental song',
+  });
+  // Red, but still the full-height surface button (see the style contract).
+  expect(trigger).toHaveClass('is-destructive', 'catalog-note-exclude');
+  expect(
+    screen.getByText(/Restore it in Your data → Library\./),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Your data → Exclusions/)).not.toBeInTheDocument();
+
+  // First click opens inline confirmation without sending POST /api/exclusions.
+  await user.click(trigger);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(
+    false,
   );
+  expect(
+    screen.getByText(
+      'Exclude Accidental song from all listening calculations?',
+    ),
+  ).toBeInTheDocument();
+  const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+  expect(cancelBtn).toHaveFocus();
+
+  // Cancel dismisses confirmation and returns focus to the trigger.
+  await user.click(cancelBtn);
+  expect(
+    screen.queryByRole('button', { name: 'Confirm exclude' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  ).toHaveFocus();
+
+  // Escape dismisses confirmation without closing the parent EntityDetails modal.
+  await user.click(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(
+    screen.queryByRole('button', { name: 'Confirm exclude' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  ).toHaveFocus();
+  expect(close).not.toHaveBeenCalled();
+
+  // Confirming sends POST, surfaces error via role="alert", and resets confirmation state.
+  await user.click(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Import is running',
   );
+  expect(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  ).toBeEnabled();
+  // Focus goes back to the trigger instead of dropping out of the dialog.
+  expect(
+    screen.getByRole('button', { name: 'Exclude song Accidental song' }),
+  ).toHaveFocus();
   expect(close).not.toHaveBeenCalled();
   expect(invalidate).not.toHaveBeenCalled();
+
+  // Retry: controls disable while pending, then close before refreshing.
   fail = false;
   await user.click(
     screen.getByRole('button', { name: 'Exclude song Accidental song' }),
   );
+  const confirmClick = user.click(
+    screen.getByRole('button', { name: 'Confirm exclude' }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Excluding…' })).toBeDisabled(),
+  );
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  resolvePost!();
+  await confirmClick;
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(invalidate).toHaveBeenCalledOnce();
   const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;

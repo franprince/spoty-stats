@@ -79,6 +79,21 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
   let artistGroupMembers = new Map<string, string[]>();
+  const historySearchByRow = new Map<Observation, string>();
+  const normalizedMetadata = new Map<string, string>();
+  const historySearchText = (row: Observation) => {
+    let text = historySearchByRow.get(row);
+    if (text === undefined) {
+      const raw = `${row.title} ${row.artist} ${row.album || ''}`;
+      text = normalizedMetadata.get(raw);
+      if (text === undefined) {
+        text = normalize(raw);
+        normalizedMetadata.set(raw, text);
+      }
+      historySearchByRow.set(row, text);
+    }
+    return text;
+  };
   const getNeighborIntervals = () => {
     if (neighborIntervals === null) {
       neighborIntervals = buildNeighborIntervals(all);
@@ -93,6 +108,8 @@ export function createAnalytics(db: Database, clock = Date.now) {
     if (lastRevision !== revision) {
       cache.clear();
       rankedCache.clear();
+      historySearchByRow.clear();
+      normalizedMetadata.clear();
       aliases = trackGroupAliases(db);
       resolveArtist = artistResolver(db);
       artistGroupMembers = new Map(
@@ -338,20 +355,33 @@ export function createAnalytics(db: Database, clock = Date.now) {
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {
       const term = normalize(search);
-      const rows = select(filters).rows.filter(
-        (row) =>
-          !term ||
-          normalize(`${row.title} ${row.artist} ${row.album || ''}`).includes(
-            term,
-          ),
-      );
-      const page = rows
-        .slice()
-        .reverse()
-        .slice(offset, offset + limit);
+      const source = select(filters).rows;
+      const start = Math.max(0, offset);
+      const end = offset + limit;
+      const page: Observation[] = [];
+      let total = 0;
+      if (!term) {
+        total = source.length;
+        if (end > start && start < total) {
+          for (
+            let i = total - 1 - start, stop = Math.max(0, total - end);
+            i >= stop;
+            i--
+          ) {
+            page.push(source[i]);
+          }
+        }
+      } else {
+        for (let i = source.length - 1; i >= 0; i--) {
+          const row = source[i];
+          if (!historySearchText(row).includes(term)) continue;
+          if (total >= start && total < end) page.push(row);
+          total++;
+        }
+      }
       const intervals = page.length > 0 ? getNeighborIntervals() : null;
       return {
-        total: rows.length,
+        total,
         items: page.map((row) => ({
           ...row,
           neighbor_interval_ms: intervals?.get(row.id) ?? null,

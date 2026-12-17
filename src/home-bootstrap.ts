@@ -9,6 +9,8 @@ export interface HomeBootstrap {
   session: SessionStatus;
   timeline: HomeTimeline;
   revision: AnalyticsRevision;
+  /** Home's `?month=` from the request, so the server draws the same deck. */
+  month?: string;
 }
 
 export function defaultFilters(timezone: string): Filters {

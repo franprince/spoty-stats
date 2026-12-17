@@ -1,6 +1,6 @@
 import type { ArchiveData } from './types';
 import { number } from '../../api';
-import { InlineError } from '../ui';
+import { InlineConfirm, InlineError } from '../ui';
 
 export function SpotifyConnection({
   spotify,
@@ -104,12 +104,6 @@ export function SpotifyConnection({
             </button>
             <button
               disabled={!!busy}
-              onClick={() => void spotifyAction('disconnect')}
-            >
-              Disconnect Spotify
-            </button>
-            <button
-              disabled={!!busy}
               onClick={() => void togglePolling(spotify.enabled)}
             >
               {spotify.enabled
@@ -126,6 +120,19 @@ export function SpotifyConnection({
           </button>
         )}
       </div>
+      {spotify?.connected && (
+        <div className="archive-connection-danger">
+          <InlineConfirm
+            triggerLabel="Disconnect Spotify"
+            prompt="Disconnect Spotify?"
+            description="Automatic recent-activity polling will stop. Your imported archive history stays intact."
+            confirmLabel="Disconnect Spotify"
+            pendingLabel="Disconnecting…"
+            disabled={!!busy}
+            onConfirm={() => spotifyAction('disconnect')}
+          />
+        </div>
+      )}
       {!spotify?.configured && (
         <p className="muted">
           Spotify connection has not been configured by this server’s owner.

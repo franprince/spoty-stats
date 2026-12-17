@@ -778,4 +778,151 @@ describe('statistics semantics', () => {
       parseObservation({ ...ext(), ts: '2026-01-01T12:60:00Z' }, 'extended'),
     ).toThrow();
   });
+  test('history search handles Unicode, case-insensitivity, pagination bounds, empty search, and revision invalidation', () => {
+    const db = database();
+    importHistory(db, 'unicode.json', [
+      {
+        ...ext('2026-01-01T12:00:00Z', 180000, 'Cafe\u0301', 'Bjo\u0308rk'),
+        master_metadata_album_album_name: 'De\u0301but',
+      },
+      {
+        ...ext('2026-01-01T12:05:00Z', 180000, 'NIGHTCALL', 'Kavinsky'),
+        master_metadata_album_album_name: null,
+      },
+      {
+        ...ext('2026-01-01T12:10:00Z', 180000, 'Caf\u00e9 Society', 'Other'),
+        master_metadata_album_album_name: 'Late Nights',
+      },
+    ]);
+    const analytics = createAnalytics(db);
+
+    // Empty and whitespace-only search return all rows in reverse chronological order
+    const allEmpty = analytics.history(filters(), 0, 10, '');
+    expect(allEmpty.total).toBe(3);
+    expect(allEmpty.items.map((row) => row.title)).toEqual([
+      'Caf\u00e9 Society',
+      'NIGHTCALL',
+      'Cafe\u0301',
+    ]);
+    const page2 = analytics.history(filters(), 1, 1, '   ');
+    expect(page2.total).toBe(3);
+    expect(page2.items.map((row) => row.title)).toEqual(['NIGHTCALL']);
+
+    // Unicode NFC/NFD equivalence and case-insensitive matching across title, artist, and album
+    const cafeSearch = analytics.history(filters(), 0, 10, 'CAF\u00c9');
+    expect(cafeSearch.total).toBe(2);
+    expect(cafeSearch.items.map((row) => row.title)).toEqual([
+      'Caf\u00e9 Society',
+      'Cafe\u0301',
+    ]);
+    const pagedSearch = analytics.history(filters(), 1, 1, 'cafe\u0301');
+    expect(pagedSearch.total).toBe(2);
+    expect(pagedSearch.items.map((row) => row.title)).toEqual(['Cafe\u0301']);
+
+    // Matches artist with Unicode and album name, and rows with null album
+    expect(analytics.history(filters(), 0, 10, 'bj\u00f6rk').total).toBe(1);
+    expect(analytics.history(filters(), 0, 10, 'd\u00e9but').total).toBe(1);
+    const nullAlbum = analytics.history(filters(), 0, 10, 'nightcall kavinsky');
+    expect(nullAlbum.total).toBe(1);
+    expect(nullAlbum.items[0]?.album).toBeNull();
+
+    // Offsets beyond total and non-positive limits return an empty page and skip getNeighborIntervals()
+    const fresh = createAnalytics(db);
+    const spy = spyOn(activityEstimates, 'buildNeighborIntervals');
+    try {
+      const beyond = fresh.history(filters(), 10, 5, 'caf\u00e9');
+      expect(beyond).toEqual({ total: 2, items: [], offset: 10, limit: 5 });
+      const zeroLimit = fresh.history(filters(), 0, 0, '');
+      expect(zeroLimit).toEqual({ total: 3, items: [], offset: 0, limit: 0 });
+      const beyondEmpty = fresh.history(filters(), 3, 10, '');
+      expect(beyondEmpty).toEqual({
+        total: 3,
+        items: [],
+        offset: 3,
+        limit: 10,
+      });
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+
+    // New import bumps revision, invalidates search caches, and makes new rows searchable
+    importHistory(db, 'unicode2.json', [
+      {
+        ...ext('2026-01-01T12:20:00Z', 180000, 'Caf\u00e9 Finale', 'Artist'),
+        master_metadata_album_album_name: 'Encore',
+      },
+    ]);
+    const afterImport = analytics.history(filters(), 0, 10, 'caf\u00e9');
+    expect(afterImport.total).toBe(3);
+    expect(afterImport.items.map((row) => row.title)).toEqual([
+      'Caf\u00e9 Finale',
+      'Caf\u00e9 Society',
+      'Cafe\u0301',
+    ]);
+  });
+  test('history search normalizes identical metadata once per revision and stays fast on repeated searches', () => {
+    const db = database();
+    const startMs = Date.parse('2026-01-01T00:00:00Z');
+    const rows = Array.from({ length: 500 }, (_, i) => {
+      const track = i % 5;
+      return {
+        ...ext(
+          new Date(startMs + i * 60000).toISOString(),
+          180000,
+          `Track ${track}`,
+          `Artist ${track}`,
+        ),
+        master_metadata_album_album_name: `Album ${track}`,
+      };
+    });
+    importHistory(db, 'repeats.json', rows);
+    const analytics = createAnalytics(db);
+    const normalizeSpy = spyOn(String.prototype, 'normalize');
+    try {
+      // First search normalizes the query term once + each of the 5 distinct metadata tuples once
+      const first = analytics.history(filters(), 0, 20, 'Track 2');
+      expect(first.total).toBe(100);
+      expect(first.items).toHaveLength(20);
+      expect(normalizeSpy).toHaveBeenCalledTimes(1 + 5);
+
+      // Subsequent searches in the same revision only normalize the search term
+      normalizeSpy.mockClear();
+      for (let i = 0; i < 10; i++) {
+        const res = analytics.history(filters(), 0, 20, `Track ${i % 5}`);
+        expect(res.total).toBe(100);
+      }
+      expect(normalizeSpy).toHaveBeenCalledTimes(10);
+
+      // Different filter selections on the same revision reuse cached row search text
+      normalizeSpy.mockClear();
+      const filtered = analytics.history(
+        filters('minimum_ms=30000&timezone=America/New_York'),
+        0,
+        20,
+        'Track 3',
+      );
+      expect(filtered.total).toBe(100);
+      expect(normalizeSpy).toHaveBeenCalledTimes(1);
+
+      // Importing new data invalidates the revision cache; next search re-normalizes only distinct tuples
+      importHistory(db, 'repeats2.json', [
+        {
+          ...ext(
+            new Date(startMs + 500 * 60000).toISOString(),
+            180000,
+            'Track 2',
+            'Artist 2',
+          ),
+          master_metadata_album_album_name: 'Album 2',
+        },
+      ]);
+      normalizeSpy.mockClear();
+      const afterImport = analytics.history(filters(), 0, 20, 'Track 2');
+      expect(afterImport.total).toBe(101);
+      expect(normalizeSpy).toHaveBeenCalledTimes(1 + 5);
+    } finally {
+      normalizeSpy.mockRestore();
+    }
+  });
 });

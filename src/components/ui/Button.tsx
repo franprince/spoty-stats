@@ -3,7 +3,7 @@ import { cx } from './classes';
 
 type Look = {
   /** `secondary` is the default. Use one `primary` per view. */
-  variant?: 'secondary' | 'primary' | 'quiet' | 'text' | 'link';
+  variant?: 'secondary' | 'primary' | 'destructive' | 'quiet' | 'text' | 'link';
   /** `large` is the height of the app bar's controls. */
   size?: 'default' | 'compact' | 'large';
 };

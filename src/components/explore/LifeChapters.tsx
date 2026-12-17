@@ -9,6 +9,7 @@ import { useMotionPreference } from '../motion/motion-preference';
 import { Shelf, type ShelfLegend } from '../motion/Shelf';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
+import { InlineConfirm } from '../ui';
 import { ChapterForm } from './discography/ChapterForm';
 import { NEW_CHAPTER, type ChapterDraft } from './discography/draft';
 import {
@@ -423,14 +424,21 @@ export function LifeChapters({
             />
             {addDraft.id && (
               <div className="disco-liner-actions">
-                <button
-                  type="button"
-                  className="disco-button"
+                <InlineConfirm
+                  triggerLabel="Delete chapter"
+                  triggerClassName="disco-danger"
+                  prompt={
+                    addDraft.title
+                      ? `Delete “${addDraft.title}”?`
+                      : 'Delete this chapter?'
+                  }
+                  description="Its private notes and date span will be permanently removed. Your listening history stays intact."
+                  confirmLabel="Delete permanently"
+                  pendingLabel="Deleting…"
                   disabled={saving}
-                  onClick={() => void remove(addDraft.id, 'add')}
-                >
-                  Delete chapter
-                </button>
+                  resetKey={addDraft.id}
+                  onConfirm={() => remove(addDraft.id, 'add')}
+                />
               </div>
             )}
             {addError && (
@@ -475,7 +483,7 @@ export function LifeChapters({
               onDraft={(draft) => setEdit({ record: current.id, draft })}
               onCancel={() => setEdit(null)}
               onSave={(draft) => void save(draft, 'record')}
-              onDelete={(id) => void remove(id, 'record')}
+              onDelete={(id) => remove(id, 'record')}
               onCompare={(periods) => onCompare?.(periods)}
             />
           </>

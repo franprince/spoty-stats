@@ -117,3 +117,80 @@ for (const count of [25000, 100000, 250000]) {
     600000,
   );
 }
+
+test('profiles 100000 synthetic events for warm history search', async () => {
+  const count = 100000;
+  const dir = mkdtempSync(join(tmpdir(), 'music-stats-history-profile-'));
+  try {
+    const path = join(dir, 'archive.db');
+    const db = openDatabase(path);
+    try {
+      for (let offset = 0; offset < count; offset += 25000) {
+        const result = importHistory(
+          db,
+          'synthetic-' + offset + '.json',
+          Array.from({ length: Math.min(25000, count - offset) }, (_, i) =>
+            row(offset + i, count),
+          ),
+        );
+        expect(result.inserted).toBe(result.records);
+      }
+      const cache = createAnalyticsService(db, { databasePath: path });
+      const app = createApp(db, { publicUrl: origin, analyticsService: cache });
+      try {
+        // Warm the worker snapshot before timing search requests.
+        const warmup = await app.handle(
+          new Request(origin + '/api/history?limit=50'),
+        );
+        expect(warmup.ok).toBe(true);
+        for (const tz of ['UTC', 'America/New_York']) {
+          const firstPath = `/api/history?search=track+42&timezone=${encodeURIComponent(tz)}`;
+          const t0 = performance.now();
+          const firstRes = await app.handle(new Request(origin + firstPath));
+          expect(firstRes.ok).toBe(true);
+          const firstData = (await firstRes.json()) as {
+            total: number;
+            items: { occurred_at: number }[];
+          };
+          const firstMs = performance.now() - t0;
+          expect(firstData.total).toBeGreaterThan(0);
+          expect(firstData.items).toHaveLength(50);
+          for (let i = 1; i < firstData.items.length; i++) {
+            expect(firstData.items[i - 1].occurred_at).toBeGreaterThanOrEqual(
+              firstData.items[i].occurred_at,
+            );
+          }
+
+          // Distinct search term exercises the warm memoized worker cache on an HTTP cache miss.
+          const secondPath = `/api/history?search=track+43&timezone=${encodeURIComponent(tz)}`;
+          const t1 = performance.now();
+          const secondRes = await app.handle(new Request(origin + secondPath));
+          expect(secondRes.ok).toBe(true);
+          const secondData = (await secondRes.json()) as {
+            total: number;
+            items: { occurred_at: number }[];
+          };
+          const secondMs = performance.now() - t1;
+          expect(secondData.total).toBe(firstData.total);
+          expect(secondData.items).toHaveLength(50);
+
+          console.log(
+            JSON.stringify({
+              events: count,
+              timezone: tz,
+              first_search_ms: ms(firstMs),
+              warm_search_ms: ms(secondMs),
+              total: firstData.total,
+            }),
+          );
+        }
+      } finally {
+        app.close();
+      }
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 600000);

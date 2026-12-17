@@ -366,6 +366,13 @@
     margin: var(--space-32) 0 var(--space-24);
     align-items: center;
   }
+  /* The scene keeps its full size; the caption sits in flow below it. */
+  .month-cover-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-width: 0;
+  }
   .month-cover-scene {
     height: 375px;
     position: relative;
@@ -422,12 +429,9 @@
     transform: rotate(0) translateY(-5px);
   }
   .month-spotlight {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
     display: grid;
     gap: var(--space-8);
+    width: 100%;
     text-align: center;
   }
   .month-spotlight > span {

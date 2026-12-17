@@ -27,6 +27,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { isRankingKind, type RankingKind } from './shared/rankings';
+import { homeMonthParam } from './shared/home-timeline';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
 export type { RankingKind };
@@ -374,7 +375,6 @@ export function parseLocation(search: string): Location {
   const params = new URLSearchParams(search);
   const requested = params.get('tab') || '';
   const kind = params.get('kind');
-  const month = params.get('month') || '';
   let tab: Destination = 'home',
     section = '';
   const destination = navigation.find((item) => item.id === requested);
@@ -389,7 +389,7 @@ export function parseLocation(search: string): Location {
     tab,
     section,
     rankingKind: isRankingKind(kind) ? kind : 'tracks',
-    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
+    month: homeMonthParam(params.get('month')),
   };
 }
 export const readLocation = () => parseLocation(window.location.search);

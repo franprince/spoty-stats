@@ -102,6 +102,7 @@ function mount(
   reply: Reply = () => undefined,
   query = 'range=all&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  onAllHistory?: () => void,
 ) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -117,6 +118,7 @@ function mount(
         section="milestones"
         query={query}
         timezone="UTC"
+        onAllHistory={onAllHistory}
         onSection={vi.fn()}
       />
     </QueryClientProvider>,
@@ -894,4 +896,38 @@ it('plays the page arrival once per visit, and not behind a celebration', async 
   // Replay plays it on request.
   await user.click(within(quiet).getByRole('button', { name: 'Replay' }));
   expect(quiet).toHaveAttribute('data-moment', 'play');
+});
+
+it('shows Switch to All history beside the narrow-period notice and omits it under All history', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  mount(
+    only(panel({ next: null, upcoming: [] })),
+    'range=12m&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
+    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    onAllHistory,
+  );
+  const region = await milestones();
+  expect(
+    await within(region).findByText(
+      'Coming up and Next count your whole history. Choose All history to see them.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledOnce();
+
+  cleanup();
+  mount(
+    only(panel()),
+    'range=all&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
+    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    onAllHistory,
+  );
+  const all = await milestones();
+  await within(all).findByRole('list', { name: 'Next' });
+  expect(
+    within(all).queryByRole('button', { name: 'Switch to All history' }),
+  ).not.toBeInTheDocument();
 });

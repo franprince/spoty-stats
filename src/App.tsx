@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
@@ -7,7 +7,7 @@ import { ArchivePoster } from './components/ArchivePoster';
 import { Brand } from './components/Brand';
 import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
-import { api, ApiError } from './api';
+import { api, ApiError, type SessionEndReason } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -114,6 +114,8 @@ function useSession() {
 type InitialView = {
   initialHome?: typeof LazyHome | typeof import('./components/home/Home').Home;
   initialTimezone?: string;
+  /** The server's view of `?month=`; the browser reads its own URL. */
+  initialMonth?: string;
 };
 
 export default function App(props: InitialView) {
@@ -129,6 +131,7 @@ function Workspace({
   session,
   initialHome: Home = LazyHome,
   initialTimezone,
+  initialMonth,
 }: InitialView & { session: ReturnType<typeof useSession> }) {
   const hydrating = useHydrating();
   const appearance = useTheme();
@@ -136,7 +139,14 @@ function Workspace({
   const client = useQueryClient();
   const preferences = usePreferences();
   const [location, setLocation] = useState(() =>
-    typeof window === 'undefined' ? parseLocation('') : readLocation(),
+    // The server renders Home with the request's month, as hydration will.
+    typeof window === 'undefined'
+      ? parseLocation(
+          initialMonth
+            ? '?' + new URLSearchParams({ month: initialMonth })
+            : '',
+        )
+      : readLocation(),
   );
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {
@@ -164,6 +174,8 @@ function Workspace({
     nonce: number;
   } | null>(null);
   const [signOutError, setSignOutError] = useState(false);
+  const [sessionEndReason, setSessionEndReason] =
+    useState<SessionEndReason | null>(null);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
   // Keep the seeded query key for aliases, but respect a genuinely different zone.
   const [browserZone] = useState(() =>
@@ -188,6 +200,15 @@ function Workspace({
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
+    (reason) => {
+      if (!reason) return;
+      setSessionEndReason((current) =>
+        reason.kind === 'expired' &&
+        (current?.kind === 'signed-out' || current?.kind === 'passkey-removed')
+          ? current
+          : reason,
+      );
+    },
   );
   const query = filterQuery(filters);
   const view = currentSection?.view ?? current.view;
@@ -266,6 +287,17 @@ function Workspace({
   }
   const openDestination = (id: Destination) =>
     navigate({ tab: id, section: defaultSection[id] });
+  const setHomeMonth = useCallback((nextMonth: string | null) => {
+    const normalized = nextMonth ?? '';
+    const search = locationSearch({ tab: 'home', month: normalized });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+    setLocation((was) =>
+      was.tab === 'home' && was.section === '' && was.month === normalized
+        ? was
+        : { ...was, tab: 'home', section: '', month: normalized },
+    );
+  }, []);
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((old) => ({ ...old, [key]: value }));
     // Any other choice of period forgets the one a dragged span replaced.
@@ -320,7 +352,12 @@ function Workspace({
           <SignIn
             session={session.data}
             appearance={appearance}
-            onAuthenticated={() => session.refetch()}
+            sessionEndReason={sessionEndReason}
+            onAuthenticated={async () => {
+              const result = await session.refetch();
+              if (result.data?.authenticated) setSessionEndReason(null);
+              return result;
+            }}
           />
         </Suspense>
       </ErrorBoundary>
@@ -360,7 +397,9 @@ function Workspace({
     setSignOutError(false);
     try {
       await api('/api/session', { method: 'DELETE' });
-      client.clear();
+      client.removeQueries({
+        predicate: (query) => query.queryKey[0] !== 'session',
+      });
       await session.refetch();
     } catch {
       setSignOutError(true);
@@ -414,7 +453,7 @@ function Workspace({
           Skip to content
         </a>
         <header className="app-bar">
-          <Brand />
+          <Brand onNavigate={() => openDestination('home')} />
           <nav className="app-nav" aria-label="Main navigation">
             {navigation.map((n) => (
               <button
@@ -438,20 +477,22 @@ function Workspace({
               capabilities={view.filters}
             />
           )}
-          <ThemeToggle {...appearance} />
-          {session.data.password_required && (
-            <Button
-              variant="quiet"
-              size="large"
-              className="sign-out-button"
-              aria-label="Sign out"
-              onClick={() => {
-                void handleSignOut();
-              }}
-            >
-              <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
-            </Button>
-          )}
+          <div className="app-bar-actions">
+            <ThemeToggle {...appearance} />
+            {session.data.password_required && (
+              <Button
+                variant="quiet"
+                size="large"
+                className="sign-out-button"
+                aria-label="Sign out"
+                onClick={() => {
+                  void handleSignOut();
+                }}
+              >
+                <LogOut size={16} aria-hidden="true" /> <span>Sign out</span>
+              </Button>
+            )}
+          </div>
         </header>
         <div className="app-workspace">
           {current.sections.length > 0 && (
@@ -555,6 +596,8 @@ function Workspace({
                       <Home
                         query={query}
                         timezone={filters.timezone}
+                        month={month}
+                        onMonthChange={setHomeMonth}
                         archiveEmpty={archiveEmpty}
                         onOpenData={openImport}
                         onOpenConnections={openConnections}
@@ -615,6 +658,7 @@ function Workspace({
                         timezone={filters.timezone}
                         archiveEmpty={archiveEmpty}
                         onOpenImport={openImport}
+                        onAllHistory={() => update('range', 'all')}
                         onSection={(id) =>
                           navigate({ tab: 'moments', section: id })
                         }

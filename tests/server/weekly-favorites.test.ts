@@ -2,9 +2,21 @@ import { afterEach, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { calendar } from '../../src/server/analytics/calendar';
+import { getCoverage } from '../../src/server/analytics/coverage';
+import { rankSelection } from '../../src/server/analytics/rankings';
+import { buildReport } from '../../src/server/analytics/report';
+import {
+  WEEKLY_FAVORITES_DEFAULT_LIMIT,
+  buildWeeklyFavorites,
+  weekStart,
+} from '../../src/server/analytics/weekly';
+import { artistResolver } from '../../src/server/artists';
 import { createApp } from '../../src/server/http';
+import { trackKey } from '../../src/server/insights';
 import { mergeCatalog, setImageOverride } from '../../src/server/catalog';
 import type {
+  Observation,
   Report,
   WeeklyFavorite,
   WeeklyFavoritesResponse,
@@ -297,4 +309,78 @@ test('/api/weekly-favorites preserves earliest-row metadata in reverse scan and 
     const res = await app.handle(new Request('http://127.0.0.1:3005' + bad));
     expect(res.status).toBe(400);
   }
+});
+
+test('buildReport matches buildWeeklyFavorites and only resolves weekly tracks/artists for the latest 12 weeks', () => {
+  const db = memory();
+  const totalWeeks = 110; // >2 years of history
+  const startMs = Date.UTC(2024, 0, 1, 12, 0, 0); // Monday 2024-01-01
+  const dayMs = 24 * 60 * 60 * 1000;
+  const rawEvents = Array.from({ length: totalWeeks }, (_, weekIndex) => {
+    const id = String(weekIndex + 1).padStart(22, '0');
+    const title = `Track ${weekIndex + 1}`;
+    const weekMs = startMs + weekIndex * 7 * dayMs;
+    return [
+      event(new Date(weekMs).toISOString(), id, title),
+      event(new Date(weekMs + 2 * dayMs).toISOString(), id, title),
+    ];
+  }).flat();
+  importHistory(db, 'multi-year.json', rawEvents);
+
+  const filters = parseFilters(
+    new URLSearchParams({ range: 'all', timezone: 'UTC' }),
+  );
+  const rows = [...createAnalytics(db).statisticalEvents()];
+  const local = calendar(filters.timezone);
+  const baseResolveArtist = artistResolver(db);
+  const rankings = rankSelection({
+    rows,
+    contentRows: rows,
+    local,
+    keyForTrack: trackKey,
+    resolveArtist: baseResolveArtist,
+  });
+
+  const resolvedIds: string[] = [];
+  const keyTrackIds: string[] = [];
+  const trackedResolveArtist: ReturnType<typeof artistResolver> = (row) => {
+    resolvedIds.push(row.id);
+    return baseResolveArtist(row);
+  };
+  const trackedKeyForTrack = (row: Observation) => {
+    keyTrackIds.push(row.id);
+    return trackKey(row);
+  };
+
+  const report = buildReport({
+    filters,
+    coverage: getCoverage(db),
+    rankings,
+    rows,
+    local,
+    from: null,
+    to: null,
+    keyForTrack: trackedKeyForTrack,
+    resolveArtist: trackedResolveArtist,
+  });
+  const expectedWeekly = buildWeeklyFavorites({
+    rows,
+    local,
+    from: null,
+    to: null,
+    keyForTrack: trackKey,
+    resolveArtist: baseResolveArtist,
+  });
+
+  expect(report.weekly).toHaveLength(WEEKLY_FAVORITES_DEFAULT_LIMIT);
+  expect(report.weekly).toEqual(expectedWeekly);
+  expect(report.summary.events).toBe(rows.length);
+
+  const latestWeeks = new Set(expectedWeekly.map((item) => item.week));
+  const expectedRecentIds = rows
+    .filter((row) => latestWeeks.has(weekStart(local(row.occurred_at).day)))
+    .map((row) => row.id);
+  expect(expectedRecentIds).toHaveLength(WEEKLY_FAVORITES_DEFAULT_LIMIT * 2);
+  expect(resolvedIds.toSorted()).toEqual(expectedRecentIds.toSorted());
+  expect(keyTrackIds.toSorted()).toEqual(expectedRecentIds.toSorted());
 });

@@ -8,6 +8,11 @@ export class ApiError extends Error {
   }
 }
 
+export type SessionEndReason =
+  | { kind: 'expired' }
+  | { kind: 'signed-out' }
+  | { kind: 'passkey-removed'; passkeyName?: string };
+
 export type ApiEvent =
   | {
       type: 'response';
@@ -17,7 +22,7 @@ export type ApiEvent =
       requestId: number;
     }
   | { type: 'mutation' }
-  | { type: 'session-lost'; session?: object };
+  | { type: 'session-lost'; session?: object; reason?: SessionEndReason };
 const listeners = new Set<(event: ApiEvent) => void>();
 const requests = new Set<AbortController>();
 let generation = 0;
@@ -32,10 +37,41 @@ export function listenToApi(listener: (event: ApiEvent) => void) {
 function emit(event: ApiEvent) {
   for (const listener of listeners) listener(event);
 }
-function sessionLost(session?: object) {
+function sessionLost(session?: object, reason?: SessionEndReason) {
   generation++;
   for (const request of requests) request.abort();
-  emit({ type: 'session-lost', session });
+  emit({ type: 'session-lost', session, reason });
+}
+export function notifySessionLost(reason: SessionEndReason, session?: object) {
+  sessionLost(session, reason);
+}
+function isCredentialFailure(
+  path: string,
+  method: string | undefined,
+  body: unknown,
+) {
+  const verb = (method || 'GET').toUpperCase();
+  const pathname = new URL(path, 'http://local').pathname;
+  if (
+    verb === 'POST' &&
+    (pathname === '/api/session' ||
+      pathname === '/api/passkeys/authenticate/verify')
+  )
+    return true;
+  if (
+    (pathname === '/api/passkeys' && verb === 'DELETE') ||
+    (pathname === '/api/passkeys/register/options' && verb === 'POST')
+  ) {
+    const record =
+      body && typeof body === 'object'
+        ? (body as { code?: unknown; error?: unknown })
+        : null;
+    return (
+      record?.code === 'invalid_password' ||
+      record?.error === 'Incorrect password.'
+    );
+  }
+  return false;
 }
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const started = generation;
@@ -65,7 +101,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
             : `Request failed (${res.status}).`,
       };
     });
-    if (res.status === 401) sessionLost();
+    if (res.status === 401 && !isCredentialFailure(path, init?.method, body))
+      sessionLost(undefined, { kind: 'expired' });
     if (!res.ok || parseFailed)
       throw new ApiError(
         body.error || `Request failed (${res.status}).`,
@@ -73,7 +110,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       );
     if (started !== generation)
       throw new Error('Your session changed. Sign in again.');
-    if (path === '/api/session' && init?.method === 'DELETE') sessionLost();
+    if (path === '/api/session' && init?.method === 'DELETE')
+      sessionLost(undefined, { kind: 'signed-out' });
     else if (
       path === '/api/session' &&
       (!init?.method || init.method === 'GET') &&
@@ -81,10 +119,14 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     )
       sessionLost(body);
     else if (
-      // Display and sharing changes don't change the archive or its analytics revision.
+      // Display, sharing, and auth changes don't change the archive or its analytics revision.
       path !== '/api/preferences' &&
       path !== '/api/public-page' &&
       path !== '/api/public-page/link' &&
+      path !== '/api/session' &&
+      path !== '/api/passkeys' &&
+      !path.startsWith('/api/passkeys/') &&
+      path !== '/api/public-page/refresh' &&
       init?.method &&
       !['GET', 'HEAD'].includes(init.method.toUpperCase())
     ) {

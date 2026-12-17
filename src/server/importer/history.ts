@@ -9,7 +9,7 @@ import {
   insertObservation,
   parseObservation,
 } from './observations';
-import { reconcile } from './reconciliation';
+import { reconcile, reconcileRecent } from './reconciliation';
 import { hash, object, stable } from './values';
 
 export function importHistory(
@@ -26,11 +26,6 @@ export function importHistory(
   if (input.length === 0) throw new Error('The history file is empty.');
   const source = forcedSource || detectSource(input);
   onProgress?.({ stage: 'validating', processed: 0, total: input.length });
-  if (source === 'recent')
-    for (const value of input) {
-      if (object(value))
-        ingestSpotifyCatalog(db, 'track', value.track, 'recent-api');
-    }
   // Sorting canonical records makes whitespace, key ordering and row ordering immaterial.
   const id = hash(source + '\n' + input.map(stable).sort().join('\n'));
   const previous = db
@@ -53,6 +48,11 @@ export function importHistory(
       already_imported: true,
     };
   return db.transaction(() => {
+    if (source === 'recent')
+      for (const value of input) {
+        if (object(value))
+          ingestSpotifyCatalog(db, 'track', value.track, 'recent-api');
+      }
     db.query('INSERT OR IGNORE INTO imports VALUES (?,?,?,?,?,?)').run(
       id,
       basename(name),
@@ -63,6 +63,7 @@ export function importHistory(
     );
     let inserted = 0;
     let rejected = 0;
+    const insertedIds: string[] = [];
     const occurrences = new Map<string, number>();
     input.forEach((value, index) => {
       if (index % 250 === 0)
@@ -79,7 +80,9 @@ export function importHistory(
         const row = occurrence
           ? parseObservation(value, source, occurrence)
           : initial;
-        inserted += insertObservation(db, row);
+        const added = insertObservation(db, row);
+        inserted += added;
+        if (added && source === 'recent') insertedIds.push(row.id);
         db.query('INSERT OR IGNORE INTO import_observations VALUES (?,?)').run(
           id,
           row.id,
@@ -112,7 +115,8 @@ export function importHistory(
       processed: input.length,
       total: input.length,
     });
-    reconcile(db);
+    if (source === 'recent') reconcileRecent(db, insertedIds);
+    else reconcile(db);
     return {
       name,
       source,

@@ -1286,3 +1286,44 @@ test('exhausting the global unauthenticated password cap does not block authenti
     ).status,
   ).toBe(200);
 });
+
+test('password confirmation failures tag 401 responses with invalid_password while missing sessions do not', async () => {
+  const f = fixture();
+  const session = await f.login();
+  const device = await enrollment(f, session);
+
+  const badRegister = await f.request(
+    '/api/passkeys/register/options',
+    'POST',
+    { name: 'Second key', password: 'wrong-password' },
+    session,
+  );
+  expect(badRegister.status).toBe(401);
+  expect(await badRegister.json()).toEqual({
+    error: 'Incorrect password.',
+    code: 'invalid_password',
+  });
+
+  const badDelete = await f.request(
+    '/api/passkeys',
+    'DELETE',
+    { id: device.id, password: 'wrong-password' },
+    session,
+  );
+  expect(badDelete.status).toBe(401);
+  expect(await badDelete.json()).toEqual({
+    error: 'Incorrect password.',
+    code: 'invalid_password',
+  });
+
+  const expiredDelete = await f.request('/api/passkeys', 'DELETE', {
+    id: device.id,
+    password,
+  });
+  expect(expiredDelete.status).toBe(401);
+  const expiredBody = (await expiredDelete.json()) as {
+    error: string;
+    code?: string;
+  };
+  expect(expiredBody.code).toBeUndefined();
+});

@@ -570,6 +570,15 @@
     border-bottom: 1px solid var(--line);
     margin-bottom: var(--space-24);
   }
+  /* Exclude keeps the full control height and surface fill it had as a plain
+     button; the confirmation only turns it red. */
+  .catalog-note .catalog-note-exclude {
+    min-height: var(--control-l);
+    background: var(--surface);
+  }
+  .catalog-note .catalog-note-exclude:hover:not(:disabled) {
+    background: var(--danger-soft);
+  }
   .genre-list {
     display: flex;
     gap: var(--space-8);

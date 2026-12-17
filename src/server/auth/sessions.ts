@@ -133,7 +133,7 @@ export function createSessions(
       (options.password &&
         !timingSafeEqual(digest(value), digest(options.password)))
     )
-      throw new AuthError('Incorrect password.', 401);
+      throw new AuthError('Incorrect password.', 401, 'invalid_password');
   }
   function newSession(req: Request, credentialId?: string) {
     for (const [key, value] of sessions)

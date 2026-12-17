@@ -35,6 +35,7 @@ export function favoriteStoryEvents(
   db: Database,
   analytics: Analytics,
   filters: Filters,
+  kind?: FavoriteKind,
 ) {
   void db;
   const data = analytics.exploreData(filters),
@@ -42,6 +43,8 @@ export function favoriteStoryEvents(
   const first = rows.length ? data.local(rows[0].occurred_at).day : null,
     last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
   const start = monthWindow(first, last);
+  const wantArtist = !kind || kind === 'artist';
+  const wantTrack = !kind || kind === 'track';
   const firstRecorded = new Map<string, string>();
   for (const row of data.statisticalAll) {
     if (filters.content !== 'all' && row.content_type !== filters.content)
@@ -52,11 +55,14 @@ export function favoriteStoryEvents(
     )
       continue;
     const day = data.local(row.occurred_at).day;
-    for (const key of [
-      'artist:' + data.resolveArtist(row).key,
-      'track:' + data.keyForTrack(row),
-    ])
-      if (!firstRecorded.has(key)) firstRecorded.set(key, day);
+    if (wantArtist) {
+      const artistKey = 'artist:' + data.resolveArtist(row).key;
+      if (!firstRecorded.has(artistKey)) firstRecorded.set(artistKey, day);
+    }
+    if (wantTrack) {
+      const trackKey = 'track:' + data.keyForTrack(row);
+      if (!firstRecorded.has(trackKey)) firstRecorded.set(trackKey, day);
+    }
   }
   const events: StoryEvent[] = [];
   const musicArtists = new Map<string, string>();
@@ -68,20 +74,29 @@ export function favoriteStoryEvents(
     // Stories shows at most the latest 240 calendar months.
     if (start && day.slice(0, 7) < start) continue;
     if (firstEligible === -1) firstEligible = i;
-    const artist = data.resolveArtist(row),
+    let artistKey = '',
+      artistName = '',
+      trackKey = '',
+      trackName = '';
+    if (wantArtist) {
+      const artist = data.resolveArtist(row);
+      artistKey = artist.key;
+      artistName = artist.name;
+      if (row.content_type === 'music' && !musicArtists.has(artistKey))
+        musicArtists.set(artistKey, artistName);
+    }
+    if (wantTrack) {
       trackKey = data.keyForTrack(row);
-    if (row.content_type === 'music') {
-      if (!musicArtists.has(artist.key))
-        musicArtists.set(artist.key, artist.name);
-      if (!trackLabels.has(trackKey))
+      trackName = row.title + ' — ' + row.artist;
+      if (row.content_type === 'music' && !trackLabels.has(trackKey))
         trackLabels.set(trackKey, { title: row.title, artist: row.artist });
     }
     events.push({
       day,
-      artist_key: artist.key,
-      artist_name: artist.name,
+      artist_key: artistKey,
+      artist_name: artistName,
       track_key: trackKey,
-      track_name: row.title + ' — ' + row.artist,
+      track_name: trackName,
       ms: row.ms_played ?? 0,
       measured: row.ms_played !== null,
     });
@@ -107,7 +122,7 @@ export function createFavoriteStories(
     kind: FavoriteKind,
     metric: FavoriteMetric,
   ): FavoriteTimelinePart => {
-    const source = favoriteStoryEvents(db, analytics, filters);
+    const source = favoriteStoryEvents(db, analytics, filters, kind);
     const [timeline] = favoriteTimelines(source.events, source.firstRecorded, {
       kind,
       metric,

@@ -523,6 +523,13 @@
     gap: var(--space-12);
     margin-top: var(--space-24);
   }
+  /* Delete chapter keeps its red outline at the size of its .disco-button
+     siblings. */
+  .disco-liner-actions .disco-danger {
+    min-height: 40px;
+    padding: var(--space-8) var(--space-20);
+    font-size: var(--fs-body);
+  }
   .disco-form {
     display: grid;
     gap: var(--space-12);

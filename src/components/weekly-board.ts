@@ -83,6 +83,25 @@ export function weekFact(
   return facts.join(' ');
 }
 
+/** Maximum number of weekly tiles rendered in one desktop run band. */
+export const RUN_BAND_SIZE = 6;
+
+export interface ArtistRunSegment {
+  from: number;
+  to: number;
+  key: string;
+  text: string;
+  continuesFromPrevious: boolean;
+  continuesToNext: boolean;
+  primary: boolean;
+}
+
+export interface RunBand {
+  offset: number;
+  weeks: WeeklyFavorite[];
+  brackets: ArtistRunSegment[];
+}
+
 /** Runs of two or more consecutive weeks by one artist, oldest first. */
 export function artistRuns(oldest: readonly WeeklyFavorite[]) {
   const runs: { from: number; to: number; key: string; text: string }[] = [];
@@ -104,6 +123,41 @@ export function artistRuns(oldest: readonly WeeklyFavorite[]) {
     from = to + 1;
   }
   return runs;
+}
+
+/**
+ * Split oldest-first weeks into fixed-width bands and slice streak brackets
+ * into per-band segments with local 0-based column indices and continuation flags.
+ */
+export function runBands(
+  oldest: readonly WeeklyFavorite[],
+  size = RUN_BAND_SIZE,
+): RunBand[] {
+  if (!oldest.length) return [];
+  const bandSize = Math.max(1, Math.floor(size));
+  const runs = artistRuns(oldest);
+  const bands: RunBand[] = [];
+  for (let offset = 0; offset < oldest.length; offset += bandSize) {
+    const weeks = oldest.slice(offset, offset + bandSize);
+    const bandEnd = offset + weeks.length - 1;
+    const brackets: ArtistRunSegment[] = [];
+    for (const run of runs) {
+      if (run.to < offset || run.from > bandEnd) continue;
+      const continuesFromPrevious = run.from < offset;
+      const continuesToNext = run.to > bandEnd;
+      brackets.push({
+        from: Math.max(run.from, offset) - offset,
+        to: Math.min(run.to, bandEnd) - offset,
+        key: run.key,
+        text: run.text,
+        continuesFromPrevious,
+        continuesToNext,
+        primary: !continuesFromPrevious,
+      });
+    }
+    bands.push({ offset, weeks, brackets });
+  }
+  return bands;
 }
 
 /** Weeks at the top per artist, most first; ties keep the newest first. */

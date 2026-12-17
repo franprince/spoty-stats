@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import {
   allFilters,
@@ -10,7 +10,7 @@ import { MoreFilters, changedFilterCount } from './MoreFilters';
 import { PeriodPicker } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
-import { Button } from '../ui';
+import { Button, usePopoverDismiss } from '../ui';
 import './filters.css';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
@@ -68,31 +68,7 @@ export function PeriodControl({
   const panelRef = useRef<HTMLDivElement>(null);
   const enabled = hasAnyFilter(capabilities);
 
-  useEffect(() => {
-    if (!open || !enabled) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-      toggleRef.current?.focus();
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (
-        panelRef.current?.contains(target) ||
-        toggleRef.current?.contains(target)
-      )
-        return;
-      setOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [open, enabled]);
+  usePopoverDismiss(open && enabled, panelRef, toggleRef, () => setOpen(false));
 
   if (!enabled) return null;
 

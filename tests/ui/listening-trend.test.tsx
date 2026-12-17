@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import ListeningTrend from '../../src/components/ListeningTrend';
 
@@ -45,7 +46,8 @@ describe('ListeningTrend', () => {
     expect(screen.getByText('2026-01-01')).toBeInTheDocument();
   });
 
-  it('switches to monthly buckets when daily data exceeds 180 days', () => {
+  it('switches to monthly buckets when daily data exceeds 180 days', async () => {
+    const user = userEvent.setup();
     const daily = makeDays(200, 2025);
     const { container } = render(<ListeningTrend daily={daily} />);
 
@@ -56,25 +58,27 @@ describe('ListeningTrend', () => {
     expect(screen.queryByText('2025-01-01')).not.toBeInTheDocument();
 
     const svg = container.querySelector('svg')!;
-    fireEvent.mouseMove(svg, { clientX: 42 });
+    await user.pointer({ target: svg, coords: { clientX: 42 } });
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('2025-01');
     // 31 days in Jan: (1+2+3+4)*7 + 1+2+3 = 76 hours
     expect(tooltip).toHaveTextContent('Measured hours : 76');
   });
 
-  it('handles empty data without NaN coordinates', () => {
+  it('handles empty data without NaN coordinates', async () => {
+    const user = userEvent.setup();
     const { container } = render(<ListeningTrend daily={[]} />);
 
     const svg = container.querySelector('svg')!;
     expect(svg.innerHTML).not.toContain('NaN');
     expect(container.querySelectorAll('svg path')).toHaveLength(0);
 
-    fireEvent.mouseMove(svg, { clientX: 150 });
+    await user.pointer({ target: svg, coords: { clientX: 150 } });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
-  it('renders single-point data centered without division by zero', () => {
+  it('renders single-point data centered without division by zero', async () => {
+    const user = userEvent.setup();
     const daily = [
       { date: '2026-02-14', count: 4, measured_ms: 2.5 * HOUR_MS },
     ];
@@ -86,7 +90,7 @@ describe('ListeningTrend', () => {
     expect(container.querySelector('svg circle')).toBeInTheDocument();
     expect(container.querySelector('svg rect')).toBeInTheDocument();
 
-    fireEvent.mouseMove(svg, { clientX: 300 });
+    await user.pointer({ target: svg, coords: { clientX: 300 } });
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('2026-02-14');
     expect(tooltip).toHaveTextContent('Measured hours : 2.5');
@@ -104,7 +108,8 @@ describe('ListeningTrend', () => {
     expect(screen.getByText('1')).toBeInTheDocument();
   });
 
-  it('updates hover tooltip across buckets, clamps edge placement, and clears on leave', () => {
+  it('updates hover tooltip across buckets, clamps edge placement, and clears on leave', async () => {
+    const user = userEvent.setup();
     const daily = [
       { date: '2026-04-01', count: 1, measured_ms: 1 * HOUR_MS },
       { date: '2026-04-02', count: 2, measured_ms: 4 * HOUR_MS },
@@ -114,26 +119,69 @@ describe('ListeningTrend', () => {
     const svg = container.querySelector('svg')!;
 
     // Hover near left edge
-    fireEvent.mouseMove(svg, { clientX: 42 });
+    await user.pointer({ target: svg, coords: { clientX: 42 } });
     const leftTooltip = screen.getByRole('tooltip');
     expect(leftTooltip).toHaveTextContent('2026-04-01');
     expect(leftTooltip).toHaveTextContent('Measured hours : 1');
     expect(parseFloat(leftTooltip.style.left)).toBeGreaterThanOrEqual(92);
 
     // Hover near middle
-    fireEvent.mouseMove(svg, { clientX: 315 });
+    await user.pointer({ target: svg, coords: { clientX: 315 } });
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-02');
     expect(screen.getByRole('tooltip')).toHaveTextContent('Measured hours : 4');
 
     // Hover near right edge
-    fireEvent.mouseMove(svg, { clientX: 588 });
+    await user.pointer({ target: svg, coords: { clientX: 588 } });
     const rightTooltip = screen.getByRole('tooltip');
     expect(rightTooltip).toHaveTextContent('2026-04-03');
     expect(rightTooltip).toHaveTextContent('Measured hours : 2.25');
     expect(parseFloat(rightTooltip.style.left)).toBeLessThanOrEqual(508);
 
     // Clear on leave
-    fireEvent.mouseLeave(svg);
+    await user.unhover(svg);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('steps the tooltip with the keyboard and clears it on blur', async () => {
+    const user = userEvent.setup();
+    const daily = [
+      { date: '2026-04-01', count: 1, measured_ms: 1 * HOUR_MS },
+      { date: '2026-04-02', count: 2, measured_ms: 4 * HOUR_MS },
+      { date: '2026-04-03', count: 3, measured_ms: 2.25 * HOUR_MS },
+    ];
+    render(<ListeningTrend daily={daily} />);
+    const chart = screen.getByRole('img', {
+      name: 'Measured listening hours over the selected period',
+    });
+
+    await user.tab();
+    expect(chart).toHaveFocus();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-01');
+    expect(chart).toHaveAccessibleDescription(/2026-04-01/);
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Measured hours : 4');
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-03');
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-03');
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-02');
+    await user.keyboard('{Home}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-01');
+
+    await user.tab();
+    expect(chart).not.toHaveFocus();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('always labels the latest month on the x axis', () => {
+    // 8 monthly buckets leave room for every other label at the default
+    // width; walking forward from the first month would skip 2025-08.
+    render(<ListeningTrend daily={makeDays(243, 2025)} />);
+    expect(screen.getByText('2025-08')).toBeInTheDocument();
+    expect(screen.queryByText('2025-07')).not.toBeInTheDocument();
   });
 });

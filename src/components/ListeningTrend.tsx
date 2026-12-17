@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import type { DashboardReport } from '../shared/types';
 
 const FALLBACK_SIZE = { width: 600, height: 300 };
@@ -54,6 +61,7 @@ export default function ListeningTrend({
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(FALLBACK_SIZE);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const tooltipId = useId();
 
   useEffect(() => {
     const el = containerRef.current;
@@ -95,15 +103,16 @@ export default function ListeningTrend({
   const yFor = (value: number) =>
     MARGIN.top + plotHeight - (value / yScale.max) * plotHeight;
 
+  // Walk back from the end so the latest bucket is always labelled.
   const xTickIndices: number[] = [];
   if (data.length > 0) {
     const labelWidth = data[0].date.length * CHAR_WIDTH;
     const minSpacing = labelWidth + MIN_TICK_GAP;
-    let lastX = -Infinity;
-    for (let i = 0; i < data.length; i += 1) {
+    let lastX = Infinity;
+    for (let i = data.length - 1; i >= 0; i -= 1) {
       const cx = xFor(i);
-      if (cx - lastX >= minSpacing) {
-        xTickIndices.push(i);
+      if (lastX - cx >= minSpacing) {
+        xTickIndices.unshift(i);
         lastX = cx;
       }
     }
@@ -145,6 +154,33 @@ export default function ListeningTrend({
     setActiveIndex(null);
   };
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (data.length === 0) return;
+    const last = data.length - 1;
+    let next: number | null;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = activeIndex === null ? 0 : Math.min(last, activeIndex + 1);
+        break;
+      case 'ArrowLeft':
+        next = activeIndex === null ? last : Math.max(0, activeIndex - 1);
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = last;
+        break;
+      case 'Escape':
+        next = null;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    setActiveIndex(next);
+  };
+
   const minTooltipX = Math.min(
     size.width / 2,
     TOOLTIP_HALF_WIDTH + TOOLTIP_EDGE_PAD,
@@ -174,6 +210,10 @@ export default function ListeningTrend({
         className="chart"
         role="img"
         aria-label="Measured listening hours over the selected period"
+        aria-describedby={active ? tooltipId : undefined}
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+        onBlur={handleLeave}
       >
         <svg
           className="chart-svg"
@@ -284,6 +324,7 @@ export default function ListeningTrend({
         </svg>
         {active && (
           <div
+            id={tooltipId}
             className="chart-tooltip"
             role="tooltip"
             style={{ left: `${tooltipX}px` }}

@@ -20,7 +20,7 @@
     color: var(--text);
     border-radius: var(--radius-card);
     padding: var(--space-8) var(--space-12);
-    font-size: var(--fs-meta);
+    font-size: var(--fs-body);
     line-height: var(--leading-control);
     box-shadow: var(--shadow-raised);
     white-space: nowrap;
@@ -28,11 +28,12 @@
   }
   .chart-tooltip-date {
     display: block;
+    color: var(--muted);
     font-weight: var(--weight-strong);
   }
   .chart-tooltip-value {
     display: block;
-    color: var(--muted);
+    color: var(--chart-purple);
   }
   @media (min-width: 1600px) {
     .chart {

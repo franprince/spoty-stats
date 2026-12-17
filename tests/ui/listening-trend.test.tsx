@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import ListeningTrend from '../../src/components/ListeningTrend';
@@ -212,10 +212,15 @@ describe('ListeningTrend', () => {
       { date: '2026-05-01', count: 1, measured_ms: 0 },
       { date: '2026-05-02', count: 2, measured_ms: 0 },
     ];
+    const user = userEvent.setup();
     const { container } = render(<ListeningTrend daily={daily} />);
     const svg = container.querySelector('svg')!;
 
-    fireEvent.pointerDown(svg, { clientX: 42, pointerType: 'touch' });
+    await user.pointer({
+      keys: '[TouchA]',
+      target: svg,
+      coords: { clientX: 42 },
+    });
     const tooltip = screen.getByRole('tooltip');
     // plotWidth = 200 - 42 - 12 = 146; center = 42 + 73 = 115
     expect(parseFloat(tooltip.style.left)).toBe(115);
@@ -236,29 +241,43 @@ describe('ListeningTrend', () => {
     });
     const svg = container.querySelector('svg')!;
 
-    // Touch tap selects bucket and stays visible across touch pointerLeave / synthetic mouseLeave
-    fireEvent.pointerDown(svg, { clientX: 315, pointerType: 'touch' });
-    fireEvent.pointerLeave(svg, { pointerType: 'touch' });
-    fireEvent.mouseLeave(svg);
+    // A touch tap selects a bucket. Lifting the finger sends a touch
+    // pointerleave, then compatibility mouse events; the tooltip stays.
+    await user.pointer({
+      keys: '[TouchA]',
+      target: svg,
+      coords: { clientX: 315 },
+    });
     const tappedTooltip = screen.getByRole('tooltip');
     expect(tappedTooltip).toHaveTextContent('2026-06-02');
     expect(tappedTooltip).toHaveTextContent('Measured hours: 5');
     expect(tappedTooltip).toHaveClass('chart-tooltip--below');
 
     // Escape clears the tapped tooltip
-    chart.focus();
+    expect(chart).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
     // Click selects the nearest bucket
-    fireEvent.click(svg, { clientX: 42 });
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: svg,
+      coords: { clientX: 42 },
+    });
     const clickedTooltip = screen.getByRole('tooltip');
     expect(clickedTooltip).toHaveTextContent('2026-06-01');
     expect(clickedTooltip).toHaveTextContent('Measured hours: 1');
     expect(clickedTooltip).toHaveClass('chart-tooltip--above');
 
-    // Blur clears the tooltip
-    fireEvent.blur(chart);
+    // A mouse leaving the chart clears it, unlike a lifted finger
+    await user.unhover(svg);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Moving focus away clears the tooltip
+    await user.hover(svg);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    await user.tab();
+    expect(chart).not.toHaveFocus();
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 });

@@ -591,6 +591,80 @@ describe('lossless archive', () => {
         .get('partial-import-missing'),
     ).toEqual({ n: 0 });
   });
+  test('raw source references resolve to the observation copy SQLite kept', () => {
+    // Same identity, different raw payloads: INSERT OR IGNORE keeps the first
+    // copy (or the row already in the archive), so the raw reference must too.
+    const first = { ...ext(), custom_field: 'first' };
+    const second = { ...ext(), custom_field: 'second' };
+    const parsedFirst = parseObservation(first, 'extended', 0);
+    const parsedSecond = parseObservation(second, 'extended', 0);
+    expect(parsedSecond.id).toBe(parsedFirst.id);
+    const backup = (id: string, observations: object[]) => ({
+      format: 'spoty-stats-archive',
+      version: 9,
+      exclusions: [],
+      track_groups: [],
+      artist_groups: [],
+      artist_profiles: [],
+      chapters: [],
+      artist_origins: [],
+      era_names: [],
+      imports: [
+        {
+          id,
+          name: `${id}.json`,
+          source: 'extended',
+          imported_at: '2026-01-02T00:00:00Z',
+          records: 1,
+          rejected: 0,
+        },
+      ],
+      observations,
+      import_observations: [{ import_id: id, observation_id: parsedFirst.id }],
+      rejected_records: [],
+      source_records: [
+        {
+          import_id: id,
+          row_number: 0,
+          observation_id: parsedFirst.id,
+          raw_json: null,
+        },
+      ],
+    });
+    const asBackupRow = (row: typeof parsedFirst) => ({
+      id: row.id,
+      source: row.source,
+      occurrence: row.occurrence,
+      raw_json: row.raw_json,
+    });
+    const storedRaw = (db: ReturnType<typeof database>, importId: string) =>
+      db
+        .query<{ raw_json: string }, [string]>(
+          'SELECT raw_json FROM source_records WHERE import_id=?',
+        )
+        .get(importId)?.raw_json;
+
+    const restored = database();
+    importHistory(
+      restored,
+      'dup.json',
+      backup('dup', [asBackupRow(parsedFirst), asBackupRow(parsedSecond)]),
+    );
+    expect(
+      restored
+        .query<{ raw_json: string }, []>('SELECT raw_json FROM observations')
+        .all(),
+    ).toEqual([{ raw_json: parsedFirst.raw_json }]);
+    expect(storedRaw(restored, 'dup')).toBe(parsedFirst.raw_json);
+
+    // A later restore carrying another copy keeps the stored observation.
+    importHistory(
+      restored,
+      'again.json',
+      backup('again', [asBackupRow(parsedSecond)]),
+    );
+    expect(storedRaw(restored, 'again')).toBe(parsedFirst.raw_json);
+  });
   test('backup restore into a non-empty archive merges import_coverage and preserves observation_arrivals', () => {
     const target = database();
     importHistory(target, 'existing.json', [

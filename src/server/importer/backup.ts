@@ -171,8 +171,22 @@ export function restoreBackup(
       );
     }
     let inserted = 0;
+    // Raw JSON of the rows this restore actually stored. INSERT OR IGNORE keeps
+    // the first copy of a duplicated id and any row already in the archive, so
+    // only remember the first batch row whose id the insert returned; anything
+    // else falls back to reading the stored row, as before.
     const observationRawJson = new Map<string, string>();
     const observationBatch: Observation[] = [];
+    const batchInsertedIds = new Set<string>();
+    const flushObservations = () => {
+      if (observationBatch.length === 0) return;
+      inserted += insertObservations(db, observationBatch, batchInsertedIds);
+      for (const row of observationBatch)
+        if (batchInsertedIds.has(row.id) && !observationRawJson.has(row.id))
+          observationRawJson.set(row.id, row.raw_json);
+      batchInsertedIds.clear();
+      observationBatch.length = 0;
+    };
     for (const value of observations) {
       progress();
       if (
@@ -192,17 +206,11 @@ export function restoreBackup(
         throw new Error(
           'Backup observation identity does not match its raw record.',
         );
-      observationRawJson.set(parsed.id, parsed.raw_json);
       observationBatch.push(parsed);
-      if (observationBatch.length >= OBSERVATION_BATCH_SIZE) {
-        inserted += insertObservations(db, observationBatch);
-        observationBatch.length = 0;
-      }
+      if (observationBatch.length >= OBSERVATION_BATCH_SIZE)
+        flushObservations();
     }
-    if (observationBatch.length > 0) {
-      inserted += insertObservations(db, observationBatch);
-      observationBatch.length = 0;
-    }
+    flushObservations();
     const linkInserter = createBatchInserter(db, 'import_observations', 2, 450);
     for (const row of links) {
       progress();

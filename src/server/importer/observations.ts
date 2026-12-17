@@ -184,6 +184,7 @@ export function insertObservation(db: Database, row: Observation): number {
 export function insertObservations(
   db: Database,
   rows: readonly Observation[],
+  insertedIds?: Set<string>,
 ): number {
   if (rows.length === 0) return 0;
   let inserted = 0;
@@ -207,7 +208,9 @@ export function insertObservations(
         params[p++] = row[columns[c]];
       }
     }
-    inserted += stmt.all(...params).length;
+    const returned = stmt.all(...params) as { id: string }[];
+    inserted += returned.length;
+    if (insertedIds) for (const row of returned) insertedIds.add(row.id);
   }
   return inserted;
 }

@@ -94,6 +94,15 @@ export function exportArtistSettings(db: Database, names?: Set<string>) {
   };
 }
 
+export function artistProfileMap(db: Database): Map<string, string> {
+  return new Map(
+    exportArtistSettings(db).artist_profiles.map((p) => [
+      p.artist_key,
+      p.artist_id,
+    ]),
+  );
+}
+
 function saveGroup(db: Database, group: ArtistGroup) {
   db.query('INSERT INTO artist_groups VALUES (?,?,?)').run(
     group.key,

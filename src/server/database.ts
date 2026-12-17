@@ -157,6 +157,7 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
     CREATE INDEX IF NOT EXISTS observations_uri ON observations(uri) WHERE uri IS NOT NULL;
     CREATE INDEX IF NOT EXISTS observations_music_artist ON observations(artist) WHERE content_type = 'music';
+    CREATE INDEX IF NOT EXISTS observations_content_uri ON observations(content_type, uri) WHERE uri IS NOT NULL;
     CREATE TABLE IF NOT EXISTS observation_arrivals (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)

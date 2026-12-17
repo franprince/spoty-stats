@@ -21,6 +21,7 @@ import { contextView } from '../../shared/explore-context';
 import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
 import { favoriteSelection } from '../favorite-stories';
+import { normalize } from '../importer';
 
 export interface Calculation {
   kind: CalculationKind;
@@ -86,6 +87,19 @@ export function calculationFor(url: URL): Calculation | null {
     const params = new URLSearchParams();
     const uri = url.searchParams.get('uri');
     if (uri) params.set('uri', uri);
+    const policy = pathPolicy(kind);
+    return {
+      kind,
+      query: params.toString(),
+      timezone: 'UTC',
+      catalog: policy.catalog,
+      clock: dependsOnDay(policy, params),
+    };
+  }
+  if (kind === '/api/artists') {
+    const params = new URLSearchParams();
+    const search = normalize(url.searchParams.get('search') || '');
+    if (search) params.set('search', search);
     const policy = pathPolicy(kind);
     return {
       kind,

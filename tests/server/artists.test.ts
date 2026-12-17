@@ -1,4 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
@@ -24,6 +27,7 @@ import { createExplore } from '../../src/server/explore';
 import { createMetadataRankings } from '../../src/server/metadata-rankings';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { calculationFor } from '../../src/server/analytics-cache/request';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 
 test('an explicit artwork lookup replaces an owner-supplied name with provider evidence and retains the override', async () => {
   const { db, artists } = fixture();
@@ -799,5 +803,207 @@ test('cold /api/report decoration performs zero direct effective_events scans wh
     expect(fullEventScans).toBe(2);
   } finally {
     querySpy.mockRestore();
+  }
+});
+
+test('GET /api/artists and artist mutations run off-thread without main-thread effective_events scans on a file-backed server', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'artists-worker-'));
+  const path = join(dir, 'archive.db');
+  const db = openDatabase(path);
+  const analyticsService = createAnalyticsService(db, { databasePath: path });
+  try {
+    // Seed 120 distinct artists so entries beyond the 100-entry pagination cap exist.
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      ts: new Date(Date.UTC(2026, 0, 1) + i * 120000).toISOString(),
+      ms_played: 60000,
+      master_metadata_track_name: `Track ${i}`,
+      master_metadata_album_artist_name: `Artist ${String(i).padStart(3, '0')}`,
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: `spotify:track:${String(i).padStart(22, '0')}`,
+    }));
+    // Give Artist 000 an extra play so it sorts ahead of equal-count entries.
+    rows.push({
+      ts: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+      ms_played: 60000,
+      master_metadata_track_name: 'Track 0',
+      master_metadata_album_artist_name: 'Artist 000',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: `spotify:track:${'0'.padStart(22, '0')}`,
+    });
+    importHistory(db, 'many-artists.json', rows);
+
+    const base = 'http://127.0.0.1:3005';
+    const app = createApp(db, { publicUrl: base, analyticsService });
+
+    let mainThreadEffectiveEventQueries = 0;
+    const querySpy = spyOn(db, 'query').mockImplementation(((
+      sql: string,
+      ...rest: unknown[]
+    ) => {
+      if (sql.includes('effective_events')) mainThreadEffectiveEventQueries++;
+      return (
+        Object.getPrototypeOf(db).query as (
+          s: string,
+          ...args: unknown[]
+        ) => unknown
+      ).call(db, sql, ...rest);
+    }) as typeof db.query);
+
+    try {
+      // 1. Cold GET /api/artists runs in analytics-worker.ts without scanning effective_events on main thread.
+      const cold = await app.handle(new Request(`${base}/api/artists`));
+      expect(cold.status).toBe(200);
+      expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+      const coldBody = await cold.json();
+      expect(coldBody.total).toBe(120);
+      expect(coldBody.entries).toHaveLength(100);
+      expect(coldBody.entries[0]).toMatchObject({
+        key: 'artist 000',
+        count: 2,
+      });
+
+      // 2. Ignored query params (including ?all=1, timezone, range) hit the same canonical cache entry.
+      const warmAll = await app.handle(
+        new Request(
+          `${base}/api/artists?all=1&timezone=America/New_York&range=30d`,
+        ),
+      );
+      expect(warmAll.status).toBe(200);
+      expect(warmAll.headers.get('X-Analytics-Cache')).toBe('hit');
+      expect((await warmAll.json()).entries).toHaveLength(100);
+
+      // 3. Normalized search terms share one cache entry.
+      const searchCold = await app.handle(
+        new Request(`${base}/api/artists?search=%20ARTIST%20115%20`),
+      );
+      expect(searchCold.status).toBe(200);
+      expect(searchCold.headers.get('X-Analytics-Cache')).toBe('miss');
+      const searchBody = await searchCold.json();
+      expect(searchBody.total).toBe(1);
+      expect(searchBody.entries[0].key).toBe('artist 115');
+
+      const searchWarm = await app.handle(
+        new Request(`${base}/api/artists?search=artist%20115`),
+      );
+      expect(searchWarm.status).toBe(200);
+      expect(searchWarm.headers.get('X-Analytics-Cache')).toBe('hit');
+
+      // 4. Catalog updates do NOT invalidate /api/artists (catalog: false).
+      mergeCatalog(
+        db,
+        'artist',
+        id('a'),
+        { name: 'Artist 115', image: 'https://i.scdn.co/image/artist115' },
+        'spotify-api',
+      );
+      const afterCatalog = await app.handle(
+        new Request(`${base}/api/artists?search=artist%20115`),
+      );
+      expect(afterCatalog.headers.get('X-Analytics-Cache')).toBe('hit');
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+
+      // 5. POST & DELETE /api/artists/profile for an artist beyond top-100 cap run without main-thread scans.
+      const currentRev = Number(readState(db, 'revision'));
+      const staleProfile = await app.handle(
+        new Request(`${base}/api/artists/profile`, {
+          method: 'POST',
+          headers: { Origin: base },
+          body: JSON.stringify({
+            key: 'artist 115',
+            revision: currentRev - 1,
+            id: id('a'),
+          }),
+        }),
+      );
+      expect(staleProfile.status).toBe(400);
+      expect((await staleProfile.json()).error).toBe(
+        'The archive changed. Refresh and review your artist selection again.',
+      );
+
+      const saveProfile = await app.handle(
+        new Request(`${base}/api/artists/profile`, {
+          method: 'POST',
+          headers: { Origin: base },
+          body: JSON.stringify({
+            key: 'artist 115',
+            revision: currentRev,
+            id: id('a'),
+          }),
+        }),
+      );
+      expect(saveProfile.status).toBe(200);
+      expect(await saveProfile.json()).toEqual({ key: 'artist 115' });
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+
+      // Revision bump invalidates cached /api/artists.
+      const afterProfileList = await app.handle(
+        new Request(`${base}/api/artists?search=artist%20115`),
+      );
+      expect(afterProfileList.headers.get('X-Analytics-Cache')).toBe('miss');
+
+      const deleteProfile = await app.handle(
+        new Request(`${base}/api/artists/profile`, {
+          method: 'DELETE',
+          headers: { Origin: base },
+          body: JSON.stringify({
+            key: 'artist 115',
+            revision: Number(readState(db, 'revision')),
+          }),
+        }),
+      );
+      expect(deleteProfile.status).toBe(200);
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+
+      // 6. POST & DELETE /api/artist-groups for artists beyond top-100 cap run without main-thread scans.
+      const createGroup = await app.handle(
+        new Request(`${base}/api/artist-groups`, {
+          method: 'POST',
+          headers: { Origin: base },
+          body: JSON.stringify({
+            key: 'artist 115',
+            revision: Number(readState(db, 'revision')),
+            name: 'Combined 115+116',
+            members: ['artist 115', 'artist 116'],
+          }),
+        }),
+      );
+      expect(createGroup.status).toBe(200);
+      const grouped = await createGroup.json();
+      expect(grouped.key).toMatch(/^artist-group:/);
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+
+      const undoGroup = await app.handle(
+        new Request(`${base}/api/artist-groups`, {
+          method: 'DELETE',
+          headers: { Origin: base },
+          body: JSON.stringify({
+            key: grouped.key,
+            revision: Number(readState(db, 'revision')),
+          }),
+        }),
+      );
+      expect(undoGroup.status).toBe(200);
+      expect(await undoGroup.json()).toEqual({ key: 'artist 115' });
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+
+      // 7. File-backed worker keeps /api/health responsive during GET /api/artists.
+      const listReq = app.handle(new Request(`${base}/api/artists`));
+      const healthRes = await Promise.race([
+        app.handle(new Request(`${base}/api/health`)),
+        Bun.sleep(500).then(() => {
+          throw new Error('HTTP blocked by GET /api/artists');
+        }),
+      ]);
+      expect(healthRes.status).toBe(200);
+      expect((await listReq).status).toBe(200);
+      expect(mainThreadEffectiveEventQueries).toBe(0);
+    } finally {
+      querySpy.mockRestore();
+    }
+  } finally {
+    analyticsService.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

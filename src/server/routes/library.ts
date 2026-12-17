@@ -1,6 +1,10 @@
 import type { Database } from 'bun:sqlite';
 import type { TrackGroupSet } from '../../shared/types';
-import { createArtists, type ArtistsOptions } from '../artists';
+import {
+  createArtists,
+  type ArtistEntriesSnapshot,
+  type ArtistsOptions,
+} from '../artists';
 import { createTrackGroups, type TrackGroupsOptions } from '../track-groups';
 import type { createCatalog } from '../catalog';
 import { json } from './response';
@@ -29,23 +33,43 @@ export async function routeLibrary(
   req: Request,
   url: URL,
   { trackGroups, artists }: ReturnType<typeof createLibrary>,
+  preloadArtistEntries?: (
+    signal: AbortSignal,
+  ) => Promise<ArtistEntriesSnapshot>,
 ) {
   const path = url.pathname;
   if (path === '/api/track-groups' && req.method === 'POST')
     return json(trackGroups.join(await req.json()));
   if (path === '/api/track-groups' && req.method === 'DELETE')
     return json(trackGroups.undo(await req.json()));
-  if (path === '/api/artists' && req.method === 'GET')
-    return json(artists.list(url.searchParams.get('search') || ''));
+  async function preloadForMutation(body: unknown) {
+    artists.validate(body);
+    if (!preloadArtistEntries) return undefined;
+    try {
+      return await preloadArtistEntries(req.signal);
+    } catch (error) {
+      artists.validate(body);
+      throw error;
+    }
+  }
   if (
     path === '/api/artists/profile' &&
     ['POST', 'DELETE'].includes(req.method)
-  )
-    return json(artists.profile(await req.json(), req.method === 'DELETE'));
-  if (path === '/api/artist-groups' && req.method === 'POST')
-    return json(artists.group(await req.json()));
-  if (path === '/api/artist-groups' && req.method === 'DELETE')
-    return json(artists.undo(await req.json()));
+  ) {
+    const body = await req.json();
+    const snapshot = await preloadForMutation(body);
+    return json(artists.profile(body, req.method === 'DELETE', snapshot));
+  }
+  if (path === '/api/artist-groups' && req.method === 'POST') {
+    const body = await req.json();
+    const snapshot = await preloadForMutation(body);
+    return json(artists.group(body, snapshot));
+  }
+  if (path === '/api/artist-groups' && req.method === 'DELETE') {
+    const body = await req.json();
+    const snapshot = await preloadForMutation(body);
+    return json(artists.undo(body, snapshot));
+  }
 
   return null;
 }

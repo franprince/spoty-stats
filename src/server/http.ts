@@ -251,7 +251,12 @@ export function createApp(db: Database, options: Options) {
       if (storyResponse) return storyResponse;
       const chapters = await routeChapters(req, url, db);
       if (chapters) return chapters;
-      const libraryResponse = await routeLibrary(req, url, library);
+      const libraryResponse = await routeLibrary(
+        req,
+        url,
+        library,
+        analyticsService.artistEntries,
+      );
       if (libraryResponse) return libraryResponse;
       const archiveResponse = await routeArchive(
         req,

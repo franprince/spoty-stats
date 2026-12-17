@@ -43,7 +43,12 @@ interface SelectedOriginArtist {
   count?: number;
 }
 
+interface OriginCountryValue extends StoryValue {
+  value: number;
+}
+
 const EMPTY_COUNTRIES: StoryValue[] = [];
+const WORLD_LAND = <path d={WORLD_LAND_PATH} className="story-land" />;
 
 /** Brings a just-opened popup on screen (above the phone tab bar via its scroll margin). */
 function revealPopup(node: HTMLElement | null) {
@@ -66,266 +71,321 @@ function formatEventCount(count: number): string {
   return `${count.toLocaleString()} ${count === 1 ? 'event' : 'events'}`;
 }
 
-export function Origins({
-  month,
-  query,
-}: {
-  month: string | undefined;
-  query: string;
-}) {
-  const { reducedMotion } = useMotionPreference();
-  const [metric, setMetric] = useState<'share' | 'artists'>('share');
-  const [country, setCountry] = useState('');
-  const [artistDetail, setArtistDetail] = useState<
-    StoryOriginsData['artists'][number] | null
-  >(null);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [selectedArtist, setSelectedArtist] =
-    useState<SelectedOriginArtist | null>(null);
-  const [artistInput, setArtistInput] = useState('');
-  const result = useQuery(originsQuery(query));
-  const originsData = result.data;
-  const monthByKey = useMemo(
-    () =>
-      new Map((originsData?.months ?? []).map((item) => [item.month, item])),
-    [originsData?.months],
-  );
-  const monthOrigin = month ? monthByKey.get(month) : undefined;
-  const selected =
-    metric === 'share'
-      ? monthOrigin?.countries || EMPTY_COUNTRIES
-      : originsData?.origins.countries || EMPTY_COUNTRIES;
-  const values = useMemo(
-    () =>
-      selected.map((item) => ({
-        ...item,
-        value:
-          metric === 'share'
-            ? item.share * 100
-            : 'artist_count' in item
-              ? (item.artist_count as number)
-              : 0,
-      })),
-    [selected, metric],
-  );
-  const maximum = useMemo(
-    () =>
+export const Origins = memo(
+  function Origins({
+    month,
+    query,
+  }: {
+    month: string | undefined;
+    query: string;
+    open?: boolean;
+  }) {
+    const { reducedMotion } = useMotionPreference();
+    const [metric, setMetric] = useState<'share' | 'artists'>('share');
+    const [country, setCountry] = useState('');
+    const [artistDetail, setArtistDetail] = useState<
+      StoryOriginsData['artists'][number] | null
+    >(null);
+    const [editorOpen, setEditorOpen] = useState(false);
+    const [selectedArtist, setSelectedArtist] =
+      useState<SelectedOriginArtist | null>(null);
+    const [artistInput, setArtistInput] = useState('');
+    const result = useQuery(originsQuery(query));
+    const originsData = result.data;
+    const monthByKey = useMemo(
+      () =>
+        new Map((originsData?.months ?? []).map((item) => [item.month, item])),
+      [originsData?.months],
+    );
+    const monthOrigin = month ? monthByKey.get(month) : undefined;
+    const selected =
       metric === 'share'
-        ? 100
-        : Math.max(1, ...values.map((item) => item.value)),
-    [metric, values],
-  );
-  const mapValues = useMemo(
-    () => values.filter((item) => COUNTRY_POINTS[item.key] && item.value > 0),
-    [values],
-  );
-  const sortedValues = useMemo(
-    () => [...values].sort((a, b) => b.value - a.value),
-    [values],
-  );
-  const contributors = useMemo(
-    () =>
-      country && originsData
-        ? originsData.origins.artists.filter((item) =>
-            country === 'unknown'
-              ? !item.countries.length
-              : item.countries.includes(country),
-          )
-        : [],
-    [originsData, country],
-  );
-  const originByArtist = useMemo(
-    () =>
-      new Map(
-        (originsData?.origins.entries ?? []).map((item) => [
-          item.artist_key,
-          item,
-        ]),
-      ),
-    [originsData?.origins.entries],
-  );
-  // Stable, so playback ticks re-rendering Origins skip the memoized editor;
-  // live saved origins are read from originByArtist rather than snapshotted.
-  const handleSelectArtist = useCallback((artist: OriginArtistSearchItem) => {
-    setSelectedArtist({
-      key: artist.key,
-      name: artist.name,
-      count: artist.count,
-    });
-    setArtistInput(artist.name);
-  }, []);
-  // Editing the text keeps the chosen artist (and any unsaved draft in its
-  // form) until another artist is picked or the field is emptied.
-  const handleArtistInputChange = useCallback((value: string) => {
-    setArtistInput(value);
-    if (!value.trim()) setSelectedArtist(null);
-  }, []);
+        ? monthOrigin?.countries || EMPTY_COUNTRIES
+        : originsData?.origins.countries || EMPTY_COUNTRIES;
+    const values = useMemo(
+      () =>
+        selected.map((item) => ({
+          ...item,
+          value:
+            metric === 'share'
+              ? item.share * 100
+              : 'artist_count' in item
+                ? (item.artist_count as number)
+                : 0,
+        })),
+      [selected, metric],
+    );
+    const maximum = useMemo(
+      () =>
+        metric === 'share'
+          ? 100
+          : Math.max(1, ...values.map((item) => item.value)),
+      [metric, values],
+    );
+    const mapValues = useMemo(
+      () => values.filter((item) => COUNTRY_POINTS[item.key] && item.value > 0),
+      [values],
+    );
+    const sortedValues = useMemo(
+      () => [...values].sort((a, b) => b.value - a.value),
+      [values],
+    );
+    const contributors = useMemo(
+      () =>
+        country && originsData
+          ? originsData.origins.artists.filter((item) =>
+              country === 'unknown'
+                ? !item.countries.length
+                : item.countries.includes(country),
+            )
+          : [],
+      [originsData, country],
+    );
+    const originByArtist = useMemo(
+      () =>
+        new Map(
+          (originsData?.origins.entries ?? []).map((item) => [
+            item.artist_key,
+            item,
+          ]),
+        ),
+      [originsData?.origins.entries],
+    );
+    // Stable, so playback ticks re-rendering Origins skip the memoized editor;
+    // live saved origins are read from originByArtist rather than snapshotted.
+    const handleSelectArtist = useCallback((artist: OriginArtistSearchItem) => {
+      setSelectedArtist({
+        key: artist.key,
+        name: artist.name,
+        count: artist.count,
+      });
+      setArtistInput(artist.name);
+    }, []);
+    // Editing the text keeps the chosen artist (and any unsaved draft in its
+    // form) until another artist is picked or the field is emptied.
+    const handleArtistInputChange = useCallback((value: string) => {
+      setArtistInput(value);
+      if (!value.trim()) setSelectedArtist(null);
+    }, []);
 
-  const failed = !!result.error && !result.isFetching;
-  if (!originsData) {
-    // Loading reads as the map's own chunk did; only a failure or a lost
-    // connection gets a panel.
-    if (!failed && !result.isPaused)
-      return <p role="status">Loading world map…</p>;
+    const failed = !!result.error && !result.isFetching;
+    if (!originsData) {
+      // Loading reads as the map's own chunk did; only a failure or a lost
+      // connection gets a panel.
+      if (!failed && !result.isPaused)
+        return <p role="status">Loading world map…</p>;
+      return (
+        <section className="panel story-panel">
+          <QueryFeedback query={result} />
+        </section>
+      );
+    }
     return (
       <section className="panel story-panel">
-        <QueryFeedback query={result} />
+        {failed && <QueryFeedback query={result} />}
+        <h2>Where your soundtrack came from</h2>
+        <p>
+          Sourced artist geography, using each entry’s stated meaning. Multiple
+          countries divide an artist’s listening contribution equally. Unknown
+          artists stay visible; listener connection country is never used.
+        </p>
+        <label>
+          Country measure{' '}
+          <select
+            value={metric}
+            onChange={(event) => setMetric(event.target.value as typeof metric)}
+          >
+            <option value="share">Monthly recorded event share</option>
+            <option value="artists">Distinct artists in selected period</option>
+          </select>
+        </label>
+        <p>
+          {metric === 'share'
+            ? `${month || 'No selected month'} · ${((monthOrigin?.origin_coverage || 0) * 100).toFixed(1)}% of event contributions classified.`
+            : 'Distinct artists cover the dashboard date range (not the month brush). Multiple origins overlap, so country counts are not additive.'}
+        </p>
+        <OriginsMap
+          mapValues={mapValues}
+          maximum={maximum}
+          metric={metric}
+          country={country}
+          reducedMotion={reducedMotion}
+          onSelectCountry={setCountry}
+        />
+        <OriginsCountryList
+          sortedValues={sortedValues}
+          metric={metric}
+          country={country}
+          onSelectCountry={setCountry}
+        />
+        {country && (
+          <div className="story-callout">
+            <h3>{countryLabel(country)} · contributing artists</h3>
+            <p>
+              Event totals below cover the dashboard date range (not the month
+              brush).
+            </p>
+            <ul>
+              {contributors.slice(0, 40).map((artist) => {
+                const origin = originByArtist.get(artist.key);
+                return (
+                  <li key={artist.key}>
+                    <button onClick={() => setArtistDetail(artist)}>
+                      {artist.name}
+                    </button>{' '}
+                    · {artist.events.toLocaleString()} events{' '}
+                    {origin && (
+                      <>
+                        · {origin.meaning} ·{' '}
+                        <a
+                          href={origin.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Source
+                        </a>
+                        {origin.note && ` · ${origin.note}`}
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {contributors.length > 40 && (
+              <p>Showing 40 of {contributors.length} artists.</p>
+            )}
+          </div>
+        )}
+        <OriginEditor
+          origins={originsData.origins}
+          query={query}
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          selectedArtist={selectedArtist}
+          artistInput={artistInput}
+          onArtistInputChange={handleArtistInputChange}
+          onSelectArtist={handleSelectArtist}
+          originByArtist={originByArtist}
+        />
+        <EntityDetailsDialog
+          detail={
+            artistDetail
+              ? {
+                  kind: 'artist',
+                  item: {
+                    key: artistDetail.key,
+                    name: artistDetail.name,
+                    artist: artistDetail.name,
+                  },
+                }
+              : null
+          }
+          query={query}
+          timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
+          onClose={() => setArtistDetail(null)}
+        />
+        <p className="story-footnote">
+          Map geometry:{' '}
+          <a
+            href="https://www.naturalearthdata.com/about/terms-of-use/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Natural Earth, public domain
+          </a>
+          . Marks indicate countries, not exact artist locations.
+        </p>
       </section>
     );
-  }
+  },
+  (prev, next) => {
+    if (!(next.open ?? true)) return prev.query === next.query;
+    return prev.month === next.month && prev.query === next.query;
+  },
+);
+
+const OriginsMap = memo(function OriginsMap({
+  mapValues,
+  maximum,
+  metric,
+  country,
+  reducedMotion,
+  onSelectCountry,
+}: {
+  mapValues: OriginCountryValue[];
+  maximum: number;
+  metric: 'share' | 'artists';
+  country: string;
+  reducedMotion: boolean;
+  onSelectCountry: (key: string) => void;
+}) {
   return (
-    <section className="panel story-panel">
-      {failed && <QueryFeedback query={result} />}
-      <h2>Where your soundtrack came from</h2>
-      <p>
-        Sourced artist geography, using each entry’s stated meaning. Multiple
-        countries divide an artist’s listening contribution equally. Unknown
-        artists stay visible; listener connection country is never used.
-      </p>
-      <label>
-        Country measure{' '}
-        <select
-          value={metric}
-          onChange={(event) => setMetric(event.target.value as typeof metric)}
-        >
-          <option value="share">Monthly recorded event share</option>
-          <option value="artists">Distinct artists in selected period</option>
-        </select>
-      </label>
-      <p>
-        {metric === 'share'
-          ? `${month || 'No selected month'} · ${((monthOrigin?.origin_coverage || 0) * 100).toFixed(1)}% of event contributions classified.`
-          : 'Distinct artists cover the dashboard date range (not the month brush). Multiple origins overlap, so country counts are not additive.'}
-      </p>
-      <div className="story-world" role="group" aria-label="Artist country map">
-        <svg
-          viewBox="0 0 720 360"
-          role="img"
-          aria-label="World map with country marks proportional to selected values. Click a country mark or use the country buttons below for details."
-        >
-          <path d={WORLD_LAND_PATH} className="story-land" />
-          {mapValues.map((item) => {
-            const point = COUNTRY_POINTS[item.key];
-            return (
-              <circle
-                key={item.key}
-                cx={point.x}
-                cy={point.y}
-                r={Math.sqrt(item.value / maximum) * 35}
-                style={reducedMotion ? { transition: 'none' } : undefined}
-                className={
-                  country === item.key
-                    ? 'story-country selected'
-                    : 'story-country'
-                }
-                onClick={() => setCountry(item.key)}
-              >
-                <title>
-                  {point.name}: {item.value.toFixed(1)}
-                  {metric === 'share' ? '%' : ' artists'}
-                </title>
-              </circle>
-            );
-          })}
-        </svg>
-      </div>
-      <div className="story-country-list">
-        {sortedValues.map((item) => (
-          <button
-            key={item.key}
-            aria-pressed={country === item.key}
-            onClick={() => setCountry(item.key)}
-          >
-            <span>{countryLabel(item.key)}</span>
-            <strong>
-              {item.value.toLocaleString(undefined, {
-                maximumFractionDigits: 1,
-              })}
-              {metric === 'share' ? '%' : ' artists'}
-            </strong>
-          </button>
-        ))}
-      </div>
-      {country && (
-        <div className="story-callout">
-          <h3>{countryLabel(country)} · contributing artists</h3>
-          <p>
-            Event totals below cover the dashboard date range (not the month
-            brush).
-          </p>
-          <ul>
-            {contributors.slice(0, 40).map((artist) => {
-              const origin = originByArtist.get(artist.key);
-              return (
-                <li key={artist.key}>
-                  <button onClick={() => setArtistDetail(artist)}>
-                    {artist.name}
-                  </button>{' '}
-                  · {artist.events.toLocaleString()} events{' '}
-                  {origin && (
-                    <>
-                      · {origin.meaning} ·{' '}
-                      <a
-                        href={origin.source_url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Source
-                      </a>
-                      {origin.note && ` · ${origin.note}`}
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {contributors.length > 40 && (
-            <p>Showing 40 of {contributors.length} artists.</p>
-          )}
-        </div>
-      )}
-      <OriginEditor
-        origins={originsData.origins}
-        query={query}
-        open={editorOpen}
-        onOpenChange={setEditorOpen}
-        selectedArtist={selectedArtist}
-        artistInput={artistInput}
-        onArtistInputChange={handleArtistInputChange}
-        onSelectArtist={handleSelectArtist}
-        originByArtist={originByArtist}
-      />
-      <EntityDetailsDialog
-        detail={
-          artistDetail
-            ? {
-                kind: 'artist',
-                item: {
-                  key: artistDetail.key,
-                  name: artistDetail.name,
-                  artist: artistDetail.name,
-                },
+    <div className="story-world" role="group" aria-label="Artist country map">
+      <svg
+        viewBox="0 0 720 360"
+        role="img"
+        aria-label="World map with country marks proportional to selected values. Click a country mark or use the country buttons below for details."
+      >
+        {WORLD_LAND}
+        {mapValues.map((item) => {
+          const point = COUNTRY_POINTS[item.key];
+          return (
+            <circle
+              key={item.key}
+              cx={point.x}
+              cy={point.y}
+              r={Math.sqrt(item.value / maximum) * 35}
+              style={reducedMotion ? { transition: 'none' } : undefined}
+              className={
+                country === item.key
+                  ? 'story-country selected'
+                  : 'story-country'
               }
-            : null
-        }
-        query={query}
-        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-        onClose={() => setArtistDetail(null)}
-      />
-      <p className="story-footnote">
-        Map geometry:{' '}
-        <a
-          href="https://www.naturalearthdata.com/about/terms-of-use/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Natural Earth, public domain
-        </a>
-        . Marks indicate countries, not exact artist locations.
-      </p>
-    </section>
+              onClick={() => onSelectCountry(item.key)}
+            >
+              <title>
+                {point.name}: {item.value.toFixed(1)}
+                {metric === 'share' ? '%' : ' artists'}
+              </title>
+            </circle>
+          );
+        })}
+      </svg>
+    </div>
   );
-}
+});
+
+const OriginsCountryList = memo(function OriginsCountryList({
+  sortedValues,
+  metric,
+  country,
+  onSelectCountry,
+}: {
+  sortedValues: OriginCountryValue[];
+  metric: 'share' | 'artists';
+  country: string;
+  onSelectCountry: (key: string) => void;
+}) {
+  return (
+    <div className="story-country-list">
+      {sortedValues.map((item) => (
+        <button
+          key={item.key}
+          aria-pressed={country === item.key}
+          onClick={() => onSelectCountry(item.key)}
+        >
+          <span>{countryLabel(item.key)}</span>
+          <strong>
+            {item.value.toLocaleString(undefined, {
+              maximumFractionDigits: 1,
+            })}
+            {metric === 'share' ? '%' : ' artists'}
+          </strong>
+        </button>
+      ))}
+    </div>
+  );
+});
 
 const OriginEditor = memo(function OriginEditor({
   origins,

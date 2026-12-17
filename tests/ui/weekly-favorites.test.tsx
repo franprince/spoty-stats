@@ -12,6 +12,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { WeeklyFavorites } from '../../src/components/WeeklyFavorites';
+import { runBands } from '../../src/components/weekly-board';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import {
   favoriteWeekLabel,
@@ -391,4 +392,171 @@ it('opens song and artist details from the featured week, callout, and tallies',
   expect(
     within(artistDialog).getByRole('heading', { level: 2, name: 'Often' }),
   ).toBeInTheDocument();
+});
+
+it('chunks weeks into 6-column bands and slices cross-band streaks', () => {
+  const oldest12 = Array.from({ length: 12 }, (_, i) =>
+    at(
+      new Date(Date.UTC(2026, 6, 6 + i * 7)).toISOString().slice(0, 10),
+      `Track ${i + 1}`,
+      i >= 4 && i <= 7 ? 'Bridge' : `Artist ${i + 1}`,
+    ),
+  );
+
+  // 1 to 6 weeks stay in a single band with no empty second row.
+  expect(runBands(oldest12.slice(0, 6))).toHaveLength(1);
+  expect(runBands(oldest12.slice(0, 1))).toHaveLength(1);
+
+  const bands = runBands(oldest12);
+  expect(bands).toHaveLength(2);
+  expect(bands[0].offset).toBe(0);
+  expect(bands[0].weeks).toHaveLength(6);
+  expect(bands[1].offset).toBe(6);
+  expect(bands[1].weeks).toHaveLength(6);
+
+  expect(bands[0].brackets).toEqual([
+    {
+      from: 4,
+      to: 5,
+      key: 'bridge',
+      text: 'Bridge, 4 weeks in a row',
+      continuesFromPrevious: false,
+      continuesToNext: true,
+      primary: true,
+    },
+  ]);
+  expect(bands[1].brackets).toEqual([
+    {
+      from: 0,
+      to: 1,
+      key: 'bridge',
+      text: 'Bridge, 4 weeks in a row',
+      continuesFromPrevious: true,
+      continuesToNext: false,
+      primary: false,
+    },
+  ]);
+});
+
+it('renders 12 weeks in two 6-column bands with row-aware brackets and keyboard selection', async () => {
+  const user = userEvent.setup();
+  // Oldest first: indices 4..7 (weeks 5..8) form a 4-week cross-band streak.
+  const oldest12 = Array.from({ length: 12 }, (_, i) =>
+    at(
+      new Date(Date.UTC(2026, 6, 6 + i * 7)).toISOString().slice(0, 10),
+      `Track ${i + 1}`,
+      i >= 4 && i <= 7 ? 'Bridge' : `Artist ${i + 1}`,
+    ),
+  );
+  const newest12 = [...oldest12].reverse();
+
+  const { container } = render(
+    <WeeklyFavorites weeks={newest12} timezone="UTC" />,
+  );
+
+  const bands = [...container.querySelectorAll('.weeks-run-band')];
+  expect(bands).toHaveLength(2);
+
+  for (const band of bands) {
+    const tiles = [...band.querySelectorAll<HTMLButtonElement>('.weeks-tile')];
+    expect(tiles).toHaveLength(6);
+    expect(tiles.map((tile) => tile.style.getPropertyValue('--col'))).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+    ]);
+  }
+
+  // Primary bracket on band 0 has open right edge; continuation on band 1 is aria-hidden with open left edge.
+  const firstBracket = bands[0].querySelector<HTMLElement>('.weeks-bracket')!;
+  const secondBracket = bands[1].querySelector<HTMLElement>('.weeks-bracket')!;
+  expect(firstBracket).toHaveAttribute('data-continues', 'end');
+  expect(firstBracket).not.toHaveAttribute('aria-hidden');
+  expect(firstBracket.style.getPropertyValue('--span')).toBe('5 / 7');
+  expect(firstBracket).toHaveTextContent('Bridge, 4 weeks in a row');
+
+  expect(secondBracket).toHaveAttribute('data-continues', 'start');
+  expect(secondBracket).toHaveAttribute('aria-hidden', 'true');
+  expect(secondBracket.style.getPropertyValue('--span')).toBe('1 / 3');
+  expect(secondBracket).toHaveTextContent('');
+  expect(screen.getAllByText('Bridge, 4 weeks in a row')).toHaveLength(1);
+
+  // Keyboard selection works across both bands.
+  const bandOneFirst = within(bands[0]).getByRole('button', {
+    name: /Track 1/,
+  });
+  bandOneFirst.focus();
+  await user.keyboard('{Enter}');
+  expect(bandOneFirst).toHaveAttribute('aria-pressed', 'true');
+  expect(board(container)).toBe('Track 1');
+
+  const bandTwoThird = within(bands[1]).getByRole('button', {
+    name: /Track 9/,
+  });
+  bandTwoThird.focus();
+  await user.keyboard(' ');
+  expect(bandTwoThird).toHaveAttribute('aria-pressed', 'true');
+  expect(bandOneFirst).toHaveAttribute('aria-pressed', 'false');
+  expect(board(container)).toBe('Track 9');
+
+  // 12-week single-artist streak shows full label on band 0 (open right) and continuation on band 1 (open left).
+  cleanup();
+  const allSame = Array.from({ length: 12 }, (_, i) =>
+    at(
+      new Date(Date.UTC(2026, 8, 21 - i * 7)).toISOString().slice(0, 10),
+      `Same Song ${i}`,
+      'Solo',
+    ),
+  );
+  const { container: soloContainer } = render(
+    <WeeklyFavorites weeks={allSame} timezone="UTC" />,
+  );
+  const soloBands = [...soloContainer.querySelectorAll('.weeks-run-band')];
+  expect(soloBands).toHaveLength(2);
+  const soloFirst = soloBands[0].querySelector<HTMLElement>('.weeks-bracket')!;
+  const soloSecond = soloBands[1].querySelector<HTMLElement>('.weeks-bracket')!;
+  expect(soloFirst).toHaveAttribute('data-continues', 'end');
+  expect(soloFirst).not.toHaveAttribute('aria-hidden');
+  expect(soloFirst.style.getPropertyValue('--span')).toBe('1 / 7');
+  expect(soloFirst).toHaveTextContent('Solo, at least 12 weeks in a row');
+  expect(soloSecond).toHaveAttribute('data-continues', 'start');
+  expect(soloSecond).toHaveAttribute('aria-hidden', 'true');
+  expect(soloSecond.style.getPropertyValue('--span')).toBe('1 / 7');
+  expect(soloSecond).toHaveTextContent('');
+  expect(screen.getAllByText('Solo, at least 12 weeks in a row')).toHaveLength(
+    1,
+  );
+});
+
+it('labels a cross-band streak on its longest segment, not a sliver before the break', () => {
+  // Oldest first: indices 5..9 are one artist, so band 0 holds a single week
+  // of the run and band 1 holds four.
+  const oldest = Array.from({ length: 12 }, (_, i) =>
+    at(
+      new Date(Date.UTC(2026, 6, 6 + i * 7)).toISOString().slice(0, 10),
+      `Track ${i + 1}`,
+      i >= 5 && i <= 9 ? 'Paper Lanterns' : `Artist ${i + 1}`,
+    ),
+  );
+  const { container } = render(
+    <WeeklyFavorites weeks={[...oldest].reverse()} timezone="UTC" />,
+  );
+  const bands = [...container.querySelectorAll('.weeks-run-band')];
+  expect(bands).toHaveLength(2);
+  const sliver = bands[0].querySelector<HTMLElement>('.weeks-bracket')!;
+  const longest = bands[1].querySelector<HTMLElement>('.weeks-bracket')!;
+  expect(sliver.style.getPropertyValue('--span')).toBe('6 / 7');
+  expect(sliver).toHaveAttribute('aria-hidden', 'true');
+  expect(sliver).toHaveTextContent('');
+  expect(longest.style.getPropertyValue('--span')).toBe('1 / 5');
+  expect(longest).not.toHaveAttribute('aria-hidden');
+  expect(
+    within(longest).getByText('Paper Lanterns, 5 weeks in a row'),
+  ).toHaveAttribute('title', 'Paper Lanterns, 5 weeks in a row');
+  expect(screen.getAllByText('Paper Lanterns, 5 weeks in a row')).toHaveLength(
+    1,
+  );
 });

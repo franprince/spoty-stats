@@ -11,6 +11,7 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 COPY . .
+RUN sh scripts/build-id.sh > /app/build-id
 RUN bun run build
 
 FROM oven/bun:1.3.5 AS runtime
@@ -35,6 +36,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-ssr ./dist-ssr
 COPY --from=build /app/dist-video ./dist-video
 COPY --from=build /app/src ./src
+COPY --from=build /app/build-id ./build-id
 
 RUN mkdir -p /app/data && chown -R bun:bun /app
 USER bun

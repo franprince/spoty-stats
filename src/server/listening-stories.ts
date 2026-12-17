@@ -2,9 +2,14 @@ import type { Database } from 'bun:sqlite';
 import type { Filters } from '../shared/types';
 import type {
   ListeningStories,
+  ListeningStoriesEras,
+  ListeningStoriesGenreArtists,
+  ListeningStoriesOrigins,
   StoryAlbum,
+  StoryGenreArtist,
   StoryMedia,
   StoryMonth,
+  StoryOriginMonth,
   StoryValue,
   TurningPoint,
 } from '../shared/listening-stories';
@@ -83,114 +88,53 @@ function alignedDistributions(
   };
   return [fold(b), fold(a)];
 }
-function turningPoints(months: StoryMonth[]): TurningPoint[] {
-  const candidates: TurningPoint[] = [];
+interface TurningPointMonth {
+  month: string;
+  events: number;
+  measured_ms: number;
+  supported: boolean;
+  artists: StoryValue[];
+}
+interface TurningPointCandidate {
+  index: number;
+  month: string;
+  distance: number;
+  before: StoryValue[];
+  after: StoryValue[];
+}
+function aggregateArtists(months: TurningPointMonth[]) {
+  const map: Values = new Map();
+  for (const m of months)
+    for (const v of m.artists) add(map, v.key, v.name, v.events, v.measured_ms);
+  return values(
+    map,
+    months.reduce((n, m) => n + m.events, 0),
+    months.reduce((n, m) => n + m.measured_ms, 0),
+  );
+}
+export function selectTurningPointCandidates(
+  months: TurningPointMonth[],
+): TurningPointCandidate[] {
+  const candidates: TurningPointCandidate[] = [];
   for (let i = 3; i < months.length; i++) {
     const beforeMonths = months.slice(i - 3, i),
       afterMonth = months[i];
     if (!afterMonth.supported || !beforeMonths.every((m) => m.supported))
       continue;
-    const before = aggregate(beforeMonths, 'artists'),
+    const before = aggregateArtists(beforeMonths),
       after = afterMonth.artists,
       d = distance(before, after);
     if (d < 0.35) continue;
-    const checkpoints = [1, 3, 6].map((n) => {
-      const follow = months.slice(i + 1, i + n + 1);
-      const supported = follow.length === n && follow.every((m) => m.supported);
-      const distribution = aggregate(follow, 'artists');
-      return {
-        months_after: n,
-        month: nextMonth(afterMonth.month, n),
-        supported,
-        distance_from_before: supported ? distance(before, distribution) : null,
-        distance_from_after: supported ? distance(after, distribution) : null,
-      };
-    });
-    // Three consecutive later calendar months are mandatory. Overlapping windows
-    // are never counted as independent persistence observations.
-    const later = months.slice(i + 1, i + 4),
-      adequate = later.length === 3 && later.every((m) => m.supported);
-    const ds = later.map((m) => ({
-      old: distance(before, m.artists),
-      fresh: distance(after, m.artists),
-    }));
-    let persistence: TurningPoint['persistence'] = 'not enough later history';
-    if (adequate) {
-      persistence = 'mixed evidence';
-      if (ds.every((v) => v.fresh <= 0.25 && v.old >= 0.3))
-        persistence = 'sustained shift';
-      else if (ds.every((v) => v.old <= 0.2)) persistence = 'brief phase';
-      else if (
-        ds[2].old <= 0.25 &&
-        ds[2].old < ds[0].old &&
-        ds[1].old <= ds[0].old
-      )
-        persistence = 'gradual return';
-    }
-    let through: string | null = null;
-    if (persistence === 'sustained shift') {
-      through = later[2].month;
-      for (let j = i + 4; j < months.length; j++) {
-        if (
-          !months[j].supported ||
-          distance(after, months[j].artists) > 0.25 ||
-          distance(before, months[j].artists) < 0.3
-        )
-          break;
-        through = months[j].month;
-      }
-    }
-    const a = new Map(after.map((v) => [v.key, v])),
-      b = new Map(before.map((v) => [v.key, v]));
-    const genreEnough = [...beforeMonths, afterMonth].every(
-      (m) => m.genre_coverage >= 0.8,
-    );
-    const gd = genreEnough
-      ? distance(aggregate(beforeMonths, 'genres'), afterMonth.genres)
-      : null;
-    const [alignedBefore, alignedAfter] = alignedDistributions(before, after);
-    const [genreBefore, genreAfter] = genreEnough
-      ? alignedDistributions(
-          aggregate(beforeMonths, 'genres'),
-          afterMonth.genres,
-        )
-      : [[], []];
     candidates.push({
-      id: afterMonth.month,
+      index: i,
       month: afterMonth.month,
-      onset_from: months[i - 1].month + '-01',
-      onset_to: nextMonth(afterMonth.month) + '-01',
       distance: d,
-      kind:
-        distance(months[i - 1].artists, after) >= 0.35 ? 'abrupt' : 'gradual',
-      before: alignedBefore,
-      after: alignedAfter,
-      contributors: [...new Set([...a.keys(), ...b.keys()])]
-        .map((key) => ({
-          key,
-          name: (a.get(key) ?? b.get(key))!.name,
-          before: b.get(key)?.share ?? 0,
-          after: a.get(key)?.share ?? 0,
-          change: (a.get(key)?.share ?? 0) - (b.get(key)?.share ?? 0),
-        }))
-        .sort((x, y) => Math.abs(y.change) - Math.abs(x.change))
-        .slice(0, 8),
-      genre_before: genreBefore,
-      genre_after: genreAfter,
-      genre_distance: gd,
-      interpretation:
-        gd === null
-          ? 'Artist-share change; genre coverage is insufficient for a genre comparison.'
-          : gd >= 0.3
-            ? 'Artist and genre shares both changed.'
-            : 'Artist turnover with comparatively stable genre shares.',
-      checkpoints,
-      persistence,
-      sustained_through: through,
+      before,
+      after,
     });
   }
   // Consolidate neighboring candidates around the strongest observed peak.
-  const selected: TurningPoint[] = [];
+  const selected: TurningPointCandidate[] = [];
   for (const c of candidates.sort((a, b) => b.distance - a.distance)) {
     if (
       selected.every(
@@ -202,6 +146,155 @@ function turningPoints(months: StoryMonth[]): TurningPoint[] {
       selected.push(c);
   }
   return selected.sort((a, b) => a.month.localeCompare(b.month)).slice(-30);
+}
+function turningPoints(months: StoryMonth[]): TurningPoint[] {
+  return selectTurningPointCandidates(months).map(
+    ({ index: i, distance: d, before, after }) => {
+      const beforeMonths = months.slice(i - 3, i),
+        afterMonth = months[i];
+      const checkpoints = [1, 3, 6].map((n) => {
+        const follow = months.slice(i + 1, i + n + 1);
+        const supported =
+          follow.length === n && follow.every((m) => m.supported);
+        const distribution = aggregate(follow, 'artists');
+        return {
+          months_after: n,
+          month: nextMonth(afterMonth.month, n),
+          supported,
+          distance_from_before: supported
+            ? distance(before, distribution)
+            : null,
+          distance_from_after: supported ? distance(after, distribution) : null,
+        };
+      });
+      // Three consecutive later calendar months are mandatory. Overlapping windows
+      // are never counted as independent persistence observations.
+      const later = months.slice(i + 1, i + 4),
+        adequate = later.length === 3 && later.every((m) => m.supported);
+      const ds = later.map((m) => ({
+        old: distance(before, m.artists),
+        fresh: distance(after, m.artists),
+      }));
+      let persistence: TurningPoint['persistence'] = 'not enough later history';
+      if (adequate) {
+        persistence = 'mixed evidence';
+        if (ds.every((v) => v.fresh <= 0.25 && v.old >= 0.3))
+          persistence = 'sustained shift';
+        else if (ds.every((v) => v.old <= 0.2)) persistence = 'brief phase';
+        else if (
+          ds[2].old <= 0.25 &&
+          ds[2].old < ds[0].old &&
+          ds[1].old <= ds[0].old
+        )
+          persistence = 'gradual return';
+      }
+      let through: string | null = null;
+      if (persistence === 'sustained shift') {
+        through = later[2].month;
+        for (let j = i + 4; j < months.length; j++) {
+          if (
+            !months[j].supported ||
+            distance(after, months[j].artists) > 0.25 ||
+            distance(before, months[j].artists) < 0.3
+          )
+            break;
+          through = months[j].month;
+        }
+      }
+      const a = new Map(after.map((v) => [v.key, v])),
+        b = new Map(before.map((v) => [v.key, v]));
+      const genreEnough = [...beforeMonths, afterMonth].every(
+        (m) => m.genre_coverage >= 0.8,
+      );
+      const gd = genreEnough
+        ? distance(aggregate(beforeMonths, 'genres'), afterMonth.genres)
+        : null;
+      const [alignedBefore, alignedAfter] = alignedDistributions(before, after);
+      const [genreBefore, genreAfter] = genreEnough
+        ? alignedDistributions(
+            aggregate(beforeMonths, 'genres'),
+            afterMonth.genres,
+          )
+        : [[], []];
+      return {
+        id: afterMonth.month,
+        month: afterMonth.month,
+        onset_from: months[i - 1].month + '-01',
+        onset_to: nextMonth(afterMonth.month) + '-01',
+        distance: d,
+        kind:
+          distance(months[i - 1].artists, after) >= 0.35 ? 'abrupt' : 'gradual',
+        before: alignedBefore,
+        after: alignedAfter,
+        contributors: [...new Set([...a.keys(), ...b.keys()])]
+          .map((key) => ({
+            key,
+            name: (a.get(key) ?? b.get(key))!.name,
+            before: b.get(key)?.share ?? 0,
+            after: a.get(key)?.share ?? 0,
+            change: (a.get(key)?.share ?? 0) - (b.get(key)?.share ?? 0),
+          }))
+          .sort((x, y) => Math.abs(y.change) - Math.abs(x.change))
+          .slice(0, 8),
+        genre_before: genreBefore,
+        genre_after: genreAfter,
+        genre_distance: gd,
+        interpretation:
+          gd === null
+            ? 'Artist-share change; genre coverage is insufficient for a genre comparison.'
+            : gd >= 0.3
+              ? 'Artist and genre shares both changed.'
+              : 'Artist turnover with comparatively stable genre shares.',
+        checkpoints,
+        persistence,
+        sustained_through: through,
+      };
+    },
+  );
+}
+function resolveArtistMedia(
+  artistKeys: Iterable<string>,
+  musicArtists: Map<string, string>,
+  data: ReturnType<Analytics['exploreData']>,
+  firstEligible: number,
+  catalog: ReturnType<typeof createCatalog>,
+  profiles: Map<string, string>,
+): Record<string, StoryMedia> {
+  const boundedKeys = [...new Set(artistKeys)]
+    .map((key) => 'artist:' + key)
+    .slice(0, 4096);
+  if (!boundedKeys.length) return {};
+  const art = createStoryArtwork(catalog, profiles);
+  const unresolved = new Set<string>();
+  for (const key of boundedKeys) {
+    const artistKey = key.slice(7);
+    const name = musicArtists.get(artistKey);
+    if (name !== undefined && art.resolveArtist(artistKey, name))
+      unresolved.add(artistKey);
+  }
+  if (firstEligible !== -1 && unresolved.size) {
+    const rows = data.rows;
+    for (let i = firstEligible; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.content_type !== 'music') continue;
+      const artistKey = data.resolveArtist(row).key;
+      if (!unresolved.has(artistKey)) continue;
+      if (art.fallbackArtist(artistKey, art.track(row)))
+        unresolved.delete(artistKey);
+      if (!unresolved.size) break;
+    }
+  }
+  return Object.fromEntries(
+    boundedKeys.map((key): [string, StoryMedia] => [
+      key,
+      art.media.get(key) ?? {
+        kind: 'artist',
+        name: key.slice(7),
+        image: null,
+        artwork_kind: null,
+      },
+    ]),
+  );
 }
 export function createListeningStories(
   db: Database,
@@ -233,8 +326,6 @@ export function createListeningStories(
     const first = rows.length ? data.local(rows[0].occurred_at).day : null,
       last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
     const start = monthWindow(first, last);
-    const entries = listArtistOrigins(db),
-      origins = new Map(entries.map((o) => [o.artist_key, o]));
     const profiles = new Map(
       exportArtistSettings(db).artist_profiles.map((p) => [
         p.artist_key,
@@ -246,7 +337,6 @@ export function createListeningStories(
       {
         artists: Values;
         genres: Values;
-        countries: Values;
         events: number;
         ms: number;
         measured: number;
@@ -254,11 +344,8 @@ export function createListeningStories(
       }
     >();
     const totalArtists: Values = new Map(),
-      totalGenres: Values = new Map(),
-      totalCountries: Values = new Map(),
-      countryArtists = new Map<string, Set<string>>();
-    const artistCountries = new Map<string, string[]>();
-    // The favorites timelines are their own calculation: see favorite-stories.ts.
+      totalGenres: Values = new Map();
+    // Favorites, origins, eras and full genre contributors are separate calculations.
     let total = 0,
       totalMs = 0;
     const art = createStoryArtwork(catalog, profiles);
@@ -316,7 +403,6 @@ export function createListeningStories(
         bucket = {
           artists: new Map(),
           genres: new Map(),
-          countries: new Map(),
           events: 0,
           ms: 0,
           measured: 0,
@@ -342,20 +428,6 @@ export function createListeningStories(
         add(bucket.genres, key, tag, weight, ms * weight);
         add(totalGenres, key, tag, weight, ms * weight);
       }
-      const countries =
-        row.content_type === 'music'
-          ? (origins.get(artist.key)?.countries ?? [])
-          : [];
-      artistCountries.set(artist.key, countries);
-      for (const country of countries.length ? countries : ['Unknown']) {
-        const key = country === 'Unknown' ? 'unknown' : country;
-        const weight = 1 / (countries.length || 1);
-        add(bucket.countries, key, country, weight, ms * weight);
-        add(totalCountries, key, country, weight, ms * weight);
-        const ids = countryArtists.get(key) ?? new Set();
-        ids.add(artist.key);
-        countryArtists.set(key, ids);
-      }
       total++;
       totalMs += ms;
     }
@@ -375,7 +447,6 @@ export function createListeningStories(
         const b = monthData.get(month) ?? {
           artists: new Map(),
           genres: new Map(),
-          countries: new Map(),
           events: 0,
           ms: 0,
           measured: 0,
@@ -394,24 +465,11 @@ export function createListeningStories(
           supported: !partial && b.events >= 40 && b.days.size >= 7,
           artists,
           genres: values(b.genres, b.events, b.ms),
-          countries: values(b.countries, b.events, b.ms),
           albums: monthAlbums ? topKByEvents(monthAlbums.values(), 6) : [],
           leaders: artists.slice(0, 6),
-          genre_artists: Object.fromEntries(
-            [...(genreArtists.get(month) ?? [])].map(([key, contributors]) => [
-              key,
-              topKByEvents(contributors.values(), 12).map((v) => ({
-                key: v.key,
-                name: v.name,
-                events: v.events,
-              })),
-            ]),
-          ),
+          genre_artists: {},
           genre_coverage: b.events
             ? 1 - (b.genres.get('unknown')?.events ?? 0) / b.events
-            : 0,
-          origin_coverage: b.events
-            ? 1 - (b.countries.get('unknown')?.events ?? 0) / b.events
             : 0,
         });
       }
@@ -444,40 +502,34 @@ export function createListeningStories(
         },
       ];
     };
-    const displayedMonths: StoryMonth[] = months.map((m) => ({
-      ...m,
-      artists: fold(m.artists, artistCategories),
-      genres: fold(m.genres, genreCategories, true),
-      genre_artists: (() => {
-        const visibleKeys = new Set(genreCategories.map((genre) => genre.key));
-        const otherArtists: Values = new Map();
-        // Fold the full contributor maps before limiting display to twelve;
-        // the same artist can contribute through several omitted tags.
-        for (const [key, artists] of genreArtists.get(m.month) ?? []) {
-          if (key === 'unknown' || visibleKeys.has(key)) continue;
-          for (const artist of artists.values())
-            add(
-              otherArtists,
-              artist.key,
-              artist.name,
-              artist.events,
-              artist.measured_ms,
-            );
-        }
-        return {
-          ...Object.fromEntries(
-            Object.entries(m.genre_artists).filter(
-              ([key]) => key === 'unknown' || visibleKeys.has(key),
-            ),
-          ),
-          other: topKByEvents(otherArtists.values(), 12).map((artist) => ({
-            key: artist.key,
-            name: artist.name,
-            events: artist.events,
-          })),
-        };
-      })(),
-    }));
+    const displayedMonths: StoryMonth[] = months.map((m) => {
+      const foldedGenres = fold(m.genres, genreCategories, true);
+      const monthGenres = genreArtists.get(m.month);
+      const collageGenreArtists: Record<string, StoryGenreArtist[]> = {};
+      // Keep only the top 3 artists for each month's top 3 visible genres
+      // (used by the genre collage); full 12-artist lists load on demand.
+      for (const genre of [...foldedGenres]
+        .filter((item) => item.key !== 'unknown' && item.key !== 'other')
+        .sort((a, b) => b.share - a.share)
+        .slice(0, 3)) {
+        const contributors = monthGenres?.get(genre.key);
+        if (!contributors) continue;
+        collageGenreArtists[genre.key] = topKByEvents(
+          contributors.values(),
+          3,
+        ).map((artist) => ({
+          key: artist.key,
+          name: artist.name,
+          events: artist.events,
+        }));
+      }
+      return {
+        ...m,
+        artists: fold(m.artists, artistCategories),
+        genres: foldedGenres,
+        genre_artists: collageGenreArtists,
+      };
+    });
     const mediaKeys = new Set<string>();
     const includeArtist = (key: string) => mediaKeys.add('artist:' + key);
     for (const artist of artistCategories) includeArtist(artist.key);
@@ -485,21 +537,11 @@ export function createListeningStories(
       for (const artist of month.leaders ?? []) includeArtist(artist.key);
       for (const album of month.albums ?? [])
         mediaKeys.add('album:' + album.key);
-      // Prioritize the three visible genre collages before the gallery cap.
-      for (const genre of [...month.genres]
-        .filter((item) => item.key !== 'unknown' && item.key !== 'other')
-        .sort((a, b) => b.share - a.share)
-        .slice(0, 3))
-        for (const artist of (month.genre_artists[genre.key] ?? []).slice(0, 3))
-          includeArtist(artist.key);
+      for (const artists of Object.values(month.genre_artists))
+        for (const artist of artists) includeArtist(artist.key);
     }
     for (const point of points)
       for (const artist of point.contributors) includeArtist(artist.key);
-    for (const month of displayedMonths)
-      for (const artists of Object.values(month.genre_artists))
-        for (const artist of artists) includeArtist(artist.key);
-    for (const artist of values(totalArtists, total, totalMs).slice(0, 500))
-      includeArtist(artist.key);
     const boundedKeys = [...mediaKeys].slice(0, 4096);
     art.resolveKeys(boundedKeys, {
       artists: musicArtists,
@@ -555,6 +597,225 @@ export function createListeningStories(
         blank('unknown', 'Unknown'),
       ],
       turning_points: points,
+    };
+    cacheKey = ck;
+    const result = cached;
+    if (!cacheResult) cached = null;
+    return result;
+  };
+}
+
+/**
+ * Compact eras payload for Life chapters and Artist details: month totals,
+ * leaders, turning-point months, era names and leader-scoped artwork.
+ */
+export function createListeningStoriesEras(
+  db: Database,
+  analytics: Analytics,
+  catalog = createCatalog(db),
+) {
+  return (filters: Filters): ListeningStoriesEras => {
+    const data = analytics.exploreData(filters),
+      rows = data.rows;
+    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
+      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
+    const start = monthWindow(first, last);
+    const profiles = new Map(
+      exportArtistSettings(db).artist_profiles.map((p) => [
+        p.artist_key,
+        p.artist_id,
+      ]),
+    );
+    const monthData = new Map<
+      string,
+      { artists: Values; events: number; ms: number; days: Set<string> }
+    >();
+    const musicArtists = new Map<string, string>();
+    let firstEligible = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const day = data.local(row.occurred_at).day,
+        month = day.slice(0, 7);
+      if (start && month < start) continue;
+      if (firstEligible === -1) firstEligible = i;
+      const artist = data.resolveArtist(row),
+        ms = row.ms_played ?? 0;
+      if (row.content_type === 'music' && !musicArtists.has(artist.key))
+        musicArtists.set(artist.key, artist.name);
+      let bucket = monthData.get(month);
+      if (!bucket) {
+        bucket = { artists: new Map(), events: 0, ms: 0, days: new Set() };
+        monthData.set(month, bucket);
+      }
+      bucket.events++;
+      bucket.ms += ms;
+      bucket.days.add(day);
+      add(bucket.artists, artist.key, artist.name, 1, ms);
+    }
+    const turningMonths: TurningPointMonth[] = [];
+    const months: ListeningStoriesEras['months'] = [];
+    const leaderKeys = new Set<string>();
+    if (start && last)
+      for (
+        let month = start;
+        month <= last.slice(0, 7);
+        month = nextMonth(month)
+      ) {
+        const b = monthData.get(month) ?? {
+          artists: new Map(),
+          events: 0,
+          ms: 0,
+          days: new Set(),
+        };
+        const partial = isPartialMonth(month, first, last);
+        const artists = values(b.artists, b.events, b.ms);
+        const leaders = artists.slice(0, 6);
+        if (leaders[0]) leaderKeys.add(leaders[0].key);
+        turningMonths.push({
+          month,
+          events: b.events,
+          measured_ms: b.ms,
+          supported: !partial && b.events >= 40 && b.days.size >= 7,
+          artists,
+        });
+        months.push({
+          month,
+          events: b.events,
+          measured_ms: b.ms,
+          leaders,
+        });
+      }
+    const turning_points = selectTurningPointCandidates(turningMonths).map(
+      ({ month }) => ({ month }),
+    );
+    // Also include each turning-point era's overall leader in case no single
+    // month was led by the artist who accumulated the most listens across it.
+    const cuts = new Set(turning_points.map((p) => p.month));
+    let eraTotals = new Map<string, number>();
+    const flushEraLeader = () => {
+      let bestKey = '';
+      let bestEvents = -1;
+      for (const [key, events] of eraTotals) {
+        if (events > bestEvents || (events === bestEvents && key < bestKey)) {
+          bestKey = key;
+          bestEvents = events;
+        }
+      }
+      if (bestKey) leaderKeys.add(bestKey);
+      eraTotals = new Map();
+    };
+    for (const m of months) {
+      if (cuts.has(m.month)) flushEraLeader();
+      for (const leader of m.leaders) {
+        eraTotals.set(
+          leader.key,
+          (eraTotals.get(leader.key) ?? 0) + leader.events,
+        );
+      }
+    }
+    flushEraLeader();
+    const resolvedMedia = resolveArtistMedia(
+      leaderKeys,
+      musicArtists,
+      data,
+      firstEligible,
+      catalog,
+      profiles,
+    );
+    const media = Object.fromEntries(
+      Object.entries(resolvedMedia).filter(([, item]) => item.image !== null),
+    );
+    return {
+      from: first,
+      to: last,
+      era_names: listEraNames(db),
+      months,
+      turning_points,
+      media,
+    };
+  };
+}
+
+/**
+ * Sourced artist geography payload loaded on demand when the collapsed
+ * "Your music around the world" panel opens.
+ */
+export function createListeningStoriesOrigins(
+  db: Database,
+  analytics: Analytics,
+) {
+  return (filters: Filters): ListeningStoriesOrigins => {
+    const data = analytics.exploreData(filters),
+      rows = data.rows;
+    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
+      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
+    const start = monthWindow(first, last);
+    const entries = listArtistOrigins(db),
+      origins = new Map(entries.map((o) => [o.artist_key, o]));
+    const monthData = new Map<
+      string,
+      { countries: Values; events: number; ms: number }
+    >();
+    const totalArtists: Values = new Map(),
+      totalCountries: Values = new Map(),
+      countryArtists = new Map<string, Set<string>>();
+    const artistCountries = new Map<string, string[]>();
+    let total = 0,
+      totalMs = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const day = data.local(row.occurred_at).day,
+        month = day.slice(0, 7);
+      if (start && month < start) continue;
+      const artist = data.resolveArtist(row),
+        ms = row.ms_played ?? 0;
+      let bucket = monthData.get(month);
+      if (!bucket) {
+        bucket = { countries: new Map(), events: 0, ms: 0 };
+        monthData.set(month, bucket);
+      }
+      bucket.events++;
+      bucket.ms += ms;
+      add(totalArtists, artist.key, artist.name, 1, ms);
+      const countries =
+        row.content_type === 'music'
+          ? (origins.get(artist.key)?.countries ?? [])
+          : [];
+      artistCountries.set(artist.key, countries);
+      for (const country of countries.length ? countries : ['Unknown']) {
+        const key = country === 'Unknown' ? 'unknown' : country;
+        const weight = 1 / (countries.length || 1);
+        add(bucket.countries, key, country, weight, ms * weight);
+        add(totalCountries, key, country, weight, ms * weight);
+        const ids = countryArtists.get(key) ?? new Set();
+        ids.add(artist.key);
+        countryArtists.set(key, ids);
+      }
+      total++;
+      totalMs += ms;
+    }
+    const months: StoryOriginMonth[] = [];
+    if (start && last)
+      for (
+        let month = start;
+        month <= last.slice(0, 7);
+        month = nextMonth(month)
+      ) {
+        const b = monthData.get(month) ?? {
+          countries: new Map(),
+          events: 0,
+          ms: 0,
+        };
+        months.push({
+          month,
+          countries: values(b.countries, b.events, b.ms),
+          origin_coverage: b.events
+            ? 1 - (b.countries.get('unknown')?.events ?? 0) / b.events
+            : 0,
+        });
+      }
+    return {
+      months,
       origins: {
         entries,
         artists: values(totalArtists, total, totalMs)
@@ -572,9 +833,180 @@ export function createListeningStories(
         unknown_events: totalCountries.get('unknown')?.events ?? 0,
       },
     };
-    cacheKey = ck;
-    const result = cached;
-    if (!cacheResult) cached = null;
-    return result;
+  };
+}
+
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Validate parameters for /api/listening-stories/genre-artists. */
+export function genreArtistsSelection(params: URLSearchParams): {
+  genre: string;
+  month?: string;
+} {
+  const genre = params.get('genre')?.trim() ?? '';
+  const validGenre =
+    genre === 'unknown' ||
+    genre === 'other' ||
+    (genre.startsWith('genre:') && genre.length > 6 && genre.length <= 200);
+  if (!validGenre) throw new Error('Invalid genre selection.');
+  const month = params.get('month');
+  if (month !== null) {
+    if (!MONTH_PATTERN.test(month)) throw new Error('Invalid month selection.');
+    return { genre, month };
+  }
+  return { genre };
+}
+
+/**
+ * Full 12-artist genre contributor list loaded on demand when a user selects
+ * a genre in ListeningStories.
+ */
+export function createListeningStoriesGenreArtists(
+  db: Database,
+  analytics: Analytics,
+  catalog = createCatalog(db),
+) {
+  return (
+    filters: Filters,
+    genre: string,
+    month?: string,
+  ): ListeningStoriesGenreArtists => {
+    const data = analytics.exploreData(filters),
+      rows = data.rows;
+    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
+      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
+    const start = monthWindow(first, last);
+    const profiles = new Map(
+      exportArtistSettings(db).artist_profiles.map((p) => [
+        p.artist_key,
+        p.artist_id,
+      ]),
+    );
+    const allocate = genreAllocator(catalog, profiles);
+    const musicArtists = new Map<string, string>();
+    const totalGenres: Values = new Map();
+    const monthlyTagArtists = new Map<string, Map<string, Values>>();
+    const monthlyTargetArtists = new Map<string, Values>();
+    let total = 0,
+      totalMs = 0,
+      firstEligible = -1;
+    const isOther = genre === 'other';
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const day = data.local(row.occurred_at).day,
+        rowMonth = day.slice(0, 7);
+      if (start && rowMonth < start) continue;
+      if (firstEligible === -1) firstEligible = i;
+      const inTargetMonth = !month || rowMonth === month;
+      if (!isOther && !inTargetMonth) continue;
+      const artist = data.resolveArtist(row),
+        ms = row.ms_played ?? 0;
+      if (
+        inTargetMonth &&
+        row.content_type === 'music' &&
+        !musicArtists.has(artist.key)
+      )
+        musicArtists.set(artist.key, artist.name);
+      const allocations = allocate(row, artist);
+      if (isOther) {
+        total++;
+        totalMs += ms;
+        const monthMap = inTargetMonth
+          ? (monthlyTagArtists.get(rowMonth) ?? new Map<string, Values>())
+          : null;
+        if (monthMap) monthlyTagArtists.set(rowMonth, monthMap);
+        for (const [tag, weight] of allocations) {
+          const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+          add(totalGenres, key, tag, weight, ms * weight);
+          if (monthMap && key !== 'unknown') {
+            const contributors = monthMap.get(key) ?? new Map();
+            add(contributors, artist.key, artist.name, weight, ms * weight);
+            monthMap.set(key, contributors);
+          }
+        }
+      } else {
+        for (const [tag, weight] of allocations) {
+          const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+          if (key !== genre) continue;
+          const contributors = monthlyTargetArtists.get(rowMonth) ?? new Map();
+          add(contributors, artist.key, artist.name, weight, ms * weight);
+          monthlyTargetArtists.set(rowMonth, contributors);
+        }
+      }
+    }
+    const visibleKeys = isOther
+      ? new Set(
+          topValues(totalGenres, total, totalMs, 9)
+            .filter((v) => v.key !== 'unknown')
+            .slice(0, 8)
+            .map((v) => v.key),
+        )
+      : null;
+    const contributorsForMonth = (m: string): StoryGenreArtist[] => {
+      if (isOther) {
+        const folded: Values = new Map();
+        for (const [key, artists] of monthlyTagArtists.get(m) ?? []) {
+          if (key === 'unknown' || visibleKeys!.has(key)) continue;
+          for (const artist of artists.values())
+            add(
+              folded,
+              artist.key,
+              artist.name,
+              artist.events,
+              artist.measured_ms,
+            );
+        }
+        return topKByEvents(folded.values(), 12).map((artist) => ({
+          key: artist.key,
+          name: artist.name,
+          events: artist.events,
+        }));
+      }
+      const contributors = monthlyTargetArtists.get(m);
+      if (!contributors) return [];
+      return topKByEvents(contributors.values(), 12).map((artist) => ({
+        key: artist.key,
+        name: artist.name,
+        events: artist.events,
+      }));
+    };
+    const mediaArtistKeys = new Set<string>();
+    if (month) {
+      const artists = contributorsForMonth(month);
+      for (const artist of artists) mediaArtistKeys.add(artist.key);
+      return {
+        genre,
+        month,
+        artists,
+        media: resolveArtistMedia(
+          mediaArtistKeys,
+          musicArtists,
+          data,
+          firstEligible,
+          catalog,
+          profiles,
+        ),
+      };
+    }
+    const months: Record<string, StoryGenreArtist[]> = {};
+    if (start && last)
+      for (let m = start; m <= last.slice(0, 7); m = nextMonth(m)) {
+        const artists = contributorsForMonth(m);
+        if (!artists.length) continue;
+        months[m] = artists;
+        for (const artist of artists) mediaArtistKeys.add(artist.key);
+      }
+    return {
+      genre,
+      months,
+      media: resolveArtistMedia(
+        mediaArtistKeys,
+        musicArtists,
+        data,
+        firstEligible,
+        catalog,
+        profiles,
+      ),
+    };
   };
 }

@@ -15,7 +15,11 @@ import {
   getCoverage,
 } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
-import { createListeningStories } from '../../src/server/listening-stories';
+import {
+  createListeningStories,
+  createListeningStoriesEras,
+  createListeningStoriesOrigins,
+} from '../../src/server/listening-stories';
 import { createArtists } from '../../src/server/artists';
 import {
   restoreTrackGroups,
@@ -114,7 +118,18 @@ test('artist exclusions invalidate every analytical surface and removal restores
   expect(
     stories(filters).months.reduce((n, month) => n + month.events, 0),
   ).toBe(2);
-  expect(stories(filters).origins.artists.map((a) => a.name)).toEqual(['Beta']);
+  expect(
+    createListeningStoriesEras(
+      db,
+      analytics,
+    )(filters).months.reduce((n, month) => n + month.events, 0),
+  ).toBe(2);
+  expect(
+    createListeningStoriesOrigins(
+      db,
+      analytics,
+    )(filters).origins.artists.map((a) => a.name),
+  ).toEqual(['Beta']);
   expect(buildSoundtrack(db, video).events).toBe(2);
   expect(soundtrackBounds(db, 'UTC').from).toBe('2025-06-01');
   expect(getCoverage(db).observations).toBe(5);

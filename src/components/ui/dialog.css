@@ -29,7 +29,29 @@
   .ui-dialog-close {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 3;
     float: inline-end;
+  }
+  .ui-dialog-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin-bottom: var(--space-8);
+  }
+  .ui-dialog-header-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    flex: 1;
+  }
+  .ui-dialog-header .ui-dialog-close {
+    position: static;
+    float: none;
+    flex: 0 0 auto;
   }
 }

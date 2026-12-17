@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  ArrowRight,
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
@@ -15,6 +16,8 @@ import {
 } from 'lucide-react';
 import { api, number } from '../../api';
 import type { RediscoveryItem } from '../../shared/explore';
+import { useEntityDetails } from '../entity-details-context';
+import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -78,11 +81,15 @@ export function RediscoveryQueue({
   active,
   query,
   onArtistJourney,
+  onOpenEntity,
 }: {
   active: boolean;
   query: string;
   onArtistJourney: (key: string) => void;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
+  const details = useEntityDetails();
+  const openEntity = onOpenEntity ?? details?.openEntityDetails;
   const rediscovery = useQuery({
     queryKey: ['explore-rediscovery', query],
     queryFn: () =>
@@ -234,12 +241,33 @@ export function RediscoveryQueue({
                         item.title
                       )}
                     </h3>
-                    <button
-                      className="name-button"
-                      onClick={() => onArtistJourney(item.artist_key)}
-                    >
-                      {item.artist}
-                    </button>
+                    <div className="crate-artist-actions">
+                      <button
+                        type="button"
+                        className="name-button"
+                        onClick={() =>
+                          openEntity
+                            ? openEntity({
+                                kind: 'artist',
+                                item: {
+                                  key: item.artist_key,
+                                  name: item.artist,
+                                },
+                              })
+                            : onArtistJourney(item.artist_key)
+                        }
+                      >
+                        {item.artist}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button explore-journey-link"
+                        onClick={() => onArtistJourney(item.artist_key)}
+                      >
+                        Discovery journey{' '}
+                        <ArrowRight size={13} aria-hidden="true" />
+                      </button>
+                    </div>
                     <dl className="crate-facts">
                       <div>
                         <dt>Recorded plays</dt>
@@ -291,9 +319,9 @@ export function RediscoveryQueue({
             )}
             <p className="explore-footnote">
               The download includes only tracks with valid Spotify URIs. Local
-              or unresolved tracks remain visible. Select an artist to see their
-              full journey. This is a suggestion from your archive, not a
-              Spotify recommendation.
+              or unresolved tracks remain visible. Select an artist to inspect
+              listening details, or open their discovery journey. This is a
+              suggestion from your archive, not a Spotify recommendation.
             </p>
           </>
         )}

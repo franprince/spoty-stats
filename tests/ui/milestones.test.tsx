@@ -931,3 +931,16 @@ it('shows Switch to All history beside the narrow-period notice and omits it und
     within(all).queryByRole('button', { name: 'Switch to All history' }),
   ).not.toBeInTheDocument();
 });
+
+it('keeps a celebration open through a stray click on its backdrop', async () => {
+  stubDialogs();
+  const user = userEvent.setup();
+  seenAllBut('listens:25000');
+  mount();
+  const dialog = await screen.findByRole('dialog');
+  await user.click(dialog);
+  expect(celebration()).toBeInTheDocument();
+  expect(readSeen('music')).toContain('listens:25000');
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(celebration()).not.toBeInTheDocument();
+});

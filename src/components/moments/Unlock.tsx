@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Clock, Download, X } from 'lucide-react';
 import type { Milestone } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
@@ -11,6 +10,7 @@ import { useMotionPreference } from '../motion/motion-preference';
 import { Plaque } from '../motion/Plaque';
 import { Turntable } from '../motion/Turntable';
 import { MOMENT_MS } from '../motion/useMoment';
+import { Dialog, IconButton } from '../ui';
 import { mediaKey } from './milestone-badges';
 import { dayName } from './panel-query';
 import { fullShow } from './unlock-seen';
@@ -70,38 +70,28 @@ export default function Unlock({
   onShown: (id: string) => void;
   onClose: (how: CloseHow, item: Milestone) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [at, setAt] = useState(0);
   const item = list[Math.min(at, list.length - 1)];
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (typeof node.showModal === 'function') node.showModal();
-    else node.setAttribute('open', '');
-    return () => node.close?.();
-  }, []);
+  const closedRef = useRef(false);
   const shown = useEffectEvent((id: string) => onShown(id));
   useEffect(() => shown(item.id), [item.id]);
   const close = (how: CloseHow) => {
-    // Close before React removes the dialog, so the browser restores focus.
-    dialog.current?.close?.();
+    if (closedRef.current) return;
+    closedRef.current = true;
     onClose(how, item);
   };
   const tier = tierOf(item);
   // Ids made here, not from milestone ids, which can hold spaces.
   const titleId = useId();
   const lineId = useId();
-  return createPortal(
-    <dialog
-      ref={dialog}
+  return (
+    <Dialog
       className="unlock"
       data-tier={tier}
-      aria-labelledby={titleId}
-      aria-describedby={lineId}
-      onCancel={(event) => {
-        event.preventDefault();
-        close('done');
-      }}
+      labelledBy={titleId}
+      describedBy={lineId}
+      hideClose
+      onClose={() => close('done')}
     >
       <Stage
         key={item.id}
@@ -118,8 +108,7 @@ export default function Unlock({
         titleId={titleId}
         lineId={lineId}
       />
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -228,7 +217,19 @@ function Stage({
   };
 
   return (
-    <div className="unlock-stage" data-moment={moment}>
+    <div
+      className="unlock-stage"
+      data-moment={moment}
+      onClick={(event) => {
+        if (
+          event.target === event.currentTarget ||
+          (event.target instanceof HTMLElement &&
+            event.target.classList.contains('unlock-body'))
+        ) {
+          close('done');
+        }
+      }}
+    >
       <div className="unlock-glow" aria-hidden="true" />
       <div className="unlock-top">
         <p className="unlock-count">
@@ -251,14 +252,14 @@ function Stage({
             Skip to the card
           </button>
         )}
-        <button
-          type="button"
+        <IconButton
+          label="Close"
+          variant="quiet"
           className="unlock-icon-button"
-          aria-label="Close"
           onClick={() => close('done')}
         >
-          <X aria-hidden="true" />
-        </button>
+          <X size={20} aria-hidden="true" />
+        </IconButton>
       </div>
       <div className="unlock-body">
         <Plaque

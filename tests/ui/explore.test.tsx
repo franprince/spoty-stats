@@ -101,6 +101,29 @@ it('compares editable local date ranges and explains measured time', async () =>
           }),
           { status: 200 },
         );
+      if (String(input).startsWith('/api/entity'))
+        return new Response(
+          JSON.stringify({
+            kind: 'artist',
+            key: 'artist',
+            name: 'Artist',
+            artist: 'Artist',
+            music_artist: true,
+            catalog: {
+              kind: 'artist',
+              id: 'A'.repeat(22),
+              image: 'https://i.scdn.co/image/portrait',
+            },
+            events: 5,
+            measured_ms: 120000,
+            measured_events: 1,
+            first: '2025-01-01T00:00:00Z',
+            last: '2026-01-01T00:00:00Z',
+            tracks: [],
+            albums: [],
+          }),
+          { status: 200 },
+        );
       return new Response(
         JSON.stringify({
           earlier: {
@@ -166,8 +189,26 @@ it('compares editable local date ranges and explains measured time', async () =>
       true,
     ),
   );
+  // Clicking the artist name opens EntityDetails by default.
   await user.click(await screen.findByRole('button', { name: 'Artist' }));
+  const detailsDialog = await screen.findByRole('dialog', { name: 'Artist' });
+  expect(detailsDialog).toBeInTheDocument();
+  await user.click(
+    within(detailsDialog).getByRole('button', { name: 'Close details' }),
+  );
+  // Secondary Discovery journey button opens journeys with a contextual return link.
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Discovery journey for Artist',
+    }),
+  );
   expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Back to Compare eras' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Artist details' }),
+  ).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Listening stories' }),
   ).not.toBeInTheDocument();
@@ -182,8 +223,14 @@ it('compares editable local date ranges and explains measured time', async () =>
   ).toBeInTheDocument();
   await user.clear(screen.getByLabelText('Find an artist'));
   await user.type(screen.getByLabelText('Find an artist'), 'previous search');
-  await user.click(screen.getByRole('button', { name: 'Compare eras' }));
-  await user.click(await screen.findByRole('button', { name: 'Artist' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Back to Compare eras' }),
+  );
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Discovery journey for Artist',
+    }),
+  );
   await screen.findByText('A LISTENING HISTORY');
   expect(screen.getByLabelText('Find an artist')).toHaveValue('');
   expect(

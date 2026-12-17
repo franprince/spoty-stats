@@ -37,18 +37,25 @@ describe('EntityDetailsDialog', () => {
   it('announces loading while the lazy chunk is pending and forwards props once loaded', async () => {
     const onClose = vi.fn();
     const item: EntityDetailItem = { key: 'alpha', name: 'Alpha' };
-    render(
-      <EntityDetailsDialog
-        detail={{ kind: 'artist', item }}
-        query="timezone=UTC&range=all&content=music&minimum_ms=0"
-        timezone="UTC"
-        onClose={onClose}
-      />,
+    const { container } = render(
+      <div data-testid="host">
+        <EntityDetailsDialog
+          detail={{ kind: 'artist', item }}
+          query="timezone=UTC&range=all&content=music&minimum_ms=0"
+          timezone="UTC"
+          onClose={onClose}
+        />
+      </div>,
     );
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Loading listening details…',
-    );
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Loading listening details…');
+    const loadingDialog = screen.getByRole('dialog', {
+      name: 'Listening details',
+    });
+    expect(loadingDialog).toContainElement(status);
+    expect(loadingDialog.parentElement).toBe(document.body);
+    expect(container).not.toContainElement(status);
 
     deferred.resolve({
       EntityDetails: ({

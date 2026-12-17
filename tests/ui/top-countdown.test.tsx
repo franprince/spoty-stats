@@ -141,6 +141,13 @@ it('dismisses on Escape and close button and restores focus to the trigger', asy
   await user.click(screen.getByRole('button', { name: 'Close countdown' }));
   expect(second.onClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
+  second.unmount();
+
+  trigger.focus();
+  const third = mount(make(7));
+  await user.click(screen.getByRole('dialog'));
+  expect(third.onClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
   trigger.remove();
 });
 
@@ -255,4 +262,22 @@ it('lets the countdown dialog scroll so Replay and Drum roll stay reachable on s
   const rule = css.match(/\.countdown-dialog \{([^}]*)\}/)?.[1] ?? '';
   expect(rule).toContain('overflow-y: auto;');
   expect(rule).not.toMatch(/overflow: visible/);
+});
+
+it('keeps its own round close button floating in its row', () => {
+  const { onClose } = mount(make(9));
+  const close = screen.getByRole('button', { name: 'Close countdown' });
+  expect(close).toHaveClass('dialog-close', 'countdown-dialog-close');
+  expect(close.parentElement).toHaveClass('countdown-dialog-close-row');
+  expect(close.querySelector('svg')).toHaveAttribute('width', '20');
+  expect(onClose).not.toHaveBeenCalled();
+  const css = readFileSync('src/components/favorites/favorites.css', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+  const row = css.match(/\.countdown-dialog-close-row \{([^}]*)\}/)?.[1] ?? '';
+  expect(row).toContain('position: sticky;');
+  expect(row).toContain('height: 0;');
+  const button = css.match(/\.countdown-dialog-close \{([^}]*)\}/)?.[1] ?? '';
+  expect(button).toContain('width: var(--control-m);');
+  expect(button).toContain('height: var(--control-m);');
 });

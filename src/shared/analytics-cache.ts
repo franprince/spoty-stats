@@ -69,6 +69,11 @@ const policies = {
     catalog: true,
     clock: 'ignore-period',
   },
+  'artist-entries': {
+    paths: ['/api/artists'],
+    catalog: false,
+    clock: 'ignore-period',
+  },
 } as const satisfies Record<string, Policy>;
 type Name = keyof typeof policies;
 export type CalculationKind = (typeof policies)[Name]['paths'][number];

@@ -2,6 +2,9 @@ import { useRef, useState } from 'react';
 import { RankingCard, TrioCard, type Collection } from './RepeatCards';
 import type { DashboardReport, Ranking } from '../shared/types';
 import { number } from '../api';
+import { Button } from './ui';
+import { useEntityDetails } from './entity-details-context';
+import type { EntityDetailTarget } from './EntityDetailsDialog';
 import { cover, listens } from './favorites/countdown-copy';
 import { Frame } from './home/Frame';
 import { identityColor } from './motion/identityColor';
@@ -21,7 +24,13 @@ const RACK = 10;
 const reelTurn = (count: number, top: number) =>
   Math.round(3600 - (2800 * count) / Math.max(1, top));
 
-export function OnRepeat({ report }: { report: DashboardReport }) {
+export function OnRepeat({
+  report,
+  onOpenEntity,
+}: {
+  report: DashboardReport;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
+}) {
   const [layout, setLayout] = useState<'cards' | 'trio'>('cards');
   const collections: Collection[] = [
     {
@@ -55,7 +64,11 @@ export function OnRepeat({ report }: { report: DashboardReport }) {
           : 'All recorded history';
   return (
     <div className="on-repeat-page">
-      <RepeatTapes report={report} period={period} />
+      <RepeatTapes
+        report={report}
+        period={period}
+        onOpenEntity={onOpenEntity}
+      />
       <section aria-labelledby="repeat-cards-heading">
         <div className="section-heading">
           <div>
@@ -109,10 +122,14 @@ export function OnRepeat({ report }: { report: DashboardReport }) {
 function RepeatTapes({
   report,
   period,
+  onOpenEntity,
 }: {
   report: DashboardReport;
   period: string;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
+  const details = useEntityDetails();
+  const openEntity = onOpenEntity ?? details?.openEntityDetails;
   const songs = report.tracks.slice(0, RACK);
   const [picked, setPicked] = useState(0);
   const root = useRef<HTMLElement>(null);
@@ -169,11 +186,34 @@ function RepeatTapes({
               level={song.count / top}
             />
             <figcaption>
-              <strong>{song.name}</strong>
+              {openEntity ? (
+                <button
+                  type="button"
+                  className="name-button repeat-deck-song"
+                  onClick={() => openEntity({ kind: 'track', item: song })}
+                >
+                  <strong>{song.name}</strong>
+                </button>
+              ) : (
+                <strong>{song.name}</strong>
+              )}
               {song.artist && ` by ${song.artist}`}: {listens(song.count)},
               number {rank} in this selection. The more you played a song, the
               faster its reels turn.
             </figcaption>
+            {openEntity && (
+              <div className="repeat-deck-actions">
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={() => openEntity({ kind: 'track', item: song })}
+                >
+                  {report.filters.content === 'music'
+                    ? 'Song details'
+                    : 'Track details'}
+                </Button>
+              </div>
+            )}
           </figure>
           <ol className="repeat-rack" aria-label={`${noun} on repeat`}>
             {songs.map((item, index) => (

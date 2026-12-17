@@ -122,6 +122,12 @@ export function createCalculator(db: Database) {
         };
         break;
       }
+      case '/api/artists':
+        body =
+          url.searchParams.get('all') === '1'
+            ? current.artists.snapshot()
+            : current.artists.list(url.searchParams.get('search') || '');
+        break;
       default:
         throw new Error('Unknown analytical calculation.');
     }

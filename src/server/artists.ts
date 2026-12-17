@@ -220,6 +220,12 @@ export function restoreArtistSettings(
   })();
 }
 
+export type ArtistEntriesSnapshot = {
+  revision: number;
+  revision_lineage?: string;
+  entries: ArtistEntry[];
+};
+
 export type ArtistsOptions = {
   statisticalEvents?: () => readonly Pick<
     Observation,
@@ -233,14 +239,49 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
   let cachedRevision = -1;
+  let cachedLineage: string | undefined;
   let entries: ArtistEntry[] = [];
-  let settings: ReturnType<typeof exportArtistSettings>;
-  function load() {
+  let entriesByKey = new Map<string, ArtistEntry>();
+  let groupsByKey = new Map<string, ArtistGroup>();
+  let profilesByKey = new Map<string, ArtistProfile>();
+  function applyLoaded(
+    revision: number,
+    lineage: string | undefined,
+    loadedSettings: ReturnType<typeof exportArtistSettings>,
+    loadedEntries: ArtistEntry[],
+    loadedEntriesByKey?: Map<string, ArtistEntry>,
+  ) {
+    entries = loadedEntries;
+    entriesByKey =
+      loadedEntriesByKey ?? new Map(loadedEntries.map((e) => [e.key, e]));
+    groupsByKey = new Map(loadedSettings.artist_groups.map((g) => [g.key, g]));
+    profilesByKey = new Map(
+      loadedSettings.artist_profiles.map((p) => [p.artist_key, p]),
+    );
+    cachedRevision = revision;
+    cachedLineage = lineage;
+  }
+  function load(preloaded?: ArtistEntriesSnapshot) {
     const revision = Number(readState(db, 'revision'));
-    if (cachedRevision === revision) return;
-    settings = exportArtistSettings(db);
+    const lineage = readState(db, 'revision_lineage') ?? undefined;
+    if (cachedRevision === revision && cachedLineage === lineage) return;
+    if (
+      preloaded &&
+      preloaded.revision === revision &&
+      (preloaded.revision_lineage === undefined ||
+        preloaded.revision_lineage === lineage)
+    ) {
+      applyLoaded(
+        revision,
+        lineage,
+        exportArtistSettings(db),
+        preloaded.entries,
+      );
+      return;
+    }
+    const loadedSettings = exportArtistSettings(db);
     const aliases = new Map(
-      settings.artist_groups.flatMap((g) =>
+      loadedSettings.artist_groups.flatMap((g) =>
         g.members.map((m) => [m, g.key] as const),
       ),
     );
@@ -272,21 +313,24 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     for (const [key, group] of aliases)
       if (!names.has(key))
         names.set(key, { key, name: key, count: 0, group_key: group });
-    entries = [...names.values()].sort(
+    const sorted = [...names.values()].sort(
       (a, b) => b.count - a.count || a.key.localeCompare(b.key),
     );
-    cachedRevision = revision;
+    applyLoaded(revision, lineage, loadedSettings, sorted, names);
   }
   function context(key: string) {
     load();
-    const group = settings.artist_groups.find((g) => g.key === key) ?? null;
-    const entry = entries.find((e) => e.key === key);
+    const group = groupsByKey.get(key) ?? null;
+    const entry = entriesByKey.get(key);
     if (!group && (!entry || entry.group_key))
       throw new Error(
         'Choose a current music artist entry. Refresh the artist details.',
       );
     const members = group
-      ? entries.filter((e) => group.members.includes(e.key))
+      ? group.members
+          .map((member) => entriesByKey.get(member))
+          .filter((e): e is ArtistEntry => !!e)
+          .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
       : [entry!];
     return { key, name: group?.name ?? entry!.name, group, members };
   }
@@ -295,8 +339,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     return {
       ...base,
       revision: cachedRevision,
-      profile:
-        settings.artist_profiles.find((p) => p.artist_key === key) ?? null,
+      profile: profilesByKey.get(key) ?? null,
       candidates: catalog.artistCandidates(base.members.map((m) => m.name)),
     };
   }
@@ -321,9 +364,14 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
         'The archive changed. Refresh and review your artist selection again.',
       );
   }
-  function profile(input: unknown, remove = false) {
+  function profile(
+    input: unknown,
+    remove = false,
+    preloaded?: ArtistEntriesSnapshot,
+  ) {
     return db.transaction(() => {
       check(input);
+      load(preloaded);
       const config = configuration(input.key);
       if (remove)
         db.query('DELETE FROM artist_profiles WHERE artist_key=?').run(
@@ -351,9 +399,10 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       return { key: input.key };
     })();
   }
-  function group(input: unknown) {
+  function group(input: unknown, preloaded?: ArtistEntriesSnapshot) {
     return db.transaction(() => {
       check(input);
+      load(preloaded);
       const config = configuration(input.key);
       if (
         !validName(input.name) ||
@@ -365,17 +414,16 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
           'Choose 2–100 music artist entries and a display name.',
         );
       const members = input.members;
+      const validMember = (m: unknown): m is string => {
+        if (!memberKey(m)) return false;
+        const entry = entriesByKey.get(m);
+        return (
+          !!entry && (!entry.group_key || entry.group_key === config.group?.key)
+        );
+      };
       if (
         new Set(members).size !== members.length ||
-        members.some(
-          (m) =>
-            !memberKey(m) ||
-            !entries.some(
-              (e) =>
-                e.key === m &&
-                (!e.group_key || e.group_key === config.group?.key),
-            ),
-        ) ||
+        members.some((m) => !validMember(m)) ||
         config.members.some((m) => !members.includes(m.key))
       )
         throw new Error(
@@ -394,9 +442,10 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       return { key };
     })();
   }
-  function undo(input: unknown) {
+  function undo(input: unknown, preloaded?: ArtistEntriesSnapshot) {
     return db.transaction(() => {
       check(input);
+      load(preloaded);
       const config = configuration(input.key);
       if (!config.group) throw new Error('This artist is not grouped.');
       db.query('DELETE FROM artist_groups WHERE key=?').run(input.key);
@@ -415,12 +464,30 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       entries: matches.slice(0, 100),
     };
   }
+  function snapshot() {
+    load();
+    return {
+      revision: cachedRevision,
+      entries,
+    };
+  }
   function has(key: string) {
     load();
-    return (
-      settings.artist_groups.some((g) => g.key === key) ||
-      entries.some((e) => e.key === key && !e.group_key)
-    );
+    const entry = entriesByKey.get(key);
+    return groupsByKey.has(key) || (!!entry && !entry.group_key);
   }
-  return { configuration, find, profile, group, undo, list, has };
+  function validate(input: unknown) {
+    check(input);
+  }
+  return {
+    validate,
+    configuration,
+    find,
+    profile,
+    group,
+    undo,
+    list,
+    has,
+    snapshot,
+  };
 }

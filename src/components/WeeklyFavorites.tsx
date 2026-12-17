@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { WeeklyFavorite } from '../shared/types';
+import { useEntityDetails } from './entity-details-context';
+import type { EntityDetailTarget } from './EntityDetailsDialog';
 import { Flaps } from './motion/Flaps';
 import { MomentReplay } from './motion/MomentReplay';
 import { identityColor } from './motion/identityColor';
@@ -23,11 +25,13 @@ export function WeeklyFavorites({
   weeks,
   timezone,
   focusHeading = false,
+  onOpenEntity,
 }: {
   weeks: WeeklyFavorite[];
   timezone: string;
   /** Focus the heading on arrival, as when opened from Top lists. */
   focusHeading?: boolean;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   if (!weeks.length) return null;
   return (
@@ -35,6 +39,7 @@ export function WeeklyFavorites({
       weeks={weeks}
       timezone={timezone}
       focusHeading={focusHeading}
+      onOpenEntity={onOpenEntity}
     />
   );
 }
@@ -43,11 +48,15 @@ function WeeksAtNumberOne({
   weeks,
   timezone,
   focusHeading,
+  onOpenEntity,
 }: {
   weeks: WeeklyFavorite[];
   timezone: string;
   focusHeading: boolean;
+  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
+  const details = useEntityDetails();
+  const openEntity = onOpenEntity ?? details?.openEntityDetails;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusHeading) heading.current?.focus();
@@ -139,6 +148,26 @@ function WeeksAtNumberOne({
             >
               Later week
             </button>
+            {openEntity && (
+              <button
+                type="button"
+                onClick={() =>
+                  openEntity({
+                    kind: 'track',
+                    item: {
+                      key: week.key,
+                      name: week.title,
+                      artist,
+                      album_artwork: week.image
+                        ? { image: week.image, source_track_id: '' }
+                        : null,
+                    },
+                  })
+                }
+              >
+                Song details
+              </button>
+            )}
             <MomentReplay moment={moment} className="weeks-flap-replay" />
           </div>
         </div>
@@ -219,7 +248,25 @@ function WeeksAtNumberOne({
                   } as CSSProperties
                 }
               >
-                <span className="weeks-tally-name">{tally.name}</span>
+                {openEntity ? (
+                  <button
+                    type="button"
+                    className="name-button weeks-tally-name"
+                    onClick={() =>
+                      openEntity({
+                        kind: 'artist',
+                        item: {
+                          key: tally.key,
+                          name: tally.name,
+                        },
+                      })
+                    }
+                  >
+                    {tally.name}
+                  </button>
+                ) : (
+                  <span className="weeks-tally-name">{tally.name}</span>
+                )}
                 <span className="weeks-tally-count">
                   <b>{tally.count}</b> of {total} {weeksWord(total)}
                 </span>
@@ -237,7 +284,31 @@ function WeeksAtNumberOne({
                 <p className="weeks-song-small">
                   Most weeks at the top for one song
                 </p>
-                <p className="weeks-song-big">{`${song[0].title}, ${song.length} weeks`}</p>
+                <p className="weeks-song-big">
+                  {openEntity ? (
+                    <button
+                      type="button"
+                      className="name-button weeks-song-trigger"
+                      onClick={() =>
+                        openEntity({
+                          kind: 'track',
+                          item: {
+                            key: song[0].key,
+                            name: song[0].title,
+                            artist: artistName(song[0]),
+                            album_artwork: song[0].image
+                              ? { image: song[0].image, source_track_id: '' }
+                              : null,
+                          },
+                        })
+                      }
+                    >
+                      {`${song[0].title}, ${song.length} weeks`}
+                    </button>
+                  ) : (
+                    `${song[0].title}, ${song.length} weeks`
+                  )}
+                </p>
                 <p className="weeks-song-small">
                   {`${artistName(song[0])}, weeks of ${dateList.format(song.map((w) => weekDate(w.week)))}${song.some((w, i) => i > 0 && consecutive(song[i - 1].week, w.week)) ? '' : ', never two in a row'}.`}
                 </p>

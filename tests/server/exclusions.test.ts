@@ -538,3 +538,70 @@ test('duplicate addExclusion saves preserve original created_at without bumping 
   expect(dupArtist).toEqual({ ...artist, created_at: originalCreatedAt });
   expect(readState(db, 'revision')).toBe(revisionBefore);
 });
+
+test('addExclusion saves the artist spelling main picked: first by SQLite order that normalize() matches', () => {
+  const db = memory();
+  importHistory(db, 'artists.json', [
+    event('2026-01-01', 'a', 'Café'),
+    event('2026-01-02', 'b', 'CAFÉ'),
+    event('2026-01-03', 'c', 'beta'),
+    event('2026-01-04', 'd', '\tBeta\n'),
+    event('2026-01-05', 'e', 'élan'),
+    event('2026-01-06', 'f', 'Élan'),
+  ]);
+  // SQLite's lower(trim()) folds ASCII only and trims spaces only, so it
+  // misses CAFÉ, the tab/newline spelling and the decomposed É.
+  for (const [key, spelling] of [
+    ['café', 'CAFÉ'],
+    ['beta', '\tBeta\n'],
+    ['élan', 'Élan'],
+  ])
+    expect(addExclusion(db, { kind: 'artist', key })).toMatchObject({
+      kind: 'artist',
+      name: spelling,
+      artist: spelling,
+      members: [key],
+    });
+});
+
+test('addExclusion orders local track spellings by UTF-8 bytes like SQLite', () => {
+  const db = memory();
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-02-01 12:00',
+      trackName: 'Song',
+      artistName: '😀 Band',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-02 12:00',
+      trackName: 'Song',
+      artistName: '﻿😀 Band',
+      msPlayed: 180000,
+    },
+  ]);
+  // U+FEFF sorts after the emoji's surrogates in JS but before its UTF-8
+  // bytes in SQLite; both spellings normalize to the same local identity.
+  expect(
+    addExclusion(db, { kind: 'track', key: 'local:music:😀 band:song' }),
+  ).toMatchObject({ name: 'Song', artist: '﻿😀 Band' });
+});
+
+test('addExclusion finds local tracks stored with an empty URI', () => {
+  const db = memory();
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-02-01 12:00',
+      trackName: 'Empty Uri Song',
+      artistName: 'Empty Artist',
+      msPlayed: 180000,
+    },
+  ]);
+  db.query("UPDATE observations SET uri='' WHERE title='Empty Uri Song'").run();
+  expect(
+    addExclusion(db, {
+      kind: 'track',
+      key: 'local:music:empty artist:empty uri song',
+    }),
+  ).toMatchObject({ name: 'Empty Uri Song', artist: 'Empty Artist' });
+});

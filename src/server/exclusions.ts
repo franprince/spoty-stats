@@ -134,11 +134,13 @@ export function restoreExclusions(db: Database, input: unknown): number {
   })();
 }
 
+// SQLite's ORDER BY sorts NULL first, then text by its UTF-8 bytes (BINARY),
+// which differs from JS string order (UTF-16 code units) outside the BMP.
 function compareNullableText(a: string | null, b: string | null): number {
   if (a === b) return 0;
   if (a === null) return -1;
   if (b === null) return 1;
-  return a < b ? -1 : 1;
+  return Buffer.compare(Buffer.from(a), Buffer.from(b));
 }
 
 function compareTrackRow(a: Identity, b: Identity): number {
@@ -169,9 +171,10 @@ function findTrackTarget(
   }
   if (localKeys.length) {
     const localSelected = new Set(localKeys);
+    // trackIdentity treats an empty URI like a missing one.
     const localRows = db
       .query<Identity, []>(
-        "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NULL",
+        "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND (uri IS NULL OR uri='')",
       )
       .all();
     for (const row of localRows) {
@@ -188,19 +191,16 @@ function findArtistTarget(
 ): { artist: string } | undefined {
   if (!members.length) return undefined;
   const selected = new Set(members);
-  const placeholders = members.map(() => '?').join(',');
-  const fast = db
-    .query<{ artist: string }, string[]>(
-      `SELECT artist FROM observations WHERE content_type='music' AND lower(trim(artist)) IN (${placeholders}) ORDER BY artist LIMIT 1`,
-    )
-    .get(...members);
-  if (fast && selected.has(normalize(fast.artist))) return fast;
-  const rows = db
+  // normalize() folds more than SQLite's lower(trim()) (Unicode case, NFKC,
+  // every kind of whitespace), so match in JS. The partial artist index keeps
+  // this an ordered index-only scan that stops at the first match.
+  for (const row of db
     .query<{ artist: string }, []>(
       "SELECT DISTINCT artist FROM observations WHERE content_type='music' ORDER BY artist",
     )
-    .all();
-  return rows.find((row) => selected.has(normalize(row.artist)));
+    .iterate())
+    if (selected.has(normalize(row.artist))) return row;
+  return undefined;
 }
 
 export function addExclusion(db: Database, input: unknown): ListeningExclusion {

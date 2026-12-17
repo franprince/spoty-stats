@@ -214,3 +214,64 @@ test('an expired session response clears private data and preserves sign-in capa
   expect(client.getQueryData(['report'])).toBeUndefined();
   expect(client.getQueryData(['session'])).toEqual(session);
 });
+
+test('forwards session-end reasons while ignoring password-confirmation 401 failures', async () => {
+  const reasons: unknown[] = [];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  stops.push(
+    installAnalyticsFreshness(client, undefined, (reason) => {
+      reasons.push(reason);
+    }),
+  );
+  client.setQueryData(['session'], { authenticated: true });
+  client.setQueryData(['report'], { private: true });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      json({ error: 'Incorrect password.', code: 'invalid_password' }, 401),
+    ),
+  );
+  await expect(
+    api('/api/passkeys', {
+      method: 'DELETE',
+      body: JSON.stringify({ id: 'k1', password: 'wrong' }),
+    }),
+  ).rejects.toThrow('Incorrect password.');
+  await expect(
+    api('/api/passkeys/register/options', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Laptop', password: 'wrong' }),
+    }),
+  ).rejects.toThrow('Incorrect password.');
+  await expect(
+    api('/api/session', {
+      method: 'POST',
+      body: JSON.stringify({ password: 'wrong' }),
+    }),
+  ).rejects.toThrow('Incorrect password.');
+  await settle();
+  expect(reasons).toEqual([]);
+  expect(client.getQueryData(['report'])).toEqual({ private: true });
+  expect(client.getQueryData(['session'])).toEqual({ authenticated: true });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json({ error: 'Sign in to your archive.' }, 401)),
+  );
+  await expect(api('/api/report')).rejects.toThrow('Sign in to your archive.');
+  await settle();
+  expect(reasons).toEqual([{ kind: 'expired' }]);
+  expect(client.getQueryData(['report'])).toBeUndefined();
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json({ authenticated: false })),
+  );
+  await api('/api/session', { method: 'DELETE' });
+  await settle();
+  expect(reasons).toEqual([{ kind: 'expired' }, { kind: 'signed-out' }]);
+});

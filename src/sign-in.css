@@ -85,6 +85,17 @@
     max-width: 390px;
     margin-top: var(--space-32);
   }
+  .login-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-12);
+    border: 1px solid color-mix(in srgb, var(--warning-ink) 25%, transparent);
+    border-left: 3px solid var(--warning-ink);
+  }
+  .login-notice > svg {
+    flex: none;
+    margin-top: var(--space-2);
+  }
   .login-divider,
   .login-form > .login-line {
     margin: 0;

@@ -7,7 +7,7 @@ import { ArchivePoster } from './components/ArchivePoster';
 import { Brand } from './components/Brand';
 import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
-import { api, ApiError } from './api';
+import { api, ApiError, type SessionEndReason } from './api';
 import type { DashboardReport, Filters, Report } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -158,6 +158,8 @@ function Workspace({
   // The period held before a span was dragged on Home's timeline.
   const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
   const [signOutError, setSignOutError] = useState(false);
+  const [sessionEndReason, setSessionEndReason] =
+    useState<SessionEndReason | null>(null);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
   // Keep the seeded query key for aliases, but respect a genuinely different zone.
   const [browserZone] = useState(() =>
@@ -182,6 +184,15 @@ function Workspace({
   const freshness = useAnalyticsFreshness(
     !!session.data?.authenticated,
     filters.timezone,
+    (reason) => {
+      if (!reason) return;
+      setSessionEndReason((current) =>
+        reason.kind === 'expired' &&
+        (current?.kind === 'signed-out' || current?.kind === 'passkey-removed')
+          ? current
+          : reason,
+      );
+    },
   );
   const query = filterQuery(filters);
   const view = currentSection?.view ?? current.view;
@@ -314,7 +325,12 @@ function Workspace({
           <SignIn
             session={session.data}
             appearance={appearance}
-            onAuthenticated={() => session.refetch()}
+            sessionEndReason={sessionEndReason}
+            onAuthenticated={async () => {
+              const result = await session.refetch();
+              if (result.data?.authenticated) setSessionEndReason(null);
+              return result;
+            }}
           />
         </Suspense>
       </ErrorBoundary>
@@ -345,7 +361,9 @@ function Workspace({
     setSignOutError(false);
     try {
       await api('/api/session', { method: 'DELETE' });
-      client.clear();
+      client.removeQueries({
+        predicate: (query) => query.queryKey[0] !== 'session',
+      });
       await session.refetch();
     } catch {
       setSignOutError(true);

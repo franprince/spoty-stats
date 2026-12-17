@@ -22,6 +22,7 @@ import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
 import { favoriteSelection } from '../favorite-stories';
 import { normalize } from '../importer';
+import { readRevisionState } from '../database';
 
 export interface Calculation {
   kind: CalculationKind;
@@ -38,12 +39,7 @@ export interface Stamp {
   catalog_lineage?: string;
 }
 export function readStamp(db: Database): Stamp {
-  const rows = db
-    .query<{ key: string; value: string }, []>(
-      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','revision_lineage','catalog_lineage')",
-    )
-    .all();
-  const state = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
+  const state = readRevisionState(db);
   return {
     revision: Number(state.revision),
     catalog_revision: Number(state.catalog_revision),

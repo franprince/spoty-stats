@@ -215,6 +215,24 @@ export function openDatabase(
   return db;
 }
 
+export interface RevisionState {
+  revision?: string;
+  catalog_revision?: string;
+  revision_lineage?: string;
+  catalog_lineage?: string;
+}
+
+export function readRevisionState(db: Database): RevisionState {
+  const rows = db
+    .query<{ key: keyof RevisionState; value: string }, []>(
+      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','revision_lineage','catalog_lineage')",
+    )
+    .all();
+  const state: RevisionState = {};
+  for (const row of rows) state[row.key] = row.value;
+  return state;
+}
+
 export function readState(db: Database, key: string): string | null {
   return (
     db

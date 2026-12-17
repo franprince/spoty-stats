@@ -8,7 +8,7 @@ import {
   safeImage,
   validId,
 } from './catalog';
-import { readState, writeState } from './database';
+import { readRevisionState, readState, writeState } from './database';
 import { createSpotify, SpotifyError } from './spotify';
 
 type Provider = 'spotify-api' | 'spotify-oembed';
@@ -322,26 +322,9 @@ export function createMetadata(
     void task.finally(() => active.delete(key)).catch(() => {});
     return task;
   }
-  function readCoverageStamp(): string {
-    const rows = db
-      .query<{ key: string; value: string }, []>(
-        "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage','catalog_revision','catalog_lineage')",
-      )
-      .all();
-    let revision = '';
-    let revisionLineage = '';
-    let catalogRevision = '';
-    let catalogLineage = '';
-    for (const row of rows) {
-      if (row.key === 'revision') revision = row.value;
-      else if (row.key === 'revision_lineage') revisionLineage = row.value;
-      else if (row.key === 'catalog_revision') catalogRevision = row.value;
-      else if (row.key === 'catalog_lineage') catalogLineage = row.value;
-    }
-    return `${revision}\0${revisionLineage}\0${catalogRevision}\0${catalogLineage}`;
-  }
   function coverage(): MetadataCoverage {
-    const key = readCoverageStamp();
+    const state = readRevisionState(db);
+    const key = `${state.revision ?? ''}\0${state.revision_lineage ?? ''}\0${state.catalog_revision ?? ''}\0${state.catalog_lineage ?? ''}`;
     if (coverageCache && coverageCache.key === key)
       return { ...coverageCache.value };
     const value = db

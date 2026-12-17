@@ -13,7 +13,6 @@ import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
 import { useMoment } from '../motion/useMoment';
-import type { DashboardReport } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import type { EraSummary } from '../../shared/explore';
 import type { ComparePeriods } from './discography/Liner';
@@ -52,7 +51,6 @@ const pictureOf = (item: Leader) =>
  */
 export function CompareEras({
   active,
-  report,
   archive,
   query,
   seed,
@@ -60,7 +58,6 @@ export function CompareEras({
   onOpenEntity,
 }: {
   active: boolean;
-  report?: DashboardReport;
   archive?: RecordedSpan;
   query: string;
   /** Both periods, as handed over by a Discography record. */
@@ -70,7 +67,7 @@ export function CompareEras({
 }) {
   const details = useEntityDetails();
   const openEntity = onOpenEntity ?? details?.openEntityDetails;
-  const lastBound = archive?.last_day ?? report?.coverage.last ?? null;
+  const lastBound = archive?.last_day ?? null;
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
   const [swapped, setSwapped] = useState(false);

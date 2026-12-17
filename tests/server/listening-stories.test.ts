@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
-import { createListeningStories } from '../../src/server/listening-stories';
+import {
+  createListeningStories,
+  createListeningStoriesGenreArtists,
+  createListeningStoriesOrigins,
+} from '../../src/server/listening-stories';
 import {
   createFavoriteStories,
   favoriteStoryEvents,
@@ -37,15 +41,18 @@ test('landscapes expand missing calendar months and conserve events; origins nev
       event('2025-01-01'),
       event('2025-03-31', 'Beta'),
     ]);
-    const stories = createListeningStories(db, createAnalytics(db))(filter());
+    const analytics = createAnalytics(db);
+    const stories = createListeningStories(db, analytics)(filter());
+    const origins = createListeningStoriesOrigins(db, analytics)(filter());
     expect(stories.months.map((m) => m.month)).toEqual([
       '2025-01',
       '2025-02',
       '2025-03',
     ]);
     expect(stories.months[1].supported).toBe(false);
-    expect(stories.origins.unknown_events).toBe(2);
-    expect(stories.origins.countries.map((c) => c.key)).toEqual(['unknown']);
+    expect('origins' in stories).toBe(false);
+    expect(origins.origins.unknown_events).toBe(2);
+    expect(origins.origins.countries.map((c) => c.key)).toEqual(['unknown']);
     expect(stories.turning_points).toEqual([]);
     for (const m of stories.months.filter((m) => m.events)) {
       expect(m.artists.reduce((n, v) => n + v.share, 0)).toBeCloseTo(1);
@@ -74,9 +81,12 @@ test('sourced origins validate ISO codes and URL, survive backup, and split coun
     expect(() =>
       saveArtistOrigin(db, { ...origin, source_url: 'javascript:alert(1)' }),
     ).toThrow();
-    const stories = createListeningStories(db, createAnalytics(db))(filter());
-    expect(stories.origins.countries.map((c) => c.events)).toEqual([0.5, 0.5]);
-    expect(stories.origins.countries.every((c) => c.artist_count === 1)).toBe(
+    const origins = createListeningStoriesOrigins(
+      db,
+      createAnalytics(db),
+    )(filter());
+    expect(origins.origins.countries.map((c) => c.events)).toEqual([0.5, 0.5]);
+    expect(origins.origins.countries.every((c) => c.artist_count === 1)).toBe(
       true,
     );
     importHistory(restored, 'archive.json', exportBackup(db));
@@ -318,16 +328,22 @@ test('Other genre contributors combine an artist’s fractional allocations acro
       },
       'spotify-api',
     );
-    const month = createListeningStories(db, createAnalytics(db))(filter())
-      .months[0];
+    const analytics = createAnalytics(db);
+    const month = createListeningStories(db, analytics)(filter()).months[0];
     const other = month.genres.find((genre) => genre.key === 'other')!;
     expect(other.events).toBeCloseTo(0.2);
-    expect(month.genre_artists.other).toHaveLength(1);
-    expect(month.genre_artists.other[0]).toMatchObject({
+    expect(month.genre_artists.other).toBeUndefined();
+    const otherArtists = createListeningStoriesGenreArtists(db, analytics)(
+      filter(),
+      'other',
+      '2025-01',
+    ).artists!;
+    expect(otherArtists).toHaveLength(1);
+    expect(otherArtists[0]).toMatchObject({
       key: 'alpha',
       name: 'Alpha',
     });
-    expect(month.genre_artists.other[0].events).toBeCloseTo(other.events);
+    expect(otherArtists[0].events).toBeCloseTo(other.events);
   } finally {
     db.close();
   }
@@ -391,9 +407,10 @@ test('stories output is stable across the shared-module extraction', () => {
       () => Date.parse('2025-04-01'),
       false,
     )(filter());
-    // The favorites timelines left this answer for their own requests. Put back
-    // together they must still be what the recorded snapshot holds.
+    // Favorites, origins and full genre contributors left this answer for their
+    // own requests. Put back together they must still match the recorded snapshot.
     expect('favorites' in stories).toBe(false);
+    expect('origins' in stories).toBe(false);
     expect(
       Object.keys(stories.media!).some((k) => k.startsWith('track:')),
     ).toBe(false);
@@ -401,10 +418,33 @@ test('stories output is stable across the shared-module extraction', () => {
     const parts = favoriteKinds.flatMap((kind) =>
       favoriteMetrics.map((metric) => favorite(filter(), kind, metric)),
     );
+    const originsPart = createListeningStoriesOrigins(db, analytics)(filter());
+    const genreArtistsPart = createListeningStoriesGenreArtists(db, analytics);
+    const unknownByMonth = genreArtistsPart(filter(), 'unknown').months ?? {};
+    const otherByMonth = genreArtistsPart(filter(), 'other').months ?? {};
+    const originMonthByKey = new Map(
+      originsPart.months.map((m) => [m.month, m]),
+    );
     expect(
       JSON.parse(
         JSON.stringify({
           ...stories,
+          months: stories.months.map((m) => {
+            const originMonth = originMonthByKey.get(m.month)!;
+            return {
+              ...m,
+              countries: originMonth.countries,
+              origin_coverage: originMonth.origin_coverage,
+              genre_artists: {
+                ...m.genre_artists,
+                ...(unknownByMonth[m.month]
+                  ? { unknown: unknownByMonth[m.month] }
+                  : {}),
+                other: otherByMonth[m.month] ?? [],
+              },
+            };
+          }),
+          origins: originsPart.origins,
           media: Object.assign({}, stories.media, ...parts.map((p) => p.media)),
           favorites: parts.map(expandFavoriteTimeline),
           revision: 'x',

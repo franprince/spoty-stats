@@ -4,7 +4,13 @@ import { createLibrary } from '../routes/library';
 import { createAnalytics, parseFilters } from '../analytics';
 import { createCatalog } from '../catalog';
 import { createExplore } from '../explore';
-import { createListeningStories } from '../listening-stories';
+import {
+  createListeningStories,
+  createListeningStoriesEras,
+  createListeningStoriesGenreArtists,
+  createListeningStoriesOrigins,
+  genreArtistsSelection,
+} from '../listening-stories';
 import { createFavoriteStories, favoriteSelection } from '../favorite-stories';
 import { createMetadataRankings } from '../metadata-rankings';
 import { createHomeTimeline } from '../home-timeline';
@@ -48,6 +54,13 @@ export function createCalculator(db: Database) {
         analytics,
         () => clock,
         false,
+        catalog,
+      ),
+      storiesEras: createListeningStoriesEras(db, analytics, catalog),
+      storiesOrigins: createListeningStoriesOrigins(db, analytics),
+      storiesGenreArtists: createListeningStoriesGenreArtists(
+        db,
+        analytics,
         catalog,
       ),
       favoriteStories: createFavoriteStories(db, analytics, catalog),
@@ -97,6 +110,17 @@ export function createCalculator(db: Database) {
       case '/api/listening-stories':
         body = current.stories(filters);
         break;
+      case '/api/listening-stories/eras':
+        body = current.storiesEras(filters);
+        break;
+      case '/api/listening-stories/origins':
+        body = current.storiesOrigins(filters);
+        break;
+      case '/api/listening-stories/genre-artists': {
+        const { genre, month } = genreArtistsSelection(url.searchParams);
+        body = current.storiesGenreArtists(filters, genre, month);
+        break;
+      }
       case '/api/listening-stories/favorites': {
         const { kind, metric } = favoriteSelection(url.searchParams);
         body = current.favoriteStories(filters, kind, metric);
@@ -106,7 +130,10 @@ export function createCalculator(db: Database) {
         body = current.home(filters);
         break;
       case '/api/soundtrack':
-        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC');
+        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC', {
+          statisticalEvents: current.analytics.statisticalEvents,
+          catalog: current.catalog,
+        });
         break;
       case '/api/track-groups': {
         const review = current.trackGroups.review();

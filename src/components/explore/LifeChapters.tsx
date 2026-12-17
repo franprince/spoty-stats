@@ -63,11 +63,16 @@ export function LifeChapters({
 }) {
   const client = useQueryClient();
   const { reducedMotion } = useMotionPreference();
-  // Stories' own key: one request gives months, eras, era names and media.
+  // Compact eras endpoint under the shared listening-stories prefix; a
+  // Stories response already cached carries the same eras, so it seeds them.
+  const storiesKey = ['listening-stories', query];
   const stories = useQuery({
-    queryKey: ['listening-stories', query],
-    queryFn: () => api<unknown>('/api/listening-stories?' + query),
+    queryKey: ['listening-stories', query, 'eras'],
+    queryFn: ({ signal }) =>
+      api<unknown>('/api/listening-stories/eras?' + query, { signal }),
     enabled: active,
+    initialData: () => client.getQueryData<unknown>(storiesKey),
+    initialDataUpdatedAt: () => client.getQueryState(storiesKey)?.dataUpdatedAt,
   });
   const chapters = useQuery({
     queryKey: ['chapters'],
@@ -90,7 +95,7 @@ export function LifeChapters({
     [read, chapterList],
   );
   const settled =
-    (stories.isFetched || stories.isError) &&
+    (stories.isSuccess || stories.isError) &&
     (chapters.isFetched || chapters.isError);
   // The open record, over All history only: the latest era, or a chapter
   // still open on the archive's last day.

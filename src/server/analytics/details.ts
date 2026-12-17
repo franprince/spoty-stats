@@ -10,22 +10,59 @@ import { createAlbumKeyMemoizer } from '../importer';
 import type { artistResolver } from '../artists';
 import { monthWindow, nextMonth } from '../story-values';
 
-export function buildEntityDetails(
-  filters: Filters,
+type MonthlyRankChart = {
+  counts: Map<string, number>;
+  rankByCount: Uint32Array;
+};
+
+export type EntityDetailsIndex = {
+  selectionEvents: number;
+  rowsByKey: Map<string, Observation[]>;
+  months: string[];
+  monthlyRanks: Map<string, MonthlyRankChart>;
+  estimatedBytes: number;
+};
+
+/**
+ * Single-pass per-selection index for one entity kind: groups references to
+ * snapshot observations by normalized entity key and precomputes tie-sharing
+ * monthly chart ranks across the selection's 240-month window.
+ */
+export function buildEntityDetailsIndex(
   kind: CatalogKind,
-  key: string,
   selectedRows: Observation[],
-  aliases: Map<string, string>,
   keyForTrack: (row: Observation) => string,
   resolveArtist: ReturnType<typeof artistResolver>,
   local: (timestamp: number) => { day: string },
-): EntityDetails | null {
-  if (kind === 'track') key = aliases.get(key) ?? key;
-  if (kind === 'artist' && filters.content === 'music')
-    key = resolveArtist({ artist: key, content_type: 'music' }).key;
-  // Album keys repeat across a selection's rows: normalize each artist and
-  // album pair once, not once per row.
-  const albumKey = createAlbumKeyMemoizer();
+  albumKey: (
+    artist: string,
+    album: string,
+  ) => string = createAlbumKeyMemoizer(),
+): EntityDetailsIndex {
+  const rowsByKey = new Map<string, Observation[]>();
+  const monthlyRanks = new Map<string, MonthlyRankChart>();
+  const months: string[] = [];
+  if (!selectedRows.length) {
+    return {
+      selectionEvents: 0,
+      rowsByKey,
+      months,
+      monthlyRanks,
+      estimatedBytes: 256,
+    };
+  }
+  const start = monthWindow(
+    local(selectedRows[0].occurred_at).day,
+    local(selectedRows.at(-1)!.occurred_at).day,
+  );
+  const end = start
+    ? local(selectedRows.at(-1)!.occurred_at).day.slice(0, 7)
+    : null;
+  if (start && end) {
+    for (let month = start; month <= end; month = nextMonth(month)) {
+      months.push(month);
+    }
+  }
   const keyOf = (row: Observation) =>
     kind === 'track'
       ? keyForTrack(row)
@@ -34,22 +71,91 @@ export function buildEntityDetails(
         : row.album
           ? albumKey(row.artist, row.album)
           : null;
-  // One pass: the entity's rows, and every entry's listens per local month,
-  // so the entity's monthly chart place costs no second scan.
-  const rows: Observation[] = [];
   const charts = new Map<string, Map<string, number>>();
+  let indexedRows = 0;
+  let currentMonth = '';
+  let currentChart: Map<string, number> | undefined;
   for (const row of selectedRows) {
     const entry = keyOf(row);
-    if (entry === key) rows.push(row);
+    if (entry !== null) {
+      let bucket = rowsByKey.get(entry);
+      if (!bucket) rowsByKey.set(entry, (bucket = []));
+      bucket.push(row);
+      indexedRows++;
+    }
     // Songs chart among songs, as Home's months list them: episodes and
     // chapters have no place there.
-    if (!entry || (kind === 'track' && row.content_type !== 'music')) continue;
+    if (!start || !entry || (kind === 'track' && row.content_type !== 'music'))
+      continue;
     const month = local(row.occurred_at).day.slice(0, 7);
-    let chart = charts.get(month);
-    if (!chart) charts.set(month, (chart = new Map()));
-    chart.set(entry, (chart.get(entry) ?? 0) + 1);
+    if (month < start || month > end!) continue;
+    if (month !== currentMonth) {
+      currentMonth = month;
+      currentChart = charts.get(month);
+      if (!currentChart) charts.set(month, (currentChart = new Map()));
+    }
+    currentChart!.set(entry, (currentChart!.get(entry) ?? 0) + 1);
   }
-  if (!rows.length) return null;
+  // Precompute competition ranks per month in O(distinct entries + maxCount):
+  // rank(count) = 1 + number of entries with a strictly higher count, so ties
+  // share a place without sorting or mutating each month's map.
+  let monthlyRankEntries = 0;
+  let rankTableBytes = 0;
+  for (const [month, counts] of charts) {
+    monthlyRankEntries += counts.size;
+    let maxCount = 0;
+    for (const count of counts.values()) {
+      if (count > maxCount) maxCount = count;
+    }
+    const rankByCount = new Uint32Array(maxCount + 1);
+    for (const count of counts.values()) rankByCount[count]++;
+    let above = 0;
+    for (let c = maxCount; c >= 1; c--) {
+      const n = rankByCount[c];
+      if (n) {
+        rankByCount[c] = above + 1;
+        above += n;
+      }
+    }
+    rankTableBytes += rankByCount.byteLength;
+    monthlyRanks.set(month, { counts, rankByCount });
+  }
+  const estimatedBytes =
+    256 +
+    indexedRows * 8 +
+    rowsByKey.size * 64 +
+    months.length * 32 +
+    monthlyRanks.size * 64 +
+    monthlyRankEntries * 48 +
+    rankTableBytes;
+  return {
+    selectionEvents: selectedRows.length,
+    rowsByKey,
+    months,
+    monthlyRanks,
+    estimatedBytes,
+  };
+}
+
+export function buildEntityDetails(
+  filters: Filters,
+  kind: CatalogKind,
+  key: string,
+  index: EntityDetailsIndex,
+  aliases: Map<string, string>,
+  keyForTrack: (row: Observation) => string,
+  resolveArtist: ReturnType<typeof artistResolver>,
+  local: (timestamp: number) => { day: string },
+  albumKey: (
+    artist: string,
+    album: string,
+  ) => string = createAlbumKeyMemoizer(),
+): EntityDetails | null {
+  if (kind === 'track') key = aliases.get(key) ?? key;
+  if (kind === 'artist' && filters.content === 'music')
+    key = resolveArtist({ artist: key, content_type: 'music' }).key;
+  const rows = index.rowsByKey.get(key);
+  if (!rows?.length) return null;
   const tracks = new Map<string, Ranking>();
   const albums = new Map<string, Ranking>();
   const add = (
@@ -111,31 +217,25 @@ export function buildEntityDetails(
     last: new Date(rows.at(-1)!.occurred_at).toISOString(),
     tracks: top(tracks),
     albums: top(albums),
-    selection_events: selectedRows.length,
-    months: entityMonths(rows, selectedRows, charts, key, local),
+    selection_events: index.selectionEvents,
+    months: entityMonths(rows, index, key, local),
   };
 }
 
 /**
  * Every local month of the selection, from its first to its last listen (the
  * latest 240 at most, as Home's timeline), with the entity's listens and its
- * place among its kind that month: one more than the entries with more
- * listens, so ties share a place; null in a month without its listens, or
+ * precomputed place among its kind that month: one more than the entries with
+ * more listens, so ties share a place; null in a month without its listens, or
  * for an entry with no chart (an episode).
  */
 function entityMonths(
   rows: Observation[],
-  selectedRows: Observation[],
-  charts: Map<string, Map<string, number>>,
+  index: EntityDetailsIndex,
   key: string,
   local: (timestamp: number) => { day: string },
 ): EntityMonth[] {
-  const start = monthWindow(
-    local(selectedRows[0].occurred_at).day,
-    local(selectedRows.at(-1)!.occurred_at).day,
-  );
-  if (!start) return [];
-  const end = local(selectedRows.at(-1)!.occurred_at).day.slice(0, 7);
+  if (!index.months.length) return [];
   const own = new Map<string, { events: number; ms: number }>();
   for (const row of rows) {
     const month = local(row.occurred_at).day.slice(0, 7);
@@ -144,20 +244,15 @@ function entityMonths(
     tally.ms += row.ms_played ?? 0;
     own.set(month, tally);
   }
-  const months: EntityMonth[] = [];
-  for (let month = start; month <= end; month = nextMonth(month)) {
+  return index.months.map((month) => {
     const { events, ms } = own.get(month) ?? { events: 0, ms: 0 };
-    const chart = charts.get(month);
-    const charted = chart?.get(key) ?? 0;
-    let above = 0;
-    if (charted && chart)
-      for (const count of chart.values()) above += +(count > charted);
-    months.push({
+    const chart = index.monthlyRanks.get(month);
+    const charted = chart?.counts.get(key) ?? 0;
+    return {
       month,
       events,
       measured_ms: ms,
-      rank: charted ? above + 1 : null,
-    });
-  }
-  return months;
+      rank: charted ? chart!.rankByCount[charted] : null,
+    };
+  });
 }

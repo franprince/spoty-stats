@@ -31,24 +31,59 @@
       center / auto 75% no-repeat;
     border-radius: var(--radius-panel);
   }
-  .home-empty > p {
+  .home-empty-title {
+    margin: 0;
     color: var(--orbit-cream);
     font: 750 var(--fs-page)/1.04 var(--font-display);
     letter-spacing: var(--tracking-display);
     max-width: 56%;
   }
-  .home-empty > button {
+  /* The diagnosis and the active filters, in the poster's own inks. */
+  .home-empty > p,
+  .home-empty .ui-empty-selection-summary {
+    max-width: 56%;
+    margin: 0;
+    color: var(--orbit-secondary);
+    font-size: var(--fs-body);
+  }
+  .home-empty .ui-empty-selection-actions {
+    justify-content: flex-start;
+    max-width: 56%;
+    margin: 0;
+  }
+  .home-empty .ui-button {
+    border-color: var(--orbit-rule);
+    color: var(--orbit-cream);
+  }
+  .home-empty .ui-button:hover:not(:disabled) {
+    border-color: var(--orbit-cream);
+    background: color-mix(in srgb, var(--orbit-cream) 10%, transparent);
+  }
+  .home-empty .ui-button.is-primary,
+  .home-empty .ui-button.is-primary:hover:not(:disabled) {
     background: var(--orbit-coral);
     border: none;
     color: var(--orbit-ink);
   }
+  .home-empty .ui-button.is-link,
+  .home-empty .ui-button.is-link:hover:not(:disabled) {
+    border: none;
+    background: transparent;
+    color: var(--orbit-cream);
+  }
   @container home (max-width:640px) {
+    /* The record sits above the copy, which starts below it however much
+       the diagnosis needs. */
     .home-empty {
-      background-position: 110% 10%;
+      padding-top: calc(var(--space-40) + 35cqi);
+      background-position: 110% var(--space-24);
       background-size: 35%;
       justify-content: flex-end;
     }
-    .home-empty > p {
+    .home-empty-title,
+    .home-empty > p,
+    .home-empty .ui-empty-selection-summary,
+    .home-empty .ui-empty-selection-actions {
       max-width: 90%;
     }
   }

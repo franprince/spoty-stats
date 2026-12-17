@@ -145,6 +145,57 @@ it('server-renders the month in ?month= and hydrates it without a mismatch', asy
   }
 });
 
+it('hydrates a filtered Home link with the server defaults, then applies its filters', async () => {
+  // The server leaves filtered links to the browser; a page that still
+  // arrives server-rendered must not read the link's filters while hydrating.
+  history.replaceState(null, '', '/?tab=home&range=28d');
+  try {
+    vi.stubGlobal('window', undefined);
+    const markup = renderHome(initial);
+    vi.unstubAllGlobals();
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision'))
+        return Response.json(initial.revision);
+      return homeReply(url);
+    });
+    const container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = markup;
+    const client = createQueryClient(initial);
+    const onRecoverableError = vi.fn();
+    const onCaughtError = vi.fn();
+    const error = vi.spyOn(console, 'error');
+    const view = render(
+      <StrictMode>
+        <QueryClientProvider client={client}>
+          <App initialHome={Home} initialTimezone={timezone} />
+        </QueryClientProvider>
+      </StrictMode>,
+      { container, hydrate: true, onRecoverableError, onCaughtError },
+    );
+    // After hydration the link's period is asked for.
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/home-timeline') && url.includes('range=28d'),
+        ),
+      ).toBe(true),
+    );
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(onCaughtError).not.toHaveBeenCalled();
+    expect(
+      error.mock.calls.filter((args) => /hydrat|#418/i.test(String(args[0]))),
+    ).toEqual([]);
+    expect(window.location.search).toBe('?tab=home&range=28d');
+    view.unmount();
+    client.clear();
+  } finally {
+    history.replaceState(null, '', '/');
+  }
+});
+
 it('refreshes a server snapshot if the very first revision check has moved', async () => {
   const calls: string[] = [];
   vi.stubGlobal('fetch', async (url: string) => {

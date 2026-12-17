@@ -21,7 +21,6 @@ import {
 } from '../../src/lib/lazy-recovery';
 import { mountMainApp, parseBootstrap } from '../../src/bootstrap';
 import { mountPublicApp } from '../../src/public-bootstrap';
-import type { Report } from '../../src/shared/types';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
@@ -320,7 +319,7 @@ describe('Explore sibling tool isolation', () => {
       const [section, setSection] = useState('chapters');
       return (
         <Explore
-          report={report as unknown as Report}
+          archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
           query="timezone=UTC&range=all&content=music&minimum_ms=0"
           section={section}
           month=""

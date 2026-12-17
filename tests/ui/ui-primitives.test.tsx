@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { Library } from 'lucide-react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
@@ -563,4 +563,214 @@ it('Dialog keeps the round poster close button in its own row when asked', () =>
   expect(close.parentElement).toHaveClass('details-close-row');
   // The same 20px mark as before the dialogs shared one contract.
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
+});
+
+function stubAsyncDialogMethods() {
+  const showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  });
+  const close = vi.fn(function (this: HTMLDialogElement) {
+    if (!this.hasAttribute('open')) return;
+    this.removeAttribute('open');
+    queueMicrotask(() => {
+      this.dispatchEvent(new Event('close'));
+    });
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: showModal,
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: close,
+  });
+  return { showModal, close };
+}
+
+async function flushMicrotasks() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+it('Dialog stays open across StrictMode remounts when close events fire asynchronously', async () => {
+  const user = userEvent.setup();
+  const { showModal, close } = stubAsyncDialogMethods();
+  const trigger = document.createElement('button');
+  trigger.textContent = 'Open song';
+  document.body.append(trigger);
+  trigger.focus();
+
+  const onClose = vi.fn();
+  render(
+    <StrictMode>
+      <Dialog labelledBy="song" onClose={onClose} closeLabel="Close details">
+        <h2 id="song">Second Summer</h2>
+      </Dialog>
+    </StrictMode>,
+  );
+
+  await flushMicrotasks();
+
+  expect(showModal).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  const dialog = screen.getByRole('dialog', { name: 'Second Summer' });
+  expect(dialog).toHaveAttribute('open');
+  expect(dialog).toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  await flushMicrotasks();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+  trigger.remove();
+});
+
+it('Dialog stays open when restoreFocus toggles while open and respects the updated value', async () => {
+  const user = userEvent.setup();
+  const { showModal, close } = stubAsyncDialogMethods();
+  const trigger = document.createElement('button');
+  trigger.textContent = 'Open song';
+  document.body.append(trigger);
+  trigger.focus();
+
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <Dialog
+      labelledBy="song"
+      onClose={onClose}
+      closeLabel="Close details"
+      restoreFocus
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+
+  rerender(
+    <Dialog
+      labelledBy="song"
+      onClose={onClose}
+      closeLabel="Close details"
+      restoreFocus={false}
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+
+  await flushMicrotasks();
+
+  expect(showModal).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: 'Second Summer' })).toBeVisible();
+
+  await user.keyboard('{Escape}');
+  await flushMicrotasks();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(trigger).not.toHaveFocus();
+  trigger.remove();
+});
+
+it('Dialog handles close button, Escape, backdrop click, native close, and clean unmount with async close events', async () => {
+  const user = userEvent.setup();
+  stubAsyncDialogMethods();
+  const trigger = document.createElement('button');
+  trigger.textContent = 'Open song';
+  document.body.append(trigger);
+
+  // Close button
+  trigger.focus();
+  const onButtonClose = vi.fn();
+  const { rerender, unmount } = render(
+    <Dialog
+      key="button"
+      labelledBy="song"
+      onClose={onButtonClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+  await flushMicrotasks();
+  expect(onButtonClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+
+  // Escape key
+  trigger.focus();
+  const onEscapeClose = vi.fn();
+  rerender(
+    <Dialog
+      key="escape"
+      labelledBy="song"
+      onClose={onEscapeClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  await user.keyboard('{Escape}');
+  await flushMicrotasks();
+  expect(onEscapeClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+
+  // Backdrop click
+  trigger.focus();
+  const onBackdropClose = vi.fn();
+  rerender(
+    <Dialog
+      key="backdrop"
+      labelledBy="song"
+      onClose={onBackdropClose}
+      closeLabel="Close details"
+      closeOnBackdrop
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  await user.click(screen.getByRole('dialog', { name: 'Second Summer' }));
+  await flushMicrotasks();
+  expect(onBackdropClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+
+  // Native dialog.close() (e.g. <form method="dialog"> or browser dismissal)
+  trigger.focus();
+  const onNativeClose = vi.fn();
+  rerender(
+    <Dialog
+      key="native"
+      labelledBy="song"
+      onClose={onNativeClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  const dialog = screen.getByRole('dialog', {
+    name: 'Second Summer',
+  }) as HTMLDialogElement;
+  act(() => {
+    dialog.close();
+  });
+  await flushMicrotasks();
+  expect(onNativeClose).toHaveBeenCalledTimes(1);
+  expect(trigger).toHaveFocus();
+
+  // Clean unmount without remounting should not invoke onClose
+  const onUnmountClose = vi.fn();
+  rerender(
+    <Dialog
+      key="unmount"
+      labelledBy="song"
+      onClose={onUnmountClose}
+      closeLabel="Close details"
+    >
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  unmount();
+  await flushMicrotasks();
+  expect(onUnmountClose).not.toHaveBeenCalled();
+
+  trigger.remove();
 });

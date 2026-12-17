@@ -233,6 +233,7 @@ export function sessions(
   const data = analytics.exploreData(filters);
   const groups = estimatedSessions(data.rows);
   return {
+    period: { from: data.from, to: data.to },
     sessions: summarizeSessions(data, groups),
     album_runs: summarizeAlbumRuns(data, groups),
   };

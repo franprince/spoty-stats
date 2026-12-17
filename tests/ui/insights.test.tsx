@@ -165,18 +165,18 @@ it('shows clear denominators, unknown measured duration and sparse relationship 
   expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
 });
 
-it('shows Habits in Explore only once the insights report is available', async () => {
-  const props = { query: 'content=music', section: 'habits', month: '' };
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { insights, ...dashboard } = report;
-  const { rerender } = render(
-    <Explore {...props} report={dashboard} onSection={() => {}} />,
+it('loads Habits in Explore from /api/explore/habits', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(report), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    ),
   );
-  expect(
-    screen.queryByRole('heading', { name: 'Your daily rhythm' }),
-  ).not.toBeInTheDocument();
-  expect(document.querySelectorAll('.analytics-skeleton')).toHaveLength(0);
-  rerender(<Explore {...props} report={report} onSection={() => {}} />);
+  const props = { query: 'content=music', section: 'habits', month: '' };
+  render(<Explore {...props} onSection={() => {}} />);
   expect(
     await screen.findByRole('heading', { name: 'Your daily rhythm' }),
   ).toBeInTheDocument();
@@ -205,6 +205,50 @@ it('makes heatmap cells selectable by keyboard-accessible buttons and explains e
   expect(
     screen.getByText('No identified artist credits in this hour.'),
   ).toBeInTheDocument();
+});
+
+it('navigates WeeklyPulse as a single Tab stop with arrow keys, Home, End, and Enter', async () => {
+  const user = userEvent.setup();
+  render(<Insights report={report} query="content=music" />);
+
+  const cells = [
+    ...document.querySelectorAll<HTMLButtonElement>('.heatmap-cell'),
+  ];
+  expect(cells).toHaveLength(168);
+  expect(cells.filter((cell) => cell.tabIndex === 0)).toHaveLength(1);
+
+  const peak = screen.getByRole('button', { name: 'Monday 12:00: 7 events' });
+  expect(peak).toHaveAttribute('tabindex', '0');
+
+  peak.focus();
+  expect(peak).toHaveFocus();
+
+  await user.keyboard('{ArrowRight}');
+  const mon13 = screen.getByRole('button', { name: 'Monday 13:00: 3 events' });
+  expect(mon13).toHaveFocus();
+  expect(mon13).toHaveAttribute('tabindex', '0');
+  expect(peak).toHaveAttribute('tabindex', '-1');
+
+  await user.keyboard('{ArrowDown}');
+  const tue13 = screen.getByRole('button', { name: 'Tuesday 13:00: 0 events' });
+  expect(tue13).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(tue13).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Tuesday · 13:00–13:59')).toBeInTheDocument();
+
+  await user.keyboard('{Home}');
+  expect(
+    screen.getByRole('button', { name: 'Monday 00:00: 0 events' }),
+  ).toHaveFocus();
+
+  await user.keyboard('{End}');
+  const sun23 = screen.getByRole('button', { name: 'Sunday 23:00: 0 events' });
+  expect(sun23).toHaveFocus();
+
+  // Tab exits the 168-cell heatmap in a single stop.
+  await user.tab();
+  expect(document.activeElement).not.toHaveClass('heatmap-cell');
 });
 
 it('switches monthly years and preserves filters in entity drilldowns', async () => {
@@ -238,9 +282,9 @@ it('switches monthly years and preserves filters in entity drilldowns', async ()
   await user.click(
     screen.getAllByRole('button', { name: 'Alpha', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Alpha' })).toHaveTextContent(
-    'range=28d&minimum_ms=30000&timezone=UTC&content=music',
-  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Alpha' }),
+  ).toHaveTextContent('range=28d&minimum_ms=30000&timezone=UTC&content=music');
   await user.click(screen.getByRole('button', { name: 'Close details' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -250,7 +294,8 @@ it('opens Habits through app navigation and refreshes when the main filters chan
   history.replaceState(null, '', '/?tab=favorites');
   const fetcher = vi.fn(async (input: string) =>
     // Explore's default section may load before Habits is chosen; it has no fixture.
-    input.startsWith('/api/explore/')
+    input.startsWith('/api/explore/') &&
+    !input.startsWith('/api/explore/habits')
       ? new Response('{}', { status: 404 })
       : new Response(
           JSON.stringify(
@@ -289,7 +334,8 @@ it('opens Habits through app navigation and refreshes when the main filters chan
   });
   expect(
     fetcher.mock.calls.some(
-      ([url]) => url.startsWith('/api/report?') && url.includes('range=28d'),
+      ([url]) =>
+        url.startsWith('/api/explore/habits?') && url.includes('range=28d'),
     ),
   ).toBe(true);
 });
@@ -354,7 +400,9 @@ it('renders populated relationships, repeat runs, returns and artist depth with 
   await user.click(
     screen.getAllByRole('button', { name: 'Favorite', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Favorite' })).toBeInTheDocument();
+  expect(
+    await screen.findByRole('dialog', { name: 'Favorite' }),
+  ).toBeInTheDocument();
 });
 
 const beta: InsightEntity = {
@@ -474,7 +522,7 @@ it('renders all four new graphics with evidence and supports keyboard artist sel
   await user.click(
     screen.getAllByRole('button', { name: 'Beta', exact: true })[0],
   );
-  expect(screen.getByRole('dialog', { name: 'Beta' })).toHaveTextContent(
+  expect(await screen.findByRole('dialog', { name: 'Beta' })).toHaveTextContent(
     'range=28d&minimum_ms=30000&content=music&timezone=UTC',
   );
 });

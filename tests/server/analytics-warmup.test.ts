@@ -68,7 +68,7 @@ test('one startup pass waits for busy work and runs only the four default views 
     '/api/home-timeline',
     '/api/report',
     '/api/listening-stories',
-    '/api/report',
+    '/api/explore/habits',
     '/api/listening-stories/favorites',
   ]);
   expect(calls[1]).toContain('insights=0');

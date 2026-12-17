@@ -6,7 +6,7 @@
     min-width: 0;
     padding: var(--space-24);
     border: 0;
-    border-top: 2px solid var(--poster-lavender);
+    border-top: 2px solid var(--purple);
     border-radius: var(--radius-card);
     background: var(--surface-soft);
     box-shadow: none;
@@ -15,17 +15,17 @@
   .metric:nth-child(4n + 2) {
     --metric-bg: var(--purple-soft);
     --metric-color: var(--purple);
-    border-top-color: var(--poster-lime);
+    border-top-color: var(--identity-8);
   }
   .metric:nth-child(4n + 3) {
     --metric-bg: var(--peach-soft);
     --metric-color: var(--peach);
-    border-top-color: var(--poster-peach);
+    border-top-color: var(--peach);
   }
   .metric:nth-child(4n + 4) {
     --metric-bg: var(--blue-soft);
     --metric-color: var(--blue);
-    border-top-color: var(--poster-blue);
+    border-top-color: var(--blue);
   }
   .metric > span {
     color: var(--metric-color);

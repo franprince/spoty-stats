@@ -1,8 +1,14 @@
+import {
+  backfillImportCoverage,
+  backfillObservationArrivals,
+  createArchiveTriggers,
+  dropArchiveTriggers,
+} from '../database';
 import { exportExclusions, restoreExclusions } from '../exclusions';
 import { listEraNames, restoreEraNames } from '../listening-stories-eras';
 import type { Database } from 'bun:sqlite';
 import type { ImportProgress } from '../../shared/import-jobs';
-import type { ImportResult, Source } from '../../shared/types';
+import type { ImportResult, Observation, Source } from '../../shared/types';
 import { exportTrackGroups, restoreTrackGroups } from '../track-groups';
 import { exportArtistSettings, restoreArtistSettings } from '../artists';
 import {
@@ -16,9 +22,49 @@ import {
   exportAssociations,
   restoreAssociations,
 } from '../catalog';
-import { insertObservation, parseObservation } from './observations';
+import {
+  OBSERVATION_BATCH_SIZE,
+  insertObservations,
+  parseObservation,
+} from './observations';
 import { reconcile } from './reconciliation';
 import { object, type Row } from './values';
+
+type SqlValue = string | number | null;
+
+function createBatchInserter(
+  db: Database,
+  table: string,
+  columnCount: number,
+  batchSize: number,
+) {
+  const rowPlaceholders = `(${Array.from({ length: columnCount }, () => '?').join(',')})`;
+  const buildSql = (count: number) =>
+    `INSERT OR IGNORE INTO ${table} VALUES ${Array.from(
+      { length: count },
+      () => rowPlaceholders,
+    ).join(',')}`;
+  let fullBatchStmt: ReturnType<typeof db.query> | null = null;
+  const maxParams = batchSize * columnCount;
+  const params: SqlValue[] = [];
+  const flush = () => {
+    if (params.length === 0) return;
+    const count = params.length / columnCount;
+    const stmt =
+      count === batchSize
+        ? (fullBatchStmt ??= db.query(buildSql(batchSize)))
+        : db.query(buildSql(count));
+    stmt.run(...params);
+    params.length = 0;
+  };
+  return {
+    push(...values: SqlValue[]) {
+      for (let i = 0; i < values.length; i++) params.push(values[i]);
+      if (params.length >= maxParams) flush();
+    },
+    flush,
+  };
+}
 
 export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
@@ -99,6 +145,10 @@ export function restoreBackup(
   };
   onProgress?.({ stage: 'validating', processed: 0, total });
   return db.transaction(() => {
+    dropArchiveTriggers(db);
+    const insertImport = db.query(
+      'INSERT OR IGNORE INTO imports VALUES (?,?,?,?,?,?)',
+    );
     for (const row of manifests) {
       progress();
       if (
@@ -111,7 +161,7 @@ export function restoreBackup(
         !Number.isSafeInteger(row.rejected)
       )
         throw new Error('Invalid import manifest.');
-      db.query('INSERT OR IGNORE INTO imports VALUES (?,?,?,?,?,?)').run(
+      insertImport.run(
         row.id,
         row.name,
         row.source,
@@ -121,6 +171,22 @@ export function restoreBackup(
       );
     }
     let inserted = 0;
+    // Raw JSON of the rows this restore actually stored. INSERT OR IGNORE keeps
+    // the first copy of a duplicated id and any row already in the archive, so
+    // only remember the first batch row whose id the insert returned; anything
+    // else falls back to reading the stored row, as before.
+    const observationRawJson = new Map<string, string>();
+    const observationBatch: Observation[] = [];
+    const batchInsertedIds = new Set<string>();
+    const flushObservations = () => {
+      if (observationBatch.length === 0) return;
+      inserted += insertObservations(db, observationBatch, batchInsertedIds);
+      for (const row of observationBatch)
+        if (batchInsertedIds.has(row.id) && !observationRawJson.has(row.id))
+          observationRawJson.set(row.id, row.raw_json);
+      batchInsertedIds.clear();
+      observationBatch.length = 0;
+    };
     for (const value of observations) {
       progress();
       if (
@@ -140,8 +206,12 @@ export function restoreBackup(
         throw new Error(
           'Backup observation identity does not match its raw record.',
         );
-      inserted += insertObservation(db, parsed);
+      observationBatch.push(parsed);
+      if (observationBatch.length >= OBSERVATION_BATCH_SIZE)
+        flushObservations();
     }
+    flushObservations();
+    const linkInserter = createBatchInserter(db, 'import_observations', 2, 450);
     for (const row of links) {
       progress();
       if (
@@ -150,11 +220,10 @@ export function restoreBackup(
         typeof row.observation_id !== 'string'
       )
         throw new Error('Invalid source link.');
-      db.query('INSERT OR IGNORE INTO import_observations VALUES (?,?)').run(
-        row.import_id,
-        row.observation_id,
-      );
+      linkInserter.push(row.import_id, row.observation_id);
     }
+    linkInserter.flush();
+    const rejectInserter = createBatchInserter(db, 'rejected_records', 4, 225);
     for (const row of rejects) {
       progress();
       if (
@@ -165,13 +234,23 @@ export function restoreBackup(
         !Number.isSafeInteger(row.row_number)
       )
         throw new Error('Invalid rejected record.');
-      db.query('INSERT OR IGNORE INTO rejected_records VALUES (?,?,?,?)').run(
+      rejectInserter.push(
         row.import_id,
         row.row_number as number,
         row.reason,
         row.raw_json,
       );
     }
+    rejectInserter.flush();
+    let selectObservationRaw: ReturnType<
+      typeof db.query<{ raw_json: string }, [string]>
+    > | null = null;
+    const sourceRecordInserter = createBatchInserter(
+      db,
+      'source_records',
+      4,
+      225,
+    );
     for (const row of sourceRecords) {
       progress();
       if (
@@ -184,20 +263,25 @@ export function restoreBackup(
         throw new Error('Invalid raw source record.');
       const raw =
         row.raw_json ??
-        db
-          .query<{ raw_json: string }, [string]>(
-            'SELECT raw_json FROM observations WHERE id=?',
-          )
-          .get(String(row.observation_id))?.raw_json;
+        (row.observation_id !== null
+          ? (observationRawJson.get(row.observation_id) ??
+            (selectObservationRaw ??= db.query<{ raw_json: string }, [string]>(
+              'SELECT raw_json FROM observations WHERE id=?',
+            )).get(row.observation_id)?.raw_json)
+          : undefined);
       if (typeof raw !== 'string')
         throw new Error('Missing raw source record reference.');
-      db.query('INSERT OR IGNORE INTO source_records VALUES (?,?,?,?)').run(
+      sourceRecordInserter.push(
         row.import_id,
         row.row_number as number,
         row.observation_id as string | null,
         raw,
       );
     }
+    sourceRecordInserter.flush();
+    if (inserted > 0) backfillObservationArrivals(db);
+    if (links.length > 0) backfillImportCoverage(db);
+    createArchiveTriggers(db);
     const catalogInserted =
       input.catalog !== undefined ? restoreCatalog(db, input.catalog) : 0;
     const associationsInserted =

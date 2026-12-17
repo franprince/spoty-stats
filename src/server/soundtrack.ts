@@ -7,6 +7,7 @@ import type {
   SoundtrackSetup,
   SoundtrackStep,
 } from '../shared/soundtrack';
+import type { Observation } from '../shared/types';
 import { sharedCalendar } from './analytics';
 import { artistResolver, exportArtistSettings } from './artists';
 import { createCatalog } from './catalog';
@@ -18,6 +19,15 @@ import { statisticalEvents } from './activity-estimates';
 export class SoundtrackValidationError extends Error {}
 
 type StatisticalEvent = ReturnType<typeof statisticalEvents>[number];
+type SoundtrackEvent = Pick<
+  Observation,
+  'content_type' | 'occurred_at' | 'title' | 'artist' | 'uri'
+>;
+
+export type SoundtrackSetupOptions = {
+  statisticalEvents?: () => readonly SoundtrackEvent[];
+  catalog?: ReturnType<typeof createCatalog>;
+};
 
 function timezone(value: unknown): string {
   if (typeof value !== 'string')
@@ -45,7 +55,7 @@ function musicEvents(db: Database): StatisticalEvent[] {
 function boundsFromMusic(
   db: Database,
   tz: string,
-  events: StatisticalEvent[],
+  events: readonly Pick<Observation, 'occurred_at'>[],
 ): SoundtrackBounds {
   const first = events[0]?.occurred_at ?? null;
   const last = events.at(-1)?.occurred_at ?? null;
@@ -58,13 +68,6 @@ function boundsFromMusic(
     from: first === null ? null : local(first).day,
     to: last === null ? null : local(last).day,
   };
-}
-export function soundtrackBounds(
-  db: Database,
-  zone: unknown,
-): SoundtrackBounds {
-  const tz = timezone(zone);
-  return boundsFromMusic(db, tz, musicEvents(db));
 }
 export function soundtrackOptions(
   input: unknown,
@@ -179,9 +182,9 @@ export function soundtrackOptions(
   };
 }
 /** The genres of one counted music listen, by the Genres ranking's allocation. */
-function genreReader(db: Database) {
+function genreReader(db: Database, catalog = createCatalog(db)) {
   const allocate = genreAllocator(
-    createCatalog(db),
+    catalog,
     new Map(
       exportArtistSettings(db).artist_profiles.map((profile) => [
         profile.artist_key,
@@ -190,13 +193,24 @@ function genreReader(db: Database) {
     ),
   );
   const artistFor = artistResolver(db);
-  return (row: ReturnType<typeof statisticalEvents>[number]) => [
-    ...allocate(row, artistFor(row)).keys(),
-  ];
+  return (
+    row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
+    artist = artistFor(row),
+  ) => [...allocate(row, artist).keys()];
 }
 type Choices = Pick<SoundtrackSetup, 'genres' | 'artists'>;
 const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
-function choicesFromMusic(db: Database, music?: StatisticalEvent[]): Choices {
+/**
+ * What the studio offers to exclude: every known genre among the counted
+ * music listens, in alphabetical order, and the 500 most played artists.
+ * The studio asks on every poll, so the lists are kept until the archive or
+ * the catalog changes.
+ */
+function choicesFromMusic(
+  db: Database,
+  music: readonly SoundtrackEvent[],
+  catalog?: ReturnType<typeof createCatalog>,
+): Choices {
   const stamp = [
     readState(db, 'revision'),
     readState(db, 'catalog_revision'),
@@ -204,13 +218,13 @@ function choicesFromMusic(db: Database, music?: StatisticalEvent[]): Choices {
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
     return { genres: kept.genres, artists: kept.artists };
-  const genresOf = genreReader(db);
+  const genresOf = genreReader(db, catalog);
   const artistFor = artistResolver(db);
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
-  for (const row of music ?? musicEvents(db)) {
-    for (const genre of genresOf(row)) genres.add(genre);
+  for (const row of music) {
     const artist = artistFor(row);
+    for (const genre of genresOf(row, artist)) genres.add(genre);
     const item = plays.get(artist.key) ?? { ...artist, count: 0 };
     item.count++;
     plays.set(artist.key, item);
@@ -226,22 +240,21 @@ function choicesFromMusic(db: Database, music?: StatisticalEvent[]): Choices {
   choiceLists.set(db, { stamp, ...choices });
   return choices;
 }
-/**
- * What the studio offers to exclude: every known genre among the counted
- * music listens, in alphabetical order, and the 500 most played artists.
- * The studio asks on every poll, so the lists are kept until the archive or
- * the catalog changes.
- */
-export function soundtrackChoices(db: Database): Choices {
-  return choicesFromMusic(db);
-}
 /** Compute both bounds and choice lists from a single statisticalEvents pass. */
-export function soundtrackSetup(db: Database, zone: unknown): SoundtrackSetup {
+export function soundtrackSetup(
+  db: Database,
+  zone: unknown,
+  options: SoundtrackSetupOptions = {},
+): SoundtrackSetup {
   const tz = timezone(zone);
-  const music = musicEvents(db);
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  const music = loadStatisticalEvents().filter(
+    (event) => event.content_type === 'music',
+  );
   return {
     ...boundsFromMusic(db, tz, music),
-    ...choicesFromMusic(db, music),
+    ...choicesFromMusic(db, music, options.catalog),
   };
 }
 const monthEnd = (day: string) =>
@@ -386,11 +399,6 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
     measured_ms: rows.reduce((sum, r) => sum + (r.ms ?? 0), 0),
     steps,
   };
-}
-
-/** Freeze presentation aggregates from one read snapshot. Never export raw observations. */
-export function buildSoundtrack(db: Database, input: unknown): SoundtrackData {
-  return db.transaction(() => computeSoundtrack(db, input))();
 }
 
 /** Compute soundtrack data and exclusion snapshot inside a single read transaction. */

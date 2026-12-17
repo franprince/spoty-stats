@@ -9,9 +9,7 @@ import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import {
-  buildSoundtrack,
-  soundtrackBounds,
-  soundtrackChoices,
+  buildSoundtrackPreviewSnapshot,
   soundtrackSetup,
 } from '../../src/server/soundtrack';
 import { createVideos, VideoError } from '../../src/server/videos';
@@ -84,10 +82,7 @@ test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and
   const app = createApp(db, { publicUrl: base, analyticsService });
 
   for (const tz of ['UTC', 'America/Argentina/Buenos_Aires']) {
-    const expected = JSON.stringify({
-      ...soundtrackBounds(db, tz),
-      ...soundtrackChoices(db),
-    });
+    const expected = JSON.stringify(soundtrackSetup(db, tz));
     const cold = await app.handle(
       new Request(`${base}/api/soundtrack?timezone=${encodeURIComponent(tz)}`),
     );
@@ -129,7 +124,7 @@ test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and
   expect(await invalid.json()).toEqual({ error: 'Choose a valid timezone.' });
 });
 
-test('soundtrackSetup and buildSoundtrack each scan effective_events only once per cold computation', () => {
+test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan effective_events only once per cold computation', () => {
   const { db } = createFixture(false);
   let effectiveScans = 0;
   const originalQuery = db.query.bind(db);
@@ -148,12 +143,12 @@ test('soundtrackSetup and buildSoundtrack each scan effective_events only once p
   expect(effectiveScans).toBe(1);
 
   effectiveScans = 0;
-  const data = buildSoundtrack(db, baseOptions);
+  const { data } = buildSoundtrackPreviewSnapshot(db, baseOptions);
   expect(data.events).toBe(4);
   expect(effectiveScans).toBe(1);
 });
 
-test('POST /api/soundtrack/previews matches buildSoundtrack across modes, metrics, exclusions, and timezones', async () => {
+test('POST /api/soundtrack/previews matches buildSoundtrackPreviewSnapshot across modes, metrics, exclusions, and timezones', async () => {
   const { db, path } = createFixture(true);
   const videos = await createVideos(db, path);
   cleanups.push(() => videos.close());
@@ -172,7 +167,7 @@ test('POST /api/soundtrack/previews matches buildSoundtrack across modes, metric
 
   for (const patch of cases) {
     const input = { ...baseOptions, ...patch };
-    const expected = buildSoundtrack(db, input);
+    const expected = buildSoundtrackPreviewSnapshot(db, input).data;
     const preview = await videos.preview(input);
     expect(preview.data).toEqual(expected);
   }

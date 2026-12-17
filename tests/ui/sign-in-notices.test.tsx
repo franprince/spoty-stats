@@ -319,3 +319,59 @@ it('keeps the user signed in with an inline error when confirmation password is 
   ).toBeVisible();
   expect(screen.queryByLabelText('Archive password')).not.toBeInTheDocument();
 });
+
+it('disables sign-out controls while signing out and re-enables them after a failed attempt', async () => {
+  const user = userEvent.setup();
+  const h = createHarness({ authenticated: true });
+  const original = h.fetchMock.getMockImplementation()!;
+  let resolveFirstDelete!: (response: Response) => void;
+  let resolveSecondDelete!: (response: Response) => void;
+  let deleteCalls = 0;
+  h.fetchMock.mockImplementation(async (url, init) => {
+    if (url === '/api/session' && init?.method === 'DELETE') {
+      deleteCalls += 1;
+      if (deleteCalls === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirstDelete = resolve;
+        });
+      }
+      return new Promise<Response>((resolve) => {
+        resolveSecondDelete = resolve;
+      });
+    }
+    return original(url, init);
+  });
+  h.mount();
+
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+  await user.click(screen.getByRole('button', { name: 'Sign out' }));
+
+  const pendingButton = screen.getByRole('button', { name: 'Signing out…' });
+  expect(pendingButton).toBeDisabled();
+  expect(deleteCalls).toBe(1);
+
+  resolveFirstDelete(
+    new Response(JSON.stringify({ error: 'Temporary outage.' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(
+    'Could not sign out. Check your connection and try again.',
+  );
+  const retryButton = screen.getByRole('button', { name: 'Try again' });
+  expect(retryButton).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+
+  await user.click(retryButton);
+  expect(screen.getByRole('button', { name: 'Signing out…' })).toBeDisabled();
+  expect(deleteCalls).toBe(2);
+
+  resolveSecondDelete(await original('/api/session', { method: 'DELETE' }));
+  const notice = await screen.findByText(
+    'You signed out. Sign in again to return to your archive.',
+  );
+  expect(notice.closest('[role="status"]')).toBeVisible();
+});

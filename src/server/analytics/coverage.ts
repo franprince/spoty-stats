@@ -30,7 +30,7 @@ function cloneCoverage(coverage: Coverage): Coverage {
   };
 }
 
-function readReconciliationCounts(db: Database): {
+export function readReconciliationCounts(db: Database): {
   reconciled: number;
   review: number;
 } {

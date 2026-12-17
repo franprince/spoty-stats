@@ -183,17 +183,7 @@ export function buildHabitsSummary({
   return { summary, hours };
 }
 
-export function buildDashboardReport({
-  filters,
-  coverage,
-  rankings,
-  rows,
-  local,
-  from,
-  to,
-  keyForTrack,
-  resolveArtist,
-}: {
+type ReportInput = {
   filters: Filters;
   coverage: Coverage;
   /** The selection's full rankings; the report lists only their leaders. */
@@ -204,69 +194,62 @@ export function buildDashboardReport({
   to: string | null;
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
-}): DashboardReport {
-  const { summary } = summarizeEvents(rows, local, false);
+};
+
+function assembleDashboardReport(
+  {
+    filters,
+    coverage,
+    rankings,
+    rows,
+    local,
+    from,
+    to,
+    keyForTrack,
+    resolveArtist,
+  }: ReportInput,
+  includeHours: boolean,
+): { report: DashboardReport; hours: HourlyPoint[] } {
+  const { summary, hours } = summarizeEvents(rows, local, includeHours);
   summarizeFromRankings(summary, rankings, from, to);
   return {
-    filters,
-    period: { from, to },
-    coverage,
-    summary,
-    tracks: rankings.tracks.slice(0, reportRankingLimit),
-    artists: rankings.artists.slice(0, reportRankingLimit),
-    albums: rankings.albums.slice(0, reportRankingLimit),
-    weekly: buildWeeklyFavorites({
-      rows,
-      local,
-      from,
-      to,
-      keyForTrack,
-      resolveArtist,
-    }),
+    report: {
+      filters,
+      period: { from, to },
+      coverage,
+      summary,
+      tracks: rankings.tracks.slice(0, reportRankingLimit),
+      artists: rankings.artists.slice(0, reportRankingLimit),
+      albums: rankings.albums.slice(0, reportRankingLimit),
+      weekly: buildWeeklyFavorites({
+        rows,
+        local,
+        from,
+        to,
+        keyForTrack,
+        resolveArtist,
+      }),
+    },
+    hours,
   };
 }
 
-export function buildReport({
-  filters,
-  coverage,
-  rankings,
-  rows,
-  local,
-  from,
-  to,
-  keyForTrack,
-  resolveArtist,
-}: {
-  filters: Filters;
-  coverage: Coverage;
-  /** The selection's full rankings; the report lists only their leaders. */
-  rankings: RankedSelection;
-  rows: Observation[];
-  local: ReturnType<typeof calendar>;
-  from: string | null;
-  to: string | null;
-  keyForTrack: (row: Observation) => string;
-  resolveArtist: ReturnType<typeof artistResolver>;
-}): DashboardReport & { daily: DailyPoint[]; hours: HourlyPoint[] } {
-  const { summary, hours } = summarizeEvents(rows, local, true);
-  summarizeFromRankings(summary, rankings, from, to);
+export function buildDashboardReport(input: ReportInput): DashboardReport {
+  return assembleDashboardReport(input, false).report;
+}
+
+export function buildReport(
+  input: ReportInput,
+): DashboardReport & { daily: DailyPoint[]; hours: HourlyPoint[] } {
+  const { report, hours } = assembleDashboardReport(input, true);
   return {
-    filters,
-    period: { from, to },
-    coverage,
-    summary,
-    tracks: rankings.tracks.slice(0, reportRankingLimit),
-    artists: rankings.artists.slice(0, reportRankingLimit),
-    albums: rankings.albums.slice(0, reportRankingLimit),
-    daily: buildDailySeries({ rows, local, from, to }),
-    hours,
-    weekly: buildWeeklyFavorites({
-      rows,
-      local,
-      from,
-      to,
-      keyForTrack,
-      resolveArtist,
+    ...report,
+    daily: buildDailySeries({
+      rows: input.rows,
+      local: input.local,
+      from: input.from,
+      to: input.to,
     }),
+    hours,
   };
 }

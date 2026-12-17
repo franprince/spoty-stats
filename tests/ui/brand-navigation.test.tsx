@@ -195,52 +195,59 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('intercepts unmodified primary clicks on Brand and bypasses modified or non-primary clicks', () => {
+/**
+ * Records whether each click reaching the document was already handled, then
+ * cancels it so jsdom does not try to follow the link.
+ */
+function watchClicks() {
+  const handled: boolean[] = [];
+  const watch = (event: MouseEvent) => {
+    handled.push(event.defaultPrevented);
+    event.preventDefault();
+  };
+  document.addEventListener('click', watch);
+  return {
+    handled,
+    stop: () => document.removeEventListener('click', watch),
+  };
+}
+
+it('intercepts unmodified primary clicks on Brand and bypasses modified or non-primary clicks', async () => {
+  const user = userEvent.setup();
   const onNavigate = vi.fn();
   render(<Brand onNavigate={onNavigate} />);
   const link = screen.getByRole('link', { name: 'Music Stats' });
   expect(link).toHaveAttribute('href', '/');
+  const clicks = watchClicks();
 
   // Unmodified primary click is handled by SPA navigation.
-  const primary = new MouseEvent('click', {
-    bubbles: true,
-    cancelable: true,
-    button: 0,
-  });
-  link.dispatchEvent(primary);
-  expect(primary.defaultPrevented).toBe(true);
+  await user.click(link);
+  expect(clicks.handled).toEqual([true]);
   expect(onNavigate).toHaveBeenCalledTimes(1);
 
-  // Modifier keys and non-primary buttons preserve native anchor behavior.
-  for (const init of [
-    { ctrlKey: true },
-    { metaKey: true },
-    { shiftKey: true },
-    { altKey: true },
-    { button: 1 },
-  ]) {
-    const event = new MouseEvent('click', {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      ...init,
-    });
-    link.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+  // Modifier keys leave the click to the browser (new tab, window, download).
+  for (const key of ['Control', 'Meta', 'Shift', 'Alt']) {
+    await user.keyboard(`{${key}>}`);
+    await user.click(link);
+    await user.keyboard(`{/${key}}`);
   }
+  expect(clicks.handled).toEqual([true, false, false, false, false]);
+
+  // A middle click is the browser's own (auxclick, not click): Brand never
+  // sees it as navigation.
+  await user.pointer({ keys: '[MouseMiddle]', target: link });
   expect(onNavigate).toHaveBeenCalledTimes(1);
+  clicks.stop();
 });
 
-it('preserves native anchor behavior when Brand has no handler and renders a span in read-only mode', () => {
+it('preserves native anchor behavior when Brand has no handler and renders a span in read-only mode', async () => {
+  const user = userEvent.setup();
   const { rerender } = render(<Brand />);
   const link = screen.getByRole('link', { name: 'Music Stats' });
-  const click = new MouseEvent('click', {
-    bubbles: true,
-    cancelable: true,
-    button: 0,
-  });
-  link.dispatchEvent(click);
-  expect(click.defaultPrevented).toBe(false);
+  const clicks = watchClicks();
+  await user.click(link);
+  expect(clicks.handled).toEqual([false]);
+  clicks.stop();
 
   rerender(
     <ReadOnlyContext value={{}}>

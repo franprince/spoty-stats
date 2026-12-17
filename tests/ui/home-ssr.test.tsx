@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom/vitest';
 import { StrictMode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -93,6 +94,55 @@ it('renders the deck before JavaScript and hydrates it without a session or time
   expect(document.documentElement.dataset.theme).toBe('light');
   view.unmount();
   client.clear();
+});
+
+it('server-renders the month in ?month= and hydrates it without a mismatch', async () => {
+  history.replaceState(null, '', '/?tab=home&month=2025-02');
+  try {
+    // Render as the server does: with no window to read the URL from.
+    vi.stubGlobal('window', undefined);
+    const markup = renderHome({ ...initial, month: '2025-02' });
+    vi.unstubAllGlobals();
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision'))
+        return Response.json(initial.revision);
+      return homeReply(url);
+    });
+    const container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = markup;
+    const deck = container.querySelector('.home-deck');
+    expect(deck).toHaveAttribute('data-view', 'month');
+    const client = createQueryClient(initial);
+    const onRecoverableError = vi.fn();
+    const onCaughtError = vi.fn();
+    const error = vi.spyOn(console, 'error');
+    const view = render(
+      <StrictMode>
+        <QueryClientProvider client={client}>
+          <App initialHome={Home} initialTimezone={timezone} />
+        </QueryClientProvider>
+      </StrictMode>,
+      { container, hydrate: true, onRecoverableError, onCaughtError },
+    );
+    await waitFor(() =>
+      expect(calls.some((url) => url.startsWith('/api/chapters'))).toBe(true),
+    );
+    // The server's deck is kept: hydration matched instead of re-rendering.
+    expect(container.querySelector('.home-deck')).toBe(deck);
+    expect(deck).toHaveAttribute('data-view', 'month');
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(onCaughtError).not.toHaveBeenCalled();
+    expect(
+      error.mock.calls.filter((args) => /hydrat|#418/i.test(String(args[0]))),
+    ).toEqual([]);
+    expect(window.location.search).toBe('?tab=home&month=2025-02');
+    view.unmount();
+    client.clear();
+  } finally {
+    history.replaceState(null, '', '/');
+  }
 });
 
 it('refreshes a server snapshot if the very first revision check has moved', async () => {

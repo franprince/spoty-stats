@@ -16,7 +16,11 @@ export function renderHome(initial: HomeBootstrap) {
       <StrictMode>
         <ErrorBoundary tier="app">
           <QueryClientProvider client={client}>
-            <App initialHome={Home} initialTimezone={initial.timezone} />
+            <App
+              initialHome={Home}
+              initialTimezone={initial.timezone}
+              initialMonth={initial.month}
+            />
           </QueryClientProvider>
         </ErrorBoundary>
       </StrictMode>,

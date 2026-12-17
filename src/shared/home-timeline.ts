@@ -1,4 +1,10 @@
 import type { StoryAlbum, StoryMedia, StoryValue } from './listening-stories';
+/**
+ * Home's `?month=` as both the client and the server read it: a `YYYY-MM`
+ * month, or '' (the summary) for anything else.
+ */
+export const homeMonthParam = (value: string | null | undefined) =>
+  value && /^\d{4}-\d{2}$/.test(value) ? value : '';
 export interface HomeSong {
   key: string;
   name: string;

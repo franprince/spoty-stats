@@ -113,6 +113,8 @@ function useSession() {
 type InitialView = {
   initialHome?: typeof LazyHome | typeof import('./components/home/Home').Home;
   initialTimezone?: string;
+  /** The server's view of `?month=`; the browser reads its own URL. */
+  initialMonth?: string;
 };
 
 export default function App(props: InitialView) {
@@ -128,6 +130,7 @@ function Workspace({
   session,
   initialHome: Home = LazyHome,
   initialTimezone,
+  initialMonth,
 }: InitialView & { session: ReturnType<typeof useSession> }) {
   const hydrating = useHydrating();
   const appearance = useTheme();
@@ -135,7 +138,14 @@ function Workspace({
   const client = useQueryClient();
   const preferences = usePreferences();
   const [location, setLocation] = useState(() =>
-    typeof window === 'undefined' ? parseLocation('') : readLocation(),
+    // The server renders Home with the request's month, as hydration will.
+    typeof window === 'undefined'
+      ? parseLocation(
+          initialMonth
+            ? '?' + new URLSearchParams({ month: initialMonth })
+            : '',
+        )
+      : readLocation(),
   );
   const { tab, section, rankingKind, month } = location;
   useEffect(() => {

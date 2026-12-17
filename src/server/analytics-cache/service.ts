@@ -6,6 +6,8 @@ import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { join, relative } from 'node:path';
 import type { Database } from 'bun:sqlite';
+import type { ArtistEntry } from '../../shared/artists';
+import type { ArtistEntriesSnapshot } from '../artists';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
 import { sharedCalendar } from '../analytics';
 import { recordedSpan } from '../analytics/span';
@@ -396,6 +398,29 @@ export function createAnalyticsService(
         day: localDay(timezone, now()),
         first_day: span.first === null ? null : localDay(timezone, span.first),
         last_day: span.last === null ? null : localDay(timezone, span.last),
+      };
+    },
+    async artistEntries(
+      signal: AbortSignal = new AbortController().signal,
+    ): Promise<ArtistEntriesSnapshot> {
+      const request: Calculation = {
+        kind: '/api/artists',
+        query: 'all=1',
+        timezone: 'UTC',
+        catalog: false,
+        clock: false,
+      };
+      const result = await join(request, signal);
+      const bytes =
+        result.bytes ?? new Uint8Array(await decompress(result.gzip!));
+      const payload = JSON.parse(new TextDecoder().decode(bytes)) as {
+        revision: number;
+        entries: ArtistEntry[];
+      };
+      return {
+        revision: result.stamp.revision,
+        revision_lineage: result.stamp.revision_lineage,
+        entries: payload.entries,
       };
     },
     async handle(req: Request, url: URL): Promise<Response | null> {

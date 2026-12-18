@@ -16,49 +16,20 @@ import type { LifeChapter } from '../../src/shared/explore';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { EraName } from '../../src/shared/listening-stories';
 import { homeReply } from './fixtures/home-panels';
+import {
+  leader,
+  month as baseMonth,
+  timeline as makeTimeline,
+} from './fixtures/home-timeline';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
 }));
 
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 50,
-  measured_ms: 3600000,
-  measured_events: 50,
-  active_days: 9,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 20, 0.4)],
-  songs: [],
-  albums: [],
-  ...extra,
-});
-const timeline: HomeTimeline = {
-  revision: '1:1',
-  period: { from: null, to: null },
-  from: '2024-11-03',
-  to: '2025-03-31',
-  truncated: false,
-  summary: {
-    events: 0,
-    measured_ms: 0,
-    measured_events: 0,
-    active_days: 0,
-    months: 0,
-    leaders: [],
-    songs: [],
-    albums: [],
-  },
-  months: [
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth =>
+  baseMonth(m, { leaders: [leader('alpha', 20, 0.4)], ...extra });
+const timeline: HomeTimeline = makeTimeline(
+  [
     month('2024-11', { partial: true }),
     month('2024-12', {
       events: 0,
@@ -70,8 +41,11 @@ const timeline: HomeTimeline = {
     month('2025-02'),
     month('2025-03'),
   ],
-  media: {},
-};
+  {
+    from: '2024-11-03',
+    to: '2025-03-31',
+  },
+);
 const chapter = (
   id: string,
   title: string,

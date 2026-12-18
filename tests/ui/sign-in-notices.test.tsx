@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import App from '../../src/App';
 import type { SavedPasskey } from '../../src/shared/auth';
+import { createQueryClient } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
@@ -23,16 +24,12 @@ const savedPasskey: SavedPasskey = {
   last_used_at: '2026-10-01T08:00:00Z',
 };
 
-const clients: QueryClient[] = [];
-
 beforeEach(() => {
   vi.stubGlobal('isSecureContext', true);
   vi.mocked(browserSupportsWebAuthn).mockReturnValue(true);
 });
 
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -156,10 +153,9 @@ function createHarness({
   });
 
   vi.stubGlobal('fetch', fetchMock);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  const client = createQueryClient({
+    defaultOptions: { mutations: { retry: false } },
   });
-  clients.push(client);
 
   return {
     client,

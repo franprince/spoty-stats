@@ -10,6 +10,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+  trackDatabase,
+} from './fixtures/database';
 import { importHistory } from '../../src/server/importer';
 import {
   artistResolver,
@@ -35,12 +41,9 @@ import type {
   SoundtrackStep,
 } from '../../src/shared/soundtrack';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const managers: Awaited<ReturnType<typeof createVideos>>[] = [];
 const directories: string[] = [];
-afterEach(async () => {
-  for (const manager of managers.splice(0)) await manager.close();
-  for (const db of databases.splice(0)) db.close();
+afterEach(closeDatabases);
+afterEach(() => {
   for (const dir of directories.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -68,8 +71,7 @@ const event = (day: string, artist = 'Alpha', ms: number | null = 3600000) => ({
   spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
 });
 function fixture(path = ':memory:') {
-  const db = openDatabase(path);
-  databases.push(db);
+  const db = trackDatabase(openDatabase(path));
   for (const row of [
     event('2023-01-01'),
     event('2023-06-12', 'Beta'),
@@ -305,8 +307,7 @@ test('options reject malformed dates, ranges, enums and empty periods while full
   expect(buildSoundtrackPreviewSnapshot(db, options).data.options.to).toBe(
     '2026-01-01',
   );
-  const empty = openDatabase(':memory:');
-  databases.push(empty);
+  const empty = memory();
   expect(soundtrackSetup(empty, 'UTC').first).toBeNull();
   expect(() => buildSoundtrackPreviewSnapshot(empty, options)).toThrow(
     'Import music history',
@@ -319,7 +320,7 @@ async function manager(settings: Parameters<typeof createVideos>[2] = {}) {
   const path = join(dir, 'archive.db');
   const db = fixture(path);
   const videos = await createVideos(db, path, settings);
-  managers.push(videos);
+  onBeforeDatabaseClose(() => videos.close());
   return { db, videos, dir, path };
 }
 async function finished(
@@ -405,7 +406,7 @@ test('cancel and timeout stop work and remove partial output; stale artifacts ar
   writeFileSync(join(dir, 'soundtrack-videos', job.id + '.mp4'), 'abandoned');
   writeFileSync(join(dir, 'soundtrack-videos', 'keep.txt'), 'unrelated');
   const next = await createVideos(db, path);
-  managers.push(next);
+  onBeforeDatabaseClose(() => next.close());
   expect(readdirSync(join(dir, 'soundtrack-videos'))).toEqual(['keep.txt']);
 });
 test('video HTTP routes enforce sign-in and origin checks, and bound full history independently of dashboard filters', async () => {
@@ -663,8 +664,7 @@ function referenceFullSortSoundtrack(
 }
 
 test('optimized computeSoundtrack matches reference full-sort across modes, metrics, ties, exclusions, and timezones', () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
+  const db = memory();
   const records: ReturnType<typeof event>[] = [];
   // 14 artists with shifting leaders, exact ties (both inside top-k and among
   // exiting/entering neighbors), zero/null durations, and midnight-crossing UTC times.

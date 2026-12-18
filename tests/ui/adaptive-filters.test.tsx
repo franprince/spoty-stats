@@ -1,65 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
-
-const clients: QueryClient[] = [];
+import { mountApp as renderApp } from './fixtures/app-harness';
 
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   localStorage.clear();
   history.replaceState(null, '', '/');
 });
 
-const json = (value: unknown) =>
-  new Response(JSON.stringify(value), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
-function mountApp(responder: (url: string) => unknown, path: string) {
-  history.replaceState(null, '', path);
-  const calls: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) => {
-      calls.push(input);
-      if (input === '/api/session')
-        return json({ authenticated: true, password_required: false });
-      if (input.startsWith('/api/analytics/revision'))
-        return json({
-          revision: 3,
-          catalog_revision: 1,
-          version: 'test',
-          instance: 'test',
-          day: '2026-06-15',
-          first_day: '2024-01-01',
-          last_day: '2026-06-15',
-        });
-      return json(responder(input));
-    }),
-  );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
-  return calls;
-}
+const mountApp = (responder: (url: string) => unknown, path: string) =>
+  renderApp({ responder, path }).calls;
 
 it('opens Compare eras and Discovery journeys without PeriodPicker or dashboard report', async () => {
   const user = userEvent.setup();

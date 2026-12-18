@@ -4,21 +4,12 @@ import { Kicker } from './Kicker';
 
 type PanelProps = ComponentPropsWithoutRef<'section'> & {
   as?: 'section' | 'article' | 'div';
-  /** More breathing room, for a panel that is the whole section. */
-  roomy?: boolean;
 };
 
 /** A raised, rounded surface that holds one subject. */
-export function Panel({
-  as = 'section',
-  roomy,
-  className,
-  ...rest
-}: PanelProps) {
+export function Panel({ as = 'section', className, ...rest }: PanelProps) {
   const Tag = as as 'section';
-  return (
-    <Tag className={cx('ui-panel', roomy && 'is-roomy', className)} {...rest} />
-  );
+  return <Tag className={cx('ui-panel', className)} {...rest} />;
 }
 
 /** A panel's kicker, title, optional line and action. */

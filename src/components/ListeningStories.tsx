@@ -8,15 +8,23 @@ import {
   useState,
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
-import { EmptyArchiveState, ErrorBoundary } from './ui';
+import {
+  EmptyArchiveState,
+  EmptySelectionState,
+  ErrorBoundary,
+  filtersFromQuery,
+} from './ui';
 import {
   keepPreviousData,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '../api';
+import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
+import type { Filters } from '../shared/types';
+import type { RecordedSpan } from './filters/period-years';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesGenreArtists,
@@ -55,18 +63,36 @@ const oneDecimal = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 
+const storiesCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'stories')!.view.filters;
+
 export function ListeningStories({
   query,
   active,
+  filters,
+  archive,
   initialMonth,
   archiveEmpty,
   onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
 }: {
   query: string;
   active: boolean;
+  filters?: Filters;
+  archive?: RecordedSpan;
   initialMonth?: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -91,14 +117,28 @@ export function ListeningStories({
         label="Reading your listening stories…"
         layout="story"
       />
-      {result.data && (
-        <StoryWorkspace
-          key={query}
-          data={result.data}
-          query={query}
-          initialMonth={initialMonth}
-        />
-      )}
+      {result.data &&
+        (result.data.months.length === 0 ? (
+          <EmptySelectionState
+            filters={filters ?? filtersFromQuery(query)}
+            capabilities={storiesCapabilities}
+            archive={archive}
+            resolvedPeriod={{ from: result.data.from, to: result.data.to }}
+            onAllHistory={onAllHistory}
+            onAnchorLatest={onAnchorLatest}
+            onClearMinimumMs={onClearMinimumMs}
+            onShowAllMusic={onShowAllMusic}
+            onResetFilters={onResetFilters}
+            onOpenData={onOpenImport}
+          />
+        ) : (
+          <StoryWorkspace
+            key={query}
+            data={result.data}
+            query={query}
+            initialMonth={initialMonth}
+          />
+        ))}
     </>
   );
 }

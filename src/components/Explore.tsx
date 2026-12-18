@@ -405,9 +405,16 @@ export function Explore({
                 key={storyMonth}
                 active={section === 'stories'}
                 query={queryOf('stories')}
+                filters={filters}
+                archive={archive}
                 initialMonth={storyMonth}
                 archiveEmpty={archiveEmpty}
                 onOpenImport={onOpenImport}
+                onAllHistory={onAllHistory}
+                onAnchorLatest={onAnchorLatest}
+                onClearMinimumMs={onClearMinimumMs}
+                onShowAllMusic={onShowAllMusic}
+                onResetFilters={onResetFilters}
               />
             </Suspense>
           </ErrorBoundary>

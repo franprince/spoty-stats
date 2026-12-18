@@ -8,12 +8,15 @@ import {
 } from 'lucide-react';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
+import { navigation } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   Button,
   EmptyArchiveState,
+  EmptySelectionState,
   Field,
   Select,
+  filtersFromQuery,
   usePopoverDismiss,
 } from '../ui';
 import { useMoment } from '../motion/useMoment';
@@ -50,12 +53,22 @@ const load =
     return body;
   };
 
+const onThisDayCapabilities = navigation
+  .find((item) => item.id === 'moments')!
+  .sections.find((item) => item.id === 'on-this-day')!.view.filters;
+
 export function OnThisDay({
   query,
+  filters,
+  archive,
   timezone,
   archiveEmpty,
   onOpenImport,
   onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
   carried,
 }: Omit<PanelProps, 'onAllHistory'> & {
   /** Switches to All history, keeping the shown day (null for today). */
@@ -312,17 +325,34 @@ export function OnThisDay({
       ) : (
         <>
           <QueryFeedback query={shown} label="Looking up this date…" />
-          {data && !tapes.length && (
-            <Empty
-              data={data}
-              period={wholeHistory ? null : period}
-              onAllHistory={
-                wholeHistory || !onAllHistory
-                  ? undefined
-                  : () => onAllHistory(monthDay)
-              }
-            />
-          )}
+          {data &&
+            !tapes.length &&
+            (data.first_day === null ? (
+              <EmptySelectionState
+                filters={filters ?? filtersFromQuery(query)}
+                capabilities={onThisDayCapabilities}
+                archive={archive}
+                headingLevel={3}
+                onAllHistory={
+                  onAllHistory ? () => onAllHistory(monthDay) : undefined
+                }
+                onAnchorLatest={onAnchorLatest}
+                onClearMinimumMs={onClearMinimumMs}
+                onShowAllMusic={onShowAllMusic}
+                onResetFilters={onResetFilters}
+                onOpenData={onOpenImport}
+              />
+            ) : (
+              <Empty
+                data={data}
+                period={wholeHistory ? null : period}
+                onAllHistory={
+                  wholeHistory || !onAllHistory
+                    ? undefined
+                    : () => onAllHistory(monthDay)
+                }
+              />
+            ))}
         </>
       )}
       {data && tapes.length > 0 && (

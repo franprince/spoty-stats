@@ -83,15 +83,84 @@ export function openingEvent(rows: Observation[]) {
   return opening;
 }
 
-function median(sorted: number[]) {
-  if (!sorted.length) return null;
-  const middle = sorted.length >> 1;
-  return sorted.length % 2
-    ? sorted[middle]
-    : (sorted[middle - 1] + sorted[middle]) / 2;
+function quickselect(values: number[], k: number): number {
+  let left = 0;
+  let right = values.length - 1;
+  while (left < right) {
+    const mid = (left + right) >> 1;
+    if (values[mid] < values[left]) {
+      const tmp = values[left];
+      values[left] = values[mid];
+      values[mid] = tmp;
+    }
+    if (values[right] < values[left]) {
+      const tmp = values[left];
+      values[left] = values[right];
+      values[right] = tmp;
+    }
+    if (values[right] < values[mid]) {
+      const tmp = values[mid];
+      values[mid] = values[right];
+      values[right] = tmp;
+    }
+    const pivot = values[mid];
+    let i = left - 1;
+    let j = right + 1;
+    for (;;) {
+      do {
+        i++;
+      } while (values[i] < pivot);
+      do {
+        j--;
+      } while (values[j] > pivot);
+      if (i >= j) break;
+      const tmp = values[i];
+      values[i] = values[j];
+      values[j] = tmp;
+    }
+    if (k <= j) right = j;
+    else left = j + 1;
+  }
+  return values[k];
 }
-const average = (values: number[]) =>
-  values.length ? values.reduce((sum, n) => sum + n, 0) / values.length : null;
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const middle = values.length >> 1;
+  const upper = quickselect(values, middle);
+  if (values.length % 2) return upper;
+  let lower = values[0];
+  for (let i = 1; i < middle; i++) {
+    if (values[i] > lower) lower = values[i];
+  }
+  return (lower + upper) / 2;
+}
+
+function topK<T>(
+  items: Iterable<T>,
+  k: number,
+  compare: (a: T, b: T) => number,
+  include?: (item: T) => boolean,
+): T[] {
+  if (k <= 0) return [];
+  const result: T[] = [];
+  for (const item of items) {
+    if (include && !include(item)) continue;
+    if (result.length === k && compare(item, result[k - 1]) >= 0) continue;
+    let pos = result.length;
+    if (pos < k) result.push(item);
+    else pos = k - 1;
+    while (pos > 0 && compare(item, result[pos - 1]) < 0) {
+      result[pos] = result[pos - 1];
+      pos--;
+    }
+    result[pos] = item;
+  }
+  return result;
+}
+
+const openerKey = (entity: InsightEntity) =>
+  `${entity.content_type}\0${entity.key}`;
 const identity = (entity: InsightEntity) =>
   JSON.stringify([entity.content_type, entity.key]);
 const byCount = (a: SessionOpener, b: SessionOpener) =>
@@ -134,13 +203,25 @@ export function summarizeSessions(
     };
   };
   const add = (map: Map<string, SessionOpener>, entity: InsightEntity) => {
-    const key = identity(entity);
-    const item = map.get(key) ?? { entity, count: 0 };
-    item.count++;
-    map.set(key, item);
+    const key = openerKey(entity);
+    const item = map.get(key);
+    if (item) {
+      item.count++;
+    } else {
+      map.set(key, { entity, count: 1 });
+    }
   };
 
-  const measured: { rows: Observation[]; ms: number; events: number }[] = [];
+  const measured: {
+    rows: Observation[];
+    ms: number;
+    events: number;
+    start: number;
+  }[] = [];
+  const sizes: number[] = [];
+  const times: number[] = [];
+  let totalEvents = 0;
+  let totalMeasuredMs = 0;
   const buckets = lengths.map(({ label }) => ({ label, count: 0 }));
   const startHours = Array<number>(24).fill(0);
   const openingArtists = new Map<string, SessionOpener>();
@@ -155,11 +236,16 @@ export function summarizeSessions(
       ms += row.ms_played;
       events++;
     }
+    sizes.push(rows.length);
+    totalEvents += rows.length;
+    const start = startOf(openingEvent(rows));
     if (events) {
-      measured.push({ rows, ms, events });
+      measured.push({ rows, ms, events, start });
+      times.push(ms);
+      totalMeasuredMs += ms;
       buckets[lengths.findIndex((bucket) => ms < bucket.below)].count++;
     }
-    startHours[data.local(startOf(openingEvent(rows))).hour]++;
+    startHours[data.local(start).hour]++;
     if (rows.length < OPENER_MINIMUM_EVENTS) continue;
     // A shared earliest timestamp leaves the first event unknown: such a
     // session is in neither the opener ranking nor its denominator.
@@ -172,46 +258,40 @@ export function summarizeSessions(
     add(openingTracks, trackEntity(rows[0]));
   }
   const openers = (map: Map<string, SessionOpener>) =>
-    [...map.values()]
-      .filter((item) => item.count >= OPENER_MINIMUM_SESSIONS)
-      .sort(byCount)
-      .slice(0, 8);
-  const longest = measured
-    .slice()
-    .sort(
-      (a, b) =>
-        b.ms - a.ms ||
-        b.rows.length - a.rows.length ||
-        startOf(openingEvent(a.rows)) - startOf(openingEvent(b.rows)),
-    )
-    .slice(0, 8)
-    .map(({ rows, ms, events }): EstimatedSession => {
-      const artists = new Map<string, SessionOpener>();
-      for (const row of rows)
-        if (knownArtist(row)) add(artists, artistEntity(row));
-      const opening = openingEvent(rows);
-      const start = startOf(opening);
-      return {
-        start: new Date(start).toISOString(),
-        start_derived: startDerived(opening),
-        day: data.local(start).day,
-        events: rows.length,
-        measured_ms: ms,
-        measured_events: events,
-        artists: [...artists.values()].sort(byCount).slice(0, 3),
-      };
-    });
-  const sizes = groups.map((rows) => rows.length).sort((a, b) => a - b);
-  const times = measured.map((item) => item.ms).sort((a, b) => a - b);
+    topK(
+      map.values(),
+      8,
+      byCount,
+      (item) => item.count >= OPENER_MINIMUM_SESSIONS,
+    );
+  const longest = topK(
+    measured,
+    8,
+    (a, b) => b.ms - a.ms || b.rows.length - a.rows.length || a.start - b.start,
+  ).map(({ rows, ms, events, start }): EstimatedSession => {
+    const artists = new Map<string, SessionOpener>();
+    for (const row of rows)
+      if (knownArtist(row)) add(artists, artistEntity(row));
+    const opening = openingEvent(rows);
+    return {
+      start: new Date(start).toISOString(),
+      start_derived: startDerived(opening),
+      day: data.local(start).day,
+      events: rows.length,
+      measured_ms: ms,
+      measured_events: events,
+      artists: topK(artists.values(), 3, byCount),
+    };
+  });
   return {
     gap_minutes: SESSION_GAP_MS / MINUTE,
     events: data.rows.length,
     sessions: groups.length,
     measured_sessions: measured.length,
     median_measured_ms: median(times),
-    average_measured_ms: average(times),
+    average_measured_ms: times.length ? totalMeasuredMs / times.length : null,
     median_events: median(sizes),
-    average_events: average(sizes),
+    average_events: sizes.length ? totalEvents / sizes.length : null,
     lengths: buckets,
     start_hours: startHours,
     longest,

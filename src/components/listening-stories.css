@@ -719,7 +719,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-pill);
   }
-  .story-premiere-player .story-controls > button:first-child {
+  .story-premiere-player .story-controls-play {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
@@ -1013,6 +1013,9 @@
     }
     .story-premiere-date {
       padding-top: var(--space-4);
+    }
+    .story-premiere-player .story-controls {
+      border-radius: var(--radius-panel);
     }
   }
   @media (max-width: 480px) {

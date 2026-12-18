@@ -187,6 +187,7 @@ it('shares one selected calendar month across genres and countries and keeps gap
   const genre = screen
     .getByRole('heading', { name: 'Genre landscape' })
     .closest('section')!;
+  await user.click(within(genre).getByText('Genre ranks & attribution'));
   await user.click(screen.getByText('Your music around the world'));
   const origin = (
     await screen.findByRole('heading', {
@@ -217,11 +218,13 @@ it('shares one selected calendar month across genres and countries and keeps gap
   ).not.toBeInTheDocument();
 });
 it('opens on the month passed as initialMonth', async () => {
+  const user = userEvent.setup();
   mount(undefined, '2025-02');
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   const genre = screen
     .getByRole('heading', { name: 'Genre landscape' })
     .closest('section')!;
+  await user.click(within(genre).getByText('Genre ranks & attribution'));
   expect(
     within(genre).getByRole('heading', { name: '2025-02 · genres' }),
   ).toBeInTheDocument();

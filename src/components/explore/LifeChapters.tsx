@@ -132,6 +132,13 @@ export function LifeChapters({
   } | null>(null);
   const needle = useNeedle();
   const root = useRef<HTMLElement>(null);
+  const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const addPanelRef = useRef<HTMLElement>(null);
+  const addHeadingRef = useRef<HTMLHeadingElement>(null);
+  const reducedMotionRef = useRef(reducedMotion);
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
   // Where focus goes once a save or delete has redrawn the shelf: the
   // record's title, or '*' for whichever record is then on the deck.
   const focusNext = useRef<string | null>(null);
@@ -172,6 +179,17 @@ export function LifeChapters({
       )
       ?.focus();
   }, [shownId, records]);
+  useEffect(() => {
+    if (!adding) return;
+    addHeadingRef.current?.focus({ preventScroll: true });
+    const panel = addPanelRef.current;
+    const box = panel?.getBoundingClientRect();
+    if (panel && box && (box.top < 0 || box.bottom > window.innerHeight))
+      panel.scrollIntoView?.({
+        block: 'nearest',
+        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+      });
+  }, [adding, addDraft.id]);
 
   const chapter = current?.chapter ?? null;
   const chapterQuery = new URLSearchParams(query);
@@ -340,6 +358,7 @@ export function LifeChapters({
             <div className="disco-head-actions">
               {!empty && (
                 <button
+                  ref={addTriggerRef}
                   type="button"
                   className="disco-button"
                   aria-expanded={adding && !addDraft.id}
@@ -348,7 +367,12 @@ export function LifeChapters({
                     if (addDraft.id) {
                       setAddDraft(NEW_CHAPTER);
                       setAdding(true);
-                    } else setAdding((open) => !open);
+                    } else if (adding) {
+                      setAdding(false);
+                      addTriggerRef.current?.focus();
+                    } else {
+                      setAdding(true);
+                    }
                     setAddError('');
                   }}
                 >
@@ -409,8 +433,8 @@ export function LifeChapters({
         </details>
 
         {(adding || empty) && (
-          <article className="disco-liner disco-add">
-            <h3 tabIndex={-1}>
+          <article ref={addPanelRef} className="disco-liner disco-add">
+            <h3 ref={addHeadingRef} tabIndex={-1}>
               {addDraft.id ? 'Edit chapter' : 'Add a chapter'}
             </h3>
             <p className="disco-liner-sub">
@@ -425,7 +449,14 @@ export function LifeChapters({
               submitLabel={addDraft.id ? 'Save changes' : 'Add chapter'}
               saving={saving}
               onSubmit={(draft) => void save(draft, 'add')}
-              onCancel={empty ? undefined : () => setAdding(false)}
+              onCancel={
+                empty
+                  ? undefined
+                  : () => {
+                      setAdding(false);
+                      addTriggerRef.current?.focus();
+                    }
+              }
             />
             {addDraft.id && (
               <div className="disco-liner-actions">

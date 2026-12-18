@@ -11,7 +11,7 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 COPY . .
-RUN sh scripts/build-id.sh > /app/build-id
+RUN sh build-id.sh > /app/build-id
 RUN bun run build
 
 FROM oven/bun:1.4.5 AS runtime

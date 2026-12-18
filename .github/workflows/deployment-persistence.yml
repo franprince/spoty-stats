@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - name: Wait for the matching Dokploy build
         run: |
-          expected=$(sh scripts/build-id.sh)
+          expected=$(sh build-id.sh)
           for attempt in {1..60}; do
             if curl -fsS --max-time 6 -D headers -o body "https://playlog.franprince.dev/api/health?build=$GITHUB_SHA" &&
               grep -iq "^x-build-id: $expected[[:space:]]*$" headers &&

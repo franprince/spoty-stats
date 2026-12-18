@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
+import { identityColor } from '../../src/components/motion/identityColor';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesOrigins,
@@ -1470,4 +1471,208 @@ it('selects countries by clicking Origins map circles without adding duplicate S
   ).replace(/\s+/g, ' ');
   expect(css).toMatch(/\.story-country \{[^}]*cursor: pointer;/);
   expect(css).toMatch(/\.story-country:hover \{/);
+});
+
+it('renders visible circle markers with tooltips for a 1-window favorites timeline', async () => {
+  mount();
+  const section = (
+    await screen.findByRole('heading', {
+      name: 'New favorites & changing loyalties',
+    })
+  ).closest('section')!;
+  await within(section).findAllByRole('row');
+
+  const chart = section.querySelector('.story-chart')!;
+  expect(chart).toHaveAttribute('tabindex', '0');
+  const svg = chart.querySelector('svg')!;
+  const legendItems = [...section.querySelectorAll('.story-legend > span')].map(
+    (item) => item.textContent?.trim(),
+  );
+  expect(legendItems).toEqual(['A', 'B']);
+
+  // Single-window appearances must render circles, not invisible bare M paths.
+  expect(svg.querySelectorAll('path')).toHaveLength(0);
+  const circles = [...svg.querySelectorAll('circle')];
+  expect(circles).toHaveLength(2);
+
+  for (const key of ['A', 'B']) {
+    const circle = circles.find(
+      (node) => node.querySelector('title')?.textContent === key,
+    );
+    expect(circle).toBeDefined();
+    expect(circle).toHaveAttribute('cx', '360');
+    expect(circle).toHaveAttribute('cy', '0');
+    expect(circle).toHaveAttribute('r', '3');
+    expect(circle).toHaveAttribute('fill', identityColor(key));
+  }
+
+  for (const element of svg.querySelectorAll('*')) {
+    expect(element).not.toHaveAttribute('tabindex');
+  }
+});
+
+it('renders both connected paths and isolated circle markers for Favorites series across gaps', async () => {
+  const gappedFavorites: FavoriteTimelinePart = {
+    kind: 'artist',
+    metric: 'events',
+    entities: [
+      ['A', 'Artist A', '2025-01-01'],
+      ['B', 'Artist B', '2025-01-01'],
+      ['C', 'Artist C', '2025-01-01'],
+    ],
+    windows: [
+      {
+        to: '2025-01-28',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [0, 60, 1800000, 8],
+          [2, 40, 1200000, 6],
+        ],
+      },
+      {
+        // Unsupported window splits A and C into isolated appearances.
+        to: '2025-02-04',
+        events: 10,
+        measured_events: 10,
+        measured_ms: 360000,
+        active_days: 1,
+        supported: false,
+        ranks: [
+          [0, 6, 180000, 1],
+          [2, 4, 120000, 1],
+        ],
+      },
+      {
+        to: '2025-02-11',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 50, 1800000, 8],
+          [0, 30, 1080000, 6],
+          [2, 20, 720000, 4],
+        ],
+      },
+      {
+        // C is absent here, isolating its w2 and w4 appearances.
+        to: '2025-02-18',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 60, 2160000, 9],
+          [0, 40, 1440000, 7],
+        ],
+      },
+      {
+        to: '2025-02-25',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 70, 2520000, 10],
+          [2, 30, 1080000, 5],
+        ],
+      },
+    ],
+    moments: [],
+    media: {},
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith(favoritesUrl)
+        ? new Response(JSON.stringify(gappedFavorites))
+        : new Response(JSON.stringify(data)),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories active query="timezone=UTC&content=music" />
+    </QueryClientProvider>,
+  );
+
+  const section = (
+    await screen.findByRole('heading', {
+      name: 'New favorites & changing loyalties',
+    })
+  ).closest('section')!;
+  await within(section).findAllByRole('row');
+
+  const svg = section.querySelector('.story-chart svg')!;
+  const legendNames = [...section.querySelectorAll('.story-legend > span')].map(
+    (item) => item.textContent?.trim(),
+  );
+  expect(legendNames).toEqual(['Artist A', 'Artist B', 'Artist C']);
+
+  const paths = [...svg.querySelectorAll('path')];
+  const circles = [...svg.querySelectorAll('circle')];
+
+  const pathsFor = (name: string) =>
+    paths.filter((node) => node.querySelector('title')?.textContent === name);
+  const circlesFor = (name: string) =>
+    circles.filter((node) => node.querySelector('title')?.textContent === name);
+
+  // Every legend item has visible SVG geometry (multi-point path and/or circle).
+  for (const [key, name] of [
+    ['A', 'Artist A'],
+    ['B', 'Artist B'],
+    ['C', 'Artist C'],
+  ] as const) {
+    const itemPaths = pathsFor(name);
+    const itemCircles = circlesFor(name);
+    expect(itemPaths.length + itemCircles.length).toBeGreaterThan(0);
+    for (const path of itemPaths) {
+      expect(path).toHaveAttribute('stroke', identityColor(key));
+      expect(path.getAttribute('d')).toMatch(/^M\S+ L\S+/);
+    }
+    for (const circle of itemCircles) {
+      expect(circle).toHaveAttribute('fill', identityColor(key));
+      expect(circle).toHaveAttribute('r', '3');
+    }
+  }
+
+  // Artist A: isolated appearance at w0 (0,0) + connected run across w2-w3.
+  expect(pathsFor('Artist A')).toHaveLength(1);
+  expect(pathsFor('Artist A')[0]).toHaveAttribute('d', 'M360,20 L540,20');
+  expect(circlesFor('Artist A')).toHaveLength(1);
+  expect(circlesFor('Artist A')[0]).toHaveAttribute('cx', '0');
+  expect(circlesFor('Artist A')[0]).toHaveAttribute('cy', '0');
+
+  // Artist B: pure multi-window connected series across w2-w4.
+  expect(pathsFor('Artist B')).toHaveLength(1);
+  expect(pathsFor('Artist B')[0]).toHaveAttribute('d', 'M360,0 L540,0 L720,0');
+  expect(circlesFor('Artist B')).toHaveLength(0);
+
+  // Artist C: isolated at w0, w2, and w4 (split by unsupported w1 and absent w3).
+  expect(pathsFor('Artist C')).toHaveLength(0);
+  expect(circlesFor('Artist C')).toHaveLength(3);
+  expect(
+    circlesFor('Artist C').map((circle) => [
+      circle.getAttribute('cx'),
+      circle.getAttribute('cy'),
+    ]),
+  ).toEqual([
+    ['0', '20'],
+    ['360', '40'],
+    ['720', '20'],
+  ]);
+
+  for (const element of svg.querySelectorAll('*')) {
+    expect(element).not.toHaveAttribute('tabindex');
+  }
 });

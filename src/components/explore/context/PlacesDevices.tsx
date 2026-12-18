@@ -1,6 +1,9 @@
 import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Compass } from 'lucide-react';
 import { api, number } from '../../../api';
+import { navigation } from '../../../navigation';
+import type { Filters } from '../../../shared/types';
 import {
   platformFamilies,
   type ContextMix,
@@ -8,9 +11,15 @@ import {
   type ContextPlaces,
   type ContextSeries,
 } from '../../../shared/explore-context';
+import type { RecordedSpan } from '../../filters/period-years';
 import { QueryFeedback } from '../../QueryFeedback';
+import { EmptySelectionState, filtersFromQuery } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
+
+const contextCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'context')!.view.filters;
 
 const dayFormat = new Intl.DateTimeFormat('en', {
   day: 'numeric',
@@ -191,7 +200,27 @@ function MonthMix({
   );
 }
 
-export function PlacesDevices({ query }: { query: string }) {
+export function PlacesDevices({
+  query,
+  filters,
+  archive,
+  onOpenImport,
+  onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
+}: {
+  query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  onOpenImport?: () => void;
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
+}) {
   const places = useQuery({
     queryKey: ['explore-context', query, 'places'],
     queryFn: () => {
@@ -238,11 +267,22 @@ export function PlacesDevices({ query }: { query: string }) {
             </span>
           </div>
           {data.eligible === 0 ? (
-            <p className="context-empty">
-              No extended-export events in this selection. Only extended
-              streaming-history exports record a platform and a connection
-              country, so there is nothing to show here yet.
-            </p>
+            <EmptySelectionState
+              variant="inset"
+              icon={<Compass size={30} aria-hidden="true" />}
+              headingLevel={3}
+              title="No extended-export events in this selection"
+              filters={filters ?? filtersFromQuery(query)}
+              capabilities={contextCapabilities}
+              archive={archive}
+              note="Only extended streaming-history exports record a platform and a connection country, so there is nothing to show here yet."
+              onAllHistory={onAllHistory}
+              onAnchorLatest={onAnchorLatest}
+              onClearMinimumMs={onClearMinimumMs}
+              onShowAllMusic={onShowAllMusic}
+              onResetFilters={onResetFilters}
+              onOpenData={onOpenImport}
+            />
           ) : (
             <>
               <section className="context-block" aria-labelledby={devicesId}>

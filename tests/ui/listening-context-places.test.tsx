@@ -348,8 +348,7 @@ it('offers one-click filter recovery in Places and devices when narrowed to zero
         active
         query="timezone=UTC&range=28d&content=music&minimum_ms=0&anchor=latest"
         archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        onAllHistory={onAllHistory}
-        onResetFilters={onResetFilters}
+        recovery={{ onAllHistory, onResetFilters }}
       />
     </QueryClientProvider>,
   );

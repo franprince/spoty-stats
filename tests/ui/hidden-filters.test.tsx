@@ -1,78 +1,22 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { viewQuery } from '../../src/navigation';
+import {
+  defaultCoverage,
+  mountApp as renderApp,
+  spokenSide,
+} from './fixtures/app-harness';
 import { report } from './fixtures/report';
 
-const clients: QueryClient[] = [];
-
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   localStorage.clear();
   history.replaceState(null, '', '/');
 });
 
-const json = (value: unknown) =>
-  new Response(JSON.stringify(value), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
-const coverage = {
-  observations: 10,
-  effective: 8,
-  reconciled: 2,
-  review: 2,
-  rejected: 0,
-  revision: 3,
-  first: '2024-01-01T00:00:00.000Z',
-  last: '2026-06-15T00:00:00.000Z',
-  sources: [
-    {
-      source: 'extended',
-      count: 8,
-      first: '2024-01-01T00:00:00.000Z',
-      last: '2026-06-15T00:00:00.000Z',
-    },
-  ],
-};
-const spokenSide = (kind: 'podcast' | 'audiobook', name: string) => ({
-  kind,
-  events: 2,
-  measured_ms: 3600000,
-  measured_events: 2,
-  days: 1,
-  first_day: '2025-01-01',
-  last_day: '2025-01-01',
-  episodes: 1,
-  shows_total: 1,
-  shows: [
-    {
-      key: name.toLowerCase(),
-      name,
-      events: 2,
-      measured_ms: 3600000,
-      measured_events: 2,
-      episodes: 1,
-      days: 1,
-      first_day: '2025-01-01',
-      last_day: '2025-01-01',
-    },
-  ],
-  months: [],
-  recent: [],
-});
+const coverage = { ...defaultCoverage, review: 2 };
 
 function respond(url: string): unknown {
   if (url.startsWith('/api/report')) return report;
@@ -129,39 +73,8 @@ function respond(url: string): unknown {
   return {};
 }
 
-function mountApp(path: string) {
-  history.replaceState(null, '', path);
-  const calls: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) => {
-      calls.push(input);
-      if (input === '/api/session')
-        return json({ authenticated: true, password_required: false });
-      if (input.startsWith('/api/analytics/revision'))
-        return json({
-          revision: 3,
-          catalog_revision: 1,
-          version: 'test',
-          instance: 'test',
-          day: '2026-06-15',
-          first_day: '2024-01-01',
-          last_day: '2026-06-15',
-        });
-      return json(respond(input));
-    }),
-  );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
-  return calls;
-}
+const mountApp = (path: string) =>
+  renderApp({ path, responder: respond }).calls;
 
 /** The param names of the last request to `path`. */
 async function paramsOf(calls: string[], path: string) {

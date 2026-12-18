@@ -10,28 +10,7 @@ import type { TimelineNames } from '../../src/components/home/names-types';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type { HomeMonth } from '../../src/shared/home-timeline';
 import { oneMonthTimeline } from './fixtures/home-panels';
-
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 50,
-  measured_ms: 3600000,
-  measured_events: 50,
-  active_days: 9,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 20, 0.4), leader('beta', 10, 0.2)],
-  songs: [],
-  albums: [],
-  ...extra,
-});
+import { leader, month } from './fixtures/home-timeline';
 // The timeline of home.test.tsx: a partial month, a gap, a month with few
 // listens and a partial month led by someone else.
 const months: HomeMonth[] = [

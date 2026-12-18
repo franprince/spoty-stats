@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
+import { closeDatabases, memory, trackDatabase } from './fixtures/database';
 import {
   addExclusion,
   listExclusions,
@@ -31,15 +32,9 @@ import {
 } from '../../src/server/soundtrack';
 import { createApp } from '../../src/server/http';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
 const directories: string[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
+afterEach(closeDatabases);
 afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
   for (const dir of directories.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -344,8 +339,7 @@ test('exclusions survive a database reopen', () => {
   } finally {
     db.close();
   }
-  const reopened = openDatabase(path);
-  databases.push(reopened);
+  const reopened = trackDatabase(openDatabase(path));
   expect(listExclusions(reopened)).toHaveLength(1);
   expect(createAnalytics(reopened).report(filters).summary.events).toBe(0);
 });

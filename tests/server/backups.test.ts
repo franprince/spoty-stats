@@ -26,19 +26,21 @@ import { writeGzip } from '../../src/server/backups/gzip';
 import { readBackupMarker } from '../../src/server/backups/marker';
 import { listChapters, saveChapter } from '../../src/server/chapters';
 import { openDatabase, readState, writeState } from '../../src/server/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+  trackDatabase,
+} from './fixtures/database';
 import { addExclusion, listExclusions } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
 import type { ImportJobs } from '../../src/server/import-jobs';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import type { BackupStatus } from '../../src/shared/backups';
 
-type Backups = Awaited<ReturnType<typeof createBackups>>;
-const databases: ReturnType<typeof openDatabase>[] = [];
-const controllers: Backups[] = [];
 const directories: string[] = [];
-afterEach(async () => {
-  for (const controller of controllers.splice(0)) await controller.close();
-  for (const db of databases.splice(0)) db.close();
+afterEach(closeDatabases);
+afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -63,8 +65,7 @@ function fixture(
   const root = mkdtempSync(join(tmpdir(), 'spotystats-backup-test-'));
   directories.push(root);
   const path = join(root, 'archive.db');
-  const db = openDatabase(path);
-  databases.push(db);
+  const db = trackDatabase(openDatabase(path));
   importHistory(db, 'history.json', [
     extended('2026-01-01T12:00:00Z', 'a'),
     extended('2026-01-02T12:00:00Z', 'b', 'Second'),
@@ -81,7 +82,7 @@ function fixture(
       ...options,
       ...extra,
     });
-    controllers.push(backups);
+    onBeforeDatabaseClose(() => backups.close());
     return backups;
   }
   return { root, path, db, folder, config, clock, controller };
@@ -162,8 +163,7 @@ test('a scheduled backup is the complete download, gzip-compressed, private, and
   expect(restored).toMatchObject({ format: 'spoty-stats-archive', version: 9 });
   expect(restored.partial).toBeUndefined();
 
-  const fresh = openDatabase(':memory:');
-  databases.push(fresh);
+  const fresh = memory();
   const result = importHistory(fresh, 'restore.json', restored);
   expect(result).toMatchObject({ source: 'backup', records: 2, inserted: 2 });
   const observations = (db: typeof fresh) =>
@@ -685,8 +685,7 @@ test('the backup API needs a session and a same-origin mutation, runs once, and 
 });
 
 test('without BACKUP_DIR the feature is off, says so, and refuses to run', async () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
+  const db = memory();
   expect(backupConfig({}, { databasePath: ':memory:' })).toBeNull();
   expect(
     backupConfig(
@@ -815,8 +814,7 @@ test('invalid or unsafe backup settings are rejected at startup with a clear rea
   ).toThrow('Tests must use a unique BACKUP_DIR');
 
   // A folder that exists but cannot be a backup target stops startup too.
-  const db = openDatabase(join(root, 'archive.db'));
-  databases.push(db);
+  const db = trackDatabase(openDatabase(join(root, 'archive.db')));
   const blocked = join(root, 'blocked');
   writeFileSync(blocked, '');
   expect(

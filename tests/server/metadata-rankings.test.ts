@@ -10,7 +10,11 @@ import {
 } from '../../src/server/metadata-rankings';
 import { createListeningStories } from '../../src/server/listening-stories';
 import { createArtists } from '../../src/server/artists';
-import { ingestSpotifyCatalog, mergeCatalog } from '../../src/server/catalog';
+import {
+  createCatalog,
+  ingestSpotifyCatalog,
+  mergeCatalog,
+} from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
 import type { MetadataRankingKind } from '../../src/shared/rankings';
@@ -576,4 +580,231 @@ test('metadata ranking requests are validated and stamped with the catalog', asy
   expect(() =>
     createAnalytics(memory()).rankings(filters(), request('genres')),
   ).toThrow('This ranking is counted from the saved catalog.');
+});
+
+test('decades handle URI tracks, local tracks, fallback album dates, and empty catalogs consistently', () => {
+  current = memory();
+  importHistory(current, 'history.json', [
+    // URI track dated directly by track release_date (repeated to exercise URI cache).
+    play(1, 'Artist 1'),
+    play(1, 'Artist 1', { master_metadata_album_album_name: null }),
+    // Local file URI (local:music: prefix) falling through to (artist, title) lookup.
+    play(2, 'Artist 2', {
+      master_metadata_album_album_name: null,
+      spotify_track_uri: 'local:music:artist-2:song-2',
+    }),
+    // Undated URI track appearing under two different album names: each falls back to its own album.
+    play(3, 'Artist 3', { master_metadata_album_album_name: 'Album 30' }),
+    play(3, 'Artist 3', { master_metadata_album_album_name: 'Album 30' }),
+    play(3, 'Artist 3', { master_metadata_album_album_name: 'Album 31' }),
+    // Undated URI track with an album not in the catalog (stays Unknown).
+    play(3, 'Artist 3', { master_metadata_album_album_name: 'Missing Album' }),
+  ]);
+  // Standard export listen (null URI) matching the same saved track by (artist, title).
+  importHistory(current, 'StreamingHistory_music_0.json', [
+    {
+      endTime: '2025-01-02 10:00',
+      msPlayed: 120000,
+      trackName: 'Song 2',
+      artistName: 'Artist 2',
+    },
+  ]);
+
+  // Empty catalog: all listens stay Unknown with exact coverage totals.
+  const { decades } = lists(current);
+  expect(decades()).toMatchObject({
+    kind: 'decades',
+    total: 0,
+    items: [],
+    coverage: {
+      music_events: 8,
+      known_events: 0,
+      unknown_events: 8,
+      measured_ms: 8 * 120000,
+      unknown_measured_ms: 8 * 120000,
+    },
+  });
+
+  savedTrack(1, '1995-05-01');
+  savedTrack(2, '2004-08-12');
+  savedTrack(3, null);
+  savedTrack(
+    30,
+    '1982-03-01',
+    'day',
+    [{ id: id(3, 'a'), name: 'Artist 3' }],
+    30,
+  );
+  savedTrack(
+    31,
+    '1991-11-15',
+    'day',
+    [{ id: id(3, 'a'), name: 'Artist 3' }],
+    31,
+  );
+
+  const page = decades();
+  expect(
+    page.items.map((item) => [
+      item.rank,
+      item.name,
+      item.count,
+      item.measured_ms,
+      item.album_count,
+      item.album_events,
+    ]),
+  ).toEqual([
+    [1, '1990s', 3, 360000, 2, 3],
+    [2, '1980s', 2, 240000, 1, 2],
+    [3, '2000s', 2, 240000, 1, 2],
+  ]);
+  expect(page.items[0].years).toEqual([
+    { year: 1991, count: 1, measured_ms: 120000 },
+    { year: 1995, count: 2, measured_ms: 240000 },
+  ]);
+  expect(page.items[0].albums).toEqual([
+    {
+      key: 'artist 1:album 1',
+      name: 'Album 1',
+      artist: 'Artist 1',
+      count: 2,
+      measured_ms: 240000,
+      detail: true,
+    },
+    {
+      key: 'artist 3:album 31',
+      name: 'Album 31',
+      artist: 'Artist 3',
+      count: 1,
+      measured_ms: 120000,
+      detail: true,
+    },
+  ]);
+  expect(page.items[1].albums).toEqual([
+    {
+      key: 'artist 3:album 30',
+      name: 'Album 30',
+      artist: 'Artist 3',
+      count: 2,
+      measured_ms: 240000,
+      detail: true,
+    },
+  ]);
+  // Local track had no album on the observation, so it joins the track's saved album with detail: false.
+  expect(page.items[2].albums).toEqual([
+    {
+      key: 'artist 2:album 2',
+      name: 'Album 2',
+      artist: 'Artist 2',
+      count: 2,
+      measured_ms: 240000,
+      detail: false,
+    },
+  ]);
+  expect(page.coverage).toEqual({
+    music_events: 8,
+    known_events: 7,
+    unknown_events: 1,
+    measured_ms: 8 * 120000,
+    unknown_measured_ms: 120000,
+  });
+});
+
+test('decades snapshots the catalog once instead of calling catalog.find per track', () => {
+  current = memory();
+  importHistory(current, 'history.json', [
+    play(1),
+    play(1),
+    play(2),
+    play(2),
+    play(3, 'Artist 1', { master_metadata_album_album_name: 'Album 1' }),
+    play(3, 'Artist 1', { master_metadata_album_album_name: 'Album 1' }),
+  ]);
+
+  // Empty catalog: snapshot is taken once and snapshot.find is never called.
+  const realCatalog = createCatalog(current);
+  let snapshotCalls = 0;
+  let directFindCalls = 0;
+  let snapshotFindCalls = 0;
+  const spyCatalog: ReturnType<typeof createCatalog> = {
+    ...realCatalog,
+    find: (...args) => {
+      directFindCalls++;
+      return realCatalog.find(...args);
+    },
+    snapshot: () => {
+      snapshotCalls++;
+      const snap = realCatalog.snapshot();
+      return {
+        ...snap,
+        find: (...args) => {
+          snapshotFindCalls++;
+          return snap.find(...args);
+        },
+      };
+    },
+  };
+
+  const analytics = createAnalytics(current);
+  const rankings = createMetadataRankings(
+    current,
+    analytics,
+    Date.now,
+    spyCatalog,
+  );
+  const emptyPage = rankings(
+    filters(),
+    request('decades'),
+  ) as DecadeRankingPage;
+  expect(emptyPage.items).toEqual([]);
+  expect(emptyPage.coverage).toMatchObject({
+    music_events: 6,
+    known_events: 0,
+    unknown_events: 6,
+  });
+  expect(snapshotCalls).toBe(1);
+  expect(directFindCalls).toBe(0);
+  expect(snapshotFindCalls).toBe(0);
+
+  // Populated catalog: snapshot is called once, catalog.find 0 times, and
+  // snapshot.find only once per distinct track (3) + fallback album (1).
+  savedTrack(1, '1999-01-01');
+  savedTrack(2, '2005-06-01');
+  snapshotCalls = 0;
+  directFindCalls = 0;
+  snapshotFindCalls = 0;
+  const populatedPage = rankings(
+    filters(),
+    request('decades'),
+  ) as DecadeRankingPage;
+  expect(populatedPage.items.map((item) => [item.name, item.count])).toEqual([
+    ['1990s', 4],
+    ['2000s', 2],
+  ]);
+  expect(snapshotCalls).toBe(1);
+  expect(directFindCalls).toBe(0);
+  expect(snapshotFindCalls).toBe(4);
+
+  // Fallback when a catalog stub omits snapshot(): falls back to catalog.find().
+  let stubFindCalls = 0;
+  const stubWithoutSnapshot = {
+    ...realCatalog,
+    snapshot: undefined,
+    find: (...args: Parameters<typeof realCatalog.find>) => {
+      stubFindCalls++;
+      return realCatalog.find(...args);
+    },
+  } as unknown as ReturnType<typeof createCatalog>;
+  const fallbackRankings = createMetadataRankings(
+    current,
+    analytics,
+    Date.now,
+    stubWithoutSnapshot,
+  );
+  const fallbackPage = fallbackRankings(
+    filters(),
+    request('decades'),
+  ) as DecadeRankingPage;
+  expect(fallbackPage.items).toEqual(populatedPage.items);
+  expect(stubFindCalls).toBe(4);
 });

@@ -15,7 +15,7 @@ import { pageRanking, type RankingRequest } from './analytics/rankings';
 import { createCatalog } from './catalog';
 import { exportArtistSettings } from './artists';
 import { readState } from './database';
-import { normalize } from './importer';
+import { createAlbumKeyMemoizer, normalize } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
 
 type Unranked<T> = Omit<T, 'rank'>;
@@ -180,35 +180,72 @@ export function createMetadataRankings(
     };
   }
   function decades(rows: Observation[]): Built {
-    type Release = {
+    const all = tally(),
+      unknown = tally();
+    const source =
+      typeof catalog.snapshot === 'function' ? catalog.snapshot() : catalog;
+    if ('isEmpty' in source && source.isEmpty) {
+      for (const row of rows) {
+        count(all, row);
+        count(unknown, row);
+      }
+      return {
+        coverage: coverage(all, unknown),
+        items: [],
+        searchText: [],
+      };
+    }
+    type TrackRelease = {
       year: number | null;
       /** The album name saved with the track, for records that name none. */
       album: string | null;
     };
-    const releases = new Map<string, Release>();
+    const trackByUri = new Map<string, TrackRelease>();
+    const trackByTitle = new Map<string, Map<string, TrackRelease>>();
+    const albumYears = new Map<string, Map<string, number | null>>();
+    const albumKey = createAlbumKeyMemoizer();
     // The saved track's release date wins; the saved album matched by the
     // record's album name only dates a listen whose track has none.
-    const release = (row: Observation): Release => {
-      const key = JSON.stringify([row.uri, row.title, row.artist, row.album]);
-      let found = releases.get(key);
+    const trackRelease = (row: Observation): TrackRelease => {
+      const uri = row.uri;
+      if (uri && !uri.startsWith('local:music:')) {
+        let found = trackByUri.get(uri);
+        if (!found) {
+          const track = source.find('track', row.title, row.artist, uri);
+          found = {
+            year: releaseYear(track?.release_date),
+            album: track?.album?.trim() || null,
+          };
+          trackByUri.set(uri, found);
+        }
+        return found;
+      }
+      let byTitle = trackByTitle.get(row.artist);
+      if (!byTitle) trackByTitle.set(row.artist, (byTitle = new Map()));
+      let found = byTitle.get(row.title);
       if (!found) {
-        const track = catalog.find('track', row.title, row.artist, row.uri);
+        const track = source.find('track', row.title, row.artist, uri);
         found = {
-          year:
-            releaseYear(track?.release_date) ??
-            (row.album
-              ? releaseYear(
-                  catalog.find('album', row.album, row.artist)?.release_date,
-                )
-              : null),
+          year: releaseYear(track?.release_date),
           album: track?.album?.trim() || null,
         };
-        releases.set(key, found);
+        byTitle.set(row.title, found);
       }
       return found;
     };
-    const all = tally(),
-      unknown = tally();
+    const fallbackAlbumYear = (
+      artist: string,
+      album: string,
+    ): number | null => {
+      let byAlbum = albumYears.get(artist);
+      if (!byAlbum) albumYears.set(artist, (byAlbum = new Map()));
+      let year = byAlbum.get(album);
+      if (year === undefined) {
+        year = releaseYear(source.find('album', album, artist)?.release_date);
+        byAlbum.set(album, year);
+      }
+      return year;
+    };
     const byDecade = new Map<
       number,
       {
@@ -220,7 +257,10 @@ export function createMetadataRankings(
     >();
     for (const row of rows) {
       count(all, row);
-      const { year, album: saved } = release(row);
+      const track = trackRelease(row);
+      const year =
+        track.year ??
+        (row.album ? fallbackAlbumYear(row.artist, row.album) : null);
       if (year === null) {
         count(unknown, row);
         continue;
@@ -243,12 +283,12 @@ export function createMetadataRankings(
       decade.years.set(year, inYear);
       // Album identity is the Albums ranking's: credited artist and album
       // name. Records that name no album join through the saved track's album.
-      const album = row.album || saved;
+      const album = row.album || track.album;
       if (album) {
         decade.album_events++;
         lead(
           decade.albums,
-          `${normalize(row.artist)}:${normalize(album)}`,
+          albumKey(row.artist, album),
           album,
           row.artist,
           row,

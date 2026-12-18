@@ -26,6 +26,14 @@ interface Status {
     events_with_artwork: number | null;
   };
 }
+function parseDailyLimit(value: string): number | null {
+  if (!/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 500
+    ? parsed
+    : null;
+}
+
 export function MetadataPanel() {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false),
@@ -35,12 +43,14 @@ export function MetadataPanel() {
       path: string;
       body: unknown;
     } | null>(null),
-    [limit, setLimit] = useState('');
+    [limit, setLimit] = useState<string | null>(null);
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['metadata-status'],
     queryFn: () => api<Status>('/api/metadata'),
     refetchInterval: 15000,
   });
+  const limitValue = limit ?? String(data?.budget?.limit ?? 50);
+  const parsedLimit = parseDailyLimit(limitValue);
   async function action(path: string, body: unknown) {
     setBusy(true);
     setMessage('');
@@ -57,6 +67,14 @@ export function MetadataPanel() {
           : 'Metadata settings saved.',
       );
       await client.invalidateQueries();
+      if (
+        path === '/api/metadata/settings' &&
+        typeof body === 'object' &&
+        body !== null &&
+        'daily_limit' in body
+      ) {
+        setLimit(null);
+      }
     } catch (e) {
       setActionError(
         e instanceof Error ? e.message : 'Metadata action failed.',
@@ -144,18 +162,19 @@ export function MetadataPanel() {
               type="number"
               min="1"
               max="500"
-              value={limit || String(data.budget?.limit || 50)}
+              value={limitValue}
               onChange={(e) => setLimit(e.target.value)}
             />
           </label>
           <button
-            disabled={busy}
-            onClick={() =>
+            disabled={busy || parsedLimit === null}
+            onClick={() => {
+              if (parsedLimit === null) return;
               void action('/api/metadata/settings', {
                 enabled: data.enabled,
-                daily_limit: Number(limit || data.budget?.limit || 50),
-              })
-            }
+                daily_limit: parsedLimit,
+              });
+            }}
           >
             Save request limit
           </button>

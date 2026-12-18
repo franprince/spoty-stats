@@ -22,9 +22,9 @@ const entityOrder = (a: InsightEntity, b: InsightEntity) =>
   a.name.localeCompare(b.name) ||
   a.content_type.localeCompare(b.content_type) ||
   a.key.localeCompare(b.key);
-function topArtists(map: Map<number, ArtistCount>, limit = 3) {
+function topArtists(items: Iterable<ArtistCount>, limit = 3) {
   return topK(
-    map.values(),
+    items,
     limit,
     (a, b) => b.count - a.count || entityOrder(a.entity, b.entity),
   );
@@ -204,7 +204,10 @@ export function buildInsights(
     weekday: Math.floor(i / 24),
     hour: i % 24,
     count: 0,
-    artists: new Map<number, ArtistCount>(),
+    artists: new Map<
+      number,
+      { entity: InsightEntity; count: number; firstRow: number }
+    >(),
   }));
   const dayparts = [
     { name: 'After midnight', hours: '00:00–05:59' },
@@ -214,9 +217,7 @@ export function buildInsights(
   ].map((part) => ({
     ...part,
     count: 0,
-    artists: new Map<number, ArtistCount>(),
   }));
-  const artists = new Map<number, ArtistCount>();
   const trackCounts: number[] = [];
   const days = new Map<string, { count: number }>();
   type MonthEntry = {
@@ -237,6 +238,7 @@ export function buildInsights(
       lastMonth: string;
     }
   >();
+  let knownArtistEvents = 0;
   let measuredEvents = 0;
   let measuredMs = 0;
   const patterns = createPatternCollector();
@@ -246,10 +248,14 @@ export function buildInsights(
   let lastMonthKey = '';
   let lastMonth: MonthEntry | null = null;
   const rowTrackIntIds = new Int32Array(rows.length);
+  const rowDays = new Array<string>(rows.length);
+  const rowArtistInfos = new Array<ResolvedArtistInfo>(rows.length);
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
     const { day, hour } = local(row.occurred_at);
     const info = resolveArtistInfo(row);
+    rowDays[r] = day;
+    rowArtistInfos[r] = info;
     patterns.observe(
       row.content_type,
       info.artistEntity,
@@ -297,11 +303,15 @@ export function buildInsights(
       measuredMs += row.ms_played;
     }
     if (info.artistEntity) {
+      knownArtistEvents++;
       const aid = info.artistId;
       const aEntity = info.artistEntity;
-      addArtist(cell.artists, aid, aEntity);
-      addArtist(part.artists, aid, aEntity);
-      addArtist(artists, aid, aEntity);
+      const cellArtist = cell.artists.get(aid);
+      if (cellArtist) {
+        cellArtist.count++;
+      } else {
+        cell.artists.set(aid, { entity: aEntity, count: 1, firstRow: r });
+      }
       addArtist(lastMonth!.artists, aid, aEntity);
       let item = depth.get(aid);
       if (!item) {
@@ -390,12 +400,18 @@ export function buildInsights(
       matchedRowIndex !== -1
         ? rowTrackIntIds[matchedRowIndex]
         : internTrackId(row);
-    const info = resolveArtistInfo(row);
+    const info =
+      matchedRowIndex !== -1
+        ? rowArtistInfos[matchedRowIndex]
+        : resolveArtistInfo(row);
     const previousTrack = lastTrack[intId];
     const isSelected = selected ? selected.has(row.id) : matchedRowIndex !== -1;
     const artistEntity = isSelected ? info.artistEntity : null;
     if (isSelected) {
-      const { day } = local(row.occurred_at);
+      const day =
+        matchedRowIndex !== -1
+          ? rowDays[matchedRowIndex]
+          : local(row.occurred_at).day;
       if (!pass2Month || !day.startsWith(pass2MonthKey)) {
         pass2MonthKey = day.slice(0, 7);
         pass2Month = months.get(pass2MonthKey)!;
@@ -548,8 +564,6 @@ export function buildInsights(
       if (c === 1) singlePlayTracks++;
     }
   }
-  let knownArtistEvents = 0;
-  for (const a of artists.values()) knownArtistEvents += a.count;
   return {
     patterns: patterns.finish(),
     totals: {
@@ -558,7 +572,7 @@ export function buildInsights(
       repeat_events: rows.length - uniqueTracks,
       single_play_tracks: singlePlayTracks,
       known_artist_events: knownArtistEvents,
-      top_five_artist_events: topArtists(artists, 5).reduce(
+      top_five_artist_events: topArtists(depth.values(), 5).reduce(
         (sum, a) => sum + a.count,
         0,
       ),
@@ -572,12 +586,45 @@ export function buildInsights(
     },
     heatmap: heatmap.map((cell) => ({
       ...cell,
-      artists: topArtists(cell.artists),
+      artists: topArtists(cell.artists.values()).map(({ entity, count }) => ({
+        entity,
+        count,
+      })),
     })),
-    dayparts: dayparts.map((part) => ({
-      ...part,
-      artists: topArtists(part.artists),
-    })),
+    dayparts: dayparts.map((part, partIndex) => {
+      const partArtists = new Map<
+        number,
+        { entity: InsightEntity; count: number; firstRow: number }
+      >();
+      for (let weekday = 0; weekday < 7; weekday++) {
+        const base = weekday * 24 + partIndex * 6;
+        for (let h = 0; h < 6; h++) {
+          for (const [aid, entry] of heatmap[base + h].artists) {
+            const existing = partArtists.get(aid);
+            if (existing) {
+              existing.count += entry.count;
+              if (entry.firstRow < existing.firstRow) {
+                existing.firstRow = entry.firstRow;
+                existing.entity = entry.entity;
+              }
+            } else {
+              partArtists.set(aid, {
+                entity: entry.entity,
+                count: entry.count,
+                firstRow: entry.firstRow,
+              });
+            }
+          }
+        }
+      }
+      return {
+        ...part,
+        artists: topArtists(partArtists.values()).map(({ entity, count }) => ({
+          entity,
+          count,
+        })),
+      };
+    }),
     connections: topK(
       connections.values(),
       12,
@@ -605,7 +652,7 @@ export function buildInsights(
     months: [...months.values()]
       .map(({ artists: monthArtists, ...month }) => ({
         ...month,
-        leader: topArtists(monthArtists, 1)[0] || null,
+        leader: topArtists(monthArtists.values(), 1)[0] || null,
       }))
       .sort((a, b) => a.month.localeCompare(b.month)),
     artist_depth: topK(

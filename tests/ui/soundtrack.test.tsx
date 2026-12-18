@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -821,8 +822,9 @@ it('keeps field errors quiet while typing and shows them politely once the field
   await user.click(screen.getByText('More video options'));
   const lengthInput = screen.getByLabelText('Video length (seconds)');
 
-  // Clearing the length to retype it neither shows nor announces an error.
+  // Clearing the length to retype it leaves the field empty and neither shows nor announces an error.
   await user.clear(lengthInput);
+  expect(lengthInput).toHaveDisplayValue('');
   await user.type(lengthInput, '3');
   expect(
     screen.queryByText('Choose a duration between 15 and 90 seconds.'),
@@ -1022,6 +1024,76 @@ it('auto-expands More video options and focuses the first invalid collapsed fiel
   expect(
     fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
   ).toHaveLength(0);
+});
+
+it('rejects decimal durations inline, focuses the field, and disables Export MP4 until valid', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    if (url === '/api/soundtrack/jobs' && !init?.method)
+      return json({ jobs: [] });
+    if (url === '/api/soundtrack/previews') {
+      return json({
+        id: 'preview-decimal',
+        expires_at: '2099-01-01',
+        data: { options: JSON.parse(init!.body as string), revision: 2 },
+      });
+    }
+    return json({});
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await mount();
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Create video preview' }),
+  );
+  expect(
+    await screen.findByText(`Preview: ${bounds.from} to ${bounds.to}`),
+  ).toBeInTheDocument();
+  const exportButton = screen.getByRole('button', { name: 'Export MP4' });
+  expect(exportButton).toBeEnabled();
+
+  await user.click(screen.getByText('More video options'));
+  const lengthInput = screen.getByLabelText('Video length (seconds)');
+  expect(lengthInput).toHaveAttribute('inputmode', 'numeric');
+
+  // Clearing the duration keeps the input empty and disables Export MP4.
+  await user.clear(lengthInput);
+  expect(lengthInput).toHaveDisplayValue('');
+  expect(exportButton).toBeDisabled();
+
+  // Typing a decimal duration stays quiet until submit and keeps Export MP4 disabled.
+  await user.type(lengthInput, '30.5');
+  expect(lengthInput).toHaveDisplayValue('30.5');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(exportButton).toBeDisabled();
+
+  // Submitting blocks POST /api/soundtrack/previews, surfaces the whole-number error, and focuses the field.
+  await user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
+  ).toHaveLength(1);
+  expect(lengthInput).toHaveAttribute('aria-invalid', 'true');
+  expect(lengthInput).toHaveAccessibleDescription(
+    'Enter a whole number of seconds between 15 and 90.',
+  );
+  expect(lengthInput).toHaveFocus();
+  expect(exportButton).toBeDisabled();
+
+  // Entering the active preview's whole-number duration clears the error and re-enables export.
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '45');
+  expect(lengthInput).toHaveDisplayValue('45');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(exportButton).toBeEnabled();
+
+  // Leading zeros parse cleanly without snapping the draft value mid-edit.
+  fireEvent.change(lengthInput, { target: { value: '045' } });
+  expect(lengthInput).toHaveDisplayValue('045');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(exportButton).toBeEnabled();
 });
 
 it('surfaces the inverted date range error on Video ends once Video starts was left', async () => {

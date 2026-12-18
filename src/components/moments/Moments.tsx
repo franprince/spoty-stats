@@ -7,7 +7,7 @@ import { Milestones } from './Milestones';
 import { OnThisDay } from './OnThisDay';
 import '../query-feedback.css';
 import './moments.css';
-import { ErrorBoundary } from '../ui';
+import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
 
 const sections = navigation.find((n) => n.id === 'moments')!.sections;
 
@@ -20,10 +20,7 @@ export function Moments({
   archiveEmpty,
   onOpenImport,
   onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
   onSection,
 }: {
   section: string;
@@ -34,25 +31,21 @@ export function Moments({
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
   onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
   onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
+  const openImport = onOpenImport ?? recovery?.onOpenData;
+  const allHistory = onAllHistory ?? recovery?.onAllHistory;
   const props = {
     query,
     filters,
     archive,
     timezone,
     archiveEmpty,
-    onOpenImport,
-    onAllHistory,
-    onAnchorLatest,
-    onClearMinimumMs,
-    onShowAllMusic,
-    onResetFilters,
+    onOpenImport: openImport,
+    onAllHistory: allHistory,
+    recovery,
   };
   // The day On this day showed when it asked for All history, carried over
   // the remount that the new selection causes; any other change starts fresh.
@@ -69,10 +62,10 @@ export function Moments({
   }
   const carried = carry?.to === query ? carry : null;
   const toAllHistory =
-    onAllHistory &&
+    allHistory &&
     ((day: string | null) => {
       setCarry({ from: query, day });
-      onAllHistory();
+      allHistory();
     });
   return (
     <div className="moments">

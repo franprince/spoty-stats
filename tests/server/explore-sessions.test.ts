@@ -441,3 +441,228 @@ test('the sessions route is empty-safe, validates filters and follows the archiv
     app.close();
   }
 });
+
+test('medians handle single-element, odd, even, and duplicate-heavy session distributions', () => {
+  // Single session: odd length of 1.
+  const singleDb = database();
+  importHistory(singleDb, 'single', [
+    play('2026-01-01T12:00:00Z', 'A', 'Alpha', 7 * MIN),
+  ]);
+  expect(summary(singleDb)).toMatchObject({
+    sessions: 1,
+    measured_sessions: 1,
+    median_events: 1,
+    average_events: 1,
+    median_measured_ms: 7 * MIN,
+    average_measured_ms: 7 * MIN,
+  });
+
+  // Odd count (5 sessions) with unsorted sizes [5, 1, 3, 2, 4] and ms [50, 10, 30, 20, 40] * MIN.
+  const oddDb = database();
+  const makeSession = (day: number, events: number, totalMs: number) => {
+    const perEvent = Math.floor(totalMs / events);
+    const remainder = totalMs - perEvent * events;
+    return Array.from({ length: events }, (_, i) =>
+      play(
+        `2026-01-${String(day).padStart(2, '0')}T12:${String(i).padStart(2, '0')}:00Z`,
+        `T${day}-${i}`,
+        'Alpha',
+        perEvent + (i === 0 ? remainder : 0),
+      ),
+    );
+  };
+  importHistory(oddDb, 'odd', [
+    ...makeSession(1, 5, 50 * MIN),
+    ...makeSession(2, 1, 10 * MIN),
+    ...makeSession(3, 3, 30 * MIN),
+    ...makeSession(4, 2, 20 * MIN),
+    ...makeSession(5, 4, 40 * MIN),
+  ]);
+  expect(summary(oddDb)).toMatchObject({
+    sessions: 5,
+    measured_sessions: 5,
+    median_events: 3,
+    average_events: 3,
+    median_measured_ms: 30 * MIN,
+    average_measured_ms: 30 * MIN,
+  });
+
+  // Even count (6 sessions) with unsorted sizes [6, 1, 9, 2, 4, 10] -> sorted [1, 2, 4, 6, 9, 10], median 5.
+  // Durations [60, 10, 90, 20, 40, 100] * MIN -> sorted [10, 20, 40, 60, 90, 100], median 50 * MIN.
+  const evenDb = database();
+  importHistory(evenDb, 'even', [
+    ...makeSession(1, 6, 60 * MIN),
+    ...makeSession(2, 1, 10 * MIN),
+    ...makeSession(3, 9, 90 * MIN),
+    ...makeSession(4, 2, 20 * MIN),
+    ...makeSession(5, 4, 40 * MIN),
+    ...makeSession(6, 10, 100 * MIN),
+  ]);
+  expect(summary(evenDb)).toMatchObject({
+    sessions: 6,
+    measured_sessions: 6,
+    median_events: 5,
+    average_events: 32 / 6,
+    median_measured_ms: 50 * MIN,
+    average_measured_ms: (320 / 6) * MIN,
+  });
+
+  // Duplicate-heavy distribution: 200 sessions with mostly 1-event and 2-event sessions.
+  const dupDb = database();
+  const dupRecords = [];
+  let ts = Date.parse('2026-02-01T00:00:00Z');
+  const expectedSizes: number[] = [];
+  const expectedTimes: number[] = [];
+  for (let i = 0; i < 200; i++) {
+    const count = i < 90 ? 1 : i < 190 ? 2 : 5;
+    const ms = i < 90 ? MIN : i < 190 ? 2 * MIN : 10 * MIN;
+    expectedSizes.push(count);
+    expectedTimes.push(ms * count);
+    for (let j = 0; j < count; j++) {
+      ts += j === 0 ? 60 * MIN : MIN;
+      dupRecords.push(
+        play(new Date(ts).toISOString(), `D${i}-${j}`, 'Alpha', ms),
+      );
+    }
+  }
+  importHistory(dupDb, 'dup', dupRecords);
+  expectedSizes.sort((a, b) => a - b);
+  expectedTimes.sort((a, b) => a - b);
+  expect(summary(dupDb)).toMatchObject({
+    sessions: 200,
+    measured_sessions: 200,
+    median_events: (expectedSizes[99] + expectedSizes[100]) / 2,
+    median_measured_ms: (expectedTimes[99] + expectedTimes[100]) / 2,
+  });
+});
+
+test('longest selects top 8 with exact duration, event-count, and start-time tie-breaking', () => {
+  const db = database();
+  const makeSession = (isoStart: string, events: number, totalMs: number) => {
+    const base = Date.parse(isoStart);
+    const perEvent = Math.floor(totalMs / events);
+    const remainder = totalMs - perEvent * events;
+    return Array.from({ length: events }, (_, i) => {
+      const ms = perEvent + (i === 0 ? remainder : 0);
+      // First event ends at base + ms so its derived start is exactly base.
+      const end = base + ms + i * 2 * MIN;
+      return play(
+        new Date(end).toISOString(),
+        `L-${isoStart}-${i}`,
+        'Alpha',
+        ms,
+      );
+    });
+  };
+  // 11 sessions exercising all tie-break levels and eviction beyond top 8.
+  importHistory(db, 'longest-ties', [
+    // #10 (evicted): 5 min
+    ...makeSession('2026-01-01T10:00:00Z', 1, 5 * MIN),
+    // #7: 20 min, 2 events, later start
+    ...makeSession('2026-01-02T14:00:00Z', 2, 20 * MIN),
+    // #6: 20 min, 2 events, earlier start
+    ...makeSession('2026-01-02T10:00:00Z', 2, 20 * MIN),
+    // #5: 20 min, 3 events
+    ...makeSession('2026-01-03T10:00:00Z', 3, 20 * MIN),
+    // #1: 50 min, 1 event
+    ...makeSession('2026-01-04T10:00:00Z', 1, 50 * MIN),
+    // #8: 20 min, 1 event, earlier start
+    ...makeSession('2026-01-05T08:00:00Z', 1, 20 * MIN),
+    // #9 (evicted): 20 min, 1 event, later start
+    ...makeSession('2026-01-05T12:00:00Z', 1, 20 * MIN),
+    // #3: 30 min, 2 events, earlier start
+    ...makeSession('2026-01-06T08:00:00Z', 2, 30 * MIN),
+    // #4: 30 min, 2 events, later start
+    ...makeSession('2026-01-06T12:00:00Z', 2, 30 * MIN),
+    // #2: 30 min, 4 events
+    ...makeSession('2026-01-07T10:00:00Z', 4, 30 * MIN),
+    // #11 (evicted): 3 min
+    ...makeSession('2026-01-08T10:00:00Z', 5, 3 * MIN),
+  ]);
+  const result = summary(db);
+  expect(result.sessions).toBe(11);
+  expect(result.longest).toHaveLength(8);
+  expect(
+    result.longest.map((s) => [s.measured_ms / MIN, s.events, s.start]),
+  ).toEqual([
+    [50, 1, '2026-01-04T10:00:00.000Z'],
+    [30, 4, '2026-01-07T10:00:00.000Z'],
+    [30, 2, '2026-01-06T08:00:00.000Z'],
+    [30, 2, '2026-01-06T12:00:00.000Z'],
+    [20, 3, '2026-01-03T10:00:00.000Z'],
+    [20, 2, '2026-01-02T10:00:00.000Z'],
+    [20, 2, '2026-01-02T14:00:00.000Z'],
+    [20, 1, '2026-01-05T08:00:00.000Z'],
+  ]);
+});
+
+test('openers select top 8 with exact tie-breaking and keys containing quotes or special characters', () => {
+  const db = database();
+  let ts = Date.parse('2026-03-01T00:00:00Z');
+  const records: Record<string, unknown>[] = [];
+  const addOpenerSessions = (
+    sessionsCount: number,
+    title: string,
+    artist: string,
+    uri: string,
+  ) => {
+    for (let s = 0; s < sessionsCount; s++) {
+      ts += 60 * MIN;
+      records.push(
+        play(new Date(ts).toISOString(), title, artist, MIN, {
+          spotify_track_uri: uri,
+        }),
+      );
+      ts += MIN;
+      records.push(
+        play(new Date(ts).toISOString(), 'Filler 1', 'Filler Artist', MIN),
+      );
+      ts += MIN;
+      records.push(
+        play(new Date(ts).toISOString(), 'Filler 2', 'Filler Artist', MIN),
+      );
+    }
+  };
+
+  // 10 distinct track openers with >= 2 sessions (plus 1 below minimum).
+  // Includes identical track names differentiated only by URI (testing identity tie-breaker)
+  // and keys containing quotes, backslashes, and colons.
+  addOpenerSessions(5, 'Alpha', 'Artist A', 'spotify:track:alpha');
+  addOpenerSessions(4, 'Echo "Live"', 'Artist "Q"', 'spotify:track:quote"b');
+  addOpenerSessions(4, 'Echo "Live"', 'Artist \\B\\', 'spotify:track:quote"a');
+  addOpenerSessions(3, 'Delta', 'Artist D', 'spotify:track:delta');
+  addOpenerSessions(3, 'Charlie', 'Artist C', 'spotify:track:charlie');
+  addOpenerSessions(2, 'Zulu', 'Artist Z', 'spotify:track:zulu');
+  addOpenerSessions(2, 'Bravo', 'Artist B', 'spotify:track:bravo:2');
+  addOpenerSessions(2, 'Bravo', 'Artist B2', 'spotify:track:bravo:1');
+  addOpenerSessions(2, 'Foxtrot', 'Artist F', 'spotify:track:foxtrot');
+  addOpenerSessions(2, 'Golf', 'Artist G', 'spotify:track:golf');
+  addOpenerSessions(1, 'Once', 'Artist Once', 'spotify:track:once');
+
+  importHistory(db, 'opener-ties', records);
+  const { openers } = summary(db);
+  expect(openers.tracks).toHaveLength(8);
+  expect(
+    openers.tracks.map((t) => [t.entity.name, t.entity.key, t.count]),
+  ).toEqual([
+    ['Alpha', 'spotify:track:alpha', 5],
+    ['Echo "Live"', 'spotify:track:quote"a', 4],
+    ['Echo "Live"', 'spotify:track:quote"b', 4],
+    ['Charlie', 'spotify:track:charlie', 3],
+    ['Delta', 'spotify:track:delta', 3],
+    ['Bravo', 'spotify:track:bravo:1', 2],
+    ['Bravo', 'spotify:track:bravo:2', 2],
+    ['Foxtrot', 'spotify:track:foxtrot', 2],
+  ]);
+  expect(openers.artists).toHaveLength(8);
+  expect(openers.artists.map((a) => [a.entity.name, a.count])).toEqual([
+    ['Artist A', 5],
+    ['Artist "Q"', 4],
+    ['Artist \\B\\', 4],
+    ['Artist C', 3],
+    ['Artist D', 3],
+    ['Artist B', 2],
+    ['Artist B2', 2],
+    ['Artist F', 2],
+  ]);
+});

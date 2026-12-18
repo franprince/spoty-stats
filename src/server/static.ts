@@ -54,21 +54,30 @@ export function createStaticHandler(root: string) {
       const accepted = req.headers.get('Accept-Encoding');
       const wantsBrotli = acceptsBrotli(accepted);
       const wantsGzip = acceptsGzip(accepted);
-      const bytes =
+      const size = file.size;
+      const compressible =
         (wantsBrotli || wantsGzip) &&
         /^(text\/|application\/(javascript|json|manifest\+json)|image\/svg\+xml)/.test(
           type,
-        )
-          ? new Uint8Array(await file.arrayBuffer())
-          : undefined;
-      const key = `${path}:${file.lastModified}:${file.size}`;
+        );
+      let loaded: Promise<Uint8Array> | undefined;
+      const source = compressible
+        ? {
+            size,
+            load: () =>
+              (loaded ??= file
+                .arrayBuffer()
+                .then((buf) => new Uint8Array(buf))),
+          }
+        : undefined;
+      const key = `${path}:${file.lastModified}:${size}`;
       const br =
-        bytes && wantsBrotli ? await brotli.get(key, bytes) : undefined;
+        source && wantsBrotli ? await brotli.get(key, source) : undefined;
       const encoded =
         br ??
-        (bytes && wantsGzip ? await compressed.get(key, bytes) : undefined);
+        (source && wantsGzip ? await compressed.get(key, source) : undefined);
       if (encoded) headers.set('Content-Encoding', br ? 'br' : 'gzip');
-      headers.set('Content-Length', String(encoded?.byteLength ?? file.size));
+      headers.set('Content-Length', String(encoded?.byteLength ?? size));
       return new Response(
         req.method === 'HEAD'
           ? null

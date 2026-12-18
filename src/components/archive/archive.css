@@ -116,8 +116,11 @@
   .export-filters > label > input {
     padding: var(--space-8) var(--space-12);
     border-color: transparent;
-    background: var(--surface-soft);
+    background-color: var(--surface-soft);
     font-size: var(--fs-meta);
+  }
+  .export-filters > label > select {
+    padding: var(--space-8) var(--space-40) var(--space-8) var(--space-12);
   }
   .archive-disclosure > summary {
     color: var(--text);

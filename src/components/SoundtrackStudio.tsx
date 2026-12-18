@@ -22,6 +22,16 @@ import './favorites/soundtrack.css';
 const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
   key: 'soundtrack-player',
 });
+
+function parseDurationSeconds(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 15 && parsed <= 90
+    ? parsed
+    : null;
+}
+
 export function SoundtrackStudio({
   timezone,
   active = true,
@@ -47,6 +57,7 @@ export function SoundtrackStudio({
       exclude_artists: [],
     },
   );
+  const [secondsDraft, setSecondsDraft] = useState('45');
   const [moreOpen, setMoreOpen] = useState(false);
   // Field errors stay quiet while typing: a field shows its error once it has
   // been left, or once a preview was asked for with invalid settings.
@@ -91,8 +102,10 @@ export function SoundtrackStudio({
         : false,
   });
   const currentJob = status.data ?? activeJob;
+  const parsedSeconds = parseDurationSeconds(secondsDraft);
   const options: SoundtrackOptions = {
     ...settings,
+    seconds: parsedSeconds ?? settings.seconds,
     timezone,
     title: settings.title.trim(),
     from:
@@ -101,6 +114,7 @@ export function SoundtrackStudio({
   };
   const same =
     preview &&
+    parsedSeconds !== null &&
     Object.entries(options).every(
       ([key, value]) =>
         JSON.stringify(preview.data.options[key as keyof SoundtrackOptions]) ===
@@ -129,12 +143,13 @@ export function SoundtrackStudio({
             ? 'End date must be on or after the start date.'
             : ''
       : '';
+  const trimmedSeconds = secondsDraft.trim();
   const secondsError =
-    !Number.isFinite(settings.seconds) ||
-    settings.seconds < 15 ||
-    settings.seconds > 90
-      ? 'Choose a duration between 15 and 90 seconds.'
-      : '';
+    parsedSeconds !== null
+      ? ''
+      : !trimmedSeconds || /^-?\d+$/.test(trimmedSeconds)
+        ? 'Choose a duration between 15 and 90 seconds.'
+        : 'Enter a whole number of seconds between 15 and 90.';
   const titleError = !options.title ? 'Enter a video title.' : '';
   const shown = (field: keyof typeof touched, message: string) =>
     touched[field] || attempted ? message : '';
@@ -444,6 +459,7 @@ export function SoundtrackStudio({
                       ref={secondsInputRef}
                       id={secondsInputId}
                       type="number"
+                      inputMode="numeric"
                       aria-invalid={secondsShown ? true : undefined}
                       aria-describedby={
                         secondsShown ? secondsErrorId : undefined
@@ -451,10 +467,8 @@ export function SoundtrackStudio({
                       min="15"
                       max="90"
                       step="1"
-                      value={settings.seconds}
-                      onChange={(event) =>
-                        update('seconds', Number(event.target.value))
-                      }
+                      value={secondsDraft}
+                      onChange={(event) => setSecondsDraft(event.target.value)}
                       onBlur={() => touch('seconds')}
                       required
                     />

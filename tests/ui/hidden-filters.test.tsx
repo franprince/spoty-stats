@@ -114,11 +114,12 @@ it('leaves out every filter dimension a view hides', () => {
   ).toBe(query);
 });
 
-it('keeps an unfinished custom period from stranding views that hide the period', async () => {
+it('keeps draft custom dates and malformed custom URLs from stranding views or leaking into period-free views', async () => {
   const user = userEvent.setup();
   const calls = mountApp('/?tab=favorites&section=top');
 
-  // Top lists: Custom dates starts with no dates, which the server rejects.
+  // Top lists: clicking Custom dates enters local draft mode without unmounting
+  // Favorites, mutating the URL, or sending an invalid range=custom query.
   const toggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
   });
@@ -126,10 +127,16 @@ it('keeps an unfinished custom period from stranding views that hide the period'
   await user.click(screen.getByRole('button', { name: /More filters/ }));
   await user.selectOptions(screen.getByLabelText('Count'), '30000');
   await user.selectOptions(screen.getByLabelText('Content'), 'podcast');
+  const searchBeforeCustom = window.location.search;
   await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   expect(
-    await screen.findByText('Choose a valid start and end date.'),
+    screen.queryByText('Choose a valid start and end date.'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { level: 1, name: 'Top lists' }),
   ).toBeInTheDocument();
+  expect(window.location.search).toBe(searchBeforeCustom);
+  expect(toggle).toHaveTextContent('All history · Podcasts');
 
   // Rediscovery hides period, content and count: none of them is sent.
   await user.click(screen.getByRole('button', { name: 'Explore' }));
@@ -158,12 +165,21 @@ it('keeps an unfinished custom period from stranding views that hide the period'
     expect(journeys.has(key)).toBe(false);
   expect(journeys.get('content')).toBe('podcast');
 
-  // No request carried the unfinished custom period.
+  // No request carried the uncommitted custom period.
+  expect(calls.filter((url) => /[?&]range=custom/.test(url))).toEqual([]);
+});
+
+it('omits period params on period-free Explore views when loaded with an invalid custom URL', async () => {
+  const calls = mountApp(
+    '/?tab=explore&section=rediscovery&range=custom&from=2026-06-01&to=2025-01-01',
+  );
   expect(
-    calls.filter(
-      (url) => url.startsWith('/api/explore/') && /[?&]range=custom/.test(url),
-    ),
-  ).toEqual([]);
+    await screen.findByRole('heading', { level: 1, name: 'Rediscovery' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  const rediscovery = await paramsOf(calls, '/api/explore/rediscovery');
+  expect([...rediscovery.keys()]).toEqual(['timezone']);
+  expect(calls.filter((url) => /[?&]range=custom/.test(url))).toEqual([]);
 });
 
 it('keeps the archive coverage banner on views without the dashboard report', async () => {

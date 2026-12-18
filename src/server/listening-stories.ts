@@ -20,8 +20,9 @@ import {
   add,
   blank,
   isPartialMonth,
-  monthWindow,
+  loadStoryWindow,
   nextMonth,
+  recordStoryAlbum,
   topKByEvents,
   topValues,
   values,
@@ -408,11 +409,10 @@ export function createListeningStories(
       formatLocalDay(filters.timezone, now()),
     ]);
     if (cached && cacheKey === ck) return cached;
-    const data = analytics.exploreData(filters),
-      rows = data.rows;
-    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
-      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
-    const start = monthWindow(first, last);
+    const { data, rows, first, last, start } = loadStoryWindow(
+      analytics,
+      filters,
+    );
     const profiles = artistProfileMap(db);
     const monthData = new Map<
       string,
@@ -456,24 +456,14 @@ export function createListeningStories(
             monthlyAlbums.set(month, albums);
           }
           rowAlbumKey = albumKey(row.artist, row.album);
-          let album = albums.get(rowAlbumKey);
-          if (!album) {
-            album = {
-              key: rowAlbumKey,
-              name: row.album,
-              artist: row.artist,
-              image: null,
-              events: 0,
-              measured_ms: 0,
-            };
-            albums.set(rowAlbumKey, album);
-            albumLabels.set(rowAlbumKey, {
-              name: row.album,
-              artist: row.artist,
-            });
-          }
-          album.events++;
-          album.measured_ms += ms;
+          recordStoryAlbum(
+            albums,
+            albumLabels,
+            rowAlbumKey,
+            row.album,
+            row.artist,
+            ms,
+          );
         }
         if (art.canFallback)
           art.captureCandidate(row, {
@@ -722,11 +712,10 @@ export function createListeningStoriesEras(
   catalog = createCatalog(db),
 ) {
   return (filters: Filters): ListeningStoriesEras => {
-    const data = analytics.exploreData(filters),
-      rows = data.rows;
-    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
-      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
-    const start = monthWindow(first, last);
+    const { data, rows, first, last, start } = loadStoryWindow(
+      analytics,
+      filters,
+    );
     const profiles = artistProfileMap(db);
     const monthData = new Map<
       string,
@@ -847,11 +836,7 @@ export function createListeningStoriesOrigins(
   analytics: Analytics,
 ) {
   return (filters: Filters): ListeningStoriesOrigins => {
-    const data = analytics.exploreData(filters),
-      rows = data.rows;
-    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
-      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
-    const start = monthWindow(first, last);
+    const { data, rows, last, start } = loadStoryWindow(analytics, filters);
     const entries = listArtistOrigins(db),
       origins = new Map(entries.map((o) => [o.artist_key, o]));
     const monthData = new Map<
@@ -973,11 +958,7 @@ export function createListeningStoriesGenreArtists(
     genre: string,
     month?: string,
   ): ListeningStoriesGenreArtists => {
-    const data = analytics.exploreData(filters),
-      rows = data.rows;
-    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
-      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
-    const start = monthWindow(first, last);
+    const { data, rows, last, start } = loadStoryWindow(analytics, filters);
     const profiles = artistProfileMap(db);
     const allocate = genreAllocator(catalog, profiles);
     const musicArtists = new Map<string, string>();

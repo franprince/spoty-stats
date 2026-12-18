@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type ChangeEvent } from 'react';
 import { Check, ImagePlus } from 'lucide-react';
 import { ArtistArt } from './ArtistArt';
 import { Button, Checkbox, Notice } from '../ui';
+import { useMotionPreference } from '../motion/motion-preference';
 import { center, mats, styles, type FrameControl } from './frames';
 import './frame-editor.css';
 
@@ -17,9 +18,23 @@ export function FrameEditor({
   image?: string | null;
 }) {
   const { frame, update } = control;
-  const toolbar = useRef<HTMLDivElement>(null);
+  const { reducedMotion } = useMotionPreference();
+  const editor = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const reducedMotionRef = useRef(reducedMotion);
   useEffect(() => {
-    toolbar.current?.scrollIntoView?.({ block: 'nearest' });
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    const panel = editor.current;
+    const box = panel?.getBoundingClientRect();
+    if (panel && box && (box.top < 0 || box.bottom > window.innerHeight)) {
+      panel.scrollIntoView?.({
+        block: 'start',
+        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+      });
+    }
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -88,8 +103,8 @@ export function FrameEditor({
     );
   }
   return (
-    <section className="artist-editor" aria-label="Artwork frame">
-      <div ref={toolbar} className="artist-tools">
+    <section ref={editor} className="artist-editor" aria-label="Artwork frame">
+      <div className="artist-tools">
         <div className="artist-preview" aria-hidden>
           <ArtistArt
             control={control}
@@ -100,7 +115,9 @@ export function FrameEditor({
           />
         </div>
         <div className="artist-actions">
-          <h3>Artwork frame</h3>
+          <h3 ref={heading} tabIndex={-1}>
+            Artwork frame
+          </h3>
           <Button
             variant="quiet"
             disabled={busy}

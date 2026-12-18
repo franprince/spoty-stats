@@ -49,6 +49,86 @@ it('shows date inputs only for custom dates', () => {
   );
   expect(screen.getByLabelText('From')).toBeInTheDocument();
   expect(screen.getByLabelText('Through')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+});
+
+it('buffers custom dates in draft state, validates inline, swaps inverted dates, and commits atomically on Apply', async () => {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  const onApplyCustom = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <PeriodPicker
+      filters={base}
+      update={update}
+      onApplyCustom={onApplyCustom}
+      onClose={onClose}
+      archive={{
+        day: '2026-12-18',
+        first_day: '2024-01-01',
+        last_day: '2026-12-17',
+      }}
+    />,
+  );
+
+  // Clicking Custom dates opens draft inputs without calling update.
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
+  expect(update).not.toHaveBeenCalled();
+  expect(onApplyCustom).not.toHaveBeenCalled();
+  const fromInput = screen.getByLabelText('From');
+  const throughInput = screen.getByLabelText('Through');
+  expect(fromInput).toHaveValue('2024-01-01');
+  expect(throughInput).toHaveValue('2026-12-17');
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+
+  // Entering an inverted range shows inline validation and disables Apply.
+  await user.clear(fromInput);
+  await user.type(fromInput, '2026-06-01');
+  await user.clear(throughInput);
+  await user.type(throughInput, '2025-01-01');
+  expect(update).not.toHaveBeenCalled();
+  expect(
+    screen.getByText('Start date must be on or before end date.'),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+
+  // Swap dates fixes the order, clears the error, and enables Apply.
+  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  expect(fromInput).toHaveValue('2025-01-01');
+  expect(throughInput).toHaveValue('2026-06-01');
+  expect(
+    screen.queryByText('Start date must be on or before end date.'),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+
+  // Apply commits atomically and closes the popover.
+  await user.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(onApplyCustom).toHaveBeenCalledTimes(1);
+  expect(onApplyCustom).toHaveBeenCalledWith('2025-01-01', '2026-06-01');
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it('discards custom date draft on Cancel and restores the active period chip', async () => {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  render(<PeriodPicker filters={base} update={update} />);
+
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
+  expect(screen.getByRole('button', { name: 'Custom dates' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByLabelText('From')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'All history' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(update).not.toHaveBeenCalled();
 });
 
 it('badges More filters when any advanced filter differs from its default', async () => {

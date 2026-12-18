@@ -330,3 +330,152 @@ it('lists years from the app shell revision and keeps the year across views', as
     '?tab=favorites&section=top&range=custom&from=2023-01-01&to=2023-12-31',
   );
 });
+
+it('buffers custom dates on Home with inline swap and commits once on Apply', async () => {
+  const user = userEvent.setup();
+  history.replaceState(null, '', '/?tab=home');
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(
+        JSON.stringify(
+          url === '/api/session'
+            ? { authenticated: true }
+            : url.startsWith('/api/analytics/revision')
+              ? {
+                  revision: 1,
+                  catalog_revision: 0,
+                  instance: 'test',
+                  version: 'test',
+                  ...archive,
+                }
+              : url.startsWith('/api/home-timeline')
+                ? emptyTimeline
+                : report,
+        ),
+      );
+    }),
+  );
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>,
+  );
+
+  const toggle = await screen.findByRole('button', {
+    name: /^Period and filters:/,
+  });
+  expect(toggle).toHaveTextContent('All history · Music');
+  await user.click(toggle);
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
+
+  // Still on All history in URL and header pill; no range=custom query fired.
+  expect(toggle).toHaveTextContent('All history · Music');
+  expect(window.location.search).toBe('?tab=home');
+  expect(calls.filter((u) => /[?&]range=custom/.test(u))).toEqual([]);
+
+  const fromInput = screen.getByLabelText('From');
+  const throughInput = screen.getByLabelText('Through');
+  await user.clear(fromInput);
+  await user.type(fromInput, '2026-06-01');
+  await user.clear(throughInput);
+  await user.type(throughInput, '2025-01-01');
+
+  expect(
+    screen.getByText('Start date must be on or before end date.'),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(toggle).toHaveTextContent('All history · Music');
+  expect(window.location.search).toBe('?tab=home');
+
+  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  expect(fromInput).toHaveValue('2025-01-01');
+  expect(throughInput).toHaveValue('2026-06-01');
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+
+  await user.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(toggle).toHaveTextContent('2025-01-01 – 2026-06-01 · Music');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(window.location.search).toBe(
+    '?tab=home&range=custom&from=2025-01-01&to=2026-06-01',
+  );
+  await waitFor(() =>
+    expect(
+      calls.filter(
+        (u) =>
+          u.startsWith('/api/home-timeline?') &&
+          u.includes(
+            'range=custom&anchor=latest&from=2025-01-01&to=2026-06-01',
+          ),
+      ).length,
+    ).toBeGreaterThan(0),
+  );
+});
+
+it('shows actionable recovery controls for a malformed deep-linked custom date URL', async () => {
+  const user = userEvent.setup();
+  history.replaceState(
+    null,
+    '',
+    '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url === '/api/session'
+              ? { authenticated: true }
+              : url.startsWith('/api/analytics/revision')
+                ? {
+                    revision: 1,
+                    catalog_revision: 0,
+                    instance: 'test',
+                    version: 'test',
+                    ...archive,
+                  }
+                : url.startsWith('/api/home-timeline')
+                  ? emptyTimeline
+                  : report,
+          ),
+        ),
+    ),
+  );
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>,
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('2026-06-01 – 2025-01-01');
+  const swapBtn = within(alert).getByRole('button', { name: 'Swap dates' });
+  const openBtn = within(alert).getByRole('button', {
+    name: 'Open date picker',
+  });
+  const resetBtn = within(alert).getByRole('button', {
+    name: 'Reset to All history',
+  });
+  expect(swapBtn).toBeEnabled();
+  expect(openBtn).toBeEnabled();
+  expect(resetBtn).toBeEnabled();
+
+  // Open date picker opens the panel pre-populated with the inverted dates.
+  await user.click(openBtn);
+  expect(screen.getByLabelText('From')).toHaveValue('2026-06-01');
+  expect(screen.getByLabelText('Through')).toHaveValue('2025-01-01');
+
+  // Swap dates in the recovery notice applies the valid swapped range and clears the alert.
+  await user.click(swapBtn);
+  expect(
+    screen.queryByRole('button', { name: 'Reset to All history' }),
+  ).not.toBeInTheDocument();
+  expect(window.location.search).toBe(
+    '?tab=home&range=custom&from=2025-01-01&to=2026-06-01',
+  );
+});

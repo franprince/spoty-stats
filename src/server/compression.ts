@@ -24,6 +24,13 @@ export const createBrotliCache = () =>
     }),
   );
 
+export type CompressionSource =
+  | Uint8Array
+  | {
+      readonly size: number;
+      readonly load: () => Promise<Uint8Array>;
+    };
+
 /** Compress off the HTTP thread; retain only bounded encoded representations. */
 function createCompressionCache(
   encode: (bytes: Uint8Array) => Promise<Uint8Array>,
@@ -33,28 +40,40 @@ function createCompressionCache(
   let pendingBytes = 0;
   let closed = false;
   return {
-    async get(key: string, bytes: Uint8Array): Promise<Uint8Array | undefined> {
-      if (closed || bytes.byteLength < 1024) return;
+    async get(
+      key: string,
+      source: CompressionSource,
+    ): Promise<Uint8Array | undefined> {
+      const size =
+        source instanceof Uint8Array ? source.byteLength : source.size;
+      if (closed || !(size >= 1024)) return;
       const cached = cache.get(key);
       if (cached) return cached;
       const existing = pending.get(key);
       if (existing) return existing;
-      if (
-        pending.size >= 2 ||
-        pendingBytes + bytes.byteLength > 32 * 1024 * 1024
+      if (pending.size >= 2 || pendingBytes + size > 32 * 1024 * 1024) return;
+      pendingBytes += size;
+      const work = (
+        source instanceof Uint8Array
+          ? encode(source).then((result) => ({ bytes: source, result }))
+          : Promise.resolve()
+              .then(() => source.load())
+              .then(async (bytes) => {
+                if (closed || bytes.byteLength < 1024) return;
+                return { bytes, result: await encode(bytes) };
+              })
       )
-        return;
-      pendingBytes += bytes.byteLength;
-      const work = encode(bytes)
-        .then((result) => {
-          if (result.byteLength >= bytes.byteLength) return;
-          if (!closed) cache.set(key, result, result.byteLength);
-          return result;
+        .then((encoded) => {
+          if (!encoded || encoded.result.byteLength >= encoded.bytes.byteLength)
+            return;
+          if (!closed)
+            cache.set(key, encoded.result, encoded.result.byteLength);
+          return encoded.result;
         })
         .catch(() => undefined)
         .finally(() => {
           pending.delete(key);
-          pendingBytes -= bytes.byteLength;
+          pendingBytes -= size;
         });
       pending.set(key, work);
       return work;

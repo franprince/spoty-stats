@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -154,4 +154,204 @@ test('compression work is bounded and excess requests can use identity', async (
   expect(await first).toBeDefined();
   expect(await second).toBeDefined();
   expect(await cache.get('three', bytes)).toBeDefined();
+});
+
+test('lazy compression source skips loading on hits, small inputs, saturated queues, and closed cache', async () => {
+  const cache = createGzipCache();
+  cleanups.push(() => cache.close());
+  const payload = new TextEncoder().encode('archive '.repeat(1000));
+  let loads = 0;
+  const makeSource = (bytes = payload, size = bytes.byteLength) => ({
+    size,
+    load: async () => {
+      loads++;
+      return bytes;
+    },
+  });
+
+  // Small inputs skip load.
+  expect(
+    await cache.get('tiny', makeSource(new Uint8Array(512), 512)),
+  ).toBeUndefined();
+  expect(loads).toBe(0);
+
+  // Oversized inputs skip load.
+  expect(
+    await cache.get('oversized', makeSource(payload, 33 * 1024 * 1024)),
+  ).toBeUndefined();
+  expect(loads).toBe(0);
+
+  // Concurrent same-key requests share work and load once.
+  const [a, b] = await Promise.all([
+    cache.get('shared', makeSource()),
+    cache.get('shared', makeSource()),
+  ]);
+  expect(a).toBeDefined();
+  expect(a).toBe(b);
+  expect(loads).toBe(1);
+
+  // Warm cache hit does not load.
+  expect(await cache.get('shared', makeSource())).toBe(a);
+  expect(loads).toBe(1);
+
+  // Saturated concurrency queue skips load for excess keys.
+  let releaseOne!: () => void;
+  let releaseTwo!: () => void;
+  const gateOne = new Promise<void>((resolve) => {
+    releaseOne = resolve;
+  });
+  const gateTwo = new Promise<void>((resolve) => {
+    releaseTwo = resolve;
+  });
+  const first = cache.get('busy-1', {
+    size: payload.byteLength,
+    load: async () => {
+      loads++;
+      await gateOne;
+      return payload;
+    },
+  });
+  const second = cache.get('busy-2', {
+    size: payload.byteLength,
+    load: async () => {
+      loads++;
+      await gateTwo;
+      return payload;
+    },
+  });
+  expect(await cache.get('busy-3', makeSource())).toBeUndefined();
+  expect(loads).toBe(3);
+  releaseOne();
+  releaseTwo();
+  expect(await first).toBeDefined();
+  expect(await second).toBeDefined();
+
+  // Loader failures return undefined and release reserved pendingBytes.
+  const hugeSize = 20 * 1024 * 1024;
+  expect(
+    await cache.get('fail-async', {
+      size: hugeSize,
+      load: async () => {
+        loads++;
+        throw new Error('ENOENT');
+      },
+    }),
+  ).toBeUndefined();
+  expect(
+    await cache.get('fail-sync', {
+      size: hugeSize,
+      load: () => {
+        loads++;
+        throw new Error('sync boom');
+      },
+    }),
+  ).toBeUndefined();
+  expect(loads).toBe(5);
+  // If pendingBytes had leaked, a 20 MiB reservation would exceed the 32 MiB cap.
+  expect(
+    await cache.get('after-fail', makeSource(payload, hugeSize)),
+  ).toBeDefined();
+  expect(loads).toBe(6);
+
+  // If the file shrinks below 1024 bytes before load finishes, return undefined.
+  expect(
+    await cache.get('shrunk', makeSource(new Uint8Array(512), 4096)),
+  ).toBeUndefined();
+  expect(loads).toBe(7);
+
+  // Closed cache skips load.
+  cache.close();
+  expect(await cache.get('after-close', makeSource())).toBeUndefined();
+  expect(loads).toBe(7);
+});
+
+test('static handler defers disk reads on warm hits, small files, and reads once on brotli-to-gzip fallback', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spoty-static-lazy-'));
+  const handler = createStaticHandler(dir);
+  const originalBunFile = Bun.file.bind(Bun);
+  let arrayBufferCalls = 0;
+  const fileSpy = spyOn(Bun, 'file').mockImplementation(((
+    ...args: Parameters<typeof Bun.file>
+  ) => {
+    const file = originalBunFile(...args);
+    const originalArrayBuffer = file.arrayBuffer.bind(file);
+    file.arrayBuffer = () => {
+      arrayBufferCalls++;
+      return originalArrayBuffer();
+    };
+    return file;
+  }) as typeof Bun.file);
+  cleanups.push(() => {
+    fileSpy.mockRestore();
+    handler.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const source = 'export const example = "music";\n'.repeat(1000);
+  const tiny = 'console.log("hi");';
+  const incompressible = new Uint8Array(4096);
+  crypto.getRandomValues(incompressible);
+
+  await Bun.write(join(dir, 'assets/app-abcdefgh.js'), source);
+  await Bun.write(join(dir, 'assets/tiny-abcdefgh.js'), tiny);
+  await Bun.write(join(dir, 'assets/random-abcdefgh.js'), incompressible);
+
+  const request = (path: string, method = 'GET', encoding = 'br, gzip') =>
+    handler.handle(
+      new Request('http://local' + path, {
+        method,
+        headers: { 'Accept-Encoding': encoding },
+      }),
+    );
+
+  // Cold GET reads from disk once.
+  const cold = await request('/assets/app-abcdefgh.js', 'GET', 'br');
+  expect(cold.headers.get('Content-Encoding')).toBe('br');
+  expect(arrayBufferCalls).toBe(1);
+  const coldBody = await cold.bytes();
+  expect(brotliDecompressSync(coldBody).toString()).toBe(source);
+
+  // Warm GET and warm HEAD do not read from disk.
+  const warmGet = await request('/assets/app-abcdefgh.js', 'GET', 'br');
+  expect(warmGet.headers.get('Content-Encoding')).toBe('br');
+  expect(warmGet.headers.get('Content-Length')).toBe(
+    cold.headers.get('Content-Length'),
+  );
+  expect(await warmGet.bytes()).toEqual(coldBody);
+  expect(arrayBufferCalls).toBe(1);
+
+  const warmHead = await request('/assets/app-abcdefgh.js', 'HEAD', 'br');
+  expect(warmHead.headers.get('Content-Encoding')).toBe('br');
+  expect(warmHead.headers.get('Content-Length')).toBe(
+    cold.headers.get('Content-Length'),
+  );
+  expect(await warmHead.text()).toBe('');
+  expect(arrayBufferCalls).toBe(1);
+
+  // Files under 1024 bytes do not call file.arrayBuffer() for GET or HEAD.
+  const tinyGet = await request('/assets/tiny-abcdefgh.js', 'GET', 'br, gzip');
+  expect(tinyGet.headers.get('Content-Encoding')).toBeNull();
+  expect(tinyGet.headers.get('Content-Length')).toBe(String(tiny.length));
+  expect(await tinyGet.text()).toBe(tiny);
+  const tinyHead = await request(
+    '/assets/tiny-abcdefgh.js',
+    'HEAD',
+    'br, gzip',
+  );
+  expect(tinyHead.headers.get('Content-Encoding')).toBeNull();
+  expect(tinyHead.headers.get('Content-Length')).toBe(String(tiny.length));
+  expect(arrayBufferCalls).toBe(1);
+
+  // Brotli-to-gzip fallback on incompressible content reads file bytes at most once per request.
+  const fallback = await request(
+    '/assets/random-abcdefgh.js',
+    'GET',
+    'br, gzip',
+  );
+  expect(fallback.headers.get('Content-Encoding')).toBeNull();
+  expect(fallback.headers.get('Content-Length')).toBe(
+    String(incompressible.byteLength),
+  );
+  expect(arrayBufferCalls).toBe(2);
+  expect(new Uint8Array(await fallback.arrayBuffer())).toEqual(incompressible);
 });

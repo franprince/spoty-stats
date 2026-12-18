@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
+import { Favorites } from '../../src/components/listening-stories/Favorites';
 import {
   Landscape,
   type LandscapePoint,
@@ -306,7 +307,7 @@ it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and 
   const favSection = screen
     .getByRole('heading', { name: 'New favorites & changing loyalties' })
     .closest('section')!;
-  await within(favSection).findAllByRole('row');
+  await within(favSection).findByRole('slider', { name: 'Favorite timeline' });
 
   // Open both secondary panels so memoization of their mounted subtrees is exercised.
   await user.click(screen.getByText('Musical eras'));
@@ -404,7 +405,7 @@ it('keeps collapsed secondary panels unmounted and skips their work on playback 
   const favSection = screen
     .getByRole('heading', { name: 'New favorites & changing loyalties' })
     .closest('section')!;
-  await within(favSection).findAllByRole('row');
+  await within(favSection).findByRole('slider', { name: 'Favorite timeline' });
 
   const erasDetails = screen.getByText('Musical eras').closest('details')!;
   expect(erasDetails.querySelector('.story-cursor')).toBeNull();
@@ -785,6 +786,189 @@ it('skips OriginsMap and OriginsCountryList updates on playback ticks when metri
   // Neither the SVG map circles nor the country list re-rendered on month ticks.
   expect(sqrtSpy).not.toHaveBeenCalled();
   expect(countryLabelSpy).not.toHaveBeenCalled();
+
+  view.unmount();
+  client.clear();
+});
+
+it('gates collapsed Favorites details and nested moments, skips hidden mutations on ticks, and resolves previous_leaders via names Map', async () => {
+  const user = userEvent.setup();
+  const multiWindowFavorites: FavoriteTimelinePart = {
+    kind: 'artist',
+    metric: 'events',
+    entities: [
+      ['artist-a', 'Artist Alpha', '2025-01-01'],
+      ['artist-b', 'Artist Beta', '2025-01-01'],
+    ],
+    windows: [
+      {
+        to: '2025-01-28',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [0, 70, 2520000, 10],
+          [1, 30, 1080000, 5],
+        ],
+      },
+      {
+        to: '2025-02-04',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 65, 2340000, 9],
+          [0, 35, 1260000, 6],
+        ],
+      },
+      {
+        to: '2025-02-11',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 80, 2880000, 11],
+          [0, 20, 720000, 4],
+        ],
+      },
+      {
+        to: '2025-02-18',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 85, 3060000, 12],
+          [0, 15, 540000, 3],
+        ],
+      },
+    ],
+    moments: [
+      {
+        id: 'moment-lead-change',
+        day: '2025-02-04',
+        type: 'lead-change',
+        keys: ['artist-b'],
+        previous_leaders: ['artist-a', 'unknown-artist-key'],
+        evidence: 'Artist Beta took the lead in the 28-day window.',
+        follow_up: 'Held the lead into the next checkpoint.',
+      },
+    ],
+    media: {},
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(multiWindowFavorites))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Favorites query="timezone=UTC&content=music" />
+    </QueryClientProvider>,
+  );
+
+  const slider = await screen.findByRole('slider', {
+    name: 'Favorite timeline',
+  });
+  const analysisToggle = screen.getByText(
+    'Explore rank history, numbers & listening evidence',
+  );
+  const analysisDetails = analysisToggle.closest('details')!;
+
+  // Collapsed on initial mount: chart, legend, table, and moments are unmounted.
+  expect(analysisDetails).not.toHaveAttribute('open');
+  expect(analysisDetails.querySelector('.story-chart')).toBeNull();
+  expect(analysisDetails.querySelector('.story-legend')).toBeNull();
+  expect(within(analysisDetails).queryByRole('table')).not.toBeInTheDocument();
+  expect(analysisDetails.querySelector('.story-moments')).toBeNull();
+
+  // Advancing playback while collapsed performs zero hidden DOM mutations.
+  const mutations: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => {
+    mutations.push(...records);
+  });
+  observer.observe(analysisDetails, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    characterData: true,
+  });
+
+  const controls = within(slider.closest('.story-controls')! as HTMLElement);
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  expect(slider).toHaveValue('1');
+  // Spotlight outside <details> still resolves names via the memoized names Map.
+  expect(document.querySelector('.favorites-spotlight')).toHaveTextContent(
+    'Artist Beta · lead-change',
+  );
+  expect(mutations).toHaveLength(0);
+  expect(analysisDetails.querySelector('.story-chart')).toBeNull();
+  observer.disconnect();
+
+  // Opening analysis mounts the chart cursor and table synced to the active window (index 1 -> x1=240).
+  await user.click(analysisToggle);
+  expect(analysisDetails).toHaveAttribute('open');
+  expect(
+    analysisDetails.querySelector('.story-cursor')?.getAttribute('x1'),
+  ).toBe('240');
+  const rows = within(analysisDetails).getAllByRole('row').slice(1);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent('Artist Beta');
+  expect(rows[1]).toHaveTextContent('Artist Alpha');
+
+  // Nested moments disclosure remains unmounted until opened.
+  const momentsToggle = within(analysisDetails).getByText(
+    'Supported favorite moments (1)',
+  );
+  const momentsDetails = momentsToggle.closest('details')!;
+  expect(momentsDetails).not.toHaveAttribute('open');
+  expect(momentsDetails.querySelector('.story-moments')).toBeNull();
+
+  // Open nested moments and select the moment; verify previous_leaders uses names Map (no flatMap scan) and keeps raw fallback.
+  await user.click(momentsToggle);
+  expect(momentsDetails).toHaveAttribute('open');
+  expect(momentsDetails.querySelector('.story-moments')).not.toBeNull();
+
+  const flatMapSpy = vi.spyOn(Array.prototype, 'flatMap');
+  await user.click(
+    within(momentsDetails).getByRole('button', {
+      name: '2025-02-04 · lead-change',
+    }),
+  );
+  expect(
+    within(momentsDetails).getByText(
+      'Previous leaders: Artist Alpha, unknown-artist-key.',
+    ),
+  ).toBeInTheDocument();
+  // Stage rows still use flatMap over at most 3 neighboring windows, while previous_leaders does not scan all 4 windows.
+  expect(flatMapSpy).toHaveBeenCalledTimes(1);
+  expect((flatMapSpy.mock.contexts[0] as unknown[]).length).toBeLessThanOrEqual(
+    3,
+  );
+
+  // Closing the parent analysis disclosure while nested moments is open resets momentsOpen.
+  await user.click(analysisToggle);
+  expect(analysisDetails).not.toHaveAttribute('open');
+  expect(analysisDetails.querySelector('.story-chart')).toBeNull();
+
+  // Reopening parent keeps nested moments collapsed until explicitly opened again.
+  await user.click(analysisToggle);
+  expect(analysisDetails).toHaveAttribute('open');
+  const reopenedMomentsDetails = within(analysisDetails)
+    .getByText('Supported favorite moments (1)')
+    .closest('details')!;
+  expect(reopenedMomentsDetails).not.toHaveAttribute('open');
+  expect(reopenedMomentsDetails.querySelector('.story-moments')).toBeNull();
 
   view.unmount();
   client.clear();

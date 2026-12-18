@@ -11,7 +11,7 @@ import {
 import type { Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
 import { artistProfileMap } from './artists';
-import { monthWindow } from './story-values';
+import { loadStoryWindow } from './story-values';
 import { createStoryArtwork } from './story-artwork';
 import {
   favoriteTimelines,
@@ -37,11 +37,7 @@ export function favoriteStoryEvents(
   kind?: FavoriteKind,
 ) {
   void db;
-  const data = analytics.exploreData(filters),
-    rows = data.rows;
-  const first = rows.length ? data.local(rows[0].occurred_at).day : null,
-    last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
-  const start = monthWindow(first, last);
+  const { data, rows, start } = loadStoryWindow(analytics, filters);
   const wantArtist = !kind || kind === 'artist';
   const wantTrack = !kind || kind === 'track';
   const firstRecorded = new Map<string, string>();

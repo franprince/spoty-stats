@@ -59,7 +59,6 @@ export function InlineError({
   retryLabel = 'Try again',
   retryDisabled = false,
   onDismiss,
-  dismissLabel = 'Dismiss',
   className,
 }: {
   title?: ReactNode;
@@ -68,7 +67,6 @@ export function InlineError({
   retryLabel?: string;
   retryDisabled?: boolean;
   onDismiss?: () => void;
-  dismissLabel?: string;
   className?: string;
 }) {
   return (
@@ -93,7 +91,7 @@ export function InlineError({
           )}
           {onDismiss && (
             <Button variant="quiet" size="compact" onClick={onDismiss}>
-              {dismissLabel}
+              Dismiss
             </Button>
           )}
         </div>

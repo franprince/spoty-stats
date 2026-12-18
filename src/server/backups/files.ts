@@ -1,5 +1,6 @@
-import { lstat, open, readdir, unlink } from 'node:fs/promises';
+import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { removeFileIfExists } from '../fs';
 
 /** Only names this feature generates are ever counted, pruned or cleaned. */
 const backupName = /^music-stats-backup-(\d{8}T\d{6}Z)-rev(\d+)\.json\.gz$/;
@@ -19,13 +20,7 @@ export function backupFileName(at: Date, revision: number) {
   return `music-stats-backup-${stamp}-rev${revision}.json.gz`;
 }
 
-export async function removeFile(path: string) {
-  try {
-    await unlink(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-}
+export { removeFileIfExists as removeFile } from '../fs';
 
 export interface BackupFile {
   name: string;
@@ -61,7 +56,7 @@ export async function listBackups(directory: string): Promise<BackupFile[]> {
 export async function pruneBackups(directory: string, keep: number) {
   const removed: string[] = [];
   for (const file of (await listBackups(directory)).slice(keep)) {
-    await removeFile(join(directory, file.name));
+    await removeFileIfExists(join(directory, file.name));
     removed.push(file.name);
   }
   return removed;
@@ -71,7 +66,7 @@ export async function pruneBackups(directory: string, keep: number) {
 export async function removeTemporaryBackups(directory: string) {
   for (const entry of await readdir(directory, { withFileTypes: true }))
     if (entry.isFile() && temporaryName.test(entry.name))
-      await removeFile(join(directory, entry.name));
+      await removeFileIfExists(join(directory, entry.name));
 }
 
 /** Make a completed rename durable; some filesystems cannot sync a folder. */

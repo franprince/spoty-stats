@@ -21,7 +21,7 @@ const policies = {
   report: { paths: ['/api/report'], catalog: true },
   'chapter-report': { paths: ['/api/chapter-summary'], catalog: true },
   activity: { paths: ['/api/history'], catalog: true },
-  entity: { paths: ['/api/entity'], catalog: true },
+  entity: { paths: ['/api/entity'], catalog: true, clock: 'today' },
   'explore-compare': {
     paths: ['/api/explore/compare'],
     catalog: true,

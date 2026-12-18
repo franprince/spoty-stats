@@ -9,14 +9,16 @@ import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import { ErrorBoundary, InlineError } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import {
+  AccessSection,
+  ConnectionsSection,
+  ImportSection,
+  LibrarySection,
+} from './archive/sections';
 
 const Activity = lazyWithRetry(
   () => import('./Activity').then((m) => ({ default: m.Activity })),
   { key: 'data-activity' },
-);
-const Archive = lazyWithRetry(
-  () => import('./Archive').then((m) => ({ default: m.Archive })),
-  { key: 'data-archive' },
 );
 const CoverageCalendar = lazyWithRetry(
   () =>
@@ -116,12 +118,10 @@ export function YourData({
             ) : (
               <AnalyticsSkeleton label="Loading coverage…" />
             ))}
-          {(section === 'import' ||
-            section === 'library' ||
-            section === 'connections' ||
-            section === 'access') && (
-            <Archive section={section} query={query} />
-          )}
+          {section === 'import' && <ImportSection query={query} />}
+          {section === 'library' && <LibrarySection />}
+          {section === 'connections' && <ConnectionsSection />}
+          {section === 'access' && <AccessSection />}
         </Suspense>
       </ErrorBoundary>
     </div>

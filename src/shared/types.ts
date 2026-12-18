@@ -133,6 +133,21 @@ export interface EntityDetails {
   selection_events?: number;
   /** Every local month of the selection, oldest first. Absent from older cached payloads. */
   months?: EntityMonth[];
+  /** Prior years this artist or song placed in the top three on today's local date; null when it never placed, absent for albums and older cached payloads. */
+  on_this_day?: EntityOnThisDay | null;
+}
+/** One prior year's top-three placement on today's local date for an entity. */
+export interface EntityOnThisDayPlace {
+  year: number;
+  place: number;
+  events: number;
+  measured_ms: number;
+  measured_events: number;
+}
+/** Prior-year top-three placements on today's local date for one entity. */
+export interface EntityOnThisDay {
+  day: string; // YYYY-MM-DD, local calendar
+  places: EntityOnThisDayPlace[];
 }
 /** One month of an entity's details: its listens and its place among its kind. */
 export interface EntityMonth {

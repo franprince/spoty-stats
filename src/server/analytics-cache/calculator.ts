@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { pathPolicy } from '../../shared/analytics-cache';
 import type { TrackGroupSet } from '../../shared/types';
 import { createLibrary } from '../routes/library';
 import { createAnalytics, parseFilters } from '../analytics';
@@ -98,9 +99,12 @@ export function createCalculator(db: Database) {
       'http://analytics.local',
     );
     const filters = parseFilters(url.searchParams);
+    const policy = pathPolicy(request.kind);
     const clock =
       request.clock &&
       (homePanelPaths.includes(request.kind) ||
+        policy.clock === 'today' ||
+        policy.clock === 'anniversaries' ||
         current.analytics.dependsOnClock(filters));
     const req = new Request(url);
     const response =

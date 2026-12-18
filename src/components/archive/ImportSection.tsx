@@ -1,0 +1,56 @@
+import { Suspense, useState } from 'react';
+import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { ErrorBoundary } from '../ui';
+import { ArchiveImportPanel } from './ArchiveImportPanel';
+import { ArchiveSectionShell } from './ArchiveSectionShell';
+import { ImportHistory } from './ImportHistory';
+import { ScheduledBackups } from './ScheduledBackups';
+
+const ExportControls = lazyWithRetry(
+  () =>
+    import('../ExportControls').then((m) => ({ default: m.ExportControls })),
+  { key: 'data-import-export' },
+);
+
+export function ImportSection({ query = '' }: { query?: string }) {
+  const [exportOpen, setExportOpen] = useState(false);
+  return (
+    <ArchiveSectionShell>
+      {({ data }) => (
+        <section className="archive-group archive-wide" id="archive-files">
+          <h2 className="sr-only">Import & backup</h2>
+          <ArchiveImportPanel query={query} coverage={data?.coverage} />
+          <section
+            className="panel archive-wide"
+            aria-labelledby="selective-export-title"
+          >
+            <details
+              className="archive-disclosure"
+              onToggle={(event) => {
+                if (event.currentTarget.open) setExportOpen(true);
+              }}
+            >
+              <summary id="selective-export-title">Export a selection</summary>
+              {exportOpen && (
+                <ErrorBoundary
+                  tier="section"
+                  name="Export a selection"
+                  subject="export controls"
+                  resetKey="export-controls"
+                >
+                  <Suspense
+                    fallback={<p role="status">Loading export controls…</p>}
+                  >
+                    <ExportControls embedded />
+                  </Suspense>
+                </ErrorBoundary>
+              )}
+            </details>
+          </section>
+          <ScheduledBackups />
+          <ImportHistory />
+        </section>
+      )}
+    </ArchiveSectionShell>
+  );
+}

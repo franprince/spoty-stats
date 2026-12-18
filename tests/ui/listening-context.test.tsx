@@ -314,10 +314,12 @@ it('renders EmptySelectionState with recovery actions in details and starts view
         query={narrowedQuery}
         filters={narrowedFilters}
         archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        onOpenImport={onOpenImport}
-        onAllHistory={onAllHistory}
-        onClearMinimumMs={onClearMinimumMs}
-        onResetFilters={onResetFilters}
+        recovery={{
+          onAllHistory,
+          onClearMinimumMs,
+          onResetFilters,
+          onOpenData: onOpenImport,
+        }}
       />
     </QueryClientProvider>,
   );
@@ -381,8 +383,7 @@ it('shows extended-export note and Open your data without recovery buttons on de
         active
         query={query}
         archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        onAllHistory={onAllHistory}
-        onOpenImport={onOpenImport}
+        recovery={{ onAllHistory, onOpenData: onOpenImport }}
       />
     </QueryClientProvider>,
   );
@@ -418,8 +419,7 @@ it('shows extended-export note and Open your data without recovery buttons on de
           active
           query={query}
           archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-          onAllHistory={onAllHistory}
-          onOpenImport={onOpenImport}
+          recovery={{ onAllHistory, onOpenData: onOpenImport }}
         />
       </ReadOnlyContext>
     </QueryClientProvider>,

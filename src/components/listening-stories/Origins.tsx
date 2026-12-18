@@ -759,7 +759,12 @@ function OriginEditorForm({
     },
   });
 
+  function clearSaveStatus() {
+    if (save.isSuccess || save.isError) save.reset();
+  }
+
   function updateCountries(next: string[]) {
+    clearSaveStatus();
     setCountries(next);
     if (next.length > 0 && countryError) setCountryError('');
   }
@@ -825,6 +830,7 @@ function OriginEditorForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (countries.length === 0) {
+            clearSaveStatus();
             setCountryError('Choose at least one country.');
             return;
           }
@@ -844,9 +850,10 @@ function OriginEditorForm({
             Country meaning
             <select
               value={meaning}
-              onChange={(event) =>
-                setMeaning(event.target.value as ArtistOrigin['meaning'])
-              }
+              onChange={(event) => {
+                clearSaveStatus();
+                setMeaning(event.target.value as ArtistOrigin['meaning']);
+              }}
             >
               <option value="origin">Sourced origin</option>
               <option value="birthplace">Birthplace</option>
@@ -860,7 +867,10 @@ function OriginEditorForm({
               required
               type="url"
               value={source}
-              onChange={(event) => setSource(event.target.value)}
+              onChange={(event) => {
+                clearSaveStatus();
+                setSource(event.target.value);
+              }}
             />
           </label>
           <label>
@@ -868,25 +878,38 @@ function OriginEditorForm({
             <input
               maxLength={1000}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => {
+                clearSaveStatus();
+                setNote(event.target.value);
+              }}
             />
           </label>
         </div>
         <div className="story-fields">
           <button disabled={save.isPending} type="submit">
-            Save sourced geography
+            {save.isPending && !save.variables
+              ? 'Saving…'
+              : 'Save sourced geography'}
           </button>
           <button
             disabled={save.isPending || !hasSavedOrigin}
             type="button"
             onClick={() => save.mutate(true)}
           >
-            Reset to Unknown
+            {save.isPending && save.variables
+              ? 'Resetting…'
+              : 'Reset to Unknown'}
           </button>
         </div>
       </form>
       {save.error && <p role="alert">{save.error.message}</p>}
-      {save.isSuccess && <p role="status">Artist geography updated.</p>}
+      {save.isSuccess && (
+        <p role="status">
+          {save.variables
+            ? 'Artist geography reset to Unknown.'
+            : 'Artist geography updated.'}
+        </p>
+      )}
     </>
   );
 }

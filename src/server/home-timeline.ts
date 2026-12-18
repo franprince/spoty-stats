@@ -16,8 +16,9 @@ import { createAlbumKeyMemoizer } from './importer';
 import {
   add,
   isPartialMonth,
-  monthWindow,
+  loadStoryWindow,
   nextMonth,
+  recordStoryAlbum,
   topKByEvents,
   topValues,
   type Values,
@@ -62,11 +63,10 @@ export function createHomeTimeline(
       formatLocalDay(filters.timezone),
     ]);
     if (cached && cacheKey === key) return cached;
-    const data = analytics.exploreData(filters),
-      rows = data.rows;
-    const first = rows.length ? data.local(rows[0].occurred_at).day : null,
-      last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
-    const start = monthWindow(first, last);
+    const { data, rows, first, last, start } = loadStoryWindow(
+      analytics,
+      filters,
+    );
     const art = createStoryArtwork(catalog, artistProfileMap(db));
     const albumKey = createAlbumKeyMemoizer();
     const musicArtists = new Map<string, string>();
@@ -117,21 +117,14 @@ export function createHomeTimeline(
       song.measured_ms += ms;
       bucket.songs.set(trackKey, song);
       if (rowAlbumKey && row.album) {
-        let album = bucket.albums.get(rowAlbumKey);
-        if (!album) {
-          album = {
-            key: rowAlbumKey,
-            name: row.album,
-            artist: row.artist,
-            image: null,
-            events: 0,
-            measured_ms: 0,
-          };
-          bucket.albums.set(rowAlbumKey, album);
-          albumLabels.set(rowAlbumKey, { name: row.album, artist: row.artist });
-        }
-        album.events++;
-        album.measured_ms += ms;
+        recordStoryAlbum(
+          bucket.albums,
+          albumLabels,
+          rowAlbumKey,
+          row.album,
+          row.artist,
+          ms,
+        );
       }
     };
     const buckets = new Map<string, Bucket>();

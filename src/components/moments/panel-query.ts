@@ -4,6 +4,7 @@ import type {
   Filters,
 } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
+import type { FilterRecoveryActions } from '../ui';
 import { isLeapYear } from '../../shared/calendar';
 import { hours, number } from '../../api';
 export { MONTHS } from '../../shared/calendar';
@@ -17,10 +18,7 @@ export type PanelProps = {
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
   onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 };
 export type PanelDetail = {
   kind: CatalogKind;

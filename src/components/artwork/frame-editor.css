@@ -5,6 +5,7 @@
     border-radius: var(--radius-panel);
     background: var(--surface);
     margin-top: var(--space-16);
+    scroll-margin-top: var(--space-16);
     color: var(--text);
   }
   .artist-actions,
@@ -175,6 +176,12 @@
   @media (max-width: 750px) {
     .artist-editor {
       padding: var(--space-16);
+    }
+    .artist-editor,
+    .artist-tools {
+      scroll-margin-bottom: calc(
+        var(--tabbar-height) + var(--space-16) + env(safe-area-inset-bottom)
+      );
     }
   }
 }

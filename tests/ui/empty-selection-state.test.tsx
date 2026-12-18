@@ -158,11 +158,13 @@ describe('EmptySelectionState component', () => {
         })}
         capabilities={allFilters}
         archive={archiveSpan}
-        onAllHistory={onAllHistory}
-        onAnchorLatest={onAnchorLatest}
-        onClearMinimumMs={onClearMinimumMs}
-        onResetFilters={onResetFilters}
-        onOpenData={onOpenData}
+        recovery={{
+          onAllHistory,
+          onAnchorLatest,
+          onClearMinimumMs,
+          onResetFilters,
+          onOpenData,
+        }}
       />,
     );
 
@@ -202,7 +204,7 @@ describe('EmptySelectionState component', () => {
       <EmptySelectionState
         filters={baseFilters({ content: 'podcast' })}
         archive={archiveSpan}
-        onResetFilters={onResetFilters}
+        recovery={{ onResetFilters }}
       />,
     );
     expect(screen.queryByRole('button', { name: 'Show all music' })).toBeNull();
@@ -218,8 +220,7 @@ describe('EmptySelectionState component', () => {
             to: '2020-01-02',
           })}
           archive={archiveSpan}
-          onAllHistory={vi.fn()}
-          onOpenData={vi.fn()}
+          recovery={{ onAllHistory: vi.fn(), onOpenData: vi.fn() }}
         />
       </ReadOnlyContext>,
     );

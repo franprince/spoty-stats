@@ -1385,3 +1385,37 @@ it('keeps destructive triggers at the size of the buttons they replaced', () => 
   for (const name of ['min-height', 'padding', 'font-size'])
     expect(danger[name], name).toBe(sibling[name]);
 });
+
+it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', () => {
+  const declarations = sheet(
+    'src/components/artwork/frame-editor.css',
+  ).declarations;
+  const topMargin = declarations.find(
+    (d) =>
+      d.selector === '.artist-editor' &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(topMargin?.value).toBe('var(--space-16)');
+
+  const mobileBottom = (selector: string) =>
+    declarations.find(
+      (d) =>
+        list.comma(d.selector).includes(selector) &&
+        d.name === 'scroll-margin-bottom' &&
+        d.at.includes('@media (max-width: 750px)'),
+    );
+  const expectedBottom =
+    'calc(var(--tabbar-height) + var(--space-16) + env(safe-area-inset-bottom))';
+  const normalize = (value?: string) => value?.replace(/\s+/g, ' ').trim();
+  expect(
+    normalize(mobileBottom('.artist-editor')?.value)
+      ?.replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')'),
+  ).toBe(expectedBottom);
+  expect(
+    normalize(mobileBottom('.artist-tools')?.value)
+      ?.replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')'),
+  ).toBe(expectedBottom);
+});

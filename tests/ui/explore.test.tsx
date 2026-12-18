@@ -385,13 +385,13 @@ it('renders artwork lookup failures as error alerts and clears them on retry', a
 
   await user.click(screen.getByRole('button', { name: 'Find cover' }));
   const jobAlert = await screen.findByRole('alert');
-  expect(jobAlert).toHaveClass('error');
+  expect(jobAlert).toHaveClass('ui-notice', 'is-error');
   expect(jobAlert).toHaveTextContent('Spotify oEmbed unavailable.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Find cover' }));
   const errorAlert = await screen.findByRole('alert');
-  expect(errorAlert).toHaveClass('error');
+  expect(errorAlert).toHaveClass('ui-notice', 'is-error');
   expect(errorAlert).toHaveTextContent('Network timeout.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
@@ -426,7 +426,7 @@ it.each([
     );
     await user.click(screen.getByRole('button', { name: 'Find cover' }));
     expect(await screen.findByRole('status')).toHaveTextContent(error);
-    expect(screen.getByRole('status')).not.toHaveClass('error');
+    expect(screen.getByRole('status')).not.toHaveClass('is-error');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     client.clear();
   },
@@ -845,7 +845,7 @@ it('spaces Discovery journeys results on the panel rhythm while they can dim', a
   // The dimming wrapper sits where the results did: straight in the panel.
   const results = document.querySelector('.query-results')!;
   expect(results).toHaveClass('explore-journey-results');
-  expect(results.parentElement).toHaveClass('explore-panel');
+  expect(results.parentElement).toHaveClass('ui-panel', 'is-tool');
   expect(results.querySelector('.explore-artist-strip')).not.toBeNull();
   // The panel spaces its children with a grid gap; the wrapper repeats it for
   // the results inside and takes no row of its own while still empty.

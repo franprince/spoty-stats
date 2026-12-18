@@ -65,7 +65,7 @@ function StartList({
 }) {
   return (
     <article>
-      <span className="explore-card-label">
+      <span className="ui-kicker is-accent">
         {measure === 'chosen' ? 'STARTED BY YOU' : 'ARRIVED BY ITSELF'}
       </span>
       <h4>{title}</h4>
@@ -77,7 +77,7 @@ function StartList({
               <div>
                 <button
                   type="button"
-                  className="name-button"
+                  className="ui-button is-text"
                   onClick={() => open(kind, item)}
                 >
                   {item.name || 'Unknown'}
@@ -188,7 +188,7 @@ export function PlayStarts({
       {data && (
         <>
           <header className="context-view-heading">
-            <span className="explore-card-label">START REASONS</span>
+            <span className="ui-kicker is-accent">START REASONS</span>
             <h3>Songs you choose vs. songs that just play</h3>
             <p>
               How each counted music event started, according to the start
@@ -237,7 +237,7 @@ export function PlayStarts({
                       </span>
                     </div>
                     <span
-                      className="explore-context-track"
+                      className="ui-meter"
                       role="img"
                       aria-label={`${kind.label}: ${number(data.split[kind.id])} of ${number(data.supplied)} events with a start reason`}
                     >

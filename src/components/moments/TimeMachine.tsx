@@ -296,7 +296,7 @@ export function TimeMachine({
                           )}
                           <button
                             type="button"
-                            className="name-button"
+                            className="ui-button is-text"
                             onClick={() => open('artist', artist, tape.day)}
                           >
                             {artist.name}
@@ -369,7 +369,7 @@ function Loaded({
             <div>
               <button
                 type="button"
-                className="name-button"
+                className="ui-button is-text"
                 onClick={() => open(kind, item, tape.day)}
               >
                 {item.name}

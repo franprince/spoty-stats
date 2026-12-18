@@ -70,26 +70,32 @@ export function OnRepeat({
         onOpenEntity={onOpenEntity}
       />
       <section aria-labelledby="repeat-cards-heading">
-        <div className="section-heading">
+        <div className="ui-panel-heading is-section">
           <div>
-            <span className="eyebrow">MADE TO SHARE</span>
+            <span className="ui-kicker is-row">MADE TO SHARE</span>
             <h2 id="repeat-cards-heading">Cards to share</h2>
             <p>
               Your top artists, {collections[1].label.toLowerCase()} and albums
               as cards to save.
             </p>
           </div>
-          <div className="segmented" aria-label="Recap layout">
+          <div
+            className="ui-chips is-segmented"
+            role="group"
+            aria-label="Recap layout"
+          >
             <button
+              type="button"
               aria-pressed={layout === 'cards'}
-              className={layout === 'cards' ? 'selected' : ''}
+              className="ui-chip"
               onClick={() => setLayout('cards')}
             >
               Separate cards
             </button>
             <button
+              type="button"
               aria-pressed={layout === 'trio'}
-              className={layout === 'trio' ? 'selected' : ''}
+              className="ui-chip"
               onClick={() => setLayout('trio')}
             >
               Trio
@@ -154,7 +160,7 @@ function RepeatTapes({
       data-moment={moment.state}
       aria-labelledby="repeat-heading"
     >
-      <div className="section-heading">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2 className="sr-only" id="repeat-heading">
             On repeat.
@@ -189,7 +195,7 @@ function RepeatTapes({
               {openEntity ? (
                 <button
                   type="button"
-                  className="name-button repeat-deck-song"
+                  className="ui-button is-text repeat-deck-song"
                   onClick={() => openEntity({ kind: 'track', item: song })}
                 >
                   <strong>{song.name}</strong>

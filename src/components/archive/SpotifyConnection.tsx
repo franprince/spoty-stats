@@ -24,15 +24,15 @@ export function SpotifyConnection({
   const now = Date.now();
   const coolingDown = !!spotify?.cooldown_until && spotify.cooldown_until > now;
   return (
-    <section className="panel connection-panel">
-      <div className="section-heading">
+    <section className="ui-panel connection-panel">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2>Spotify connection</h2>
           <p>
             Optional recent activity · your imported archive works without it
           </p>
         </div>
-        <span className="badge">
+        <span className="ui-badge">
           {spotify?.connected ? 'Connected' : 'Not connected'}
         </span>
       </div>
@@ -49,7 +49,7 @@ export function SpotifyConnection({
         </p>
       )}
       {spotify?.update_status === 'failed' && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           Automatic Spotify update failed
           {spotify.last_attempt
             ? ` at ${new Date(spotify.last_attempt).toLocaleString()}`
@@ -58,18 +58,18 @@ export function SpotifyConnection({
         </p>
       )}
       {spotify?.update_status === 'stale' && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           No Spotify update activity in over {spotify.interval_minutes * 2}{' '}
           minutes. The background update job may have stopped.
         </p>
       )}
       {spotify?.update_status === 'paused' && (
-        <p className="muted" role="status">
+        <p className="ui-muted" role="status">
           Automatic Spotify updates are paused.
         </p>
       )}
       {spotify?.update_status === 'waiting' && (
-        <p className="muted" role="status">
+        <p className="ui-muted" role="status">
           Waiting for the first automatic Spotify update.
         </p>
       )}
@@ -80,7 +80,7 @@ export function SpotifyConnection({
         <p>Paused until {new Date(spotify.cooldown_until).toLocaleString()}.</p>
       )}
       {spotify?.possible_gap && (
-        <p className="notice">
+        <p className="ui-notice">
           A possible collection gap was observed. Reconcile it with a newer
           export.
         </p>
@@ -93,7 +93,7 @@ export function SpotifyConnection({
           retryDisabled={!!busy}
         />
       )}
-      <div className="actions">
+      <div className="ui-actions">
         {spotify?.connected ? (
           <>
             <button
@@ -134,12 +134,12 @@ export function SpotifyConnection({
         </div>
       )}
       {!spotify?.configured && (
-        <p className="muted">
+        <p className="ui-muted">
           Spotify connection has not been configured by this server’s owner.
         </p>
       )}
       {!!attempts?.length && (
-        <div className="table-scroll">
+        <div className="ui-table-scroll">
           <h3>Recent polling attempts</h3>
           <table>
             <thead>

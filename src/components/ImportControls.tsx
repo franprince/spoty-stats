@@ -365,7 +365,7 @@ export function ImportControls({
       </span>
     ) : terminalImport(job) ? (
       <>
-        <span className="import-line error" role="alert">
+        <span className="import-line is-error" role="alert">
           {job.name}: {formatImportStage(job.stage)}
           {job.error ? ` — ${job.error}` : ''}
         </span>
@@ -420,7 +420,7 @@ export function ImportControls({
           progress={reading.progress}
         >
           <button
-            className="primary import-key"
+            className="ui-button is-primary import-key"
             disabled={disabled}
             onClick={() => input.current?.click()}
           >
@@ -442,7 +442,7 @@ export function ImportControls({
       </div>
       <div className="import-words">
         {children}
-        <p className="muted">
+        <p className="ui-muted">
           Files are uploaded one at a time and processed on this server.
           Refreshing recovers server job status; files still waiting to upload
           must be selected again. Maximum 512 MiB per file.
@@ -456,12 +456,12 @@ export function ImportControls({
           </p>
         )}
         {error && (
-          <p className="error" role="alert">
+          <p className="ui-notice is-error" role="alert">
             {error}
           </p>
         )}
         {jobsQuery.error && (
-          <p className="error" role="alert">
+          <p className="ui-notice is-error" role="alert">
             Could not load import status: {jobsQuery.error.message}
           </p>
         )}

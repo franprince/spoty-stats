@@ -458,7 +458,7 @@ export function Liner({
         />
       )}
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="ui-notice is-error">
           {error}
         </p>
       )}

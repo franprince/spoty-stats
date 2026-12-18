@@ -73,7 +73,7 @@ export function DiscoveryJourneys({
   const selected = months[selectedIndex];
   if (!active) return null;
   return (
-    <section className="panel ui-section-body explore-panel explore-journeys">
+    <section className="ui-panel ui-section-body is-tool explore-journeys">
       {returnLabel && onReturn && (
         <div className="explore-return-bar">
           <Button
@@ -87,7 +87,7 @@ export function DiscoveryJourneys({
           </Button>
         </div>
       )}
-      <header className="explore-panel-heading">
+      <header className="ui-panel-tool-head">
         <h2 className="sr-only">Discovery journeys</h2>
         <p>
           Trace an artist from their first counted appearance through active
@@ -155,7 +155,7 @@ export function DiscoveryJourneys({
           </div>
         )}
         {journeys.data && !journeys.isPlaceholderData && !journey && (
-          <div className="explore-empty">
+          <div className="ui-empty is-inset">
             <Search size={30} aria-hidden="true" />
             <h3>No artists in this selection.</h3>
             <p>Try a different name or content filter.</p>
@@ -178,7 +178,7 @@ export function DiscoveryJourneys({
                 )}
               </div>
               <div>
-                <span className="explore-card-label">A LISTENING HISTORY</span>
+                <span className="ui-kicker is-accent">A LISTENING HISTORY</span>
                 <h3>{journey.name}</h3>
                 <p>
                   <strong>{journey.first_day}</strong>
@@ -283,7 +283,7 @@ export function DiscoveryJourneys({
             </p>
             <div className="explore-list-heading">
               <div>
-                <span className="explore-kicker">THE COMEBACKS</span>
+                <span className="ui-kicker is-accent">THE COMEBACKS</span>
                 <h3>Returns after a pause</h3>
               </div>
               <span>

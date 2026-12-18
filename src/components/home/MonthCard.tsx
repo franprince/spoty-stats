@@ -376,7 +376,7 @@ export function MonthCard({
         {message}
       </p>
       {error && (
-        <p className="month-card-error error" role="alert">
+        <p className="month-card-error ui-notice is-error" role="alert">
           {error}
         </p>
       )}

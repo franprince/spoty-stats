@@ -83,7 +83,7 @@ it('shows connection or quota failures without pretending metadata was completed
     screen.getByRole('button', { name: 'Fetch missing details' }),
   );
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveClass('error');
+  expect(alert).toHaveClass('ui-notice', 'is-error');
   expect(alert).toHaveTextContent('Connect Spotify to fetch catalog details.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
@@ -109,9 +109,9 @@ it.each([
       screen.getByRole('button', { name: 'Fetch missing details' }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent(error);
-    expect(screen.getByRole('status')).not.toHaveClass('error');
+    expect(screen.getByRole('status')).not.toHaveClass('is-error');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.error')).toBeNull();
+    expect(document.querySelector('.ui-notice.is-error')).toBeNull();
   },
 );
 it('keeps a Spotify link available from a known URI without a catalog row', () => {
@@ -313,7 +313,7 @@ it('says a pending edition save on its button and renders save errors as alerts'
     }),
   );
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveClass('error');
+  expect(alert).toHaveClass('ui-notice', 'is-error');
   expect(alert).toHaveTextContent('Edition could not be saved.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(chooseButton).toBeEnabled();

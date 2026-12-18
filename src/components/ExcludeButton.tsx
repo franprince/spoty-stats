@@ -58,14 +58,14 @@ export function ExcludeButton({
         resetKey={`${kind}:${identity}`}
         onConfirm={exclude}
       />
-      <p className="muted">
+      <p className="ui-muted">
         Ignore this {kind === 'track' ? 'song' : 'artist'} in all listening
         calculations, including future listens and{' '}
         {kind === 'track' ? 'versions' : 'artist names'} already grouped with
         this entry. Restore it in Your data → Library.
       </p>
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}

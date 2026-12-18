@@ -73,7 +73,7 @@ export function ChapterForm({
         />
       </label>
       {problem && (
-        <p role="alert" className="error">
+        <p role="alert" className="ui-notice is-error">
           {problem}
         </p>
       )}

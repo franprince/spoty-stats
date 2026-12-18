@@ -392,7 +392,7 @@ export function SoundtrackStudio({
                 </select>
               </label>
             </div>
-            <p className="muted">
+            <p className="ui-muted">
               Available: {bounds.data.from} to {bounds.data.to} · {timezone}.
               Dates include the whole selected day.
             </p>
@@ -569,7 +569,7 @@ export function SoundtrackStudio({
                     onChange={(artists) => update('exclude_artists', artists)}
                   />
                 </div>
-                <p className="muted">
+                <p className="ui-muted">
                   {settings.mode === 'rolling'
                     ? 'Ranks the previous 12 calendar months as time moves forward.'
                     : settings.mode === 'year'
@@ -595,7 +595,7 @@ export function SoundtrackStudio({
                     </Suspense>
                   </ErrorBoundary>
                 </div>
-                <p className="muted">
+                <p className="ui-muted">
                   1080 × 1920 · 30 fps · silent MP4. Add music in Instagram when
                   sharing.
                 </p>
@@ -670,7 +670,7 @@ export function SoundtrackStudio({
             {currentJob?.status === 'done' && !status.error && (
               <p>
                 <a
-                  className="button"
+                  className="ui-button"
                   href={'/api/soundtrack/jobs/' + currentJob.id + '/download'}
                   download
                 >

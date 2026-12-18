@@ -85,6 +85,24 @@
     background: var(--text);
     color: var(--bg);
   }
+  /* A name that opens something: text only, at the size of its sentence. */
+  .ui-button.is-text {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-mark);
+    background: transparent;
+    color: var(--text);
+    font-size: inherit;
+    text-align: start;
+    white-space: normal;
+  }
+  .ui-button.is-text:hover:not(:disabled) {
+    background: transparent;
+    color: var(--accent);
+    text-decoration: underline;
+  }
   /* An action written as a link: accent ink, no chrome. */
   .ui-button.is-link {
     min-height: var(--control-s);
@@ -109,7 +127,7 @@
   }
   /* A finger needs more than a pointer does. */
   @media (pointer: coarse) {
-    .ui-button:not(.is-link) {
+    .ui-button:not(.is-text, .is-link) {
       min-height: var(--control-l);
     }
     .ui-button.is-icon {
@@ -117,85 +135,8 @@
     }
   }
 
-  /* The older button classes, still in some pages' markup. A link dressed as
-   a button, the accent button, a name that opens its details, a segmented
-   choice and a row of actions. */
-  .button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-8);
-    padding: var(--space-12) var(--space-16);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-    font-size: var(--fs-meta);
-    font-weight: 600;
-    line-height: 1.4;
-    text-decoration: none;
-    cursor: pointer;
-    transition:
-      background var(--motion-quick),
-      border-color var(--motion-quick),
-      box-shadow var(--motion-quick);
-  }
-  .button:hover {
-    border-color: var(--muted);
-    background: var(--hover);
-  }
-  .button svg {
-    flex-shrink: 0;
-  }
-  .primary {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .primary:hover {
-    border-color: var(--accent);
-    background: var(--accent);
-    filter: brightness(0.93);
-  }
-  .name-button {
-    display: inline;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text);
-    font-size: inherit;
-    font-weight: 550;
-    text-align: left;
-  }
-  .name-button:hover {
-    background: transparent;
-    color: var(--accent);
-    text-decoration: underline;
-  }
-  .segmented {
-    display: flex;
-    gap: var(--space-4);
-    padding: var(--space-4);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-pill);
-    background: transparent;
-  }
-  .segmented button {
-    padding: var(--space-8) var(--space-12);
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--fs-meta);
-    text-transform: capitalize;
-  }
-  .segmented button.selected {
-    border-color: var(--text);
-    background: var(--text);
-    color: var(--bg);
-    box-shadow: var(--shadow-none);
-  }
-  .actions {
+  /* A row of action buttons. */
+  .ui-actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-12);

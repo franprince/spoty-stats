@@ -125,7 +125,7 @@ export function EmptySelectionState({
       className={cx(
         'ui-empty-selection',
         variant === 'panel' && 'ui-empty',
-        variant === 'inset' && 'explore-empty',
+        variant === 'inset' && 'ui-empty is-inset',
         variant === 'poster' && 'home-empty',
         className,
       )}

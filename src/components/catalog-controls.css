@@ -11,7 +11,7 @@
   .metadata-controls > details > label {
     margin: var(--space-16) 0;
   }
-  .metadata-controls .actions {
+  .metadata-controls .ui-actions {
     flex-wrap: wrap;
     margin: var(--space-12) 0;
   }
@@ -87,7 +87,7 @@
     margin-top: var(--space-8);
   }
   @media (max-width: 480px) {
-    .metadata-controls .actions > button {
+    .metadata-controls .ui-actions > button {
       width: 100%;
     }
   }

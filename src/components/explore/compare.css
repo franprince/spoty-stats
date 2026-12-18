@@ -73,7 +73,7 @@
     font-size: var(--fs-lead);
     letter-spacing: 0;
   }
-  .duo-readout > span:not(.explore-card-label) {
+  .duo-readout > span:not(.ui-kicker) {
     font-size: var(--fs-body);
   }
   .duo-readout > small {

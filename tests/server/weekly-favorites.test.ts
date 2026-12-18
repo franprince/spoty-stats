@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { calendar } from '../../src/server/analytics/calendar';
@@ -21,18 +20,13 @@ import type {
   WeeklyFavorite,
   WeeklyFavoritesResponse,
 } from '../../src/shared/types';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const apps: ReturnType<typeof createApp>[] = [];
-afterEach(async () => {
-  for (const app of apps.splice(0)) await app.close();
-  for (const db of databases.splice(0)) db.close();
-});
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
+afterEach(closeDatabases);
 const event = (ts: string, id = 'a', title = 'Favorite') => ({
   ts,
   ms_played: 60000,
@@ -105,7 +99,7 @@ test('a weekly winner outside the top 100 gets saved artwork and respects explic
     'legacy-cache',
   );
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const report = async (): Promise<Report> =>
     (await app.handle(new Request('http://127.0.0.1:3005/api/report'))).json();
   const before = await report();
@@ -136,7 +130,7 @@ test('saved artist portraits are a fallback when the winner has no cover', async
     'legacy-cache',
   );
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const report: Report = await (
     await app.handle(new Request('http://127.0.0.1:3005/api/report'))
   ).json();
@@ -195,7 +189,7 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
     'legacy-cache',
   );
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const fetchJson = async <T>(path: string): Promise<T> => {
     const res = await app.handle(new Request('http://127.0.0.1:3005' + path));
     expect(res.status).toBe(200);
@@ -276,7 +270,7 @@ test('/api/weekly-favorites preserves earliest-row metadata in reverse scan and 
     },
   ]);
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const report: Report = await (
     await app.handle(
       new Request('http://127.0.0.1:3005/api/report?range=all&timezone=UTC'),

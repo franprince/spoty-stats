@@ -1,15 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { TrackGrouping } from '../../src/components/TrackGrouping';
 import type { TrackGroupReview, TrackGroupSet } from '../../src/shared/types';
+import { createQueryClient } from './fixtures/app-harness';
 
-const clients: QueryClient[] = [];
 afterEach(() => {
-  cleanup();
-  for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
 });
 const uri = (id: string) => `spotify:track:${id.repeat(22)}`;
@@ -32,10 +30,9 @@ const group = (key: string, name = 'Fatal'): TrackGroupSet => ({
 });
 async function mount(uri?: string) {
   const user = userEvent.setup();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  const client = createQueryClient({
+    defaultOptions: { mutations: { retry: false } },
   });
-  clients.push(client);
   render(
     <QueryClientProvider client={client}>
       <TrackGrouping uri={uri} />

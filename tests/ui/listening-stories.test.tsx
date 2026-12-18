@@ -269,7 +269,12 @@ it('preserves favorite ties in the table and opens the selected durable identity
     name: 'New favorites & changing loyalties',
   });
   const section = title.closest('section')!;
-  const rows = (await within(section).findAllByRole('row')).slice(1);
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+  const rows = within(section).getAllByRole('row').slice(1);
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('1');
   expect(within(rows[1]).getAllByRole('cell')[0]).toHaveTextContent('1');
@@ -1336,28 +1341,51 @@ it('requests one favorites timeline only when its stage is shown, and another wh
       {} as IntersectionObserver,
     ),
   );
-  expect(await within(section).findAllByRole('row')).toHaveLength(3);
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+  expect(within(section).getAllByRole('row')).toHaveLength(3);
   expect(requested()).toEqual([
     'timezone=UTC&content=music&kind=artist&metric=events',
   ]);
   await user.selectOptions(within(section).getByLabelText(/Follow/), 'track');
+  await waitFor(() =>
+    expect(requested()).toEqual([
+      'timezone=UTC&content=music&kind=artist&metric=events',
+      'timezone=UTC&content=music&kind=track&metric=events',
+    ]),
+  );
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
   expect(
-    await within(section).findByRole('button', { name: 'B song' }),
+    within(section).getByRole('button', { name: 'B song' }),
   ).toBeInTheDocument();
   await user.selectOptions(
     within(section).getByLabelText(/Ranking measure/),
     'hours',
   );
+  await waitFor(() =>
+    expect(requested()).toEqual([
+      'timezone=UTC&content=music&kind=artist&metric=events',
+      'timezone=UTC&content=music&kind=track&metric=events',
+      'timezone=UTC&content=music&kind=track&metric=hours',
+    ]),
+  );
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
   expect(
-    await within(section).findByRole('columnheader', {
+    within(section).getByRole('columnheader', {
       name: 'Measured hours',
     }),
   ).toBeInTheDocument();
-  expect(requested()).toEqual([
-    'timezone=UTC&content=music&kind=artist&metric=events',
-    'timezone=UTC&content=music&kind=track&metric=events',
-    'timezone=UTC&content=music&kind=track&metric=hours',
-  ]);
 });
 
 it('keeps the favorites timeline and its position through a failed refresh and a retry', async () => {
@@ -1389,7 +1417,12 @@ it('keeps the favorites timeline and its position through a failed refresh and a
   ).closest('section')!;
   const position = () =>
     within(section).getByRole('slider', { name: 'Favorite timeline' });
-  await within(section).findAllByRole('row');
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+  expect(within(section).getAllByRole('row')).toHaveLength(3);
   const controls = within(
     position().closest('.story-controls')! as HTMLElement,
   );
@@ -1719,13 +1752,18 @@ it('selects countries by clicking Origins map circles without adding duplicate S
 });
 
 it('renders visible circle markers with tooltips for a 1-window favorites timeline', async () => {
+  const user = userEvent.setup();
   mount();
   const section = (
     await screen.findByRole('heading', {
       name: 'New favorites & changing loyalties',
     })
   ).closest('section')!;
-  await within(section).findAllByRole('row');
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
 
   const chart = section.querySelector('.story-chart')!;
   expect(chart).toHaveAttribute('tabindex', '0');
@@ -1851,12 +1889,17 @@ it('renders both connected paths and isolated circle markers for Favorites serie
     </QueryClientProvider>,
   );
 
+  const user = userEvent.setup();
   const section = (
     await screen.findByRole('heading', {
       name: 'New favorites & changing loyalties',
     })
   ).closest('section')!;
-  await within(section).findAllByRole('row');
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
 
   const svg = section.querySelector('.story-chart svg')!;
   const legendNames = [...section.querySelectorAll('.story-legend > span')].map(

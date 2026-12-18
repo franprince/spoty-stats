@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import type { Report } from '../../src/shared/types';
+import { createQueryClient, json } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 vi.mock('../../src/components/favorites/Favorites', () => ({
@@ -37,10 +38,7 @@ vi.mock('../../src/components/explore/CompareEras', () => ({
   CompareEras: () => null,
 }));
 
-const clients: QueryClient[] = [];
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   localStorage.clear();
   history.replaceState(null, '', '/');
@@ -53,8 +51,6 @@ function deferred() {
   });
   return { promise, resolve };
 }
-const json = (value: unknown, status = 200) =>
-  new Response(JSON.stringify(value), { status });
 const report = (events = 10, revision = 1) =>
   ({
     coverage: { first: '2025-01-01', last: '2026-06-01', review: 0, revision },
@@ -63,13 +59,8 @@ const report = (events = 10, revision = 1) =>
     filters: { timezone: 'UTC' },
     hours: [],
   }) as Report;
-function client() {
-  const result = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
-  clients.push(result);
-  return result;
-}
+const client = () =>
+  createQueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
 function mount(fetchReport: (url: string) => Promise<Response>) {
   vi.stubGlobal(
     'fetch',

@@ -39,8 +39,6 @@ export interface ErrorBoundaryProps {
   active?: boolean;
   /** Optional dismiss handler (e.g. for modals/dialogs in widget tier). */
   onDismiss?: () => void;
-  /** Optional callback fired when the user clicks Try again. */
-  onReset?: () => void;
   /** Override reload action (used by tests). */
   onReload?: () => void;
   /** Override home navigation action for `app` tier (used by tests). */
@@ -169,7 +167,6 @@ export class ErrorBoundary extends Component<
   }
 
   private handleReset = () => {
-    this.props.onReset?.();
     this.setState((prev) => ({
       failed: false,
       attempt: prev.attempt + 1,

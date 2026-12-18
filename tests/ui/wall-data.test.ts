@@ -1,29 +1,7 @@
 import { expect, it } from 'vitest';
 import { coversWhole, wallYears } from '../../src/components/home/wall-data';
 import { wallQuery } from '../../src/components/home/wall-query';
-import type { HomeMonth } from '../../src/shared/home-timeline';
-
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 50,
-  measured_ms: 3600000,
-  measured_events: 50,
-  active_days: 9,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 20, 0.4), leader('beta', 10, 0.2)],
-  songs: [],
-  albums: [],
-  ...extra,
-});
+import { leader, month } from './fixtures/home-timeline';
 
 it('asks for all history and changes nothing else', () => {
   expect(

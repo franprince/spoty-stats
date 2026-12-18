@@ -1,58 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
+import {
+  defaultCoverage as coverage,
+  emptySpoken,
+  mountApp as renderApp,
+} from './fixtures/app-harness';
 import { report } from './fixtures/report';
 
-const clients: QueryClient[] = [];
-
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   localStorage.clear();
   history.replaceState(null, '', '/');
 });
 
-const json = (value: unknown) =>
-  new Response(JSON.stringify(value), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
-const coverage = {
-  observations: 10,
-  effective: 8,
-  reconciled: 2,
-  review: 0,
-  rejected: 0,
-  revision: 3,
-  first: '2024-01-01T00:00:00.000Z',
-  last: '2026-06-15T00:00:00.000Z',
-  sources: [
-    {
-      source: 'extended',
-      count: 8,
-      first: '2024-01-01T00:00:00.000Z',
-      last: '2026-06-15T00:00:00.000Z',
-    },
-  ],
-};
-
 function respond(url: string): unknown {
-  if (url === '/api/session')
-    return { authenticated: true, password_required: false };
-  if (url.startsWith('/api/analytics/revision'))
-    return {
-      revision: 3,
-      catalog_revision: 1,
-      version: 'test',
-      instance: 'test',
-      day: '2026-06-15',
-      first_day: '2024-01-01',
-      last_day: '2026-06-15',
-    };
   if (url === '/api/archive') return { coverage };
   if (url.startsWith('/api/report')) return report;
   if (url.startsWith('/api/rankings'))
@@ -66,39 +28,7 @@ function respond(url: string): unknown {
       genres: [],
       artists: [],
     };
-  if (url.startsWith('/api/spoken'))
-    return {
-      period: { from: null, to: null },
-      minimum_ms: 0,
-      podcast: {
-        kind: 'podcast',
-        events: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        days: 0,
-        first_day: null,
-        last_day: null,
-        episodes: 0,
-        shows_total: 0,
-        shows: [],
-        months: [],
-        recent: [],
-      },
-      audiobook: {
-        kind: 'audiobook',
-        events: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        days: 0,
-        first_day: null,
-        last_day: null,
-        episodes: 0,
-        shows_total: 0,
-        shows: [],
-        months: [],
-        recent: [],
-      },
-    };
+  if (url.startsWith('/api/spoken')) return emptySpoken;
   if (url.startsWith('/api/chapters')) return { chapters: [] };
   if (url.startsWith('/api/explore/rediscovery'))
     return { anchor: '2026-06-15', items: [] };
@@ -186,27 +116,8 @@ function respond(url: string): unknown {
   return {};
 }
 
-function mountApp(path: string) {
-  history.replaceState(null, '', path);
-  const calls: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) => {
-      calls.push(input);
-      return json(respond(input));
-    }),
-  );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
-  return calls;
-}
+const mountApp = (path: string) =>
+  renderApp({ path, responder: respond }).calls;
 
 describe('report-free navigation views', () => {
   it.each([

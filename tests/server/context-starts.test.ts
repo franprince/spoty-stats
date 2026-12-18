@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { memory } from './fixtures/database';
+import { closeDatabases, memory } from './fixtures/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import { createContextIndex } from '../../src/server/explore/context-index';
@@ -13,6 +13,8 @@ import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
 import { createApp } from '../../src/server/http';
+
+afterEach(closeDatabases);
 
 let minute = 0;
 /** One extended-export music row; every call gets its own minute. */

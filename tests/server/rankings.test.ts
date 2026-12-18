@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
@@ -9,7 +9,13 @@ import { mergeCatalog } from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
 import type { RankingKind, RankingPage } from '../../src/shared/rankings';
-import { memory, onBeforeDatabaseClose } from './fixtures/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
 const uri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
 let minute = 0;

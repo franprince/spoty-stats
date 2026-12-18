@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
@@ -8,7 +8,16 @@ import { createMilestones } from '../../src/server/milestones';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createApp } from '../../src/server/http';
-import { at, event, filters, memory, uri } from './fixtures/database';
+import {
+  closeDatabases,
+  at,
+  event,
+  filters,
+  memory,
+  uri,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 
 /** `count` listens an hour apart, starting at `start`. */
 const run = (

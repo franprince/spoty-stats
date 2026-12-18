@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import {
+  closeDatabases,
   memory,
   onBeforeDatabaseClose,
   trackDatabase,
@@ -41,6 +42,7 @@ import type {
 } from '../../src/shared/soundtrack';
 
 const directories: string[] = [];
+afterEach(closeDatabases);
 afterEach(() => {
   for (const dir of directories.splice(0))
     rmSync(dir, { recursive: true, force: true });

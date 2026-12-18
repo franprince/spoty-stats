@@ -27,6 +27,7 @@ import { readBackupMarker } from '../../src/server/backups/marker';
 import { listChapters, saveChapter } from '../../src/server/chapters';
 import { openDatabase, readState, writeState } from '../../src/server/database';
 import {
+  closeDatabases,
   memory,
   onBeforeDatabaseClose,
   trackDatabase,
@@ -38,6 +39,7 @@ import { exportBackup, importHistory } from '../../src/server/importer';
 import type { BackupStatus } from '../../src/shared/backups';
 
 const directories: string[] = [];
+afterEach(closeDatabases);
 afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
-import { memory, trackDatabase } from './fixtures/database';
+import { closeDatabases, memory, trackDatabase } from './fixtures/database';
 import {
   addExclusion,
   listExclusions,
@@ -33,6 +33,7 @@ import {
 import { createApp } from '../../src/server/http';
 
 const directories: string[] = [];
+afterEach(closeDatabases);
 afterEach(() => {
   for (const dir of directories.splice(0))
     rmSync(dir, { recursive: true, force: true });

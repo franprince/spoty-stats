@@ -16,7 +16,11 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { openDatabase, readState } from '../../src/server/database';
-import { trackDatabase, untrackDatabase } from './fixtures/database';
+import {
+  closeDatabases,
+  trackDatabase,
+  untrackDatabase,
+} from './fixtures/database';
 import { createApp } from '../../src/server/http';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createExports } from '../../src/server/exporter';
@@ -24,6 +28,7 @@ import { createExports } from '../../src/server/exporter';
 const base = 'https://stats.example.com';
 const password = 'test-only-archive-password';
 const directories: string[] = [];
+afterEach(closeDatabases);
 afterEach(() => {
   for (const path of directories.splice(0))
     rmSync(path, { recursive: true, force: true });

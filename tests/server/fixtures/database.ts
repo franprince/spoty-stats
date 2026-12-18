@@ -1,4 +1,3 @@
-import { afterEach } from 'bun:test';
 import { openDatabase } from '../../../src/server/database';
 import { parseFilters } from '../../../src/server/analytics';
 
@@ -25,14 +24,16 @@ export function onBeforeDatabaseClose(fn: () => void | Promise<void>) {
   beforeClose.push(fn);
 }
 
+/**
+ * Closes every tracked database after running its close callbacks. Each test
+ * file registers `afterEach(closeDatabases)` itself: `bun test` shares one
+ * module cache across files, so a hook registered here would only run for the
+ * first file that imports this module.
+ */
 export async function closeDatabases() {
   for (const fn of beforeClose.splice(0)) await fn();
   for (const db of databases.splice(0)) db.close();
 }
-
-afterEach(async () => {
-  await closeDatabases();
-});
 
 export const uri = (title: string) =>
   'spotify:track:' + title.replace(/\W/g, '').padEnd(22, '0').slice(0, 22);

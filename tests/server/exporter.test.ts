@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, writeState } from '../../src/server/database';
 import {
+  closeDatabases,
   memory,
   onBeforeDatabaseClose,
   trackDatabase,
@@ -32,6 +33,7 @@ import { createArtists, exportArtistSettings } from '../../src/server/artists';
 import { setImageOverride } from '../../src/server/catalog';
 
 const directories: string[] = [];
+afterEach(closeDatabases);
 afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });

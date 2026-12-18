@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { calendar } from '../../src/server/analytics/calendar';
@@ -20,7 +20,13 @@ import type {
   WeeklyFavorite,
   WeeklyFavoritesResponse,
 } from '../../src/shared/types';
-import { memory, onBeforeDatabaseClose } from './fixtures/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 const event = (ts: string, id = 'a', title = 'Favorite') => ({
   ts,
   ms_played: 60000,

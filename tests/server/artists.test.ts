@@ -1,9 +1,9 @@
-import { expect, spyOn, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
-import { memory } from './fixtures/database';
+import { closeDatabases, memory } from './fixtures/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
@@ -34,6 +34,8 @@ import { createMetadataRankings } from '../../src/server/metadata-rankings';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+
+afterEach(closeDatabases);
 
 test('an explicit artwork lookup replaces an owner-supplied name with provider evidence and retains the override', async () => {
   const { db, artists } = fixture();

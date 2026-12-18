@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
@@ -9,7 +9,16 @@ import { calculationFor } from '../../src/server/analytics-cache/request';
 import { dependsOnDay, pathPolicy } from '../../src/shared/analytics-cache';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createApp } from '../../src/server/http';
-import { at, event, filters, memory, uri } from './fixtures/database';
+import {
+  closeDatabases,
+  at,
+  event,
+  filters,
+  memory,
+  uri,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 
 const reported = (played_at: string, name: string, artist = 'Alpha') => ({
   played_at,

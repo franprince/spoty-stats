@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { memory } from './fixtures/database';
+import { closeDatabases, memory } from './fixtures/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -13,6 +13,8 @@ import { createContextStarts } from '../../src/server/explore/context-starts';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import type { Observation } from '../../src/shared/types';
+
+afterEach(closeDatabases);
 
 const filters = (query = '') => parseFilters(new URLSearchParams(query));
 

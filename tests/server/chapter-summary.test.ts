@@ -1,11 +1,17 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog, setImageOverride } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import type { ChapterSummary, DashboardReport } from '../../src/shared/types';
-import { memory, onBeforeDatabaseClose } from './fixtures/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 const id = (ch: string) => ch.repeat(22);
 const music = (
   ts: string,

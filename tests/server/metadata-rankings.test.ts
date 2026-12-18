@@ -1,6 +1,10 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
-import { memory, onBeforeDatabaseClose } from './fixtures/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
@@ -23,6 +27,8 @@ import type {
   DecadeRankingPage,
   GenreRankingPage,
 } from '../../src/shared/metadata-rankings';
+
+afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
 const id = (n: number, prefix = '') =>
   prefix + String(n).padStart(22 - prefix.length, '0');

@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
 import type { ListeningExclusion, ExclusionKind } from '../shared/exclusions';
+import { isRecord } from '../shared/guards';
 import type { Observation } from '../shared/types';
 import { bumpRevision } from './database';
 import { normalize } from './catalog/validation';
 
 type Identity = Pick<Observation, 'content_type' | 'uri' | 'title' | 'artist'>;
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown): value is string =>
   typeof value === 'string' &&
   !!value.trim() &&
@@ -22,7 +21,7 @@ const ruleId = (kind: ExclusionKind, members: string[]) =>
 
 function validate(value: unknown): ListeningExclusion {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !(value.kind === 'track' || value.kind === 'artist') ||
     !text(value.name) ||
     typeof value.artist !== 'string' ||
@@ -205,7 +204,7 @@ function findArtistTarget(
 
 export function addExclusion(db: Database, input: unknown): ListeningExclusion {
   if (
-    !object(input) ||
+    !isRecord(input) ||
     !(input.kind === 'track' || input.kind === 'artist') ||
     !text(input.key) ||
     Object.keys(input).some((key) => !['kind', 'key'].includes(key))
@@ -277,7 +276,7 @@ export function addExclusion(db: Database, input: unknown): ListeningExclusion {
 
 export function removeExclusion(db: Database, input: unknown) {
   if (
-    !object(input) ||
+    !isRecord(input) ||
     typeof input.id !== 'string' ||
     !/^[a-f0-9]{64}$/.test(input.id) ||
     Object.keys(input).some((key) => key !== 'id')

@@ -275,3 +275,38 @@ test('forwards session-end reasons while ignoring password-confirmation 401 fail
   await settle();
   expect(reasons).toEqual([{ kind: 'expired' }, { kind: 'signed-out' }]);
 });
+
+test('soundtrack query uses registered policy for catalog and revision invalidation while ignoring local midnight', async () => {
+  const client = setup();
+  let stamp = revision();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json(stamp)),
+  );
+  await api('/api/analytics/revision?timezone=UTC');
+  const soundtrack = ['soundtrack', 'UTC'];
+  expect(client.getQueryDefaults(['soundtrack'])).toMatchObject({
+    staleTime: Infinity,
+    gcTime: 300000,
+  });
+  client.setQueryData(soundtrack, { revision: 1 });
+
+  // Local midnight does not invalidate soundtrack (clock: 'ignore-period').
+  stamp = revision(1, 0, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(false);
+
+  // Catalog revision change invalidates soundtrack (catalog: true).
+  stamp = revision(1, 1, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
+
+  // Archive revision change also invalidates soundtrack.
+  client.setQueryData(soundtrack, { revision: 1 });
+  stamp = revision(2, 1, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
+});

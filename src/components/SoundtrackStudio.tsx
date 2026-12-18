@@ -24,7 +24,6 @@ const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
 });
 export function SoundtrackStudio({
   timezone,
-  revision,
   active = true,
 }: {
   timezone: string;
@@ -66,26 +65,26 @@ export function SoundtrackStudio({
   const [error, setError] = useState('');
   const client = useQueryClient();
   const bounds = useQuery({
-    queryKey: ['soundtrack-bounds', timezone, revision],
+    queryKey: ['soundtrack', timezone],
     queryFn: () =>
       api<SoundtrackSetup>(
         '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
       ),
     enabled: active,
-    refetchInterval: active ? 60000 : false,
   });
   const previous = useQuery({
     queryKey: ['soundtrack-jobs'],
     queryFn: () => api<{ jobs: SoundtrackJob[] }>('/api/soundtrack/jobs'),
-    enabled: !job,
+    enabled: active && !job,
     staleTime: 0,
   });
   const activeJob = job ?? previous.data?.jobs?.[0] ?? null;
   const status = useQuery({
     queryKey: ['soundtrack-job', activeJob?.id],
     queryFn: () => api<SoundtrackJob>('/api/soundtrack/jobs/' + activeJob!.id),
-    enabled: Boolean(activeJob),
+    enabled: active && Boolean(activeJob),
     refetchInterval: (query) =>
+      active &&
       (query.state.data?.status ?? activeJob?.status) === 'rendering' &&
       !query.state.error
         ? 1000
@@ -232,7 +231,7 @@ export function SoundtrackStudio({
       // preview carries the period it was built from, so adopt it;
       // otherwise the export waits for the next poll.
       client.setQueryData<SoundtrackSetup>(
-        ['soundtrack-bounds', timezone, revision],
+        ['soundtrack', timezone],
         (old) => old && { ...old, ...built.data.bounds },
       );
       setPreview(built);

@@ -27,7 +27,7 @@ export function Section() {
           {ROWS.map(([song, artist, listens]) => (
             <tr key={song}>
               <td>
-                <Button variant="text">{song}</Button>
+                <Button variant="link">{song}</Button>
               </td>
               <td>{artist}</td>
               <td className="is-number">{listens}</td>

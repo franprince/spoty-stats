@@ -17,8 +17,6 @@ export interface InlineConfirmProps {
   confirmLabel: string;
   /** Label shown on the commit button while the action is running. */
   pendingLabel?: string;
-  /** Label for the cancel button. Defaults to `Cancel`. */
-  cancelLabel?: string;
   /**
    * Disables the trigger and both confirmation controls (for example while
    * another action is running) without showing the pending label.
@@ -46,7 +44,6 @@ export function InlineConfirm({
   description,
   confirmLabel,
   pendingLabel,
-  cancelLabel = 'Cancel',
   disabled = false,
   pending = false,
   resetKey,
@@ -161,7 +158,7 @@ export function InlineConfirm({
           disabled={isPending || disabled}
           onClick={cancel}
         >
-          {cancelLabel}
+          Cancel
         </Button>
       </div>
     </div>

@@ -12,7 +12,6 @@ export function Section() {
         <Button variant="primary">Open archive</Button>
         <Button>Manage data</Button>
         <Button variant="quiet">Not now</Button>
-        <Button variant="text">Paper Lanterns</Button>
       </Tile>
       <Tile title="Compact, icon and pressed">
         <Button size="compact">See every week</Button>

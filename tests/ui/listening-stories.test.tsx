@@ -1953,8 +1953,7 @@ it('renders EmptySelectionState instead of StoryWorkspace when a populated archi
           day: '2026-12-16',
         }}
         archiveEmpty={false}
-        onShowAllMusic={onShowAllMusic}
-        onOpenImport={onOpenImport}
+        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
       />
     </QueryClientProvider>,
   );
@@ -2006,10 +2005,12 @@ it('renders all relevant recovery callbacks when multiple filters narrow Stories
         active
         query="range=28d&anchor=today&content=unknown&minimum_ms=30000&timezone=UTC"
         archiveEmpty={false}
-        onAllHistory={onAllHistory}
-        onAnchorLatest={onAnchorLatest}
-        onClearMinimumMs={onClearMinimumMs}
-        onResetFilters={onResetFilters}
+        recovery={{
+          onAllHistory,
+          onAnchorLatest,
+          onClearMinimumMs,
+          onResetFilters,
+        }}
       />
     </QueryClientProvider>,
   );

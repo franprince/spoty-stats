@@ -24,6 +24,7 @@ import {
   ErrorBoundary,
   Notice,
   PageHeading,
+  type FilterRecoveryActions,
 } from './components/ui';
 import { lazyWithRetry } from './lib/lazy-recovery';
 import { PeriodControl } from './components/filters/PeriodControl';
@@ -467,6 +468,14 @@ function Workspace({
     applyFilters(defaultFilters(localFiltersRef.current.timezone));
     setBeforeSpan(null);
   };
+  const filterRecovery: FilterRecoveryActions = {
+    onAllHistory,
+    onAnchorLatest,
+    onClearMinimumMs,
+    onShowAllMusic,
+    onResetFilters,
+    onOpenData: openImport,
+  };
   const archiveSpan =
     freshness.data?.first_day || freshness.data?.last_day
       ? freshness.data
@@ -671,12 +680,7 @@ function Workspace({
                   capabilities={view.filters}
                   archive={archiveSpan}
                   resolvedPeriod={selectedWindow}
-                  onAllHistory={onAllHistory}
-                  onAnchorLatest={onAnchorLatest}
-                  onClearMinimumMs={onClearMinimumMs}
-                  onShowAllMusic={onShowAllMusic}
-                  onResetFilters={onResetFilters}
-                  onOpenData={openImport}
+                  recovery={filterRecovery}
                 />
               )
             ) : (
@@ -717,11 +721,7 @@ function Workspace({
                         onOpenWeekly={() =>
                           navigate({ tab: 'favorites', section: 'weekly' })
                         }
-                        onAllHistory={onAllHistory}
-                        onAnchorLatest={onAnchorLatest}
-                        onClearMinimumMs={onClearMinimumMs}
-                        onShowAllMusic={onShowAllMusic}
-                        onResetFilters={onResetFilters}
+                        recovery={filterRecovery}
                         onSelectPeriod={(from, to) => {
                           setBeforeSpan(
                             (was) =>
@@ -773,12 +773,7 @@ function Workspace({
                         archive={archiveSpan}
                         timezone={filters.timezone}
                         archiveEmpty={archiveEmpty}
-                        onOpenImport={openImport}
-                        onAllHistory={onAllHistory}
-                        onAnchorLatest={onAnchorLatest}
-                        onClearMinimumMs={onClearMinimumMs}
-                        onShowAllMusic={onShowAllMusic}
-                        onResetFilters={onResetFilters}
+                        recovery={filterRecovery}
                         onSection={(id) =>
                           navigate({ tab: 'moments', section: id })
                         }
@@ -799,11 +794,7 @@ function Workspace({
                           }
                           section={section}
                           rankingKind={rankingKind}
-                          onOpenImport={openImport}
-                          onAllHistory={onAllHistory}
-                          onAnchorLatest={onAnchorLatest}
-                          onClearMinimumMs={onClearMinimumMs}
-                          onResetFilters={onResetFilters}
+                          recovery={filterRecovery}
                           onSection={(id) =>
                             navigate({ tab: 'favorites', section: id })
                           }
@@ -834,12 +825,7 @@ function Workspace({
                           setJourneyLaunch(null);
                           navigate({ tab: from.tab, section: from.section });
                         }}
-                        onOpenImport={openImport}
-                        onAllHistory={onAllHistory}
-                        onAnchorLatest={onAnchorLatest}
-                        onClearMinimumMs={onClearMinimumMs}
-                        onShowAllMusic={onShowAllMusic}
-                        onResetFilters={onResetFilters}
+                        recovery={filterRecovery}
                         onSection={(id) =>
                           navigate({ tab: 'explore', section: id })
                         }

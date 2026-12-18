@@ -1,5 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  backfillObservationContext,
+  openDatabase,
+} from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -87,15 +93,19 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
       ip_addr: '198.51.100.1',
     }),
   );
+  backfillObservationContext(db);
 
   const analytics = createAnalytics(db);
   // Pre-load the analytics snapshot so subsequent db.query counts isolate contextIndex.
   analytics.exploreData(filters('timezone=UTC'));
 
   let effectiveEventQueries = 0;
+  let contextTableScans = 0;
   const originalQuery = db.query.bind(db);
   db.query = ((sql: string, ...args: unknown[]) => {
     if (sql.includes('effective_events')) effectiveEventQueries++;
+    if (sql.includes('FROM observation_context') && !sql.includes('COUNT(*)'))
+      contextTableScans++;
     return originalQuery(sql, ...(args as []));
   }) as typeof db.query;
 
@@ -112,20 +122,23 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
   }) as typeof JSON.parse;
 
   try {
-    // Initial cold pass loads the columnar index once.
+    // Initial cold pass loads the columnar index once from observation_context
+    // with zero JSON.parse calls and zero effective_events scans.
     const defaultResult = context(filters('timezone=UTC'));
     expect(defaultResult.eligible).toBe(100_000);
     expect(defaultResult.fields.platform.supplied).toBe(100_000);
     expect(index.retained()).toBe(true);
     expect(index.bytes()).toBeGreaterThan(0);
-    expect(index.bytes()).toBeLessThan(3 * 1024 * 1024);
+    expect(index.bytes()).toBeLessThan(1.5 * 1024 * 1024);
     expect(index.bytes()).toBeLessThan(CONTEXT_INDEX_BYTES);
-    expect(effectiveEventQueries).toBe(1);
-    expect(parseCalls).toBe(100_000);
+    expect(effectiveEventQueries).toBe(0);
+    expect(contextTableScans).toBe(1);
+    expect(parseCalls).toBe(0);
 
     // Warm requests across all three views and timezones execute zero SQLite
-    // queries against effective_events and zero JSON.parse calls.
+    // queries against observation_context/effective_events and zero JSON.parse calls.
     effectiveEventQueries = 0;
+    contextTableScans = 0;
     parseCalls = 0;
 
     const placesUtc = places(filters('timezone=UTC'));
@@ -135,6 +148,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     const startsNy = starts(filters('timezone=America/New_York'));
 
     expect(effectiveEventQueries).toBe(0);
+    expect(contextTableScans).toBe(0);
     expect(parseCalls).toBe(0);
     expect(placesUtc.eligible).toBe(100_000);
     expect(placesUtc.devices.supplied).toBe(100_000);
@@ -325,3 +339,316 @@ test('widens a column from Uint16Array to Uint32Array when unique labels exceed 
   expect(tight.retained()).toBe(false);
   expect(tight.bytes()).toBe(0);
 }, 20_000);
+
+test('observation_context stays in sync across imports, reopen backfill, direct SQL inserts, and raw_json updates', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spoty-ctx-sync-'));
+  const dbPath = join(dir, 'archive.db');
+  try {
+    const db1 = openDatabase(dbPath);
+    try {
+      // 1. Schema version remains 2.
+      expect(
+        db1
+          .query<{ version: number }, []>('SELECT version FROM schema_info')
+          .get()?.version,
+      ).toBe(2);
+
+      // 2. Import populates observation_context directly from parsed objects.
+      importHistory(db1, 'extended.json', [
+        {
+          ts: '2026-01-05T10:00:00Z',
+          ms_played: 180000,
+          master_metadata_track_name: 'Song A',
+          master_metadata_album_artist_name: 'Alpha',
+          spotify_track_uri: 'spotify:track:1111111111111111111111',
+          platform: '  iOS 17.4  ',
+          shuffle: true,
+          offline: false,
+          reason_start: 'clickrow',
+          reason_end: 'trackdone',
+          conn_country: 'AR',
+        },
+      ]);
+      const importedRow = db1
+        .query<
+          {
+            platform: string;
+            shuffle: string;
+            offline: string;
+            reason_start: string;
+            reason_end: string;
+            country: string;
+          },
+          []
+        >(
+          'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context',
+        )
+        .get();
+      expect(importedRow).toEqual({
+        platform: 'iOS 17.4',
+        shuffle: 'Yes',
+        offline: 'No',
+        reason_start: 'clickrow',
+        reason_end: 'trackdone',
+        country: 'AR',
+      });
+
+      // 3. Simulate an existing v2 archive before observation_context existed.
+      db1.exec('DELETE FROM observation_context');
+      expect(
+        db1
+          .query<{ n: number }, []>(
+            'SELECT COUNT(*) AS n FROM observation_context',
+          )
+          .get()?.n,
+      ).toBe(0);
+    } finally {
+      db1.close();
+    }
+
+    // Reopening the v2 archive automatically backfills observation_context.
+    const db2 = openDatabase(dbPath);
+    databases.push(db2);
+    expect(
+      db2
+        .query<{ n: number }, []>(
+          'SELECT COUNT(*) AS n FROM observation_context',
+        )
+        .get()?.n,
+    ).toBe(1);
+
+    // 4. Direct SQL INSERT into observations is lazily synced on read.
+    db2
+      .prepare(
+        `INSERT INTO observations (
+          id, source, content_type, occurred_at, timestamp_kind, precision,
+          title, artist, album, uri, ms_played, track_duration_ms, skipped,
+          reason_end, match_key, identity_key, occurrence, raw_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'direct-1',
+        'extended',
+        'music',
+        Date.UTC(2026, 0, 6, 12, 0, 0),
+        'end',
+        'second',
+        'Direct Song',
+        'Beta',
+        null,
+        'spotify:track:direct1',
+        180000,
+        180000,
+        0,
+        'fwdbtn',
+        'mk-direct-1',
+        'ik-direct-1',
+        1,
+        JSON.stringify({
+          platform: 'Linux',
+          shuffle: false,
+          offline: true,
+          reason_start: 'playbtn',
+          reason_end: 'fwdbtn',
+          conn_country: 'US',
+        }),
+      );
+    db2.run(
+      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+    );
+
+    const analytics = createAnalytics(db2);
+    const ctx = createContext(db2, analytics, createContextIndex(db2));
+    const afterInsert = ctx(filters('timezone=UTC'));
+    expect(afterInsert.eligible).toBe(2);
+    expect(afterInsert.fields.platform.values).toEqual(
+      expect.arrayContaining([
+        { name: 'iOS 17.4', count: 1 },
+        { name: 'Linux', count: 1 },
+      ]),
+    );
+
+    // 5. Direct SQL UPDATE of raw_json invalidates and refreshes observation_context.
+    db2.run(`UPDATE observations SET raw_json = ? WHERE id = 'direct-1'`, [
+      JSON.stringify({ platform: 'macOS', conn_country: 'DE' }),
+    ]);
+    db2.run(
+      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+    );
+    const afterValidUpdate = createContext(
+      db2,
+      analytics,
+      createContextIndex(db2),
+    )(filters('timezone=UTC'));
+    expect(afterValidUpdate.fields.platform.values).toEqual(
+      expect.arrayContaining([
+        { name: 'iOS 17.4', count: 1 },
+        { name: 'macOS', count: 1 },
+      ]),
+    );
+
+    // 6. Malformed raw_json update clears all six context fields to ''.
+    db2.run(
+      "UPDATE observations SET raw_json = '{bad json' WHERE id = 'direct-1'",
+    );
+    db2.run(
+      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+    );
+    const afterCorruptUpdate = createContext(
+      db2,
+      analytics,
+      createContextIndex(db2),
+    )(filters('timezone=UTC'));
+    expect(afterCorruptUpdate.eligible).toBe(2);
+    expect(afterCorruptUpdate.fields.platform.supplied).toBe(1);
+    expect(afterCorruptUpdate.fields.country.supplied).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('narrow date filters visit only rows inside the filtered window rather than scanning statisticalAll', () => {
+  const db = memory();
+  const platforms = ['iOS 17.4', 'OSX 14.3', 'Android OS 14'];
+  const countries = ['US', 'AR', 'ES'];
+  const reasons = ['clickrow', 'trackdone', 'fwdbtn'];
+  // 20,000 events spaced 4 minutes apart (~55.5 days), so 28d selects ~half.
+  seedExtendedObservations(db, 20_000, (i, ts) =>
+    JSON.stringify({
+      ts: new Date(ts).toISOString(),
+      platform: platforms[i % platforms.length],
+      shuffle: i % 2 === 0,
+      offline: false,
+      reason_start: reasons[i % reasons.length],
+      reason_end: 'trackdone',
+      conn_country: countries[i % countries.length],
+    }),
+  );
+  backfillObservationContext(db);
+
+  const analytics = createAnalytics(db);
+  const index = createContextIndex(db);
+  const narrow = filters('timezone=UTC&range=28d&anchor=latest');
+  const data = analytics.exploreData(narrow);
+  expect(data.rows.length).toBeGreaterThan(0);
+  expect(data.rows.length).toBeLessThan(data.statisticalAll.length);
+
+  const scan = index.prepare(data.statisticalAll)!;
+  expect(scan).toBeDefined();
+  let visited = 0;
+  scan.forEachRow(data.rows, () => {
+    visited++;
+  });
+  expect(visited).toBe(data.rows.length);
+
+  // Verify exact parity between cached code-based filtered scan and uncached fallback.
+  const uncachedIndex = createContextIndex(db, 1);
+  expect(createContext(db, analytics, index)(narrow)).toEqual(
+    createContext(db, analytics, uncachedIndex)(narrow),
+  );
+  expect(createContextPlaces(analytics, index)(narrow)).toEqual(
+    createContextPlaces(analytics, uncachedIndex)(narrow),
+  );
+  expect(createContextStarts(analytics, index)(narrow)).toEqual(
+    createContextStarts(analytics, uncachedIndex)(narrow),
+  );
+});
+
+test('widens a column from Uint8Array to Uint16Array when unique labels exceed 255', () => {
+  const db = memory();
+  const total = 300;
+  seedExtendedObservations(db, total, (i, ts) =>
+    JSON.stringify({
+      ts: new Date(ts).toISOString(),
+      platform: `device-${i}`,
+      conn_country: 'US',
+    }),
+  );
+  backfillObservationContext(db);
+  const analytics = createAnalytics(db);
+  const data = analytics.exploreData(filters('timezone=UTC'));
+  const index = createContextIndex(db);
+  const scan = index.prepare(data.statisticalAll)!;
+  expect(scan).toBeDefined();
+  expect(index.retained()).toBe(true);
+  expect(scan.columns[fieldAt('platform')]).toBeInstanceOf(Uint16Array);
+  expect(scan.columns[fieldAt('country')]).toBeInstanceOf(Uint8Array);
+  expect(createContext(db, analytics, index)(filters('timezone=UTC'))).toEqual(
+    createContext(
+      db,
+      analytics,
+      createContextIndex(db, 1),
+    )(filters('timezone=UTC')),
+  );
+});
+
+test('retains a 600,000-row extended archive with typical cardinality under the 8 MiB CONTEXT_INDEX_BYTES limit', () => {
+  const db = memory();
+  const total = 600_000;
+  const platforms = ['iOS 17.4', 'OSX 14.3', 'Android OS 14', 'web_player'];
+  const reasonsStart = ['clickrow', 'trackdone', 'fwdbtn', 'playbtn'];
+  const reasonsEnd = ['trackdone', 'fwdbtn', 'endplay'];
+  const countries = ['US', 'AR', 'GB', 'DE', 'ZZ'];
+
+  // Seed observation_context directly alongside minimal observations for speed.
+  db.run('BEGIN');
+  const obsStmt = db.prepare(`
+    INSERT INTO observations (
+      id, source, content_type, occurred_at, timestamp_kind, precision,
+      title, artist, album, uri, ms_played, track_duration_ms, skipped,
+      reason_end, match_key, identity_key, occurrence, raw_json
+    ) VALUES (?, 'extended', 'music', ?, 'end', 'second', 'T', 'A', NULL, NULL, 180000, 180000, 0, 'trackdone', ?, ?, 1, '{}')
+  `);
+  const ctxStmt = db.prepare(`
+    INSERT INTO observation_context (
+      observation_id, platform, shuffle, offline, reason_start, reason_end, country
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  const baseTs = Date.UTC(2015, 0, 1, 0, 0, 0);
+  const source: Observation[] = new Array(total);
+  for (let i = 0; i < total; i++) {
+    const id = `e-${i}`;
+    const ts = baseTs + i * 60_000;
+    obsStmt.run(id, ts, id, id);
+    ctxStmt.run(
+      id,
+      platforms[i % platforms.length],
+      i % 2 === 0 ? 'Yes' : 'No',
+      i % 10 === 0 ? 'Yes' : 'No',
+      reasonsStart[i % reasonsStart.length],
+      reasonsEnd[i % reasonsEnd.length],
+      countries[i % countries.length],
+    );
+    source[i] = {
+      id,
+      source: 'extended',
+      content_type: 'music',
+      occurred_at: ts,
+      timestamp_kind: 'end',
+      precision: 'second',
+      title: 'T',
+      artist: 'A',
+      album: null,
+      uri: null,
+      ms_played: 180000,
+      track_duration_ms: 180000,
+      skipped: 0,
+      reason_end: 'trackdone',
+      match_key: id,
+      identity_key: id,
+      occurrence: 1,
+      raw_json: '{}',
+    };
+  }
+  db.run('COMMIT');
+
+  const index = createContextIndex(db);
+  const scan = index.prepare(source);
+  expect(scan).toBeDefined();
+  expect(index.retained()).toBe(true);
+  expect(index.bytes()).toBeGreaterThan(600_000 * 10);
+  expect(index.bytes()).toBeLessThan(CONTEXT_INDEX_BYTES);
+  for (const col of scan!.columns) {
+    expect(col).toBeInstanceOf(Uint8Array);
+  }
+}, 30_000);

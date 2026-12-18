@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { ContentType, Observation, Source } from '../../shared/types';
+import { allowedLabels, type ContextLabels } from '../context-fields';
 import { hash, normalize, object, str } from './values';
 
 function duration(value: unknown, required = true): number | null {
@@ -173,10 +174,35 @@ function observationInsertSql(rowCount: number) {
   ).join(',')} RETURNING id`;
 }
 
-export function insertObservation(db: Database, row: Observation): number {
+const contextRowPlaceholders = '(?,?,?,?,?,?,?)';
+
+function observationContextInsertSql(rowCount: number) {
+  return `INSERT OR REPLACE INTO observation_context (observation_id, platform, shuffle, offline, reason_start, reason_end, country) VALUES ${Array.from(
+    { length: rowCount },
+    () => contextRowPlaceholders,
+  ).join(',')}`;
+}
+
+export function insertObservation(
+  db: Database,
+  row: Observation,
+  context?: ContextLabels,
+): number {
   const inserted = db
     .query(observationInsertSql(1))
     .get(...columns.map((k) => row[k]));
+  if (inserted && row.source === 'extended') {
+    const labels = context ?? allowedLabels(row.raw_json);
+    db.query(observationContextInsertSql(1)).run(
+      row.id,
+      labels[0] ?? '',
+      labels[1] ?? '',
+      labels[2] ?? '',
+      labels[3] ?? '',
+      labels[4] ?? '',
+      labels[5] ?? '',
+    );
+  }
   // Bun's changes count includes trigger writes; only count the observation.
   return inserted ? 1 : 0;
 }
@@ -185,10 +211,12 @@ export function insertObservations(
   db: Database,
   rows: readonly Observation[],
   insertedIds?: Set<string>,
+  contexts?: ReadonlyMap<string, ContextLabels>,
 ): number {
   if (rows.length === 0) return 0;
   let inserted = 0;
   let fullBatchStmt: ReturnType<typeof db.query> | null = null;
+  let fullContextStmt: ReturnType<typeof db.query> | null = null;
   for (let offset = 0; offset < rows.length; offset += OBSERVATION_BATCH_SIZE) {
     const end = Math.min(offset + OBSERVATION_BATCH_SIZE, rows.length);
     const count = end - offset;
@@ -210,7 +238,38 @@ export function insertObservations(
     }
     const returned = stmt.all(...params) as { id: string }[];
     inserted += returned.length;
-    if (insertedIds) for (const row of returned) insertedIds.add(row.id);
+    if (returned.length > 0) {
+      const returnedSet = new Set<string>();
+      for (const row of returned) {
+        returnedSet.add(row.id);
+        insertedIds?.add(row.id);
+      }
+      const contextParams: string[] = [];
+      for (let i = offset; i < end; i++) {
+        const row = rows[i];
+        if (row.source !== 'extended' || !returnedSet.delete(row.id)) continue;
+        const labels = contexts?.get(row.id) ?? allowedLabels(row.raw_json);
+        contextParams.push(
+          row.id,
+          labels[0] ?? '',
+          labels[1] ?? '',
+          labels[2] ?? '',
+          labels[3] ?? '',
+          labels[4] ?? '',
+          labels[5] ?? '',
+        );
+      }
+      const ctxCount = contextParams.length / 7;
+      if (ctxCount > 0) {
+        const ctxStmt =
+          ctxCount === OBSERVATION_BATCH_SIZE
+            ? (fullContextStmt ??= db.query(
+                observationContextInsertSql(OBSERVATION_BATCH_SIZE),
+              ))
+            : db.query(observationContextInsertSql(ctxCount));
+        ctxStmt.run(...contextParams);
+      }
+    }
   }
   return inserted;
 }

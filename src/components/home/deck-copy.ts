@@ -50,9 +50,16 @@ export function deckSentence(
           : 'Your leading artist.',
     ];
   const song = counts.songs[0];
-  return song
-    ? [...opening, ` Most played song: ${song.name}, ${listens(song.events)}.`]
-    : opening;
+  if (!song) return opening;
+  const artist = song.artist.trim();
+  const by =
+    artist && artist.toLowerCase() !== lead.name.trim().toLowerCase()
+      ? ` by ${artist}`
+      : '';
+  return [
+    ...opening,
+    ` Most played song: ${song.name}${by}, ${listens(song.events)}.`,
+  ];
 }
 
 const cjk = /[぀-ヿ㐀-鿿가-힯]/;

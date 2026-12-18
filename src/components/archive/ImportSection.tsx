@@ -21,7 +21,7 @@ export function ImportSection({ query = '' }: { query?: string }) {
           <h2 className="sr-only">Import & backup</h2>
           <ArchiveImportPanel query={query} coverage={data?.coverage} />
           <section
-            className="panel archive-wide"
+            className="ui-panel archive-wide"
             aria-labelledby="selective-export-title"
           >
             <details

@@ -278,7 +278,7 @@ function WeeksAtNumberOne({
                 {openEntity ? (
                   <button
                     type="button"
-                    className="name-button weeks-tally-name"
+                    className="ui-button is-text weeks-tally-name"
                     onClick={() =>
                       openEntity({
                         kind: 'artist',
@@ -315,7 +315,7 @@ function WeeksAtNumberOne({
                   {openEntity ? (
                     <button
                       type="button"
-                      className="name-button weeks-song-trigger"
+                      className="ui-button is-text weeks-song-trigger"
                       onClick={() =>
                         openEntity({
                           kind: 'track',

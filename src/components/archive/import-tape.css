@@ -22,7 +22,7 @@
     min-width: 0;
   }
   .import-words > p,
-  .import-words .actions {
+  .import-words .ui-actions {
     margin: 0;
   }
   /* The deck beside its words once both fit. */
@@ -111,7 +111,7 @@
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
-  .import-rack .import-line.error {
+  .import-rack .import-line.is-error {
     padding: 0;
     border: 0;
     background: none;

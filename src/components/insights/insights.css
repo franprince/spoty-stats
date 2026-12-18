@@ -455,7 +455,7 @@
   .insight-section {
     scroll-margin-top: 20px;
   }
-  .insight-section .panel {
+  .insight-section .ui-panel {
     border: 0;
     border-radius: var(--radius-panel);
     box-shadow: none;

@@ -37,8 +37,8 @@ export function ArtistClock({
     shares.map((n, i) => point(i, (n / maxShare) * 108).join(',')).join(' ');
 
   return (
-    <section className="panel pattern-panel">
-      <span className="eyebrow">01 / CIRCADIAN SOUNDTRACK</span>
+    <section className="ui-panel pattern-panel">
+      <span className="ui-kicker is-row">01 / CIRCADIAN SOUNDTRACK</span>
       <h2>Every artist has a body clock</h2>
       <p>
         Some artists live after midnight. Others belong to your afternoon.
@@ -184,7 +184,7 @@ export function ArtistClock({
           </div>
           <details className="pattern-data">
             <summary>See all 24 hours</summary>
-            <div className="table-scroll">
+            <div className="ui-table-scroll">
               <table>
                 <thead>
                   <tr>

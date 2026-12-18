@@ -233,7 +233,7 @@ export default function ImportSummary({
       <div className="import-summary-actions">
         {unlocked.length > 0 && (
           <a
-            className="button"
+            className="ui-button"
             href={MILESTONES_PATH}
             onClick={(event) => {
               if (
@@ -253,7 +253,7 @@ export default function ImportSummary({
             See them in Milestones
           </a>
         )}
-        <button type="button" className="primary" onClick={onDone}>
+        <button type="button" className="ui-button is-primary" onClick={onDone}>
           Done
         </button>
       </div>

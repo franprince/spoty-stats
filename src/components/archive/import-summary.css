@@ -120,7 +120,7 @@
   .import-summary-actions {
     justify-content: flex-end;
   }
-  .import-summary-actions .button,
+  .import-summary-actions .ui-button,
   .import-summary-actions > button {
     min-height: 44px;
   }

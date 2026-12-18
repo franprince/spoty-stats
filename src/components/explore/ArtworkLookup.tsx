@@ -57,7 +57,7 @@ export function ArtworkLookup({
             : 'Find cover'}
       </button>
       {error && (
-        <span className="error" role="alert">
+        <span className="ui-notice is-error" role="alert">
           {error}
         </span>
       )}

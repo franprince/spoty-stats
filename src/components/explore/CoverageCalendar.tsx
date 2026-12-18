@@ -245,10 +245,10 @@ export function CoverageCalendar({
       />
       <section
         ref={root}
-        className="panel ui-section-body explore-panel explore-coverage"
+        className="ui-panel ui-section-body is-tool explore-coverage"
         data-moment={moment.state}
       >
-        <header className="explore-panel-heading explore-heading-action cov-head">
+        <header className="ui-panel-tool-head is-action cov-head">
           <div>
             <h2 className="sr-only">A year, day by day.</h2>
             <p>
@@ -542,7 +542,7 @@ function Selection({
         near ? 'coverage-selection cov-selection-near' : 'coverage-selection'
       }
     >
-      <span className="explore-card-label">SELECTED DAY</span>
+      <span className="ui-kicker is-accent">SELECTED DAY</span>
       <strong>{day}</strong>:{' '}
       {details
         ? `${sentence(details.total, 'record')} (${Object.entries(

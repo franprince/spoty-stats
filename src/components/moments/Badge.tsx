@@ -22,7 +22,7 @@ export function NameButton({
   return (
     <button
       type="button"
-      className="name-button"
+      className="ui-button is-text"
       onClick={() => open(kind, entity)}
     >
       {entity.name}

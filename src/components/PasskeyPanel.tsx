@@ -68,7 +68,7 @@ export function PasskeyPanel() {
   }
   return (
     <section
-      className="panel archive-wide passkey-panel"
+      className="ui-panel archive-wide passkey-panel"
       aria-labelledby="passkey-heading"
     >
       <h2 id="passkey-heading">
@@ -80,7 +80,7 @@ export function PasskeyPanel() {
       </p>
       {query.isPending && <p role="status">Loading passkeys…</p>}
       {query.error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {query.error.message}{' '}
           <button onClick={() => void query.refetch()}>Try again</button>
         </p>
@@ -88,14 +88,14 @@ export function PasskeyPanel() {
       {query.data && (
         <>
           {query.data.passkeys?.length === 0 && (
-            <p className="muted">No passkeys saved yet.</p>
+            <p className="ui-muted">No passkeys saved yet.</p>
           )}
           <ul className="passkey-list">
             {query.data.passkeys?.map((passkey) => (
               <li key={passkey.id}>
                 <div>
                   <strong>{passkey.name}</strong>
-                  <span className="muted">
+                  <span className="ui-muted">
                     {passkey.rp_id} · Added{' '}
                     {new Date(passkey.created_at).toLocaleDateString()}
                     {passkey.last_used_at
@@ -118,7 +118,7 @@ export function PasskeyPanel() {
               </li>
             ))}
           </ul>
-          {issue && <p className="notice">{issue}</p>}
+          {issue && <p className="ui-notice">{issue}</p>}
           {(removing || (query.data.status?.enabled && !issue)) && (
             <form
               className="passkey-form"
@@ -157,8 +157,8 @@ export function PasskeyPanel() {
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </label>
-              <div className="actions">
-                <button className="primary" disabled={busy}>
+              <div className="ui-actions">
+                <button className="ui-button is-primary" disabled={busy}>
                   {pendingAction === 'remove'
                     ? 'Removing passkey…'
                     : pendingAction === 'add'
@@ -190,7 +190,7 @@ export function PasskeyPanel() {
       )}
       {pendingAction === 'remove' && <p role="status">Removing passkey…</p>}
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}

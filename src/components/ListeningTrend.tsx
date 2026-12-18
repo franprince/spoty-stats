@@ -339,7 +339,7 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
 
   return (
     <>
-      <div className="section-heading">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2>Your listening over time</h2>
           <p>

@@ -44,7 +44,7 @@ export const Favorites = memo(function Favorites({ query }: { query: string }) {
     <section
       ref={ref}
       onFocusCapture={show}
-      className="panel story-panel favorites-panel"
+      className="ui-panel story-panel favorites-panel"
     >
       <div className="favorites-heading">
         <div>

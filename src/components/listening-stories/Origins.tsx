@@ -163,13 +163,13 @@ export const Origins = memo(
       if (!failed && !result.isPaused)
         return <p role="status">Loading world map…</p>;
       return (
-        <section className="panel story-panel">
+        <section className="ui-panel story-panel">
           <QueryFeedback query={result} />
         </section>
       );
     }
     return (
-      <section className="panel story-panel">
+      <section className="ui-panel story-panel">
         {failed && <QueryFeedback query={result} />}
         <h2>Where your soundtrack came from</h2>
         <p>

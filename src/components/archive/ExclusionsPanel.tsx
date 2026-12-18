@@ -49,15 +49,15 @@ export function ExclusionsPanel() {
   }
   return (
     <section
-      className="panel archive-wide"
+      className="ui-panel archive-wide"
       aria-labelledby="exclusions-heading"
     >
-      <div className="section-heading">
+      <div className="ui-panel-heading is-section">
         <h2 id="exclusions-heading">
           <EyeOff size={22} aria-hidden="true" /> Exclusions
         </h2>
         {query.data && (
-          <span className="badge">
+          <span className="ui-badge">
             {number(exclusions.length)} excluded entries
           </span>
         )}
@@ -69,17 +69,17 @@ export function ExclusionsPanel() {
       </p>
       <QueryFeedback query={query} label="Loading exclusions…" layout="table" />
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}
       {message && <p role="status">{message}</p>}
       {query.data && !exclusions.length && (
-        <p className="empty">No songs or artists excluded.</p>
+        <p className="ui-empty-note">No songs or artists excluded.</p>
       )}
       {!!exclusions.length && (
         <>
-          <label className="search">
+          <label className="ui-search">
             Search exclusions
             <input
               value={search}
@@ -88,9 +88,9 @@ export function ExclusionsPanel() {
             />
           </label>
           {!visible.length && (
-            <p className="empty">No exclusions match your search.</p>
+            <p className="ui-empty-note">No exclusions match your search.</p>
           )}
-          <div className="table-scroll">
+          <div className="ui-table-scroll">
             <table>
               <thead>
                 <tr>
@@ -104,12 +104,12 @@ export function ExclusionsPanel() {
                   <tr key={entry.id}>
                     <td>
                       <strong>{entry.name}</strong>
-                      <span className="subtext">
+                      <span className="ui-table-subtext">
                         {entry.kind === 'track'
                           ? 'Song · ' + entry.artist
                           : 'Artist'}
                       </span>
-                      <span className="subtext">
+                      <span className="ui-table-subtext">
                         Excluded{' '}
                         {new Date(entry.created_at).toLocaleDateString()}
                       </span>

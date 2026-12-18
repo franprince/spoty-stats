@@ -19,7 +19,7 @@ export function TrackReturns({
     }).format(new Date(value));
   return (
     <div className="two-columns">
-      <section className="panel">
+      <section className="ui-panel">
         <h2>Couldn’t play it just once</h2>
         <p>
           Your longest consecutive runs of the same track identity, with at most
@@ -32,7 +32,7 @@ export function TrackReturns({
                 <div>
                   <h3>{name(run.entity, 'track')}</h3>
                   <p>{run.entity.artist}</p>
-                  <span className="subtext">
+                  <span className="ui-table-subtext">
                     {localTime(run.start)} → {localTime(run.end)}
                   </span>
                 </div>
@@ -49,7 +49,7 @@ export function TrackReturns({
           </p>
         )}
       </section>
-      <section className="panel">
+      <section className="ui-panel">
         <h2>Back after a long time</h2>
         <p>
           Returns after at least 30 elapsed days without another archive event
@@ -62,7 +62,7 @@ export function TrackReturns({
                 <div>
                   <h3>{name(item.entity, 'track')}</h3>
                   <p>{item.entity.artist}</p>
-                  <span className="subtext">
+                  <span className="ui-table-subtext">
                     {item.previous} → {item.returned}
                   </span>
                 </div>
@@ -78,7 +78,7 @@ export function TrackReturns({
             No returns after a gap of 30 days in this selection.
           </p>
         )}
-        <p className="muted">
+        <p className="ui-muted">
           A gap in records is not proof you stopped listening. Dates use your
           selected timezone; gap lengths use elapsed 24-hour days.
         </p>

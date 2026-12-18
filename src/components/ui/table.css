@@ -1,7 +1,6 @@
 @layer primitives {
   /* A table scrolls inside its own frame, so the page never does. */
-  .ui-table-scroll,
-  .table-scroll {
+  .ui-table-scroll {
     --table-scroll-bg: var(--surface);
     max-width: 100%;
     overflow-x: auto;
@@ -40,8 +39,7 @@
       20px 100%;
     background-attachment: local, local, scroll, scroll;
   }
-  .ui-section-body .ui-table-scroll,
-  .ui-section-body .table-scroll {
+  .ui-section-body .ui-table-scroll {
     --table-scroll-bg: var(--bg);
   }
   .ui-table-scroll:focus-visible {
@@ -84,26 +82,25 @@
     text-align: end;
   }
 
-  /* The older table helpers, still in most tables' markup. */
-  .subtext {
+  .ui-table-subtext {
     display: block;
     margin-top: var(--space-6);
     color: var(--muted);
     font-size: var(--fs-meta);
     line-height: 1.5;
   }
-  .rank {
+  .ui-table-rank {
     width: 60px;
     color: var(--muted);
     font-size: var(--fs-lead);
     font-variant-numeric: tabular-nums;
   }
-  .catalog-cell {
+  .ui-table-catalog {
     display: flex;
     align-items: center;
     gap: var(--space-16);
   }
-  .catalog-cell > div {
+  .ui-table-catalog > div {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -111,7 +108,7 @@
     min-width: 0;
     overflow-wrap: break-word;
   }
-  .pagination {
+  .ui-table-pagination {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -121,13 +118,12 @@
     font-size: var(--fs-meta);
   }
   @media (max-width: 750px) {
-    .rank {
+    .ui-table-rank {
       min-width: 45px;
     }
-    .pagination button {
+    .ui-table-pagination button {
       padding: var(--space-8);
     }
-    .table-scroll.is-stacked,
     .ui-table-scroll.is-stacked {
       overflow-x: visible;
       background-image: none;
@@ -151,14 +147,14 @@
       padding: 0;
       border-bottom: 0;
     }
-    .ui-table-stacked .catalog-cell {
+    .ui-table-stacked .ui-table-catalog {
       gap: var(--space-12);
     }
-    .ui-table-stacked .catalog-cell > div {
+    .ui-table-stacked .ui-table-catalog > div {
       flex: 1 1 auto;
       gap: var(--space-2);
     }
-    .ui-table-stacked .catalog-cell .subtext {
+    .ui-table-stacked .ui-table-catalog .ui-table-subtext {
       margin-top: 0;
       line-height: var(--leading-control);
     }
@@ -173,7 +169,7 @@
       padding: var(--space-12) 0;
       border-bottom: 1px solid var(--line);
     }
-    .ui-table-stacked-ranking td.rank {
+    .ui-table-stacked-ranking td.ui-table-rank {
       grid-column: 1;
       grid-row: 1;
       align-self: center;
@@ -202,7 +198,7 @@
       font-variant-numeric: tabular-nums;
       text-align: end;
     }
-    .ui-table-stacked-ranking td.ui-table-stacked-time .subtext {
+    .ui-table-stacked-ranking td.ui-table-stacked-time .ui-table-subtext {
       margin-top: var(--space-2);
       line-height: var(--leading-control);
     }
@@ -231,7 +227,7 @@
       text-align: end;
       white-space: nowrap;
     }
-    .ui-table-stacked-activity td.ui-table-stacked-duration .subtext {
+    .ui-table-stacked-activity td.ui-table-stacked-duration .ui-table-subtext {
       max-width: 16ch;
       margin-top: var(--space-2);
       font-weight: var(--weight-regular);
@@ -246,7 +242,7 @@
       font-size: var(--fs-meta);
       line-height: var(--leading-control);
     }
-    .ui-table-stacked-activity td.ui-table-stacked-when .subtext {
+    .ui-table-stacked-activity td.ui-table-stacked-when .ui-table-subtext {
       margin-top: var(--space-2);
       line-height: var(--leading-control);
     }
@@ -263,13 +259,13 @@
       padding: var(--space-4) var(--space-8);
       border-color: var(--line);
     }
-    .ui-table-stacked-activity td.ui-table-stacked-evidence .subtext {
+    .ui-table-stacked-activity td.ui-table-stacked-evidence .ui-table-subtext {
       margin-top: 0;
       line-height: var(--leading-control);
     }
   }
   @media (max-width: 480px) {
-    .catalog-cell {
+    .ui-table-catalog {
       gap: var(--space-12);
     }
   }

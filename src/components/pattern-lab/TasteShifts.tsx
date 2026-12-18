@@ -34,8 +34,8 @@ export function TasteShifts({
     [...shifts].sort((a, b) => b.distance - a.distance)[0];
 
   return (
-    <section className="panel pattern-panel">
-      <span className="eyebrow">03 / TASTE TECTONICS</span>
+    <section className="ui-panel pattern-panel">
+      <span className="ui-kicker is-row">03 / TASTE TECTONICS</span>
       <h2>When your musical world moves</h2>
       <p>
         How much your artist mix changes from one calendar month to the next.
@@ -118,14 +118,14 @@ export function TasteShifts({
             <div className="shift-movers">
               {shift.rising && (
                 <p>
-                  <span className="subtext">Biggest rise</span>
+                  <span className="ui-table-subtext">Biggest rise</span>
                   {name(shift.rising.entity)}{' '}
                   <b>+{fixed(shift.rising.change)} pp</b>
                 </p>
               )}
               {shift.fading && (
                 <p>
-                  <span className="subtext">Biggest fall</span>
+                  <span className="ui-table-subtext">Biggest fall</span>
                   {name(shift.fading.entity)}{' '}
                   <b>{fixed(shift.fading.change)} pp</b>
                 </p>

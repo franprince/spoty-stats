@@ -8,15 +8,10 @@ import {
   spineUnits,
   type ShelfChapter,
 } from '../../src/components/explore/discography/eras';
+import { leader } from './fixtures/home-timeline';
 
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: events * 1000,
-  share,
-  time_share: share,
-});
+const eraLeader = (key: string, events: number, share: number) =>
+  leader(key, events, share, { measured_ms: events * 1000, time_share: share });
 /** Months from `from` on, each led by the artist the callback names. */
 function months(from: string, leaders: string[], events = 100) {
   const [y, m] = from.split('-').map(Number);
@@ -27,7 +22,7 @@ function months(from: string, leaders: string[], events = 100) {
       month,
       events,
       measured_ms: events * 60000,
-      leaders: [leader(key, 40, 0.4), leader('other', 10, 0.1)],
+      leaders: [eraLeader(key, 40, 0.4), eraLeader('other', 10, 0.1)],
     };
   });
 }
@@ -101,7 +96,7 @@ describe('pressRecords', () => {
 
   it('leads a record by the most listens over it, not by months led', () => {
     const list = months('2024-01', ['a', 'a', 'b']);
-    list[2].leaders = [leader('b', 500, 0.9)];
+    list[2].leaders = [eraLeader('b', 500, 0.9)];
     const { records } = pressRecords({ ...none, months: list });
     expect(records[0].leader).toEqual({ key: 'b', name: 'B' });
     expect(records[0].led).toBe(1);

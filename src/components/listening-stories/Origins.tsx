@@ -2,13 +2,17 @@ import {
   memo,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type Ref,
 } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  OriginComboboxListbox,
+  useOriginCombobox,
+  type OriginComboboxControls,
+} from './OriginCombobox';
 import { originsQuery } from './origins-query';
 import { api } from '../../api';
 import {
@@ -49,22 +53,6 @@ interface OriginCountryValue extends StoryValue {
 
 const EMPTY_COUNTRIES: StoryValue[] = [];
 const WORLD_LAND = <path d={WORLD_LAND_PATH} className="story-land" />;
-
-/** Brings a just-opened popup on screen (above the phone tab bar via its scroll margin). */
-function revealPopup(node: HTMLElement | null) {
-  node?.scrollIntoView?.({ block: 'nearest' });
-}
-
-/** Scrolls only the listbox (never the page) to keep the active option visible. */
-function keepActiveOptionVisible(node: HTMLElement | null) {
-  const list = node?.parentElement;
-  if (!node || !list) return;
-  const top = node.offsetTop;
-  const bottom = top + node.offsetHeight;
-  if (top < list.scrollTop) list.scrollTop = top;
-  else if (bottom > list.scrollTop + list.clientHeight)
-    list.scrollTop = bottom - list.clientHeight;
-}
 const MAX_COUNTRIES = 10;
 
 function formatEventCount(count: number): string {
@@ -408,11 +396,7 @@ const OriginEditor = memo(function OriginEditor({
   onSelectArtist: (artist: OriginArtistSearchItem) => void;
   originByArtist: Map<string, ArtistOrigin>;
 }) {
-  const artistInputId = useId();
-  const artistListboxId = useId();
   const [debouncedQuery, setDebouncedQuery] = useState(artistInput.trim());
-  const [listOpen, setListOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
     const trimmed = artistInput.trim();
@@ -489,14 +473,21 @@ const OriginEditor = memo(function OriginEditor({
     ? (artistSearch.data!.archive_total ?? artistSearch.data!.total)
     : origins.artists.length;
 
-  const clampedIndex =
-    options.length > 0 ? Math.min(activeIndex, options.length - 1) : -1;
-
-  function chooseArtist(item: OriginArtistSearchItem) {
+  function chooseArtist(
+    item: OriginArtistSearchItem,
+    controls: OriginComboboxControls,
+  ) {
     onSelectArtist(item);
-    setListOpen(false);
-    setActiveIndex(0);
+    controls.setOpen(false);
+    controls.setActiveIndex(0);
   }
+
+  const combobox = useOriginCombobox({
+    optionCount: options.length,
+    onSelectIndex: (index, controls) => {
+      chooseArtist(options[index], controls);
+    },
+  });
 
   const currentOrigin = selectedArtist
     ? originByArtist.get(selectedArtist.key)
@@ -520,138 +511,63 @@ const OriginEditor = memo(function OriginEditor({
         Regrouping can require a new sourced assignment; old assignments are
         retained in full backups.
       </p>
-      <div
-        className="story-combobox"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-            setListOpen(false);
-        }}
-      >
-        <label htmlFor={artistInputId} className="story-combobox-label">
+      <div className="story-combobox" {...combobox.wrapperProps}>
+        <label htmlFor={combobox.inputId} className="story-combobox-label">
           Archive artist
         </label>
         <input
-          id={artistInputId}
-          type="text"
-          role="combobox"
+          {...combobox.inputProps}
           className="story-combobox-input"
-          aria-expanded={listOpen}
-          aria-controls={artistListboxId}
-          aria-autocomplete="list"
-          aria-activedescendant={
-            listOpen && clampedIndex >= 0
-              ? `${artistListboxId}-option-${clampedIndex}`
-              : undefined
-          }
-          autoComplete="off"
           placeholder="Search any artist in your music archive…"
           value={artistInput}
-          onFocus={() => {
-            setListOpen(true);
-            setActiveIndex(0);
-          }}
-          onClick={() => {
-            if (!listOpen) {
-              setListOpen(true);
-              setActiveIndex(0);
-            }
-          }}
           onChange={(event) => {
             onArtistInputChange(event.target.value);
-            setListOpen(true);
-            setActiveIndex(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown') {
-              event.preventDefault();
-              if (!listOpen) {
-                setListOpen(true);
-                setActiveIndex(0);
-              } else if (options.length > 0) {
-                setActiveIndex((prev) => (prev + 1) % options.length);
-              }
-            } else if (event.key === 'ArrowUp') {
-              event.preventDefault();
-              if (!listOpen) {
-                setListOpen(true);
-                setActiveIndex(Math.max(0, options.length - 1));
-              } else if (options.length > 0) {
-                setActiveIndex(
-                  (prev) => (prev - 1 + options.length) % options.length,
-                );
-              }
-            } else if (event.key === 'Enter' && listOpen && clampedIndex >= 0) {
-              event.preventDefault();
-              chooseArtist(options[clampedIndex]);
-            } else if (event.key === 'Escape' && listOpen) {
-              event.preventDefault();
-              setListOpen(false);
-            } else if (event.key === 'Tab') {
-              setListOpen(false);
-            }
+            combobox.setOpen(true);
+            combobox.setActiveIndex(0);
           }}
         />
-        {listOpen && (
-          <div
-            id={artistListboxId}
-            ref={revealPopup}
-            role="listbox"
-            aria-label="Archive artists"
-            className="story-combobox-list"
-          >
-            {options.map((item, index) => {
-              const origin = originByArtist.get(item.key);
-              const isActive = index === clampedIndex;
-              return (
-                <div
-                  key={item.key}
-                  id={`${artistListboxId}-option-${index}`}
-                  ref={isActive ? keepActiveOptionVisible : undefined}
-                  role="option"
-                  aria-selected={isActive}
+        <OriginComboboxListbox
+          open={combobox.open}
+          listboxId={combobox.listboxId}
+          label="Archive artists"
+          options={options}
+          activeIndex={combobox.clampedIndex}
+          getOptionKey={(item) => item.key}
+          onActiveIndexChange={combobox.setActiveIndex}
+          onSelectOption={(item) => chooseArtist(item, combobox)}
+          renderOption={(item) => {
+            const origin = originByArtist.get(item.key);
+            return (
+              <>
+                <span className="story-combobox-option-main">
+                  <strong>{item.name}</strong> · {formatEventCount(item.count)}
+                  {item.rank > 500 && ` · Rank #${item.rank.toLocaleString()}`}
+                </span>
+                <span
                   className={
-                    isActive
-                      ? 'story-combobox-option is-active'
-                      : 'story-combobox-option'
+                    origin
+                      ? 'story-combobox-badge is-sourced'
+                      : 'story-combobox-badge'
                   }
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    chooseArtist(item);
-                  }}
                 >
-                  <span className="story-combobox-option-main">
-                    <strong>{item.name}</strong> ·{' '}
-                    {formatEventCount(item.count)}
-                    {item.rank > 500 &&
-                      ` · Rank #${item.rank.toLocaleString()}`}
-                  </span>
-                  <span
-                    className={
-                      origin
-                        ? 'story-combobox-badge is-sourced'
-                        : 'story-combobox-badge'
-                    }
-                  >
-                    {origin
-                      ? `Sourced: ${origin.countries.join(', ')}`
-                      : 'Not sourced'}
-                  </span>
-                </div>
-              );
-            })}
-            <div className="story-combobox-footer" aria-live="polite">
-              {searchFailed
-                ? `Couldn’t search the whole archive: ${artistSearch.error.message.replace(/\.$/, '')}. Showing the most played artists in this view.`
-                : (artistSearch.isFetching && !hasSearchPayload) ||
-                    (hasSearchPayload && searchStale)
-                  ? 'Searching music archive…'
-                  : totalMatches === 0
-                    ? 'No matching artists in your music archive.'
-                    : `Searching entire music archive · ${totalMatches.toLocaleString()} ${totalMatches === 1 ? 'match' : 'matches'}${archiveTotal > 0 ? ` of ${archiveTotal.toLocaleString()} artists` : ''}`}
-            </div>
-          </div>
-        )}
+                  {origin
+                    ? `Sourced: ${origin.countries.join(', ')}`
+                    : 'Not sourced'}
+                </span>
+              </>
+            );
+          }}
+          footer={
+            searchFailed
+              ? `Couldn’t search the whole archive: ${artistSearch.error.message.replace(/\.$/, '')}. Showing the most played artists in this view.`
+              : (artistSearch.isFetching && !hasSearchPayload) ||
+                  (hasSearchPayload && searchStale)
+                ? 'Searching music archive…'
+                : totalMatches === 0
+                  ? 'No matching artists in your music archive.'
+                  : `Searching entire music archive · ${totalMatches.toLocaleString()} ${totalMatches === 1 ? 'match' : 'matches'}${archiveTotal > 0 ? ` of ${archiveTotal.toLocaleString()} artists` : ''}`
+          }
+        />
       </div>
       {selectedArtist && (
         <OriginEditorForm
@@ -925,43 +841,44 @@ function CountryChipPicker({
   max?: number;
   inputRef?: Ref<HTMLInputElement>;
 }) {
-  const inputId = useId();
-  const listboxId = useId();
   const [input, setInput] = useState('');
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
 
   const matches = useMemo(
     () => searchCountries(input, selected).slice(0, 12),
     [input, selected],
   );
   const atLimit = selected.length >= max;
-  const clampedIndex =
-    !atLimit && matches.length > 0
-      ? Math.min(activeIndex, matches.length - 1)
-      : -1;
 
-  function addCountry(code: string) {
+  function addCountry(code: string, controls: OriginComboboxControls) {
     if (selected.length >= max || selected.includes(code)) return;
     onChange([...selected, code]);
     setInput('');
-    setActiveIndex(0);
-    if (selected.length + 1 >= max) setOpen(false);
+    controls.setActiveIndex(0);
+    if (selected.length + 1 >= max) controls.setOpen(false);
   }
 
   function removeCountry(code: string) {
     onChange(selected.filter((item) => item !== code));
   }
 
+  const combobox = useOriginCombobox({
+    optionCount: matches.length,
+    disabled: atLimit,
+    openOnFocus: !atLimit,
+    preventEnterSubmit: true,
+    onSelectIndex: (index, controls) => {
+      addCountry(matches[index].code, controls);
+    },
+    onKeyDown: (event) => {
+      if (event.key === 'Backspace' && !input && selected.length > 0) {
+        removeCountry(selected[selected.length - 1]);
+      }
+    },
+  });
+
   return (
-    <div
-      className="story-country-picker"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          setOpen(false);
-      }}
-    >
-      <label htmlFor={inputId} className="story-combobox-label">
+    <div className="story-country-picker" {...combobox.wrapperProps}>
+      <label htmlFor={combobox.inputId} className="story-combobox-label">
         Countries (1 to {max})
       </label>
       <div className="story-country-chips">
@@ -986,127 +903,46 @@ function CountryChipPicker({
         {/* At the limit the input stays focusable (a disabled field would drop
             keyboard focus to the page); it refuses text and explains why. */}
         <input
+          {...combobox.inputProps}
           ref={inputRef}
-          id={inputId}
-          type="text"
-          role="combobox"
           className="story-country-input"
-          aria-expanded={open}
-          aria-controls={listboxId}
-          aria-autocomplete="list"
-          aria-disabled={atLimit || undefined}
-          aria-activedescendant={
-            open && clampedIndex >= 0
-              ? `${listboxId}-option-${clampedIndex}`
-              : undefined
-          }
-          autoComplete="off"
           placeholder={
             atLimit
               ? `Maximum of ${max} countries selected`
               : 'Add country by name or code…'
           }
           value={atLimit ? '' : input}
-          onFocus={() => {
-            if (!atLimit) {
-              setOpen(true);
-              setActiveIndex(0);
-            }
-          }}
-          onClick={() => {
-            if (!open) {
-              setOpen(true);
-              setActiveIndex(0);
-            }
-          }}
           onChange={(event) => {
-            setOpen(true);
+            combobox.setOpen(true);
             if (atLimit) return;
             setInput(event.target.value);
-            setActiveIndex(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown') {
-              event.preventDefault();
-              if (!open) {
-                setOpen(true);
-                setActiveIndex(0);
-              } else if (matches.length > 0) {
-                setActiveIndex((prev) => (prev + 1) % matches.length);
-              }
-            } else if (event.key === 'ArrowUp') {
-              event.preventDefault();
-              if (!open) {
-                setOpen(true);
-                setActiveIndex(Math.max(0, matches.length - 1));
-              } else if (matches.length > 0) {
-                setActiveIndex(
-                  (prev) => (prev - 1 + matches.length) % matches.length,
-                );
-              }
-            } else if (event.key === 'Enter' && (open || atLimit)) {
-              // Enter adds a country; it never submits the form from here.
-              event.preventDefault();
-              if (clampedIndex >= 0) addCountry(matches[clampedIndex].code);
-            } else if (event.key === 'Escape' && open) {
-              event.preventDefault();
-              setOpen(false);
-            } else if (event.key === 'Tab') {
-              setOpen(false);
-            } else if (
-              event.key === 'Backspace' &&
-              !input &&
-              selected.length > 0
-            ) {
-              removeCountry(selected[selected.length - 1]);
-            }
+            combobox.setActiveIndex(0);
           }}
         />
       </div>
-      {open && (
-        <div
-          id={listboxId}
-          ref={revealPopup}
-          role="listbox"
-          aria-label="Countries"
-          className="story-combobox-list story-country-options"
-        >
-          {!atLimit &&
-            matches.map((option, index) => {
-              const isActive = index === clampedIndex;
-              return (
-                <div
-                  key={option.code}
-                  id={`${listboxId}-option-${index}`}
-                  ref={isActive ? keepActiveOptionVisible : undefined}
-                  role="option"
-                  aria-selected={isActive}
-                  className={
-                    isActive
-                      ? 'story-combobox-option is-active'
-                      : 'story-combobox-option'
-                  }
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    addCountry(option.code);
-                  }}
-                >
-                  <span>
-                    {option.name} ({option.code})
-                  </span>
-                </div>
-              );
-            })}
-          {(atLimit || matches.length === 0) && (
-            <div className="story-combobox-footer" aria-live="polite">
-              {atLimit
-                ? `Maximum of ${max} countries selected. Remove one to add another.`
-                : 'No matching countries.'}
-            </div>
-          )}
-        </div>
-      )}
+      <OriginComboboxListbox
+        open={combobox.open}
+        listboxId={combobox.listboxId}
+        label="Countries"
+        className="story-combobox-list story-country-options"
+        options={atLimit ? [] : matches}
+        activeIndex={combobox.clampedIndex}
+        getOptionKey={(option) => option.code}
+        onActiveIndexChange={combobox.setActiveIndex}
+        onSelectOption={(option) => addCountry(option.code, combobox)}
+        renderOption={(option) => (
+          <span>
+            {option.name} ({option.code})
+          </span>
+        )}
+        footer={
+          atLimit
+            ? `Maximum of ${max} countries selected. Remove one to add another.`
+            : matches.length === 0
+              ? 'No matching countries.'
+              : null
+        }
+      />
     </div>
   );
 }

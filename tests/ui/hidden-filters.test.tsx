@@ -1,78 +1,22 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { viewQuery } from '../../src/navigation';
+import {
+  defaultCoverage,
+  mountApp as renderApp,
+  spokenSide,
+} from './fixtures/app-harness';
 import { report } from './fixtures/report';
 
-const clients: QueryClient[] = [];
-
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   localStorage.clear();
   history.replaceState(null, '', '/');
 });
 
-const json = (value: unknown) =>
-  new Response(JSON.stringify(value), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
-const coverage = {
-  observations: 10,
-  effective: 8,
-  reconciled: 2,
-  review: 2,
-  rejected: 0,
-  revision: 3,
-  first: '2024-01-01T00:00:00.000Z',
-  last: '2026-06-15T00:00:00.000Z',
-  sources: [
-    {
-      source: 'extended',
-      count: 8,
-      first: '2024-01-01T00:00:00.000Z',
-      last: '2026-06-15T00:00:00.000Z',
-    },
-  ],
-};
-const spokenSide = (kind: 'podcast' | 'audiobook', name: string) => ({
-  kind,
-  events: 2,
-  measured_ms: 3600000,
-  measured_events: 2,
-  days: 1,
-  first_day: '2025-01-01',
-  last_day: '2025-01-01',
-  episodes: 1,
-  shows_total: 1,
-  shows: [
-    {
-      key: name.toLowerCase(),
-      name,
-      events: 2,
-      measured_ms: 3600000,
-      measured_events: 2,
-      episodes: 1,
-      days: 1,
-      first_day: '2025-01-01',
-      last_day: '2025-01-01',
-    },
-  ],
-  months: [],
-  recent: [],
-});
+const coverage = { ...defaultCoverage, review: 2 };
 
 function respond(url: string): unknown {
   if (url.startsWith('/api/report')) return report;
@@ -129,39 +73,8 @@ function respond(url: string): unknown {
   return {};
 }
 
-function mountApp(path: string) {
-  history.replaceState(null, '', path);
-  const calls: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) => {
-      calls.push(input);
-      if (input === '/api/session')
-        return json({ authenticated: true, password_required: false });
-      if (input.startsWith('/api/analytics/revision'))
-        return json({
-          revision: 3,
-          catalog_revision: 1,
-          version: 'test',
-          instance: 'test',
-          day: '2026-06-15',
-          first_day: '2024-01-01',
-          last_day: '2026-06-15',
-        });
-      return json(respond(input));
-    }),
-  );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
-  return calls;
-}
+const mountApp = (path: string) =>
+  renderApp({ path, responder: respond }).calls;
 
 /** The param names of the last request to `path`. */
 async function paramsOf(calls: string[], path: string) {
@@ -201,11 +114,12 @@ it('leaves out every filter dimension a view hides', () => {
   ).toBe(query);
 });
 
-it('keeps an unfinished custom period from stranding views that hide the period', async () => {
+it('keeps draft custom dates and malformed custom URLs from stranding views or leaking into period-free views', async () => {
   const user = userEvent.setup();
   const calls = mountApp('/?tab=favorites&section=top');
 
-  // Top lists: Custom dates starts with no dates, which the server rejects.
+  // Top lists: clicking Custom dates enters local draft mode without unmounting
+  // Favorites, mutating the URL, or sending an invalid range=custom query.
   const toggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
   });
@@ -213,10 +127,16 @@ it('keeps an unfinished custom period from stranding views that hide the period'
   await user.click(screen.getByRole('button', { name: /More filters/ }));
   await user.selectOptions(screen.getByLabelText('Count'), '30000');
   await user.selectOptions(screen.getByLabelText('Content'), 'podcast');
+  const searchBeforeCustom = window.location.search;
   await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   expect(
-    await screen.findByText('Choose a valid start and end date.'),
+    screen.queryByText('Choose a valid start and end date.'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { level: 1, name: 'Top lists' }),
   ).toBeInTheDocument();
+  expect(window.location.search).toBe(searchBeforeCustom);
+  expect(toggle).toHaveTextContent('All history · Podcasts');
 
   // Rediscovery hides period, content and count: none of them is sent.
   await user.click(screen.getByRole('button', { name: 'Explore' }));
@@ -245,12 +165,21 @@ it('keeps an unfinished custom period from stranding views that hide the period'
     expect(journeys.has(key)).toBe(false);
   expect(journeys.get('content')).toBe('podcast');
 
-  // No request carried the unfinished custom period.
+  // No request carried the uncommitted custom period.
+  expect(calls.filter((url) => /[?&]range=custom/.test(url))).toEqual([]);
+});
+
+it('omits period params on period-free Explore views when loaded with an invalid custom URL', async () => {
+  const calls = mountApp(
+    '/?tab=explore&section=rediscovery&range=custom&from=2026-06-01&to=2025-01-01',
+  );
   expect(
-    calls.filter(
-      (url) => url.startsWith('/api/explore/') && /[?&]range=custom/.test(url),
-    ),
-  ).toEqual([]);
+    await screen.findByRole('heading', { level: 1, name: 'Rediscovery' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  const rediscovery = await paramsOf(calls, '/api/explore/rediscovery');
+  expect([...rediscovery.keys()]).toEqual(['timezone']);
+  expect(calls.filter((url) => /[?&]range=custom/.test(url))).toEqual([]);
 });
 
 it('keeps the archive coverage banner on views without the dashboard report', async () => {

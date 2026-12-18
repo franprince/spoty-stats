@@ -26,6 +26,7 @@ import { leadRun } from '../../src/components/home/lead-run';
 import { spotifySrcSet } from '../../src/components/spotify-image';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { Filters } from '../../src/shared/types';
+import { leader, month as baseMonth } from './fixtures/home-timeline';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
@@ -44,27 +45,14 @@ const portrait =
   'https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a';
 const sleeve =
   'https://i.scdn.co/image/ab67616d0000b2737b9e5a9d697bcb8bf86a83b4';
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 100,
-  measured_ms: 3600000,
-  measured_events: 100,
-  active_days: 20,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 40, 0.4), leader('beta', 20, 0.2)],
-  songs: [],
-  albums: [],
-  ...extra,
-});
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth =>
+  baseMonth(m, {
+    events: 100,
+    measured_events: 100,
+    active_days: 20,
+    leaders: [leader('alpha', 40, 0.4), leader('beta', 20, 0.2)],
+    ...extra,
+  });
 const gap = (m: string) =>
   month(m, { events: 0, leaders: [], active_days: 0, supported: false });
 
@@ -96,10 +84,18 @@ it('names the selection in a few words', () => {
       content: 'all',
     }),
   ).toBe('2023-02-01 – 2023-03-15 · All content');
-  // Custom dates that are not chosen yet are not shown as a range.
+  // Custom dates that are not chosen yet or are inverted are not shown as a range.
   expect(periodSummary({ ...base, range: 'custom' })).toBe(
     'Custom dates · Music',
   );
+  expect(
+    periodSummary({
+      ...base,
+      range: 'custom',
+      from: '2026-06-01',
+      to: '2025-01-01',
+    }),
+  ).toBe('Custom dates · Music');
 });
 
 function Control({ start = base }: { start?: Filters }) {

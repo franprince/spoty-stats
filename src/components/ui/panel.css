@@ -10,12 +10,8 @@
     box-shadow: var(--shadow-none);
     color: var(--text);
   }
-  .ui-panel.is-roomy {
-    padding: var(--space-40);
-  }
   @media (max-width: 750px) {
-    .ui-panel,
-    .ui-panel.is-roomy {
+    .ui-panel {
       padding: var(--space-20) var(--space-16);
     }
   }

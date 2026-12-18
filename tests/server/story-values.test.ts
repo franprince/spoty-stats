@@ -5,9 +5,15 @@ import { createHomeTimeline, withTies } from '../../src/server/home-timeline';
 import {
   createListeningStories,
   createListeningStoriesGenreArtists,
+  selectTurningPointCandidates,
 } from '../../src/server/listening-stories';
 import { importHistory } from '../../src/server/importer';
-import { mergeCatalog } from '../../src/server/catalog';
+import { createCatalog, mergeCatalog } from '../../src/server/catalog';
+import { artistProfileMap } from '../../src/server/artists';
+import {
+  genreAllocator,
+  unknownGenre,
+} from '../../src/server/genre-attribution';
 import {
   add,
   topKByEvents,
@@ -347,6 +353,283 @@ test('regression parity: bounded top-K matches full-sort output on a multi-month
         12,
       );
     }
+  } finally {
+    db.close();
+  }
+});
+
+test('add() only calls map.set on first insertion and accumulates in place on hits', () => {
+  const map: Values = new Map();
+  let setCalls = 0;
+  const origSet = map.set.bind(map);
+  map.set = ((key: string, val) => {
+    setCalls++;
+    return origSet(key, val);
+  }) as typeof map.set;
+
+  add(map, 'alpha', 'Alpha', 1, 1000);
+  add(map, 'alpha', 'Alpha', 2, 2000);
+  add(map, 'alpha', 'Alpha', 3, 3000);
+  add(map, 'beta', 'Beta', 1, 500);
+
+  expect(setCalls).toBe(2);
+  expect(map.get('alpha')).toEqual({
+    key: 'alpha',
+    name: 'Alpha',
+    events: 6,
+    measured_ms: 6000,
+    share: 0,
+    time_share: 0,
+  });
+  expect(map.get('beta')?.events).toBe(1);
+});
+
+test('selectTurningPointCandidates avoids localeCompare for non-selected windows and matches full-window output', () => {
+  const makeMonth = (
+    month: string,
+    artistCounts: [string, string, number][],
+  ) => {
+    const events = artistCounts.reduce((n, [, , c]) => n + c, 0);
+    const measured_ms = events * 120000;
+    return {
+      month,
+      events,
+      measured_ms,
+      supported: true,
+      artists: artistCounts.map(([key, name, c]) => ({
+        key,
+        name,
+        events: c,
+        measured_ms: c * 120000,
+        share: c / events,
+        time_share: (c * 120000) / measured_ms,
+      })),
+    };
+  };
+
+  // Months 0..8 have 40 tied artists (would trigger heavy localeCompare if sorted).
+  // Months 9..11 have distinct artist counts, and month 12 shifts sharply so only
+  // month 12 is selected (with distinct counts in its before window -> 0 localeCompare).
+  const tiedArtists: [string, string, number][] = Array.from(
+    { length: 40 },
+    (_, i) => [`tied-${String(i).padStart(2, '0')}`, `Tied ${i}`, 2],
+  );
+  const distinctArtists: [string, string, number][] = Array.from(
+    { length: 10 },
+    (_, i) => [`dist-${String(i).padStart(2, '0')}`, `Dist ${i}`, 20 - i],
+  );
+  const shiftedArtists: [string, string, number][] = Array.from(
+    { length: 10 },
+    (_, i) => [`new-${String(i).padStart(2, '0')}`, `New ${i}`, 20 - i],
+  );
+
+  // Case 1: steady series with no turning points -> 0 localeCompare calls.
+  const steadyMonths = Array.from({ length: 12 }, (_, m) =>
+    makeMonth(`2024-${String(m + 1).padStart(2, '0')}`, tiedArtists),
+  );
+
+  // Case 2: shifted series with non-selected tied windows and 2 separated peaks (>93 days apart).
+  const shiftedMonths = [
+    ...Array.from({ length: 9 }, (_, m) =>
+      makeMonth(`2024-${String(m + 1).padStart(2, '0')}`, tiedArtists),
+    ),
+    makeMonth('2024-10', distinctArtists),
+    makeMonth('2024-11', distinctArtists),
+    makeMonth('2024-12', distinctArtists),
+    makeMonth('2025-01', distinctArtists),
+    makeMonth('2025-02', shiftedArtists),
+  ];
+
+  const orig = String.prototype.localeCompare;
+  let calls = 0;
+  String.prototype.localeCompare = function (...args: Parameters<typeof orig>) {
+    calls++;
+    return orig.apply(this, args);
+  };
+  try {
+    expect(selectTurningPointCandidates(steadyMonths)).toEqual([]);
+    expect(calls).toBe(0);
+
+    const winners = selectTurningPointCandidates(shiftedMonths);
+    expect(winners.map((w) => w.month)).toEqual(['2024-10', '2025-02']);
+    // 2024-10 has tiedArtists in its before window (selected), while all earlier
+    // non-selected tied windows (months 3..8) were never sorted.
+    // Re-check specifically with only distinct-count winners:
+    calls = 0;
+    const distinctOnly = [
+      ...Array.from({ length: 6 }, (_, m) =>
+        makeMonth(`2024-${String(m + 1).padStart(2, '0')}`, tiedArtists),
+      ),
+      makeMonth('2024-07', tiedArtists),
+    ];
+    expect(selectTurningPointCandidates(distinctOnly)).toEqual([]);
+    expect(calls).toBe(0);
+
+    // Peak consolidation: 2025-01 (d=1.0) suppresses 2025-02 (d~0.67) without sorting 2025-02.
+    calls = 0;
+    const peakSeries = [
+      makeMonth('2024-10', distinctArtists),
+      makeMonth('2024-11', distinctArtists),
+      makeMonth('2024-12', distinctArtists),
+      makeMonth('2025-01', shiftedArtists),
+      makeMonth('2025-02', shiftedArtists),
+    ];
+    const peakWinners = selectTurningPointCandidates(peakSeries);
+    expect(peakWinners).toHaveLength(1);
+    expect(peakWinners[0].month).toBe('2025-01');
+    expect(peakWinners[0].distance).toBe(1);
+    expect(calls).toBe(0);
+  } finally {
+    String.prototype.localeCompare = orig;
+  }
+});
+
+test('createListeningStories skips unknown and non-top-3 genre artist attribution while matching full-pass output', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    // 10 full months:
+    // - 2024-01..2024-02: only unmapped artists (100% unknown genre)
+    // - 2024-03..2024-06: Era A artists with multi-tag fractional genres (6+ genres)
+    // - 2024-07..2024-10: Era B artists (turning point at 2024-07) with ties and fractional weights
+    for (let m = 1; m <= 10; m++) {
+      const mm = String(m).padStart(2, '0');
+      const end = new Date(Date.UTC(2024, m, 0)).getUTCDate();
+      for (let day = 1; day <= end; day++) {
+        const dd = String(day).padStart(2, '0');
+        if (m <= 2) {
+          for (let k = 0; k < 2; k++) {
+            rows.push({
+              ts: `2024-${mm}-${dd}T10:${String(k).padStart(2, '0')}:00Z`,
+              ms_played: 150000,
+              master_metadata_track_name: `Unknown Song ${k}`,
+              master_metadata_album_artist_name: `Unmapped ${k}`,
+              master_metadata_album_album_name: `Unmapped Album`,
+              spotify_track_uri: `spotify:track:unmapped${m}${day}${k}`,
+              skipped: false,
+            });
+          }
+        } else if (m <= 6) {
+          const artists = [
+            'EraA One',
+            'EraA Two',
+            'EraA Three',
+            'EraA Four',
+            'Unmapped 0',
+          ];
+          for (let k = 0; k < artists.length; k++) {
+            rows.push({
+              ts: `2024-${mm}-${dd}T11:${String(k).padStart(2, '0')}:00Z`,
+              ms_played: 120000 + k * 1000,
+              master_metadata_track_name: `${artists[k]} Track`,
+              master_metadata_album_artist_name: artists[k],
+              master_metadata_album_album_name: `${artists[k]} Album`,
+              spotify_track_uri: `spotify:track:eraA${k}`,
+              skipped: false,
+            });
+          }
+        } else {
+          const artists = ['EraB One', 'EraB Two', 'EraB Three', 'EraB Four'];
+          for (let k = 0; k < artists.length; k++) {
+            rows.push({
+              ts: `2024-${mm}-${dd}T12:${String(k).padStart(2, '0')}:00Z`,
+              ms_played: 130000 + k * 1000,
+              master_metadata_track_name: `${artists[k]} Track`,
+              master_metadata_album_artist_name: artists[k],
+              master_metadata_album_album_name: `${artists[k]} Album`,
+              spotify_track_uri: `spotify:track:eraB${k}`,
+              skipped: false,
+            });
+          }
+        }
+      }
+    }
+    importHistory(db, 'deferred-genres.json', rows);
+
+    const catalogEntries: [string, string[]][] = [
+      ['EraA One', ['rock', 'indie', 'shoegaze']],
+      ['EraA Two', ['rock', 'pop', 'synthpop']],
+      ['EraA Three', ['indie', 'folk', 'ambient']],
+      ['EraA Four', ['jazz', 'soul', 'funk', 'dub']],
+      ['EraB One', ['electronic', 'ambient', 'techno']],
+      ['EraB Two', ['electronic', 'house', 'indie']],
+      ['EraB Three', ['ambient', 'jazz', 'classical']],
+      ['EraB Four', ['metal', 'punk', 'rock']],
+    ];
+    catalogEntries.forEach(([name, genres], idx) => {
+      mergeCatalog(
+        db,
+        'artist',
+        String(idx + 1).padStart(22, 'C'),
+        { name, artist: name, genres },
+        'spotify-api',
+      );
+    });
+
+    const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+    const analytics = createAnalytics(db);
+    const stories = createListeningStories(
+      db,
+      analytics,
+      () => Date.UTC(2024, 11, 1),
+      false,
+    )(filters);
+
+    // Independently compute full-pass genre_artists across all rows in chronological order.
+    const data = analytics.exploreData(filters);
+    const allocate = genreAllocator(createCatalog(db), artistProfileMap(db));
+    const fullGenreArtists = new Map<string, Map<string, Values>>();
+    for (const row of data.rows) {
+      const month = data.local(row.occurred_at).day.slice(0, 7);
+      const artist = data.resolveArtist(row);
+      const ms = row.ms_played ?? 0;
+      const byGenre = fullGenreArtists.get(month) ?? new Map<string, Values>();
+      fullGenreArtists.set(month, byGenre);
+      for (const [tag, weight] of allocate(row, artist)) {
+        const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+        const contrib = byGenre.get(key) ?? new Map();
+        add(contrib, artist.key, artist.name, weight, ms * weight);
+        byGenre.set(key, contrib);
+      }
+    }
+
+    // Verify unknown-only months have empty genre_artists.
+    expect(stories.months[0].genre_artists).toEqual({});
+    expect(stories.months[1].genre_artists).toEqual({});
+
+    // Verify every month's genre_artists matches the full-pass top-3 visible genres & top-3 artists.
+    for (const month of stories.months) {
+      const topVisible = month.genres
+        .filter((g) => g.key !== 'unknown' && g.key !== 'other')
+        .sort((a, b) => b.share - a.share)
+        .slice(0, 3);
+      const expected: Record<
+        string,
+        { key: string; name: string; events: number }[]
+      > = {};
+      for (const g of topVisible) {
+        const contrib = fullGenreArtists.get(month.month)?.get(g.key);
+        if (!contrib) continue;
+        expected[g.key] = topKByEvents(contrib.values(), 3).map((a) => ({
+          key: a.key,
+          name: a.name,
+          events: a.events,
+        }));
+      }
+      expect(JSON.stringify(month.genre_artists)).toBe(
+        JSON.stringify(expected),
+      );
+      expect(Object.keys(month.genre_artists).length).toBeLessThanOrEqual(3);
+      expect(month.genre_artists.unknown).toBeUndefined();
+      expect(month.genre_artists.other).toBeUndefined();
+    }
+
+    // Verify turning point at 2024-07 was detected accurately.
+    const tp = stories.turning_points.find((p) => p.month === '2024-07');
+    expect(tp).toBeDefined();
+    expect(tp!.distance).toBe(1);
+    expect(tp!.persistence).toBe('sustained shift');
+    expect(tp!.sustained_through).toBe('2024-10');
   } finally {
     db.close();
   }

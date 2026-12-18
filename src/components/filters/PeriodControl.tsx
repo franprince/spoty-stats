@@ -7,7 +7,7 @@ import {
 } from '../../navigation';
 import type { Filters } from '../../shared/types';
 import { MoreFilters, changedFilterCount } from './MoreFilters';
-import { PeriodPicker } from './PeriodPicker';
+import { PeriodPicker, type CustomDateDraftSeed } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
 import { Button, useControllableOpen, usePopoverDismiss } from '../ui';
@@ -53,6 +53,8 @@ export function PeriodControl({
   filters,
   defaultTimezone,
   update,
+  onApplyCustom,
+  initialDraft,
   archive,
   capabilities = allFilters,
   open: controlledOpen,
@@ -61,6 +63,8 @@ export function PeriodControl({
   filters: Filters;
   defaultTimezone: string;
   update: Update;
+  onApplyCustom?: (from: string, to: string) => void;
+  initialDraft?: CustomDateDraftSeed | null;
   archive?: RecordedSpan;
   capabilities?: FilterCapabilities;
   open?: boolean;
@@ -124,7 +128,14 @@ export function PeriodControl({
         hidden={!open}
       >
         {capabilities.period && (
-          <PeriodPicker filters={filters} update={update} archive={archive} />
+          <PeriodPicker
+            filters={filters}
+            update={update}
+            onApplyCustom={onApplyCustom}
+            onClose={close}
+            initialDraft={initialDraft}
+            archive={archive}
+          />
         )}
         <MoreFilters
           filters={filters}

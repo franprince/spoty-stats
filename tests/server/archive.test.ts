@@ -2,7 +2,10 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../src/server/database';
+import {
+  backfillImportCoverage,
+  openDatabase,
+} from '../../src/server/database';
 import {
   exportBackup,
   importHistory,
@@ -754,6 +757,228 @@ describe('lossless archive', () => {
     expect(
       target.query('SELECT COUNT(*) AS n FROM import_coverage').get(),
     ).toEqual({ n: 3 });
+  });
+  test('batched history import preserves arrivals, scoped coverage, rejected rows, and triggers on empty and populated archives', () => {
+    const db = database();
+    const startMs = Date.UTC(2026, 0, 1, 0, 0, 0);
+    // 520 rows cross all batch thresholds (50 observations, 225 source/rejected, 450 links).
+    const batch1: unknown[] = [];
+    const expectedIds1: string[] = [];
+    for (let i = 0; i < 520; i++) {
+      if (i % 40 === 13) {
+        batch1.push({ ts: 'not-a-timestamp', ms_played: 1000 });
+        continue;
+      }
+      if (i % 50 === 7) {
+        const pod = {
+          ts: new Date(startMs + i * 60_000).toISOString(),
+          ms_played: 300_000,
+          episode_name: `Episode ${i}`,
+          episode_show_name: 'Show',
+          spotify_episode_uri: `spotify:episode:${i}`,
+        };
+        batch1.push(pod);
+        expectedIds1.push(parseObservation(pod, 'extended', 0).id);
+        continue;
+      }
+      const row = ext(
+        new Date(startMs + i * 60_000).toISOString(),
+        180_000,
+        `Track ${i}`,
+        `Artist ${i % 10}`,
+      );
+      batch1.push(row);
+      expectedIds1.push(parseObservation(row, 'extended', 0).id);
+    }
+
+    const stages: { stage: string; processed: number; total: number }[] = [];
+    const res1 = importHistory(db, 'batch1.json', batch1, undefined, (p) =>
+      stages.push(p),
+    );
+    expect(res1.inserted).toBe(expectedIds1.length);
+    expect(res1.rejected).toBe(13);
+    expect(stages).toEqual([
+      { stage: 'validating', processed: 0, total: 520 },
+      { stage: 'importing', processed: 0, total: 520 },
+      { stage: 'importing', processed: 250, total: 520 },
+      { stage: 'importing', processed: 500, total: 520 },
+      { stage: 'reconciling', processed: 520, total: 520 },
+    ]);
+
+    // Exact arrival sequence order on empty archive.
+    const arrivals1 = db
+      .query<{ observation_id: string }, []>(
+        'SELECT observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all()
+      .map((r) => r.observation_id);
+    expect(arrivals1).toEqual(expectedIds1);
+
+    // Rejected and source_records match exact counts and error reasons.
+    const rejectedRows = db
+      .query<{ row_number: number; reason: string; raw_json: string }, []>(
+        'SELECT row_number, reason, raw_json FROM rejected_records ORDER BY row_number',
+      )
+      .all();
+    expect(rejectedRows).toHaveLength(13);
+    expect(rejectedRows[0]).toEqual({
+      row_number: 13,
+      reason: 'Timestamp must be UTC in the source export format.',
+      raw_json: JSON.stringify({ ts: 'not-a-timestamp', ms_played: 1000 }),
+    });
+    expect(db.query('SELECT COUNT(*) AS n FROM source_records').get()).toEqual({
+      n: 520,
+    });
+
+    // Second batched import into the already-populated archive (standard export).
+    const batch2 = Array.from({ length: 260 }, (_, i) =>
+      std(
+        `2026-02-${String(1 + Math.floor(i / 24)).padStart(2, '0')} ${String(i % 24).padStart(2, '0')}:00`,
+        120_000,
+        `Std ${i}`,
+        'Std Artist',
+      ),
+    );
+    const expectedIds2 = batch2.map(
+      (r) => parseObservation(r, 'standard', 0).id,
+    );
+    const res2 = importHistory(db, 'batch2.json', batch2);
+    expect(res2.inserted).toBe(260);
+    expect(res2.rejected).toBe(0);
+
+    // Third import with already-existing observations (inserted=0, linked>0) must still record coverage.
+    const variantBatch = [
+      { ...(batch1[0] as Record<string, unknown>), extra_meta: 'copy' },
+      { ...(batch1[1] as Record<string, unknown>), extra_meta: 'copy' },
+    ];
+    const res3 = importHistory(db, 'variant.json', variantBatch);
+    expect(res3.inserted).toBe(0);
+    expect(res3.rejected).toBe(0);
+
+    // Arrival order appends batch2 after batch1 without altering existing sequence.
+    const allArrivals = db
+      .query<{ observation_id: string }, []>(
+        'SELECT observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all()
+      .map((r) => r.observation_id);
+    expect(allArrivals).toEqual([...expectedIds1, ...expectedIds2]);
+
+    // Scoped import_coverage matches a full-table backfill on the populated archive.
+    const coverageBeforeFull = db
+      .query(
+        'SELECT import_id, content_type, first_occurred_at, last_occurred_at FROM import_coverage ORDER BY import_id, content_type',
+      )
+      .all();
+    expect(coverageBeforeFull).toHaveLength(4); // batch1 music+podcast, batch2 music, variant music
+    db.exec('DELETE FROM import_coverage');
+    backfillImportCoverage(db);
+    const coverageAfterFull = db
+      .query(
+        'SELECT import_id, content_type, first_occurred_at, last_occurred_at FROM import_coverage ORDER BY import_id, content_type',
+      )
+      .all();
+    expect(coverageBeforeFull).toEqual(coverageAfterFull);
+
+    // Archive triggers are restored and active after bulk imports.
+    const triggers = db
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name",
+      )
+      .all()
+      .map((r) => r.name);
+    expect(triggers).toContain('record_observation_arrival');
+    expect(triggers).toContain('record_import_coverage');
+  });
+  test('recent sync batches inserts without trigger DDL and reconciles covered listens', () => {
+    const db = database();
+    importHistory(db, 'ext.json', [
+      ext('2026-03-01T10:00:00Z', 180_000, 'Start'),
+      ext('2026-03-01T12:00:00Z', 180_000, 'End'),
+    ]);
+
+    const execSpy = spyOn(db, 'exec');
+    try {
+      const startMs = Date.UTC(2026, 2, 1, 11, 0, 0);
+      // 65 records cross the 50-row observation batch size; first 30 fall inside [10:00, 12:00], rest after 12:00.
+      const recentRecords = Array.from({ length: 65 }, (_, i) => ({
+        played_at: new Date(startMs + i * 120_000).toISOString(),
+        track: {
+          id: String(i).padStart(22, 'r'),
+          uri: `spotify:track:${String(i).padStart(22, 'r')}`,
+          name: `Recent ${i}`,
+          artists: [{ name: 'Recent Artist' }],
+          duration_ms: 180_000,
+        },
+      }));
+      const res = importHistory(db, 'recent.json', recentRecords, 'recent');
+      expect(res.inserted).toBe(65);
+      expect(res.rejected).toBe(0);
+
+      // Recent imports must not drop or recreate archive triggers.
+      const ddlCalls = execSpy.mock.calls.filter(([sql]) =>
+        /(?:DROP|CREATE)\s+TRIGGER/i.test(String(sql)),
+      );
+      expect(ddlCalls).toHaveLength(0);
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    // Active triggers recorded arrivals for all 65 recent observations and did not add recent import_coverage.
+    expect(
+      db.query('SELECT COUNT(*) AS n FROM observation_arrivals').get(),
+    ).toEqual({ n: 67 });
+    expect(db.query('SELECT COUNT(*) AS n FROM import_coverage').get()).toEqual(
+      { n: 1 },
+    );
+
+    // reconcileRecent marked the 31 listens at [11:00..12:00] covered and left the 34 listens after 12:00 effective.
+    expect(
+      db
+        .query(
+          "SELECT COUNT(*) AS n FROM reconciliation WHERE status='covered'",
+        )
+        .get(),
+    ).toEqual({ n: 31 });
+  });
+  test('mid-import failure rolls back transaction and keeps archive triggers intact', () => {
+    const db = database();
+    const startMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+    const records = Array.from({ length: 300 }, (_, i) =>
+      ext(new Date(startMs + i * 60_000).toISOString(), 180_000, `Song ${i}`),
+    );
+
+    expect(() =>
+      importHistory(db, 'abort.json', records, 'extended', (progress) => {
+        if (progress.stage === 'importing' && progress.processed === 250) {
+          throw new Error('Simulated mid-import failure');
+        }
+      }),
+    ).toThrow('Simulated mid-import failure');
+
+    expect(db.query('SELECT COUNT(*) AS n FROM imports').get()).toEqual({
+      n: 0,
+    });
+    expect(db.query('SELECT COUNT(*) AS n FROM observations').get()).toEqual({
+      n: 0,
+    });
+    const triggers = db
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name",
+      )
+      .all()
+      .map((r) => r.name);
+    expect(triggers).toContain('record_observation_arrival');
+    expect(triggers).toContain('record_import_coverage');
+
+    // Triggers still work after rollback.
+    importHistory(db, 'recover.json', [ext()]);
+    expect(
+      db.query('SELECT COUNT(*) AS n FROM observation_arrivals').get(),
+    ).toEqual({ n: 1 });
+    expect(db.query('SELECT COUNT(*) AS n FROM import_coverage').get()).toEqual(
+      { n: 1 },
+    );
   });
   test('100k-event backup restore completes with zero N+1 raw_json queries and exact derived tables', () => {
     const count = 100_000;

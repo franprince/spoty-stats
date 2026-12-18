@@ -23,10 +23,20 @@ import type {
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
 
-const { useShownSpy, useQueryClientSpy, identityColorSpy } = vi.hoisted(() => ({
+const {
+  useShownSpy,
+  useQueryClientSpy,
+  identityColorSpy,
+  originsQuerySpy,
+  valueOfSpy,
+  countryLabelSpy,
+} = vi.hoisted(() => ({
   useShownSpy: vi.fn(),
   useQueryClientSpy: vi.fn(),
   identityColorSpy: vi.fn(),
+  originsQuerySpy: vi.fn(),
+  valueOfSpy: vi.fn(),
+  countryLabelSpy: vi.fn(),
 }));
 
 vi.mock('../../src/components/use-shown', async (importOriginal) => {
@@ -66,6 +76,55 @@ vi.mock('../../src/components/motion/identityColor', async (importOriginal) => {
   };
 });
 
+vi.mock(
+  '../../src/components/listening-stories/origins-query',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../src/components/listening-stories/origins-query')
+      >();
+    return {
+      ...actual,
+      originsQuery: (query: string) => {
+        originsQuerySpy(query);
+        return actual.originsQuery(query);
+      },
+    };
+  },
+);
+
+vi.mock(
+  '../../src/components/listening-stories/story-values',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../src/components/listening-stories/story-values')
+      >();
+    return {
+      ...actual,
+      valueOf: (
+        item: Parameters<typeof actual.valueOf>[0],
+        metric: Parameters<typeof actual.valueOf>[1],
+      ) => {
+        valueOfSpy(item.key, metric);
+        return actual.valueOf(item, metric);
+      },
+    };
+  },
+);
+
+vi.mock('../../src/shared/countries', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/shared/countries')>();
+  return {
+    ...actual,
+    countryLabel: (code: string) => {
+      countryLabelSpy(code);
+      return actual.countryLabel(code);
+    },
+  };
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -73,6 +132,9 @@ afterEach(() => {
   useShownSpy.mockClear();
   useQueryClientSpy.mockClear();
   identityColorSpy.mockClear();
+  originsQuerySpy.mockClear();
+  valueOfSpy.mockClear();
+  countryLabelSpy.mockClear();
 });
 
 const value = (
@@ -530,6 +592,199 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
   ).getByRole('button', { name: 'ArtistB' });
   await user.click(artistLegendButton);
   expect(artistLegendButton).toHaveAttribute('aria-pressed', 'true');
+
+  view.unmount();
+  client.clear();
+});
+
+it('skips Origins renders while collapsed and syncs month with preserved state on reopen', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const worldToggle = screen.getByText('Your music around the world');
+  await user.click(worldToggle);
+  const originSection = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+
+  // Select a country and fill in part of the OriginEditor form before collapsing.
+  await user.click(
+    within(originSection).getByRole('button', { name: /Argentina\s*100%/ }),
+  );
+  expect(
+    within(originSection).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(
+    within(originSection).getByText('Add or correct sourced artist geography'),
+  );
+  await user.click(screen.getByRole('combobox', { name: /Archive artist/ }));
+  await user.click(await screen.findByRole('option', { name: /^ArtistA · / }));
+  const sourceInput = screen.getByLabelText('Public source URL');
+  await user.type(sourceInput, 'https://example.org/artist-a');
+
+  // Collapse the world map panel.
+  await user.click(worldToggle);
+  expect(worldToggle.closest('details')).not.toHaveAttribute('open');
+
+  // Clear spy and advance playback across ticks while collapsed.
+  originsQuerySpy.mockClear();
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+
+  // Zero Origins renders occurred during playback ticks while collapsed.
+  expect(originsQuerySpy).not.toHaveBeenCalled();
+
+  // Step back to 2025-02 while collapsed so month visibly differs (AR -> UY).
+  await user.click(controls.getByRole('button', { name: 'Previous step' }));
+  expect(originsQuerySpy).not.toHaveBeenCalled();
+
+  await user.click(worldToggle);
+  expect(worldToggle.closest('details')).toHaveAttribute('open');
+  expect(originsQuerySpy).toHaveBeenCalled();
+
+  // Immediately synced to 2025-02 (Uruguay 100%) while preserving selected country and editor draft.
+  expect(
+    within(originSection).getByRole('button', { name: /Uruguay\s*100%/ }),
+  ).toBeInTheDocument();
+  expect(
+    within(originSection).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Public source URL')).toHaveValue(
+    'https://example.org/artist-a',
+  );
+
+  // Also verify Country measure persists across collapse/reopen.
+  await user.selectOptions(
+    within(originSection).getByLabelText('Country measure'),
+    'artists',
+  );
+  await user.click(worldToggle);
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  await user.click(worldToggle);
+  expect(within(originSection).getByLabelText('Country measure')).toHaveValue(
+    'artists',
+  );
+
+  view.unmount();
+  client.clear();
+});
+
+it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collapsed', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreRanksToggle = within(genreSection).getByText(
+    'Genre ranks & attribution',
+  );
+  const genreRanksDetails = genreRanksToggle.closest('details')!;
+
+  // PeriodRanking is not mounted while Genre ranks & attribution is closed.
+  expect(genreRanksDetails).not.toHaveAttribute('open');
+  expect(
+    within(genreRanksDetails).queryByRole('heading', {
+      name: '2025-01 · genres',
+    }),
+  ).not.toBeInTheDocument();
+
+  // Advance playback while closed: no PeriodRanking renders or valueOf sorts.
+  valueOfSpy.mockClear();
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  expect(valueOfSpy).not.toHaveBeenCalled();
+  expect(
+    within(genreRanksDetails).queryByRole('heading', {
+      name: /· genres$/,
+    }),
+  ).not.toBeInTheDocument();
+
+  // Expand Genre ranks & attribution: shows active month (2025-02) sorted by share (Jazz 60%, Rock 40%).
+  await user.click(genreRanksToggle);
+  expect(
+    within(genreRanksDetails).getByRole('heading', {
+      name: '2025-02 · genres',
+    }),
+  ).toBeInTheDocument();
+  const itemsFeb = within(genreRanksDetails)
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+  expect(itemsFeb).toEqual(['Jazz60%', 'Rock40%']);
+
+  // Advancing while open updates to 2025-03 (Jazz 80%, Rock 20%).
+  valueOfSpy.mockClear();
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  expect(valueOfSpy).toHaveBeenCalled();
+  expect(
+    within(genreRanksDetails).getByRole('heading', {
+      name: '2025-03 · genres',
+    }),
+  ).toBeInTheDocument();
+  const itemsMar = within(genreRanksDetails)
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+  expect(itemsMar).toEqual(['Jazz80%', 'Rock20%']);
+
+  // Unrelated state updates (toggling Date range details) do not re-run PeriodRanking sort.
+  valueOfSpy.mockClear();
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  expect(valueOfSpy).not.toHaveBeenCalled();
+
+  view.unmount();
+  client.clear();
+});
+
+it('skips OriginsMap and OriginsCountryList updates on playback ticks when metric is artists', async () => {
+  const user = userEvent.setup();
+  const { client, view } = mountStories();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  await user.click(screen.getByText('Your music around the world'));
+  const originSection = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+  await user.selectOptions(
+    within(originSection).getByLabelText('Country measure'),
+    'artists',
+  );
+
+  countryLabelSpy.mockClear();
+  const sqrtSpy = vi.spyOn(Math, 'sqrt');
+
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+
+  // Neither the SVG map circles nor the country list re-rendered on month ticks.
+  expect(sqrtSpy).not.toHaveBeenCalled();
+  expect(countryLabelSpy).not.toHaveBeenCalled();
 
   view.unmount();
   client.clear();

@@ -14,8 +14,13 @@ import {
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
+import type { StoryAlbum } from '../../src/shared/listening-stories';
 import {
   add,
+  loadStoryWindow,
+  MAX_MONTHS,
+  nextMonth,
+  recordStoryAlbum,
   topKByEvents,
   topValues,
   values,
@@ -633,4 +638,139 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
   } finally {
     db.close();
   }
+});
+
+test('loadStoryWindow handles empty inputs, multi-month windows, and MAX_MONTHS truncation', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+    const analytics = createAnalytics(db);
+
+    const empty = loadStoryWindow(analytics, filters);
+    expect(empty.rows).toEqual([]);
+    expect(empty.first).toBeNull();
+    expect(empty.last).toBeNull();
+    expect(empty.start).toBeNull();
+
+    importHistory(db, 'multi-month.json', [
+      {
+        ts: '2024-02-10T10:00:00Z',
+        ms_played: 120000,
+        master_metadata_track_name: 'Track A',
+        master_metadata_album_artist_name: 'Artist A',
+        master_metadata_album_album_name: 'Album A',
+        spotify_track_uri: 'spotify:track:aaaaaaaaaaaaaaaaaaaaaa',
+        skipped: false,
+      },
+      {
+        ts: '2024-05-20T15:30:00Z',
+        ms_played: 180000,
+        master_metadata_track_name: 'Track B',
+        master_metadata_album_artist_name: 'Artist B',
+        master_metadata_album_album_name: 'Album B',
+        spotify_track_uri: 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb',
+        skipped: false,
+      },
+    ]);
+
+    const multi = loadStoryWindow(analytics, filters);
+    expect(multi.rows).toHaveLength(2);
+    expect(multi.data.rows).toBe(multi.rows);
+    expect(multi.first).toBe('2024-02-10');
+    expect(multi.last).toBe('2024-05-20');
+    expect(multi.start).toBe('2024-02');
+
+    // Add an older play beyond the 240-month window to verify cutoff clamping.
+    importHistory(db, 'old.json', [
+      {
+        ts: '2000-01-15T12:00:00Z',
+        ms_played: 90000,
+        master_metadata_track_name: 'Old Track',
+        master_metadata_album_artist_name: 'Old Artist',
+        master_metadata_album_album_name: 'Old Album',
+        spotify_track_uri: 'spotify:track:cccccccccccccccccccccc',
+        skipped: false,
+      },
+    ]);
+
+    const truncated = loadStoryWindow(analytics, filters);
+    expect(truncated.rows).toHaveLength(3);
+    expect(truncated.first).toBe('2000-01-15');
+    expect(truncated.last).toBe('2024-05-20');
+    expect(truncated.start).toBe(nextMonth('2024-05', -(MAX_MONTHS - 1)));
+  } finally {
+    db.close();
+  }
+});
+
+test('recordStoryAlbum initializes once, registers labels, and accumulates repeated hits in place', () => {
+  const albums = new Map<string, StoryAlbum>();
+  const albumLabels = new Map<string, { name: string; artist: string }>();
+
+  let albumSetCalls = 0;
+  const origAlbumSet = albums.set.bind(albums);
+  albums.set = ((key: string, val: StoryAlbum) => {
+    albumSetCalls++;
+    return origAlbumSet(key, val);
+  }) as typeof albums.set;
+
+  let labelSetCalls = 0;
+  const origLabelSet = albumLabels.set.bind(albumLabels);
+  albumLabels.set = ((key: string, val: { name: string; artist: string }) => {
+    labelSetCalls++;
+    return origLabelSet(key, val);
+  }) as typeof albumLabels.set;
+
+  recordStoryAlbum(
+    albums,
+    albumLabels,
+    'alb-1',
+    'First Album',
+    'Artist A',
+    1000,
+  );
+  recordStoryAlbum(
+    albums,
+    albumLabels,
+    'alb-1',
+    'First Album',
+    'Artist A',
+    2500,
+  );
+  recordStoryAlbum(albums, albumLabels, 'alb-1', 'First Album', 'Artist A', 0);
+  recordStoryAlbum(
+    albums,
+    albumLabels,
+    'alb-2',
+    'Second Album',
+    'Artist B',
+    4000,
+  );
+
+  expect(albumSetCalls).toBe(2);
+  expect(labelSetCalls).toBe(2);
+  expect(albums.get('alb-1')).toEqual({
+    key: 'alb-1',
+    name: 'First Album',
+    artist: 'Artist A',
+    image: null,
+    events: 3,
+    measured_ms: 3500,
+  });
+  expect(albums.get('alb-2')).toEqual({
+    key: 'alb-2',
+    name: 'Second Album',
+    artist: 'Artist B',
+    image: null,
+    events: 1,
+    measured_ms: 4000,
+  });
+  expect(albumLabels.get('alb-1')).toEqual({
+    name: 'First Album',
+    artist: 'Artist A',
+  });
+  expect(albumLabels.get('alb-2')).toEqual({
+    name: 'Second Album',
+    artist: 'Artist B',
+  });
 });

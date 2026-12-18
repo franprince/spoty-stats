@@ -11,7 +11,7 @@ import {
 import type { Analytics } from './explore/shared';
 import { createCatalog } from './catalog';
 import { artistProfileMap } from './artists';
-import { loadStoryWindow } from './story-values';
+import { monthWindow } from './story-values';
 import { createStoryArtwork } from './story-artwork';
 import {
   favoriteTimelines,
@@ -37,11 +37,33 @@ export function favoriteStoryEvents(
   kind?: FavoriteKind,
 ) {
   void db;
-  const { data, rows, start } = loadStoryWindow(analytics, filters);
+  const data = analytics.exploreData(filters);
+  const rows = data.rows;
+  const firstRow = rows.length ? rows[0] : undefined;
+  const lastRow = rows.length ? rows[rows.length - 1] : undefined;
+  const firstDay = firstRow ? data.local(firstRow.occurred_at).day : null;
+  const lastDay = lastRow
+    ? lastRow === firstRow
+      ? firstDay
+      : data.local(lastRow.occurred_at).day
+    : null;
+  const start = monthWindow(firstDay, lastDay);
+  const startDay = start ? start + '-01' : null;
+  const from = data.from;
+  const to = data.to;
   const wantArtist = !kind || kind === 'artist';
   const wantTrack = !kind || kind === 'track';
   const firstRecorded = new Map<string, string>();
-  for (const row of data.statisticalAll) {
+  const seenArtist = wantArtist ? new Set<string>() : null;
+  const seenTrack = wantTrack ? new Set<string>() : null;
+  const events: StoryEvent[] = [];
+  const musicArtists = new Map<string, string>();
+  const trackLabels = new Map<string, { title: string; artist: string }>();
+  let firstEligible = -1;
+  let rowIndex = 0;
+
+  for (let i = 0; i < data.statisticalAll.length; i++) {
+    const row = data.statisticalAll[i];
     if (filters.content !== 'all' && row.content_type !== filters.content)
       continue;
     if (
@@ -49,26 +71,18 @@ export function favoriteStoryEvents(
       (row.ms_played === null || row.ms_played < filters.minimum_ms)
     )
       continue;
-    const day = data.local(row.occurred_at).day;
-    if (wantArtist) {
-      const artistKey = 'artist:' + data.resolveArtist(row).key;
-      if (!firstRecorded.has(artistKey)) firstRecorded.set(artistKey, day);
-    }
-    if (wantTrack) {
-      const trackKey = 'track:' + data.keyForTrack(row);
-      if (!firstRecorded.has(trackKey)) firstRecorded.set(trackKey, day);
-    }
-  }
-  const events: StoryEvent[] = [];
-  const musicArtists = new Map<string, string>();
-  const trackLabels = new Map<string, { title: string; artist: string }>();
-  let firstEligible = -1;
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const day = data.local(row.occurred_at).day;
+    const day =
+      row === firstRow
+        ? firstDay!
+        : row === lastRow
+          ? lastDay!
+          : data.local(row.occurred_at).day;
+    const inRange = (!from || day >= from) && (!to || day <= to);
+    const currentRowIndex = inRange ? rowIndex++ : -1;
     // Stories shows at most the latest 240 calendar months.
-    if (start && day.slice(0, 7) < start) continue;
-    if (firstEligible === -1) firstEligible = i;
+    const inWindow = inRange && (!startDay || day >= startDay);
+    if (inWindow && firstEligible === -1) firstEligible = currentRowIndex;
+
     let artistKey = '',
       artistName = '',
       trackKey = '',
@@ -76,25 +90,39 @@ export function favoriteStoryEvents(
     if (wantArtist) {
       const artist = data.resolveArtist(row);
       artistKey = artist.key;
-      artistName = artist.name;
-      if (row.content_type === 'music' && !musicArtists.has(artistKey))
-        musicArtists.set(artistKey, artistName);
+      if (!seenArtist!.has(artistKey)) {
+        seenArtist!.add(artistKey);
+        firstRecorded.set('artist:' + artistKey, day);
+      }
+      if (inWindow) {
+        artistName = artist.name;
+        if (row.content_type === 'music' && !musicArtists.has(artistKey))
+          musicArtists.set(artistKey, artistName);
+      }
     }
     if (wantTrack) {
       trackKey = data.keyForTrack(row);
-      trackName = row.title + ' — ' + row.artist;
-      if (row.content_type === 'music' && !trackLabels.has(trackKey))
-        trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+      if (!seenTrack!.has(trackKey)) {
+        seenTrack!.add(trackKey);
+        firstRecorded.set('track:' + trackKey, day);
+      }
+      if (inWindow) {
+        trackName = row.title + ' — ' + row.artist;
+        if (row.content_type === 'music' && !trackLabels.has(trackKey))
+          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+      }
     }
-    events.push({
-      day,
-      artist_key: artistKey,
-      artist_name: artistName,
-      track_key: trackKey,
-      track_name: trackName,
-      ms: row.ms_played ?? 0,
-      measured: row.ms_played !== null,
-    });
+    if (inWindow) {
+      events.push({
+        day,
+        artist_key: artistKey,
+        artist_name: artistName,
+        track_key: trackKey,
+        track_name: trackName,
+        ms: row.ms_played ?? 0,
+        measured: row.ms_played !== null,
+      });
+    }
   }
   return {
     data,

@@ -280,4 +280,50 @@ describe('ListeningTrend', () => {
     expect(chart).not.toHaveFocus();
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
+
+  it('performs one layout read per pointer move and one per click', async () => {
+    const user = userEvent.setup();
+    const daily = [
+      { date: '2026-06-01', count: 1, measured_ms: 1 * HOUR_MS },
+      { date: '2026-06-02', count: 2, measured_ms: 5 * HOUR_MS },
+      { date: '2026-06-03', count: 3, measured_ms: 2 * HOUR_MS },
+    ];
+    const { container } = render(<ListeningTrend daily={daily} />);
+    const svg = container.querySelector('svg')!;
+
+    const rectSpy = vi
+      .spyOn(SVGSVGElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 600,
+        bottom: 300,
+        width: 600,
+        height: 300,
+        toJSON: () => ({}),
+      });
+
+    // Pointer move dispatches pointermove + mousemove; only one layout read should occur.
+    await user.pointer({ target: svg, coords: { clientX: 315 } });
+    expect(rectSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-06-02');
+
+    // Second pointer move at a new x coordinate should trigger one additional layout read.
+    rectSpy.mockClear();
+    await user.pointer({ target: svg, coords: { clientX: 588 } });
+    expect(rectSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-06-03');
+
+    // Click at the current pointer position dispatches pointerdown + click; only one layout read should occur.
+    rectSpy.mockClear();
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: svg,
+      coords: { clientX: 588 },
+    });
+    expect(rectSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('2026-06-03');
+  });
 });

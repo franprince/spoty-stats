@@ -616,7 +616,6 @@ export function favoriteTimelines(
       const toOffset = wIdx * 7;
       const fromOffset = toOffset + 1 - FAVORITE_WINDOW_DAYS;
       const from = shift(to, 1 - FAVORITE_WINDOW_DAYS);
-      while (left < right && dayOffsets[left] < fromOffset) update(left++, -1);
       while (right < events.length && dayOffsets[right] <= toOffset)
         update(right++, 1);
       while (left < right && dayOffsets[left] < fromOffset) update(left++, -1);

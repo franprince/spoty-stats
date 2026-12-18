@@ -96,10 +96,18 @@ it('names the selection in a few words', () => {
       content: 'all',
     }),
   ).toBe('2023-02-01 – 2023-03-15 · All content');
-  // Custom dates that are not chosen yet are not shown as a range.
+  // Custom dates that are not chosen yet or are inverted are not shown as a range.
   expect(periodSummary({ ...base, range: 'custom' })).toBe(
     'Custom dates · Music',
   );
+  expect(
+    periodSummary({
+      ...base,
+      range: 'custom',
+      from: '2026-06-01',
+      to: '2025-01-01',
+    }),
+  ).toBe('Custom dates · Music');
 });
 
 function Control({ start = base }: { start?: Filters }) {

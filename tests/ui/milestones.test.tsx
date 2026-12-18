@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Moments } from '../../src/components/moments/Moments';
+import * as plaqueCard from '../../src/components/moments/plaque-card';
 import { readSeen, seenKey } from '../../src/components/moments/unlock-seen';
 import { planImportUnlocks } from '../../src/components/archive/import-summary';
 import type { Milestone, Milestones } from '../../src/shared/milestones';
@@ -943,4 +944,128 @@ it('keeps a celebration open through a stray click on its backdrop', async () =>
   expect(readSeen('music')).toContain('listens:25000');
   await user.click(within(dialog).getByRole('button', { name: 'Done' }));
   expect(celebration()).not.toBeInTheDocument();
+});
+
+it('hides See it in Milestones during replay while keeping it for new unlocks', async () => {
+  stubDialogs();
+  const user = userEvent.setup();
+  seenAllBut('listens:25000');
+  mount();
+  const freshDialog = await screen.findByRole('dialog');
+  expect(
+    within(freshDialog).getByRole('button', { name: 'See it in Milestones' }),
+  ).toBeInTheDocument();
+  expect(
+    within(freshDialog).getByRole('button', { name: 'Done' }),
+  ).not.toHaveClass('unlock-push');
+  await user.click(within(freshDialog).getByRole('button', { name: 'Done' }));
+  expect(celebration()).not.toBeInTheDocument();
+
+  const region = await milestones();
+  const year = await within(region).findByRole('article', { name: '2026' });
+  await user.click(
+    within(year).getByRole('button', { name: /^Replay the moment: / }),
+  );
+  const replayDialog = await screen.findByRole('dialog');
+  expect(
+    within(replayDialog).queryByRole('button', {
+      name: 'See it in Milestones',
+    }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(replayDialog).getByRole('button', { name: 'Done' }),
+  ).toHaveClass('unlock-push');
+});
+
+it('shows visible copy status feedback and marks copy errors', async () => {
+  stubDialogs();
+  const user = userEvent.setup();
+  const writeText = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('denied'));
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { writeText },
+  });
+  localStorage.setItem('spotystats-reduced-motion', 'true');
+  mount();
+  const region = await milestones();
+  const year = await within(region).findByRole('article', { name: '2026' });
+  await user.click(
+    within(year).getByRole('button', { name: /^Replay the moment: / }),
+  );
+  const dialog = await screen.findByRole('dialog');
+  const status = within(dialog).getByRole('status');
+  expect(status).toHaveClass('unlock-status');
+  expect(status).not.toHaveClass('sr-only');
+  expect(status).toHaveTextContent('');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Copy text' }));
+  expect(status).toHaveTextContent('Copied.');
+  expect(status).not.toHaveClass('is-error');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Copy text' }));
+  expect(status).toHaveTextContent('Copying isn’t available here.');
+  expect(status).toHaveClass('is-error');
+});
+
+it('disables Save image with Saving… while exporting and reports success or failure visibly', async () => {
+  stubDialogs();
+  const user = userEvent.setup();
+  let resolveExport!: (sleeve: boolean) => void;
+  let rejectExport!: (reason: Error) => void;
+  vi.spyOn(plaqueCard, 'savePlaque')
+    .mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveExport = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise<boolean>((_, reject) => {
+          rejectExport = reject;
+        }),
+    );
+  localStorage.setItem('spotystats-reduced-motion', 'true');
+  mount();
+  const region = await milestones();
+  const year = await within(region).findByRole('article', { name: '2026' });
+  await user.click(
+    within(year).getByRole('button', { name: /^Replay the moment: / }),
+  );
+  const dialog = await screen.findByRole('dialog');
+  const status = within(dialog).getByRole('status');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Save image' }));
+  const pendingButton = within(dialog).getByRole('button', { name: 'Saving…' });
+  expect(pendingButton).toBeDisabled();
+  expect(pendingButton).toHaveAttribute('aria-busy', 'true');
+  expect(pendingButton.querySelector('.unlock-saving')).not.toBeNull();
+  expect(status).toHaveTextContent('Preparing the image…');
+  expect(status).not.toHaveClass('is-error');
+
+  await act(async () => {
+    resolveExport(false);
+  });
+  const readyButton = await within(dialog).findByRole('button', {
+    name: 'Save image',
+  });
+  expect(readyButton).toBeEnabled();
+  expect(status).toHaveTextContent('Image saved.');
+  expect(status).not.toHaveClass('is-error');
+
+  await user.click(readyButton);
+  expect(
+    within(dialog).getByRole('button', { name: 'Saving…' }),
+  ).toBeDisabled();
+  await act(async () => {
+    rejectExport(new Error('Canvas export blocked.'));
+  });
+  expect(
+    await within(dialog).findByRole('button', { name: 'Save image' }),
+  ).toBeEnabled();
+  expect(status).toHaveTextContent('Canvas export blocked.');
+  expect(status).toHaveClass('is-error');
 });

@@ -1,8 +1,6 @@
 import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Compass } from 'lucide-react';
 import { api, number } from '../../../api';
-import { navigation } from '../../../navigation';
 import type { Filters } from '../../../shared/types';
 import {
   platformFamilies,
@@ -13,13 +11,10 @@ import {
 } from '../../../shared/explore-context';
 import type { RecordedSpan } from '../../filters/period-years';
 import { QueryFeedback } from '../../QueryFeedback';
-import { EmptySelectionState, filtersFromQuery } from '../../ui';
+import type { FilterRecoveryActions } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
-
-const contextCapabilities = navigation
-  .find((item) => item.id === 'explore')!
-  .sections.find((item) => item.id === 'context')!.view.filters;
+import { ExtendedExportEmptyState } from './ExtendedExportEmptyState';
 
 const dayFormat = new Intl.DateTimeFormat('en', {
   day: 'numeric',
@@ -204,22 +199,12 @@ export function PlacesDevices({
   query,
   filters,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
 }: {
   query: string;
   filters?: Filters;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   const places = useQuery({
     queryKey: ['explore-context', query, 'places'],
@@ -267,21 +252,12 @@ export function PlacesDevices({
             </span>
           </div>
           {data.eligible === 0 ? (
-            <EmptySelectionState
-              variant="inset"
-              icon={<Compass size={30} aria-hidden="true" />}
-              headingLevel={3}
-              title="No extended-export events in this selection"
-              filters={filters ?? filtersFromQuery(query)}
-              capabilities={contextCapabilities}
+            <ExtendedExportEmptyState
+              query={query}
+              filters={filters}
               archive={archive}
               note="Only extended streaming-history exports record a platform and a connection country, so there is nothing to show here yet."
-              onAllHistory={onAllHistory}
-              onAnchorLatest={onAnchorLatest}
-              onClearMinimumMs={onClearMinimumMs}
-              onShowAllMusic={onShowAllMusic}
-              onResetFilters={onResetFilters}
-              onOpenData={onOpenImport}
+              recovery={recovery}
             />
           ) : (
             <>

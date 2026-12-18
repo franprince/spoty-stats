@@ -32,6 +32,7 @@ import {
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
+  type FilterRecoveryActions,
 } from '../ui';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
@@ -76,10 +77,7 @@ type Props = {
   onOpenWeekly?: () => void;
   /** Sets the period to All history, for a month chosen on the record wall. */
   onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
   /** Makes local days, from and to, the period: a span dragged on the timeline. */
   onSelectPeriod?: (from: string, to: string) => void;
   /** The period held before a span was dragged, and the way back to it. */
@@ -179,10 +177,7 @@ function HomeView({
   onOpenChapters,
   onOpenWeekly,
   onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
   onSelectPeriod,
   periodBack,
   queryChanged,
@@ -322,6 +317,7 @@ function HomeView({
   // The wall's whole history: its query differs from the deck's in the
   // range only.
   const allQuery = wallQuery(query);
+  const allHistory = onAllHistory ?? recovery?.onAllHistory;
   const choose = (nextMonth: string, whole: boolean) => {
     if (whole || isAllHistory(query)) {
       flushSync(() => setPicked(nextMonth));
@@ -329,12 +325,12 @@ function HomeView({
       reveal(deckHeading.current, reducedMotion);
       return;
     }
-    if (!onAllHistory) return;
+    if (!allHistory) return;
     setWall((was) => ({
       ...was,
       pending: { query: allQuery, month: nextMonth },
     }));
-    onAllHistory();
+    allHistory();
   };
   // The view the switch opens shows the chosen month once its deck is drawn;
   // any other view drops the leftover.
@@ -396,12 +392,17 @@ function HomeView({
                   : undefined)
               }
               resolvedPeriod={data.period}
-              onAllHistory={onAllHistory}
-              onAnchorLatest={onAnchorLatest}
-              onClearMinimumMs={onClearMinimumMs}
-              onShowAllMusic={onShowAllMusic}
-              onResetFilters={onResetFilters}
-              onOpenData={readOnly ? undefined : onOpenData}
+              recovery={
+                recovery || allHistory || (!readOnly && onOpenData)
+                  ? {
+                      ...recovery,
+                      onAllHistory: allHistory,
+                      onOpenData: readOnly
+                        ? undefined
+                        : (recovery?.onOpenData ?? onOpenData),
+                    }
+                  : undefined
+              }
             />
           )}
         </>

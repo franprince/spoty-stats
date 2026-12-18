@@ -39,7 +39,7 @@ ARCHIVE_ARRAYS = {
 }
 BUILD_FILES = (
     "Dockerfile", ".dockerignore", "package.json", "bun.lock", "index.html",
-    "share.html",
+    "share.html", "build-id.sh",
     "vite.config.ts", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json",
 )
 

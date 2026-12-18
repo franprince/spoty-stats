@@ -98,7 +98,7 @@ successful deployment.
 ## 3. Deploy and verify
 
 Deploy the application, wait for the health check to turn green, then open the
-configured domain. Build logs should show `oven/bun:1.3.5-alpine`,
+configured domain. Build logs should show `oven/bun:1.4.5-alpine`,
 `bun install --frozen-lockfile`, and `bun run build`. The health endpoint is:
 
 ```text

@@ -29,6 +29,11 @@ import {
 import { BackupError, type Backups } from './backups';
 import type { RequestIPSource } from './fetch';
 
+const buildId = Bun.file('build-id')
+  .text()
+  .then((s) => s.trim())
+  .catch(() => '');
+
 interface Options {
   analyticsService?: ReturnType<typeof createAnalyticsService>;
   password?: string;
@@ -105,7 +110,10 @@ export function createApp(db: Database, options: Options) {
         )
           return json({ error: 'Cross-origin mutation rejected.' }, 403);
       }
-      if (path === '/api/health') return json({ ok: true });
+      if (path === '/api/health') {
+        const id = await buildId;
+        return json({ ok: true }, 200, id ? { 'X-Build-Id': id } : {});
+      }
       const authResponse = await auth.handle(req, clientIp);
       if (authResponse) return authResponse;
       if (!auth.authorized(req))

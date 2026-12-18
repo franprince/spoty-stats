@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
@@ -23,17 +28,7 @@ import type {
   GenreRankingPage,
 } from '../../src/shared/metadata-rankings';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const apps: ReturnType<typeof createApp>[] = [];
-afterEach(async () => {
-  for (const app of apps.splice(0)) await app.close();
-  for (const db of databases.splice(0)) db.close();
-});
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
+afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
 const id = (n: number, prefix = '') =>
   prefix + String(n).padStart(22 - prefix.length, '0');
@@ -472,7 +467,7 @@ test('a catalog change alone changes both lists, in the service and over HTTP', 
   importHistory(current, 'history.json', [play(1), play(1), play(2)]);
   const { genres, decades, analytics } = lists(current);
   const app = createApp(current, { publicUrl: base });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const get = async (kind: string) => {
     const response = await app.handle(
       new Request(base + '/api/rankings?kind=' + kind),
@@ -563,7 +558,7 @@ test('metadata ranking requests are validated and stamped with the catalog', asy
     calculation('search=rock&kind=genres&offset=0&limit=50')?.query,
   );
   const app = createApp(memory(), { publicUrl: base });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   for (const [query, message] of [
     ['kind=genre', 'Invalid ranking kind.'],
     ['kind=genres&limit=101', 'Invalid pagination.'],

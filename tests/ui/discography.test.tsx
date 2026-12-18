@@ -14,16 +14,15 @@ import { EntityDetailsProvider } from '../../src/components/entity-details-conte
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import { DROP_MS } from '../../src/components/explore/discography/useNeedle';
 import type { LifeChapter } from '../../src/shared/explore';
+import { leader } from './fixtures/home-timeline';
 
 const ALL = 'timezone=UTC&range=all&content=music&minimum_ms=0';
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key[0].toUpperCase() + key.slice(1),
-  events,
-  measured_ms: events * 60000,
-  share,
-  time_share: share,
-});
+const storyLeader = (key: string, events: number, share: number) =>
+  leader(key, events, share, {
+    name: key[0].toUpperCase() + key.slice(1),
+    measured_ms: events * 60000,
+    time_share: share,
+  });
 /** 14 months from January 2025: Alpha leads to May, Beta to October, then Gamma. */
 const MONTHS = Array.from({ length: 14 }, (_, k) => {
   const month = new Date(Date.UTC(2025, k, 1)).toISOString().slice(0, 7);
@@ -32,7 +31,7 @@ const MONTHS = Array.from({ length: 14 }, (_, k) => {
     month,
     events: 100 + k,
     measured_ms: (100 + k) * 180000,
-    leaders: [leader(lead, 40, 0.4), leader('delta', 10, 0.1)],
+    leaders: [storyLeader(lead, 40, 0.4), storyLeader('delta', 10, 0.1)],
   };
 });
 const STORIES = {

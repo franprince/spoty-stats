@@ -1,10 +1,10 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
   type PointerEvent,
 } from 'react';
 import type { DailyPoint } from '../shared/types';
@@ -46,18 +46,28 @@ function formatNumber(value: number) {
 }
 
 export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
-  const monthly = daily.length > 180;
-  const buckets = new Map<string, { date: string; hours: number }>();
-  for (const day of daily) {
-    const date = monthly ? day.date.slice(0, 7) : day.date;
-    const item = buckets.get(date) || { date, hours: 0 };
-    item.hours += day.measured_ms / 3600000;
-    buckets.set(date, item);
-  }
-  const data = [...buckets.values()];
+  const { monthly, data, yScale } = useMemo(() => {
+    const isMonthly = daily.length > 180;
+    const buckets = new Map<string, { date: string; hours: number }>();
+    for (const day of daily) {
+      const date = isMonthly ? day.date.slice(0, 7) : day.date;
+      const item = buckets.get(date) || { date, hours: 0 };
+      item.hours += day.measured_ms / 3600000;
+      buckets.set(date, item);
+    }
+    const bucketed = [...buckets.values()];
+    const rawMax = bucketed.reduce(
+      (best, item) => Math.max(best, item.hours),
+      0,
+    );
+    return {
+      monthly: isMonthly,
+      data: bucketed,
+      yScale: niceYScale(rawMax),
+    };
+  }, [daily]);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const lastPointerTypeRef = useRef<string>('');
   const [size, setSize] = useState(FALLBACK_SIZE);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const tooltipId = useId();
@@ -89,54 +99,174 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
     return () => observer.disconnect();
   }, []);
 
-  const plotWidth = Math.max(1, size.width - MARGIN.left - MARGIN.right);
-  const plotHeight = Math.max(1, size.height - MARGIN.top - MARGIN.bottom);
-  const baselineY = MARGIN.top + plotHeight;
+  const {
+    plotWidth,
+    plotHeight,
+    baselineY,
+    xFor,
+    yFor,
+    xTickIndices,
+    linePath,
+    areaPath,
+  } = useMemo(() => {
+    const nextPlotWidth = Math.max(1, size.width - MARGIN.left - MARGIN.right);
+    const nextPlotHeight = Math.max(
+      1,
+      size.height - MARGIN.top - MARGIN.bottom,
+    );
+    const nextBaselineY = MARGIN.top + nextPlotHeight;
 
-  const rawMax = data.reduce((best, item) => Math.max(best, item.hours), 0);
-  const yScale = niceYScale(rawMax);
+    const nextXFor = (i: number) =>
+      MARGIN.left +
+      (data.length < 2
+        ? nextPlotWidth / 2
+        : (i * nextPlotWidth) / (data.length - 1));
+    const nextYFor = (value: number) =>
+      MARGIN.top + nextPlotHeight - (value / yScale.max) * nextPlotHeight;
 
-  const xFor = (i: number) =>
-    MARGIN.left +
-    (data.length < 2 ? plotWidth / 2 : (i * plotWidth) / (data.length - 1));
-  const yFor = (value: number) =>
-    MARGIN.top + plotHeight - (value / yScale.max) * plotHeight;
-
-  // Walk back from the end so the latest bucket is always labelled.
-  const xTickIndices: number[] = [];
-  if (data.length > 0) {
-    const labelWidth = data[0].date.length * CHAR_WIDTH;
-    const minSpacing = labelWidth + MIN_TICK_GAP;
-    let lastX = Infinity;
-    for (let i = data.length - 1; i >= 0; i -= 1) {
-      const cx = xFor(i);
-      if (lastX - cx >= minSpacing) {
-        xTickIndices.unshift(i);
-        lastX = cx;
+    // Walk back from the end so the latest bucket is always labelled.
+    const nextXTickIndices: number[] = [];
+    if (data.length > 0) {
+      const labelWidth = data[0].date.length * CHAR_WIDTH;
+      const minSpacing = labelWidth + MIN_TICK_GAP;
+      let lastX = Infinity;
+      for (let i = data.length - 1; i >= 0; i -= 1) {
+        const cx = nextXFor(i);
+        if (lastX - cx >= minSpacing) {
+          nextXTickIndices.unshift(i);
+          lastX = cx;
+        }
       }
     }
-  }
 
-  const linePath =
-    data.length >= 2
-      ? data
-          .map(
-            (item, i) =>
-              `${i === 0 ? 'M' : 'L'} ${xFor(i)} ${yFor(item.hours)}`,
-          )
-          .join(' ')
-      : '';
-  const areaPath =
-    data.length >= 2
-      ? `${linePath} L ${xFor(data.length - 1)} ${baselineY} L ${xFor(0)} ${baselineY} Z`
-      : '';
+    const nextLinePath =
+      data.length >= 2
+        ? data
+            .map(
+              (item, i) =>
+                `${i === 0 ? 'M' : 'L'} ${nextXFor(i)} ${nextYFor(item.hours)}`,
+            )
+            .join(' ')
+        : '';
+    const nextAreaPath =
+      data.length >= 2
+        ? `${nextLinePath} L ${nextXFor(data.length - 1)} ${nextBaselineY} L ${nextXFor(0)} ${nextBaselineY} Z`
+        : '';
+
+    return {
+      plotWidth: nextPlotWidth,
+      plotHeight: nextPlotHeight,
+      baselineY: nextBaselineY,
+      xFor: nextXFor,
+      yFor: nextYFor,
+      xTickIndices: nextXTickIndices,
+      linePath: nextLinePath,
+      areaPath: nextAreaPath,
+    };
+  }, [data, yScale, size.width, size.height]);
+
+  const staticLayers = useMemo(
+    () => (
+      <>
+        {yScale.ticks.map((tick) => {
+          const y = yFor(tick);
+          return (
+            <g key={tick}>
+              <line
+                x1={MARGIN.left}
+                x2={MARGIN.left + plotWidth}
+                y1={y}
+                y2={y}
+                stroke="var(--line)"
+                strokeDasharray="4 5"
+              />
+              <text
+                x={MARGIN.left - 8}
+                y={y}
+                textAnchor="end"
+                dominantBaseline="middle"
+                fill="var(--muted)"
+                fontSize={13}
+              >
+                {formatNumber(tick)}
+              </text>
+            </g>
+          );
+        })}
+        {xTickIndices.map((i) => {
+          const label = data[i].date;
+          const cx = xFor(i);
+          const halfWidth = (label.length * CHAR_WIDTH) / 2;
+          const textAnchor =
+            cx - halfWidth < 0
+              ? 'start'
+              : cx + halfWidth > size.width
+                ? 'end'
+                : 'middle';
+          return (
+            <text
+              key={label}
+              x={cx}
+              y={baselineY + 20}
+              textAnchor={textAnchor}
+              fill="var(--muted)"
+              fontSize={13}
+            >
+              {label}
+            </text>
+          );
+        })}
+        {data.length >= 2 && (
+          <>
+            <path d={areaPath} fill="var(--purple-soft)" stroke="none" />
+            <path
+              d={linePath}
+              fill="none"
+              stroke="var(--chart-purple)"
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+          </>
+        )}
+        {data.length === 1 && (
+          <>
+            <rect
+              x={xFor(0) - 3}
+              y={yFor(data[0].hours)}
+              width={6}
+              height={Math.max(0, baselineY - yFor(data[0].hours))}
+              fill="var(--purple-soft)"
+            />
+            <circle
+              cx={xFor(0)}
+              cy={yFor(data[0].hours)}
+              r={4}
+              fill="var(--chart-purple)"
+            />
+          </>
+        )}
+      </>
+    ),
+    [
+      areaPath,
+      baselineY,
+      data,
+      linePath,
+      plotWidth,
+      size.width,
+      xFor,
+      xTickIndices,
+      yFor,
+      yScale.ticks,
+    ],
+  );
 
   const active =
     activeIndex !== null && activeIndex >= 0 && activeIndex < data.length
       ? data[activeIndex]
       : null;
 
-  const selectAtPointer = (event: MouseEvent<SVGSVGElement>) => {
+  const handlePointerSelect = (event: PointerEvent<SVGSVGElement>) => {
     if (data.length === 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const scaleX = rect.width > 0 ? size.width / rect.width : 1;
@@ -149,22 +279,12 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
     setActiveIndex(Math.round(ratio * (data.length - 1)));
   };
 
-  const handlePointerSelect = (event: PointerEvent<SVGSVGElement>) => {
-    lastPointerTypeRef.current = event.pointerType;
-    selectAtPointer(event);
-  };
-
   const handleLeave = () => {
     setActiveIndex(null);
   };
 
   const handlePointerLeave = (event: PointerEvent<SVGSVGElement>) => {
     if (event.pointerType === 'touch') return;
-    setActiveIndex(null);
-  };
-
-  const handleMouseLeave = () => {
-    if (lastPointerTypeRef.current === 'touch') return;
     setActiveIndex(null);
   };
 
@@ -245,88 +365,9 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
           viewBox={`0 0 ${size.width} ${size.height}`}
           onPointerDown={handlePointerSelect}
           onPointerMove={handlePointerSelect}
-          onMouseMove={selectAtPointer}
-          onClick={selectAtPointer}
           onPointerLeave={handlePointerLeave}
-          onMouseLeave={handleMouseLeave}
         >
-          {yScale.ticks.map((tick) => {
-            const y = yFor(tick);
-            return (
-              <g key={tick}>
-                <line
-                  x1={MARGIN.left}
-                  x2={MARGIN.left + plotWidth}
-                  y1={y}
-                  y2={y}
-                  stroke="var(--line)"
-                  strokeDasharray="4 5"
-                />
-                <text
-                  x={MARGIN.left - 8}
-                  y={y}
-                  textAnchor="end"
-                  dominantBaseline="middle"
-                  fill="var(--muted)"
-                  fontSize={13}
-                >
-                  {formatNumber(tick)}
-                </text>
-              </g>
-            );
-          })}
-          {xTickIndices.map((i) => {
-            const label = data[i].date;
-            const cx = xFor(i);
-            const halfWidth = (label.length * CHAR_WIDTH) / 2;
-            const textAnchor =
-              cx - halfWidth < 0
-                ? 'start'
-                : cx + halfWidth > size.width
-                  ? 'end'
-                  : 'middle';
-            return (
-              <text
-                key={label}
-                x={cx}
-                y={baselineY + 20}
-                textAnchor={textAnchor}
-                fill="var(--muted)"
-                fontSize={13}
-              >
-                {label}
-              </text>
-            );
-          })}
-          {data.length >= 2 && (
-            <>
-              <path d={areaPath} fill="var(--purple-soft)" stroke="none" />
-              <path
-                d={linePath}
-                fill="none"
-                stroke="var(--chart-purple)"
-                strokeWidth={2.5}
-                strokeLinejoin="round"
-              />
-            </>
-          )}
-          {data.length === 1 && (
-            <>
-              <rect
-                x={xFor(0) - 3}
-                y={yFor(data[0].hours)}
-                width={6}
-                height={Math.max(0, baselineY - yFor(data[0].hours))}
-                fill="var(--purple-soft)"
-              />
-              <circle
-                cx={xFor(0)}
-                cy={yFor(data[0].hours)}
-                r={4}
-                fill="var(--chart-purple)"
-              />
-            </>
-          )}
+          {staticLayers}
           {activeIndex !== null && active && (
             <>
               <line

@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Explore } from '../../src/components/Explore';
 import { ErrorBoundary } from '../../src/components/ui';
@@ -21,23 +21,11 @@ import {
 } from '../../src/lib/lazy-recovery';
 import { mountMainApp, parseBootstrap } from '../../src/bootstrap';
 import { mountPublicApp } from '../../src/public-bootstrap';
+import { createQueryClient as createClient } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
-const clients: QueryClient[] = [];
-
-function createClient() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
-  return client;
-}
-
 afterEach(() => {
-  cleanup();
-  clients.forEach((client) => client.clear());
-  clients.length = 0;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();

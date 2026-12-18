@@ -132,7 +132,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
       className={
         uri
           ? 'metadata-controls track-grouping'
-          : 'panel archive-wide track-grouping'
+          : 'ui-panel archive-wide track-grouping'
       }
     >
       <h2>{uri ? 'Join matching tracks' : 'Duplicate songs'}</h2>

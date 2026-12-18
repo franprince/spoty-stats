@@ -17,7 +17,11 @@ import { TapeSpine } from '../motion/TapeSpine';
 import { useMoment } from '../motion/useMoment';
 import { useInsightEntityDetails } from '../useInsightEntityDetails';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptySelectionState, filtersFromQuery } from '../ui';
+import {
+  EmptySelectionState,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from '../ui';
 import { AlbumRuns } from './AlbumRuns';
 import { sentence } from './format';
 import './habits.css';
@@ -45,23 +49,13 @@ export function Sessions({
   query,
   filters,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
 }: {
   active: boolean;
   query: string;
   filters?: Filters;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   const sessions = useQuery({
     queryKey: ['explore-sessions', query],
@@ -106,12 +100,7 @@ export function Sessions({
             filters={filters ?? filtersFromQuery(query)}
             period={sessions.data.period ?? null}
             archive={archive}
-            onOpenImport={onOpenImport}
-            onAllHistory={onAllHistory}
-            onAnchorLatest={onAnchorLatest}
-            onClearMinimumMs={onClearMinimumMs}
-            onShowAllMusic={onShowAllMusic}
-            onResetFilters={onResetFilters}
+            recovery={recovery}
           />
         )}
       </section>
@@ -134,12 +123,7 @@ function SessionsBody({
   filters,
   period,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
 }: {
   data: SessionSummary;
   timezone: string;
@@ -147,12 +131,7 @@ function SessionsBody({
   filters: Filters;
   period: { from: string | null; to: string | null } | null;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   if (!data.sessions)
     return (
@@ -165,12 +144,7 @@ function SessionsBody({
         capabilities={sessionsCapabilities}
         archive={archive}
         resolvedPeriod={period}
-        onAllHistory={onAllHistory}
-        onAnchorLatest={onAnchorLatest}
-        onClearMinimumMs={onClearMinimumMs}
-        onShowAllMusic={onShowAllMusic}
-        onResetFilters={onResetFilters}
-        onOpenData={onOpenImport}
+        recovery={recovery}
       />
     );
   const unmeasured = data.sessions - data.measured_sessions;

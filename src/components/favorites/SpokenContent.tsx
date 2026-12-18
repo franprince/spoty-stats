@@ -14,7 +14,11 @@ import type {
 } from '../../shared/spoken';
 import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptySelectionState, filtersFromQuery } from '../ui';
+import {
+  EmptySelectionState,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from '../ui';
 import { sentence } from '../explore/format';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -75,20 +79,12 @@ export function SpokenContent({
   query,
   filters,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onResetFilters,
+  recovery,
 }: {
   query: string;
   filters?: Filters;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   // The endpoint ignores the Content filter, so it stays out of the query key.
   const params = new URLSearchParams(query);
@@ -172,11 +168,7 @@ export function SpokenContent({
                 )}
               </>
             }
-            onAllHistory={onAllHistory}
-            onAnchorLatest={onAnchorLatest}
-            onClearMinimumMs={onClearMinimumMs}
-            onResetFilters={onResetFilters}
-            onOpenData={onOpenImport}
+            recovery={recovery}
           />
         )}
         {data && kind && (

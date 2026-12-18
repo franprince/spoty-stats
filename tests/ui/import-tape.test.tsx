@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ImportControls } from '../../src/components/ImportControls';
 import {
   deckReading,
@@ -14,15 +14,13 @@ import {
 } from '../../src/components/archive/import-tape';
 import type { ImportJob } from '../../src/shared/import-jobs';
 import type { Coverage } from '../../src/shared/types';
+import { createQueryClient, json } from './fixtures/app-harness';
 
-const clients: QueryClient[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
 });
 afterEach(() => {
-  cleanup();
-  for (const client of clients.splice(0)) client.clear();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -63,12 +61,6 @@ function complete(
   };
 }
 
-const json = (value: unknown, status = 200) =>
-  new Response(JSON.stringify(value), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
 function mockApi(handler: (url: string, init: RequestInit) => unknown) {
   const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
     const response = await handler(url, init);
@@ -97,10 +89,9 @@ const coverage: Coverage = {
 };
 
 async function mount(onFinished = vi.fn()) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  const client = createQueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
   });
-  clients.push(client);
   const view = render(
     <QueryClientProvider client={client}>
       <ImportControls coverage={coverage} onFinished={onFinished} />

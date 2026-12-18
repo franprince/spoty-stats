@@ -27,7 +27,7 @@
     padding: 0 var(--space-16);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-pill);
-    background: var(--surface);
+    background-color: var(--surface);
     color: var(--text);
     font: inherit;
     font-size: var(--fs-meta);
@@ -39,6 +39,9 @@
     min-height: calc(var(--control-m) * 2);
     padding: var(--space-12) var(--space-16);
     border-radius: var(--radius-card);
+  }
+  select.ui-input {
+    padding-inline: var(--space-16) var(--space-40);
   }
   .ui-input::placeholder {
     color: var(--muted);

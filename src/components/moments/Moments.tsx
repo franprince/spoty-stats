@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { navigation } from '../../navigation';
+import type { Filters } from '../../shared/types';
+import type { RecordedSpan } from '../filters/period-years';
 import { SectionTabs } from '../SectionTabs';
 import { Milestones } from './Milestones';
 import { OnThisDay } from './OnThisDay';
@@ -12,22 +14,46 @@ const sections = navigation.find((n) => n.id === 'moments')!.sections;
 export function Moments({
   section,
   query,
+  filters,
+  archive,
   timezone,
   archiveEmpty,
   onOpenImport,
   onAllHistory,
+  onAnchorLatest,
+  onClearMinimumMs,
+  onShowAllMusic,
+  onResetFilters,
   onSection,
 }: {
   section: string;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
   timezone: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
   onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
   onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
-  const props = { query, timezone, archiveEmpty, onOpenImport, onAllHistory };
+  const props = {
+    query,
+    filters,
+    archive,
+    timezone,
+    archiveEmpty,
+    onOpenImport,
+    onAllHistory,
+    onAnchorLatest,
+    onClearMinimumMs,
+    onShowAllMusic,
+    onResetFilters,
+  };
   // The day On this day showed when it asked for All history, carried over
   // the remount that the new selection causes; any other change starts fresh.
   const [carry, setCarry] = useState<{

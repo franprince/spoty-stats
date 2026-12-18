@@ -522,6 +522,103 @@ describe('EmptySelectionState integration across App views', () => {
           ...emptyTimeline,
           period: options.period ?? emptyTimeline.period,
         };
+      } else if (url.pathname === '/api/listening-stories') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          revision: '2',
+          era_names: [],
+          mapping_revision: 'test-v1',
+          from: isEmpty ? null : '2025-01-01',
+          to: isEmpty ? null : '2025-01-31',
+          truncated: false,
+          rules: [],
+          months: isEmpty
+            ? []
+            : [
+                {
+                  month: '2025-01',
+                  events: 10,
+                  measured_ms: 1800000,
+                  measured_events: 10,
+                  active_days: 4,
+                  partial: false,
+                  supported: true,
+                  artists: [
+                    {
+                      key: 'artist:1',
+                      name: 'Recovered Artist',
+                      events: 10,
+                      share: 1,
+                      measured_ms: 1800000,
+                      time_share: 1,
+                    },
+                  ],
+                  genres: [],
+                  genre_artists: {},
+                  genre_coverage: 0,
+                },
+              ],
+          artist_categories: [],
+          genre_categories: [],
+          turning_points: [],
+          media: {},
+        };
+      } else if (url.pathname === '/api/listening-stories/favorites') {
+        body = {
+          kind: params.get('kind') || 'artist',
+          metric: params.get('metric') || 'events',
+          entities: [],
+          windows: [],
+          moments: [],
+          media: {},
+        };
+      } else if (url.pathname === '/api/on-this-day') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          day: '2026-12-16',
+          today: true,
+          content: params.get('content') || 'music',
+          first_day: isEmpty ? null : '2023-01-01',
+          years: isEmpty
+            ? []
+            : [
+                {
+                  year: 2025,
+                  day: '2025-12-16',
+                  events: 10,
+                  measured_ms: 1800000,
+                  measured_events: 10,
+                  artists: [
+                    {
+                      key: 'artist:1',
+                      name: 'Recovered Artist',
+                      events: 10,
+                      measured_ms: 1800000,
+                      measured_events: 10,
+                    },
+                  ],
+                  songs: [
+                    {
+                      key: 'track:1',
+                      name: 'Recovered Song',
+                      artist: 'Recovered Artist',
+                      events: 10,
+                      measured_ms: 1800000,
+                      measured_events: 10,
+                    },
+                  ],
+                },
+              ],
+          media: {},
+        };
       } else {
         body = {};
       }
@@ -838,5 +935,82 @@ describe('EmptySelectionState integration across App views', () => {
     });
     expect(await screen.findByText(outside)).toBeInTheDocument();
     expect(screen.getByText(selected)).toBeInTheDocument();
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Explore -> Stories', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=explore&section=stories&content=unknown');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Content: Unidentified/)).toBeInTheDocument();
+    expect(screen.queryByText('Add listening history to begin')).toBeNull();
+    expect(
+      screen.queryByRole('slider', { name: 'Shared era timeline' }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your soundtrack by month' }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('content=unknown');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(
+      requestedUrls.some(
+        (u) =>
+          u.startsWith('/api/listening-stories?') &&
+          u.includes('content=music'),
+      ),
+    ).toBe(true);
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Moments -> On this day', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=moments&section=on-this-day&content=unknown');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Content: Unidentified/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+
+    expect(
+      await screen.findByRole('list', { name: /^Every December 16 since/ }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('content=unknown');
+    expect(
+      requestedUrls.some(
+        (u) => u.startsWith('/api/on-this-day?') && u.includes('content=music'),
+      ),
+    ).toBe(true);
+  });
+
+  it('offers Reset filters when multiple filters narrow Moments -> On this day to zero events', async () => {
+    const user = userEvent.setup();
+    setupAppMock();
+    mountApp('/?tab=moments&section=on-this-day&range=28d&content=unknown');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+    expect(
+      await screen.findByRole('list', { name: /^Every December 16 since/ }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('range=28d');
+    expect(window.location.search).not.toContain('content=unknown');
   });
 });

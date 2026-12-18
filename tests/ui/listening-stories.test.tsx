@@ -1676,3 +1676,151 @@ it('renders both connected paths and isolated circle markers for Favorites serie
     expect(element).not.toHaveAttribute('tabindex');
   }
 });
+
+it('renders EmptySelectionState instead of StoryWorkspace when a populated archive has zero matching months', async () => {
+  const user = userEvent.setup();
+  const onShowAllMusic = vi.fn();
+  const onOpenImport = vi.fn();
+  const emptyStories: StoryData = {
+    ...data,
+    from: null,
+    to: null,
+    months: [],
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(emptyStories))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories
+        active
+        query="range=all&content=unknown&timezone=UTC"
+        archive={{
+          first_day: '2023-01-01',
+          last_day: '2026-12-16',
+          day: '2026-12-16',
+        }}
+        archiveEmpty={false}
+        onShowAllMusic={onShowAllMusic}
+        onOpenImport={onOpenImport}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Content: Unidentified/)).toBeInTheDocument();
+  expect(screen.queryByText('Add listening history to begin')).toBeNull();
+  expect(screen.queryByText('Your archive')).toBeNull();
+  expect(
+    screen.queryByRole('slider', { name: 'Shared era timeline' }),
+  ).toBeNull();
+  expect(document.querySelector('.month-empty-record')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Show all music' }));
+  expect(onShowAllMusic).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onOpenImport).toHaveBeenCalledOnce();
+});
+
+it('renders all relevant recovery callbacks when multiple filters narrow Stories to zero months', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onAnchorLatest = vi.fn();
+  const onClearMinimumMs = vi.fn();
+  const onResetFilters = vi.fn();
+  const emptyStories: StoryData = {
+    ...data,
+    from: null,
+    to: null,
+    months: [],
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(emptyStories))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories
+        active
+        query="range=28d&anchor=today&content=unknown&minimum_ms=30000&timezone=UTC"
+        archiveEmpty={false}
+        onAllHistory={onAllHistory}
+        onAnchorLatest={onAnchorLatest}
+        onClearMinimumMs={onClearMinimumMs}
+        onResetFilters={onResetFilters}
+      />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'End on latest recorded day' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Show every event' }));
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onAnchorLatest).toHaveBeenCalledOnce();
+  expect(onClearMinimumMs).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
+});
+
+it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () => {
+  const emptyStories: StoryData = {
+    ...data,
+    from: null,
+    to: null,
+    months: [],
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(emptyStories))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories
+        active
+        query="range=all&content=unknown&timezone=UTC"
+        archiveEmpty
+        onOpenImport={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', { name: 'Your archive is empty' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeNull();
+});

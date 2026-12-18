@@ -538,3 +538,311 @@ test('favoriteStoryEvents scoped by kind matches full output while skipping unre
     db.close();
   }
 });
+
+test('favoriteStoryEvents invokes data.local, data.resolveArtist, and data.keyForTrack at most once per eligible row', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const imported = [
+      // Pre-window (more than 240 months before 2025-06) eligible music row.
+      {
+        ts: '2000-01-10T10:00:00Z',
+        ms_played: 120000,
+        master_metadata_track_name: 'Old Song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:old',
+        skipped: false,
+        conn_country: 'US',
+      },
+      // Ineligible due to minimum_ms when minimum_ms=30000.
+      {
+        ts: '2024-02-01T10:00:00Z',
+        ms_played: 5000,
+        master_metadata_track_name: 'Short Song',
+        master_metadata_album_artist_name: 'Short',
+        spotify_track_uri: 'spotify:track:short',
+        skipped: false,
+        conn_country: 'US',
+      },
+      // Non-music row filtered out when content=music.
+      {
+        ts: '2024-02-02T10:00:00Z',
+        ms_played: 180000,
+        episode_name: 'Ep 1',
+        episode_show_name: 'Show',
+        spotify_episode_uri: 'spotify:episode:1',
+        skipped: false,
+        conn_country: 'US',
+      },
+      // Eligible pre-range row (sets firstRecorded for Beta before custom from).
+      {
+        ts: '2024-03-05T10:00:00Z',
+        ms_played: 150000,
+        master_metadata_track_name: 'Beta Song',
+        master_metadata_album_artist_name: 'Beta',
+        spotify_track_uri: 'spotify:track:beta',
+        skipped: false,
+        conn_country: 'US',
+      },
+      // Eligible in-range rows.
+      {
+        ts: '2025-01-15T10:00:00Z',
+        ms_played: 180000,
+        master_metadata_track_name: 'Alpha Song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:alpha',
+        skipped: false,
+        conn_country: 'US',
+      },
+      {
+        ts: '2025-06-20T10:00:00Z',
+        ms_played: 200000,
+        master_metadata_track_name: 'Beta Song',
+        master_metadata_album_artist_name: 'Beta',
+        spotify_track_uri: 'spotify:track:beta',
+        skipped: false,
+        conn_country: 'US',
+      },
+    ];
+    importHistory(db, 'single-pass.json', imported);
+    const baseAnalytics = createAnalytics(db);
+
+    const checkCase = (
+      query: string,
+      kind: 'artist' | 'track' | undefined,
+      expectedFirstEligible: number,
+      expectedEvents: number,
+    ) => {
+      const filters = parseFilters(new URLSearchParams(query));
+      let localCalls = 0;
+      let resolveArtistCalls = 0;
+      let keyForTrackCalls = 0;
+      let eligibleCount = 0;
+      const instrumentedAnalytics = {
+        ...baseAnalytics,
+        exploreData(f: typeof filters) {
+          const data = baseAnalytics.exploreData(f);
+          eligibleCount = data.statisticalAll.filter(
+            (row) =>
+              (f.content === 'all' || row.content_type === f.content) &&
+              !(
+                f.minimum_ms > 0 &&
+                (row.ms_played === null || row.ms_played < f.minimum_ms)
+              ),
+          ).length;
+          return {
+            ...data,
+            local(ts: number) {
+              localCalls++;
+              return data.local(ts);
+            },
+            resolveArtist(row: Parameters<typeof data.resolveArtist>[0]) {
+              resolveArtistCalls++;
+              return data.resolveArtist(row);
+            },
+            keyForTrack(row: Parameters<typeof data.keyForTrack>[0]) {
+              keyForTrackCalls++;
+              return data.keyForTrack(row);
+            },
+          };
+        },
+      };
+
+      const result = favoriteStoryEvents(
+        db,
+        instrumentedAnalytics,
+        filters,
+        kind,
+      );
+      expect(localCalls).toBeLessThanOrEqual(eligibleCount);
+      if (!kind || kind === 'artist') {
+        expect(resolveArtistCalls).toBeLessThanOrEqual(eligibleCount);
+      } else {
+        expect(resolveArtistCalls).toBe(0);
+      }
+      if (!kind || kind === 'track') {
+        expect(keyForTrackCalls).toBeLessThanOrEqual(eligibleCount);
+      } else {
+        expect(keyForTrackCalls).toBe(0);
+      }
+      expect(result.firstEligible).toBe(expectedFirstEligible);
+      expect(result.events).toHaveLength(expectedEvents);
+      return result;
+    };
+
+    // Full range with 240-month truncation drops 2000-01-10 from events while keeping firstEligible = 1 in data.rows.
+    const truncated = checkCase(
+      'range=all&content=music&minimum_ms=30000&timezone=UTC',
+      undefined,
+      1,
+      3,
+    );
+    expect(truncated.firstRecorded.get('artist:alpha')).toBe('2000-01-10');
+
+    // Custom range preserves firstRecorded from pre-range eligible rows while keeping firstEligible = 0.
+    const customArtist = checkCase(
+      'range=custom&from=2025-01-01&to=2025-12-31&content=music&minimum_ms=30000&timezone=UTC',
+      'artist',
+      0,
+      2,
+    );
+    expect(customArtist.firstRecorded.get('artist:beta')).toBe('2024-03-05');
+
+    checkCase(
+      'range=custom&from=2025-01-01&to=2025-12-31&content=music&minimum_ms=30000&timezone=UTC',
+      'track',
+      0,
+      2,
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('favoriteTimelines matches exact active_days and localeCompare ties across dense ties and 28-day evictions without per-entity days maps', () => {
+  const tiedKeys = [
+    'Élan',
+    'elan',
+    'Águila',
+    'aguila',
+    'zoe',
+    'aaron',
+    ...Array.from(
+      { length: 50 },
+      (_, i) => `tie-${String(49 - i).padStart(2, '0')}`,
+    ),
+  ];
+  const rows: StoryEvent[] = [];
+  // Days 0..27: 56 entities tied at 2 plays each, with varying active_days (1 day vs 2 days).
+  for (let i = 0; i < tiedKeys.length; i++) {
+    const key = tiedKeys[i];
+    const firstDay = i % 7;
+    const secondDay = i % 2 === 0 ? firstDay : firstDay + 10;
+    for (const d of [firstDay, secondDay]) {
+      rows.push({
+        day: day(d),
+        artist_key: key,
+        artist_name: key,
+        track_key: key + '-t',
+        track_name: key + ' t',
+        ms: 60000,
+        measured: true,
+      });
+    }
+  }
+  // Days 28..55: 11 distinct leaders plus 6 rank-12 boundary ties (with diacritics) and evictions of earlier plays.
+  for (let i = 0; i < 11; i++) {
+    const count = 20 - i;
+    const key = `lead-${String(i).padStart(2, '0')}`;
+    for (let n = 0; n < count; n++) {
+      rows.push({
+        day: day(28 + (n % 14)),
+        artist_key: key,
+        artist_name: key,
+        track_key: key + '-t',
+        track_name: key + ' t',
+        ms: 90000,
+        measured: true,
+      });
+    }
+  }
+  const boundaryKeys = ['zoe', 'Élan', 'elan', 'beta', 'alpha', 'aaron'];
+  for (let b = 0; b < boundaryKeys.length; b++) {
+    const key = boundaryKeys[b];
+    // Same event count (6) and ms, different active day spread (1..6 days).
+    for (let n = 0; n < 6; n++) {
+      rows.push({
+        day: day(30 + (n % (b + 1))),
+        artist_key: key,
+        artist_name: key,
+        track_key: key + '-t',
+        track_name: key + ' t',
+        ms: 90000,
+        measured: true,
+      });
+    }
+  }
+  rows.sort((a, b) => a.day.localeCompare(b.day));
+  const first = new Map<string, string>();
+  for (const e of rows) {
+    if (!first.has('artist:' + e.artist_key))
+      first.set('artist:' + e.artist_key, e.day);
+  }
+
+  // Verify zero per-entity days Maps are allocated during favoriteTimelines.
+  const OriginalMap = globalThis.Map;
+  let mapAllocations = 0;
+  class CountingMap<K, V> extends OriginalMap<K, V> {
+    constructor(entries?: readonly (readonly [K, V])[] | null) {
+      super(entries);
+      mapAllocations++;
+    }
+  }
+  globalThis.Map = CountingMap as unknown as typeof Map;
+  let eventsTimeline;
+  let hoursTimeline;
+  try {
+    [eventsTimeline] = favoriteTimelines(rows, first, {
+      kind: 'artist',
+      metric: 'events',
+    });
+    [hoursTimeline] = favoriteTimelines(rows, first, {
+      kind: 'artist',
+      metric: 'hours',
+    });
+  } finally {
+    globalThis.Map = OriginalMap;
+  }
+  // Only one idByKey Map per favoriteTimelines call (2 total), never per-entity days maps.
+  expect(mapAllocations).toBeLessThanOrEqual(2);
+
+  // Brute-force oracle verification for every weekly checkpoint.
+  for (const [timeline, hours] of [
+    [eventsTimeline, false],
+    [hoursTimeline, true],
+  ] as const) {
+    for (const win of timeline.windows) {
+      const slice = rows.filter((e) => e.day >= win.from && e.day <= win.to);
+      const activeDaySet = new Set(slice.map((e) => e.day));
+      expect(win.active_days).toBe(activeDaySet.size);
+      expect(win.events).toBe(slice.length);
+
+      const byKey = new Map<
+        string,
+        { events: number; ms: number; days: Set<string> }
+      >();
+      for (const e of slice) {
+        let entry = byKey.get(e.artist_key);
+        if (!entry) {
+          entry = { events: 0, ms: 0, days: new Set() };
+          byKey.set(e.artist_key, entry);
+        }
+        entry.events++;
+        entry.ms += e.ms;
+        entry.days.add(e.day);
+      }
+      const ranked = [...byKey.entries()]
+        .filter(([, v]) => !hours || v.ms > 0)
+        .sort(([ka, a], [kb, b]) => {
+          const sa = hours ? a.ms : a.events;
+          const sb = hours ? b.ms : b.events;
+          return sb - sa || ka.localeCompare(kb);
+        });
+      const topScore = ranked.length
+        ? hours
+          ? ranked[0][1].ms
+          : ranked[0][1].events
+        : -1;
+      const expectedLeaders = ranked
+        .filter(([, v]) => (hours ? v.ms : v.events) === topScore)
+        .slice(0, 50)
+        .map(([k]) => k);
+      expect(win.leaders).toEqual(expectedLeaders);
+      expect(win.ranks.map((r) => r.key)).toEqual(
+        ranked.slice(0, 12).map(([k]) => k),
+      );
+      expect(win.ranks.map((r) => r.active_days)).toEqual(
+        ranked.slice(0, 12).map(([, v]) => v.days.size),
+      );
+    }
+  }
+});

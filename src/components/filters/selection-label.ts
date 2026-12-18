@@ -15,7 +15,10 @@ const labels: Record<Filters['range'], string> = {
 export function datedPeriod(period: Period): string | null {
   const year = selectedYear(period);
   if (year !== null) return String(year);
-  return period.range === 'custom' && period.from && period.to
+  return period.range === 'custom' &&
+    period.from &&
+    period.to &&
+    period.from <= period.to
     ? `${period.from} – ${period.to}`
     : null;
 }

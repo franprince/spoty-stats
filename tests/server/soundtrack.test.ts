@@ -9,10 +9,17 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../src/server/database';
+import { openDatabase, readState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
-import { createArtists } from '../../src/server/artists';
-import { mergeCatalog } from '../../src/server/catalog';
+import {
+  artistResolver,
+  createArtists,
+  exportArtistSettings,
+} from '../../src/server/artists';
+import { createCatalog, mergeCatalog } from '../../src/server/catalog';
+import { statisticalEvents } from '../../src/server/activity-estimates';
+import { sharedCalendar } from '../../src/server/analytics';
+import { genreAllocator } from '../../src/server/genre-attribution';
 import {
   buildSoundtrackPreviewSnapshot,
   soundtrackOptions,
@@ -21,7 +28,12 @@ import {
 import { createVideos } from '../../src/server/videos';
 import { createApp } from '../../src/server/http';
 import { raceFrame } from '../../src/video/race';
-import type { SoundtrackOptions } from '../../src/shared/soundtrack';
+import type {
+  SoundtrackData,
+  SoundtrackMode,
+  SoundtrackOptions,
+  SoundtrackStep,
+} from '../../src/shared/soundtrack';
 
 const databases: ReturnType<typeof openDatabase>[] = [];
 const managers: Awaited<ReturnType<typeof createVideos>>[] = [];
@@ -495,4 +507,250 @@ test('new video exports reject previews frozen before an exclusion change', asyn
       .flatMap((step) => step.artists)
       .some((artist) => artist.key === 'alpha'),
   ).toBe(false);
+});
+
+function referenceFullSortSoundtrack(
+  db: ReturnType<typeof openDatabase>,
+  input: SoundtrackOptions,
+): SoundtrackData {
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const monthEnd = (day: string) =>
+    new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0))
+      .toISOString()
+      .slice(0, 10);
+  const nextDay = (day: string) =>
+    new Date(Date.parse(day + 'T12:00:00Z') + 86400000)
+      .toISOString()
+      .slice(0, 10);
+
+  const music = statisticalEvents(db).filter((e) => e.content_type === 'music');
+  const first = music[0]?.occurred_at ?? null;
+  const last = music.at(-1)?.occurred_at ?? null;
+  const local = sharedCalendar(input.timezone);
+  const bounds = {
+    revision: Number(readState(db, 'revision')),
+    timezone: input.timezone,
+    first: first === null ? null : new Date(first).toISOString(),
+    last: last === null ? null : new Date(last).toISOString(),
+    from: first === null ? null : local(first).day,
+    to: last === null ? null : local(last).day,
+  };
+  const opts = soundtrackOptions(input, bounds);
+  const artistFor = artistResolver(db);
+  const excluded = new Set(opts.exclude_genres);
+  const dropped = new Set(opts.exclude_artists);
+  const allocate = excluded.size
+    ? genreAllocator(
+        createCatalog(db),
+        new Map(
+          exportArtistSettings(db).artist_profiles.map((p) => [
+            p.artist_key,
+            p.artist_id,
+          ]),
+        ),
+      )
+    : null;
+  const hasExcludedGenre = (row: (typeof music)[number]) =>
+    Boolean(
+      allocate &&
+      [...allocate(row, artistFor(row)).keys()].some((g) => excluded.has(g)),
+    );
+  if (allocate) {
+    const tally = new Map<string, [number, number]>();
+    for (const row of music) {
+      const key = artistFor(row).key;
+      const counts = tally.get(key) ?? [0, 0];
+      counts[0]++;
+      if (hasExcludedGenre(row)) counts[1]++;
+      tally.set(key, counts);
+    }
+    for (const [key, [listens, hits]] of tally)
+      if (hits * 2 > listens) dropped.add(key);
+  }
+  const rows = music
+    .filter(
+      (row) =>
+        row.occurred_at >= Date.parse(opts.from) - 86400000 &&
+        row.occurred_at < Date.parse(opts.to) + 2 * 86400000 &&
+        !dropped.has(artistFor(row).key) &&
+        !hasExcludedGenre(row),
+    )
+    .map((row) => ({
+      day: local(row.occurred_at).day,
+      artist: artistFor(row),
+      ms: row.ms_played,
+    }))
+    .filter((row) => row.day >= opts.from && row.day <= opts.to);
+
+  const dates = new Set([opts.from]);
+  for (let day = opts.from; day <= opts.to; day = nextDay(monthEnd(day)))
+    dates.add(monthEnd(day) < opts.to ? monthEnd(day) : opts.to);
+
+  const accumulated = new Map<
+    string,
+    { name: string; value: number; events: number }
+  >();
+  let right = 0,
+    left = 0,
+    events = 0,
+    unknown = 0;
+  const raw: SoundtrackStep[] = [];
+  for (const date of dates) {
+    let start = opts.from;
+    let naturalStart = start;
+    if (opts.mode === 'year') naturalStart = date.slice(0, 4) + '-01-01';
+    if (opts.mode === 'rolling')
+      naturalStart = new Date(
+        Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 12, 1),
+      )
+        .toISOString()
+        .slice(0, 10);
+    if (naturalStart > start) start = naturalStart;
+    const previousRight = right;
+    const apply = (index: number, direction: number) => {
+      const row = rows[index];
+      events += direction;
+      if (row.ms === null) unknown += direction;
+      const item = accumulated.get(row.artist.key) ?? {
+        name: row.artist.name,
+        value: 0,
+        events: 0,
+      };
+      item.value +=
+        direction * (opts.metric === 'events' ? 1 : (row.ms ?? 0) / 3600000);
+      item.events += direction;
+      if (!item.events) accumulated.delete(row.artist.key);
+      else accumulated.set(row.artist.key, item);
+    };
+    while (right < rows.length && rows[right].day <= date) apply(right++, 1);
+    while (left < right && rows[left].day < start) apply(left++, -1);
+    raw.push({
+      date,
+      from: start,
+      events,
+      new_events: right - previousRight,
+      unknown_events: unknown,
+      partial: naturalStart < opts.from || date !== monthEnd(date),
+      artists: [...accumulated]
+        .filter(([, a]) => a.value > 1e-10)
+        .map(([key, a]) => ({
+          key,
+          name: a.name,
+          value: Math.max(0, a.value),
+          rank: 0,
+        }))
+        .sort((a, b) => b.value - a.value || compare(a.key, b.key))
+        .map((a, rank) => ({ ...a, rank })),
+    });
+  }
+  const steps = raw.map((step, index) => {
+    const keys = new Set(
+      raw
+        .slice(Math.max(0, index - 1), index + 2)
+        .flatMap((s) => s.artists.slice(0, opts.top + 1).map((a) => a.key)),
+    );
+    return { ...step, artists: step.artists.filter((a) => keys.has(a.key)) };
+  });
+  return {
+    revision: bounds.revision,
+    bounds,
+    options: opts,
+    events: rows.length,
+    unknown_events: rows.filter((r) => r.ms === null).length,
+    measured_ms: rows.reduce((sum, r) => sum + (r.ms ?? 0), 0),
+    steps,
+  };
+}
+
+test('optimized computeSoundtrack matches reference full-sort across modes, metrics, ties, exclusions, and timezones', () => {
+  const db = openDatabase(':memory:');
+  databases.push(db);
+  const records: ReturnType<typeof event>[] = [];
+  // 14 artists with shifting leaders, exact ties (both inside top-k and among
+  // exiting/entering neighbors), zero/null durations, and midnight-crossing UTC times.
+  const artists = Array.from(
+    { length: 14 },
+    (_, i) => `Artist-${String(i).padStart(2, '0')}`,
+  );
+  for (let month = 0; month < 18; month++) {
+    const year = 2023 + Math.floor(month / 12);
+    const m = String((month % 12) + 1).padStart(2, '0');
+    // Rotating wave of leaders so top-k membership changes every month.
+    for (let i = 0; i < artists.length; i++) {
+      const distance = (i - month + artists.length * 4) % artists.length;
+      const plays = distance < 4 ? 3 : distance < 9 ? 2 : 1;
+      for (let p = 0; p < plays; p++) {
+        const day = String(1 + ((i * 2 + p * 5) % 27)).padStart(2, '0');
+        const hour = p % 2 === 0 ? '01:30:00Z' : '23:30:00Z';
+        // Force exact ms ties across pairs of artists and include null/zero ms.
+        const ms =
+          i === 13 && month % 2 === 0
+            ? 0
+            : i === 12 && p === 0
+              ? null
+              : (1 + (i % 4)) * 900_000;
+        records.push({
+          ...event(`${year}-${m}-${day}T${hour}`, artists[i], ms),
+          spotify_track_uri: `spotify:track:${String(i).padStart(22, '0')}`,
+        });
+      }
+    }
+  }
+  importHistory(db, 'parity.json', records);
+  // Assign catalog genres so Artist-00 is majority-excluded ('rock') and
+  // Artist-01 has a non-excluded genre ('jazz').
+  mergeCatalog(
+    db,
+    'artist',
+    'a'.repeat(22),
+    { name: 'Artist-00', genres: ['Rock'] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    'b'.repeat(22),
+    { name: 'Artist-01', genres: ['Jazz'] },
+    'spotify-api',
+  );
+  // Give Artist-02 one track-level excluded genre so <=50% of listens match.
+  mergeCatalog(
+    db,
+    'track',
+    String(2).padStart(22, '0'),
+    { name: 'Song', artist_ids: ['a'.repeat(22)] },
+    'spotify-api',
+  );
+
+  const cases: Partial<SoundtrackOptions>[] = [];
+  for (const mode of ['cumulative', 'rolling', 'year'] as SoundtrackMode[]) {
+    for (const metric of ['hours', 'events'] as const) {
+      cases.push({ mode, metric, top: 5, timezone: 'UTC' });
+      cases.push({
+        mode,
+        metric,
+        top: 7,
+        timezone: 'America/Argentina/Buenos_Aires',
+        exclude_genres: ['rock'],
+        exclude_artists: ['artist-03'],
+      });
+      cases.push({
+        mode,
+        metric,
+        top: 10,
+        timezone: 'Asia/Tokyo',
+        period: 'custom',
+        from: '2023-03-10',
+        to: '2024-04-20',
+      });
+    }
+  }
+
+  for (const patch of cases) {
+    const input: SoundtrackOptions = { ...options, ...patch };
+    const actual = buildSoundtrackPreviewSnapshot(db, input).data;
+    const expected = referenceFullSortSoundtrack(db, input);
+    expect(actual).toEqual(expected);
+    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  }
 });

@@ -68,13 +68,13 @@ export function ScheduledBackups() {
 
   return (
     <section
-      className="panel archive-wide"
+      className="ui-panel archive-wide"
       aria-labelledby="scheduled-backups-title"
     >
       <h2 id="scheduled-backups-title">Scheduled backups</h2>
       {!status && !query.error && <p role="status">Loading backup status…</p>}
       {query.error && !query.isFetching && (
-        <div className="query-error error" role="alert">
+        <div className="query-error ui-notice is-error" role="alert">
           <div>
             <strong>
               {status
@@ -101,7 +101,7 @@ export function ScheduledBackups() {
               a schedule, set <code>BACKUP_DIR</code> to an absolute folder path
               in the server’s environment and restart it.
             </p>
-            <p className="muted">
+            <p className="ui-muted">
               Optional: <code>BACKUP_INTERVAL_HOURS</code> (default 24) and{' '}
               <code>BACKUP_KEEP</code> (default 7 files).
             </p>
@@ -119,7 +119,7 @@ export function ScheduledBackups() {
             when something has changed, and keeps the newest{' '}
             {number(status.keep ?? 0)}.
           </p>
-          <ul className="results">
+          <ul className="ui-results">
             <li>
               Folder on the server: <code>{status.directory}</code>
             </li>
@@ -143,12 +143,12 @@ export function ScheduledBackups() {
             <li>Next backup: {nextBackup(status)}</li>
           </ul>
           {status.last_error && (
-            <p className="error" role="alert">
+            <p className="ui-notice is-error" role="alert">
               <strong>Backup problem</strong> ({when(status.last_error.at)}):{' '}
               {status.last_error.message}
             </p>
           )}
-          <div className="actions">
+          <div className="ui-actions">
             <button
               type="button"
               disabled={starting || status.running}
@@ -165,7 +165,7 @@ export function ScheduledBackups() {
             status.last_success && (
               <p role="status">Backup written: {status.last_success.file}</p>
             )}
-          <p className="muted">
+          <p className="ui-muted">
             Backups stay on this server and contain your private listening
             history; Spotify credentials, passkeys and sessions are left out.
             Copy the folder to another machine to protect against losing this
@@ -174,7 +174,7 @@ export function ScheduledBackups() {
         </>
       )}
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}

@@ -83,7 +83,7 @@ export function ArtistOptions({
           does not combine listening counts.
         </p>
         {config.profile && (
-          <p className="notice">
+          <p className="ui-notice">
             Selected profile: <code>{config.profile.artist_id}</code>
           </p>
         )}
@@ -132,7 +132,7 @@ export function ArtistOptions({
               placeholder="https://open.spotify.com/artist/…"
             />
           </label>
-          <div className="actions">
+          <div className="ui-actions">
             <button disabled={busy || !artistId.trim()}>
               Save metadata profile
             </button>
@@ -147,7 +147,7 @@ export function ArtistOptions({
             )}
           </div>
         </form>
-        <p className="muted">
+        <p className="ui-muted">
           After choosing a profile, use the artwork and detail controls below. A
           selection is your own correction; it is not a verified Spotify match.
         </p>
@@ -178,7 +178,7 @@ export function ArtistOptions({
             'event',
           )}
         </h4>
-        <p className="muted">
+        <p className="ui-muted">
           Counts cover all recorded music, before date and duration filters.
           Only selected entries will be combined.
         </p>
@@ -203,7 +203,7 @@ export function ArtistOptions({
           ))}
         </ul>
         {config.group && members.length <= 2 && (
-          <p className="muted">
+          <p className="ui-muted">
             A group needs at least 2 entries. To separate them completely, use
             Undo artist group below.
           </p>
@@ -250,7 +250,7 @@ export function ArtistOptions({
         {review.data?.total === 0 && (
           <p>No artist entries match this search.</p>
         )}
-        <div className="actions">
+        <div className="ui-actions">
           <button
             disabled={busy || members.length < 2 || !name.trim()}
             onClick={() =>
@@ -275,7 +275,7 @@ export function ArtistOptions({
             />
           )}
         </div>
-        <p className="muted">
+        <p className="ui-muted">
           You can undo the group here. After combining entries, choose the
           metadata profile for the combined artist above. Spotify profiles are
           unchanged.
@@ -283,7 +283,7 @@ export function ArtistOptions({
       </details>
       {busy && <p role="status">Saving artist options…</p>}
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}

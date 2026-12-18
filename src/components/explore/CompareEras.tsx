@@ -228,7 +228,7 @@ export function CompareEras({
                 </fieldset>
                 {era && (
                   <div className="duo-readout">
-                    <span className="explore-card-label">
+                    <span className="ui-kicker is-accent">
                       {which === 'later' ? 'LATER' : 'EARLIER'} · {era.from} to{' '}
                       {era.to}
                     </span>
@@ -266,7 +266,7 @@ export function CompareEras({
                   <span />
                 </div>
                 <div className="explore-relationship-main">
-                  <span className="explore-card-label">
+                  <span className="ui-kicker is-accent">
                     THE THREAD BETWEEN ERAS
                   </span>
                   <strong>
@@ -302,7 +302,7 @@ export function CompareEras({
             )}
             <div className="explore-list-heading">
               <div>
-                <span className="explore-kicker">ARTIST CONNECTIONS</span>
+                <span className="ui-kicker is-accent">ARTIST CONNECTIONS</span>
                 <h3>Artists that changed most</h3>
               </div>
               <span>
@@ -325,7 +325,7 @@ export function CompareEras({
                     <div className="explore-leader-content">
                       <button
                         type="button"
-                        className="name-button"
+                        className="ui-button is-text"
                         onClick={() =>
                           openEntity
                             ? openEntity({

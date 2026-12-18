@@ -79,7 +79,7 @@ export function Favorites({
   return (
     <EntityDetailsProvider query={query} timezone={activeTimezone}>
       {/* `explore-layout` reuses the Explore tab styles scoped to that wrapper. */}
-      <div className="explore-layout favorites-layout">
+      <div className="ui-panel-stack favorites-layout">
         <SectionTabs
           label="Favorites sections"
           sections={sections}

@@ -17,7 +17,7 @@ export function ImportHistory() {
     refetchInterval: 30000,
   });
   return (
-    <section className="panel archive-wide">
+    <section className="ui-panel archive-wide">
       <h2>Import history</h2>
       {/* Only a failed first load: a failed background refetch keeps the
           rows already shown without a banner. */}
@@ -29,7 +29,7 @@ export function ImportHistory() {
           retryDisabled={isFetching}
         />
       )}
-      <div className="table-scroll">
+      <div className="ui-table-scroll">
         <table>
           <thead>
             <tr>
@@ -55,7 +55,7 @@ export function ImportHistory() {
         </table>
       </div>
       {!!data && data.total > pageSize && (
-        <div className="pagination">
+        <div className="ui-table-pagination">
           <button
             disabled={offset === 0}
             onClick={() => setOffset(Math.max(0, offset - pageSize))}

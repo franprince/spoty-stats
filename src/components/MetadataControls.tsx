@@ -77,7 +77,7 @@ export function MetadataControls({
   }
   return (
     <section className="metadata-controls">
-      <div className="actions">
+      <div className="ui-actions">
         <button
           disabled={busy}
           onClick={() =>
@@ -100,12 +100,12 @@ export function MetadataControls({
       </div>
       {busy && <p role="status">Loading metadata…</p>}
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      <p className="muted">
+      <p className="ui-muted">
         Artwork and the player can load without connecting your account. Full
         catalog details require the Spotify connection in Your data. Playback
         availability is controlled by Spotify.
@@ -124,7 +124,7 @@ export function MetadataControls({
       )}
       <details>
         <summary>Refresh or correct artwork</summary>
-        <div className="actions">
+        <div className="ui-actions">
           <button
             disabled={busy}
             onClick={() => void resolve('spotify-oembed', true)}
@@ -148,7 +148,7 @@ export function MetadataControls({
                 placeholder="https://i.scdn.co/image/…"
               />
             </label>
-            <div className="actions">
+            <div className="ui-actions">
               <button disabled={busy} onClick={() => void saveOverride()}>
                 Save artwork override
               </button>
@@ -158,7 +158,7 @@ export function MetadataControls({
                 </button>
               )}
             </div>
-            <p className="muted">
+            <p className="ui-muted">
               Leave the URL empty to hide artwork. Overrides are included in
               backups and can be removed.
             </p>

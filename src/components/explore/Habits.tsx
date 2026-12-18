@@ -92,7 +92,7 @@ export function Habits({
       {feedback}
       <DailyRhythm key={query} report={report} />
       <details
-        className="overview-details panel"
+        className="overview-details ui-panel"
         open={trendOpen}
         onToggle={(e) => setTrendOpen(e.currentTarget.open)}
       >
@@ -120,7 +120,7 @@ export function Habits({
               </span>
             </div>
             {s.estimated_events > 0 && (
-              <p className="notice">
+              <p className="ui-notice">
                 {s.estimated_events === 1
                   ? '1 provisional event has a track length'
                   : `${number(s.estimated_events)} provisional events have track lengths`}{' '}
@@ -166,13 +166,13 @@ function DailyRhythm({
   const selected = rows[hour];
   const maximum = Math.max(1, ...rows.map((row) => row.count));
   return (
-    <section className="rhythm-stage panel">
-      <div className="section-heading">
+    <section className="rhythm-stage ui-panel">
+      <div className="ui-panel-heading is-section">
         <div>
-          <span className="eyebrow">WHEN YOU LISTEN</span>
+          <span className="ui-kicker is-row">WHEN YOU LISTEN</span>
           <h2>Your daily rhythm</h2>
         </div>
-        <span className="badge">By hour</span>
+        <span className="ui-badge">By hour</span>
       </div>
       <div className="rhythm-highlight" aria-live="polite">
         <strong>

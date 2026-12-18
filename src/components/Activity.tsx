@@ -92,8 +92,8 @@ export function Activity({
     timeStyle: 'short',
   });
   return (
-    <section className="panel ui-section-body activity-panel">
-      <div className="section-heading">
+    <section className="ui-panel ui-section-body activity-panel">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2 className="sr-only">Listening history</h2>
           <p>
@@ -101,7 +101,7 @@ export function Activity({
             API timestamps are provisional.
           </p>
         </div>
-        <span className="badge">
+        <span className="ui-badge">
           {data ? counted(data.total, 'event') : '… events'}
         </span>
       </div>
@@ -114,9 +114,9 @@ export function Activity({
         />
       ) : (
         <>
-          <label className="search">
+          <label className="ui-search">
             Search history
-            <span className="search-field">
+            <span className="ui-search-field">
               <Search size={17} aria-hidden="true" />
               <input
                 value={search}
@@ -132,7 +132,7 @@ export function Activity({
           />
           {data && (
             <div
-              className="table-scroll query-results is-stacked"
+              className="ui-table-scroll query-results is-stacked"
               aria-busy={isPlaceholderData}
             >
               <table className="ui-table-stacked ui-table-stacked-activity is-stacked">
@@ -166,17 +166,17 @@ export function Activity({
                       <tr key={row.id}>
                         <td className="ui-table-stacked-when">
                           {format.format(row.occurred_at)}
-                          <span className="subtext">
+                          <span className="ui-table-subtext">
                             {formatTimestampKind(row.timestamp_kind)} ·{' '}
                             {formatPrecision(row.precision)}
                           </span>
                         </td>
                         <td className="ui-table-stacked-item">
-                          <div className="catalog-cell">
+                          <div className="ui-table-catalog">
                             <Artwork item={row.catalog} name={row.title} />
                             <div>
                               <button
-                                className="name-button"
+                                className="ui-button is-text"
                                 onClick={() =>
                                   setSelected({
                                     key:
@@ -191,14 +191,14 @@ export function Activity({
                               >
                                 {row.title}
                               </button>
-                              <span className="subtext">
+                              <span className="ui-table-subtext">
                                 {row.artist}
                                 {row.album ? ' · ' + row.album : ''}
                               </span>
                               {row.content_type === 'music' &&
                                 trackDurationMs !== null &&
                                 timeSource !== 'track-duration' && (
-                                  <span className="subtext">
+                                  <span className="ui-table-subtext">
                                     Track length:{' '}
                                     {(trackDurationMs / 60000).toFixed(2)} min
                                   </span>
@@ -216,19 +216,21 @@ export function Activity({
                             ? 'Unknown'
                             : (displayedMs / 60000).toFixed(2) + ' min'}
                           {timeSource === 'track-duration' && (
-                            <span className="subtext">Track duration</span>
+                            <span className="ui-table-subtext">
+                              Track duration
+                            </span>
                           )}
                           {timeSource === 'estimated' && (
-                            <span className="subtext">
+                            <span className="ui-table-subtext">
                               Estimated from activity times
                             </span>
                           )}
                         </td>
                         <td className="ui-table-stacked-evidence">
-                          <span className="badge ui-table-stacked-badge">
+                          <span className="ui-badge ui-table-stacked-badge">
                             {formatSource(row.source)}
                           </span>
-                          <span className="subtext">
+                          <span className="ui-table-subtext">
                             {formatContentType(row.content_type)}
                           </span>
                         </td>
@@ -240,9 +242,9 @@ export function Activity({
             </div>
           )}
           {data && !isPlaceholderData && !data.total && (
-            <p className="empty">No events match these filters.</p>
+            <p className="ui-empty-note">No events match these filters.</p>
           )}
-          <div className="pagination">
+          <div className="ui-table-pagination">
             <button
               disabled={offset === 0}
               onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}

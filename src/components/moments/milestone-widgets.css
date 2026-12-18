@@ -211,7 +211,7 @@
     display: grid;
     min-width: 0;
   }
-  .ms-board-who .name-button {
+  .ms-board-who .ui-button.is-text {
     font-size: var(--fs-lead);
     font-weight: 650;
   }

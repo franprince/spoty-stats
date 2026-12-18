@@ -32,8 +32,8 @@ export function ArchiveImportPanel({
       return next;
     });
   return (
-    <section className="panel import-panel archive-wide">
-      <span className="eyebrow">YOUR DATA, KEPT INTACT</span>
+    <section className="ui-panel import-panel archive-wide">
+      <span className="ui-kicker is-row">YOUR DATA, KEPT INTACT</span>
       <h2 ref={heading} tabIndex={-1}>
         Add your listening history
       </h2>
@@ -49,13 +49,13 @@ export function ArchiveImportPanel({
           setSummary(batch);
         }}
       >
-        <p className="muted">
+        <p className="ui-muted">
           Choose files named Streaming_History_Audio… or StreamingHistory_music…
           / podcast…. Account, payment and playlist files are unnecessary.
           Imports stay on this server.
         </p>
-        <div className="actions">
-          <a className="button" href="/api/export" download>
+        <div className="ui-actions">
+          <a className="ui-button" href="/api/export" download>
             <Download size={18} /> Download archive backup
           </a>
         </div>

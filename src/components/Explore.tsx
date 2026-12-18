@@ -183,7 +183,7 @@ export function Explore({
         )
       }
     >
-      <div className="explore-layout">
+      <div className="ui-panel-stack">
         <SectionTabs
           label="Explore sections"
           sections={sections}

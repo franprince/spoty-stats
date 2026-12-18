@@ -186,7 +186,7 @@ export function OnThisDay({
   return (
     <section
       ref={root}
-      className="panel moments-panel on-this-day"
+      className="ui-panel moments-panel on-this-day"
       aria-labelledby={headingId}
       data-moment={moment.state}
     >

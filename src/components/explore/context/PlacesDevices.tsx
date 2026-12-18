@@ -247,7 +247,7 @@ export function PlacesDevices({
       {data && (
         <>
           <header className="context-view-heading">
-            <span className="explore-card-label">OVER TIME</span>
+            <span className="ui-kicker is-accent">OVER TIME</span>
             <h3>Places and devices over time</h3>
             <p>
               The device and the connection country your extended exports

@@ -235,11 +235,11 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             <details className="archive-export-help">
               <summary>How selective exports work</summary>
               <p>{partialExportNotice}</p>
-              <p className="muted">
+              <p className="ui-muted">
                 Dates filter observation timestamps in UTC, including both
                 selected days. Leave either bound empty for no limit.
               </p>
-              <p className="muted">
+              <p className="ui-muted">
                 Incremental exports include observations newly added to this
                 archive (even if played earlier) and do not track metadata
                 changes. Your browser cannot verify that a file was saved, so
@@ -248,7 +248,11 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
               </p>
             </details>
           </div>
-          <button type="submit" className="primary" disabled={!!busy}>
+          <button
+            type="submit"
+            className="ui-button is-primary"
+            disabled={!!busy}
+          >
             Export selection
           </button>
         </div>
@@ -256,7 +260,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       {busy && <p role="status">{busy}</p>}
       {summary && <p role="status">{summary}</p>}
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="ui-notice is-error">
           {error}
         </p>
       )}
@@ -266,7 +270,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             {counted(prepared.observations, 'observation')} ·{' '}
             {counted(prepared.bytes, 'byte')} (exact JSON size)
           </p>
-          <p className="muted">
+          <p className="ui-muted">
             Prepared selection: {prepared.source};{' '}
             {prepared.from ?? 'no start date'} to {prepared.to ?? 'no end date'}{' '}
             (UTC); new observations since confirmed export. Expires{' '}
@@ -278,14 +282,14 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
               still importable.
             </p>
           )}
-          <p className="muted">
+          <p className="ui-muted">
             Confirm only after saving the file to advance the next incremental
             export for these filters.
           </p>
-          <div className="actions">
+          <div className="ui-actions">
             <button
               type="button"
-              className="primary"
+              className="ui-button is-primary"
               disabled={!!busy || !downloaded || confirmed}
               onClick={() => void confirm()}
             >
@@ -323,7 +327,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <section
-      className="panel archive-wide"
+      className="ui-panel archive-wide"
       aria-labelledby="selective-export-title"
     >
       <h2 id="selective-export-title">Export a selection</h2>

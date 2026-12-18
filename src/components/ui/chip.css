@@ -59,8 +59,8 @@
     }
   }
 
-  /* The older badge: a quiet monospace pill. */
-  .badge {
+  /* A quiet monospace pill for counts and status labels. */
+  .ui-badge {
     display: inline-flex;
     align-items: center;
     padding: var(--space-6) var(--space-12);

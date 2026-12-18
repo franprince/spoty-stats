@@ -88,7 +88,10 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   }
 
   return (
-    <section className="panel archive-wide" aria-labelledby="public-page-title">
+    <section
+      className="ui-panel archive-wide"
+      aria-labelledby="public-page-title"
+    >
       <h2 id="public-page-title">Public page</h2>
       {/* Always mounted so a refresh is announced without a visible status
           line: success shows as the new Last built time. */}
@@ -97,7 +100,7 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
       </p>
       {!state && !query.error && <p role="status">Loading public page…</p>}
       {query.error && !query.isFetching && (
-        <div className="query-error error" role="alert">
+        <div className="query-error ui-notice is-error" role="alert">
           <div>
             <strong>
               {state
@@ -131,7 +134,7 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
             label="Public page"
           />
           {state.empty && (
-            <p className="muted">
+            <p className="ui-muted">
               There is nothing to share yet. Import or collect some listening
               history first.
             </p>
@@ -139,7 +142,7 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
           {state.enabled && link && (
             <>
               <p className="archive-public-link-row">
-                <span className="muted">Link</span>{' '}
+                <span className="ui-muted">Link</span>{' '}
                 <a
                   className="archive-public-link"
                   href={link}
@@ -150,13 +153,13 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
                   <ExternalLink size={14} aria-hidden="true" />
                 </a>
               </p>
-              <p className="archive-public-built muted">
+              <p className="archive-public-built ui-muted">
                 Last built:{' '}
                 {state.built_at
                   ? new Date(state.built_at).toLocaleString()
                   : 'The page is being built.'}
               </p>
-              <div className="actions">
+              <div className="ui-actions">
                 <ButtonLink
                   variant="primary"
                   href={link}
@@ -202,14 +205,14 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
               )}
             </>
           )}
-          <p className="muted">
+          <p className="ui-muted">
             After you switch the page off or replace the link, a CDN may keep
             showing the old page for up to an hour.
           </p>
         </>
       )}
       {actionError && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {actionError.message}
         </p>
       )}

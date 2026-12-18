@@ -82,10 +82,10 @@ export function Sessions({
         layout="cards"
       />
       <section
-        className="panel ui-section-body explore-panel explore-sessions"
+        className="ui-panel ui-section-body is-tool explore-sessions"
         aria-labelledby="sessions-title"
       >
-        <header className="explore-panel-heading explore-heading-action">
+        <header className="ui-panel-tool-head is-action">
           <div>
             <h2 className="sr-only" id="sessions-title">
               Estimated sessions
@@ -187,14 +187,14 @@ function SessionsBody({
     }).format(new Date(value));
   return (
     <>
-      <div className="explore-summary session-summary">
+      <div className="ui-summary-grid session-summary">
         <article>
-          <span className="explore-card-label">ESTIMATED SESSIONS</span>
+          <span className="ui-kicker is-accent">ESTIMATED SESSIONS</span>
           <strong>{number(data.sessions)}</strong>
           <small>from {sentence(data.events, 'counted event')}</small>
         </article>
         <article>
-          <span className="explore-card-label">MEASURED TIME PER SESSION</span>
+          <span className="ui-kicker is-accent">MEASURED TIME PER SESSION</span>
           <strong>
             {formatMeasuredDuration(data.median_measured_ms)}
             {data.median_measured_ms !== null && <small> median</small>}
@@ -207,7 +207,7 @@ function SessionsBody({
           </small>
         </article>
         <article>
-          <span className="explore-card-label">EVENTS PER SESSION</span>
+          <span className="ui-kicker is-accent">EVENTS PER SESSION</span>
           <strong>
             {decimal(data.median_events ?? 0)}
             <small> median</small>
@@ -221,7 +221,7 @@ function SessionsBody({
 
       <div className="session-charts">
         <article>
-          <span className="explore-card-label">SESSION LENGTH</span>
+          <span className="ui-kicker is-accent">SESSION LENGTH</span>
           <h3>How long they last</h3>
           <ul
             className="session-lengths"
@@ -236,7 +236,7 @@ function SessionsBody({
                     <small>· {percent(bucket.count, data.sessions)}</small>
                   </strong>
                 </div>
-                <span className="explore-context-track" aria-hidden="true">
+                <span className="ui-meter" aria-hidden="true">
                   <span
                     style={{
                       width: `${bucket.count ? Math.max(3, (bucket.count / data.sessions) * 100) : 0}%`,
@@ -258,7 +258,7 @@ function SessionsBody({
 
       <div className="explore-list-heading">
         <div>
-          <span className="explore-kicker">LONGEST SITTINGS</span>
+          <span className="ui-kicker is-accent">LONGEST SITTINGS</span>
           <h3>Longest estimated sessions</h3>
         </div>
         <span>By measured time</span>
@@ -274,7 +274,7 @@ function SessionsBody({
 
       <div className="explore-list-heading">
         <div>
-          <span className="explore-kicker">FIRST UP</span>
+          <span className="ui-kicker is-accent">FIRST UP</span>
           <h3>Session openers</h3>
         </div>
         <span>
@@ -424,7 +424,7 @@ function StartHours({
   const maximum = Math.max(1, ...hours);
   return (
     <article>
-      <span className="explore-card-label">START HOUR</span>
+      <span className="ui-kicker is-accent">START HOUR</span>
       <h3>When they start</h3>
       <div
         className="rhythm-highlight session-hour-highlight"

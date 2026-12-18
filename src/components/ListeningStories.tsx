@@ -340,7 +340,7 @@ function StoryWorkspace({
       ref={attachRef}
       className={`listening-stories visual-stories${playback.reducedMotion ? ' motion-off' : ''}`}
     >
-      <section className="panel story-panel story-premiere">
+      <section className="ui-panel story-panel story-premiere">
         <div className="story-premiere-heading">
           <h2>Your soundtrack by month</h2>
           <div className="story-premiere-date">
@@ -430,7 +430,7 @@ function StoryWorkspace({
         </details>
       </section>
       <Favorites query={query} />
-      <section className="panel story-panel story-genre-room">
+      <section className="ui-panel story-panel story-genre-room">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">
@@ -525,7 +525,7 @@ function StoryWorkspace({
           )}
         </details>
       </section>
-      <section className="panel story-panel story-turning-room">
+      <section className="ui-panel story-panel story-turning-room">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">WHEN THE SOUNDTRACK CHANGED</span>
@@ -583,7 +583,7 @@ function StoryWorkspace({
         )}
       </section>
       <details
-        className="panel story-panel story-secondary"
+        className="ui-panel story-panel story-secondary"
         onToggle={(e) => setErasOpen(e.currentTarget.open)}
       >
         <summary>

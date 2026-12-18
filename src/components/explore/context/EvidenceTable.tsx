@@ -28,7 +28,7 @@ export function EvidenceTable({
   return (
     <details className="context-evidence">
       <summary>{summary}</summary>
-      <div className="table-scroll">
+      <div className="ui-table-scroll">
         <table>
           <caption>{caption}</caption>
           <thead>

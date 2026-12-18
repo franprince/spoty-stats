@@ -162,7 +162,7 @@
     flex: 1;
     min-width: 0;
   }
-  .explore-leader-content .name-button {
+  .explore-leader-content .ui-button.is-text {
     overflow: hidden;
     max-width: 100%;
     text-overflow: ellipsis;
@@ -536,5 +536,13 @@
   .journey-story text {
     fill: currentColor;
     font-size: var(--fs-meta);
+  }
+  @keyframes explore-grow {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
   }
 }

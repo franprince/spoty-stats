@@ -66,16 +66,16 @@
   .repeat-empty {
     color: var(--muted);
   }
-  .on-repeat-page .section-heading {
+  .on-repeat-page .ui-panel-heading {
     align-items: center;
     flex-wrap: wrap;
   }
-  .on-repeat-page .section-heading h2 {
+  .on-repeat-page .ui-panel-heading h2 {
     font-size: clamp(32px, 4vw, 52px);
     letter-spacing: -2px;
     margin: var(--space-8) 0;
   }
-  .on-repeat-page .section-heading p {
+  .on-repeat-page .ui-panel-heading p {
     color: var(--muted);
     font-size: var(--fs-meta);
   }

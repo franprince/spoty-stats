@@ -20,8 +20,8 @@ export function SharedDays({
   const unionDays = pair ? leftOnly + pair.shared_days + rightOnly : 0;
 
   return (
-    <section className="panel pattern-panel">
-      <span className="eyebrow">02 / SHARED-DAY ATTRACTION</span>
+    <section className="ui-panel pattern-panel">
+      <span className="ui-kicker is-row">02 / SHARED-DAY ATTRACTION</span>
       <h2>They keep finding each other</h2>
       <p>
         Artists that turn up on the same days more often than their individual

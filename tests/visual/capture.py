@@ -155,7 +155,7 @@ SETTLED = """(async () => {
 })()"""
 
 OPEN_DIALOG = """(() => {
-  const name = document.querySelector('table .name-button');
+  const name = document.querySelector('table .ui-button.is-text');
   if (!name) return false;
   name.click();
   return true;

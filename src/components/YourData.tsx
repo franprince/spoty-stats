@@ -68,7 +68,7 @@ export function YourData({
   const archiveCoverage = report?.coverage ?? archiveQuery.data?.coverage;
   return (
     // `explore-layout` scopes the shared tab styles, as Favorites does.
-    <div className="explore-layout">
+    <div className="ui-panel-stack">
       <SectionTabs
         label="Your data sections"
         sections={sections}

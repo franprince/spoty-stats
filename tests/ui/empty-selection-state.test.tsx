@@ -663,6 +663,7 @@ describe('EmptySelectionState integration across App views', () => {
     await user.type(fromInput, '2020-01-01');
     await user.clear(toInput);
     await user.type(toInput, '2020-01-02');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(
       await screen.findByRole('heading', {

@@ -192,28 +192,55 @@ function FavoriteStory({
       : ((Date.parse(shownWindows[index].to) - firstDay) * width) /
         (lastDay - firstDay);
   const y = (rank: number) => ((rank - 1) * height) / 9;
-  const paths = useMemo(() => {
+  const seriesGeometry = useMemo(() => {
     const first = Date.parse(timeline.windows[0]?.to || '1970-01-01');
     const last = Date.parse(timeline.windows.at(-1)?.to || '1970-01-01');
+    const xAt = (day: string) =>
+      last === first
+        ? width / 2
+        : ((Date.parse(day) - first) * width) / (last - first);
+    const yAt = (rank: number) => ((rank - 1) * height) / 9;
+
     return new Map(
       featured.map((item) => {
-        let connected = false;
-        const path = timeline.windows
-          .map((period) => {
-            const rank = period.ranks.find((value) => value.key === item.key);
-            if (!period.supported || !rank || rank.rank > 10) {
-              connected = false;
-              return '';
-            }
-            const command = connected ? 'L' : 'M';
-            connected = true;
-            return `${command}${last === first ? 360 : ((Date.parse(period.to) - first) * 720) / (last - first)},${(rank.rank - 1) * 20}`;
-          })
-          .join(' ');
-        return [item.key, path];
+        const segments: string[] = [];
+        const points: { key: string; x: number; y: number }[] = [];
+        let run: { key: string; x: number; y: number }[] = [];
+
+        const flushRun = () => {
+          if (run.length === 1) {
+            points.push(run[0]);
+          } else if (run.length > 1) {
+            segments.push(
+              run
+                .map(
+                  (point, pointIndex) =>
+                    `${pointIndex === 0 ? 'M' : 'L'}${point.x},${point.y}`,
+                )
+                .join(' '),
+            );
+          }
+          run = [];
+        };
+
+        timeline.windows.forEach((period, windowIndex) => {
+          const rank = period.ranks.find((value) => value.key === item.key);
+          if (!period.supported || !rank || rank.rank > 10) {
+            flushRun();
+            return;
+          }
+          run.push({
+            key: `${windowIndex}:${period.to}`,
+            x: xAt(period.to),
+            y: yAt(rank.rank),
+          });
+        });
+        flushRun();
+
+        return [item.key, { d: segments.join(' '), points }] as const;
       }),
     );
-  }, [timeline, featured]);
+  }, [timeline, featured, width, height]);
 
   return (
     <article ref={attachRef}>
@@ -392,16 +419,33 @@ function FavoriteStory({
                   </g>
                 ))}
                 {featured.map((item) => {
+                  const geometry = seriesGeometry.get(item.key);
+                  if (!geometry) return null;
+                  const color = identityColor(item.key);
                   return (
-                    <path
-                      key={item.key}
-                      d={paths.get(item.key)}
-                      fill="none"
-                      stroke={identityColor(item.key)}
-                      strokeWidth={2}
-                    >
-                      <title>{item.name}</title>
-                    </path>
+                    <g key={item.key}>
+                      {geometry.d && (
+                        <path
+                          d={geometry.d}
+                          fill="none"
+                          stroke={color}
+                          strokeWidth={2}
+                        >
+                          <title>{item.name}</title>
+                        </path>
+                      )}
+                      {geometry.points.map((point) => (
+                        <circle
+                          key={point.key}
+                          cx={point.x}
+                          cy={point.y}
+                          r={3}
+                          fill={color}
+                        >
+                          <title>{item.name}</title>
+                        </circle>
+                      ))}
+                    </g>
                   );
                 })}
                 <line

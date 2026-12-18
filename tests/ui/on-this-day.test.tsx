@@ -453,9 +453,9 @@ it('says when there are no records rather than that nothing was played', async (
     allHistory,
   );
   expect(
-    await within(await onThisDay()).findByText(
-      'Nothing is recorded for this content yet.',
-    ),
+    await within(await onThisDay()).findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
   ).toBeInTheDocument();
   cleanup();
   mount(
@@ -986,4 +986,160 @@ it('sizes date navigation controls to the 44px large control token', () => {
   expect(css).toMatch(
     /\.moments-step \{[^}]*min-width: var\(--control-l\);[^}]*min-height: var\(--control-l\);/,
   );
+});
+
+it('renders EmptySelectionState with recovery actions when populated archive has first_day === null', async () => {
+  const user = userEvent.setup();
+  const onShowAllMusic = vi.fn();
+  const onOpenImport = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/on-this-day')
+        ? response(panel({ years: [], first_day: null, content: 'unknown' }))
+        : homeReply(url, { onThisDay: panel() }),
+    ),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Moments
+        section="on-this-day"
+        query="range=all&content=unknown&timezone=UTC"
+        timezone="UTC"
+        archive={{
+          first_day: '2023-01-01',
+          last_day: '2026-12-16',
+          day: '2026-12-16',
+        }}
+        archiveEmpty={false}
+        onShowAllMusic={onShowAllMusic}
+        onOpenImport={onOpenImport}
+        onSection={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  const region = await onThisDay();
+  expect(
+    await within(region).findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(within(region).getByText(/Content: Unidentified/)).toBeInTheDocument();
+  await user.click(
+    within(region).getByRole('button', { name: 'Show all music' }),
+  );
+  expect(onShowAllMusic).toHaveBeenCalledOnce();
+  await user.click(
+    within(region).getByRole('button', { name: 'Open your data' }),
+  );
+  expect(onOpenImport).toHaveBeenCalledOnce();
+});
+
+it('carries the picked day when switching to All history from OnThisDay EmptySelectionState', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const scoped = 'range=28d&content=unknown&timezone=UTC';
+  const all = 'range=all&content=unknown&timezone=UTC';
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2026-11-18',
+          today: !day,
+          content: 'unknown',
+          first_day: null,
+          years: [],
+        }),
+      );
+    }),
+  );
+  function Harness() {
+    const [query, setQuery] = useState(scoped);
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        archiveEmpty={false}
+        onAllHistory={() => setQuery(all)}
+        onResetFilters={vi.fn()}
+        onSection={vi.fn()}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Harness />
+    </QueryClientProvider>,
+  );
+
+  let region = await onThisDay();
+  await within(region).findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(within(region).getByRole('button', { name: 'Next day' }));
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+
+  region = await onThisDay();
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  expect(panelCalls(calls).at(-1)).toBe(
+    '/api/on-this-day?' + all + '&day=2026-11-19',
+  );
+});
+
+it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/on-this-day')
+        ? response(panel({ years: [], first_day: null }))
+        : homeReply(url, { onThisDay: panel() }),
+    ),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Moments
+        section="on-this-day"
+        query="range=all&content=unknown&timezone=UTC"
+        timezone="UTC"
+        archiveEmpty
+        onOpenImport={vi.fn()}
+        onSection={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  const region = await onThisDay();
+  expect(
+    await within(region).findByRole('heading', {
+      name: 'Your archive is empty',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).queryByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeNull();
 });

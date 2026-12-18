@@ -1,4 +1,9 @@
-import type { CatalogKind, EntityDetailItem } from '../../shared/types';
+import type {
+  CatalogKind,
+  EntityDetailItem,
+  Filters,
+} from '../../shared/types';
+import type { RecordedSpan } from '../filters/period-years';
 import { isLeapYear } from '../../shared/calendar';
 import { hours, number } from '../../api';
 export { MONTHS } from '../../shared/calendar';
@@ -6,10 +11,16 @@ export { listens } from '../../api';
 
 export type PanelProps = {
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
   timezone: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
   onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
 };
 export type PanelDetail = {
   kind: CatalogKind;

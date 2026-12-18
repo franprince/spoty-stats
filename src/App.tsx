@@ -769,10 +769,16 @@ function Workspace({
                       <Moments
                         section={section}
                         query={query}
+                        filters={filters}
+                        archive={archiveSpan}
                         timezone={filters.timezone}
                         archiveEmpty={archiveEmpty}
                         onOpenImport={openImport}
-                        onAllHistory={() => update('range', 'all')}
+                        onAllHistory={onAllHistory}
+                        onAnchorLatest={onAnchorLatest}
+                        onClearMinimumMs={onClearMinimumMs}
+                        onShowAllMusic={onShowAllMusic}
+                        onResetFilters={onResetFilters}
                         onSection={(id) =>
                           navigate({ tab: 'moments', section: id })
                         }

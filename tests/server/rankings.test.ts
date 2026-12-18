@@ -1,5 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
@@ -10,18 +9,7 @@ import { mergeCatalog } from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
 import type { RankingKind, RankingPage } from '../../src/shared/rankings';
-
-const databases: ReturnType<typeof openDatabase>[] = [];
-const apps: ReturnType<typeof createApp>[] = [];
-afterEach(async () => {
-  for (const app of apps.splice(0)) await app.close();
-  for (const db of databases.splice(0)) db.close();
-});
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
+import { memory, onBeforeDatabaseClose } from './fixtures/database';
 const base = 'http://127.0.0.1:3005';
 const uri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
 let minute = 0;
@@ -226,7 +214,7 @@ test('a grouped artist is found by any member name and decorated like the report
     members: ['alpha', 'アルファ'],
   });
   const app = createApp(db, { publicUrl: base });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const get = async (path: string) => {
     const response = await app.handle(new Request(base + path));
     expect(response.status).toBe(200);
@@ -280,7 +268,7 @@ test('ranking requests are validated and canonicalized before the cache', async 
     calculation('kind=tracks')?.query,
   );
   const app = createApp(memory(), { publicUrl: base });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   for (const [query, message] of [
     ['', 'Invalid ranking kind.'],
     ['kind=track', 'Invalid ranking kind.'],

@@ -1,8 +1,9 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
+import { memory } from './fixtures/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
@@ -70,15 +71,6 @@ test('an explicit artwork lookup replaces an owner-supplied name with provider e
   );
 });
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
 const id = (letter: string) => letter.repeat(22);
 const event = (artist: string, day: number, ms = 60000) => ({
   ts: `2026-01-${String(day).padStart(2, '0')}T12:00:00Z`,

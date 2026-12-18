@@ -1,5 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { expect, test } from 'bun:test';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
@@ -9,38 +8,8 @@ import { createMilestones } from '../../src/server/milestones';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createApp } from '../../src/server/http';
+import { at, event, filters, memory, uri } from './fixtures/database';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
-const uri = (title: string) =>
-  'spotify:track:' + title.replace(/\W/g, '').padEnd(22, '0').slice(0, 22);
-const event = (
-  ts: string | number,
-  title = 'One',
-  artist = 'Alpha',
-  extra: Record<string, unknown> = {},
-) => ({
-  ts:
-    typeof ts === 'number'
-      ? new Date(ts).toISOString()
-      : ts.includes('T')
-        ? ts
-        : ts + 'T12:00:00Z',
-  ms_played: 120000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: artist + ' album',
-  spotify_track_uri: uri(artist + title),
-  skipped: false,
-  ...extra,
-});
 /** `count` listens an hour apart, starting at `start`. */
 const run = (
   start: string,
@@ -53,9 +22,6 @@ const run = (
     return event(first + i * 3600000, title, artist, extra);
   });
 };
-const filters = (query = '') =>
-  parseFilters(new URLSearchParams('timezone=UTC' + query));
-const at = (iso: string) => () => Date.parse(iso);
 const ids = (items: { id: string }[]) => items.map((item) => item.id);
 
 test('the Nth counted listen names its song and day; skips and exclusions shift it', () => {

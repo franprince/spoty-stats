@@ -1,23 +1,11 @@
-import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog, setImageOverride } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import type { ChapterSummary, DashboardReport } from '../../src/shared/types';
-
-const databases: ReturnType<typeof openDatabase>[] = [];
-const apps: ReturnType<typeof createApp>[] = [];
-afterEach(async () => {
-  for (const app of apps.splice(0)) await app.close();
-  for (const db of databases.splice(0)) db.close();
-});
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
+import { memory, onBeforeDatabaseClose } from './fixtures/database';
 const id = (ch: string) => ch.repeat(22);
 const music = (
   ts: string,
@@ -131,7 +119,7 @@ test('/api/chapter-summary matches /api/report?insights=0 across filters, ties, 
   });
 
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-  apps.push(app);
+  onBeforeDatabaseClose(() => app.close());
   const fetchJson = async <T>(
     path: string,
   ): Promise<{ data: T; res: Response }> => {

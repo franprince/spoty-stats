@@ -16,16 +16,15 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { openDatabase, readState } from '../../src/server/database';
+import { trackDatabase, untrackDatabase } from './fixtures/database';
 import { createApp } from '../../src/server/http';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createExports } from '../../src/server/exporter';
 
 const base = 'https://stats.example.com';
 const password = 'test-only-archive-password';
-const databases: ReturnType<typeof openDatabase>[] = [];
 const directories: string[] = [];
 afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
   for (const path of directories.splice(0))
     rmSync(path, { recursive: true, force: true });
 });
@@ -43,8 +42,7 @@ function fixture(
   publicUrl = base,
   configuredPassword: string | undefined = password,
 ) {
-  const db = openDatabase(path);
-  databases.push(db);
+  const db = trackDatabase(openDatabase(path));
   const app = createApp(db, { publicUrl, password: configuredPassword });
   const request = (
     route: string,
@@ -538,7 +536,7 @@ test('persists credentials across restart but not sessions or pending ceremonies
   const pending = await challenge(f);
   const ownerID = readState(f.db, 'passkey_user_id');
   f.db.close();
-  databases.splice(databases.indexOf(f.db), 1);
+  untrackDatabase(f.db);
   const restarted = fixture(path);
   expect(readState(restarted.db, 'passkey_user_id')).toBe(ownerID);
   expect(

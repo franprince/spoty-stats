@@ -1,5 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { expect, test } from 'bun:test';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
@@ -10,40 +9,12 @@ import { calculationFor } from '../../src/server/analytics-cache/request';
 import { dependsOnDay, pathPolicy } from '../../src/shared/analytics-cache';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createApp } from '../../src/server/http';
+import { at, event, filters, memory, uri } from './fixtures/database';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
-const uri = (title: string) =>
-  'spotify:track:' + title.replace(/\W/g, '').padEnd(22, '0').slice(0, 22);
-const event = (
-  ts: string,
-  title = 'One',
-  artist = 'Alpha',
-  extra: Record<string, unknown> = {},
-) => ({
-  ts: ts.includes('T') ? ts : ts + 'T12:00:00Z',
-  ms_played: 120000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: artist + ' album',
-  spotify_track_uri: uri(artist + title),
-  skipped: false,
-  ...extra,
-});
 const reported = (played_at: string, name: string, artist = 'Alpha') => ({
   played_at,
   track: { uri: uri(artist + name), name, artists: [{ name: artist }] },
 });
-const filters = (query = '') =>
-  parseFilters(new URLSearchParams('timezone=UTC' + query));
-const at = (iso: string) => () => Date.parse(iso);
 
 test('earlier years are listed newest first with totals and the top three', () => {
   const db = memory();

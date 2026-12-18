@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
+import { memory } from './fixtures/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import { createContextIndex } from '../../src/server/explore/context-index';
@@ -12,16 +13,6 @@ import { platformFamily } from '../../src/server/explore/platform-family';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
-
-const databases: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
 
 let serial = 0;
 /** One extended-export music row at the given instant. */

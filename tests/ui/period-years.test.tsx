@@ -1,16 +1,10 @@
 // tests/ui/period-years.test.tsx
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { PeriodPicker } from '../../src/components/filters/PeriodPicker';
 import {
@@ -18,6 +12,7 @@ import {
   yearChoices,
 } from '../../src/components/filters/period-years';
 import type { Filters } from '../../src/shared/types';
+import { createQueryClient } from './fixtures/app-harness';
 import { report } from './fixtures/report';
 import { emptyTimeline } from './fixtures/home-timeline';
 
@@ -35,10 +30,7 @@ const archive = {
   first_day: '2015-03-03',
   last_day: '2026-11-17',
 };
-const clients: QueryClient[] = [];
 afterEach(() => {
-  cleanup();
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   localStorage.clear();
   history.replaceState(null, '', '/');
@@ -289,10 +281,7 @@ it('lists years from the app shell revision and keeps the year across views', as
       );
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   render(
     <QueryClientProvider client={client}>
       <App />

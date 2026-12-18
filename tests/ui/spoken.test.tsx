@@ -10,7 +10,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import type { ReactElement } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Favorites } from '../../src/components/favorites/Favorites';
 import { SpokenContent } from '../../src/components/favorites/SpokenContent';
@@ -20,6 +20,7 @@ import type {
   SpokenShow,
   SpokenSide,
 } from '../../src/shared/spoken';
+import { createQueryClient } from './fixtures/app-harness';
 import { report } from './fixtures/report';
 
 const show = (name: string, extra: Partial<SpokenShow> = {}): SpokenShow => ({
@@ -187,7 +188,6 @@ const page = (extra: Partial<SpokenEpisodes> = {}): SpokenEpisodes => ({
   ...extra,
 });
 
-const clients: QueryClient[] = [];
 function serve(
   spoken: SpokenReport,
   episodes: (url: string) => SpokenEpisodes = () => page(),
@@ -212,10 +212,7 @@ function serve(
   return calls;
 }
 function mount(element: ReactElement) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   return render(
     <QueryClientProvider client={client}>{element}</QueryClientProvider>,
   );
@@ -225,9 +222,6 @@ const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 const rack = () =>
   screen.getByRole('list', { name: /by measured listening time/ });
 afterEach(() => {
-  cleanup();
-  clients.forEach((client) => client.clear());
-  clients.length = 0;
   vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
@@ -589,10 +583,7 @@ it('resets episode pagination to page 1 without a stale-offset fetch when global
       : page({ total: 26, offset });
   });
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   // Pre-seed the narrowed /api/spoken overview so <Side> and <Episodes> stay
   // mounted across the query prop change (as when switching to a cached period).
   client.setQueryData(['spoken', 'timezone=UTC&range=30d&minimum_ms=0'], both);
@@ -666,10 +657,7 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
     }),
   );
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   render(
     <QueryClientProvider client={client}>
       <SpokenContent query={query} />

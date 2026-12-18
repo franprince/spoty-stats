@@ -1016,8 +1016,7 @@ it('renders EmptySelectionState with recovery actions when populated archive has
           day: '2026-12-16',
         }}
         archiveEmpty={false}
-        onShowAllMusic={onShowAllMusic}
-        onOpenImport={onOpenImport}
+        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
         onSection={vi.fn()}
       />
     </QueryClientProvider>,
@@ -1072,8 +1071,10 @@ it('carries the picked day when switching to All history from OnThisDay EmptySel
         query={query}
         timezone="UTC"
         archiveEmpty={false}
-        onAllHistory={() => setQuery(all)}
-        onResetFilters={vi.fn()}
+        recovery={{
+          onAllHistory: () => setQuery(all),
+          onResetFilters: vi.fn(),
+        }}
         onSection={vi.fn()}
       />
     );

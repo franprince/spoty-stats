@@ -65,10 +65,7 @@ export function OnThisDay({
   archiveEmpty,
   onOpenImport,
   onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
   carried,
 }: Omit<PanelProps, 'onAllHistory'> & {
   /** Switches to All history, keeping the shown day (null for today). */
@@ -333,14 +330,13 @@ export function OnThisDay({
                 capabilities={onThisDayCapabilities}
                 archive={archive}
                 headingLevel={3}
-                onAllHistory={
-                  onAllHistory ? () => onAllHistory(monthDay) : undefined
-                }
-                onAnchorLatest={onAnchorLatest}
-                onClearMinimumMs={onClearMinimumMs}
-                onShowAllMusic={onShowAllMusic}
-                onResetFilters={onResetFilters}
-                onOpenData={onOpenImport}
+                recovery={{
+                  ...recovery,
+                  onAllHistory: onAllHistory
+                    ? () => onAllHistory(monthDay)
+                    : undefined,
+                  onOpenData: onOpenImport ?? recovery?.onOpenData,
+                }}
               />
             ) : (
               <Empty

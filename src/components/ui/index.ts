@@ -12,6 +12,7 @@ export { EmptyArchiveState } from './EmptyArchiveState';
 export {
   EmptySelectionState,
   type EmptySelectionStateProps,
+  type FilterRecoveryActions,
 } from './EmptySelectionState';
 export {
   diagnoseEmptySelection,

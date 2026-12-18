@@ -223,12 +223,14 @@ it('diagnoses narrowing filters and invokes recovery callbacks when habits has z
           last_day: '2026-10-01',
           day: '2026-12-17',
         }}
-        onOpenImport={onOpenImport}
-        onAllHistory={onAllHistory}
-        onAnchorLatest={onAnchorLatest}
-        onClearMinimumMs={onClearMinimumMs}
-        onShowAllMusic={onShowAllMusic}
-        onResetFilters={onResetFilters}
+        recovery={{
+          onAllHistory,
+          onAnchorLatest,
+          onClearMinimumMs,
+          onShowAllMusic,
+          onResetFilters,
+          onOpenData: onOpenImport,
+        }}
       />
     </QueryClientProvider>,
   );

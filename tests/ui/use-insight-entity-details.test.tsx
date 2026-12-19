@@ -84,7 +84,7 @@ describe('useInsightEntityDetails', () => {
 
     const artistButton = screen.getByRole('button', { name: 'Alpha' });
     expect(artistButton).toHaveAttribute('type', 'button');
-    expect(artistButton).toHaveClass('name-button');
+    expect(artistButton).toHaveClass('ui-button', 'is-text');
 
     await user.click(artistButton);
     const artistDialog = await screen.findByRole('dialog', { name: 'Alpha' });

@@ -242,7 +242,7 @@ it('keeps failed decisions reviewable and requires two-step confirmation before 
   expect(screen.getByText(/A group needs at least 2 entries/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Save artist group' }));
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveClass('error');
+  expect(alert).toHaveClass('ui-notice', 'is-error');
   expect(alert).toHaveTextContent(/The archive changed/);
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(changed).not.toHaveBeenCalled();

@@ -4,7 +4,7 @@ import type { Filters } from '../shared/types';
 import type { RecordedSpan } from './filters/period-years';
 import { navigation, viewQuery, type Destination } from '../navigation';
 import { SectionTabs } from './SectionTabs';
-import { ErrorBoundary } from './ui';
+import { ErrorBoundary, type FilterRecoveryActions } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import type { ComparePeriods } from './explore/discography/Liner';
 import { EntityDetailsProvider } from './entity-details-context';
@@ -79,12 +79,7 @@ export function Explore({
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
   onSection,
 }: {
   archive?: RecordedSpan;
@@ -101,12 +96,7 @@ export function Explore({
     nonce: number;
   } | null;
   onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
   onSection: (id: string) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.
@@ -183,7 +173,7 @@ export function Explore({
         )
       }
     >
-      <div className="explore-layout">
+      <div className="ui-panel-stack">
         <SectionTabs
           label="Explore sections"
           sections={sections}
@@ -209,7 +199,9 @@ export function Explore({
               <Habits
                 active={section === 'habits'}
                 query={queryOf('habits')}
-                onOpenImport={onOpenImport}
+                filters={filters}
+                archive={archive}
+                recovery={recovery}
               />
             </Suspense>
           </ErrorBoundary>
@@ -347,6 +339,9 @@ export function Explore({
               <ListeningContext
                 active={section === 'context'}
                 query={queryOf('context')}
+                filters={filters}
+                archive={archive}
+                recovery={recovery}
               />
             </Suspense>
           </ErrorBoundary>
@@ -367,12 +362,7 @@ export function Explore({
                 query={queryOf('sessions')}
                 filters={filters}
                 archive={archive}
-                onOpenImport={onOpenImport}
-                onAllHistory={onAllHistory}
-                onAnchorLatest={onAnchorLatest}
-                onClearMinimumMs={onClearMinimumMs}
-                onShowAllMusic={onShowAllMusic}
-                onResetFilters={onResetFilters}
+                recovery={recovery}
               />
             </Suspense>
           </ErrorBoundary>
@@ -390,9 +380,11 @@ export function Explore({
                 key={storyMonth}
                 active={section === 'stories'}
                 query={queryOf('stories')}
+                filters={filters}
+                archive={archive}
                 initialMonth={storyMonth}
                 archiveEmpty={archiveEmpty}
-                onOpenImport={onOpenImport}
+                recovery={recovery}
               />
             </Suspense>
           </ErrorBoundary>

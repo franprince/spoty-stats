@@ -304,3 +304,55 @@ it('preserves a valid playback position when a refreshed timeline grows and clam
   rerender({ count: 4, key: 'other-filter' });
   expect(result.current.index).toBe(0);
 });
+
+it('groups playback and step buttons in .story-controls-actions and slider and value readout in .story-controls-scrubber', () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  function Story() {
+    const playback = useStoryPlayback({ count: 3, datasetKey: 'grouped' });
+    return (
+      <StoryControls
+        playback={playback}
+        label="Shared era timeline"
+        valueLabel="2022-01"
+      />
+    );
+  }
+  const { container } = render(<Story />);
+  const controls = container.querySelector('.story-controls')!;
+  const actions = controls.querySelector('.story-controls-actions')!;
+  const scrubber = controls.querySelector('.story-controls-scrubber')!;
+
+  expect(actions).not.toBeNull();
+  expect(scrubber).not.toBeNull();
+
+  const play = screen.getByRole('button', { name: 'Play' });
+  const replay = screen.getByRole('button', { name: 'Replay' });
+  const prev = screen.getByRole('button', { name: 'Previous step' });
+  const next = screen.getByRole('button', { name: 'Next step' });
+
+  for (const button of [play, replay, prev, next]) {
+    expect(actions.contains(button)).toBe(true);
+    expect(button.classList.contains('story-controls-button')).toBe(true);
+  }
+  expect(play.classList.contains('story-controls-play')).toBe(true);
+
+  const slider = screen.getByRole('slider', { name: 'Shared era timeline' });
+  const label = scrubber.querySelector('.story-controls-label');
+  const value = scrubber.querySelector('.story-controls-value');
+  expect(label?.contains(slider)).toBe(true);
+  expect(value?.textContent).toBe('2022-01');
+  expect(scrubber.contains(slider)).toBe(true);
+  expect(scrubber.contains(value!)).toBe(true);
+
+  // Announcement and reduced-motion hint stay outside the paired rows.
+  const status = screen.getByRole('status');
+  const hint = controls.querySelector(':scope > small');
+  expect(controls.contains(status)).toBe(true);
+  expect(actions.contains(status)).toBe(false);
+  expect(scrubber.contains(status)).toBe(false);
+  expect(hint?.textContent).toContain('Reduced motion');
+});

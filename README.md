@@ -30,7 +30,7 @@ The Docker image includes the composition, local Latin/Japanese fonts and Chrome
 
 ## Run locally
 
-Requires Bun (tested with 1.3.5).
+Requires Bun (tested with 1.4.5).
 
 ```sh
 bun install

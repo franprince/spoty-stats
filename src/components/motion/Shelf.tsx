@@ -61,7 +61,6 @@ export function Shelf({
   onPull,
   label,
   legend,
-  pressingLabel = 'Now pressing',
   className = '',
 }: {
   spines: readonly ShelfSpine[];
@@ -70,7 +69,6 @@ export function Shelf({
   /** The list's accessible name, such as "Records, oldest first". */
   label: string;
   legend?: ShelfLegend;
-  pressingLabel?: string;
   className?: string;
 }) {
   const inView = useInView<HTMLDivElement>();
@@ -150,7 +148,7 @@ export function Shelf({
                 {spine.pressing && (
                   <span className="kit-shelf-tag" aria-hidden="true">
                     <span className="kit-shelf-dot" />
-                    {pressingLabel}
+                    Now pressing
                   </span>
                 )}
               </li>

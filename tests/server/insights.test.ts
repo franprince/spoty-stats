@@ -1036,3 +1036,199 @@ test('subset selection cursor path matches Set fallback path with exclusions and
   expect(emptyInsights.connections).toEqual([]);
   expect(emptyInsights.patterns.boomerangs).toEqual([]);
 });
+
+test('buildInsights reuses pass-one local lookups in pass two on allSelected and useCursor paths', () => {
+  const archive: Observation[] = [];
+  let ts = Date.parse('2026-01-10T10:00:00Z');
+  const artists = ['Alpha', 'Beta', 'Gamma', 'Delta', ''];
+  for (let i = 0; i < 120; i++) {
+    ts += 4 * 60_000;
+    archive.push({
+      id: `p2-${i}`,
+      source: 'extended',
+      content_type: i % 15 === 0 ? 'podcast' : 'music',
+      occurred_at: ts,
+      timestamp_kind: 'end',
+      precision: 'second',
+      title: `Track ${i % 12}`,
+      artist: artists[i % artists.length],
+      album: 'Album',
+      uri: `spotify:track:${i % 12}`,
+      ms_played: 60_000,
+      track_duration_ms: 180_000,
+      skipped: 0,
+      reason_end: null,
+      match_key: '',
+      identity_key: '',
+      occurrence: 0,
+      raw_json: '',
+    });
+  }
+  const baseLocal = calendar('America/New_York', 1024);
+  let localCalls = 0;
+  const countingLocal = (timestamp: number) => {
+    localCalls++;
+    return baseLocal(timestamp);
+  };
+
+  // allSelected path: local() called once per row in pass one, zero times in pass two
+  const allResult = buildInsights(archive, archive, countingLocal);
+  expect(localCalls).toBe(archive.length);
+  expect(allResult.totals.events).toBe(archive.length);
+
+  // useCursor path: local() called once per selected row in pass one, zero times in pass two
+  const excludedIds = new Set(
+    archive.filter((_, i) => i % 23 === 0).map((r) => r.id),
+  );
+  const subsequence = archive.filter(
+    (row, i) => i >= 20 && !excludedIds.has(row.id),
+  );
+  localCalls = 0;
+  const cursorResult = buildInsights(
+    archive,
+    subsequence,
+    countingLocal,
+    undefined,
+    undefined,
+    excludedIds,
+  );
+  expect(localCalls).toBe(subsequence.length);
+
+  // Non-subsequence fallback path produces identical output
+  const cloned = subsequence.map((row) => ({ ...row }));
+  const fallbackResult = buildInsights(
+    archive,
+    cloned,
+    baseLocal,
+    undefined,
+    undefined,
+    excludedIds,
+  );
+  expect(cursorResult).toEqual(fallbackResult);
+});
+
+test('daypart rollups preserve first-seen spelling order across heatmap cells and totals match depth', () => {
+  const makeRow = (id: string, iso: string, artist: string, title: string) =>
+    ({
+      id,
+      source: 'extended',
+      content_type: 'music',
+      occurred_at: Date.parse(iso),
+      timestamp_kind: 'end',
+      precision: 'second',
+      title,
+      artist,
+      album: 'Album',
+      uri: `spotify:track:${title}`,
+      ms_played: 60_000,
+      track_duration_ms: 180_000,
+      skipped: 0,
+      reason_end: null,
+      match_key: '',
+      identity_key: '',
+      occurrence: 0,
+      raw_json: '',
+    }) as Observation;
+
+  // 2026-01-05 is Monday (weekday 0); 2026-01-06 is Tuesday (weekday 1)
+  const rows: Observation[] = [
+    // Evening (Monday 20:00): primary spelling 'alpha'
+    makeRow('r0', '2026-01-05T20:00:00Z', 'alpha', 'T0'),
+    // Morning (Tuesday 08:00, cell 32): first-seen Morning spelling ' ALPHA '
+    makeRow('r1', '2026-01-06T08:00:00Z', ' ALPHA ', 'T1'),
+    // Morning (Monday 06:00 next week, cell 6 < cell 32): later Morning spelling 'Alpha'
+    makeRow('r2', '2026-01-12T06:00:00Z', 'Alpha', 'T2'),
+    // Five more known artists with descending counts + 1 unknown artist
+    makeRow('r3', '2026-01-12T12:00:00Z', 'Beta', 'T3'),
+    makeRow('r4', '2026-01-12T12:05:00Z', 'Beta', 'T4'),
+    makeRow('r5', '2026-01-12T12:10:00Z', 'Gamma', 'T5'),
+    makeRow('r6', '2026-01-12T12:15:00Z', 'Gamma', 'T6'),
+    makeRow('r7', '2026-01-12T12:20:00Z', 'Delta', 'T7'),
+    makeRow('r8', '2026-01-12T12:25:00Z', 'Delta', 'T8'),
+    makeRow('r9', '2026-01-12T12:30:00Z', 'Epsilon', 'T9'),
+    makeRow('r10', '2026-01-12T12:35:00Z', 'Epsilon', 'T10'),
+    makeRow('r11', '2026-01-12T12:40:00Z', 'Zeta', 'T11'),
+    makeRow('r12', '2026-01-12T12:45:00Z', '', 'T12'),
+  ];
+
+  const insights = buildInsights(rows, rows, calendar('UTC', 256));
+  // Morning (index 1) must preserve ' ALPHA ' (row r1) over 'Alpha' (row r2 in earlier cell 6)
+  expect(insights.dayparts[1].artists[0]).toEqual({
+    entity: {
+      key: 'alpha',
+      name: ' ALPHA ',
+      artist: ' ALPHA ',
+      uri: null,
+      content_type: 'music',
+    },
+    count: 2,
+  });
+  // Evening (index 3) preserves 'alpha'
+  expect(insights.dayparts[3].artists[0]?.entity.name).toBe('alpha');
+  // 12 known-artist events (excluding r12); top 5 artists have 3 + 2 + 2 + 2 + 2 = 11 (excluding Zeta=1)
+  expect(insights.totals.known_artist_events).toBe(12);
+  expect(insights.totals.top_five_artist_events).toBe(11);
+});
+
+test('createPatternCollector.finish uses bounded topK without sorting ineligible artists via localeCompare', () => {
+  const collector = createPatternCollector();
+  const makeEntity = (
+    key: string,
+    name: string,
+    content_type: 'music' | 'podcast' = 'music',
+  ) => ({
+    key,
+    name,
+    artist: name,
+    uri: null,
+    content_type,
+  });
+
+  // 12 eligible clock artists with distinct counts on a single day/month
+  for (let i = 0; i < 12; i++) {
+    const entity = makeEntity(`top-${i}`, `Top ${i}`);
+    const count = 100 + i;
+    for (let c = 0; c < count; c++) {
+      collector.observe('music', entity, '2026-01-01', i % 24, i + 1);
+    }
+  }
+  // 250 ineligible artists with tied count = 1 (count < 10 and days.size < 5)
+  for (let i = 0; i < 250; i++) {
+    const entity = makeEntity(`tail-${i}`, `Tail ${i}`);
+    collector.observe('music', entity, '2026-01-01', 12, 100 + i);
+  }
+
+  const originalLocaleCompare = String.prototype.localeCompare;
+  let localeCompareCalls = 0;
+  String.prototype.localeCompare = function (...args) {
+    localeCompareCalls++;
+    return originalLocaleCompare.apply(this, args);
+  };
+  let result;
+  try {
+    result = collector.finish();
+  } finally {
+    String.prototype.localeCompare = originalLocaleCompare;
+  }
+  expect(localeCompareCalls).toBe(0);
+  expect(result.clocks).toHaveLength(12);
+  expect(result.clocks[0].count).toBe(111);
+  expect(result.clocks[11].count).toBe(100);
+
+  // Verify tie-breaking for >12 clocks and >40 shared_days candidates per content type
+  const tieCollector = createPatternCollector();
+  for (let i = 14; i >= 0; i--) {
+    const name = `Artist-${String(i).padStart(2, '0')}`;
+    const entity = makeEntity(name.toLowerCase(), name);
+    for (let c = 0; c < 10; c++) {
+      tieCollector.observe('music', entity, '2026-01-01', 10, i + 1);
+    }
+  }
+  const tiePatterns = tieCollector.finish();
+  expect(tiePatterns.clocks.map((c) => c.entity.name)).toEqual(
+    Array.from(
+      { length: 12 },
+      (_, i) => `Artist-${String(i).padStart(2, '0')}`,
+    ),
+  );
+});

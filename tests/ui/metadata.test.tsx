@@ -83,7 +83,7 @@ it('shows connection or quota failures without pretending metadata was completed
     screen.getByRole('button', { name: 'Fetch missing details' }),
   );
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveClass('error');
+  expect(alert).toHaveClass('ui-notice', 'is-error');
   expect(alert).toHaveTextContent('Connect Spotify to fetch catalog details.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.queryByTitle('Spotify player')).not.toBeInTheDocument();
@@ -109,9 +109,9 @@ it.each([
       screen.getByRole('button', { name: 'Fetch missing details' }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent(error);
-    expect(screen.getByRole('status')).not.toHaveClass('error');
+    expect(screen.getByRole('status')).not.toHaveClass('is-error');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.error')).toBeNull();
+    expect(document.querySelector('.ui-notice.is-error')).toBeNull();
   },
 );
 it('keeps a Spotify link available from a known URI without a catalog row', () => {
@@ -313,7 +313,7 @@ it('says a pending edition save on its button and renders save errors as alerts'
     }),
   );
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveClass('error');
+  expect(alert).toHaveClass('ui-notice', 'is-error');
   expect(alert).toHaveTextContent('Edition could not be saved.');
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(chooseButton).toBeEnabled();
@@ -384,4 +384,128 @@ it('shows retryable query errors and separates mutation failures into role=alert
   expect(await screen.findByRole('status')).toHaveTextContent(
     '25 tracks selected',
   );
+});
+
+it('allows clearing and validating the daily limit, syncs after save and refetch, and preserves drafts on error or toggle', async () => {
+  const user = userEvent.setup();
+  let serverLimit = 50;
+  let serverEnabled = false;
+  let failSettings = false;
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const fetcher = vi.fn<
+    (url: string, options?: RequestInit) => Promise<Response>
+  >(async (url, options) => {
+    if (url === '/api/metadata') {
+      return new Response(
+        JSON.stringify({
+          enabled: serverEnabled,
+          connected: true,
+          running: false,
+          pause_reason: null,
+          cooldown_until: 0,
+          budget: { used: 4, limit: serverLimit },
+          jobs: [],
+          recent: [],
+          coverage: {
+            tracks: 100,
+            events: 1000,
+            tracks_with_artwork: 50,
+            events_with_artwork: 700,
+          },
+        }),
+      );
+    }
+    if (url === '/api/metadata/settings') {
+      if (failSettings) {
+        return new Response(
+          JSON.stringify({ error: 'Could not save settings.' }),
+          { status: 500 },
+        );
+      }
+      const body = JSON.parse(options?.body as string) as {
+        enabled: boolean;
+        daily_limit?: number;
+      };
+      serverEnabled = body.enabled;
+      if (body.daily_limit !== undefined) serverLimit = body.daily_limit;
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify({}));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MetadataPanel />
+    </QueryClientProvider>,
+  );
+
+  const input = await screen.findByLabelText('Daily catalog request limit');
+  const saveButton = screen.getByRole('button', {
+    name: 'Save request limit',
+  });
+  expect(input).toHaveDisplayValue('50');
+  expect(saveButton).toBeEnabled();
+
+  // Clearing keeps the input empty instead of snapping back and disables save.
+  await user.clear(input);
+  expect(input).toHaveDisplayValue('');
+  expect(saveButton).toBeDisabled();
+
+  // Out-of-range and decimal values keep save disabled.
+  for (const invalid of ['0', '501', '-5', '12.5']) {
+    await user.clear(input);
+    await user.type(input, invalid);
+    expect(saveButton).toBeDisabled();
+  }
+
+  // Typing a valid limit enables save and sends the parsed integer.
+  await user.clear(input);
+  await user.type(input, '120');
+  expect(input).toHaveDisplayValue('120');
+  expect(saveButton).toBeEnabled();
+  await user.click(saveButton);
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Metadata settings saved.',
+  );
+  const settingsCalls = fetcher.mock.calls.filter(
+    ([url]) => url === '/api/metadata/settings',
+  );
+  expect(JSON.parse(settingsCalls[0]![1]?.body as string)).toEqual({
+    enabled: false,
+    daily_limit: 120,
+  });
+  expect(input).toHaveDisplayValue('120');
+
+  // After a successful save, draft state resets so subsequent server updates sync.
+  serverLimit = 200;
+  await queryClient.invalidateQueries({ queryKey: ['metadata-status'] });
+  await waitFor(() => expect(input).toHaveDisplayValue('200'));
+
+  // Pause/resume leaves an unsaved typed draft untouched.
+  await user.clear(input);
+  await user.type(input, '175');
+  await user.click(screen.getByRole('button', { name: 'Resume completion' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Metadata settings saved.',
+  );
+  expect(input).toHaveDisplayValue('175');
+
+  // Failed save preserves the typed draft.
+  failSettings = true;
+  await user.click(saveButton);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not save settings.');
+  expect(input).toHaveDisplayValue('175');
+
+  // Retrying the failed save succeeds and resets the draft so future refetches sync.
+  failSettings = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Metadata settings saved.',
+  );
+  serverLimit = 300;
+  await queryClient.invalidateQueries({ queryKey: ['metadata-status'] });
+  await waitFor(() => expect(input).toHaveDisplayValue('300'));
 });

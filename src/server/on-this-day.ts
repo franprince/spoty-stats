@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { Filters } from '../shared/types';
+import type { Filters, Observation } from '../shared/types';
 import type { StoryMedia } from '../shared/listening-stories';
 import type {
   OnThisDay,
@@ -37,6 +37,102 @@ export const byListens = (a: OnThisDayEntry, b: OnThisDayEntry) =>
   a.name.localeCompare(b.name) ||
   a.key.localeCompare(b.key);
 
+/**
+ * Pure, artwork-free top-three calculation for a month-and-day in all years
+ * before `day`'s year. Shared by Moments' `/api/on-this-day` and the entity
+ * details index.
+ */
+export function computeOnThisDayYears(
+  rows: readonly Observation[],
+  day: string,
+  local: (timestamp: number) => { day: string },
+  resolveArtist: (row: Observation) => { key: string; name: string },
+  keyForTrack: (row: Observation) => string,
+  onMusicRow?: (
+    row: Observation,
+    artist: { key: string; name: string },
+    trackKey: string,
+  ) => void,
+): OnThisDayYear[] {
+  const monthDay = day.slice(5),
+    before = day.slice(0, 4);
+  type Bucket = Omit<OnThisDayYear, 'artists' | 'songs'> & {
+    artists: Map<string, OnThisDayEntry>;
+    songs: Map<string, OnThisDayEntry>;
+  };
+  const buckets = new Map<string, Bucket>();
+  const count = (
+    map: Map<string, OnThisDayEntry>,
+    entry: OnThisDayEntry,
+    ms: number | null,
+  ) => {
+    const item = map.get(entry.key) ?? entry;
+    item.events++;
+    item.measured_ms += ms ?? 0;
+    item.measured_events += Number(ms !== null);
+    map.set(entry.key, item);
+  };
+  for (const row of rows) {
+    const localDay = local(row.occurred_at).day;
+    // Local days never decrease, so nothing from the given year on can match.
+    if (localDay.slice(0, 4) >= before) break;
+    if (localDay.slice(5) !== monthDay) continue;
+    let bucket = buckets.get(localDay);
+    if (!bucket) {
+      bucket = {
+        year: Number(localDay.slice(0, 4)),
+        day: localDay,
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        artists: new Map(),
+        songs: new Map(),
+      };
+      buckets.set(localDay, bucket);
+    }
+    bucket.events++;
+    bucket.measured_ms += row.ms_played ?? 0;
+    bucket.measured_events += Number(row.ms_played !== null);
+    const artist = resolveArtist(row);
+    if (identifiedArtist(artist.key))
+      count(
+        bucket.artists,
+        {
+          key: artist.key,
+          name: artist.name,
+          events: 0,
+          measured_ms: 0,
+          measured_events: 0,
+        },
+        row.ms_played,
+      );
+    if (row.content_type !== 'music') continue;
+    const trackKey = keyForTrack(row);
+    onMusicRow?.(row, artist, trackKey);
+    count(
+      bucket.songs,
+      {
+        key: trackKey,
+        name: row.title,
+        artist: row.artist,
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+      },
+      row.ms_played,
+    );
+  }
+  const top = (map: Map<string, OnThisDayEntry>) =>
+    [...map.values()].sort(byListens).slice(0, TOP);
+  return [...buckets.values()]
+    .sort((a, b) => b.year - a.year)
+    .map((bucket) => ({
+      ...bucket,
+      artists: top(bucket.artists),
+      songs: top(bucket.songs),
+    }));
+}
+
 /** What was counted on a month-and-day in the selected period's years before the given date. */
 export function createOnThisDay(
   db: Database,
@@ -48,75 +144,15 @@ export function createOnThisDay(
     const data = analytics.exploreData(filters);
     const rows = data.rows;
     const day = requested ?? data.local(clock()).day;
-    const monthDay = day.slice(5),
-      before = day.slice(0, 4);
     const art = createStoryArtwork(catalog, artistProfileMap(db));
-    type Bucket = Omit<OnThisDayYear, 'artists' | 'songs'> & {
-      artists: Map<string, OnThisDayEntry>;
-      songs: Map<string, OnThisDayEntry>;
-    };
-    const buckets = new Map<string, Bucket>();
-    const count = (
-      map: Map<string, OnThisDayEntry>,
-      entry: OnThisDayEntry,
-      ms: number | null,
-    ) => {
-      const item = map.get(entry.key) ?? entry;
-      item.events++;
-      item.measured_ms += ms ?? 0;
-      item.measured_events += Number(ms !== null);
-      map.set(entry.key, item);
-    };
-    for (const row of rows) {
-      const local = data.local(row.occurred_at).day;
-      // Local days never decrease, so nothing from the given year on can match.
-      if (local.slice(0, 4) >= before) break;
-      if (local.slice(5) !== monthDay) continue;
-      let bucket = buckets.get(local);
-      if (!bucket) {
-        bucket = {
-          year: Number(local.slice(0, 4)),
-          day: local,
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-          artists: new Map(),
-          songs: new Map(),
-        };
-        buckets.set(local, bucket);
-      }
-      bucket.events++;
-      bucket.measured_ms += row.ms_played ?? 0;
-      bucket.measured_events += Number(row.ms_played !== null);
-      const artist = data.resolveArtist(row);
-      if (identifiedArtist(artist.key))
-        count(
-          bucket.artists,
-          {
-            key: artist.key,
-            name: artist.name,
-            events: 0,
-            measured_ms: 0,
-            measured_events: 0,
-          },
-          row.ms_played,
-        );
-      if (row.content_type !== 'music') continue;
-      const trackKey = data.keyForTrack(row);
-      art.music(row, artist, trackKey);
-      count(
-        bucket.songs,
-        {
-          key: trackKey,
-          name: row.title,
-          artist: row.artist,
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-        },
-        row.ms_played,
-      );
-    }
+    const years = computeOnThisDayYears(
+      rows,
+      day,
+      data.local,
+      data.resolveArtist,
+      data.keyForTrack,
+      (row, artist, trackKey) => art.music(row, artist, trackKey),
+    );
     const media: Record<string, StoryMedia> = {};
     const keep = (prefix: string, items: OnThisDayEntry[]) => {
       for (const item of items) {
@@ -125,20 +161,16 @@ export function createOnThisDay(
       }
       return items;
     };
-    const top = (map: Map<string, OnThisDayEntry>) =>
-      [...map.values()].sort(byListens).slice(0, TOP);
     return {
       day,
       today: requested === null,
       content: filters.content,
       first_day: rows.length ? data.local(rows[0].occurred_at).day : null,
-      years: [...buckets.values()]
-        .sort((a, b) => b.year - a.year)
-        .map((bucket) => ({
-          ...bucket,
-          artists: keep('artist:', top(bucket.artists)),
-          songs: keep('track:', top(bucket.songs)),
-        })),
+      years: years.map((bucket) => ({
+        ...bucket,
+        artists: keep('artist:', bucket.artists),
+        songs: keep('track:', bucket.songs),
+      })),
       media,
     };
   };

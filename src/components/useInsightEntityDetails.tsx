@@ -18,7 +18,7 @@ export function useInsightEntityDetails(query: string, timezone: string) {
   ): ReactNode => (
     <button
       type="button"
-      className="name-button"
+      className="ui-button is-text"
       onClick={() => setSelected({ entity, kind })}
     >
       {entity.name}

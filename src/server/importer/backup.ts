@@ -22,6 +22,7 @@ import {
   exportAssociations,
   restoreAssociations,
 } from '../catalog';
+import { createBatchInserter } from './batch';
 import {
   OBSERVATION_BATCH_SIZE,
   insertObservations,
@@ -30,42 +31,6 @@ import {
 import { allowedLabelsFromObject, type ContextLabels } from '../context-fields';
 import { reconcile } from './reconciliation';
 import { object, type Row } from './values';
-
-type SqlValue = string | number | null;
-
-function createBatchInserter(
-  db: Database,
-  table: string,
-  columnCount: number,
-  batchSize: number,
-) {
-  const rowPlaceholders = `(${Array.from({ length: columnCount }, () => '?').join(',')})`;
-  const buildSql = (count: number) =>
-    `INSERT OR IGNORE INTO ${table} VALUES ${Array.from(
-      { length: count },
-      () => rowPlaceholders,
-    ).join(',')}`;
-  let fullBatchStmt: ReturnType<typeof db.query> | null = null;
-  const maxParams = batchSize * columnCount;
-  const params: SqlValue[] = [];
-  const flush = () => {
-    if (params.length === 0) return;
-    const count = params.length / columnCount;
-    const stmt =
-      count === batchSize
-        ? (fullBatchStmt ??= db.query(buildSql(batchSize)))
-        : db.query(buildSql(count));
-    stmt.run(...params);
-    params.length = 0;
-  };
-  return {
-    push(...values: SqlValue[]) {
-      for (let i = 0; i < values.length; i++) params.push(values[i]);
-      if (params.length >= maxParams) flush();
-    },
-    flush,
-  };
-}
 
 export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.

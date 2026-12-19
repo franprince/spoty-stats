@@ -15,6 +15,7 @@ import { ArchiveCoverage } from '../../src/components/archive/ArchiveCoverage';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -303,7 +304,7 @@ describe('offline app', () => {
     ).toBeEnabled();
   });
 
-  it.each(['import', 'library', 'connections', 'access'] as const)(
+  it.each(['import', 'library', 'connections'] as const)(
     'shows /api/archive failure with Try again on the %s tab',
     async (section) => {
       const user = userEvent.setup();
@@ -813,5 +814,69 @@ describe('offline app', () => {
     expect(
       await screen.findByText('No records require review.'),
     ).toBeInTheDocument();
+  });
+
+  it('does not fetch or poll /api/archive on the access tab', async () => {
+    await import('../../src/components/archive/AccessSection');
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+    });
+    const fetcher = vi.fn(async (input: string) => {
+      const value =
+        input === '/api/passkeys'
+          ? { passkeys: [], status: { enabled: false } }
+          : input.startsWith('/api/public-page')
+            ? {}
+            : archive;
+      return new Response(JSON.stringify(value), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    mount(<Archive section="access" />);
+    expect(
+      await screen.findByRole('heading', { name: 'Access & security' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Public page' }),
+    ).toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/passkeys')).toBe(
+        true,
+      ),
+    );
+    expect(
+      fetcher.mock.calls.some(([url]) => url.startsWith('/api/public-page')),
+    ).toBe(true);
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+    ).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+    ).toEqual([]);
+  });
+
+  it('defers rendering ExportControls until Export a selection is opened', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    mount(<Archive section="import" />);
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Add your listening history',
+      }),
+    ).toBeInTheDocument();
+    const summary = screen.getByText('Export a selection');
+    expect(summary).toBeInTheDocument();
+    expect(screen.queryByLabelText('Export source')).not.toBeInTheDocument();
+
+    await user.click(summary);
+    expect(await screen.findByLabelText('Export source')).toBeInTheDocument();
   });
 });

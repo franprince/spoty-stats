@@ -12,8 +12,8 @@ export function ArtistConnections({
   name: EntityName;
 }) {
   return (
-    <section className="panel">
-      <div className="section-heading">
+    <section className="ui-panel">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2>Artists that travel together</h2>
           <p>
@@ -50,7 +50,7 @@ export function ArtistConnections({
                 <strong>{number(pair.count)} transitions</strong> ·{' '}
                 {number(pair.days)} recorded days
               </p>
-              <span className="subtext">
+              <span className="ui-table-subtext">
                 {percent(pair.count, connected_transitions)} of{' '}
                 {number(connected_transitions)} eligible artist transitions
               </span>
@@ -63,7 +63,7 @@ export function ArtistConnections({
           within 30 minutes.
         </p>
       )}
-      <p className="muted">
+      <p className="ui-muted">
         These are listening-order connections, not musical similarity.
         Filtered-out events break connections. Equal timestamps, mixed content
         types and differing timestamp conventions cannot establish a connection.

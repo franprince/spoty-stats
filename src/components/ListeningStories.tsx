@@ -8,15 +8,24 @@ import {
   useState,
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
-import { EmptyArchiveState, ErrorBoundary } from './ui';
+import {
+  EmptyArchiveState,
+  EmptySelectionState,
+  ErrorBoundary,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from './ui';
 import {
   keepPreviousData,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '../api';
+import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
+import type { Filters } from '../shared/types';
+import type { RecordedSpan } from './filters/period-years';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesGenreArtists,
@@ -49,22 +58,34 @@ const Origins = lazyWithRetry(
   { key: 'listening-stories-origins' },
 );
 
+const EMPTY_VALUES: StoryValue[] = [];
+
 const oneDecimal = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 
+const storiesCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'stories')!.view.filters;
+
 export function ListeningStories({
   query,
   active,
+  filters,
+  archive,
   initialMonth,
   archiveEmpty,
   onOpenImport,
+  recovery,
 }: {
   query: string;
   active: boolean;
+  filters?: Filters;
+  archive?: RecordedSpan;
   initialMonth?: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -72,16 +93,21 @@ export function ListeningStories({
     enabled: active,
   });
   if (!active) return null;
+  const openImport = onOpenImport ?? recovery?.onOpenData;
   if (archiveEmpty && !result.data?.months.length) {
     return (
       <EmptyArchiveState
         variant="compact"
         title="Your archive is empty"
         description="Import your Spotify listening history to watch your monthly soundtrack, genre landscape, and turning points unfold."
-        onImport={onOpenImport}
+        onImport={openImport}
       />
     );
   }
+  const selectionRecovery =
+    onOpenImport && !recovery?.onOpenData
+      ? { ...recovery, onOpenData: onOpenImport }
+      : recovery;
   return (
     <>
       <QueryFeedback
@@ -89,14 +115,23 @@ export function ListeningStories({
         label="Reading your listening stories…"
         layout="story"
       />
-      {result.data && (
-        <StoryWorkspace
-          key={query}
-          data={result.data}
-          query={query}
-          initialMonth={initialMonth}
-        />
-      )}
+      {result.data &&
+        (result.data.months.length === 0 ? (
+          <EmptySelectionState
+            filters={filters ?? filtersFromQuery(query)}
+            capabilities={storiesCapabilities}
+            archive={archive}
+            resolvedPeriod={{ from: result.data.from, to: result.data.to }}
+            recovery={selectionRecovery}
+          />
+        ) : (
+          <StoryWorkspace
+            key={query}
+            data={result.data}
+            query={query}
+            initialMonth={initialMonth}
+          />
+        ))}
     </>
   );
 }
@@ -159,9 +194,11 @@ function StoryWorkspace({
   const [fromMonth, setFromMonth] = useState('');
   const [throughMonth, setThroughMonth] = useState('');
   const [erasOpen, setErasOpen] = useState(false);
+  const [genresOpen, setGenresOpen] = useState(false);
   // Origins mounts on first open and then stays mounted, so collapsing the
   // panel keeps its metric, selected country and half-filled correction form.
   const [worldSeen, setWorldSeen] = useState(false);
+  const [worldOpen, setWorldOpen] = useState(false);
   const from = Math.max(
     0,
     data.months.findIndex((month) => month.month === fromMonth),
@@ -194,6 +231,15 @@ function StoryWorkspace({
     if (index >= 0) seek(index);
   }, [initialMonth, months, seek]);
   const month = months[playback.index];
+  const monthGenres = month?.genres;
+  const topGenres = useMemo(
+    () =>
+      [...(monthGenres || EMPTY_VALUES)]
+        .filter((item) => !['other', 'unknown'].includes(item.key))
+        .sort((a, b) => b.share - a.share)
+        .slice(0, 3),
+    [monthGenres],
+  );
   const turn =
     data.turning_points.find(
       (item) => item.id === turnId && item.month === month?.month,
@@ -287,7 +333,7 @@ function StoryWorkspace({
       ref={attachRef}
       className={`listening-stories visual-stories${playback.reducedMotion ? ' motion-off' : ''}`}
     >
-      <section className="panel story-panel story-premiere">
+      <section className="ui-panel story-panel story-premiere">
         <div className="story-premiere-heading">
           <h2>Your soundtrack by month</h2>
           <div className="story-premiere-date">
@@ -377,7 +423,7 @@ function StoryWorkspace({
         </details>
       </section>
       <Favorites query={query} />
-      <section className="panel story-panel story-genre-room">
+      <section className="ui-panel story-panel story-genre-room">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">
@@ -391,39 +437,33 @@ function StoryWorkspace({
           </span>
         </div>
         <div className="genre-art-cards">
-          {[...(month?.genres || [])]
-            .filter((item) => !['other', 'unknown'].includes(item.key))
-            .sort((a, b) => b.share - a.share)
-            .slice(0, 3)
-            .map((genre) => {
-              const contributors = month?.genre_artists[genre.key] || [];
-              return (
-                <button
-                  key={genre.key}
-                  aria-pressed={selectedGenre === genre.key}
-                  onClick={() =>
-                    setSelectedGenre(
-                      selectedGenre === genre.key ? '' : genre.key,
-                    )
-                  }
-                >
-                  <div className="genre-art-collage">
-                    {contributors.slice(0, 3).map((artist) => (
-                      <StoryArtwork
-                        key={artist.key}
-                        media={data.media?.[`artist:${artist.key}`]}
-                        name={artist.name}
-                        identity={artist.key}
-                      />
-                    ))}
-                  </div>
-                  <span className="genre-art-caption">
-                    <strong>{genre.name}</strong>
-                    <span>{percent(genre.share)}</span>
-                  </span>
-                </button>
-              );
-            })}
+          {topGenres.map((genre) => {
+            const contributors = month?.genre_artists[genre.key] || [];
+            return (
+              <button
+                key={genre.key}
+                aria-pressed={selectedGenre === genre.key}
+                onClick={() =>
+                  setSelectedGenre(selectedGenre === genre.key ? '' : genre.key)
+                }
+              >
+                <div className="genre-art-collage">
+                  {contributors.slice(0, 3).map((artist) => (
+                    <StoryArtwork
+                      key={artist.key}
+                      media={data.media?.[`artist:${artist.key}`]}
+                      name={artist.name}
+                      identity={artist.key}
+                    />
+                  ))}
+                </div>
+                <span className="genre-art-caption">
+                  <strong>{genre.name}</strong>
+                  <span>{percent(genre.share)}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
         <Landscape
           series={data.genre_categories}
@@ -461,22 +501,24 @@ function StoryWorkspace({
             ))}
           </div>
         )}
-        <details>
+        <details onToggle={(e) => setGenresOpen(e.currentTarget.open)}>
           <summary>Genre ranks & attribution</summary>
           <p>
             Artist tags describe this view, not every individual song.
             Contributions divide across supported identities and distinct tags;
             Unknown stays visible.
           </p>
-          <PeriodRanking
-            values={month?.genres || []}
-            metric={metric}
-            title={`${month?.month || 'Selected month'} · genres`}
-            onSelect={setSelectedGenre}
-          />
+          {genresOpen && (
+            <PeriodRanking
+              values={month?.genres || EMPTY_VALUES}
+              metric={metric}
+              title={`${month?.month || 'Selected month'} · genres`}
+              onSelect={setSelectedGenre}
+            />
+          )}
         </details>
       </section>
-      <section className="panel story-panel story-turning-room">
+      <section className="ui-panel story-panel story-turning-room">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">WHEN THE SOUNDTRACK CHANGED</span>
@@ -534,7 +576,7 @@ function StoryWorkspace({
         )}
       </section>
       <details
-        className="panel story-panel story-secondary"
+        className="ui-panel story-panel story-secondary"
         onToggle={(e) => setErasOpen(e.currentTarget.open)}
       >
         <summary>
@@ -553,7 +595,7 @@ function StoryWorkspace({
               unit={unit}
             />
             <PeriodRanking
-              values={month?.artists || []}
+              values={month?.artists || EMPTY_VALUES}
               metric={metric}
               title={`${month?.month || 'Selected month'} · artists`}
               onSelect={setSelectedArtist}
@@ -564,7 +606,9 @@ function StoryWorkspace({
       <details
         className="story-secondary story-world-details"
         onToggle={(e) => {
-          if (e.currentTarget.open) setWorldSeen(true);
+          const open = e.currentTarget.open;
+          setWorldOpen(open);
+          if (open) setWorldSeen(true);
         }}
       >
         <summary>
@@ -575,7 +619,7 @@ function StoryWorkspace({
         {worldSeen && (
           <ErrorBoundary tier="widget" name="Artist geography">
             <Suspense fallback={<p role="status">Loading world map…</p>}>
-              <Origins month={month?.month} query={query} />
+              <Origins month={month?.month} query={query} open={worldOpen} />
             </Suspense>
           </ErrorBoundary>
         )}
@@ -597,7 +641,7 @@ const PrefetchOrigins = memo(function PrefetchOrigins({
   return null;
 });
 
-function PeriodRanking({
+const PeriodRanking = memo(function PeriodRanking({
   values,
   metric,
   title,
@@ -608,24 +652,26 @@ function PeriodRanking({
   title: string;
   onSelect: (key: string) => void;
 }) {
+  const sorted = useMemo(
+    () => [...values].sort((a, b) => valueOf(b, metric) - valueOf(a, metric)),
+    [values, metric],
+  );
   return (
     <div className="story-period-ranking">
       <h3>{title}</h3>
       <ol>
-        {[...values]
-          .sort((a, b) => valueOf(b, metric) - valueOf(a, metric))
-          .map((item) => (
-            <li key={item.key}>
-              <button onClick={() => onSelect(item.key)}>{item.name}</button>
-              <strong>
-                {valueOf(item, metric).toLocaleString(undefined, {
-                  maximumFractionDigits: 1,
-                })}
-                {metric === 'share' ? '%' : metric === 'hours' ? ' h' : ''}
-              </strong>
-            </li>
-          ))}
+        {sorted.map((item) => (
+          <li key={item.key}>
+            <button onClick={() => onSelect(item.key)}>{item.name}</button>
+            <strong>
+              {valueOf(item, metric).toLocaleString(undefined, {
+                maximumFractionDigits: 1,
+              })}
+              {metric === 'share' ? '%' : metric === 'hours' ? ' h' : ''}
+            </strong>
+          </li>
+        ))}
       </ol>
     </div>
   );
-}
+});

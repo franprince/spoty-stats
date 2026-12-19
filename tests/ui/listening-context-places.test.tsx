@@ -286,8 +286,13 @@ it('explains an archive without extended rows instead of drawing empty charts', 
     await screen.findByRole('button', { name: 'Places and devices' }),
   );
   expect(
-    await screen.findByText(
-      /No extended-export events in this selection\. Only extended streaming-history exports record a platform and a connection country/,
+    await screen.findByRole('heading', {
+      name: 'No extended-export events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /Only extended streaming-history exports record a platform and a connection country/,
     ),
   ).toBeInTheDocument();
   expect(
@@ -299,4 +304,63 @@ it('explains an archive without extended rows instead of drawing empty charts', 
   expect(
     screen.queryByRole('region', { name: 'Places' }),
   ).not.toBeInTheDocument();
+});
+
+it('offers one-click filter recovery in Places and devices when narrowed to zero eligible events', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const view = new URL(input, 'http://local').searchParams.get('view');
+      const body =
+        view === 'places'
+          ? {
+              selection: 0,
+              eligible: 0,
+              months: [],
+              devices: {
+                supplied: 0,
+                families: [],
+                raw: [],
+                raw_more: { values: 0, events: 0 },
+              },
+              places: {
+                known: 0,
+                placeholder: 0,
+                missing: 0,
+                unrecognized: 0,
+                countries: [],
+              },
+            }
+          : { eligible: 0, fields: {} };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ListeningContext
+        active
+        query="timezone=UTC&range=28d&content=music&minimum_ms=0&anchor=latest"
+        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+        recovery={{ onAllHistory, onResetFilters }}
+      />
+    </QueryClientProvider>,
+  );
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Places and devices' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
 });

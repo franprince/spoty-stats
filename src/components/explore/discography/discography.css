@@ -7,9 +7,9 @@
     display: grid;
     grid-template-areas:
       'head head'
+      'add add'
       'shelf shelf'
       'rule rule'
-      'add add'
       'deck liner';
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     gap: var(--space-24);
@@ -579,7 +579,7 @@
     flex-wrap: wrap;
     gap: var(--space-12);
   }
-  /* A new chapter, on any days: across the page, under the rule. */
+  /* A new chapter, on any days: across the page, under the header. */
   .disco-add {
     grid-area: add;
     --c: var(--accent);
@@ -590,7 +590,7 @@
 
   @media (max-width: 1000px) {
     .disco {
-      grid-template-areas: 'head' 'shelf' 'rule' 'add' 'deck' 'liner';
+      grid-template-areas: 'head' 'add' 'shelf' 'rule' 'deck' 'liner';
       grid-template-columns: minmax(0, 1fr);
     }
 
@@ -602,7 +602,7 @@
   /* Phones: the deck comes first, the shelf is a pile under it. */
   @media (max-width: 750px) {
     .disco {
-      grid-template-areas: 'head' 'deck' 'shelf' 'rule' 'add' 'liner';
+      grid-template-areas: 'head' 'add' 'deck' 'shelf' 'rule' 'liner';
       gap: var(--space-16);
     }
 

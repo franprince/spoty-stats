@@ -201,7 +201,7 @@ export function SoundtrackExclusions({
         ))}
       </ul>
       {typed && !matches.length && (
-        <p className="muted" role="status">
+        <p className="ui-muted" role="status">
           No matching {noun} in your archive.
         </p>
       )}

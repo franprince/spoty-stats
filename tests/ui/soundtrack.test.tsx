@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -8,8 +10,15 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from '@tanstack/react-query';
 import { SoundtrackStudio } from '../../src/components/SoundtrackStudio';
+import { api } from '../../src/api';
+import { installAnalyticsFreshness } from '../../src/analytics-freshness';
+import { queryPolicy } from '../../src/shared/analytics-cache';
 import type {
   SoundtrackData,
   SoundtrackOptions,
@@ -24,6 +33,8 @@ vi.mock('../../src/components/SoundtrackPlayer', () => ({
 }));
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 const bounds = {
@@ -286,7 +297,7 @@ it('refreshes full-history dates when the archive changes and surfaces empty arc
   const { client } = await mount();
   expect(await screen.findByLabelText('Video ends')).toHaveValue('2026-09-12');
   current = { ...bounds, revision: 3, to: '2026-10-01' };
-  await client.invalidateQueries({ queryKey: ['soundtrack-bounds'] });
+  await client.invalidateQueries({ queryKey: ['soundtrack'] });
   await waitFor(() =>
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-01'),
   );
@@ -484,11 +495,11 @@ it('keeps the studio without a banner when a background refresh of the listening
     await screen.findByRole('button', { name: 'Create video preview' }),
   ).toBeInTheDocument();
   failBounds = true;
-  await client.refetchQueries({ queryKey: ['soundtrack-bounds'] });
+  await client.refetchQueries({ queryKey: ['soundtrack'] });
   await waitFor(() =>
     expect(
-      client.getQueryCache().findAll({ queryKey: ['soundtrack-bounds'] })[0]
-        ?.state.status,
+      client.getQueryCache().findAll({ queryKey: ['soundtrack'] })[0]?.state
+        .status,
     ).toBe('error'),
   );
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -811,8 +822,9 @@ it('keeps field errors quiet while typing and shows them politely once the field
   await user.click(screen.getByText('More video options'));
   const lengthInput = screen.getByLabelText('Video length (seconds)');
 
-  // Clearing the length to retype it neither shows nor announces an error.
+  // Clearing the length to retype it leaves the field empty and neither shows nor announces an error.
   await user.clear(lengthInput);
+  expect(lengthInput).toHaveDisplayValue('');
   await user.type(lengthInput, '3');
   expect(
     screen.queryByText('Choose a duration between 15 and 90 seconds.'),
@@ -1014,6 +1026,76 @@ it('auto-expands More video options and focuses the first invalid collapsed fiel
   ).toHaveLength(0);
 });
 
+it('rejects decimal durations inline, focuses the field, and disables Export MP4 until valid', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    if (url === '/api/soundtrack/jobs' && !init?.method)
+      return json({ jobs: [] });
+    if (url === '/api/soundtrack/previews') {
+      return json({
+        id: 'preview-decimal',
+        expires_at: '2099-01-01',
+        data: { options: JSON.parse(init!.body as string), revision: 2 },
+      });
+    }
+    return json({});
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await mount();
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Create video preview' }),
+  );
+  expect(
+    await screen.findByText(`Preview: ${bounds.from} to ${bounds.to}`),
+  ).toBeInTheDocument();
+  const exportButton = screen.getByRole('button', { name: 'Export MP4' });
+  expect(exportButton).toBeEnabled();
+
+  await user.click(screen.getByText('More video options'));
+  const lengthInput = screen.getByLabelText('Video length (seconds)');
+  expect(lengthInput).toHaveAttribute('inputmode', 'numeric');
+
+  // Clearing the duration keeps the input empty and disables Export MP4.
+  await user.clear(lengthInput);
+  expect(lengthInput).toHaveDisplayValue('');
+  expect(exportButton).toBeDisabled();
+
+  // Typing a decimal duration stays quiet until submit and keeps Export MP4 disabled.
+  await user.type(lengthInput, '30.5');
+  expect(lengthInput).toHaveDisplayValue('30.5');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(exportButton).toBeDisabled();
+
+  // Submitting blocks POST /api/soundtrack/previews, surfaces the whole-number error, and focuses the field.
+  await user.click(
+    screen.getByRole('button', { name: 'Update video preview' }),
+  );
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
+  ).toHaveLength(1);
+  expect(lengthInput).toHaveAttribute('aria-invalid', 'true');
+  expect(lengthInput).toHaveAccessibleDescription(
+    'Enter a whole number of seconds between 15 and 90.',
+  );
+  expect(lengthInput).toHaveFocus();
+  expect(exportButton).toBeDisabled();
+
+  // Entering the active preview's whole-number duration clears the error and re-enables export.
+  await user.clear(lengthInput);
+  await user.type(lengthInput, '45');
+  expect(lengthInput).toHaveDisplayValue('45');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(exportButton).toBeEnabled();
+
+  // Leading zeros parse cleanly without snapping the draft value mid-edit.
+  fireEvent.change(lengthInput, { target: { value: '045' } });
+  expect(lengthInput).toHaveDisplayValue('045');
+  expect(lengthInput).not.toHaveAttribute('aria-invalid');
+  expect(exportButton).toBeEnabled();
+});
+
 it('surfaces the inverted date range error on Video ends once Video starts was left', async () => {
   const user = userEvent.setup();
   vi.stubGlobal(
@@ -1046,4 +1128,298 @@ it('surfaces the inverted date range error on Video ends once Video starts was l
   expect(end).toHaveAccessibleDescription(
     'End date must be on or after the start date.',
   );
+});
+
+it('registers /api/soundtrack under the soundtrack policy, stops idle polling, and refreshes on revision or catalog_revision changes', async () => {
+  vi.useFakeTimers();
+  expect(queryPolicy('soundtrack')).toEqual({
+    paths: ['/api/soundtrack'],
+    catalog: true,
+    clock: 'ignore-period',
+  });
+  expect(queryPolicy('soundtrack-bounds')).toBeUndefined();
+
+  let currentBounds = { ...bounds };
+  let currentStamp = {
+    revision: 2,
+    catalog_revision: 1,
+    version: 'redis-v1',
+    instance: 'server-a',
+    day: '2026-09-12',
+  };
+  let soundtrackCalls = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/analytics/revision')) return json(currentStamp);
+      if (url.startsWith('/api/soundtrack?')) {
+        soundtrackCalls++;
+        return new Response(JSON.stringify(currentBounds), {
+          status: 200,
+          headers: {
+            'X-Analytics-Revision': String(currentStamp.revision),
+            'X-Analytics-Catalog-Revision': String(
+              currentStamp.catalog_revision,
+            ),
+            'X-Analytics-Instance': currentStamp.instance,
+            'X-Analytics-Version': currentStamp.version,
+            'X-Analytics-Bytes': String(JSON.stringify(currentBounds).length),
+          },
+        });
+      }
+      if (url === '/api/soundtrack/jobs') return json({ jobs: [] });
+      return json({});
+    }),
+  );
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const stop = installAnalyticsFreshness(client);
+  try {
+    await api('/api/analytics/revision?timezone=UTC');
+    render(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(soundtrackCalls).toBe(1);
+    expect(
+      client.getQueryCache().findAll({ queryKey: ['soundtrack-bounds'] }),
+    ).toHaveLength(0);
+    expect(
+      client.getQueryCache().findAll({ queryKey: ['soundtrack', 'UTC'] }),
+    ).toHaveLength(1);
+    expect(client.getQueryDefaults(['soundtrack'])).toMatchObject({
+      staleTime: Infinity,
+      gcTime: 300000,
+    });
+    expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-12');
+
+    // Advancing 10 minutes (and a full hour) while idle with an unchanged revision
+    // triggers zero additional /api/soundtrack requests.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    });
+    expect(soundtrackCalls).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50 * 60 * 1000);
+    });
+    expect(soundtrackCalls).toBe(1);
+
+    // Incrementing catalog_revision invalidates ['soundtrack', 'UTC'] and refreshes choices.
+    currentStamp = { ...currentStamp, catalog_revision: 2 };
+    currentBounds = {
+      ...currentBounds,
+      genres: [...currentBounds.genres, 'synthwave'],
+      artists: [
+        ...currentBounds.artists,
+        { key: 'new-artist', name: 'New Artist' },
+      ],
+    };
+    await act(async () => {
+      await api('/api/analytics/revision?timezone=UTC');
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(soundtrackCalls).toBe(2);
+    expect(
+      client.getQueryData<typeof bounds>(['soundtrack', 'UTC'])?.genres,
+    ).toContain('synthwave');
+    expect(
+      client.getQueryData<typeof bounds>(['soundtrack', 'UTC'])?.artists,
+    ).toContainEqual({ key: 'new-artist', name: 'New Artist' });
+
+    // Incrementing archive revision also invalidates ['soundtrack', 'UTC'] and refreshes bounds.
+    currentStamp = { ...currentStamp, revision: 3 };
+    currentBounds = { ...currentBounds, revision: 3, to: '2026-10-05' };
+    await act(async () => {
+      await api('/api/analytics/revision?timezone=UTC');
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(soundtrackCalls).toBe(3);
+    expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-05');
+  } finally {
+    stop();
+    client.clear();
+  }
+});
+
+it('gates job and status queries while hidden on window focus and timers, and resumes when active again', async () => {
+  vi.useFakeTimers();
+  let jobStatus = {
+    id: 'job-1',
+    preview_id: 'preview-1',
+    status: 'rendering',
+    progress: 0.25,
+    error: null,
+    expires_at: '2099-01-01',
+    bytes: null,
+  };
+  let jobsCalls = 0;
+  let statusCalls = 0;
+  let soundtrackCalls = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) {
+        soundtrackCalls++;
+        return json(bounds);
+      }
+      if (url === '/api/soundtrack/jobs') {
+        jobsCalls++;
+        return json({ jobs: [jobStatus] });
+      }
+      if (url === '/api/soundtrack/jobs/job-1') {
+        statusCalls++;
+        return json(jobStatus);
+      }
+      return json({});
+    }),
+  );
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const stop = installAnalyticsFreshness(client);
+  try {
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(soundtrackCalls).toBe(1);
+    expect(jobsCalls).toBe(1);
+    expect(statusCalls).toBe(1);
+
+    // While active and rendering, 1-second status polling stays enabled.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(statusCalls).toBe(2);
+
+    // Hide the studio (active={false}) as Favorites does on tab switch.
+    rerender(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={false} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    const jobsBeforeHidden = jobsCalls;
+    const statusBeforeHidden = statusCalls;
+    const soundtrackBeforeHidden = soundtrackCalls;
+
+    // 10 window focus events and 10 seconds of timer ticks emit zero requests while hidden.
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        focusManager.setFocused(false);
+        window.dispatchEvent(new Event('focus'));
+        focusManager.setFocused(true);
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    }
+    expect(jobsCalls).toBe(jobsBeforeHidden);
+    expect(statusCalls).toBe(statusBeforeHidden);
+    expect(soundtrackCalls).toBe(soundtrackBeforeHidden);
+
+    // Returning to the Video tab (active={true}) immediately resumes status updates and polling.
+    jobStatus = { ...jobStatus, progress: 0.75 };
+    rerender(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(statusCalls).toBeGreaterThan(statusBeforeHidden);
+    expect(screen.getByText('Rendering video: 75%')).toBeInTheDocument();
+
+    const statusAfterReturn = statusCalls;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(statusCalls).toBeGreaterThan(statusAfterReturn);
+  } finally {
+    stop();
+    client.clear();
+  }
+});
+
+it('emits zero /api/soundtrack/jobs requests on focus when hidden with no active job', async () => {
+  vi.useFakeTimers();
+  let jobsCalls = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs') {
+        jobsCalls++;
+        return json({ jobs: [] });
+      }
+      return json({});
+    }),
+  );
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const stop = installAnalyticsFreshness(client);
+  try {
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(jobsCalls).toBe(1);
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={false} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        focusManager.setFocused(false);
+        window.dispatchEvent(new Event('focus'));
+        focusManager.setFocused(true);
+        await vi.advanceTimersByTimeAsync(100);
+      });
+    }
+    expect(jobsCalls).toBe(1);
+
+    // Flipping active back to true refreshes recent exports.
+    rerender(
+      <QueryClientProvider client={client}>
+        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(jobsCalls).toBe(2);
+  } finally {
+    stop();
+    client.clear();
+  }
 });

@@ -26,61 +26,51 @@ import type {
   HomeTimeline,
 } from '../../src/shared/home-timeline';
 import { homeReply } from './fixtures/home-panels';
+import {
+  leader,
+  month as baseMonth,
+  summary as baseSummary,
+  timeline as makeTimeline,
+} from './fixtures/home-timeline';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
 }));
 
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 50,
-  measured_ms: 3600000,
-  measured_events: 50,
-  active_days: 9,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 20, 0.4), leader('beta', 10, 0.2)],
-  songs: [
-    { key: 's1', name: 'Song one', artist: 'ALPHA', events: 7, measured_ms: 0 },
-  ],
-  albums: [],
-  ...extra,
-});
-const summary = (extra: Partial<HomeSummary> = {}): HomeSummary => ({
-  events: 112,
-  measured_ms: 7200000,
-  measured_events: 112,
-  active_days: 18,
-  months: 3,
-  leaders: [leader('alpha', 40, 40 / 112), leader('beta', 30, 30 / 112)],
-  songs: [
-    {
-      key: 's1',
-      name: 'Song one',
-      artist: 'ALPHA',
-      events: 14,
-      measured_ms: 0,
-    },
-  ],
-  albums: [],
-  ...extra,
-});
-const timeline: HomeTimeline = {
-  revision: '1:1',
-  period: { from: null, to: null },
-  from: '2024-11-03',
-  to: '2025-02-14',
-  truncated: false,
-  summary: summary(),
-  months: [
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth =>
+  baseMonth(m, {
+    songs: [
+      {
+        key: 's1',
+        name: 'Song one',
+        artist: 'ALPHA',
+        events: 7,
+        measured_ms: 0,
+      },
+    ],
+    ...extra,
+  });
+const summary = (extra: Partial<HomeSummary> = {}): HomeSummary =>
+  baseSummary({
+    events: 112,
+    measured_ms: 7200000,
+    measured_events: 112,
+    active_days: 18,
+    months: 3,
+    leaders: [leader('alpha', 40, 40 / 112), leader('beta', 30, 30 / 112)],
+    songs: [
+      {
+        key: 's1',
+        name: 'Song one',
+        artist: 'ALPHA',
+        events: 14,
+        measured_ms: 0,
+      },
+    ],
+    ...extra,
+  });
+const timeline: HomeTimeline = makeTimeline(
+  [
     month('2024-11', { partial: true }),
     month('2024-12', {
       events: 0,
@@ -92,8 +82,12 @@ const timeline: HomeTimeline = {
     month('2025-01', { supported: false, events: 12 }),
     month('2025-02', { partial: true, leaders: [leader('gamma', 9, 0.6)] }),
   ],
-  media: {},
-};
+  {
+    from: '2024-11-03',
+    to: '2025-02-14',
+    summary: summary(),
+  },
+);
 const showModal = HTMLDialogElement.prototype.showModal;
 const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {

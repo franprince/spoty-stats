@@ -158,11 +158,13 @@ describe('EmptySelectionState component', () => {
         })}
         capabilities={allFilters}
         archive={archiveSpan}
-        onAllHistory={onAllHistory}
-        onAnchorLatest={onAnchorLatest}
-        onClearMinimumMs={onClearMinimumMs}
-        onResetFilters={onResetFilters}
-        onOpenData={onOpenData}
+        recovery={{
+          onAllHistory,
+          onAnchorLatest,
+          onClearMinimumMs,
+          onResetFilters,
+          onOpenData,
+        }}
       />,
     );
 
@@ -202,7 +204,7 @@ describe('EmptySelectionState component', () => {
       <EmptySelectionState
         filters={baseFilters({ content: 'podcast' })}
         archive={archiveSpan}
-        onResetFilters={onResetFilters}
+        recovery={{ onResetFilters }}
       />,
     );
     expect(screen.queryByRole('button', { name: 'Show all music' })).toBeNull();
@@ -218,8 +220,7 @@ describe('EmptySelectionState component', () => {
             to: '2020-01-02',
           })}
           archive={archiveSpan}
-          onAllHistory={vi.fn()}
-          onOpenData={vi.fn()}
+          recovery={{ onAllHistory: vi.fn(), onOpenData: vi.fn() }}
         />
       </ReadOnlyContext>,
     );
@@ -400,6 +401,89 @@ describe('EmptySelectionState integration across App views', () => {
               },
           audiobook: emptySide('audiobook'),
         };
+      } else if (url.pathname === '/api/explore/habits') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          coverage: populatedCoverage,
+          filters: {
+            timezone: params.get('timezone') || 'UTC',
+            range: params.get('range') || 'all',
+            anchor: params.get('anchor') || 'latest',
+            from: params.get('from') || '',
+            to: params.get('to') || '',
+            content: params.get('content') || 'music',
+            minimum_ms: Number(params.get('minimum_ms') || 0),
+          },
+          period: options.period ?? {
+            from: params.get('from') || '2023-01-01',
+            to: params.get('to') || '2026-12-16',
+          },
+          summary: {
+            events: isEmpty ? 0 : 10,
+            measured_ms: isEmpty ? 0 : 1800000,
+            measured_events: isEmpty ? 0 : 10,
+            estimated_ms: 0,
+            estimated_events: 0,
+            unique_tracks: isEmpty ? 0 : 5,
+            unique_artists: isEmpty ? 0 : 3,
+            active_days: isEmpty ? 0 : 4,
+            longest_observed_streak: isEmpty ? 0 : 2,
+            first_observed_artists: isEmpty ? 0 : 2,
+          },
+          hours: isEmpty ? [] : [{ hour: 21, count: 10 }],
+          insights: {
+            patterns: {
+              clocks: [],
+              shared_days: [],
+              taste_shifts: [],
+              boomerangs: [],
+            },
+            totals: {
+              events: isEmpty ? 0 : 10,
+              unique_tracks: isEmpty ? 0 : 5,
+              repeat_events: 0,
+              single_play_tracks: 0,
+              known_artist_events: isEmpty ? 0 : 10,
+              top_five_artist_events: isEmpty ? 0 : 10,
+              measured_events: isEmpty ? 0 : 10,
+              average_measured_ms: null,
+              events_per_active_day: isEmpty ? 0 : 2.5,
+              night_events: 0,
+              first_observed_tracks: 0,
+              busiest_day: null,
+            },
+            heatmap: Array.from({ length: 168 }, (_, i) => ({
+              weekday: Math.floor(i / 24),
+              hour: i % 24,
+              count: 0,
+              artists: [],
+            })),
+            dayparts: [],
+            connections: [],
+            connected_transitions: 0,
+            repeat_runs: [],
+            rediscoveries: [],
+            artist_depth: [],
+            months: [],
+          },
+        };
+      } else if (url.pathname === '/api/explore/context') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          eligible: isEmpty ? 0 : 120,
+          fields: {
+            platform: isEmpty
+              ? { supplied: 0, values: [] }
+              : { supplied: 120, values: [{ name: 'Linux', count: 120 }] },
+          },
+        };
       } else if (url.pathname === '/api/explore/sessions') {
         body = {
           period: options.period ?? { from: null, to: null },
@@ -438,6 +522,103 @@ describe('EmptySelectionState integration across App views', () => {
         body = {
           ...emptyTimeline,
           period: options.period ?? emptyTimeline.period,
+        };
+      } else if (url.pathname === '/api/listening-stories') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          revision: '2',
+          era_names: [],
+          mapping_revision: 'test-v1',
+          from: isEmpty ? null : '2025-01-01',
+          to: isEmpty ? null : '2025-01-31',
+          truncated: false,
+          rules: [],
+          months: isEmpty
+            ? []
+            : [
+                {
+                  month: '2025-01',
+                  events: 10,
+                  measured_ms: 1800000,
+                  measured_events: 10,
+                  active_days: 4,
+                  partial: false,
+                  supported: true,
+                  artists: [
+                    {
+                      key: 'artist:1',
+                      name: 'Recovered Artist',
+                      events: 10,
+                      share: 1,
+                      measured_ms: 1800000,
+                      time_share: 1,
+                    },
+                  ],
+                  genres: [],
+                  genre_artists: {},
+                  genre_coverage: 0,
+                },
+              ],
+          artist_categories: [],
+          genre_categories: [],
+          turning_points: [],
+          media: {},
+        };
+      } else if (url.pathname === '/api/listening-stories/favorites') {
+        body = {
+          kind: params.get('kind') || 'artist',
+          metric: params.get('metric') || 'events',
+          entities: [],
+          windows: [],
+          moments: [],
+          media: {},
+        };
+      } else if (url.pathname === '/api/on-this-day') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          day: '2026-12-16',
+          today: true,
+          content: params.get('content') || 'music',
+          first_day: isEmpty ? null : '2023-01-01',
+          years: isEmpty
+            ? []
+            : [
+                {
+                  year: 2025,
+                  day: '2025-12-16',
+                  events: 10,
+                  measured_ms: 1800000,
+                  measured_events: 10,
+                  artists: [
+                    {
+                      key: 'artist:1',
+                      name: 'Recovered Artist',
+                      events: 10,
+                      measured_ms: 1800000,
+                      measured_events: 10,
+                    },
+                  ],
+                  songs: [
+                    {
+                      key: 'track:1',
+                      name: 'Recovered Song',
+                      artist: 'Recovered Artist',
+                      events: 10,
+                      measured_ms: 1800000,
+                      measured_events: 10,
+                    },
+                  ],
+                },
+              ],
+          media: {},
         };
       } else {
         body = {};
@@ -483,6 +664,7 @@ describe('EmptySelectionState integration across App views', () => {
     await user.type(fromInput, '2020-01-01');
     await user.clear(toInput);
     await user.type(toInput, '2020-01-02');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(
       await screen.findByRole('heading', {
@@ -618,6 +800,64 @@ describe('EmptySelectionState integration across App views', () => {
     );
   });
 
+  it('shows EmptySelectionState with one-click recovery on Explore -> Habits', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=explore&section=habits&range=28d&anchor=today');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'End on latest recorded day' }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Switch to All history' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your daily rhythm' }),
+    ).toBeInTheDocument();
+    expect(
+      requestedUrls.some(
+        (u) => u.startsWith('/api/explore/habits?') && u.includes('range=all'),
+      ),
+    ).toBe(true);
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Explore -> Listening context', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=explore&section=context&range=28d');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No extended-export events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Only extended streaming-history exports supply these fields.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Switch to All history' }),
+    );
+
+    expect(
+      await screen.findByText('120 extended-export events'),
+    ).toBeInTheDocument();
+    expect(
+      requestedUrls.some(
+        (u) => u.startsWith('/api/explore/context?') && u.includes('range=all'),
+      ),
+    ).toBe(true);
+  });
+
   it('resets through the URL, so the next filter change starts from the defaults', async () => {
     const user = userEvent.setup();
     const { requestedUrls } = setupAppMock();
@@ -697,5 +937,82 @@ describe('EmptySelectionState integration across App views', () => {
     });
     expect(await screen.findByText(outside)).toBeInTheDocument();
     expect(screen.getByText(selected)).toBeInTheDocument();
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Explore -> Stories', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=explore&section=stories&content=unknown');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Content: Unidentified/)).toBeInTheDocument();
+    expect(screen.queryByText('Add listening history to begin')).toBeNull();
+    expect(
+      screen.queryByRole('slider', { name: 'Shared era timeline' }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your soundtrack by month' }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('content=unknown');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(
+      requestedUrls.some(
+        (u) =>
+          u.startsWith('/api/listening-stories?') &&
+          u.includes('content=music'),
+      ),
+    ).toBe(true);
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Moments -> On this day', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=moments&section=on-this-day&content=unknown');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Content: Unidentified/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+
+    expect(
+      await screen.findByRole('list', { name: /^Every December 16 since/ }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('content=unknown');
+    expect(
+      requestedUrls.some(
+        (u) => u.startsWith('/api/on-this-day?') && u.includes('content=music'),
+      ),
+    ).toBe(true);
+  });
+
+  it('offers Reset filters when multiple filters narrow Moments -> On this day to zero events', async () => {
+    const user = userEvent.setup();
+    setupAppMock();
+    mountApp('/?tab=moments&section=on-this-day&range=28d&content=unknown');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+    expect(
+      await screen.findByRole('list', { name: /^Every December 16 since/ }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('range=28d');
+    expect(window.location.search).not.toContain('content=unknown');
   });
 });

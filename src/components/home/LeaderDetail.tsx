@@ -250,7 +250,9 @@ export function LeaderDetail({
             ))}
           </ol>
         ) : (
-          <p className="muted">Album names aren’t available for this {noun}.</p>
+          <p className="ui-muted">
+            Album names aren’t available for this {noun}.
+          </p>
         )}
         <div className="home-songs">
           <h4>Top songs</h4>
@@ -288,7 +290,7 @@ export function LeaderDetail({
               ))}
             </ol>
           ) : (
-            <p className="muted">No song names recorded in this {noun}.</p>
+            <p className="ui-muted">No song names recorded in this {noun}.</p>
           )}
         </div>
       </div>
@@ -320,7 +322,9 @@ function Name({
 }) {
   return readOnly ? (
     <span
-      className={['name-button name-text', className].filter(Boolean).join(' ')}
+      className={['ui-button is-text name-text', className]
+        .filter(Boolean)
+        .join(' ')}
       title={title}
     >
       {children}
@@ -328,7 +332,7 @@ function Name({
   ) : (
     <button
       type="button"
-      className={['name-button', className].filter(Boolean).join(' ')}
+      className={['ui-button is-text', className].filter(Boolean).join(' ')}
       title={title}
       onClick={onOpen}
     >

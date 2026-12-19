@@ -1,4 +1,5 @@
 import { useState, type SubmitEvent } from 'react';
+import { Textarea } from '../../ui';
 import type { ChapterDraft } from './draft';
 
 /**
@@ -64,7 +65,7 @@ export function ChapterForm({
       </div>
       <label>
         Private note{' '}
-        <textarea
+        <Textarea
           maxLength={2000}
           rows={3}
           value={draft.note}
@@ -72,7 +73,7 @@ export function ChapterForm({
         />
       </label>
       {problem && (
-        <p role="alert" className="error">
+        <p role="alert" className="ui-notice is-error">
           {problem}
         </p>
       )}

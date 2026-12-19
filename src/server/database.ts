@@ -18,13 +18,16 @@ const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `
     END;
 `;
 
-function backfillImportCoverageSql(onlyWhenEmpty: boolean) {
+function backfillImportCoverageSql(
+  onlyWhenEmpty: boolean,
+  filterImportId = false,
+) {
   return `
     INSERT INTO import_coverage(import_id, content_type, first_occurred_at, last_occurred_at)
       SELECT io.import_id, o.content_type, MIN(o.occurred_at), MAX(o.occurred_at)
       FROM import_observations io
       JOIN observations o ON o.id=io.observation_id
-      WHERE o.source IN ('extended','standard')${onlyWhenEmpty ? '\n        AND NOT EXISTS (SELECT 1 FROM import_coverage)' : ''}
+      WHERE o.source IN ('extended','standard')${filterImportId ? '\n        AND io.import_id=?' : ''}${onlyWhenEmpty ? '\n        AND NOT EXISTS (SELECT 1 FROM import_coverage)' : ''}
       GROUP BY io.import_id, o.content_type
       ON CONFLICT(import_id, content_type) DO UPDATE SET
         first_occurred_at=MIN(import_coverage.first_occurred_at, excluded.first_occurred_at),
@@ -160,7 +163,13 @@ export function backfillObservationArrivals(db: Database) {
   db.exec(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
 
-export function backfillImportCoverage(db: Database) {
+export function backfillImportCoverage(db: Database, importId?: string) {
+  if (importId !== undefined) {
+    db.query<unknown, [string]>(backfillImportCoverageSql(false, true)).run(
+      importId,
+    );
+    return;
+  }
   db.exec(backfillImportCoverageSql(false));
 }
 

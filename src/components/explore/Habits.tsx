@@ -1,13 +1,20 @@
 import { Suspense, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { DailyTrend, HabitsReport } from '../../shared/types';
+import type { DailyTrend, Filters, HabitsReport } from '../../shared/types';
 import { api, hours, number } from '../../api';
+import { navigation } from '../../navigation';
 import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
+import type { RecordedSpan } from '../filters/period-years';
 import { Insights } from '../Insights';
 import { QueryFeedback } from '../QueryFeedback';
-import { Button, Empty, ErrorBoundary } from '../ui';
+import {
+  EmptySelectionState,
+  ErrorBoundary,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './habits.css';
 
@@ -15,14 +22,22 @@ const ListeningTrend = lazyWithRetry(() => import('../ListeningTrend'), {
   key: 'habits-trend',
 });
 
+const habitsCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'habits')!.view.filters;
+
 export function Habits({
   active = true,
   query,
-  onOpenImport,
+  filters,
+  archive,
+  recovery,
 }: {
   active?: boolean;
   query: string;
-  onOpenImport?: () => void;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
 }) {
   const [trendOpen, setTrendOpen] = useState(false);
   const habits = useQuery({ ...habitsQuery(query), enabled: active });
@@ -52,17 +67,13 @@ export function Habits({
     return (
       <>
         {feedback}
-        <Empty
-          title="No listening events in this selection"
-          action={
-            onOpenImport ? (
-              <Button onClick={onOpenImport}>Open your data</Button>
-            ) : undefined
-          }
-        >
-          Choose all recorded history, end the window on your latest recorded
-          day, or import a newer export.
-        </Empty>
+        <EmptySelectionState
+          filters={filters ?? report.filters ?? filtersFromQuery(query)}
+          capabilities={habitsCapabilities}
+          archive={archive}
+          resolvedPeriod={report.period}
+          recovery={recovery}
+        />
       </>
     );
   }
@@ -71,7 +82,7 @@ export function Habits({
       {feedback}
       <DailyRhythm key={query} report={report} />
       <details
-        className="overview-details panel"
+        className="overview-details ui-panel"
         open={trendOpen}
         onToggle={(e) => setTrendOpen(e.currentTarget.open)}
       >
@@ -99,7 +110,7 @@ export function Habits({
               </span>
             </div>
             {s.estimated_events > 0 && (
-              <p className="notice">
+              <p className="ui-notice">
                 {s.estimated_events === 1
                   ? '1 provisional event has a track length'
                   : `${number(s.estimated_events)} provisional events have track lengths`}{' '}
@@ -145,13 +156,13 @@ function DailyRhythm({
   const selected = rows[hour];
   const maximum = Math.max(1, ...rows.map((row) => row.count));
   return (
-    <section className="rhythm-stage panel">
-      <div className="section-heading">
+    <section className="rhythm-stage ui-panel">
+      <div className="ui-panel-heading is-section">
         <div>
-          <span className="eyebrow">WHEN YOU LISTEN</span>
+          <span className="ui-kicker is-row">WHEN YOU LISTEN</span>
           <h2>Your daily rhythm</h2>
         </div>
-        <span className="badge">By hour</span>
+        <span className="ui-badge">By hour</span>
       </div>
       <div className="rhythm-highlight" aria-live="polite">
         <strong>

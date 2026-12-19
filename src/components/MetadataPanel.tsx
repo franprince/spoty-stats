@@ -26,6 +26,14 @@ interface Status {
     events_with_artwork: number | null;
   };
 }
+function parseDailyLimit(value: string): number | null {
+  if (!/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 500
+    ? parsed
+    : null;
+}
+
 export function MetadataPanel() {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false),
@@ -35,12 +43,14 @@ export function MetadataPanel() {
       path: string;
       body: unknown;
     } | null>(null),
-    [limit, setLimit] = useState('');
+    [limit, setLimit] = useState<string | null>(null);
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['metadata-status'],
     queryFn: () => api<Status>('/api/metadata'),
     refetchInterval: 15000,
   });
+  const limitValue = limit ?? String(data?.budget?.limit ?? 50);
+  const parsedLimit = parseDailyLimit(limitValue);
   async function action(path: string, body: unknown) {
     setBusy(true);
     setMessage('');
@@ -57,6 +67,14 @@ export function MetadataPanel() {
           : 'Metadata settings saved.',
       );
       await client.invalidateQueries();
+      if (
+        path === '/api/metadata/settings' &&
+        typeof body === 'object' &&
+        body !== null &&
+        'daily_limit' in body
+      ) {
+        setLimit(null);
+      }
     } catch (e) {
       setActionError(
         e instanceof Error ? e.message : 'Metadata action failed.',
@@ -67,7 +85,7 @@ export function MetadataPanel() {
     }
   }
   return (
-    <section className="panel">
+    <section className="ui-panel">
       <h2>Complete missing metadata</h2>
       <p>
         Start with your most-played tracks missing artwork or catalog details.
@@ -111,14 +129,16 @@ export function MetadataPanel() {
             · {data.budget?.used || 0} / {data.budget?.limit || 50} catalog
             requests today (UTC)
           </p>
-          {data.pause_reason && <p className="notice">{data.pause_reason}</p>}
+          {data.pause_reason && (
+            <p className="ui-notice">{data.pause_reason}</p>
+          )}
           {data.cooldown_until > Date.now() && (
             <p>
               Spotify cooldown until{' '}
               {new Date(data.cooldown_until).toLocaleString()}.
             </p>
           )}
-          <div className="actions">
+          <div className="ui-actions">
             <button
               disabled={busy || !data.connected}
               onClick={() =>
@@ -144,22 +164,23 @@ export function MetadataPanel() {
               type="number"
               min="1"
               max="500"
-              value={limit || String(data.budget?.limit || 50)}
+              value={limitValue}
               onChange={(e) => setLimit(e.target.value)}
             />
           </label>
           <button
-            disabled={busy}
-            onClick={() =>
+            disabled={busy || parsedLimit === null}
+            onClick={() => {
+              if (parsedLimit === null) return;
               void action('/api/metadata/settings', {
                 enabled: data.enabled,
-                daily_limit: Number(limit || data.budget?.limit || 50),
-              })
-            }
+                daily_limit: parsedLimit,
+              });
+            }}
           >
             Save request limit
           </button>
-          <p className="muted">
+          <p className="ui-muted">
             This is your application budget, not Spotify’s quota. Retries and
             related artist requests count too. Quota exhaustion pauses requests
             until you explicitly resume after the cooldown. Browsing a ranking
@@ -174,7 +195,7 @@ export function MetadataPanel() {
           )}
           <details>
             <summary>Recent metadata jobs</summary>
-            <ul className="results">
+            <ul className="ui-results">
               {data.recent?.map((j) => (
                 <li key={j.job_key}>
                   <a

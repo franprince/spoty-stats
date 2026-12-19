@@ -61,10 +61,10 @@ const lead = (key: string, events: number) => ({
   share: 0.5,
   time_share: 0,
 });
-const song = (name: string, events: number): HomeSong => ({
+const song = (name: string, events: number, artist = 'A'): HomeSong => ({
   key: name,
   name,
-  artist: 'A',
+  artist,
   events,
   measured_ms: 0,
 });
@@ -257,7 +257,7 @@ it('words the deck: the leader, the gap to the next and the top song', () => {
     songs: [song('Song one', 14)],
   };
   expect(text(deckSentence(pair, null))).toBe(
-    'Your leading artist, 10 listens ahead of BETA. Most played song: Song one, 14 listens.',
+    'Your leading artist, 10 listens ahead of BETA. Most played song: Song one by A, 14 listens.',
   );
   expect(
     deckSentence(pair, null)!.filter((s) => typeof s !== 'string'),
@@ -277,7 +277,7 @@ it('words the deck: the leader, the gap to the next and the top song', () => {
         null,
       ),
     ),
-  ).toBe('Your leading artist. Most played song: Solo, 1 listen.');
+  ).toBe('Your leading artist. Most played song: Solo by A, 1 listen.');
   expect(deckSentence({ leaders: [], songs: [] }, null)).toBeNull();
   // The summary's words never say "month"; a month's do.
   for (const counts of [pair, { leaders: [lead('alpha', 40)], songs: [] }])
@@ -293,7 +293,7 @@ it('words the deck: the leader, the gap to the next and the top song', () => {
       ),
     ),
   ).toBe(
-    'The leading artist of February 2025, 1 listen ahead of DELTA. Most played song: Song one, 7 listens.',
+    'The leading artist of February 2025, 1 listen ahead of DELTA. Most played song: Song one by A, 7 listens.',
   );
   expect(
     text(
@@ -309,7 +309,7 @@ it('words the deck: the leader, the gap to the next and the top song', () => {
     text(deckSentence({ leaders: [lead('gamma', 9)], songs: [] }, '2025-02')),
   ).toBe('The leading artist of February 2025.');
   expect(text(deckSentence(pair, null, { readOnly: true }))).toBe(
-    'Leading artist, 10 listens ahead of BETA. Most played song: Song one, 14 listens.',
+    'Leading artist, 10 listens ahead of BETA. Most played song: Song one by A, 14 listens.',
   );
   expect(
     text(
@@ -327,6 +327,59 @@ it('words the deck: the leader, the gap to the next and the top song', () => {
       }),
     ),
   ).toBe('Leading artist.');
+});
+
+it('names the top song artist only when it differs from the leader', () => {
+  const leader = lead('alpha', 40);
+  const runnerUp = lead('beta', 30);
+  // Exact match keeps the concise subtitle without repeating the leader.
+  expect(
+    text(
+      deckSentence(
+        { leaders: [leader, runnerUp], songs: [song('Song one', 14, 'ALPHA')] },
+        null,
+      ),
+    ),
+  ).toBe(
+    'Your leading artist, 10 listens ahead of BETA. Most played song: Song one, 14 listens.',
+  );
+  // Case and outer whitespace differences still match the leader.
+  expect(
+    text(
+      deckSentence(
+        {
+          leaders: [{ ...leader, name: ' ALPHA ' }],
+          songs: [song('Song one', 14, '  alpha  ')],
+        },
+        null,
+      ),
+    ),
+  ).toBe('Your leading artist. Most played song: Song one, 14 listens.');
+  // Differing artists are trimmed and named in summary, monthly, and read-only views.
+  const differing = {
+    leaders: [leader, runnerUp],
+    songs: [song('Hit track', 14, '  Other Artist  ')],
+  };
+  expect(text(deckSentence(differing, null))).toBe(
+    'Your leading artist, 10 listens ahead of BETA. Most played song: Hit track by Other Artist, 14 listens.',
+  );
+  expect(text(deckSentence(differing, '2025-02'))).toBe(
+    'The leading artist of February 2025, 10 listens ahead of BETA. Most played song: Hit track by Other Artist, 14 listens.',
+  );
+  expect(text(deckSentence(differing, null, { readOnly: true }))).toBe(
+    'Leading artist, 10 listens ahead of BETA. Most played song: Hit track by Other Artist, 14 listens.',
+  );
+  // Blank or whitespace-only artist omits the "by" phrase.
+  for (const blank of ['', '   ']) {
+    expect(
+      text(
+        deckSentence(
+          { leaders: [leader], songs: [song('Untitled', 5, blank)] },
+          null,
+        ),
+      ),
+    ).toBe('Your leading artist. Most played song: Untitled, 5 listens.');
+  }
 });
 
 it('sets CJK names in their own spacing and long names a size down', () => {

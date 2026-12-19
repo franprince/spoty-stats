@@ -15,7 +15,7 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
     enabled: review,
   });
   return (
-    <section className="panel archive-wide">
+    <section className="ui-panel archive-wide">
       <h2>Archive coverage</h2>
       <p>
         These dates describe available records, not a guarantee that every
@@ -39,7 +39,7 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           <span>Records to review</span>
         </div>
       </div>
-      <div className="table-scroll">
+      <div className="ui-table-scroll">
         <table>
           <thead>
             <tr>
@@ -104,7 +104,7 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
             !reviewQuery.data.rejected.length && (
               <p>No records require review.</p>
             )}
-          <p className="muted">
+          <p className="ui-muted">
             Up to 100 entries per category. All original observations and
             rejected records are included in your backup.
           </p>

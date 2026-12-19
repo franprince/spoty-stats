@@ -10,7 +10,7 @@ export function Dayparts({
   name,
 }: Pick<ListeningInsights, 'dayparts' | 'totals'> & { name: EntityName }) {
   return (
-    <section className="panel">
+    <section className="ui-panel">
       <h2>A different soundtrack for every hour</h2>
       <p>Top three credited artists in each six-hour slice of your day.</p>
       <div className="week-grid daypart-grid">
@@ -31,7 +31,7 @@ export function Dayparts({
                     key={`${artist.entity.content_type}:${artist.entity.key}`}
                   >
                     {name(artist.entity)}
-                    <span className="subtext">
+                    <span className="ui-table-subtext">
                       {number(artist.count)} events
                     </span>
                   </li>

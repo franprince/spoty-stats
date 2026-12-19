@@ -22,9 +22,18 @@ import './favorites/soundtrack.css';
 const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
   key: 'soundtrack-player',
 });
+
+function parseDurationSeconds(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 15 && parsed <= 90
+    ? parsed
+    : null;
+}
+
 export function SoundtrackStudio({
   timezone,
-  revision,
   active = true,
 }: {
   timezone: string;
@@ -48,6 +57,7 @@ export function SoundtrackStudio({
       exclude_artists: [],
     },
   );
+  const [secondsDraft, setSecondsDraft] = useState('45');
   const [moreOpen, setMoreOpen] = useState(false);
   // Field errors stay quiet while typing: a field shows its error once it has
   // been left, or once a preview was asked for with invalid settings.
@@ -66,34 +76,36 @@ export function SoundtrackStudio({
   const [error, setError] = useState('');
   const client = useQueryClient();
   const bounds = useQuery({
-    queryKey: ['soundtrack-bounds', timezone, revision],
+    queryKey: ['soundtrack', timezone],
     queryFn: () =>
       api<SoundtrackSetup>(
         '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
       ),
     enabled: active,
-    refetchInterval: active ? 60000 : false,
   });
   const previous = useQuery({
     queryKey: ['soundtrack-jobs'],
     queryFn: () => api<{ jobs: SoundtrackJob[] }>('/api/soundtrack/jobs'),
-    enabled: !job,
+    enabled: active && !job,
     staleTime: 0,
   });
   const activeJob = job ?? previous.data?.jobs?.[0] ?? null;
   const status = useQuery({
     queryKey: ['soundtrack-job', activeJob?.id],
     queryFn: () => api<SoundtrackJob>('/api/soundtrack/jobs/' + activeJob!.id),
-    enabled: Boolean(activeJob),
+    enabled: active && Boolean(activeJob),
     refetchInterval: (query) =>
+      active &&
       (query.state.data?.status ?? activeJob?.status) === 'rendering' &&
       !query.state.error
         ? 1000
         : false,
   });
   const currentJob = status.data ?? activeJob;
+  const parsedSeconds = parseDurationSeconds(secondsDraft);
   const options: SoundtrackOptions = {
     ...settings,
+    seconds: parsedSeconds ?? settings.seconds,
     timezone,
     title: settings.title.trim(),
     from:
@@ -102,6 +114,7 @@ export function SoundtrackStudio({
   };
   const same =
     preview &&
+    parsedSeconds !== null &&
     Object.entries(options).every(
       ([key, value]) =>
         JSON.stringify(preview.data.options[key as keyof SoundtrackOptions]) ===
@@ -130,12 +143,13 @@ export function SoundtrackStudio({
             ? 'End date must be on or after the start date.'
             : ''
       : '';
+  const trimmedSeconds = secondsDraft.trim();
   const secondsError =
-    !Number.isFinite(settings.seconds) ||
-    settings.seconds < 15 ||
-    settings.seconds > 90
-      ? 'Choose a duration between 15 and 90 seconds.'
-      : '';
+    parsedSeconds !== null
+      ? ''
+      : !trimmedSeconds || /^-?\d+$/.test(trimmedSeconds)
+        ? 'Choose a duration between 15 and 90 seconds.'
+        : 'Enter a whole number of seconds between 15 and 90.';
   const titleError = !options.title ? 'Enter a video title.' : '';
   const shown = (field: keyof typeof touched, message: string) =>
     touched[field] || attempted ? message : '';
@@ -232,7 +246,7 @@ export function SoundtrackStudio({
       // preview carries the period it was built from, so adopt it;
       // otherwise the export waits for the next poll.
       client.setQueryData<SoundtrackSetup>(
-        ['soundtrack-bounds', timezone, revision],
+        ['soundtrack', timezone],
         (old) => old && { ...old, ...built.data.bounds },
       );
       setPreview(built);
@@ -378,7 +392,7 @@ export function SoundtrackStudio({
                 </select>
               </label>
             </div>
-            <p className="muted">
+            <p className="ui-muted">
               Available: {bounds.data.from} to {bounds.data.to} · {timezone}.
               Dates include the whole selected day.
             </p>
@@ -445,6 +459,7 @@ export function SoundtrackStudio({
                       ref={secondsInputRef}
                       id={secondsInputId}
                       type="number"
+                      inputMode="numeric"
                       aria-invalid={secondsShown ? true : undefined}
                       aria-describedby={
                         secondsShown ? secondsErrorId : undefined
@@ -452,10 +467,8 @@ export function SoundtrackStudio({
                       min="15"
                       max="90"
                       step="1"
-                      value={settings.seconds}
-                      onChange={(event) =>
-                        update('seconds', Number(event.target.value))
-                      }
+                      value={secondsDraft}
+                      onChange={(event) => setSecondsDraft(event.target.value)}
                       onBlur={() => touch('seconds')}
                       required
                     />
@@ -556,7 +569,7 @@ export function SoundtrackStudio({
                     onChange={(artists) => update('exclude_artists', artists)}
                   />
                 </div>
-                <p className="muted">
+                <p className="ui-muted">
                   {settings.mode === 'rolling'
                     ? 'Ranks the previous 12 calendar months as time moves forward.'
                     : settings.mode === 'year'
@@ -582,7 +595,7 @@ export function SoundtrackStudio({
                     </Suspense>
                   </ErrorBoundary>
                 </div>
-                <p className="muted">
+                <p className="ui-muted">
                   1080 × 1920 · 30 fps · silent MP4. Add music in Instagram when
                   sharing.
                 </p>
@@ -657,7 +670,7 @@ export function SoundtrackStudio({
             {currentJob?.status === 'done' && !status.error && (
               <p>
                 <a
-                  className="button"
+                  className="ui-button"
                   href={'/api/soundtrack/jobs/' + currentJob.id + '/download'}
                   download
                 >

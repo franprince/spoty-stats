@@ -176,7 +176,7 @@ export function Milestones({
   return (
     <section
       ref={root}
-      className="panel moments-panel milestones"
+      className="ui-panel moments-panel milestones"
       aria-labelledby={headingId}
       data-moment={quiet ? 'still' : moment.state}
     >

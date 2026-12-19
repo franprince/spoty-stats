@@ -1,6 +1,7 @@
 import { soundtrackLanguages, soundtrackThemes } from '../shared/soundtrack';
 import type { Database } from 'bun:sqlite';
 import type {
+  SoundtrackArtist,
   SoundtrackBounds,
   SoundtrackData,
   SoundtrackOptions,
@@ -277,36 +278,92 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
   const excluded = new Set(options.exclude_genres);
   const dropped = new Set(options.exclude_artists);
   const genresOf = excluded.size ? genreReader(db) : null;
-  const hasExcludedGenre = (row: StatisticalEvent) =>
-    Boolean(genresOf?.(row).some((genre) => excluded.has(genre)));
-  // An artist mostly heard in an excluded genre leaves the race whole, so
-  // a few listens the catalog could not place do not keep them in it.
+  const hasExcludedGenre = (
+    row: StatisticalEvent,
+    artist: { key: string; name: string },
+  ) => Boolean(genresOf?.(row, artist).some((genre) => excluded.has(genre)));
+  const fromBound = Date.parse(options.from) - 86400000;
+  const toBound = Date.parse(options.to) + 2 * 86400000;
+
+  type FilteredRow = {
+    day: string;
+    artistId: number;
+    ms: number | null;
+  };
+  const artistIdByKey = new Map<string, number>();
+  const artistKeys: string[] = [];
+  const artistNames: string[] = [];
+  function registerArtist(artist: { key: string; name: string }): number {
+    let id = artistIdByKey.get(artist.key);
+    if (id === undefined) {
+      id = artistKeys.length;
+      artistIdByKey.set(artist.key, id);
+      artistKeys.push(artist.key);
+      artistNames.push(artist.name);
+    }
+    return id;
+  }
+
+  const rows: FilteredRow[] = [];
+  let totalUnknown = 0;
+  let measuredMs = 0;
+
   if (genresOf) {
+    // An artist mostly heard in an excluded genre leaves the race whole, so
+    // a few listens the catalog could not place do not keep them in it.
     const tally = new Map<string, [listens: number, excluded: number]>();
+    const candidates: {
+      day: string;
+      artist: { key: string; name: string };
+      ms: number | null;
+    }[] = [];
     for (const row of music) {
-      const key = artistFor(row).key;
-      const counts = tally.get(key) ?? [0, 0];
+      const artist = artistFor(row);
+      const counts = tally.get(artist.key) ?? [0, 0];
       counts[0]++;
-      if (hasExcludedGenre(row)) counts[1]++;
-      tally.set(key, counts);
+      const isExcluded = hasExcludedGenre(row, artist);
+      if (isExcluded) counts[1]++;
+      tally.set(artist.key, counts);
+      if (
+        !isExcluded &&
+        !dropped.has(artist.key) &&
+        row.occurred_at >= fromBound &&
+        row.occurred_at < toBound
+      ) {
+        const day = local(row.occurred_at).day;
+        if (day >= options.from && day <= options.to)
+          candidates.push({ day, artist, ms: row.ms_played });
+      }
     }
     for (const [key, [listens, hits]] of tally)
       if (hits * 2 > listens) dropped.add(key);
+    for (const candidate of candidates) {
+      if (dropped.has(candidate.artist.key)) continue;
+      rows.push({
+        day: candidate.day,
+        artistId: registerArtist(candidate.artist),
+        ms: candidate.ms,
+      });
+      if (candidate.ms === null) totalUnknown++;
+      else measuredMs += candidate.ms;
+    }
+  } else {
+    for (const row of music) {
+      if (row.occurred_at < fromBound || row.occurred_at >= toBound) continue;
+      const artist = artistFor(row);
+      if (dropped.has(artist.key)) continue;
+      const day = local(row.occurred_at).day;
+      if (day < options.from || day > options.to) continue;
+      rows.push({
+        day,
+        artistId: registerArtist(artist),
+        ms: row.ms_played,
+      });
+      if (row.ms_played === null) totalUnknown++;
+      else measuredMs += row.ms_played;
+    }
   }
-  const rows = music
-    .filter(
-      (row) =>
-        row.occurred_at >= Date.parse(options.from) - 86400000 &&
-        row.occurred_at < Date.parse(options.to) + 2 * 86400000 &&
-        !dropped.has(artistFor(row).key) &&
-        !hasExcludedGenre(row),
-    )
-    .map((row) => ({
-      day: local(row.occurred_at).day,
-      artist: artistFor({ artist: row.artist, content_type: 'music' }),
-      ms: row.ms_played,
-    }))
-    .filter((row) => row.day >= options.from && row.day <= options.to);
+
   if (!rows.length)
     throw new SoundtrackValidationError(
       'No music records in this period. Choose a different period.',
@@ -323,15 +380,68 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
         'The video period must cover at most 200 years.',
       );
   }
-  const accumulated = new Map<
-    string,
-    { name: string; value: number; events: number }
-  >();
+
+  const artistCount = artistKeys.length;
+  const rowCount = rows.length;
+  const isEvents = options.metric === 'events';
+  const rowArtistId = new Int32Array(rowCount);
+  const rowDelta = new Float64Array(rowCount);
+  for (let i = 0; i < rowCount; i++) {
+    rowArtistId[i] = rows[i].artistId;
+    rowDelta[i] = isEvents ? 1 : (rows[i].ms ?? 0) / 3600000;
+  }
+
+  const values = new Float64Array(artistCount);
+  const counts = new Int32Array(artistCount);
+  const activeIds = new Int32Array(artistCount);
+  const activePos = new Int32Array(artistCount);
+  let activeLen = 0;
+
+  const topLimit = options.top + 1;
   let right = 0,
     left = 0,
     events = 0,
     unknown = 0;
-  const raw: SoundtrackStep[] = [];
+
+  function updateAccumulated(index: number, direction: number) {
+    const id = rowArtistId[index];
+    const prevCount = counts[id];
+    const nextCount = prevCount + direction;
+    if (prevCount === 0) {
+      activePos[id] = activeLen;
+      activeIds[activeLen++] = id;
+      values[id] = direction * rowDelta[index];
+    } else if (nextCount === 0) {
+      const pos = activePos[id];
+      const last = activeIds[--activeLen];
+      activeIds[pos] = last;
+      activePos[last] = pos;
+      values[id] = 0;
+    } else {
+      values[id] += direction * rowDelta[index];
+    }
+    counts[id] = nextCount;
+  }
+
+  function apply(index: number, direction: number) {
+    events += direction;
+    if (rows[index].ms === null) unknown += direction;
+    updateAccumulated(index, direction);
+  }
+
+  const stepCount = dates.size;
+  const stepMeta: Omit<SoundtrackStep, 'artists'>[] = [];
+  const stepLeft = new Int32Array(stepCount);
+  const stepRight = new Int32Array(stepCount);
+  const stepTopIds: number[][] = [];
+  const stepTops: SoundtrackArtist[][] = [];
+
+  const topIdsBuf = new Int32Array(topLimit);
+  const topValsBuf = new Float64Array(topLimit);
+
+  // Pass 1: advance the sliding window and extract only the top (options.top + 1)
+  // active artists per step using an insertion-sorted buffer.
+  let stepIndex = 0;
   for (const date of dates) {
     let start = options.from;
     let naturalStart = start;
@@ -344,59 +454,160 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
         .slice(0, 10);
     if (naturalStart > start) start = naturalStart;
     const previousRight = right;
-    function apply(index: number, direction: number) {
-      const row = rows[index];
-      events += direction;
-      if (row.ms === null) unknown += direction;
-      const item = accumulated.get(row.artist.key) ?? {
-        name: row.artist.name,
-        value: 0,
-        events: 0,
-      };
-      item.value +=
-        direction * (options.metric === 'events' ? 1 : (row.ms ?? 0) / 3600000);
-      item.events += direction;
-      if (!item.events) accumulated.delete(row.artist.key);
-      else accumulated.set(row.artist.key, item);
-    }
-    while (right < rows.length && rows[right].day <= date) apply(right++, 1);
+    while (right < rowCount && rows[right].day <= date) apply(right++, 1);
     while (left < right && rows[left].day < start) apply(left++, -1);
-    raw.push({
+    stepLeft[stepIndex] = left;
+    stepRight[stepIndex] = right;
+    stepMeta.push({
       date,
       from: start,
       events,
       new_events: right - previousRight,
       unknown_events: unknown,
       partial: naturalStart < options.from || date !== monthEnd(date),
-      artists: [...accumulated]
-        .filter(([, a]) => a.value > 1e-10)
-        .map(([key, a]) => ({
-          key,
-          name: a.name,
-          value: Math.max(0, a.value),
-          rank: 0,
-        }))
-        .sort((a, b) => b.value - a.value || compare(a.key, b.key))
-        .map((a, rank) => ({ ...a, rank })),
     });
+
+    let topLen = 0;
+    for (let a = 0; a < activeLen; a++) {
+      const id = activeIds[a];
+      const value = values[id];
+      if (value <= 1e-10) continue;
+      if (topLen === topLimit) {
+        const lastVal = topValsBuf[topLimit - 1];
+        if (value < lastVal) continue;
+        if (
+          value === lastVal &&
+          artistKeys[id] > artistKeys[topIdsBuf[topLimit - 1]]
+        )
+          continue;
+      }
+      let pos = topLen < topLimit ? topLen++ : topLimit - 1;
+      const key = artistKeys[id];
+      while (pos > 0) {
+        const prevVal = topValsBuf[pos - 1];
+        if (prevVal > value) break;
+        if (prevVal === value && artistKeys[topIdsBuf[pos - 1]] < key) break;
+        topValsBuf[pos] = prevVal;
+        topIdsBuf[pos] = topIdsBuf[pos - 1];
+        pos--;
+      }
+      topValsBuf[pos] = value;
+      topIdsBuf[pos] = id;
+    }
+
+    const ids: number[] = new Array(topLen);
+    const top: SoundtrackArtist[] = new Array(topLen);
+    for (let rank = 0; rank < topLen; rank++) {
+      const id = topIdsBuf[rank];
+      ids[rank] = id;
+      top[rank] = {
+        key: artistKeys[id],
+        name: artistNames[id],
+        value: topValsBuf[rank],
+        rank,
+      };
+    }
+    stepTopIds.push(ids);
+    stepTops.push(top);
+    stepIndex++;
   }
-  // Retain exact values for every artist entering/leaving the visible rows.
-  // This bounds the payload without making disappearing artists drop to zero.
-  const steps = raw.map((step, index) => {
-    const keys = new Set(
-      raw
-        .slice(Math.max(0, index - 1), index + 2)
-        .flatMap((s) => s.artists.slice(0, options.top + 1).map((a) => a.key)),
-    );
-    return { ...step, artists: step.artists.filter((a) => keys.has(a.key)) };
-  });
+
+  // Retain exact values and ranks for every artist entering/leaving the visible
+  // rows across adjacent steps without sorting discarded artists.
+  let needsPass2 = false;
+  const extraIdsByStep: (number[] | null)[] = new Array(stepCount);
+  for (let i = 0; i < stepCount; i++) {
+    const own = stepTopIds[i];
+    let extras: number[] | null = null;
+    if (i > 0) {
+      const prev = stepTopIds[i - 1];
+      for (let j = 0; j < prev.length; j++) {
+        const id = prev[j];
+        if (!own.includes(id)) {
+          extras ??= [];
+          extras.push(id);
+        }
+      }
+    }
+    if (i + 1 < stepCount) {
+      const next = stepTopIds[i + 1];
+      for (let j = 0; j < next.length; j++) {
+        const id = next[j];
+        if (!own.includes(id) && (!extras || !extras.includes(id))) {
+          extras ??= [];
+          extras.push(id);
+        }
+      }
+    }
+    if (extras) {
+      extraIdsByStep[i] = extras;
+      needsPass2 = true;
+    } else {
+      extraIdsByStep[i] = null;
+    }
+  }
+
+  // Pass 2: replay the sliding window to recorded boundaries and resolve exact
+  // ranks for any active neighbor artists outside that step's top-k.
+  if (needsPass2) {
+    values.fill(0);
+    counts.fill(0);
+    activeLen = 0;
+    right = 0;
+    left = 0;
+    for (let i = 0; i < stepCount; i++) {
+      const targetRight = stepRight[i];
+      const targetLeft = stepLeft[i];
+      while (right < targetRight) updateAccumulated(right++, 1);
+      while (left < targetLeft) updateAccumulated(left++, -1);
+      const extras = extraIdsByStep[i];
+      if (!extras) continue;
+      const activeExtras: SoundtrackArtist[] = [];
+      for (let j = 0; j < extras.length; j++) {
+        const id = extras[j];
+        if (counts[id] > 0) {
+          const val = values[id];
+          if (val > 1e-10) {
+            activeExtras.push({
+              key: artistKeys[id],
+              name: artistNames[id],
+              value: val,
+              rank: 0,
+            });
+          }
+        }
+      }
+      const extraCount = activeExtras.length;
+      if (!extraCount) continue;
+      for (let a = 0; a < activeLen; a++) {
+        const id = activeIds[a];
+        const v = values[id];
+        if (v <= 1e-10) continue;
+        for (let e = 0; e < extraCount; e++) {
+          const extra = activeExtras[e];
+          if (
+            v > extra.value ||
+            (v === extra.value && artistKeys[id] < extra.key)
+          )
+            extra.rank++;
+        }
+      }
+      activeExtras.sort((a, b) => a.rank - b.rank);
+      stepTops[i].push(...activeExtras);
+    }
+  }
+
+  const steps: SoundtrackStep[] = stepMeta.map((meta, i) => ({
+    ...meta,
+    artists: stepTops[i],
+  }));
   return {
     revision: bounds.revision,
     bounds,
     options,
     events: rows.length,
-    unknown_events: rows.filter((r) => r.ms === null).length,
-    measured_ms: rows.reduce((sum, r) => sum + (r.ms ?? 0), 0),
+    unknown_events: totalUnknown,
+    measured_ms: measuredMs,
     steps,
   };
 }

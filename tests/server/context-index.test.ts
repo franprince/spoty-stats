@@ -6,6 +6,7 @@ import {
   backfillObservationContext,
   openDatabase,
 } from '../../src/server/database';
+import { closeDatabases, memory, trackDatabase } from './fixtures/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -19,15 +20,7 @@ import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import type { Observation } from '../../src/shared/types';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 
 const filters = (query = '') => parseFilters(new URLSearchParams(query));
 
@@ -407,8 +400,7 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
     }
 
     // Reopening the v2 archive automatically backfills observation_context.
-    const db2 = openDatabase(dbPath);
-    databases.push(db2);
+    const db2 = trackDatabase(openDatabase(dbPath));
     expect(
       db2
         .query<{ n: number }, []>(

@@ -10,7 +10,7 @@
     font-size: var(--fs-meta);
     box-shadow: none;
   }
-  .coverage-selection .explore-card-label {
+  .coverage-selection .ui-kicker {
     width: 100%;
   }
   /* Your data › Coverage: the archive as a tape. A deck holds the loaded year,
@@ -31,7 +31,7 @@
   }
   /* The section is the moment's root, and a root never animates: the tapes
    sliding in are the entrance. */
-  .explore-panel.explore-coverage {
+  .ui-panel.is-tool.explore-coverage {
     animation: none;
   }
   .explore-coverage .cov-head {

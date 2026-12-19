@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
@@ -7,42 +6,24 @@ import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
 import { createOnThisDay, parseDay } from '../../src/server/on-this-day';
 import { calculationFor } from '../../src/server/analytics-cache/request';
+import { dependsOnDay, pathPolicy } from '../../src/shared/analytics-cache';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  at,
+  event,
+  filters,
+  memory,
+  uri,
+} from './fixtures/database';
 
-const databases: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
-});
-const uri = (title: string) =>
-  'spotify:track:' + title.replace(/\W/g, '').padEnd(22, '0').slice(0, 22);
-const event = (
-  ts: string,
-  title = 'One',
-  artist = 'Alpha',
-  extra: Record<string, unknown> = {},
-) => ({
-  ts: ts.includes('T') ? ts : ts + 'T12:00:00Z',
-  ms_played: 120000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: artist + ' album',
-  spotify_track_uri: uri(artist + title),
-  skipped: false,
-  ...extra,
-});
+afterEach(closeDatabases);
+
 const reported = (played_at: string, name: string, artist = 'Alpha') => ({
   played_at,
   track: { uri: uri(artist + name), name, artists: [{ name: artist }] },
 });
-const filters = (query = '') =>
-  parseFilters(new URLSearchParams('timezone=UTC' + query));
-const at = (iso: string) => () => Date.parse(iso);
 
 test('earlier years are listed newest first with totals and the top three', () => {
   const db = memory();
@@ -414,6 +395,212 @@ test('the cached answer rolls over at local midnight; dated answers stay cached'
       (await get('&day=2026-09-27')).headers.get('X-Analytics-Cache'),
     ).toBe('hit');
     expect((await get('&day=2026-02-30')).status).toBe(400);
+  } finally {
+    app.close();
+  }
+});
+
+test('entity details embed on_this_day placements for artists and tracks with tie-sharing ranks, null when absent, and omit for albums', () => {
+  const db = memory();
+  const trackUri = (id: string) => 'spotify:track:' + id.padEnd(22, 'x');
+  importHistory(db, 'history.json', [
+    // 2025-11-18: Alpha and Beta tie at 2 plays (share place 1), Gamma has 1 (place 3), Zeta has 1 (outside top 3 by name)
+    event('2025-11-18T08:00:00Z', 'One', 'Alpha', {
+      spotify_track_uri: trackUri('one'),
+      ms_played: 120000,
+    }),
+    event('2025-11-18T09:00:00Z', 'One', 'Alpha', {
+      spotify_track_uri: trackUri('one'),
+      ms_played: 120000,
+    }),
+    event('2025-11-18T10:00:00Z', 'Two', 'Beta', {
+      spotify_track_uri: trackUri('two'),
+      ms_played: 90000,
+    }),
+    event('2025-11-18T11:00:00Z', 'Two', 'Beta', {
+      spotify_track_uri: trackUri('two'),
+      ms_played: 90000,
+    }),
+    event('2025-11-18T12:00:00Z', 'Three', 'Gamma', {
+      spotify_track_uri: trackUri('three'),
+      ms_played: 60000,
+    }),
+    event('2025-11-18T13:00:00Z', 'Four', 'Zeta', {
+      spotify_track_uri: trackUri('four'),
+      ms_played: 60000,
+    }),
+    // 2023-11-18: Beta leads alone with 3 plays (place 1)
+    event('2023-11-18T08:00:00Z', 'Two', 'Beta', {
+      spotify_track_uri: trackUri('two'),
+      ms_played: 60000,
+    }),
+    event('2023-11-18T09:00:00Z', 'Two', 'Beta', {
+      spotify_track_uri: trackUri('two'),
+      ms_played: 60000,
+    }),
+    event('2023-11-18T10:00:00Z', 'Two', 'Beta', {
+      spotify_track_uri: trackUri('two'),
+      ms_played: 60000,
+    }),
+    // Different day: Epsilon never placed on 11-18
+    event('2025-05-01T10:00:00Z', 'Five', 'Epsilon', {
+      spotify_track_uri: trackUri('five'),
+      ms_played: 60000,
+    }),
+    // Same year as today (2026-11-18): must not count as a prior year
+    event('2026-11-18T08:00:00Z', 'Five', 'Epsilon', {
+      spotify_track_uri: trackUri('five'),
+      ms_played: 60000,
+    }),
+  ]);
+  const analytics = createAnalytics(db, at('2026-11-18T12:00:00Z'));
+  const f = filters('&range=all');
+
+  const beta = analytics.details(f, 'artist', 'beta')!;
+  expect(beta.on_this_day).toEqual({
+    day: '2026-11-18',
+    places: [
+      {
+        year: 2025,
+        place: 1,
+        events: 2,
+        measured_ms: 180000,
+        measured_events: 2,
+      },
+      {
+        year: 2023,
+        place: 1,
+        events: 3,
+        measured_ms: 180000,
+        measured_events: 3,
+      },
+    ],
+  });
+
+  const gamma = analytics.details(f, 'artist', 'gamma')!;
+  expect(gamma.on_this_day).toEqual({
+    day: '2026-11-18',
+    places: [
+      {
+        year: 2025,
+        place: 3,
+        events: 1,
+        measured_ms: 60000,
+        measured_events: 1,
+      },
+    ],
+  });
+
+  // Track placement matches song top-three with tie-sharing rank
+  const trackTwo = analytics.details(f, 'track', trackUri('two'))!;
+  expect(trackTwo.on_this_day).toEqual({
+    day: '2026-11-18',
+    places: [
+      {
+        year: 2025,
+        place: 1,
+        events: 2,
+        measured_ms: 180000,
+        measured_events: 2,
+      },
+      {
+        year: 2023,
+        place: 1,
+        events: 3,
+        measured_ms: 180000,
+        measured_events: 3,
+      },
+    ],
+  });
+
+  // Non-placing artist and track return explicit null
+  expect(analytics.details(f, 'artist', 'zeta')!.on_this_day).toBeNull();
+  expect(analytics.details(f, 'artist', 'epsilon')!.on_this_day).toBeNull();
+  expect(
+    analytics.details(f, 'track', trackUri('five'))!.on_this_day,
+  ).toBeNull();
+
+  // Album requests omit on_this_day completely
+  const album = analytics.details(f, 'album', 'beta:beta album')!;
+  expect('on_this_day' in album).toBe(false);
+  expect(album.on_this_day).toBeUndefined();
+});
+
+test('calculationFor and dependsOnDay mark /api/entity clock-dependent and rotate cache at local midnight', async () => {
+  const entityPolicy = pathPolicy('/api/entity');
+  expect(entityPolicy.clock).toBe('today');
+  expect(
+    dependsOnDay(
+      entityPolicy,
+      new URLSearchParams('timezone=UTC&range=all&kind=artist&key=alpha'),
+    ),
+  ).toBe(true);
+  expect(
+    dependsOnDay(
+      entityPolicy,
+      new URLSearchParams(
+        'timezone=UTC&range=custom&from=2024-01-01&to=2024-12-31&kind=artist&key=alpha',
+      ),
+    ),
+  ).toBe(true);
+  expect(
+    calculationFor(
+      new URL(
+        'http://local/api/entity?timezone=UTC&range=all&kind=artist&key=alpha',
+      ),
+    )?.clock,
+  ).toBe(true);
+  expect(
+    calculationFor(
+      new URL(
+        'http://local/api/entity?timezone=UTC&range=custom&from=2024-01-01&to=2024-12-31&kind=track&key=k1',
+      ),
+    )?.clock,
+  ).toBe(true);
+
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2024-09-27T12:00:00Z', 'Before midnight', 'Alpha'),
+    event('2024-09-28T12:00:00Z', 'After midnight', 'Beta'),
+  ]);
+  // 23:59:59 on 27 September in Buenos Aires.
+  let now = Date.parse('2026-09-28T02:59:59Z');
+  const analyticsService = createAnalyticsService(db, { now: () => now });
+  const app = createApp(db, {
+    publicUrl: 'http://localhost:3001',
+    analyticsService,
+  });
+  try {
+    const getEntity = (key: string) =>
+      app.handle(
+        new Request(
+          `http://localhost:3001/api/entity?timezone=America%2FArgentina%2FBuenos_Aires&range=all&kind=artist&key=${key}`,
+        ),
+      );
+    const before = await getEntity('alpha');
+    expect(before.headers.get('X-Analytics-Day')).toBe('2026-09-27');
+    expect(before.headers.get('X-Analytics-Cache')).toBe('miss');
+    expect((await before.json()).on_this_day).toEqual({
+      day: '2026-09-27',
+      places: [
+        {
+          year: 2024,
+          place: 1,
+          events: 1,
+          measured_ms: 120000,
+          measured_events: 1,
+        },
+      ],
+    });
+    expect((await getEntity('alpha')).headers.get('X-Analytics-Cache')).toBe(
+      'hit',
+    );
+    // Cross local midnight into 2026-09-28
+    now += 2000;
+    const after = await getEntity('alpha');
+    expect(after.headers.get('X-Analytics-Day')).toBe('2026-09-28');
+    expect(after.headers.get('X-Analytics-Cache')).toBe('miss');
+    expect((await after.json()).on_this_day).toBeNull();
   } finally {
     app.close();
   }

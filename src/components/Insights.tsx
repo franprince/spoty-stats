@@ -71,7 +71,7 @@ export function Insights({
 
         <ArtistDepth artist_depth={data.artist_depth} name={name} />
       </section>
-      <details className="panel insights-methods">
+      <details className="ui-panel insights-methods">
         <summary>How to read these patterns</summary>
         <p>
           All patterns use your selected dates, content, duration filter and

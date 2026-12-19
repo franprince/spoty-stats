@@ -132,7 +132,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
       className={
         uri
           ? 'metadata-controls track-grouping'
-          : 'panel archive-wide track-grouping'
+          : 'ui-panel archive-wide track-grouping'
       }
     >
       <h2>{uri ? 'Join matching tracks' : 'Duplicate songs'}</h2>
@@ -149,12 +149,12 @@ export function TrackGrouping({ uri }: { uri?: string }) {
       </button>
       {open && (
         <>
-          <p className="muted">
+          <p className="ui-muted">
             Counts below cover your whole archive. Report filters still apply to
             combined statistics. Different version names, missing albums and
             conflicting recorded identities are kept separate.
           </p>
-          <div className="actions">
+          <div className="ui-actions">
             <button
               aria-pressed={mode === 'suggestions'}
               onClick={() => {
@@ -195,7 +195,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             <p role="status">Loading track groups…</p>
           )}
           {(error || query.error) && (
-            <p className="error" role="alert">
+            <p className="ui-notice is-error" role="alert">
               {error || query.error?.message}
             </p>
           )}
@@ -209,7 +209,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </p>
             )}
           {data && mode === 'suggestions' && (
-            <div className="actions group-actions">
+            <div className="ui-actions group-actions">
               <button
                 disabled={busy || query.isPlaceholderData || !shown.length}
                 onClick={() =>
@@ -236,7 +236,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                 Clear selection
               </button>
               <button
-                className="primary"
+                className="ui-button is-primary"
                 disabled={busy || !selected.length}
                 onClick={() => void change('POST')}
               >
@@ -255,7 +255,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             </p>
           )}
           {!switchingMode && filteredTotal > pageSize && (
-            <div className="actions">
+            <div className="ui-actions">
               <button
                 disabled={currentPage === 0 || busy}
                 onClick={() => setPage(currentPage - 1)}
@@ -307,7 +307,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                     )}
                   </span>
                 </div>
-                <p className="muted">
+                <p className="ui-muted">
                   {mode === 'suggestions'
                     ? 'Matching recorded album'
                     : 'Recorded album'}

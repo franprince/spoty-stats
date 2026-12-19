@@ -182,11 +182,11 @@ export function NowPlayingDeck({
               data-long={fit?.long ? '' : undefined}
             >
               {readOnly ? (
-                <span className="name-button name-text">{lead.name}</span>
+                <span className="ui-button is-text name-text">{lead.name}</span>
               ) : (
                 <button
                   type="button"
-                  className="name-button"
+                  className="ui-button is-text"
                   onClick={() =>
                     setDetail({
                       kind: 'artist',

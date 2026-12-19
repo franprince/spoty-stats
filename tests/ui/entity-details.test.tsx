@@ -416,7 +416,30 @@ it('says the eras could not load, never that there are none, and retries', async
 });
 
 it('shows the years it was in the top three on this date', async () => {
-  serve({ '/api/entity': ARTIST, '/api/on-this-day': DAY });
+  const fetcher = serve({
+    '/api/entity': {
+      ...ARTIST,
+      on_this_day: {
+        day: '2026-11-20',
+        places: [
+          {
+            year: 2025,
+            place: 2,
+            events: 12,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+          {
+            year: 2019,
+            place: 1,
+            events: 34,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+        ],
+      },
+    },
+  });
   open();
   const day = (
     await screen.findByRole('heading', { name: 'On this day' })
@@ -429,25 +452,89 @@ it('shows the years it was in the top three on this date', async () => {
       .getAllByRole('listitem')
       .map((li) => li.textContent),
   ).toEqual(['2025number 2 · 12 listens', '2019number 1 · 34 listens']);
+  expect(
+    fetcher.mock.calls.some(([url]) => url.startsWith('/api/on-this-day')),
+  ).toBe(false);
 });
 
-it('leaves on this day out when it never placed or the request fails, and still opens', async () => {
-  serve({
-    '/api/entity': { ...ARTIST, key: 'delta', name: 'Delta' },
-    '/api/on-this-day': DAY,
+it('leaves on this day out when it never placed or on legacy payloads without cached data, and still opens', async () => {
+  const fetcherNull = serve({
+    '/api/entity': {
+      ...ARTIST,
+      key: 'delta',
+      name: 'Delta',
+      on_this_day: null,
+    },
   });
   open({ entity: item('artist', 'delta', 'Delta') });
   expect(await screen.findByText('6,200')).toBeInTheDocument();
   expect(
     screen.queryByRole('heading', { name: 'On this day' }),
   ).not.toBeInTheDocument();
+  expect(
+    fetcherNull.mock.calls.some(([url]) => url.startsWith('/api/on-this-day')),
+  ).toBe(false);
   cleanup();
-  serve({ '/api/entity': ARTIST });
+  const fetcherLegacy = serve({ '/api/entity': ARTIST });
   open();
   expect(await screen.findByText('6,200')).toBeInTheDocument();
   expect(
     screen.queryByRole('heading', { name: 'On this day' }),
   ).not.toBeInTheDocument();
+  expect(
+    fetcherLegacy.mock.calls.some(([url]) =>
+      url.startsWith('/api/on-this-day'),
+    ),
+  ).toBe(false);
+});
+
+it('does not fetch /api/on-this-day when opening an uncached artist or track dialog', async () => {
+  const artistFetch = serve({
+    '/api/entity': { ...ARTIST, on_this_day: null },
+  });
+  open({ kind: 'artist', entity: item('artist', 'beta', 'Beta') });
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+  expect(artistFetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual([
+    '/api/entity',
+  ]);
+  cleanup();
+
+  const trackKey = 'spotify:track:' + '1'.repeat(22);
+  const trackFetch = serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: trackKey,
+      name: 'Song 1',
+      music_artist: undefined,
+      music_track: true,
+      on_this_day: {
+        day: '2026-11-20',
+        places: [
+          {
+            year: 2024,
+            place: 1,
+            events: 7,
+            measured_ms: 420000,
+            measured_events: 7,
+          },
+        ],
+      },
+    },
+  });
+  open({ kind: 'track', entity: item('track', trackKey, 'Song 1') });
+  const day = (
+    await screen.findByRole('heading', { name: 'On this day' })
+  ).closest('section')!;
+  expect(day).toHaveTextContent(
+    'On November 20 in past years, Song 1 was in your top three songs:',
+  );
+  expect(within(day).getByRole('listitem')).toHaveTextContent(
+    '2024number 1 · 7 listens',
+  );
+  expect(trackFetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual([
+    '/api/entity',
+  ]);
 });
 
 it('keeps the lists, notes and close, showing ten tracks until asked for all', async () => {
@@ -748,7 +835,40 @@ it('presses the eras alone when the chapters fail', async () => {
   ).toBeInTheDocument();
 });
 
-it('gives tied years on this day the same place', async () => {
+it('gives tied years on this day the same place and falls back passively to cached on-this-day data on legacy payloads', async () => {
+  const embeddedFetch = serve({
+    '/api/entity': {
+      ...ARTIST,
+      on_this_day: {
+        day: '2026-11-20',
+        places: [
+          {
+            year: 2025,
+            place: 1,
+            events: 12,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+        ],
+      },
+    },
+  });
+  open();
+  const embeddedDay = (
+    await screen.findByRole('heading', { name: 'On this day' })
+  ).closest('section')!;
+  expect(within(embeddedDay).getByRole('listitem')).toHaveTextContent(
+    '2025number 1 · 12 listens',
+  );
+  expect(
+    embeddedFetch.mock.calls.some(([url]) =>
+      url.startsWith('/api/on-this-day'),
+    ),
+  ).toBe(false);
+  cleanup();
+
+  // Legacy cached entity payload without `on_this_day` reads already-cached
+  // `['on-this-day', query]` passively without triggering a network fetch.
   const tied = {
     ...DAY,
     years: [
@@ -773,14 +893,21 @@ it('gives tied years on this day the same place', async () => {
       },
     ],
   };
-  serve({ '/api/entity': ARTIST, '/api/on-this-day': tied });
-  open();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(['on-this-day', ALL], tied);
+  const legacyFetch = serve({ '/api/entity': ARTIST });
+  open({ client });
   const day = (
     await screen.findByRole('heading', { name: 'On this day' })
   ).closest('section')!;
   expect(within(day).getByRole('listitem')).toHaveTextContent(
     '2025number 1 · 12 listens',
   );
+  expect(
+    legacyFetch.mock.calls.some(([url]) => url.startsWith('/api/on-this-day')),
+  ).toBe(false);
 });
 
 it('leads a named era with its name, and folds a long run of eras', async () => {

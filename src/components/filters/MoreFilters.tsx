@@ -54,7 +54,6 @@ export function MoreFilters({
       {!alwaysOpen && (
         <Button
           size="compact"
-          className="more-filters-toggle"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((value) => !value)}

@@ -59,6 +59,7 @@ function Rack() {
         <li key={tape.title}>
           <button
             type="button"
+            className="kit-spine-button"
             aria-current={i === current ? 'true' : undefined}
             onClick={() => setCurrent(i)}
           >
@@ -121,12 +122,12 @@ function Tower() {
                 side={
                   <>
                     {listens !== undefined && (
-                      <span className="kit-gallery-count">
+                      <span className="kit-spine-count">
                         <strong>{listens}</strong> listens
                       </span>
                     )}
                     {isCurrent && (
-                      <span className="kit-gallery-tag">In the deck</span>
+                      <span className="kit-spine-tag">In the deck</span>
                     )}
                   </>
                 }

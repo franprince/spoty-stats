@@ -44,24 +44,9 @@
     padding: 0 0 0 var(--space-8);
     list-style: none;
   }
-  /* Three classes: a bare button round the spine, above the shared pill. */
-  .repeat-tapes .repeat-rack .repeat-tape {
-    display: block;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: inherit;
-    text-align: start;
-  }
-  .repeat-tapes .repeat-rack .repeat-tape:hover {
-    border: 0;
-    background: none;
-  }
-  .repeat-tapes .repeat-rack .repeat-tape:focus-visible {
-    outline: 2px solid var(--text);
-    outline-offset: 3px;
+  /* The kit spine button rings in the accent; this rack keeps its text ring. */
+  .repeat-tapes .repeat-tape:focus-visible {
+    outline-color: var(--text);
   }
   .repeat-empty {
     color: var(--muted);

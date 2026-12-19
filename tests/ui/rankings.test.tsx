@@ -130,7 +130,7 @@ function mount(
 // Role queries walk the whole accessibility tree; on 50-row pages these
 // helpers read the same elements directly so the suite stays fast under load.
 const rows = () =>
-  [...document.querySelectorAll('tbody td.rank')].map(
+  [...document.querySelectorAll('tbody td.ui-table-rank')].map(
     (cell) => cell.textContent,
   );
 const button = (name: string) =>

@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
+import { identityColor } from '../../src/components/motion/identityColor';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesOrigins,
@@ -187,6 +188,7 @@ it('shares one selected calendar month across genres and countries and keeps gap
   const genre = screen
     .getByRole('heading', { name: 'Genre landscape' })
     .closest('section')!;
+  await user.click(within(genre).getByText('Genre ranks & attribution'));
   await user.click(screen.getByText('Your music around the world'));
   const origin = (
     await screen.findByRole('heading', {
@@ -217,11 +219,13 @@ it('shares one selected calendar month across genres and countries and keeps gap
   ).not.toBeInTheDocument();
 });
 it('opens on the month passed as initialMonth', async () => {
+  const user = userEvent.setup();
   mount(undefined, '2025-02');
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   const genre = screen
     .getByRole('heading', { name: 'Genre landscape' })
     .closest('section')!;
+  await user.click(within(genre).getByText('Genre ranks & attribution'));
   expect(
     within(genre).getByRole('heading', { name: '2025-02 · genres' }),
   ).toBeInTheDocument();
@@ -265,7 +269,12 @@ it('preserves favorite ties in the table and opens the selected durable identity
     name: 'New favorites & changing loyalties',
   });
   const section = title.closest('section')!;
-  const rows = (await within(section).findAllByRole('row')).slice(1);
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+  const rows = within(section).getAllByRole('row').slice(1);
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('1');
   expect(within(rows[1]).getAllByRole('cell')[0]).toHaveTextContent('1');
@@ -821,7 +830,7 @@ it('resets a sourced artist to Unknown using live origin state and disables Rese
   expect(resetButton).toBeEnabled();
   await user.click(resetButton);
 
-  await screen.findByText('Artist geography updated.');
+  await screen.findByText('Artist geography reset to Unknown.');
   const deleteCall = calls.find((call) => call.init?.method === 'DELETE');
   expect(deleteCall).toBeDefined();
   expect(JSON.parse(deleteCall!.init!.body as string)).toEqual({
@@ -839,6 +848,251 @@ it('resets a sourced artist to Unknown using live origin state and disables Rese
   await user.click(artistBox);
   const option = await screen.findByRole('option', { name: /^A · / });
   expect(within(option).getByText('Not sourced')).toBeInTheDocument();
+});
+
+it('clears stale origin status and error alerts on edits, candidate selection, and empty-country validation', async () => {
+  const user = userEvent.setup();
+  let failPost = false;
+  let failDelete = false;
+  const savedEntry: ListeningStoriesOrigins['origins']['entries'][number] = {
+    artist_key: 'A',
+    countries: ['AR'],
+    meaning: 'formation',
+    source_url: 'https://musicbrainz.org/artist/a',
+    note: 'Initial note',
+    updated_at: '2025-01-01T00:00:00Z',
+  };
+  mount(async (url, init) => {
+    if (url === '/api/artist-origins' && init?.method === 'POST') {
+      if (failPost) {
+        return new Response(JSON.stringify({ error: 'Save failed' }), {
+          status: 500,
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    if (url === '/api/artist-origins' && init?.method === 'DELETE') {
+      if (failDelete) {
+        return new Response(JSON.stringify({ error: 'Reset failed' }), {
+          status: 500,
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    if (url.startsWith('/api/artist-origins/search')) {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              id: 'mbid',
+              name: 'A verified',
+              countries: ['ES'],
+              meaning: 'origin',
+              source_url: 'https://musicbrainz.org/artist/mbid',
+              description: 'Candidate description',
+            },
+          ],
+        }),
+      );
+    }
+    if (url.startsWith(originsUrl)) {
+      return new Response(
+        JSON.stringify({
+          ...originsData,
+          origins: {
+            ...originsData.origins,
+            entries: [savedEntry],
+          },
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 2,
+          artists: [
+            {
+              key: 'A',
+              name: 'A',
+              count: 100,
+              ms: 3600000,
+              rank: 1,
+              origin: savedEntry,
+            },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  const saveButton = () =>
+    screen.getByRole('button', { name: 'Save sourced geography' });
+
+  // Editing Source note clears a prior success status.
+  await user.click(saveButton());
+  await screen.findByText('Artist geography updated.');
+  await user.type(screen.getByLabelText('Source note'), ' updated');
+  expect(
+    screen.queryByText('Artist geography updated.'),
+  ).not.toBeInTheDocument();
+
+  // Editing Public source URL clears a prior success status.
+  await user.click(saveButton());
+  await screen.findByText('Artist geography updated.');
+  await user.type(screen.getByLabelText('Public source URL'), '/v2');
+  expect(
+    screen.queryByText('Artist geography updated.'),
+  ).not.toBeInTheDocument();
+
+  // Changing Country meaning clears a prior success status.
+  await user.click(saveButton());
+  await screen.findByText('Artist geography updated.');
+  await user.selectOptions(
+    screen.getByLabelText('Country meaning'),
+    'birthplace',
+  );
+  expect(
+    screen.queryByText('Artist geography updated.'),
+  ).not.toBeInTheDocument();
+
+  // Selecting a MusicBrainz candidate clears a prior error alert.
+  failPost = true;
+  await user.click(saveButton());
+  await screen.findByText('Save failed');
+  await user.type(screen.getByLabelText('Public artist search'), ' verified');
+  await user.click(screen.getByRole('button', { name: 'Search MusicBrainz' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Use this candidate' }),
+  );
+  expect(screen.queryByText('Save failed')).not.toBeInTheDocument();
+
+  // Removing a country chip clears a prior error alert.
+  await user.click(saveButton());
+  await screen.findByText('Save failed');
+  await user.click(screen.getByRole('button', { name: 'Remove Spain' }));
+  expect(screen.queryByText('Save failed')).not.toBeInTheDocument();
+
+  // Empty-country validation clears a prior mutation error alert.
+  failDelete = true;
+  await user.click(screen.getByRole('button', { name: 'Reset to Unknown' }));
+  await screen.findByText('Reset failed');
+  await user.click(saveButton());
+  await screen.findByText('Choose at least one country.');
+  expect(screen.queryByText('Reset failed')).not.toBeInTheDocument();
+});
+
+it('shows action-specific pending button labels while saving or resetting artist geography', async () => {
+  const user = userEvent.setup();
+  let resolvePost!: (response: Response) => void;
+  let resolveDelete!: (response: Response) => void;
+  let savedEntry: ListeningStoriesOrigins['origins']['entries'][number] | null =
+    {
+      artist_key: 'A',
+      countries: ['AR'],
+      meaning: 'formation',
+      source_url: 'https://musicbrainz.org/artist/a',
+      note: 'Initial note',
+      updated_at: '2025-01-01T00:00:00Z',
+    };
+  mount(async (url, init) => {
+    if (url === '/api/artist-origins' && init?.method === 'POST') {
+      return new Promise<Response>((resolve) => {
+        resolvePost = resolve;
+      });
+    }
+    if (url === '/api/artist-origins' && init?.method === 'DELETE') {
+      return new Promise<Response>((resolve) => {
+        resolveDelete = (response) => {
+          savedEntry = null;
+          resolve(response);
+        };
+      });
+    }
+    if (url.startsWith(originsUrl)) {
+      return new Response(
+        JSON.stringify({
+          ...originsData,
+          origins: {
+            ...originsData.origins,
+            entries: savedEntry ? [savedEntry] : [],
+          },
+        }),
+      );
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 2,
+          artists: [
+            {
+              key: 'A',
+              name: 'A',
+              count: 100,
+              ms: 3600000,
+              rank: 1,
+              origin: savedEntry,
+            },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  const artistBox = await openOriginEditor(user);
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  // Pending save shows Saving… on Save and keeps Reset to Unknown on Reset.
+  await user.click(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  );
+  const savingButton = await screen.findByRole('button', { name: 'Saving…' });
+  expect(savingButton).toBeDisabled();
+  expect(
+    screen.getByRole('button', { name: 'Reset to Unknown' }),
+  ).toBeDisabled();
+
+  // Typing during an in-flight save does not clear the pending state.
+  await user.type(screen.getByLabelText('Source note'), ' draft');
+  expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+  resolvePost(new Response(JSON.stringify({ ok: true })));
+  await screen.findByText('Artist geography updated.');
+  expect(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  ).toBeEnabled();
+  expect(
+    screen.getByRole('button', { name: 'Reset to Unknown' }),
+  ).toBeEnabled();
+
+  // Pending reset shows Resetting… on Reset and keeps Save sourced geography on Save.
+  await user.click(screen.getByRole('button', { name: 'Reset to Unknown' }));
+  const resettingButton = await screen.findByRole('button', {
+    name: 'Resetting…',
+  });
+  expect(resettingButton).toBeDisabled();
+  expect(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  ).toBeDisabled();
+
+  resolveDelete(new Response(JSON.stringify({ ok: true })));
+  await screen.findByText('Artist geography reset to Unknown.');
+  expect(
+    screen.getByRole('button', { name: 'Save sourced geography' }),
+  ).toBeEnabled();
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Reset to Unknown' }),
+    ).toBeDisabled(),
+  );
 });
 
 it('closes the chosen artist’s form once the Archive artist field is emptied', async () => {
@@ -1087,28 +1341,51 @@ it('requests one favorites timeline only when its stage is shown, and another wh
       {} as IntersectionObserver,
     ),
   );
-  expect(await within(section).findAllByRole('row')).toHaveLength(3);
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+  expect(within(section).getAllByRole('row')).toHaveLength(3);
   expect(requested()).toEqual([
     'timezone=UTC&content=music&kind=artist&metric=events',
   ]);
   await user.selectOptions(within(section).getByLabelText(/Follow/), 'track');
+  await waitFor(() =>
+    expect(requested()).toEqual([
+      'timezone=UTC&content=music&kind=artist&metric=events',
+      'timezone=UTC&content=music&kind=track&metric=events',
+    ]),
+  );
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
   expect(
-    await within(section).findByRole('button', { name: 'B song' }),
+    within(section).getByRole('button', { name: 'B song' }),
   ).toBeInTheDocument();
   await user.selectOptions(
     within(section).getByLabelText(/Ranking measure/),
     'hours',
   );
+  await waitFor(() =>
+    expect(requested()).toEqual([
+      'timezone=UTC&content=music&kind=artist&metric=events',
+      'timezone=UTC&content=music&kind=track&metric=events',
+      'timezone=UTC&content=music&kind=track&metric=hours',
+    ]),
+  );
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
   expect(
-    await within(section).findByRole('columnheader', {
+    within(section).getByRole('columnheader', {
       name: 'Measured hours',
     }),
   ).toBeInTheDocument();
-  expect(requested()).toEqual([
-    'timezone=UTC&content=music&kind=artist&metric=events',
-    'timezone=UTC&content=music&kind=track&metric=events',
-    'timezone=UTC&content=music&kind=track&metric=hours',
-  ]);
 });
 
 it('keeps the favorites timeline and its position through a failed refresh and a retry', async () => {
@@ -1140,7 +1417,12 @@ it('keeps the favorites timeline and its position through a failed refresh and a
   ).closest('section')!;
   const position = () =>
     within(section).getByRole('slider', { name: 'Favorite timeline' });
-  await within(section).findAllByRole('row');
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+  expect(within(section).getAllByRole('row')).toHaveLength(3);
   const controls = within(
     position().closest('.story-controls')! as HTMLElement,
   );
@@ -1467,4 +1749,367 @@ it('selects countries by clicking Origins map circles without adding duplicate S
   ).replace(/\s+/g, ' ');
   expect(css).toMatch(/\.story-country \{[^}]*cursor: pointer;/);
   expect(css).toMatch(/\.story-country:hover \{/);
+});
+
+it('renders visible circle markers with tooltips for a 1-window favorites timeline', async () => {
+  const user = userEvent.setup();
+  mount();
+  const section = (
+    await screen.findByRole('heading', {
+      name: 'New favorites & changing loyalties',
+    })
+  ).closest('section')!;
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+
+  const chart = section.querySelector('.story-chart')!;
+  expect(chart).toHaveAttribute('tabindex', '0');
+  const svg = chart.querySelector('svg')!;
+  const legendItems = [...section.querySelectorAll('.story-legend > span')].map(
+    (item) => item.textContent?.trim(),
+  );
+  expect(legendItems).toEqual(['A', 'B']);
+
+  // Single-window appearances must render circles, not invisible bare M paths.
+  expect(svg.querySelectorAll('path')).toHaveLength(0);
+  const circles = [...svg.querySelectorAll('circle')];
+  expect(circles).toHaveLength(2);
+
+  for (const key of ['A', 'B']) {
+    const circle = circles.find(
+      (node) => node.querySelector('title')?.textContent === key,
+    );
+    expect(circle).toBeDefined();
+    expect(circle).toHaveAttribute('cx', '360');
+    expect(circle).toHaveAttribute('cy', '0');
+    expect(circle).toHaveAttribute('r', '3');
+    expect(circle).toHaveAttribute('fill', identityColor(key));
+  }
+
+  for (const element of svg.querySelectorAll('*')) {
+    expect(element).not.toHaveAttribute('tabindex');
+  }
+});
+
+it('renders both connected paths and isolated circle markers for Favorites series across gaps', async () => {
+  const gappedFavorites: FavoriteTimelinePart = {
+    kind: 'artist',
+    metric: 'events',
+    entities: [
+      ['A', 'Artist A', '2025-01-01'],
+      ['B', 'Artist B', '2025-01-01'],
+      ['C', 'Artist C', '2025-01-01'],
+    ],
+    windows: [
+      {
+        to: '2025-01-28',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [0, 60, 1800000, 8],
+          [2, 40, 1200000, 6],
+        ],
+      },
+      {
+        // Unsupported window splits A and C into isolated appearances.
+        to: '2025-02-04',
+        events: 10,
+        measured_events: 10,
+        measured_ms: 360000,
+        active_days: 1,
+        supported: false,
+        ranks: [
+          [0, 6, 180000, 1],
+          [2, 4, 120000, 1],
+        ],
+      },
+      {
+        to: '2025-02-11',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 50, 1800000, 8],
+          [0, 30, 1080000, 6],
+          [2, 20, 720000, 4],
+        ],
+      },
+      {
+        // C is absent here, isolating its w2 and w4 appearances.
+        to: '2025-02-18',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 60, 2160000, 9],
+          [0, 40, 1440000, 7],
+        ],
+      },
+      {
+        to: '2025-02-25',
+        events: 100,
+        measured_events: 100,
+        measured_ms: 3600000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 70, 2520000, 10],
+          [2, 30, 1080000, 5],
+        ],
+      },
+    ],
+    moments: [],
+    media: {},
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith(favoritesUrl)
+        ? new Response(JSON.stringify(gappedFavorites))
+        : new Response(JSON.stringify(data)),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories active query="timezone=UTC&content=music" />
+    </QueryClientProvider>,
+  );
+
+  const user = userEvent.setup();
+  const section = (
+    await screen.findByRole('heading', {
+      name: 'New favorites & changing loyalties',
+    })
+  ).closest('section')!;
+  await user.click(
+    await within(section).findByText(
+      'Explore rank history, numbers & listening evidence',
+    ),
+  );
+
+  const svg = section.querySelector('.story-chart svg')!;
+  const legendNames = [...section.querySelectorAll('.story-legend > span')].map(
+    (item) => item.textContent?.trim(),
+  );
+  expect(legendNames).toEqual(['Artist A', 'Artist B', 'Artist C']);
+
+  const paths = [...svg.querySelectorAll('path')];
+  const circles = [...svg.querySelectorAll('circle')];
+
+  const pathsFor = (name: string) =>
+    paths.filter((node) => node.querySelector('title')?.textContent === name);
+  const circlesFor = (name: string) =>
+    circles.filter((node) => node.querySelector('title')?.textContent === name);
+
+  // Every legend item has visible SVG geometry (multi-point path and/or circle).
+  for (const [key, name] of [
+    ['A', 'Artist A'],
+    ['B', 'Artist B'],
+    ['C', 'Artist C'],
+  ] as const) {
+    const itemPaths = pathsFor(name);
+    const itemCircles = circlesFor(name);
+    expect(itemPaths.length + itemCircles.length).toBeGreaterThan(0);
+    for (const path of itemPaths) {
+      expect(path).toHaveAttribute('stroke', identityColor(key));
+      expect(path.getAttribute('d')).toMatch(/^M\S+ L\S+/);
+    }
+    for (const circle of itemCircles) {
+      expect(circle).toHaveAttribute('fill', identityColor(key));
+      expect(circle).toHaveAttribute('r', '3');
+    }
+  }
+
+  // Artist A: isolated appearance at w0 (0,0) + connected run across w2-w3.
+  expect(pathsFor('Artist A')).toHaveLength(1);
+  expect(pathsFor('Artist A')[0]).toHaveAttribute('d', 'M360,20 L540,20');
+  expect(circlesFor('Artist A')).toHaveLength(1);
+  expect(circlesFor('Artist A')[0]).toHaveAttribute('cx', '0');
+  expect(circlesFor('Artist A')[0]).toHaveAttribute('cy', '0');
+
+  // Artist B: pure multi-window connected series across w2-w4.
+  expect(pathsFor('Artist B')).toHaveLength(1);
+  expect(pathsFor('Artist B')[0]).toHaveAttribute('d', 'M360,0 L540,0 L720,0');
+  expect(circlesFor('Artist B')).toHaveLength(0);
+
+  // Artist C: isolated at w0, w2, and w4 (split by unsupported w1 and absent w3).
+  expect(pathsFor('Artist C')).toHaveLength(0);
+  expect(circlesFor('Artist C')).toHaveLength(3);
+  expect(
+    circlesFor('Artist C').map((circle) => [
+      circle.getAttribute('cx'),
+      circle.getAttribute('cy'),
+    ]),
+  ).toEqual([
+    ['0', '20'],
+    ['360', '40'],
+    ['720', '20'],
+  ]);
+
+  for (const element of svg.querySelectorAll('*')) {
+    expect(element).not.toHaveAttribute('tabindex');
+  }
+});
+
+it('renders EmptySelectionState instead of StoryWorkspace when a populated archive has zero matching months', async () => {
+  const user = userEvent.setup();
+  const onShowAllMusic = vi.fn();
+  const onOpenImport = vi.fn();
+  const emptyStories: StoryData = {
+    ...data,
+    from: null,
+    to: null,
+    months: [],
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(emptyStories))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories
+        active
+        query="range=all&content=unknown&timezone=UTC"
+        archive={{
+          first_day: '2023-01-01',
+          last_day: '2026-12-16',
+          day: '2026-12-16',
+        }}
+        archiveEmpty={false}
+        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Content: Unidentified/)).toBeInTheDocument();
+  expect(screen.queryByText('Add listening history to begin')).toBeNull();
+  expect(screen.queryByText('Your archive')).toBeNull();
+  expect(
+    screen.queryByRole('slider', { name: 'Shared era timeline' }),
+  ).toBeNull();
+  expect(document.querySelector('.month-empty-record')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Show all music' }));
+  expect(onShowAllMusic).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onOpenImport).toHaveBeenCalledOnce();
+});
+
+it('renders all relevant recovery callbacks when multiple filters narrow Stories to zero months', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onAnchorLatest = vi.fn();
+  const onClearMinimumMs = vi.fn();
+  const onResetFilters = vi.fn();
+  const emptyStories: StoryData = {
+    ...data,
+    from: null,
+    to: null,
+    months: [],
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(emptyStories))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories
+        active
+        query="range=28d&anchor=today&content=unknown&minimum_ms=30000&timezone=UTC"
+        archiveEmpty={false}
+        recovery={{
+          onAllHistory,
+          onAnchorLatest,
+          onClearMinimumMs,
+          onResetFilters,
+        }}
+      />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'End on latest recorded day' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Show every event' }));
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onAnchorLatest).toHaveBeenCalledOnce();
+  expect(onClearMinimumMs).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
+});
+
+it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () => {
+  const emptyStories: StoryData = {
+    ...data,
+    from: null,
+    to: null,
+    months: [],
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(emptyStories))),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ListeningStories
+        active
+        query="range=all&content=unknown&timezone=UTC"
+        archiveEmpty
+        onOpenImport={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', { name: 'Your archive is empty' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeNull();
 });

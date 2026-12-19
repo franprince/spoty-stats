@@ -1,18 +1,21 @@
 @layer sections {
   /* Unified Top lists panel: compact header + 5-way switcher, number-one
      spotlight strip, inline search + result count, and paginated table. */
-  .rankings-panel > .section-heading {
+  .rankings-panel > .ui-panel-heading {
     align-items: flex-end;
     gap: var(--space-12) var(--space-16);
     margin-bottom: var(--space-16);
   }
-  .rankings-panel > .section-heading > div:first-child > .eyebrow {
+  .rankings-panel > .ui-panel-heading > div:first-child > .ui-kicker {
     display: block;
     margin-bottom: var(--space-4);
     color: var(--accent);
   }
-  .rankings-panel .segmented {
+  .rankings-panel .ui-chips.is-segmented {
     flex-wrap: wrap;
+  }
+  .rankings-panel .ui-chips.is-segmented > .ui-chip {
+    text-transform: capitalize;
   }
 
   /* Compact number-one spotlight strip above the search bar. */
@@ -67,7 +70,7 @@
     gap: var(--space-4) var(--space-12);
     min-width: 0;
   }
-  .ranking-spotlight-title .name-button {
+  .ranking-spotlight-title .ui-button.is-text {
     font-size: var(--fs-lead);
     font-weight: var(--weight-display);
     overflow-wrap: anywhere;
@@ -127,7 +130,7 @@
     gap: var(--space-8) var(--space-16);
     margin-bottom: var(--space-12);
   }
-  .ranking-search-bar > .search {
+  .ranking-search-bar > .ui-search {
     flex: 1 1 260px;
     margin: 0;
   }
@@ -149,19 +152,19 @@
     .rankings-panel {
       padding: var(--space-12);
     }
-    .rankings-panel > .section-heading {
+    .rankings-panel > .ui-panel-heading {
       flex-wrap: wrap;
       gap: var(--space-8);
       margin-bottom: var(--space-8);
     }
-    .rankings-panel .segmented {
+    .rankings-panel .ui-chips.is-segmented {
       width: 100%;
       flex-wrap: nowrap;
       overflow-x: auto;
       gap: var(--space-2);
       padding: var(--space-2);
     }
-    .rankings-panel .segmented > button {
+    .rankings-panel .ui-chips.is-segmented > .ui-chip {
       flex: 1 0 auto;
       padding: var(--space-6) var(--space-8);
       white-space: nowrap;
@@ -190,7 +193,7 @@
       gap: var(--space-8);
       margin-bottom: var(--space-8);
     }
-    .ranking-search-bar > .search {
+    .ranking-search-bar > .ui-search {
       flex: 1 1 auto;
       min-width: 0;
     }
@@ -199,11 +202,11 @@
     }
   }
   @media (max-width: 480px) {
-    .rankings-panel > .section-heading {
+    .rankings-panel > .ui-panel-heading {
       flex-direction: column;
       align-items: stretch;
     }
-    .rankings-panel .segmented > button {
+    .rankings-panel .ui-chips.is-segmented > .ui-chip {
       padding: var(--space-6) var(--space-4);
     }
     .ranking-spotlight-main .artwork {
@@ -214,7 +217,7 @@
     .ranking-spotlight-title {
       gap: var(--space-2) var(--space-8);
     }
-    .ranking-spotlight-title .name-button {
+    .ranking-spotlight-title .ui-button.is-text {
       font-size: var(--fs-body);
     }
   }

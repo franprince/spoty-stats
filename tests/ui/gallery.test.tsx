@@ -1,6 +1,7 @@
 // tests/ui/gallery.test.tsx — the Gallery shell pieces and the artwork-first Home.
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -25,6 +26,7 @@ import { leadRun } from '../../src/components/home/lead-run';
 import { spotifySrcSet } from '../../src/components/spotify-image';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { Filters } from '../../src/shared/types';
+import { leader, month as baseMonth } from './fixtures/home-timeline';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
@@ -43,27 +45,14 @@ const portrait =
   'https://i.scdn.co/image/ab6761610000e5ebe431fb8ba17cdee73e4ce08a';
 const sleeve =
   'https://i.scdn.co/image/ab67616d0000b2737b9e5a9d697bcb8bf86a83b4';
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 100,
-  measured_ms: 3600000,
-  measured_events: 100,
-  active_days: 20,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 40, 0.4), leader('beta', 20, 0.2)],
-  songs: [],
-  albums: [],
-  ...extra,
-});
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth =>
+  baseMonth(m, {
+    events: 100,
+    measured_events: 100,
+    active_days: 20,
+    leaders: [leader('alpha', 40, 0.4), leader('beta', 20, 0.2)],
+    ...extra,
+  });
 const gap = (m: string) =>
   month(m, { events: 0, leaders: [], active_days: 0, supported: false });
 
@@ -95,10 +84,18 @@ it('names the selection in a few words', () => {
       content: 'all',
     }),
   ).toBe('2023-02-01 – 2023-03-15 · All content');
-  // Custom dates that are not chosen yet are not shown as a range.
+  // Custom dates that are not chosen yet or are inverted are not shown as a range.
   expect(periodSummary({ ...base, range: 'custom' })).toBe(
     'Custom dates · Music',
   );
+  expect(
+    periodSummary({
+      ...base,
+      range: 'custom',
+      from: '2026-06-01',
+      to: '2025-01-01',
+    }),
+  ).toBe('Custom dates · Music');
 });
 
 function Control({ start = base }: { start?: Filters }) {
@@ -774,4 +771,74 @@ it('brings the deck’s words back on a click only when they are above the scree
   expect(scroll).toHaveBeenCalledTimes(1);
   // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
   delete Element.prototype.scrollIntoView;
+});
+
+it('scrolls the artwork frame editor into view when clipped, respects reduced motion, and focuses its heading', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  let editorRect = { top: 702, bottom: 1432 } as DOMRect;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('artist-editor')) return editorRect;
+      return origRect.call(this);
+    });
+  try {
+    localStorage.removeItem('spotystats-reduced-motion');
+    mountHome();
+    const view = await openMonth('March 2025');
+
+    // When the mounted editor extends past the viewport, it scrolls to the top smoothly and focuses its heading.
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const heading = await within(view).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    const editor = view.querySelector('.artist-editor')!;
+    expect(heading).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(editor);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+
+    // Closing and reopening when the editor fits in view focuses the heading without scrolling.
+    await user.click(within(view).getByRole('button', { name: 'Cancel' }));
+    editorRect = { top: 120, bottom: 520 } as DOMRect;
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const fittedHeading = await within(view).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    expect(fittedHeading).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    // Under reduced motion, a clipped editor jumps with behavior: 'auto'.
+    await user.click(within(view).getByRole('button', { name: 'Cancel' }));
+    editorRect = { top: 702, bottom: 1432 } as DOMRect;
+    localStorage.setItem('spotystats-reduced-motion', 'true');
+    act(() => {
+      window.dispatchEvent(new Event('spotystats-motion-change'));
+    });
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const reducedHeading = await within(view).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    expect(reducedHeading).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(scroll.mock.contexts[1]).toBe(view.querySelector('.artist-editor'));
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    });
+  } finally {
+    rectSpy.mockRestore();
+    localStorage.removeItem('spotystats-reduced-motion');
+    act(() => {
+      window.dispatchEvent(new Event('spotystats-motion-change'));
+    });
+    // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+    delete Element.prototype.scrollIntoView;
+  }
 });

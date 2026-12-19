@@ -1,20 +1,23 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../../api';
-import type { CatalogKind } from '../../../shared/types';
+import type { CatalogKind, Filters } from '../../../shared/types';
 import type {
   ContextStarts,
   StartEntity,
   StartKind,
   StartLists,
 } from '../../../shared/explore-context';
+import type { RecordedSpan } from '../../filters/period-years';
 import {
   EntityDetailsDialog,
   type EntityDetailTarget,
 } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
+import type { FilterRecoveryActions } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
+import { ExtendedExportEmptyState } from './ExtendedExportEmptyState';
 import { share } from './format';
 
 const kinds: { id: StartKind; label: string; meaning: string }[] = [
@@ -62,7 +65,7 @@ function StartList({
 }) {
   return (
     <article>
-      <span className="explore-card-label">
+      <span className="ui-kicker is-accent">
         {measure === 'chosen' ? 'STARTED BY YOU' : 'ARRIVED BY ITSELF'}
       </span>
       <h4>{title}</h4>
@@ -74,7 +77,7 @@ function StartList({
               <div>
                 <button
                   type="button"
-                  className="name-button"
+                  className="ui-button is-text"
                   onClick={() => open(kind, item)}
                 >
                   {item.name || 'Unknown'}
@@ -144,7 +147,17 @@ function StartGroup({
   );
 }
 
-export function PlayStarts({ query }: { query: string }) {
+export function PlayStarts({
+  query,
+  filters,
+  archive,
+  recovery,
+}: {
+  query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
+}) {
   const starts = useQuery({
     queryKey: ['explore-context', query, 'starts'],
     queryFn: () => {
@@ -175,7 +188,7 @@ export function PlayStarts({ query }: { query: string }) {
       {data && (
         <>
           <header className="context-view-heading">
-            <span className="explore-card-label">START REASONS</span>
+            <span className="ui-kicker is-accent">START REASONS</span>
             <h3>Songs you choose vs. songs that just play</h3>
             <p>
               How each counted music event started, according to the start
@@ -195,11 +208,14 @@ export function PlayStarts({ query }: { query: string }) {
             </span>
           </div>
           {data.eligible === 0 ? (
-            <p className="context-empty">
-              No extended-export music events in this selection. Only extended
-              streaming-history exports record how a play started, so there is
-              nothing to show here yet.
-            </p>
+            <ExtendedExportEmptyState
+              query={query}
+              filters={filters}
+              archive={archive}
+              title="No extended-export music events in this selection"
+              note="Only extended streaming-history exports record how a play started, so there is nothing to show here yet."
+              recovery={recovery}
+            />
           ) : data.supplied === 0 ? (
             <p className="context-empty">
               None of the extended-export music events in this selection
@@ -221,7 +237,7 @@ export function PlayStarts({ query }: { query: string }) {
                       </span>
                     </div>
                     <span
-                      className="explore-context-track"
+                      className="ui-meter"
                       role="img"
                       aria-label={`${kind.label}: ${number(data.split[kind.id])} of ${number(data.supplied)} events with a start reason`}
                     >

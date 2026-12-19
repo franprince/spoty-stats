@@ -1,17 +1,15 @@
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ImportControls } from '../../src/components/ImportControls';
 import type { ImportJob } from '../../src/shared/import-jobs';
+import { createQueryClient } from './fixtures/app-harness';
 
-const clients: QueryClient[] = [];
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
-  cleanup();
-  for (const client of clients.splice(0)) client.clear();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -83,10 +81,9 @@ async function tick(ms = 10) {
 }
 
 async function mount(element: ReactNode = <ImportControls />) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  const client = createQueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
   });
-  clients.push(client);
   const view = render(
     <QueryClientProvider client={client}>{element}</QueryClientProvider>,
   );

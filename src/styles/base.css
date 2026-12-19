@@ -87,14 +87,16 @@
   /* Controls: pill buttons and fields. */
   button,
   input,
-  select {
+  select,
+  textarea {
     font: inherit;
     font-size: var(--fs-meta);
   }
   button,
   a,
   input,
-  select {
+  select,
+  textarea {
     -webkit-tap-highlight-color: transparent;
   }
   button {
@@ -135,13 +137,40 @@
     accent-color: var(--accent);
   }
   input,
-  select {
+  select,
+  textarea {
     min-width: 0;
     min-height: var(--control-m);
     padding: var(--space-12);
     border: 1px solid var(--line-strong);
     background: var(--surface);
     color: var(--text);
+  }
+  select:not([multiple]):not([size]) {
+    appearance: none;
+    padding: var(--space-12) var(--space-40) var(--space-12) var(--space-16);
+    background-image:
+      linear-gradient(
+        45deg,
+        transparent calc(50% - 1.1px),
+        currentColor calc(50% - 0.75px),
+        currentColor calc(50% + 0.75px),
+        transparent calc(50% + 1.1px)
+      ),
+      linear-gradient(
+        135deg,
+        transparent calc(50% - 1.1px),
+        currentColor calc(50% - 0.75px),
+        currentColor calc(50% + 0.75px),
+        transparent calc(50% + 1.1px)
+      );
+    background-repeat: no-repeat;
+    background-size:
+      5px 5px,
+      5px 5px;
+    background-position:
+      right calc(var(--space-16) + 5px) center,
+      right var(--space-16) center;
   }
   textarea {
     border-radius: var(--radius-card);
@@ -152,7 +181,8 @@
     min-height: 0;
     padding: 0;
   }
-  input::placeholder {
+  input::placeholder,
+  textarea::placeholder {
     color: var(--muted);
     opacity: 0.85;
   }
@@ -177,6 +207,7 @@
   }
   input:focus,
   select:focus,
+  textarea:focus,
   button:focus-visible,
   a:focus-visible,
   summary:focus-visible {

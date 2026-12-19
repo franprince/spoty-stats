@@ -185,12 +185,30 @@
     font-size: var(--fs-lead);
     font-weight: 600;
   }
-  .unlock .unlock-button:hover {
+  .unlock .unlock-button:hover:not(:disabled) {
     border-color: var(--muted);
+  }
+  .unlock .unlock-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
   }
   .unlock-button svg {
     width: 16px;
     height: 16px;
+  }
+  .unlock-saving {
+    animation: unlock-spin 1s linear infinite;
+  }
+  .unlock-status {
+    width: min(860px, 100%);
+    min-height: 1.4em;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.4;
+  }
+  .unlock-status.is-error {
+    color: var(--error-ink);
   }
   .unlock .unlock-primary {
     border-color: var(--unlock-tier);
@@ -206,10 +224,15 @@
   }
   @media (max-width: 750px) {
     .unlock-top {
-      padding-left: var(--space-16);
+      padding: var(--space-8) var(--space-16) var(--space-4);
+    }
+    .unlock-body {
+      gap: var(--space-12);
+      padding: var(--space-4) var(--space-16) var(--space-16);
     }
     .unlock-deck {
-      width: min(250px, 62vw);
+      width: min(176px, 46vw);
+      margin: 0 auto var(--space-8);
     }
     .unlock-actions {
       display: grid;
@@ -220,6 +243,9 @@
       grid-column: 1 / -1;
       margin-left: 0;
     }
+    .unlock-status {
+      text-align: center;
+    }
   }
 
   @keyframes unlock-glow {
@@ -228,12 +254,19 @@
       scale: 1.15;
     }
   }
+  @keyframes unlock-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
-    [data-moment='play'] .unlock-glow {
+    [data-moment='play'] .unlock-glow,
+    .unlock-saving {
       animation: none;
     }
   }
-  :root[data-reduce-motion] [data-moment='play'] .unlock-glow {
+  :root[data-reduce-motion] [data-moment='play'] .unlock-glow,
+  :root[data-reduce-motion] .unlock-saving {
     animation: none;
   }
 }

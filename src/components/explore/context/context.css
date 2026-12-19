@@ -130,7 +130,7 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .context-start-lists .name-button {
+  .context-start-lists .ui-button.is-text {
     min-height: 24px;
   }
 

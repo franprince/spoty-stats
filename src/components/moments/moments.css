@@ -128,6 +128,9 @@
     padding: 0 var(--space-12);
     border-radius: var(--radius-control);
   }
+  .moments-date-field > select.ui-input {
+    padding-inline-end: var(--space-40);
+  }
   .moments-date-note {
     color: var(--muted);
     font-size: var(--fs-meta);
@@ -194,7 +197,7 @@
     padding: 0;
     list-style: none;
   }
-  .moments-panel .name-button {
+  .moments-panel .ui-button.is-text {
     min-height: 0;
     overflow-wrap: anywhere;
     text-align: left;
@@ -236,8 +239,8 @@
     display: grid;
     min-width: 0;
   }
-  .otd-lists .name-button,
-  .ms-lines .name-button {
+  .otd-lists .ui-button.is-text,
+  .ms-lines .ui-button.is-text {
     font-size: var(--fs-lead);
   }
   .otd-lists small {
@@ -252,7 +255,7 @@
   .ms-lines li {
     min-height: 40px;
   }
-  .ms-lines .name-button {
+  .ms-lines .ui-button.is-text {
     display: block;
     overflow: hidden;
     font-weight: 550;
@@ -442,7 +445,7 @@
   /* Two lines at most. A button doesn't pass the clamp on to its text, so a
    name button gets the same clamp. */
   .ms-badge-name,
-  .ms-badge-name .name-button {
+  .ms-badge-name .ui-button.is-text {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
@@ -460,14 +463,14 @@
   .ms-badge-large .ms-badge-name {
     font-size: var(--fs-h4);
   }
-  .ms-badge-name .name-button {
+  .ms-badge-name .ui-button.is-text {
     max-width: 100%;
     font-weight: inherit;
     line-height: inherit;
     text-align: center;
   }
   /* The clamp hides what spills out, so the focus ring is drawn inside. */
-  .ms-badge-name .name-button:focus-visible {
+  .ms-badge-name .ui-button.is-text:focus-visible {
     outline-offset: -2px;
   }
   .ms-badge-line {
@@ -478,7 +481,7 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .ms-badge-line .name-button {
+  .ms-badge-line .ui-button.is-text {
     color: inherit;
   }
   /* The 250 ×N badge is a button dressed as a badge: no control chrome, the
@@ -584,7 +587,7 @@
     /* Two to a row leaves a badge under 128px on the narrowest phones, where
      "8,000 measured hours" needs a third line. */
     .ms-badge-name,
-    .ms-badge-name .name-button {
+    .ms-badge-name .ui-button.is-text {
       -webkit-line-clamp: 3;
     }
     /* A phone gives each goal the full width, so the number can stay large. */

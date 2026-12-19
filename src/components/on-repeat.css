@@ -66,16 +66,16 @@
   .repeat-empty {
     color: var(--muted);
   }
-  .on-repeat-page .section-heading {
+  .on-repeat-page .ui-panel-heading {
     align-items: center;
     flex-wrap: wrap;
   }
-  .on-repeat-page .section-heading h2 {
+  .on-repeat-page .ui-panel-heading h2 {
     font-size: clamp(32px, 4vw, 52px);
     letter-spacing: -2px;
     margin: var(--space-8) 0;
   }
-  .on-repeat-page .section-heading p {
+  .on-repeat-page .ui-panel-heading p {
     color: var(--muted);
     font-size: var(--fs-meta);
   }
@@ -111,10 +111,10 @@
     font-size: var(--fs-meta);
   }
   .repeat-actions > label > select {
-    padding: var(--space-8);
+    padding: var(--space-8) var(--space-40) var(--space-8) var(--space-16);
     border: 1px solid var(--line);
     color: var(--text);
-    background: var(--surface);
+    background-color: var(--surface);
   }
   .repeat-actions > button {
     display: inline-flex;

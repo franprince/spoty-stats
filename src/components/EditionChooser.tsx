@@ -76,7 +76,7 @@ export function EditionChooser({
               <p>
                 {candidate.name} · {candidate.artist}
               </p>
-              <p className="muted">
+              <p className="ui-muted">
                 {candidate.release_date || 'Release date not saved'} ·{' '}
                 {candidate.id}
               </p>
@@ -106,7 +106,7 @@ export function EditionChooser({
         </button>
       )}
       {error && (
-        <p className="error" role="alert">
+        <p className="ui-notice is-error" role="alert">
           {error}
         </p>
       )}

@@ -41,15 +41,39 @@
   .story-controls {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: var(--space-12);
     align-items: center;
-    margin: 1rem 0;
+    margin: var(--space-16) 0;
   }
-  .story-controls label {
+  .story-controls-actions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .story-controls-scrubber {
     display: flex;
-    flex: 1 1 160px;
+    flex: 1 1 200px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-8) var(--space-12);
+    min-width: 0;
+  }
+  .story-controls-label {
+    display: flex;
+    flex: 1 1 140px;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .story-controls-value {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: var(--control-m);
+    font-variant-numeric: tabular-nums;
   }
   .story-controls input[type='range'] {
     width: 100%;

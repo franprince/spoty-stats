@@ -17,8 +17,8 @@ export function Boomerangs({
   const loop = boomerangs.find((l) => loopId(l) === loopKey) ?? boomerangs[0];
 
   return (
-    <section className="panel pattern-panel">
-      <span className="eyebrow">04 / THE BOOMERANG EFFECT</span>
+    <section className="ui-panel pattern-panel">
+      <span className="ui-kicker is-row">04 / THE BOOMERANG EFFECT</span>
       <h2>You always come right back</h2>
       <p>
         An artist, a brief detour, then the same artist again. Your most
@@ -101,11 +101,11 @@ export function Boomerangs({
           </p>
           <div className="attraction-names">
             <div>
-              <span className="subtext">A / Home base</span>
+              <span className="ui-table-subtext">A / Home base</span>
               {name(loop.home)}
             </div>
             <div>
-              <span className="subtext">B / The detour</span>
+              <span className="ui-table-subtext">B / The detour</span>
               {name(loop.away)}
             </div>
           </div>

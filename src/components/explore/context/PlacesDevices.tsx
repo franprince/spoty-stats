@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../../api';
+import type { Filters } from '../../../shared/types';
 import {
   platformFamilies,
   type ContextMix,
@@ -8,9 +9,12 @@ import {
   type ContextPlaces,
   type ContextSeries,
 } from '../../../shared/explore-context';
+import type { RecordedSpan } from '../../filters/period-years';
 import { QueryFeedback } from '../../QueryFeedback';
+import type { FilterRecoveryActions } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
+import { ExtendedExportEmptyState } from './ExtendedExportEmptyState';
 
 const dayFormat = new Intl.DateTimeFormat('en', {
   day: 'numeric',
@@ -191,7 +195,17 @@ function MonthMix({
   );
 }
 
-export function PlacesDevices({ query }: { query: string }) {
+export function PlacesDevices({
+  query,
+  filters,
+  archive,
+  recovery,
+}: {
+  query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
+}) {
   const places = useQuery({
     queryKey: ['explore-context', query, 'places'],
     queryFn: () => {
@@ -218,7 +232,7 @@ export function PlacesDevices({ query }: { query: string }) {
       {data && (
         <>
           <header className="context-view-heading">
-            <span className="explore-card-label">OVER TIME</span>
+            <span className="ui-kicker is-accent">OVER TIME</span>
             <h3>Places and devices over time</h3>
             <p>
               The device and the connection country your extended exports
@@ -238,11 +252,13 @@ export function PlacesDevices({ query }: { query: string }) {
             </span>
           </div>
           {data.eligible === 0 ? (
-            <p className="context-empty">
-              No extended-export events in this selection. Only extended
-              streaming-history exports record a platform and a connection
-              country, so there is nothing to show here yet.
-            </p>
+            <ExtendedExportEmptyState
+              query={query}
+              filters={filters}
+              archive={archive}
+              note="Only extended streaming-history exports record a platform and a connection country, so there is nothing to show here yet."
+              recovery={recovery}
+            />
           ) : (
             <>
               <section className="context-block" aria-labelledby={devicesId}>

@@ -8,12 +8,15 @@ import {
 } from 'lucide-react';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
+import { navigation } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   Button,
   EmptyArchiveState,
+  EmptySelectionState,
   Field,
   Select,
+  filtersFromQuery,
   usePopoverDismiss,
 } from '../ui';
 import { useMoment } from '../motion/useMoment';
@@ -50,12 +53,19 @@ const load =
     return body;
   };
 
+const onThisDayCapabilities = navigation
+  .find((item) => item.id === 'moments')!
+  .sections.find((item) => item.id === 'on-this-day')!.view.filters;
+
 export function OnThisDay({
   query,
+  filters,
+  archive,
   timezone,
   archiveEmpty,
   onOpenImport,
   onAllHistory,
+  recovery,
   carried,
 }: Omit<PanelProps, 'onAllHistory'> & {
   /** Switches to All history, keeping the shown day (null for today). */
@@ -173,7 +183,7 @@ export function OnThisDay({
   return (
     <section
       ref={root}
-      className="panel moments-panel on-this-day"
+      className="ui-panel moments-panel on-this-day"
       aria-labelledby={headingId}
       data-moment={moment.state}
     >
@@ -312,17 +322,33 @@ export function OnThisDay({
       ) : (
         <>
           <QueryFeedback query={shown} label="Looking up this date…" />
-          {data && !tapes.length && (
-            <Empty
-              data={data}
-              period={wholeHistory ? null : period}
-              onAllHistory={
-                wholeHistory || !onAllHistory
-                  ? undefined
-                  : () => onAllHistory(monthDay)
-              }
-            />
-          )}
+          {data &&
+            !tapes.length &&
+            (data.first_day === null ? (
+              <EmptySelectionState
+                filters={filters ?? filtersFromQuery(query)}
+                capabilities={onThisDayCapabilities}
+                archive={archive}
+                headingLevel={3}
+                recovery={{
+                  ...recovery,
+                  onAllHistory: onAllHistory
+                    ? () => onAllHistory(monthDay)
+                    : undefined,
+                  onOpenData: onOpenImport ?? recovery?.onOpenData,
+                }}
+              />
+            ) : (
+              <Empty
+                data={data}
+                period={wholeHistory ? null : period}
+                onAllHistory={
+                  wholeHistory || !onAllHistory
+                    ? undefined
+                    : () => onAllHistory(monthDay)
+                }
+              />
+            ))}
         </>
       )}
       {data && tapes.length > 0 && (

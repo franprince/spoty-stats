@@ -1,12 +1,20 @@
 import { basename } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import type { ImportProgress } from '../../shared/import-jobs';
-import type { ImportResult, Source } from '../../shared/types';
+import type { ImportResult, Observation, Source } from '../../shared/types';
 import { ingestSpotifyCatalog } from '../catalog';
-import { restoreBackup } from './backup';
 import {
+  backfillImportCoverage,
+  backfillObservationArrivals,
+  createArchiveTriggers,
+  dropArchiveTriggers,
+} from '../database';
+import { restoreBackup } from './backup';
+import { createBatchInserter } from './batch';
+import {
+  OBSERVATION_BATCH_SIZE,
   detectSource,
-  insertObservation,
+  insertObservations,
   parseObservation,
 } from './observations';
 import { reconcile, reconcileRecent } from './reconciliation';
@@ -62,60 +70,86 @@ export function importHistory(
       0,
     );
     let inserted = 0;
+    let linked = 0;
     let rejected = 0;
-    const insertedIds: string[] = [];
+    const deferTriggers = source !== 'recent';
+    const insertedIds = source === 'recent' ? new Set<string>() : undefined;
     const occurrences = new Map<string, number>();
-    input.forEach((value, index) => {
-      if (index % 250 === 0)
-        onProgress?.({
-          stage: 'importing',
-          processed: index,
-          total: input.length,
-        });
-      try {
-        const initial = parseObservation(value, source);
-        const occurrence =
-          source === 'recent' ? 0 : occurrences.get(initial.id) || 0;
-        occurrences.set(initial.id, occurrence + 1);
-        const row = occurrence
-          ? parseObservation(value, source, occurrence)
-          : initial;
-        const added = insertObservation(db, row);
-        inserted += added;
-        if (added && source === 'recent') insertedIds.push(row.id);
-        db.query('INSERT OR IGNORE INTO import_observations VALUES (?,?)').run(
-          id,
-          row.id,
-        );
-        db.query('INSERT OR IGNORE INTO source_records VALUES (?,?,?,?)').run(
-          id,
-          index,
-          row.id,
-          JSON.stringify(value),
-        );
-      } catch (error) {
-        rejected++;
-        db.query('INSERT OR IGNORE INTO rejected_records VALUES (?,?,?,?)').run(
-          id,
-          index,
-          error instanceof Error ? error.message : 'Invalid record',
-          JSON.stringify(value),
-        );
-        db.query('INSERT OR IGNORE INTO source_records VALUES (?,?,?,?)').run(
-          id,
-          index,
-          null,
-          JSON.stringify(value),
-        );
+    const observationBatch: Observation[] = [];
+    const flushObservations = () => {
+      if (observationBatch.length === 0) return;
+      inserted += insertObservations(db, observationBatch, insertedIds);
+      observationBatch.length = 0;
+    };
+    const linkInserter = createBatchInserter(
+      db,
+      'import_observations',
+      2,
+      450,
+      flushObservations,
+    );
+    const sourceRecordInserter = createBatchInserter(
+      db,
+      'source_records',
+      4,
+      225,
+      flushObservations,
+    );
+    const rejectInserter = createBatchInserter(db, 'rejected_records', 4, 225);
+
+    if (deferTriggers) dropArchiveTriggers(db);
+    try {
+      input.forEach((value, index) => {
+        if (index % 250 === 0)
+          onProgress?.({
+            stage: 'importing',
+            processed: index,
+            total: input.length,
+          });
+        try {
+          const initial = parseObservation(value, source);
+          const occurrence =
+            source === 'recent' ? 0 : occurrences.get(initial.id) || 0;
+          occurrences.set(initial.id, occurrence + 1);
+          const row = occurrence
+            ? parseObservation(value, source, occurrence)
+            : initial;
+          observationBatch.push(row);
+          if (observationBatch.length >= OBSERVATION_BATCH_SIZE)
+            flushObservations();
+          linked++;
+          linkInserter.push(id, row.id);
+          sourceRecordInserter.push(id, index, row.id, row.raw_json);
+        } catch (error) {
+          rejected++;
+          const rawJson = JSON.stringify(value);
+          rejectInserter.push(
+            id,
+            index,
+            error instanceof Error ? error.message : 'Invalid record',
+            rawJson,
+          );
+          sourceRecordInserter.push(id, index, null, rawJson);
+        }
+      });
+      flushObservations();
+      linkInserter.flush();
+      sourceRecordInserter.flush();
+      rejectInserter.flush();
+      if (deferTriggers) {
+        if (inserted > 0) backfillObservationArrivals(db);
+        if (linked > 0) backfillImportCoverage(db, id);
       }
-    });
+    } finally {
+      if (deferTriggers) createArchiveTriggers(db);
+    }
     db.query('UPDATE imports SET rejected=? WHERE id=?').run(rejected, id);
     onProgress?.({
       stage: 'reconciling',
       processed: input.length,
       total: input.length,
     });
-    if (source === 'recent') reconcileRecent(db, insertedIds);
+    if (source === 'recent') reconcileRecent(db, Array.from(insertedIds!));
     else reconcile(db);
     return {
       name,

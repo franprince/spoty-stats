@@ -396,7 +396,7 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
       onChange={onChange}
     />,
   );
-  const label = container.querySelector('label.search');
+  const label = container.querySelector('label.ui-search');
   expect(label).toBeInTheDocument();
   expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   const input = screen.getByLabelText('Search genres');

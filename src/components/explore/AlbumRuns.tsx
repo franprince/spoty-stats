@@ -22,12 +22,12 @@ export function AlbumRuns({
   const busiest = Math.max(1, ...data.years.map((item) => item.runs));
   return (
     <section
-      className="panel explore-panel explore-album-runs"
+      className="ui-panel is-tool explore-album-runs"
       aria-labelledby="album-runs-title"
     >
-      <header className="explore-panel-heading explore-heading-action">
+      <header className="ui-panel-tool-head is-action">
         <div>
-          <span className="explore-kicker">ONE ALBUM AT A TIME</span>
+          <span className="ui-kicker is-accent">ONE ALBUM AT A TIME</span>
           <h2 id="album-runs-title">
             Album runs ({minimum}+ different songs in a row)
           </h2>
@@ -51,7 +51,7 @@ export function AlbumRuns({
         </span>
       </div>
       {!data.runs ? (
-        <div className="explore-empty">
+        <div className="ui-empty is-inset">
           <Disc3 size={30} aria-hidden="true" />
           <h3>
             {!data.music_events
@@ -68,9 +68,9 @@ export function AlbumRuns({
         </div>
       ) : (
         <>
-          <div className="explore-summary session-summary">
+          <div className="ui-summary-grid session-summary">
             <article>
-              <span className="explore-card-label">ALBUM RUNS</span>
+              <span className="ui-kicker is-accent">ALBUM RUNS</span>
               <strong>{number(data.runs)}</strong>
               <small>
                 across {sentence(data.albums, 'album')} with a recorded name
@@ -80,7 +80,7 @@ export function AlbumRuns({
 
           <div className="explore-list-heading">
             <div>
-              <span className="explore-kicker">MOST RUNS</span>
+              <span className="ui-kicker is-accent">MOST RUNS</span>
               <h3>Albums you ran through most</h3>
             </div>
             <span>
@@ -123,7 +123,7 @@ export function AlbumRuns({
 
           <div className="explore-list-heading">
             <div>
-              <span className="explore-kicker">YEAR BY YEAR</span>
+              <span className="ui-kicker is-accent">YEAR BY YEAR</span>
               <h3>Album runs per year</h3>
             </div>
             <span>By the local day a run started</span>
@@ -139,7 +139,7 @@ export function AlbumRuns({
                     <small>No album names recorded</small>
                   )}
                 </div>
-                <span className="explore-context-track" aria-hidden="true">
+                <span className="ui-meter" aria-hidden="true">
                   <span
                     style={{
                       width: `${item.runs ? Math.max(3, (item.runs / busiest) * 100) : 0}%`,

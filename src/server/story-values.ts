@@ -1,4 +1,6 @@
-import type { StoryValue } from '../shared/listening-stories';
+import type { StoryAlbum, StoryValue } from '../shared/listening-stories';
+import type { Filters } from '../shared/types';
+import type { Analytics } from './explore/shared';
 
 export type Values = Map<string, StoryValue>;
 export const blank = (key: string, name: string): StoryValue => ({
@@ -16,10 +18,13 @@ export function add(
   events: number,
   ms: number,
 ) {
-  const v = map.get(key) ?? blank(key, name);
+  let v = map.get(key);
+  if (!v) {
+    v = blank(key, name);
+    map.set(key, v);
+  }
   v.events += events;
   v.measured_ms += ms;
-  map.set(key, v);
 }
 function compareByEvents(
   a: { key: string; events: number },
@@ -94,6 +99,41 @@ export function monthWindow(first: string | null, last: string | null) {
   if (!first || !last) return null;
   const earliest = nextMonth(last.slice(0, 7), -(MAX_MONTHS - 1));
   return first.slice(0, 7) < earliest ? earliest : first.slice(0, 7);
+}
+export function loadStoryWindow(
+  analytics: Pick<Analytics, 'exploreData'>,
+  filters: Filters,
+) {
+  const data = analytics.exploreData(filters);
+  const rows = data.rows;
+  const first = rows.length ? data.local(rows[0].occurred_at).day : null;
+  const last = rows.length ? data.local(rows.at(-1)!.occurred_at).day : null;
+  const start = monthWindow(first, last);
+  return { data, rows, first, last, start };
+}
+export function recordStoryAlbum(
+  albums: Map<string, StoryAlbum>,
+  albumLabels: Map<string, { name: string; artist: string }>,
+  key: string,
+  name: string,
+  artist: string,
+  ms: number,
+) {
+  let album = albums.get(key);
+  if (!album) {
+    album = {
+      key,
+      name,
+      artist,
+      image: null,
+      events: 0,
+      measured_ms: 0,
+    };
+    albums.set(key, album);
+    albumLabels.set(key, { name, artist });
+  }
+  album.events++;
+  album.measured_ms += ms;
 }
 /** Boundary months are partial unless the selection covers the whole month. */
 export function isPartialMonth(

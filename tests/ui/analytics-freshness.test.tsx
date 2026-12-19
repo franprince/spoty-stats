@@ -1,20 +1,15 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
 import { api } from '../../src/api';
 import { installAnalyticsFreshness } from '../../src/analytics-freshness';
+import { createQueryClient, json } from './fixtures/app-harness';
 
-const clients: QueryClient[] = [];
 const stops: (() => void)[] = [];
 afterEach(() => {
   stops.splice(0).forEach((stop) => stop());
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
 });
 function setup(bytes?: number) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   stops.push(installAnalyticsFreshness(client, bytes));
   return client;
 }
@@ -25,8 +20,6 @@ const revision = (r = 1, c = 0, day = '2026-09-28', instance = 'server-a') => ({
   instance,
   day,
 });
-const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
-  new Response(JSON.stringify(body), { status, headers });
 function analytical(body: unknown, r = 1, c = 0, instance = 'server-a') {
   return json(body, 200, {
     'X-Analytics-Revision': String(r),
@@ -109,13 +102,14 @@ test('midnight refreshes today and anniversaries even before a response supplies
   const today = ['on-this-day', 'range=all&timezone=UTC'];
   const fixed = ['on-this-day', 'range=all&timezone=UTC&day=2026-09-20'];
   const upcoming = ['milestones', 'range=all&timezone=UTC'];
+  const entity = ['entity', 'artist', 'beta', 'range=all&timezone=UTC'];
   const compare = ['explore-compare', 'range=28d&timezone=UTC'];
-  for (const key of [today, fixed, upcoming, compare])
+  for (const key of [today, fixed, upcoming, entity, compare])
     client.setQueryData(key, { events: 1 });
   stamp = revision(1, 0, '2026-09-29');
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
-  for (const key of [today, upcoming])
+  for (const key of [today, upcoming, entity])
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   for (const key of [fixed, compare])
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
@@ -217,10 +211,7 @@ test('an expired session response clears private data and preserves sign-in capa
 
 test('forwards session-end reasons while ignoring password-confirmation 401 failures', async () => {
   const reasons: unknown[] = [];
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   stops.push(
     installAnalyticsFreshness(client, undefined, (reason) => {
       reasons.push(reason);
@@ -274,4 +265,39 @@ test('forwards session-end reasons while ignoring password-confirmation 401 fail
   await api('/api/session', { method: 'DELETE' });
   await settle();
   expect(reasons).toEqual([{ kind: 'expired' }, { kind: 'signed-out' }]);
+});
+
+test('soundtrack query uses registered policy for catalog and revision invalidation while ignoring local midnight', async () => {
+  const client = setup();
+  let stamp = revision();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json(stamp)),
+  );
+  await api('/api/analytics/revision?timezone=UTC');
+  const soundtrack = ['soundtrack', 'UTC'];
+  expect(client.getQueryDefaults(['soundtrack'])).toMatchObject({
+    staleTime: Infinity,
+    gcTime: 300000,
+  });
+  client.setQueryData(soundtrack, { revision: 1 });
+
+  // Local midnight does not invalidate soundtrack (clock: 'ignore-period').
+  stamp = revision(1, 0, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(false);
+
+  // Catalog revision change invalidates soundtrack (catalog: true).
+  stamp = revision(1, 1, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
+
+  // Archive revision change also invalidates soundtrack.
+  client.setQueryData(soundtrack, { revision: 1 });
+  stamp = revision(2, 1, '2026-09-29');
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
 });

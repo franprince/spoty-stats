@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import { Clock, Download, X } from 'lucide-react';
+import { Clock, Download, LoaderCircle, X } from 'lucide-react';
 import type { Milestone } from '../../shared/milestones';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { number } from '../../api';
@@ -158,6 +158,7 @@ function Stage({
   }, [state]);
   const moment = reducedMotion ? 'still' : state;
   const [message, setMessage] = useState('');
+  const [statusError, setStatusError] = useState(false);
   const [saving, setSaving] = useState(false);
   const tier = tierOf(item);
   const key = mediaKey(item);
@@ -183,14 +184,17 @@ function Stage({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(story.plain);
+      setStatusError(false);
       setMessage('Copied.');
     } catch {
+      setStatusError(true);
       setMessage('Copying isn’t available here.');
     }
   };
   const save = async () => {
     if (saving) return;
     setSaving(true);
+    setStatusError(false);
     setMessage('Preparing the image…');
     try {
       const { savePlaque } = await import('./plaque-card');
@@ -200,12 +204,14 @@ function Stage({
         image: key ? (media[key]?.image ?? null) : null,
         firstDay,
       });
+      setStatusError(false);
       setMessage(
         sleeve
           ? 'Image saved with a plain label: the artwork could not be downloaded.'
           : 'Image saved.',
       );
     } catch (reason) {
+      setStatusError(true);
       setMessage(
         reason instanceof Error && reason.name === 'Error'
           ? reason.message
@@ -297,25 +303,36 @@ function Stage({
             type="button"
             className="unlock-button"
             onClick={save}
+            disabled={saving}
             aria-busy={saving || undefined}
           >
-            <Download aria-hidden="true" />
-            Save image
+            {saving ? (
+              <LoaderCircle aria-hidden="true" className="unlock-saving" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
+            {saving ? 'Saving…' : 'Save image'}
           </button>
           <button type="button" className="unlock-button" onClick={copy}>
             Copy text
           </button>
-          <button
-            type="button"
-            className="unlock-button unlock-push"
-            onClick={() => close('show')}
-          >
-            See it in Milestones
-          </button>
+          {!replay && (
+            <button
+              type="button"
+              className="unlock-button unlock-push"
+              onClick={() => close('show')}
+            >
+              See it in Milestones
+            </button>
+          )}
           <button
             ref={done}
             type="button"
-            className="unlock-button unlock-primary"
+            className={
+              replay
+                ? 'unlock-button unlock-primary unlock-push'
+                : 'unlock-button unlock-primary'
+            }
             onClick={() => close('done')}
             autoFocus={moment !== 'play'}
           >
@@ -333,7 +350,10 @@ function Stage({
             </button>
           </div>
         )}
-        <p className="sr-only" role="status">
+        <p
+          className={statusError ? 'unlock-status is-error' : 'unlock-status'}
+          role="status"
+        >
           {message}
         </p>
       </div>

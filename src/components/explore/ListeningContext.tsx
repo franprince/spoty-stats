@@ -1,11 +1,14 @@
 import { Suspense, useState } from 'react';
-import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { useQuery } from '@tanstack/react-query';
+import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { api, number } from '../../api';
+import type { Filters } from '../../shared/types';
 import type { ContextField } from '../../shared/explore';
+import type { RecordedSpan } from '../filters/period-years';
 import { sentence } from './format';
-import { ErrorBoundary } from '../ui';
+import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
 import './context/context.css';
 
 const PlayStarts = lazyWithRetry(
@@ -35,9 +38,15 @@ type View = (typeof views)[number]['id'];
 export function ListeningContext({
   active,
   query,
+  filters,
+  archive,
+  recovery,
 }: {
   active: boolean;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
 }) {
   const [view, setView] = useState<View>('details');
   const context = useQuery({
@@ -55,8 +64,8 @@ export function ListeningContext({
         layout="cards"
         enabled={view === 'details'}
       />
-      <section className="panel ui-section-body explore-panel explore-context">
-        <header className="explore-panel-heading explore-heading-action">
+      <section className="ui-panel ui-section-body is-tool explore-context">
+        <header className="ui-panel-tool-head is-action">
           <div>
             <h2 className="sr-only">Listening context</h2>
             <p>
@@ -67,7 +76,7 @@ export function ListeningContext({
           </div>
         </header>
         <div
-          className="segmented context-views"
+          className="ui-chips is-segmented context-views"
           role="group"
           aria-label="Listening context views"
         >
@@ -76,7 +85,7 @@ export function ListeningContext({
               key={item.id}
               type="button"
               aria-pressed={view === item.id}
-              className={view === item.id ? 'selected' : ''}
+              className="ui-chip"
               onClick={() => setView(item.id)}
             >
               {item.label}
@@ -88,62 +97,86 @@ export function ListeningContext({
             <Suspense
               fallback={<AnalyticsSkeleton label="Loading this view…" />}
             >
-              {view === 'starts' && <PlayStarts query={query} />}
-              {view === 'places' && <PlacesDevices query={query} />}
+              {view === 'starts' && (
+                <PlayStarts
+                  query={query}
+                  filters={filters}
+                  archive={archive}
+                  recovery={recovery}
+                />
+              )}
+              {view === 'places' && (
+                <PlacesDevices
+                  query={query}
+                  filters={filters}
+                  archive={archive}
+                  recovery={recovery}
+                />
+              )}
             </Suspense>
           </ErrorBoundary>
         )}
-        {view === 'details' && context.data && (
-          <>
-            <div className="explore-reference">
-              <strong>
-                {sentence(context.data.eligible, 'extended-export event')}
-              </strong>{' '}
-              in this selection
-            </div>
-            <div className="context-grid">
-              {Object.entries(context.data.fields).map(([name, field]) => (
-                <article key={name}>
-                  <span className="explore-card-label">RECORDED SIGNAL</span>
-                  <h3>{name.replaceAll('_', ' ')}</h3>
-                  <p>
-                    {sentence(field.supplied, 'event')} supplied this field ·{' '}
-                    {sentence(
-                      Math.max(0, context.data!.eligible - field.supplied),
-                      'event',
-                    )}{' '}
-                    unknown
-                  </p>
-                  {field.values.length ? (
-                    <ul>
-                      {field.values.map((item) => (
-                        <li key={item.name}>
-                          <div>
-                            <span>{item.name}</span>
-                            <strong>{number(item.count)}</strong>
-                          </div>
-                          <span
-                            className="explore-context-track"
-                            role="img"
-                            aria-label={`${item.name}: ${number(item.count)} events`}
-                          >
+        {view === 'details' &&
+          context.data &&
+          (context.data.eligible === 0 ? (
+            <ExtendedExportEmptyState
+              query={query}
+              filters={filters}
+              archive={archive}
+              note="Only extended streaming-history exports supply these fields."
+              recovery={recovery}
+            />
+          ) : (
+            <>
+              <div className="explore-reference">
+                <strong>
+                  {sentence(context.data.eligible, 'extended-export event')}
+                </strong>{' '}
+                in this selection
+              </div>
+              <div className="context-grid">
+                {Object.entries(context.data.fields).map(([name, field]) => (
+                  <article key={name}>
+                    <span className="ui-kicker is-accent">RECORDED SIGNAL</span>
+                    <h3>{name.replaceAll('_', ' ')}</h3>
+                    <p>
+                      {sentence(field.supplied, 'event')} supplied this field ·{' '}
+                      {sentence(
+                        Math.max(0, context.data!.eligible - field.supplied),
+                        'event',
+                      )}{' '}
+                      unknown
+                    </p>
+                    {field.values.length ? (
+                      <ul>
+                        {field.values.map((item) => (
+                          <li key={item.name}>
+                            <div>
+                              <span>{item.name}</span>
+                              <strong>{number(item.count)}</strong>
+                            </div>
                             <span
-                              style={{
-                                width: `${Math.max(3, (item.count / Math.max(1, field.supplied)) * 100)}%`,
-                              }}
-                            />
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>No values supplied.</p>
-                  )}
-                </article>
-              ))}
-            </div>
-          </>
-        )}
+                              className="ui-meter"
+                              role="img"
+                              aria-label={`${item.name}: ${number(item.count)} events`}
+                            >
+                              <span
+                                style={{
+                                  width: `${Math.max(3, (item.count / Math.max(1, field.supplied)) * 100)}%`,
+                                }}
+                              />
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>No values supplied.</p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </>
+          ))}
       </section>
     </>
   );

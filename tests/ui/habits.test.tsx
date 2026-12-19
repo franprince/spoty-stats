@@ -185,6 +185,89 @@ it('shows the empty-selection state when habits has zero events', async () => {
   ).toBeInTheDocument();
 });
 
+it('diagnoses narrowing filters and invokes recovery callbacks when habits has zero events', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onAnchorLatest = vi.fn();
+  const onClearMinimumMs = vi.fn();
+  const onShowAllMusic = vi.fn();
+  const onResetFilters = vi.fn();
+  const onOpenImport = vi.fn();
+  const narrowedFilters = {
+    ...report.filters,
+    range: '28d' as const,
+    anchor: 'today' as const,
+    minimum_ms: 30000,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        ...baseHabits,
+        filters: narrowedFilters,
+        period: { from: '2026-11-20', to: '2026-12-17' },
+        summary: { ...report.summary, events: 0 },
+      }),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Habits
+        query="timezone=UTC&range=28d&anchor=today&content=music&minimum_ms=30000"
+        filters={narrowedFilters}
+        archive={{
+          first_day: '2023-01-01',
+          last_day: '2026-10-01',
+          day: '2026-12-17',
+        }}
+        recovery={{
+          onAllHistory,
+          onAnchorLatest,
+          onClearMinimumMs,
+          onShowAllMusic,
+          onResetFilters,
+          onOpenData: onOpenImport,
+        }}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Your active filters fall outside your recorded listening history.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Selected period: Last 28 days ending today · Nov 20 – Dec 17, 2026',
+    ),
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'End on latest recorded day' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Show every event' }));
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onAnchorLatest).toHaveBeenCalledOnce();
+  expect(onClearMinimumMs).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
+  expect(onOpenImport).toHaveBeenCalledOnce();
+});
+
 it('retries a gateway timeout and says the report is taking longer, as the report did', async () => {
   let resolveRetry!: (response: Response) => void;
   const fetch = vi.fn((input: string) =>

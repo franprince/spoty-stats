@@ -283,7 +283,7 @@ export function EntityDetails({
                     </p>
                   )}
                   {data.grouping && (
-                    <p className="notice">
+                    <p className="ui-notice">
                       These statistics combine {data.grouping.members.length}{' '}
                       Spotify IDs. Review the group in Catalog &amp; options to
                       see each release or undo the join.
@@ -305,6 +305,7 @@ export function EntityDetails({
                   entityKey={data.key ?? activeItem.key}
                   name={data.name ?? activeItem.name}
                   query={query}
+                  onThisDay={data.on_this_day}
                 />
               )}
               {data && activeKind !== 'track' && (
@@ -346,7 +347,7 @@ export function EntityDetails({
               <section className="catalog-note">
                 <h3>Saved catalog data</h3>
                 {albumArtwork && !catalog?.image && (
-                  <p className="muted">
+                  <p className="ui-muted">
                     Representative cover from a saved track on this album.
                   </p>
                 )}
@@ -355,7 +356,7 @@ export function EntityDetails({
                     {catalog.genres.length > 0 && (
                       <p className="genre-list">
                         {catalog.genres.map((genre) => (
-                          <span className="badge" key={genre}>
+                          <span className="ui-badge" key={genre}>
                             {genre}
                           </span>
                         ))}
@@ -371,17 +372,17 @@ export function EntityDetails({
                       <p>No artwork URL saved.</p>
                     )}
                     {catalog.source === 'owner-selection' ? (
-                      <p className="muted">
+                      <p className="ui-muted">
                         Profile selected by you. Spotify metadata has not been
                         fetched for this identity.
                       </p>
                     ) : catalog.source === 'legacy-cache' ? (
-                      <p className="muted">
+                      <p className="ui-muted">
                         Recovered from your previous Spotify cache. Original
                         fetch date is unknown; this information may be outdated.
                       </p>
                     ) : (
-                      <p className="muted">
+                      <p className="ui-muted">
                         Last metadata lookup:{' '}
                         {catalog.fetched_at
                           ? date(catalog.fetched_at)
@@ -392,7 +393,7 @@ export function EntityDetails({
                     {catalog.fields && (
                       <details>
                         <summary>Metadata sources and missing fields</summary>
-                        <ul className="results">
+                        <ul className="ui-results">
                           {Object.entries(catalog.fields).map(
                             ([field, evidence]) => (
                               <li key={field}>
@@ -467,7 +468,7 @@ export function EntityDetails({
                 />
               ) : (
                 <section className="details-unmatched">
-                  <p className="muted">
+                  <p className="ui-muted">
                     An exact Spotify ID is needed before fetching metadata. This
                     name-only entry remains unmatched.
                   </p>
@@ -512,11 +513,11 @@ function DetailList({
               />
               <span className="entity-list-name">
                 <strong>{item.name}</strong>
-                <span className="subtext">{item.artist}</span>
+                <span className="ui-table-subtext">{item.artist}</span>
               </span>
               <span className="entity-list-count">
                 {listens(item.count)}
-                <span className="subtext">
+                <span className="ui-table-subtext">
                   {item.measured_events
                     ? hours(item.measured_ms) + ' hrs'
                     : 'Unknown time'}

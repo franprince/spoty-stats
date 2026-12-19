@@ -115,12 +115,12 @@
     overflow-wrap: anywhere;
     font-variation-settings: 'opsz' 96;
   }
-  .home .home-deck-name .name-button {
+  .home .home-deck-name .ui-button.is-text {
     font: inherit;
     letter-spacing: inherit;
     line-height: inherit;
   }
-  .home .home-deck-name .name-button:hover {
+  .home .home-deck-name .ui-button.is-text:hover {
     color: var(--text);
     text-decoration-thickness: 3px;
     text-underline-offset: 0.12em;
@@ -378,7 +378,7 @@
       font-size: var(--fs-body);
       margin: 0;
     }
-    .home .home-deck-name .name-button {
+    .home .home-deck-name .ui-button.is-text {
       text-align: center;
     }
     .home-cycle {

@@ -10,6 +10,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, writeState } from '../../src/server/database';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+  trackDatabase,
+} from './fixtures/database';
 import { createExports } from '../../src/server/exporter';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import {
@@ -26,13 +32,9 @@ import type { CatalogItem, Observation } from '../../src/shared/types';
 import { createArtists, exportArtistSettings } from '../../src/server/artists';
 import { setImageOverride } from '../../src/server/catalog';
 
-type Exports = Awaited<ReturnType<typeof createExports>>;
-const databases: ReturnType<typeof openDatabase>[] = [];
-const managers: Exports[] = [];
 const directories: string[] = [];
-afterEach(async () => {
-  for (const manager of managers.splice(0)) await manager.close();
-  for (const db of databases.splice(0)) db.close();
+afterEach(closeDatabases);
+afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -41,19 +43,13 @@ async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'spotystats-export-test-'));
   directories.push(directory);
   const path = join(directory, 'archive.db');
-  const db = openDatabase(path);
-  databases.push(db);
+  const db = trackDatabase(openDatabase(path));
   async function controller() {
     const manager = await createExports(db, path);
-    managers.push(manager);
+    onBeforeDatabaseClose(() => manager.close());
     return manager;
   }
   return { directory, path, db, controller, exports: await controller() };
-}
-function memory() {
-  const db = openDatabase(':memory:');
-  databases.push(db);
-  return db;
 }
 const id = (letter: string) => letter.repeat(22);
 const uri = (letter: string) => `spotify:track:${id(letter)}`;

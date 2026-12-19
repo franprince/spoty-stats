@@ -87,7 +87,7 @@
     margin-top: var(--space-24);
   }
 
-  .explore-sessions .explore-panel-heading h2 {
+  .explore-sessions .ui-panel-tool-head h2 {
     font-family: var(--font-display);
     font-size: clamp(40px, 5.6vw, 72px);
     font-weight: 800;
@@ -126,7 +126,7 @@
     overflow-wrap: anywhere;
   }
   /* Inline names wrap as text; keep a 24px target without stretching lines. */
-  .session-artists .name-button {
+  .session-artists .ui-button.is-text {
     min-height: 24px;
   }
   .session-value {
@@ -232,7 +232,7 @@
     font-size: var(--fs-meta);
     line-height: 1.35;
   }
-  .album-run-grid .name-button {
+  .album-run-grid .ui-button.is-text {
     min-height: 24px;
     font-weight: 700;
   }

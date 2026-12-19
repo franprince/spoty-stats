@@ -48,7 +48,7 @@ export function MonthDetail({
         {onPlayStory && (
           <button
             type="button"
-            className="primary home-play"
+            className="ui-button is-primary home-play"
             onClick={() => onPlayStory(month.month)}
           >
             <Play size={14} aria-hidden="true" />

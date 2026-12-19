@@ -24,9 +24,11 @@ import {
   ErrorBoundary,
   Notice,
   PageHeading,
+  type FilterRecoveryActions,
 } from './components/ui';
 import { lazyWithRetry } from './lib/lazy-recovery';
 import { PeriodControl } from './components/filters/PeriodControl';
+import type { CustomDateDraftSeed } from './components/filters/PeriodPicker';
 import { selectionLabel } from './components/filters/selection-label';
 import { SectionTabsSlot } from './components/section-tabs-slot';
 import { EntityDetailsProvider } from './components/entity-details-context';
@@ -48,9 +50,11 @@ import {
   hasAnyFilter,
   locationSearch,
   navigation,
+  parseInvalidCustomPeriod,
   readLocation,
   parseLocation,
   type Destination,
+  type InvalidCustomPeriod,
   type Location,
   viewQuery,
 } from './navigation';
@@ -172,6 +176,14 @@ function Workspace({
   const [openHeaderPanel, setOpenHeaderPanel] = useState<
     'sections' | 'period' | null
   >(null);
+  const [invalidUrlPeriod, setInvalidUrlPeriod] =
+    useState<InvalidCustomPeriod | null>(() =>
+      typeof window === 'undefined'
+        ? null
+        : parseInvalidCustomPeriod(window.location.search),
+    );
+  const [pickerDraftSeed, setPickerDraftSeed] =
+    useState<CustomDateDraftSeed | null>(null);
   const handlePeriodOpenChange = useCallback((open: boolean) => {
     setOpenHeaderPanel((current) =>
       open ? 'period' : current === 'period' ? null : current,
@@ -198,6 +210,7 @@ function Workspace({
     const restore = () => {
       const next = readLocation();
       setLocation(next);
+      setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
       setFilters((old) => {
         const updated = { ...old, ...next.filters };
         localFiltersRef.current = updated;
@@ -364,6 +377,16 @@ function Workspace({
     setFilters(next);
     syncFiltersToUrl(next);
   }
+  function applyCustomPeriod(from: string, to: string) {
+    applyFilters({
+      ...localFiltersRef.current,
+      range: 'custom',
+      from,
+      to,
+    });
+    setBeforeSpan(null);
+    setInvalidUrlPeriod(null);
+  }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     const next = { ...localFiltersRef.current, [key]: value };
     if (key === 'timezone') {
@@ -371,7 +394,10 @@ function Workspace({
       setFilters(next);
     } else applyFilters(next);
     // Any other choice of period forgets the one a dragged span replaced.
-    if ((PERIOD_KEYS as readonly string[]).includes(key)) setBeforeSpan(null);
+    if ((PERIOD_KEYS as readonly string[]).includes(key)) {
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+    }
     if (key === 'timezone' && typeof value === 'string') {
       void preferences?.save({ timezone: value }).catch(() => {});
       try {
@@ -466,6 +492,15 @@ function Workspace({
   const onResetFilters = () => {
     applyFilters(defaultFilters(localFiltersRef.current.timezone));
     setBeforeSpan(null);
+    setInvalidUrlPeriod(null);
+  };
+  const filterRecovery: FilterRecoveryActions = {
+    onAllHistory,
+    onAnchorLatest,
+    onClearMinimumMs,
+    onShowAllMusic,
+    onResetFilters,
+    onOpenData: openImport,
   };
   const archiveSpan =
     freshness.data?.first_day || freshness.data?.last_day
@@ -566,6 +601,8 @@ function Workspace({
               filters={filters}
               defaultTimezone={defaultZone ?? defaults.timezone}
               update={update}
+              onApplyCustom={applyCustomPeriod}
+              initialDraft={pickerDraftSeed}
               archive={freshness.data}
               capabilities={view.filters}
               open={openHeaderPanel === 'period'}
@@ -638,9 +675,61 @@ function Workspace({
                 </Button>
               </Notice>
             )}
-            {view.filters.period && !customValid && (
-              <Notice role="alert">Choose a valid start and end date.</Notice>
-            )}
+            {view.filters.period &&
+              (!customValid || invalidUrlPeriod) &&
+              (() => {
+                const bad = !customValid
+                  ? {
+                      from: filters.from,
+                      to: filters.to,
+                      inverted: Boolean(
+                        filters.from && filters.to && filters.from > filters.to,
+                      ),
+                    }
+                  : invalidUrlPeriod!;
+                return (
+                  <Notice role="alert" className="period-recovery-notice">
+                    <span>
+                      {bad.inverted
+                        ? `Custom dates are out of order (${bad.from} – ${bad.to}).`
+                        : 'Choose a valid start and end date.'}
+                    </span>
+                    <span className="period-recovery-actions">
+                      {bad.inverted && (
+                        <Button
+                          size="compact"
+                          onClick={() => applyCustomPeriod(bad.to, bad.from)}
+                        >
+                          Swap dates
+                        </Button>
+                      )}
+                      <Button
+                        size="compact"
+                        onClick={() => {
+                          setPickerDraftSeed((prev) => ({
+                            from: bad.from,
+                            to: bad.to,
+                            nonce: (prev?.nonce ?? 0) + 1,
+                          }));
+                          setOpenHeaderPanel('period');
+                        }}
+                      >
+                        Open date picker
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        size="compact"
+                        onClick={() => {
+                          setInvalidUrlPeriod(null);
+                          onAllHistory();
+                        }}
+                      >
+                        Reset to All history
+                      </Button>
+                    </span>
+                  </Notice>
+                );
+              })()}
             {needsReport && (
               <QueryFeedback
                 query={report}
@@ -671,12 +760,7 @@ function Workspace({
                   capabilities={view.filters}
                   archive={archiveSpan}
                   resolvedPeriod={selectedWindow}
-                  onAllHistory={onAllHistory}
-                  onAnchorLatest={onAnchorLatest}
-                  onClearMinimumMs={onClearMinimumMs}
-                  onShowAllMusic={onShowAllMusic}
-                  onResetFilters={onResetFilters}
-                  onOpenData={openImport}
+                  recovery={filterRecovery}
                 />
               )
             ) : (
@@ -717,11 +801,7 @@ function Workspace({
                         onOpenWeekly={() =>
                           navigate({ tab: 'favorites', section: 'weekly' })
                         }
-                        onAllHistory={onAllHistory}
-                        onAnchorLatest={onAnchorLatest}
-                        onClearMinimumMs={onClearMinimumMs}
-                        onShowAllMusic={onShowAllMusic}
-                        onResetFilters={onResetFilters}
+                        recovery={filterRecovery}
                         onSelectPeriod={(from, to) => {
                           setBeforeSpan(
                             (was) =>
@@ -732,6 +812,7 @@ function Workspace({
                                 to: filters.to,
                               },
                           );
+                          setInvalidUrlPeriod(null);
                           // One change, so Home redraws and asks once.
                           applyFilters({
                             ...localFiltersRef.current,
@@ -769,10 +850,11 @@ function Workspace({
                       <Moments
                         section={section}
                         query={query}
+                        filters={filters}
+                        archive={archiveSpan}
                         timezone={filters.timezone}
                         archiveEmpty={archiveEmpty}
-                        onOpenImport={openImport}
-                        onAllHistory={() => update('range', 'all')}
+                        recovery={filterRecovery}
                         onSection={(id) =>
                           navigate({ tab: 'moments', section: id })
                         }
@@ -793,11 +875,7 @@ function Workspace({
                           }
                           section={section}
                           rankingKind={rankingKind}
-                          onOpenImport={openImport}
-                          onAllHistory={onAllHistory}
-                          onAnchorLatest={onAnchorLatest}
-                          onClearMinimumMs={onClearMinimumMs}
-                          onResetFilters={onResetFilters}
+                          recovery={filterRecovery}
                           onSection={(id) =>
                             navigate({ tab: 'favorites', section: id })
                           }
@@ -828,12 +906,7 @@ function Workspace({
                           setJourneyLaunch(null);
                           navigate({ tab: from.tab, section: from.section });
                         }}
-                        onOpenImport={openImport}
-                        onAllHistory={onAllHistory}
-                        onAnchorLatest={onAnchorLatest}
-                        onClearMinimumMs={onClearMinimumMs}
-                        onShowAllMusic={onShowAllMusic}
-                        onResetFilters={onResetFilters}
+                        recovery={filterRecovery}
                         onSection={(id) =>
                           navigate({ tab: 'explore', section: id })
                         }

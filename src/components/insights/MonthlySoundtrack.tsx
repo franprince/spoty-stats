@@ -20,8 +20,8 @@ export function MonthlySoundtrack({
   const maxMonth = Math.max(1, ...months.map((month) => month.count));
 
   return (
-    <section className="panel">
-      <div className="section-heading">
+    <section className="ui-panel">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2>Your changing soundtrack</h2>
           <p>
@@ -71,7 +71,7 @@ export function MonthlySoundtrack({
                   }}
                 />
               </div>
-              <span className="subtext">
+              <span className="ui-table-subtext">
                 {number(month.count)} events ·{' '}
                 {number(month.first_observed_tracks)} new track identities ·{' '}
                 {number(month.first_observed_artists)} new artists
@@ -81,13 +81,13 @@ export function MonthlySoundtrack({
               {month.leader ? (
                 <>
                   {name(month.leader.entity)}
-                  <span className="subtext">
+                  <span className="ui-table-subtext">
                     {number(month.leader.count)} events ·{' '}
                     {percent(month.leader.count, month.count)} of the month
                   </span>
                 </>
               ) : (
-                <span className="subtext">Artist unknown</span>
+                <span className="ui-table-subtext">Artist unknown</span>
               )}
             </div>
           </article>
@@ -96,7 +96,7 @@ export function MonthlySoundtrack({
       {!months.length && (
         <p className="insight-empty">No recorded months in this selection.</p>
       )}
-      <p className="muted">
+      <p className="ui-muted">
         “New” means first in this archive, not first ever heard. A first event
         excluded by your duration filter does not become a new discovery later.
         Months without records are omitted.

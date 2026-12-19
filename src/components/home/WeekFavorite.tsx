@@ -78,7 +78,7 @@ export function WeekFavorite({
         </ol>
       ) : (
         weekly.data && (
-          <p className="muted">No recorded songs in this selection yet.</p>
+          <p className="ui-muted">No recorded songs in this selection yet.</p>
         )
       )}
     </section>

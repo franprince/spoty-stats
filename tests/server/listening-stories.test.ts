@@ -773,3 +773,104 @@ test('artist-origins/artists is an analytics calculation with a canonical cache 
     db.close();
   }
 });
+
+test('mixed solo and multi-credit tracks keep genre_artists and genre=other consistent across single and all-month lookups', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const id = (n: number) => String(n).padStart(22, 'F');
+    mergeCatalog(
+      db,
+      'artist',
+      id(1),
+      { name: 'Lead Artist', genres: ['rock', 'dream pop'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      id(2),
+      { name: 'Guest Artist', genres: ['jazz', 'shoegaze'] },
+      'spotify-api',
+    );
+    for (let i = 0; i < 8; i++) {
+      mergeCatalog(
+        db,
+        'artist',
+        id(10 + i),
+        { name: `Top ${i}`, genres: [`top-genre-${i}`] },
+        'spotify-api',
+      );
+    }
+    const collabUri = 'spotify:track:' + 'C'.repeat(21) + '1';
+    mergeCatalog(
+      db,
+      'track',
+      'C'.repeat(21) + '1',
+      {
+        name: 'Joint Track',
+        artist: 'Lead Artist',
+        artists: [
+          { id: id(1), name: 'Lead Artist' },
+          { id: id(2), name: 'Guest Artist' },
+        ],
+      },
+      'spotify-api',
+    );
+
+    const rows = [];
+    for (let i = 0; i < 8; i++) {
+      for (let n = 0; n < 10; n++) {
+        rows.push(event(`2025-01-0${(n % 9) + 1}`, `Top ${i}`, i * 5 + n));
+      }
+    }
+    // Lead Artist plays 4 solo tracks (0.5 rock, 0.5 dream pop each) and
+    // 2 collab tracks (0.25 rock, 0.25 dream pop, 0.25 jazz, 0.25 shoegaze each).
+    for (let n = 0; n < 4; n++) {
+      rows.push(event('2025-01-10', 'Lead Artist', n));
+    }
+    for (let n = 0; n < 2; n++) {
+      rows.push({
+        ts: `2025-01-11T10:0${n}:00Z`,
+        ms_played: 120000,
+        master_metadata_track_name: 'Joint Track',
+        master_metadata_album_artist_name: 'Lead Artist',
+        spotify_track_uri: collabUri,
+        skipped: false,
+        conn_country: 'JP',
+      });
+    }
+    importHistory(db, 'mixed.json', rows);
+
+    const analytics = createAnalytics(db);
+    const stories = createListeningStories(
+      db,
+      analytics,
+      () => Date.UTC(2025, 2, 1),
+      false,
+    )(filter());
+    const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+
+    // Top 8 genres are top-genre-0..7; rock, dream pop, jazz, shoegaze all fold into Other.
+    const otherSingle = genreArtists(filter(), 'other', '2025-01');
+    const otherAll = genreArtists(filter(), 'other');
+    expect(otherAll.months!['2025-01']).toEqual(otherSingle.artists!);
+    expect(otherSingle.artists).toEqual([
+      { key: 'lead artist', name: 'Lead Artist', events: 6 },
+    ]);
+
+    // Named genre lookup for rock reflects 4 * 0.5 + 2 * 0.25 = 2.5.
+    const rockSingle = genreArtists(filter(), 'genre:rock', '2025-01');
+    expect(rockSingle.artists).toEqual([
+      { key: 'lead artist', name: 'Lead Artist', events: 2.5 },
+    ]);
+
+    // Collage genre_artists matches createListeningStoriesGenreArtists for every top visible genre.
+    for (const [key, list] of Object.entries(stories.months[0].genre_artists)) {
+      expect(
+        genreArtists(filter(), key, '2025-01').artists!.slice(0, 3),
+      ).toEqual(list);
+    }
+  } finally {
+    db.close();
+  }
+});

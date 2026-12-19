@@ -1365,6 +1365,7 @@ it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', 
 // Intentional non-CSS class hooks queried by tests or visual capture scripts.
 // Every entry must remain live in JSX and absent from non-video CSS.
 const NON_CSS_CLASS_HOOKS = [
+  'duo-tt',
   'explore-context',
   'explore-journeys',
   'home-cert',

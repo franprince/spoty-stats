@@ -587,7 +587,7 @@ function Workspace({
             {navigation.map((n) => (
               <button
                 type="button"
-                className="app-nav-item"
+                className="ui-tab app-nav-item"
                 aria-current={tab === n.id ? 'page' : undefined}
                 key={n.id}
                 onClick={() => openDestination(n.id)}

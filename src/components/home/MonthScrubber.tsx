@@ -94,21 +94,23 @@ export function MonthScrubber({
         label={`Months from ${monthName(ordered[0])} to ${monthName(ordered[ordered.length - 1])}`}
         describedBy={keyId}
       />
-      <div className="home-clock">
+      <div className="ui-deck-clock home-clock">
         <p>
-          <span className="home-clock-figure">
+          <span className="ui-deck-clock-figure home-clock-figure">
             <Odometer value={number(total)} />
           </span>{' '}
           <span>{since}</span>
         </p>
         {goal && (
-          <p className="home-clock-goal">
-            <span className="home-clock-gap">{gapFigure(goal)}</span>{' '}
+          <p className="ui-deck-clock-callout home-clock-goal">
+            <span className="ui-deck-clock-figure home-clock-gap">
+              {gapFigure(goal)}
+            </span>{' '}
             <span>{goalWords(goal, { readOnly })}</span>
           </p>
         )}
       </div>
-      <p id={keyId} className="home-wave-key">
+      <p id={keyId} className="ui-wave-key home-wave-key">
         Each bar is one month, as tall as its counted listens and coloured by
         the artist who led it. Hollow bars are partial months, faded bars had
         few listens, and a gap had none. A band runs under the months one artist

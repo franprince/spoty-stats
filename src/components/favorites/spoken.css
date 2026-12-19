@@ -83,26 +83,6 @@
     gap: var(--space-6);
     min-width: 0;
   }
-  /* The toggle is the tape itself: no button chrome of its own. */
-  .spoken-rack button.spoken-tape {
-    display: block;
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: inherit;
-    text-align: start;
-  }
-  .spoken-rack button.spoken-tape:hover {
-    background: none;
-  }
-  .spoken-rack button.spoken-tape:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
   .spoken-time {
     display: block;
     color: var(--text);

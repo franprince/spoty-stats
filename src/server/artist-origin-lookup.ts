@@ -1,4 +1,5 @@
 import { ISO_COUNTRIES } from '../shared/countries';
+import { isRecord } from '../shared/guards';
 
 export interface ArtistOriginCandidate {
   id: string;
@@ -15,8 +16,6 @@ type LookupOptions = {
   sleep?: (milliseconds: number) => Promise<void>;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const mbid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const maximumBytes = 256 * 1024;
 const cacheLifetime = 10 * 60 * 1000;

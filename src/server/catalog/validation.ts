@@ -1,3 +1,4 @@
+import { isRecord } from '../../shared/guards';
 import type {
   CatalogItem,
   CatalogKind,
@@ -12,8 +13,6 @@ export const candidateName = (s: string) =>
 export const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9]{22}$/.test(value);
 export const str = (value: unknown) => (typeof value === 'string' ? value : '');
-export const record = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Render only known Spotify artwork URLs, never arbitrary URLs from a backup. */
 export function safeImage(value: unknown): string | null {
@@ -41,7 +40,7 @@ export const isImageHidden = (
 ): boolean => item?.overrides?.image === null;
 export function validate(value: unknown): CatalogItem {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !['track', 'artist', 'album'].includes(str(value.kind)) ||
     !validId(value.id) ||
     !str(value.name).trim() ||
@@ -78,7 +77,7 @@ export function validate(value: unknown): CatalogItem {
     ...(Array.isArray(value.artists)
       ? {
           artists: value.artists
-            .filter(record)
+            .filter(isRecord)
             .filter((a) => validId(a.id) && typeof a.name === 'string')
             .map((a) => ({ id: a.id as string, name: a.name as string })),
         }
@@ -102,8 +101,8 @@ export function validate(value: unknown): CatalogItem {
         }
       : {}),
     ...(value.isrc !== undefined ? { isrc: str(value.isrc) || null } : {}),
-    ...(record(value.fields) ? { fields: validateFields(value.fields) } : {}),
-    ...(record(value.overrides) && 'image' in value.overrides
+    ...(isRecord(value.fields) ? { fields: validateFields(value.fields) } : {}),
+    ...(isRecord(value.overrides) && 'image' in value.overrides
       ? { overrides: { image: safeImage(value.overrides.image) } }
       : {}),
   };
@@ -128,7 +127,7 @@ function validateFields(
   for (const key of fieldNames) {
     const v = value[key];
     if (
-      record(v) &&
+      isRecord(v) &&
       [
         'legacy-cache',
         'spotify-oembed',

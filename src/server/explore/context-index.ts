@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import type { Observation } from '../../shared/types';
 
 /** The only raw export values any Listening context view may read. */
@@ -15,13 +16,13 @@ export const fieldAt = (name: ContextFieldName) => contextFields.indexOf(name);
 
 /** One short label per allowlisted field; '' means the row did not supply it. */
 export function allowedLabels(raw: string): string[] {
-  let value: Record<string, unknown>;
+  let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
     return [];
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  if (!isRecord(value)) return [];
   return contextFields.map((name) => {
     const item = value[name === 'country' ? 'conn_country' : name];
     return typeof item === 'boolean'

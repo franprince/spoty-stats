@@ -15,7 +15,13 @@ describe('public share bundle boundaries', () => {
 
   it('keeps parse-bootstrap.ts free of application imports', () => {
     const source = readSource('src/parse-bootstrap.ts');
-    expect(source).not.toMatch(/^\s*import\s/m);
+    const allImports = source.match(/^\s*import\s/gm) ?? [];
+    const fromImports = [
+      ...source.matchAll(/^\s*import\s+[^;]+from\s+['"]([^'"]+)['"]/gm),
+    ].map((match) => match[1]);
+    expect(allImports).toHaveLength(fromImports.length);
+    expect(fromImports).toEqual(['./shared/guards']);
+    expect(readSource('src/shared/guards.ts')).not.toMatch(/^\s*import\s/m);
   });
 
   it('prevents NowPlayingDeck.tsx and DetailsDeck.tsx from statically importing FrameEditor', () => {

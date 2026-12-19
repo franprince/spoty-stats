@@ -1,6 +1,6 @@
 import { useState, type SubmitEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fingerprint, Trash2 } from 'lucide-react';
+import { FingerprintPattern, Trash2 } from 'lucide-react';
 import { api, notifySessionLost } from '../api';
 import { addPasskey, passkeyBrowserIssue, passkeyError } from '../passkeys';
 import type { PasskeyList, SavedPasskey, SessionStatus } from '../shared/auth';
@@ -72,7 +72,7 @@ export function PasskeyPanel() {
       aria-labelledby="passkey-heading"
     >
       <h2 id="passkey-heading">
-        <Fingerprint size={22} aria-hidden="true" /> Passkeys
+        <FingerprintPattern size={22} aria-hidden="true" /> Passkeys
       </h2>
       <p>
         Open your archive with your fingerprint, face, or device PIN. Keep your

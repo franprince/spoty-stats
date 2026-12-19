@@ -1,7 +1,21 @@
 import type { CatalogItem, Observation } from '../shared/types';
 import type { StoryAlbum, StoryMedia } from '../shared/listening-stories';
-import { safeImage, type createCatalog } from './catalog';
+import { isImageHidden, safeImage, type createCatalog } from './catalog';
 import { normalize } from './importer';
+
+type KeyLabels = {
+  artists?: ReadonlyMap<string, string>;
+  tracks?: ReadonlyMap<string, { title: string; artist: string }>;
+  albums?: ReadonlyMap<string, { name: string; artist: string }>;
+};
+
+const matchingAlbumCover = (
+  sourceTrack: CatalogItem | null,
+  albumName: string,
+) =>
+  sourceTrack?.album && normalize(sourceTrack.album) === normalize(albumName)
+    ? safeImage(sourceTrack.image)
+    : null;
 
 export type StoryArtworkBatchOptions = {
   keys: Iterable<string>;
@@ -58,6 +72,23 @@ export function createStoryArtwork(
       albumCatalog.set(albumKey, catalog.find('album', name, artist));
     return albumCatalog.get(albumKey) ?? null;
   };
+  const applyFallbackCover = (
+    mediaKey: string,
+    resolveImage: () => string | null,
+  ) => {
+    const current = media.get(mediaKey);
+    if (!current || current.image || hidden.has(mediaKey)) return true;
+    const image = resolveImage();
+    if (!image) return false;
+    media.set(mediaKey, { ...current, image, artwork_kind: 'album' });
+    return true;
+  };
+  const loadAlbumArtwork = (albumKey: string, name: string, artist: string) => {
+    const savedAlbum = cachedAlbum(albumKey, name, artist);
+    const isHidden = isImageHidden(savedAlbum);
+    if (isHidden) hidden.add('album:' + albumKey);
+    return { isHidden, image: isHidden ? null : safeImage(savedAlbum?.image) };
+  };
   function resolveArtist(artistKey: string, artistName: string): boolean {
     const artistMediaKey = 'artist:' + artistKey;
     if (!media.has(artistMediaKey)) {
@@ -72,34 +103,14 @@ export function createStoryArtwork(
         image,
         artwork_kind: image ? 'artist' : null,
       });
-      if (
-        profile?.overrides &&
-        'image' in profile.overrides &&
-        profile.overrides.image === null
-      )
-        hidden.add(artistMediaKey);
+      if (isImageHidden(profile)) hidden.add(artistMediaKey);
     }
     return !media.get(artistMediaKey)?.image && !hidden.has(artistMediaKey);
   }
-  function fallbackArtist(
-    artistKey: string,
-    sourceTrack: CatalogItem | null,
-  ): boolean {
-    const artistMediaKey = 'artist:' + artistKey;
-    const artistMedia = media.get(artistMediaKey);
-    if (!artistMedia || artistMedia.image || hidden.has(artistMediaKey))
-      return true;
-    const image = safeImage(sourceTrack?.image);
-    if (image) {
-      media.set(artistMediaKey, {
-        ...artistMedia,
-        image,
-        artwork_kind: 'album',
-      });
-      return true;
-    }
-    return false;
-  }
+  const fallbackArtist = (artistKey: string, sourceTrack: CatalogItem | null) =>
+    applyFallbackCover('artist:' + artistKey, () =>
+      safeImage(sourceTrack?.image),
+    );
   function resolveAlbum(
     albumKey: string,
     name: string,
@@ -107,13 +118,7 @@ export function createStoryArtwork(
   ): boolean {
     const albumMediaKey = 'album:' + albumKey;
     if (!media.has(albumMediaKey)) {
-      const savedAlbum = cachedAlbum(albumKey, name, artist);
-      const isHidden =
-        savedAlbum?.overrides &&
-        'image' in savedAlbum.overrides &&
-        savedAlbum.overrides.image === null;
-      if (isHidden) hidden.add(albumMediaKey);
-      const image = isHidden ? null : (safeImage(savedAlbum?.image) ?? null);
+      const { image } = loadAlbumArtwork(albumKey, name, artist);
       media.set(albumMediaKey, {
         kind: 'album',
         name,
@@ -124,31 +129,14 @@ export function createStoryArtwork(
     }
     return !media.get(albumMediaKey)?.image && !hidden.has(albumMediaKey);
   }
-  function fallbackAlbum(
+  const fallbackAlbum = (
     albumKey: string,
     rowAlbum: string,
     sourceTrack: CatalogItem | null,
-  ): boolean {
-    const albumMediaKey = 'album:' + albumKey;
-    const albumMedia = media.get(albumMediaKey);
-    if (!albumMedia || albumMedia.image || hidden.has(albumMediaKey))
-      return true;
-    if (
-      sourceTrack?.album &&
-      normalize(sourceTrack.album) === normalize(rowAlbum)
-    ) {
-      const image = safeImage(sourceTrack.image);
-      if (image) {
-        media.set(albumMediaKey, {
-          ...albumMedia,
-          image,
-          artwork_kind: 'album',
-        });
-        return true;
-      }
-    }
-    return false;
-  }
+  ) =>
+    applyFallbackCover('album:' + albumKey, () =>
+      matchingAlbumCover(sourceTrack, rowAlbum),
+    );
   function resolveTrackDirect(
     trackKey: string,
     title: string,
@@ -172,11 +160,7 @@ export function createStoryArtwork(
           catalog.find('track', title, artist, trackKey),
         );
       const representative = trackCatalog.get(trackKey) ?? null;
-      const representativeHidden =
-        representative?.overrides &&
-        'image' in representative.overrides &&
-        representative.overrides.image === null;
-      if (representativeHidden) {
+      if (isImageHidden(representative)) {
         media.set(trackMediaKey, {
           kind: 'track',
           name: title,
@@ -215,10 +199,7 @@ export function createStoryArtwork(
       !media.has(trackMediaKey) ||
       (!media.get(trackMediaKey)?.image && !hidden.has(trackMediaKey))
     ) {
-      const representativeHidden =
-        track?.overrides &&
-        'image' in track.overrides &&
-        track.overrides.image === null;
+      const representativeHidden = isImageHidden(track);
       const image = representativeHidden
         ? null
         : (safeImage(track?.image) ?? safeImage(sourceTrack?.image));
@@ -257,24 +238,19 @@ export function createStoryArtwork(
     const albumKey =
       precomputedAlbumKey ??
       `${normalize(row.artist)}:${normalize(row.album!)}`;
+    const albumMediaKey = 'album:' + albumKey;
     let album = existing;
     if (!album) {
-      const savedAlbum = cachedAlbum(albumKey, row.album!, row.artist);
-      const isHidden =
-        savedAlbum?.overrides &&
-        'image' in savedAlbum.overrides &&
-        savedAlbum.overrides.image === null;
-      const matchedCover =
-        sourceTrack?.album &&
-        normalize(sourceTrack.album) === normalize(row.album!)
-          ? sourceTrack.image
-          : null;
-      if (isHidden) hidden.add('album:' + albumKey);
+      const { isHidden, image: savedImage } = loadAlbumArtwork(
+        albumKey,
+        row.album!,
+        row.artist,
+      );
       const image = isHidden
         ? null
-        : (safeImage(savedAlbum?.image) ??
-          safeImage(matchedCover) ??
-          media.get('album:' + albumKey)?.image ??
+        : (savedImage ??
+          matchingAlbumCover(sourceTrack, row.album!) ??
+          media.get(albumMediaKey)?.image ??
           null);
       album = {
         key: albumKey,
@@ -284,7 +260,7 @@ export function createStoryArtwork(
         events: 0,
         measured_ms: 0,
       };
-      media.set('album:' + albumKey, {
+      media.set(albumMediaKey, {
         kind: 'album',
         name: row.album!,
         artist: row.artist,
@@ -292,16 +268,11 @@ export function createStoryArtwork(
         artwork_kind: image ? 'album' : null,
       });
     }
-    if (
-      !album.image &&
-      !hidden.has('album:' + albumKey) &&
-      sourceTrack?.album &&
-      normalize(sourceTrack.album) === normalize(row.album!)
-    ) {
-      const image = safeImage(sourceTrack.image);
+    if (!album.image && !hidden.has(albumMediaKey)) {
+      const image = matchingAlbumCover(sourceTrack, row.album!);
       if (image) {
         album.image = image;
-        media.set('album:' + albumKey, {
+        media.set(albumMediaKey, {
           kind: 'album',
           name: album.name,
           artist: album.artist,
@@ -378,31 +349,57 @@ export function createStoryArtwork(
     }
     return result;
   }
-  function resolveKeys(
+  function dispatchKeys(
     keys: Iterable<string>,
-    labels: {
-      artists?: Map<string, string>;
-      tracks?: Map<string, { title: string; artist: string }>;
-      /** Latest row label per track; unresolved tracks keep it, as a full scan would. */
-      lastTracks?: Map<string, { title: string; artist: string }>;
-      albums?: Map<string, { name: string; artist: string }>;
+    labels: KeyLabels,
+    unresolved: {
+      artist: (key: string) => void;
+      track: (key: string) => void;
+      album: (key: string) => void;
     },
-    includePlaceholders = false,
+    includePlaceholders: boolean,
+    afterDispatch?: () => void,
   ): Record<string, StoryMedia> {
     const orderedKeys =
       Array.isArray(keys) || keys instanceof Set ? keys : [...keys];
-    for (const k of orderedKeys) {
-      if (k.startsWith('artist:')) {
-        const artistKey = k.slice(7);
+    for (const key of orderedKeys) {
+      if (key.startsWith('artist:')) {
+        const artistKey = key.slice(7);
         const name = labels.artists?.get(artistKey);
-        if (name !== undefined && resolveArtist(artistKey, name)) {
+        if (name !== undefined && resolveArtist(artistKey, name))
+          unresolved.artist(artistKey);
+      } else if (key.startsWith('track:')) {
+        const trackKey = key.slice(6);
+        const label = labels.tracks?.get(trackKey);
+        if (label && resolveTrackDirect(trackKey, label.title, label.artist))
+          unresolved.track(trackKey);
+      } else if (key.startsWith('album:')) {
+        const albumKey = key.slice(6);
+        const label = labels.albums?.get(albumKey);
+        if (label && resolveAlbum(albumKey, label.name, label.artist))
+          unresolved.album(albumKey);
+      }
+    }
+    afterDispatch?.();
+    return collectMedia(orderedKeys, includePlaceholders);
+  }
+  function resolveKeys(
+    keys: Iterable<string>,
+    labels: KeyLabels & {
+      /** Latest row label per track; unresolved tracks keep it, as a full scan would. */
+      lastTracks?: Map<string, { title: string; artist: string }>;
+    },
+    includePlaceholders = false,
+  ): Record<string, StoryMedia> {
+    return dispatchKeys(
+      keys,
+      labels,
+      {
+        artist(artistKey) {
           const candidate = artistCandidates.get(artistKey);
           if (candidate) fallbackArtist(artistKey, cachedTrack(candidate));
-        }
-      } else if (k.startsWith('track:')) {
-        const trackKey = k.slice(6);
-        const label = labels.tracks?.get(trackKey);
-        if (label && resolveTrackDirect(trackKey, label.title, label.artist)) {
+        },
+        track(trackKey) {
           let resolved = false;
           for (const candidate of trackCandidates.get(trackKey) ?? []) {
             if (fallbackTrack(candidate, trackKey, cachedTrack(candidate))) {
@@ -419,18 +416,15 @@ export function createStoryArtwork(
               image: null,
               artwork_kind: null,
             });
-        }
-      } else if (k.startsWith('album:')) {
-        const aKey = k.slice(6);
-        const label = labels.albums?.get(aKey);
-        if (label && resolveAlbum(aKey, label.name, label.artist)) {
-          const candidate = albumCandidates.get(aKey);
+        },
+        album(albumKey) {
+          const candidate = albumCandidates.get(albumKey);
           if (candidate)
-            fallbackAlbum(aKey, candidate.album!, cachedTrack(candidate));
-        }
-      }
-    }
-    return collectMedia(orderedKeys, includePlaceholders);
+            fallbackAlbum(albumKey, candidate.album!, cachedTrack(candidate));
+        },
+      },
+      includePlaceholders,
+    );
   }
   function resolveBatch({
     keys,
@@ -444,97 +438,93 @@ export function createStoryArtwork(
     resolveAlbumKey,
     includePlaceholders = false,
   }: StoryArtworkBatchOptions): Record<string, StoryMedia> {
-    const orderedKeys =
-      Array.isArray(keys) || keys instanceof Set ? keys : [...keys];
     const unresolvedArtists = new Set<string>();
     const unresolvedTracks = new Set<string>();
     const unresolvedAlbums = new Set<string>();
-    for (const key of orderedKeys) {
-      if (key.startsWith('artist:')) {
-        const artistKey = key.slice(7);
-        const name = artistNames?.get(artistKey);
-        if (name !== undefined && resolveArtist(artistKey, name))
-          unresolvedArtists.add(artistKey);
-      } else if (key.startsWith('track:')) {
-        const trackKey = key.slice(6);
-        const label = trackLabels?.get(trackKey);
-        if (label && resolveTrackDirect(trackKey, label.title, label.artist))
-          unresolvedTracks.add(trackKey);
-      } else if (key.startsWith('album:')) {
-        const albumKey = key.slice(6);
-        const label = albumLabels?.get(albumKey);
-        if (label && resolveAlbum(albumKey, label.name, label.artist))
-          unresolvedAlbums.add(albumKey);
-      }
-    }
-    if (startIndex >= 0 && unresolvedTracks.size && !hasTrackArtwork) {
-      // No saved track has a cover or a hidden-cover override, so no row can
-      // supply artwork: skip the catalog probes. Artists and albums keep their
-      // media and tracks keep the latest spelling, exactly what the scan leaves.
-      const trackKeyOf =
-        resolveTrackKey ??
-        ((row: Observation) =>
-          row.uri || `${normalize(row.artist)}:${normalize(row.title)}`);
-      const latest = new Map<string, Observation>();
-      for (let i = startIndex; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.content_type !== 'music') continue;
-        const trackKey = trackKeyOf(row);
-        if (unresolvedTracks.has(trackKey)) latest.set(trackKey, row);
-      }
-      for (const [trackKey, row] of latest)
-        media.set('track:' + trackKey, {
-          kind: 'track',
-          name: row.title,
-          artist: row.artist,
-          image: null,
-          artwork_kind: null,
-        });
-    } else if (
-      startIndex >= 0 &&
-      hasTrackArtwork &&
-      (unresolvedArtists.size || unresolvedTracks.size || unresolvedAlbums.size)
-    ) {
-      const artistKeyOf =
-        resolveArtistKey ?? ((row: Observation) => normalize(row.artist));
-      const trackKeyOf =
-        resolveTrackKey ??
-        ((row: Observation) =>
-          row.uri || `${normalize(row.artist)}:${normalize(row.title)}`);
-      const albumKeyOf =
-        resolveAlbumKey ??
-        ((row: Observation) =>
-          `${normalize(row.artist)}:${normalize(row.album!)}`);
-      for (let i = startIndex; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.content_type !== 'music') continue;
-        const artistKey = unresolvedArtists.size ? artistKeyOf(row) : '';
-        const needArtist =
-          unresolvedArtists.size > 0 && unresolvedArtists.has(artistKey);
-        const trackKey = unresolvedTracks.size ? trackKeyOf(row) : '';
-        const needTrack =
-          unresolvedTracks.size > 0 && unresolvedTracks.has(trackKey);
-        const rowAlbumKey =
-          unresolvedAlbums.size > 0 && row.album ? albumKeyOf(row) : '';
-        const needAlbum =
-          rowAlbumKey !== '' && unresolvedAlbums.has(rowAlbumKey);
-        if (!needArtist && !needTrack && !needAlbum) continue;
-        const sourceTrack = cachedTrack(row);
-        if (needTrack && fallbackTrack(row, trackKey, sourceTrack))
-          unresolvedTracks.delete(trackKey);
-        if (needArtist && fallbackArtist(artistKey, sourceTrack))
-          unresolvedArtists.delete(artistKey);
-        if (needAlbum && fallbackAlbum(rowAlbumKey, row.album!, sourceTrack))
-          unresolvedAlbums.delete(rowAlbumKey);
-        if (
-          !unresolvedArtists.size &&
-          !unresolvedTracks.size &&
-          !unresolvedAlbums.size
-        )
-          break;
-      }
-    }
-    return collectMedia(orderedKeys, includePlaceholders);
+    return dispatchKeys(
+      keys,
+      { artists: artistNames, tracks: trackLabels, albums: albumLabels },
+      {
+        artist: (artistKey) => unresolvedArtists.add(artistKey),
+        track: (trackKey) => unresolvedTracks.add(trackKey),
+        album: (albumKey) => unresolvedAlbums.add(albumKey),
+      },
+      includePlaceholders,
+      () => {
+        if (startIndex >= 0 && unresolvedTracks.size && !hasTrackArtwork) {
+          // No saved track has a cover or a hidden-cover override, so no row can
+          // supply artwork: skip the catalog probes. Artists and albums keep their
+          // media and tracks keep the latest spelling, exactly what the scan leaves.
+          const trackKeyOf =
+            resolveTrackKey ??
+            ((row: Observation) =>
+              row.uri || `${normalize(row.artist)}:${normalize(row.title)}`);
+          const latest = new Map<string, Observation>();
+          for (let i = startIndex; i < rows.length; i++) {
+            const row = rows[i];
+            if (row.content_type !== 'music') continue;
+            const trackKey = trackKeyOf(row);
+            if (unresolvedTracks.has(trackKey)) latest.set(trackKey, row);
+          }
+          for (const [trackKey, row] of latest)
+            media.set('track:' + trackKey, {
+              kind: 'track',
+              name: row.title,
+              artist: row.artist,
+              image: null,
+              artwork_kind: null,
+            });
+        } else if (
+          startIndex >= 0 &&
+          hasTrackArtwork &&
+          (unresolvedArtists.size ||
+            unresolvedTracks.size ||
+            unresolvedAlbums.size)
+        ) {
+          const artistKeyOf =
+            resolveArtistKey ?? ((row: Observation) => normalize(row.artist));
+          const trackKeyOf =
+            resolveTrackKey ??
+            ((row: Observation) =>
+              row.uri || `${normalize(row.artist)}:${normalize(row.title)}`);
+          const albumKeyOf =
+            resolveAlbumKey ??
+            ((row: Observation) =>
+              `${normalize(row.artist)}:${normalize(row.album!)}`);
+          for (let i = startIndex; i < rows.length; i++) {
+            const row = rows[i];
+            if (row.content_type !== 'music') continue;
+            const artistKey = unresolvedArtists.size ? artistKeyOf(row) : '';
+            const needArtist =
+              unresolvedArtists.size > 0 && unresolvedArtists.has(artistKey);
+            const trackKey = unresolvedTracks.size ? trackKeyOf(row) : '';
+            const needTrack =
+              unresolvedTracks.size > 0 && unresolvedTracks.has(trackKey);
+            const rowAlbumKey =
+              unresolvedAlbums.size > 0 && row.album ? albumKeyOf(row) : '';
+            const needAlbum =
+              rowAlbumKey !== '' && unresolvedAlbums.has(rowAlbumKey);
+            if (!needArtist && !needTrack && !needAlbum) continue;
+            const sourceTrack = cachedTrack(row);
+            if (needTrack && fallbackTrack(row, trackKey, sourceTrack))
+              unresolvedTracks.delete(trackKey);
+            if (needArtist && fallbackArtist(artistKey, sourceTrack))
+              unresolvedArtists.delete(artistKey);
+            if (
+              needAlbum &&
+              fallbackAlbum(rowAlbumKey, row.album!, sourceTrack)
+            )
+              unresolvedAlbums.delete(rowAlbumKey);
+            if (
+              !unresolvedArtists.size &&
+              !unresolvedTracks.size &&
+              !unresolvedAlbums.size
+            )
+              break;
+          }
+        }
+      },
+    );
   }
   function hydrateAlbums(albums: readonly StoryAlbum[]): StoryAlbum[] {
     return albums.map((item) => ({

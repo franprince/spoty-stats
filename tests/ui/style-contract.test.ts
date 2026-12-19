@@ -1183,7 +1183,7 @@ it.each(MIGRATED)(
 // classes, the primitives, the kit's parts and the state words. A selector
 // made only of these would restyle every page that loads after this one.
 const BESIDE =
-  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|search|frame|(panel|section-heading|eyebrow|badge|name-button|spotify-link|button|primary|segmented|selected|actions|muted|notice|error|results|empty|table-scroll|subtext|rank|catalog-cell|pagination|explore-layout|explore-panel|explore-panel-heading|explore-heading-action|explore-kicker|explore-card-label|explore-summary|explore-empty|explore-context-track|motion-preference|story-controls|story-announcement|main|secondary|rise|fall|recorded)$)/;
+  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|frame|(spotify-link|selected|motion-preference|story-controls|story-announcement|main|secondary|rise|fall|recorded)$)/;
 // Two sheets own a name that is "beside" for everyone else.
 const OWNS: Record<string, RegExp> = {
   'src/components/home/frame.css': /^frame/,

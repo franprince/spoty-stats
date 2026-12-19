@@ -35,7 +35,7 @@ export function setImageOverride(
       kind,
       id,
     );
-    db.exec(
+    db.run(
       "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
     );
   })();

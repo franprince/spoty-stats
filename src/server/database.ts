@@ -48,21 +48,21 @@ const CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL = `
 `;
 
 export function dropArchiveTriggers(db: Database) {
-  db.exec(`
+  db.run(`
     DROP TRIGGER IF EXISTS record_observation_arrival;
     DROP TRIGGER IF EXISTS record_import_coverage;
   `);
 }
 
 export function createArchiveTriggers(db: Database) {
-  db.exec(`
+  db.run(`
     ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
     ${CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL}
   `);
 }
 
 export function backfillObservationArrivals(db: Database) {
-  db.exec(BACKFILL_OBSERVATION_ARRIVALS_SQL);
+  db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
 
 export function backfillImportCoverage(db: Database, importId?: string) {
@@ -72,7 +72,7 @@ export function backfillImportCoverage(db: Database, importId?: string) {
     );
     return;
   }
-  db.exec(backfillImportCoverageSql(false));
+  db.run(backfillImportCoverageSql(false));
 }
 
 /** The new archive never opens the old application's database. */
@@ -126,7 +126,7 @@ export function openDatabase(
       );
     }
   }
-  db.exec(`
+  db.run(`
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
     PRAGMA busy_timeout=5000;
@@ -296,7 +296,7 @@ export function writeState(db: Database, key: string, value: string) {
   ).run(key, value);
 }
 export function bumpRevision(db: Database) {
-  db.exec(
+  db.run(
     "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='revision'",
   );
 }
